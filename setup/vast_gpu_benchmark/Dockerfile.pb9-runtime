@@ -13,8 +13,8 @@ RUN rm -rf /opt/passivbot && git init /opt/passivbot \
     && python -m pip wheel --no-deps --wheel-dir /tmp/pb9-wheels /opt/passivbot
 
 FROM %%BASE_IMAGE%% AS runtime
-# Removing the previous source first also removes upstream-deleted modules.
-RUN rm -rf /opt/passivbot
+# Remove old source and historical preparation-overlay artifacts from the base.
+RUN rm -rf /opt/passivbot /opt/pbgui/native-preparation /opt/pbgui/verify_native_preparation.py
 COPY --from=build /opt/passivbot /opt/passivbot
 COPY --from=build /tmp/pb9-wheels /tmp/pb9-wheels
 RUN python -m pip install --no-deps --force-reinstall /tmp/pb9-wheels/*.whl \
@@ -26,8 +26,11 @@ COPY worker_candidate.json /opt/pb8-worker-provenance.json
 COPY cloud_worker.py /opt/pbgui/worker.py
 COPY optimize_cli.py pb9_optimize_options.py vast_native_calibration.py vast_native_pipeline.py verify_native_calibration.py verify_native_pipeline.py /opt/pbgui/
 RUN cd /opt/passivbot && PYTHONPATH=/opt/pbgui:/opt/passivbot/src python -c 'import passivbot_rust; from rust_utils import source_fingerprint, verify_loaded_runtime_extension; r=verify_loaded_runtime_extension(fingerprint=source_fingerprint()); assert r["runtime_compiled_source_stamp"] == r["expected_source_fingerprint"]'
-RUN cd /work && PYTHONPATH=/opt/pbgui:/opt/passivbot/src python /opt/pbgui/verify_native_calibration.py && PYTHONPATH=/opt/pbgui:/opt/passivbot/src python /opt/pbgui/verify_native_pipeline.py
-ENV PBGUI_WORKER_RUNTIME=pb9
+RUN cd /work && PYTHONPATH=/opt/pbgui:/opt/passivbot/src python /opt/pbgui/verify_native_calibration.py --official-source && PYTHONPATH=/opt/pbgui:/opt/passivbot/src python /opt/pbgui/verify_native_pipeline.py
+ENV PBGUI_WORKER_RUNTIME=pb9 PYTHONPATH=/opt/pbgui:/opt/passivbot/src
+LABEL pbgui.passivbot.base-revision="%%REVISION%%"
+LABEL pbgui.worker.native.preparation="upstream"
+LABEL pbgui.worker.overlays="none"
 LABEL pbgui.worker.protocol="native-launch-v1"
 LABEL pbgui.worker.calibration="native-pipeline-v2"
 LABEL pbgui.worker.native.entrypoint="module-cli-v1"

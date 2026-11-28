@@ -21,7 +21,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>PBGui - %%OPTIMIZE_LABEL%% Optimize</title>
 <link rel="stylesheet" href="/app/css/modals_shared.css?v=3">
-<script src="/app/js/optimize_editor_adapter.js?v=21"></script>
+<script src="/app/js/optimize_editor_adapter.js?v=22"></script>
 <script src="/app/js/optimize_v9_editor.js?v=19"></script>
 <link rel="stylesheet" href="/app/css/metadata_fields.css?v=2">
 <script src="/app/js/floating_window.js?v=1"></script>
@@ -6408,6 +6408,10 @@ function getOptimizeHslRedThresholdRequiredMin(key) {
 }
 
 function getOptimizeBoundRequiredMin(key) {
+  if (optimizeEditorAdapter.isV9) {
+    var field = optimizeEditorAdapter.boundField(key);
+    return field && field.domain && Number.isFinite(field.domain.minimum) ? field.domain.minimum : null;
+  }
   var hslMinimum = getOptimizeHslRedThresholdRequiredMin(key);
   if (Number.isFinite(hslMinimum)) return hslMinimum;
   var suffix = getOptimizeBoundSuffix(key);
@@ -6420,6 +6424,10 @@ function getOptimizeBoundRequiredMin(key) {
 }
 
 function getOptimizeBoundRequiredMax(key) {
+  if (optimizeEditorAdapter.isV9) {
+    var field = optimizeEditorAdapter.boundField(key);
+    return field && field.domain && Number.isFinite(field.domain.maximum) ? field.domain.maximum : null;
+  }
   var suffix = getOptimizeBoundSuffix(key);
   if ((suffix === 'risk.unstuck_ema_dist' || suffix === 'unstuck_ema_dist') && getOptimizeBoundGroup(key) === 'short') return 0.99;
   if (isOptimizeHslRedThresholdBound(key) && isOptimizeHslEnabledForSide(getOptimizeBoundGroup(key))) return 0.999;
@@ -6500,10 +6508,15 @@ function getOptimizeBoundPrecisionFromStep(step) {
 function getOptimizeBoundMeta(key, low, high, step) {
   var suffix = getOptimizeBoundSuffix(key);
   var rawMeta = null;
-  optimizeEditorAdapter.boundMetaKeys(key).some(function(metaKey) {
-    rawMeta = OPT_BOUNDS_META[metaKey] || null;
-    return !!rawMeta;
-  });
+  if (optimizeEditorAdapter.isV9) {
+    // Native recommendations size the slider; only the field domain is a limit.
+    rawMeta = optimizeEditorAdapter.suggestedBound(key);
+  } else {
+    optimizeEditorAdapter.boundMetaKeys(key).some(function(metaKey) {
+      rawMeta = OPT_BOUNDS_META[metaKey] || null;
+      return !!rawMeta;
+    });
+  }
   var min = rawMeta ? Number(rawMeta[0]) : 0;
   var max = rawMeta ? Number(rawMeta[1]) : 1;
   if (Number.isFinite(low)) min = Math.min(min, low);
@@ -6662,6 +6675,10 @@ function getOptimizeBoundDomId(key) {
 }
 
 function getOptimizeBoundLabelTip(entry) {
+  if (optimizeEditorAdapter.isV9) {
+    return 'Adjust the optimize range for ' + entry.key
+      + '. Click either endpoint to enter a value outside the displayed slider range; native field limits still apply.';
+  }
   return 'Adjust the optimize range for ' + entry.key + '. Allowed slider range: '
     + formatOptimizeBoundValue(entry.meta.min, entry.meta.decimals) + ' to '
     + formatOptimizeBoundValue(entry.meta.max, entry.meta.decimals) + '.';
@@ -6874,7 +6891,19 @@ function cancelOptimizeBoundChipEdit() {
   refreshOptimizeBoundRow(edit.key);
 }
 
+function isOptimizeBoundValueAllowed(key, value) {
+  if (!Number.isFinite(value)) return false;
+  if (!optimizeEditorAdapter.isV9) return true;
+  var field = optimizeEditorAdapter.boundField(key);
+  var domain = field && field.domain || {};
+  return !(Number.isFinite(domain.minimum) && (value < domain.minimum || (domain.exclusive_minimum && value === domain.minimum)))
+    && !(Number.isFinite(domain.maximum) && (value > domain.maximum || (domain.exclusive_maximum && value === domain.maximum)))
+    && !(field && field.types.indexOf('integer') >= 0 && !Number.isInteger(value));
+}
+
 function applyOptimizeBoundChipEdit(key, field, rawValue) {
+  // Replacing the focused chip fires blur; only its current edit may commit.
+  if (!optimizeBoundChipEdit || optimizeBoundChipEdit.key !== key || optimizeBoundChipEdit.field !== field) return;
   var entry = (state.optimizeBounds || []).find(function(item) { return item.key === key; });
   if (!entry || !entry.meta) {
     optimizeBoundChipEdit = null;
@@ -6888,7 +6917,20 @@ function applyOptimizeBoundChipEdit(key, field, rawValue) {
     cancelOptimizeBoundChipEdit();
     return;
   }
+  if (optimizeEditorAdapter.isV9) {
+    if (!isOptimizeBoundValueAllowed(key, parsed)) {
+      cancelOptimizeBoundChipEdit();
+      return;
+    }
+    // Typed endpoints may extend beyond the suggested slider, including TWE 1.5.
+    entry.meta = getOptimizeBoundMeta(key, Math.min(entry.lowValue, parsed),
+      Math.max(entry.highValue, parsed), entry.stepValue);
+  }
   var clamped = Math.max(entry.meta.min, Math.min(entry.meta.max, snapOptimizeBoundValueToStep(parsed, entry)));
+  if (!isOptimizeBoundValueAllowed(key, clamped)) {
+    cancelOptimizeBoundChipEdit();
+    return;
+  }
   if (field === 'low') {
     entry.lowValue = Math.min(clamped, entry.highValue);
     entry.lowText = (!Number.isFinite(entry.stepValue) || entry.stepValue <= 0)
@@ -7530,6 +7572,10 @@ function updateOptimizeBoundSlider(key, field, rawValue) {
   if (!entry || !entry.meta) return;
   var parsed = Number(rawValue);
   if (!Number.isFinite(parsed)) return;
+  if (!isOptimizeBoundValueAllowed(key, parsed)) {
+    refreshOptimizeBoundRow(key);
+    return;
+  }
   if (field === 'low') {
     entry.lowValue = Math.min(parsed, entry.highValue);
     entry.lowText = formatOptimizeBoundValue(entry.lowValue, entry.meta.decimals);

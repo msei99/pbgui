@@ -42,7 +42,12 @@ für Long und Short zeigen ausdrücklich eingetragene Seitenbereiche und können
 daher unterschiedlich sein. Unter **Policy settings** findest du die Regeln.
 **Global bounds** und **Portfolio bounds** öffnen die jeweiligen Suchbereiche.
 Mit **Search global bounds** findest du einen Regler anhand seines Parameternamens.
-Die Suche ändert nur die Anzeige. **Portfolio policy (account-wide)** und
+Die Suche ändert nur die Anzeige. Klicke auf einen Zahlenwert über dem Regler,
+um auch Werte außerhalb des angezeigten Bereichs einzugeben. Der Regler erweitert
+sich für gültige Eingaben; maßgeblich sind die nativen Feldgrenzen. Der feste
+TWE-Vorlagenbereich `[1.5, 1.5]` ist insbesondere keine Obergrenze von 1,5.
+Negative TWE-Werte sind ungültig.
+**Portfolio policy (account-wide)** und
 **Shared defaults (Long and Short)** stehen über den beiden Seitenkarten.
 Wähle unter Global oder Portfolio **Add bound** oder unter Long oder Short
 **Add override**. Die Auswahl enthält auch Parameter, für die die Vorlage
@@ -368,7 +373,7 @@ es gibt keinen Rückfall auf ein PB8-Image. Ein lokaler Image-Build veröffentli
 nichts, mietet keine GPU und installiert nichts auf einem Host. Ein Test auf einer
 echten GPU ist nötig, bevor der Cloud-Ablauf als verifiziert gilt.
 
-GPU-Optimierung wurde bereits mit synthetischen Daten auf echter Hardware geprüft. Neue PB9-Performance-Tests verwenden **Pipeline-Protokoll 6** und benötigen ein passendes veröffentlichtes Worker-Image. Der veröffentlichte Worker `9004fcd-pipeline-v2` unterstützt dieses Protokoll; seine echte Protokoll-6-GPU-Prüfung steht noch aus. Alte Protokoll-5-Messungen bleiben lesbar; ihr 128/256-Plateau gilt nicht als Hardware-Optimum.
+GPU-Optimierung wurde bereits mit synthetischen Daten auf echter Hardware geprüft. Neue PB9-Performance-Tests verwenden **Pipeline-Protokoll 6** und benötigen ein passendes veröffentlichtes Worker-Image. Der veröffentlichte Worker `4c278756-official-v9-v1` unterstützt dieses Protokoll und hat die Offline-Protokollprüfungen bestanden; für dieses Image wurde keine neue physische GPU-Prüfung durchgeführt. Alte Protokoll-5-Messungen bleiben lesbar; ihr 128/256-Plateau gilt nicht als Hardware-Optimum.
 
 Die Standard-Batch-Reihe ist **128, 512, 1024, 2048, 4096, 6144, 8192**: natives Max, zunächst 128 behaltene Individuen und eine Suchkohorte entsprechend der angeforderten Batch-Größe. Die ganze Reihe wird trotz eines frühen Plateaus geprüft. Danach folgen Populationen 256, 512 und 1024 bei der besten Kohorte, soweit sie hineinpassen. Eigene Suchgrenzen ergeben eine begrenzte Reihe mit den CUDA-Übergangsgrößen in diesem Bereich. Gemessen wird Durchsatz, nicht die für Handelsqualität beste Population.
 
@@ -388,7 +393,7 @@ werden dabei nicht kopiert.
 Lokale Pfade werden durch geprüfte Paketpfade ersetzt. Exportiert werden die
 Trainingseingaben der ausgewählten Szenarien. Lokale Checkpoints verwenden
 lokales Resume; Cloud Requeue startet einen neuen Job. Der Worker ist auf den
-öffentlichen Stand `9004fcd7` gepinnt. Vor der Vorbereitung muss die lokale PB9-Quelle
+öffentlichen Stand `4c278756` gepinnt. Vor der Vorbereitung muss die lokale PB9-Quelle
 dazu passen. Validate prüft dies vor der Konfigurationsvorbereitung; Queue lehnt Abweichungen vor dem Anlegen eines Jobs und vor dem Zugriff auf Vast-Zugangsdaten ab. Install PB9 / Update PB9 installiert standardmäßig denselben Release-Commit. Eine ausdrücklich gewählte andere Branch-Version bleibt lokal nutzbar, für Vast muss die Quelle übereinstimmen. Die bestehende Installation wird nicht automatisch aktualisiert.
 Ein lokaler Vorbereitungsbericht kann Cloud-Eingaben mit abweichender
 Datensatzidentität ablehnen. Die native Prüfung wird nicht umgangen.
@@ -423,9 +428,9 @@ gelten weiterhin. Ausdrücklich gewählte CPU-Zahlen bleiben unverändert.
 PB8-GPU-Vorbewertungen sind nicht direkt mit vollständigen PB9-GPU-Auswertungen
 vergleichbar.
 
-Der aktuelle Worker ist auf den offiziellen v9-Stand `9004fcd7` (mit dem aktuellen Risikolayout nach PR #2318) gepinnt und enthält die
-Altersauflösung numerischer Hyperliquid-Markt-IDs. Offline-Alterstests und native
-CLI/Cohort-Prüfungen sind bestanden. Ein synthetischer RTX-3060-Test mit vier
+Der aktuelle Worker verwendet den offiziellen v9-Stand `4c278756` einschließlich des gemergten PR #2363, ohne zusätzlichen Passivbot-Vorbereitungspatch. Sauberer Quellstand, neu gebautes Rust-Modul, beide synthetischen Strategien und native CLI-/Kalibrierungsprotokolle sind offline geprüft. Für diesen Stand wurde kein neuer physischer GPU-Benchmark durchgeführt.
+
+Der frühere Worker `9004fcd7` enthielt die Altersauflösung numerischer Hyperliquid-Markt-IDs. Seine Offline-Alterstests und nativen CLI-/Cohort-Prüfungen waren bestanden. Ein synthetischer RTX-3060-Test mit vier
 Szenarien erreichte etwa 6,3 vollständige Kandidaten/s in einer aufgewärmten
 nativen Max-Gruppe (Population 128, ausdrücklich gesetzte Suchgruppe 512, acht
 native Vorbereitungsprozesse). Der konservative Vergleich mit wenig CPU lag bei

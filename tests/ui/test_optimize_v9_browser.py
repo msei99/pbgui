@@ -510,6 +510,50 @@ def test_native_can_add_and_remove_short_overrides_for_shared_ranges(native_page
     assert not errors
 
 
+@pytest.mark.parametrize('scope', ['global', 'long', 'short'])
+@pytest.mark.parametrize('step', [0, 0.01])
+def test_native_twe_typed_endpoints_expand_save_and_restore(native_page, scope, step):
+    """Real TWE chip edits exceed 1.5 on every scope and retain the saved range."""
+    page, source, errors, calls, saved = native_page
+    source['optimize']['bounds']['global']['risk']['total_wallet_exposure_limit_ratio'] = [1.5, 1.5, step]
+    page.locator('#btn-new-config').click()
+    page.wait_for_function("document.getElementById('opted-starting-balance')?.value==='1000'")
+    key = f'{scope}.risk.total_wallet_exposure_limit_ratio'
+    if scope != 'global':
+        label = scope.title()
+        page.get_by_role('combobox', name=f'{label} bound parameter').select_option(key)
+        page.get_by_role('button', name=f'Add {label} bound override').click()
+    else:
+        page.locator('[data-native-bound-section="global"] > summary').click()
+    row = page.locator('[id="opt-bound-' + key + '"]')
+    row.locator('.js-bound-high-chip').click()
+    row.locator('.optimize-bound-chip-input').fill('3.25')
+    row.locator('.optimize-bound-chip-input').press('Enter')
+    assert row.locator('.js-bound-high-chip').text_content() == '3.25'
+    # No invented PB8-style cap of 100 is imposed either.
+    row.locator('.js-bound-high-chip').click()
+    row.locator('.optimize-bound-chip-input').fill('250.5')
+    row.locator('.optimize-bound-chip-input').press('Tab')
+    row.locator('.js-bound-low-chip').click()
+    row.locator('.optimize-bound-chip-input').fill('0.5')
+    row.locator('.optimize-bound-chip-input').press('Enter')
+    row.locator('.js-bound-low-chip').click()
+    row.locator('.optimize-bound-chip-input').fill('-1')
+    row.locator('.optimize-bound-chip-input').press('Enter')
+    assert row.locator('.js-bound-low-chip').text_content() == '0.5'
+    expected = [0.5, 250.5] + ([step] if step else [])
+    page.wait_for_timeout(450)
+    page.reload()
+    page.wait_for_function("document.getElementById('opted-starting-balance')?.value==='1000'")
+    assert page.evaluate(f"collectEditorConfig().config.optimize.bounds.{scope}.risk.total_wallet_exposure_limit_ratio") == expected
+    page.locator('#opted-name').fill('parity')
+    page.locator('#btn-cloud-save').click()
+    page.wait_for_function("document.getElementById('btn-cloud-save')?.disabled===false")
+    assert len(saved) == 1
+    assert saved[0]['config']['optimize']['bounds'][scope]['risk']['total_wallet_exposure_limit_ratio'] == expected
+    assert not errors
+
+
 def test_native_can_add_portfolio_and_unseeded_side_bounds(native_page):
     """Offer the native range catalog beyond the fields seeded in the template."""
     page, source, errors, calls, saved = native_page

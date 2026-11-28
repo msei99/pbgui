@@ -10,6 +10,37 @@ import subprocess
 SERVICE = 'VastWorker'
 
 
+def verify_official_source():
+    """Verify clean upstream sources, native identity and two offline CPU replays."""
+    from copy import deepcopy
+    import json
+    root = Path('/opt/passivbot')
+    manifest = json.loads(Path('/opt/pb8-worker-provenance.json').read_text())
+    revision = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=root, text=True).strip()
+    assert revision == manifest['base_revision'] == Path('/opt/pb8-revision').read_text().strip()
+    assert manifest['upstream_repository'] == 'https://github.com/enarjord/passivbot'
+    assert manifest['overlays'] == []
+    assert not subprocess.check_output(['git', 'status', '--porcelain', '--untracked-files=no'], cwd=root, text=True).strip()
+    assert not Path('/opt/pbgui/native-preparation').exists()
+    import config.bot_inheritance as inheritance
+    import optimization.callback as callback
+    assert Path(inheritance.__file__).resolve() == root/'src/config/bot_inheritance.py'
+    assert Path(callback.__file__).resolve() == root/'src/optimization/callback.py'
+    from rust_utils import source_fingerprint, verify_loaded_runtime_extension
+    proof = verify_loaded_runtime_extension(fingerprint=source_fingerprint(root/'passivbot-rust'))
+    assert proof['runtime_compiled_source_stamp'] == proof['expected_source_fingerprint']
+    from tools.gpu_parity import build_parser, fixture_inputs, DEFAULT_METRICS
+    from backtest import build_backtest_payload, execute_backtest
+    for strategy in ('ema_anchor', 'trailing_martingale'):
+        args = build_parser().parse_args(['--fixture', strategy, '--sides', 'both', '--coins', '2', '--bars', '512'])
+        config, candles, markets, btc, timestamps = fixture_inputs(args)
+        payload = build_backtest_payload(candles, markets, deepcopy(config), 'binance', btc, timestamps,
+                                         metrics_only=True, metric_requests=list(DEFAULT_METRICS))
+        _, _, analysis = execute_backtest(payload, config)
+        json.dumps(analysis, allow_nan=False)
+    print('Verified clean official PB9 source, Rust identity and both synthetic strategy replays.')
+
+
 def verify():
     """Generate native diagnostics with a simulated clock and verify their contract."""
     from optimization.progress import CohortDiagnostics
@@ -105,4 +136,8 @@ raise SystemExit(console_main())
 
 
 if __name__ == '__main__':
+    if sys.argv[1:] == ['--official-source']:
+        verify_official_source()
+    elif sys.argv[1:]:
+        raise SystemExit('Unsupported verification arguments')
     verify()

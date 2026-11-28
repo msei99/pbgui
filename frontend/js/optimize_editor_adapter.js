@@ -65,6 +65,8 @@
     var versionNumber = normalized.slice(1);
     var runtimeOptions = {};
     var enableOverrideOptions = [];
+    var boundFields = {};
+    var suggestedBounds = {};
 
     function nativeBotKey(key) { return isV9 ? ({total_wallet_exposure_limit:'total_wallet_exposure_limit_ratio',n_positions:'max_positions'}[key] || key) : key; }
 
@@ -162,6 +164,12 @@
         return [clean, suffix, flattened, strategyLocal, leaf].filter(function (item, index, values) {
           return item && values.indexOf(item) === index;
         });
+      },
+      boundField: function (key) {
+        return isV9 && boundFields[key] ? clone(boundFields[key]) : null;
+      },
+      suggestedBound: function (key) {
+        return isV9 && Array.isArray(suggestedBounds[key]) ? suggestedBounds[key].slice() : null;
       },
       canonicalFixedParam: function (value) {
         var clean = String(value || '').trim();
@@ -371,6 +379,15 @@
       },
       normalizeMetadata: function (payload) {
         var source = object(object(payload).metadata || payload);
+        if (isV9) {
+          boundFields = {};
+          suggestedBounds = clone(object(source.bound_catalog));
+          (source.fields || []).forEach(function (field) {
+            if (Array.isArray(field.path) && field.path[0] === 'bot') {
+              boundFields[field.path.slice(1).join('.')] = clone(field);
+            }
+          });
+        }
         runtimeOptions = object(source.runtime_options);
         var template = object(source.template || source.config_template);
         var optimize = object(template.optimize || source.optimize_defaults);

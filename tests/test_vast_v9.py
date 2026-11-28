@@ -79,13 +79,13 @@ def test_unknown_worker_profile_never_uses_pb8(value):
 def test_native_published_profile_is_bound_to_reviewed_digest_and_source():
     """Native rentals use the exact verified native image, independently of PB8."""
     profile = worker_profile('pb9').require_published()
-    assert profile.image == 'ghcr.io/msei99/pbgui-pb9-worker@sha256:f61226848312a7be731a987b2db9ab43be83db2184c9b9f3da36cb9243bb6690'
-    assert profile.revision == '9004fcd799586a217c65d6d71500b2672694687f'
+    assert profile.image == 'ghcr.io/msei99/pbgui-pb9-worker@sha256:edc3d288dd52a6bed79cc3bd0ef11a3da5b669643002a918f23943f396fb9e76'
+    assert profile.revision == '4c278756e0c85450cee8e12f3a788ad3e3372168'
     assert profile.image != worker_profile('pb8').image
     from vast_calibration import calibration_worker_available
     assert calibration_worker_available(profile.image, protocol=6)
     from vast_image_layers import IMAGE_LAYERS
-    assert len(IMAGE_LAYERS[profile.image]) == 90
+    assert len(IMAGE_LAYERS[profile.image]) == 99
     assert all(size > 0 for size in IMAGE_LAYERS[profile.image].values())
 
 
@@ -94,7 +94,7 @@ def test_previous_pb9_rental_identity_survives_worker_update():
     from vast_jobs import SUPPORTED_RENTAL_IMAGE_REVISIONS
     previous = 'ghcr.io/msei99/pbgui-pb9-worker@sha256:9a8a4bbb6c5dfb8f927e1652dd52894da83f4bff03b74d0422814d0b3941d99b'
     assert SUPPORTED_RENTAL_IMAGE_REVISIONS[previous] == '1b5805ed52c9fdf8eab6d21ed938e2c73edda85b'
-    assert SUPPORTED_RENTAL_IMAGE_REVISIONS['ghcr.io/msei99/pbgui-pb9-worker@sha256:e3459cbbf12b23bfc66854f5f1a03640cf301a2b25272a296bbc39cb0efc54ec'] == worker_profile('pb9').revision
+    assert SUPPORTED_RENTAL_IMAGE_REVISIONS['ghcr.io/msei99/pbgui-pb9-worker@sha256:e3459cbbf12b23bfc66854f5f1a03640cf301a2b25272a296bbc39cb0efc54ec'] == '9004fcd799586a217c65d6d71500b2672694687f'
 
 
 def test_native_calibration_rejects_before_credentials_or_provider(tmp_path, monkeypatch):
@@ -214,6 +214,12 @@ def test_native_candidate_can_target_merged_source_without_changing_active_profi
     assert provenance['runtime_base'] == previous.image
     assert f'FROM {previous.image} AS runtime' in recipe
     assert 'RUN rm -rf /opt/passivbot' in recipe
+    assert '/opt/pbgui/native-preparation /opt/pbgui/verify_native_preparation.py' in recipe
+    assert 'verify_native_calibration.py --official-source' in recipe
+    assert 'LABEL pbgui.worker.overlays="none"' in recipe
+    assert 'LABEL pbgui.worker.native.preparation="upstream"' in recipe
+    assert f'LABEL pbgui.passivbot.base-revision="{revision}"' in recipe
+    assert 'git apply' not in recipe
     assert 'verify_native_calibration.py' in recipe
     assert 'https://github.com/enarjord/passivbot.git' in recipe
     assert worker_profile('pb9') == previous
@@ -334,11 +340,12 @@ def test_previous_7e3f6d4_pb9_rental_identity_survives_worker_update():
 
 
 def test_native_preparation_context_keeps_official_base_and_declares_overlay(tmp_path):
-    """A production performance overlay cannot impersonate another PB9 revision."""
+    """The historical overlay remains reproducible only on its original source."""
     from setup.vast_gpu_benchmark.build_worker_context import prepare
-    context = prepare('pb9', tmp_path/'native', reuse_runtime_base=True, native_preparation=True)
+    revision = '9004fcd799586a217c65d6d71500b2672694687f'
+    context = prepare('pb9', tmp_path/'native', revision=revision, reuse_runtime_base=True, native_preparation=True)
     manifest = json.loads((context/'worker_candidate.json').read_text())
-    assert manifest['base_revision'] == worker_profile('pb9').revision
+    assert manifest['base_revision'] == revision
     assert manifest['overlays'] and manifest['rust_unchanged'] is True
     recipe = (context/'Dockerfile').read_text()
     assert f"FROM {manifest['runtime_base']}" in recipe
@@ -365,6 +372,24 @@ def test_previous_official_pipeline_worker_remains_valid_for_owned_rentals():
     from vast_jobs import SUPPORTED_RENTAL_IMAGE_REVISIONS
     old = 'ghcr.io/msei99/pbgui-pb9-worker@sha256:1066828d93c7d002194ae6017a0b4be30f978f00476841b61f7f70aab1990961'
     assert SUPPORTED_RENTAL_IMAGE_REVISIONS[old] == '9004fcd799586a217c65d6d71500b2672694687f'
+    overlay = 'ghcr.io/msei99/pbgui-pb9-worker@sha256:f61226848312a7be731a987b2db9ab43be83db2184c9b9f3da36cb9243bb6690'
+    assert SUPPORTED_RENTAL_IMAGE_REVISIONS[overlay] == '9004fcd799586a217c65d6d71500b2672694687f'
+
+
+def test_current_official_context_does_not_apply_the_historical_overlay(tmp_path):
+    """Normal builds retain official sources; obsolete default overlay requests fail."""
+    from setup.vast_gpu_benchmark.build_worker_context import prepare
+    context = prepare('pb9', tmp_path/'official', reuse_runtime_base=True)
+    manifest = json.loads((context/'worker_candidate.json').read_text())
+    recipe = (context/'Dockerfile').read_text()
+    assert manifest['base_revision'] == worker_profile('pb9').revision
+    assert manifest['overlays'] == []
+    assert f"FROM {worker_profile('pb9').image}" in recipe
+    assert 'git apply' not in recipe
+    assert not (context/'pb9_native_preparation.patch').exists()
+    with pytest.raises(ValueError, match='reviewed official PB9'):
+        prepare('pb9', tmp_path/'obsolete', reuse_runtime_base=True, native_preparation=True)
+    assert not (tmp_path/'obsolete').exists()
 
 
 def test_native_preparation_checks_patch_hash_before_creating_context(tmp_path, monkeypatch):
@@ -378,5 +403,6 @@ def test_native_preparation_checks_patch_hash_before_creating_context(tmp_path, 
     (source/'pb9_native_preparation.patch').write_text('damaged patch')
     monkeypatch.setattr(builder, '__file__', str(source/'build_worker_context.py'))
     with pytest.raises(ValueError, match='checksum mismatch'):
-        builder.prepare('pb9', tmp_path/'bad', reuse_runtime_base=True, native_preparation=True)
+        builder.prepare('pb9', tmp_path/'bad', revision='9004fcd799586a217c65d6d71500b2672694687f',
+                        reuse_runtime_base=True, native_preparation=True)
     assert not (tmp_path/'bad').exists()

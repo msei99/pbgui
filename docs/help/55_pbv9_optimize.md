@@ -38,6 +38,10 @@ and Short lists show explicit ranges for each side, so the lists can differ.
 Open **Policy settings** to edit policy or open **Global bounds** and **Portfolio
 bounds** to edit the corresponding ranges. Use **Search global bounds** to find
 a slider by its parameter name. Filtering only changes which sliders are shown.
+Click a numeric endpoint above a slider to type a value outside its displayed
+range. The slider expands to include valid entries; only the native field's
+limits apply. In particular, the template's fixed TWE range `[1.5, 1.5]` is not
+a maximum of 1.5. Negative TWE values are invalid.
 **Portfolio policy (account-wide)** and **Shared defaults (Long and Short)**
 appear above the two directional policy cards. Use **Add bound** under Global or
 Portfolio or **Add override** under Long or Short to choose eligible native
@@ -344,7 +348,7 @@ Missing or unverified images block rental; PB9 never falls back to a PB8 image.
 Building an image locally does not publish it, rent a GPU or deploy to a host.
 A physical GPU test is required before claiming a verified cloud execution path.
 
-GPU optimization has passed earlier synthetic hardware smoke tests. New PB9 performance tests use **pipeline protocol 6**, requiring a matching published worker image. The published `9004fcd-pipeline-v2` worker enables this protocol; physical protocol-6 qualification is still pending. Older protocol-5 measurements remain readable, but their 128/256 plateau is not used as a hardware optimum.
+GPU optimization has passed earlier synthetic hardware smoke tests. New PB9 performance tests use **pipeline protocol 6**, requiring a matching published worker image. The published `4c278756-official-v9-v1` worker supports this protocol and passed offline protocol checks; no new physical GPU qualification was performed for this image. Older protocol-5 measurements remain readable, but their 128/256 plateau is not used as a hardware optimum.
 
 The default batch ladder is **128, 512, 1024, 2048, 4096, 6144, 8192**, using native Max, 128 retained survivors and a search cohort equal to the requested batch. The full ladder runs despite an early plateau. Then retained populations 256, 512 and 1024 are compared at the winning cohort where they fit. Custom search limits select a bounded ladder including the CUDA transition widths in that range. This measures throughput, not the best population for trading quality.
 
@@ -362,7 +366,7 @@ its worker-only candle path with the local PBGui Market Data directory. Custom
 source paths and the stored result files are preserved; no candles are copied.
 Host paths are replaced by verified bundle paths. Only the selected scenarios'
 training inputs are exported. Local checkpoints use local Resume; cloud Requeue
-starts a new job. The native worker is pinned to public source `9004fcd7`; the local
+starts a new job. The native worker is pinned to public source `4c278756`; the local
 PB9 source must match that worker. Validate checks this before config preparation; Queue rejects a mismatch before creating a job or accessing Vast credentials. Standard Install PB9 / Update PB9 installs the same release-pinned commit. An explicitly selected different branch remains usable locally, but Vast requires the matching source. The existing local
 installation is not updated implicitly. An imported preparation report may reject
 cloud inputs when their dataset identity differs; the worker never bypasses
@@ -398,9 +402,9 @@ budget and duration limits still apply. Explicit CPU choices remain unchanged.
 PB8 GPU proxy rates
 are not directly comparable to complete PB9 GPU evaluations.
 
-The current worker pins official v9 source `9004fcd7` (including the current post-PR #2318 risk layout) and includes the Hyperliquid
-numeric market-ID age fix. The published image passed 36 offline candle-window, Rust backtest and GPU preparation tests plus native
-CLI/cohort probes. A synthetic four-scenario RTX 3060 test measured about 6.3
+The current worker pins official v9 source `4c278756`, including merged PR #2363, with no Passivbot preparation overlay. Clean source, rebuilt Rust identity, both synthetic strategies and native CLI/calibration protocols passed offline. No fresh physical GPU benchmark was performed for this revision.
+
+The earlier `9004fcd7` worker included the Hyperliquid numeric market-ID age fix and passed 36 offline candle-window, Rust backtest and GPU preparation tests plus native CLI/cohort probes. Its synthetic four-scenario RTX 3060 test measured about 6.3
 completed candidates/s in a warmed native Max cohort (population 128, explicit
 search cohort 512, eight native preparation workers), versus about 1.44/s in the
 conservative low-CPU comparison. These are different execution settings, not an

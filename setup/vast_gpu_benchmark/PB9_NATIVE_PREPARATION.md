@@ -1,7 +1,18 @@
-# PB9 production CPU-preparation overlay
+# Historical PB9 CPU-preparation overlay
 
-The production worker retains the official revision recorded in `pb9_ref.txt`.
-Its Python-only overlay implements the CPU-preparation and compact result-wire
+[Passivbot PR #2363](https://github.com/enarjord/passivbot/pull/2363) was merged
+into official v9 at `4c278756e0c85450cee8e12f3a788ad3e3372168`. The official
+worker rebuild uses this clean upstream source and a rebuilt Rust wheel; it does
+not apply this overlay. Use the normal build-context command without
+`--native-preparation` for current workers. Official rebuilds remove the old
+overlay artifacts and check clean source, Rust identity and both strategies
+offline. Existing rentals retain their original image/revision identity.
+
+The files and instructions below retain the historical worker's reproducible
+inputs. They are not an additional patch for the merged upstream source.
+
+The historical worker retained official revision `9004fcd799586a217c65d6d71500b2672694687f`.
+Its Python-only overlay implemented the CPU-preparation and compact result-wire
 improvements submitted in [Passivbot PR #2363](https://github.com/enarjord/passivbot/pull/2363).
 The source/config admission checks are unchanged. The overlay is declared separately
 from the official base in `worker_candidate_pb9_native_preparation.json`, with patch
@@ -12,7 +23,8 @@ Build from the reviewed immutable dependency base:
 
 ```bash
 python setup/vast_gpu_benchmark/build_worker_context.py --runtime pb9 \
-  --output /tmp/pb9-production-build --reuse-runtime-base --native-preparation
+  --output /tmp/pb9-production-build --reuse-runtime-base --native-preparation \
+  --revision 9004fcd799586a217c65d6d71500b2672694687f
 docker build --network=none -t pbgui-pb9-worker:native-preparation /tmp/pb9-production-build
 ```
 

@@ -3,6 +3,7 @@
 from javascript_checks import run_javascript
 
 from pathlib import Path
+import json
 import textwrap
 
 import pytest
@@ -1554,7 +1555,7 @@ def test_v7_and_v8_use_one_optimize_template() -> None:
     assert "'%%OPTIMIZE_VERSION%%': self.profile.text('v8')" in shared
     assert "'%%OPTIMIZE_NAV_CURRENT%%': self.profile.text('v8_optimize')" in shared
     assert not (ROOT / "frontend" / "v8_optimize.html").exists()
-    assert '/app/js/optimize_editor_adapter.js?v=21' in page
+    assert '/app/js/optimize_editor_adapter.js?v=22' in page
     assert "PBGuiOptimizeEditorAdapter.create(OPTIMIZE_VERSION" in page
     assert 'backtestVersion: BACKTEST_VERSION' in page
     for panel in ("panel-configs", "panel-queue", "panel-results", "panel-paretos"):
@@ -2491,6 +2492,86 @@ def test_pb8_default_bounds_do_not_limit_slider_minima() -> None:
     _run_node(script)
     assert "if (maxPendingInput)" in page
     assert "el('opted-max-pending-starting-evals').value =" not in page
+
+
+def test_pb9_catalog_bounds_use_native_limits_and_allow_wider_manual_ranges() -> None:
+    """Every native bound respects its own domain, not PB8 or suggested slider caps."""
+    page = (ROOT / 'frontend/v7_optimize.html').read_text()
+    metadata = json.loads((ROOT / 'tests/fixtures/pb9_optimize_metadata.json').read_text())
+    functions = '\n'.join(_page_function(page, name) for name in (
+        'getOptimizeBoundRequiredMin', 'getOptimizeBoundRequiredMax',
+        'countOptimizeDecimals', 'getOptimizeStepFromDecimals',
+        'getOptimizeRoundToSignificantDigits', 'getOptimizeBoundPrecisionFromStep',
+        'getOptimizeBoundMeta', 'formatOptimizeBoundValue',
+        'optimizeBoundNumbersMatch',
+        'normalizeOptimizeBoundChipInput', 'limitOptimizeBoundChipInputDecimals',
+        'snapOptimizeBoundValueToStep', 'isOptimizeBoundValueAllowed', 'applyOptimizeBoundChipEdit',
+        'updateOptimizeBoundSlider', 'constrainOptimizeBoundEntry',
+    ))
+    _run_node(textwrap.dedent(f"""
+        const assert = browserAssert;
+        const window = {{}};
+        eval(testSources.readFileSync('frontend/js/optimize_editor_adapter.js', 'utf8'));
+        const optimizeEditorAdapter = window.PBGuiOptimizeEditorAdapter.create('v9');
+        const metadata = {json.dumps(metadata)};
+        optimizeEditorAdapter.normalizeMetadata(metadata);
+        const OPT_BOUNDS_META = {{threshold_ratio:[0,0.5,0.01],max_positions:[1,100,1]}};
+        const state = {{optimizeBounds:[]}};
+        let optimizeBoundChipEdit = null;
+        let cancelled = false;
+        function el() {{return null;}}
+        function getOptimizeBoundSuffix(key) {{return optimizeEditorAdapter.boundSuffix(key);}}
+        function cancelOptimizeBoundChipEdit() {{cancelled=true;optimizeBoundChipEdit=null;}}
+        function refreshOptimizeBoundRow() {{}}
+        function scheduleStructuredEditorSync() {{}}
+        {functions}
+        let checked=0;
+        for (const key of Object.keys(metadata.bound_catalog)) {{
+            const field=optimizeEditorAdapter.boundField(key);
+            assert.ok(field, key);
+            const domain=field.domain || {{}};
+            assert.equal(getOptimizeBoundRequiredMin(key), Number.isFinite(domain.minimum) ? domain.minimum : null);
+            assert.equal(getOptimizeBoundRequiredMax(key), Number.isFinite(domain.maximum) ? domain.maximum : null);
+            const range=metadata.bound_catalog[key] || [1,2];
+            const meta=getOptimizeBoundMeta(key,range[0],range[1],range[2]);
+            const low=Number.isFinite(domain.minimum) ? Math.max(range[0],domain.minimum) : range[0];
+            const high=Number.isFinite(domain.maximum) ? Math.min(range[1],domain.maximum) : range[1];
+            const entry={{key,meta,lowValue:low,highValue:Math.max(low,high),stepValue:0}};
+            state.optimizeBounds=[entry];
+            // A finite candidate beyond both the default and displayed range.
+            const wider=Math.ceil(Math.max(meta.max,entry.highValue))+17;
+            cancelled=false;
+            optimizeBoundChipEdit={{key,field:'high'}};
+            applyOptimizeBoundChipEdit(key,'high',String(wider));
+            if (Number.isFinite(domain.maximum) && wider>domain.maximum) {{
+                assert.equal(cancelled,true,key);
+                assert.equal(entry.highValue,Math.max(low,high),key);
+            }} else {{
+                assert.equal(cancelled,false,key);
+                assert.equal(entry.highValue,wider,key);
+            }}
+            // Invalid finite/exclusive domain endpoints never change the value.
+            const before=entry.highValue;
+            for (const invalid of ['NaN','Infinity', ...(Number.isFinite(domain.minimum) ? [String(domain.minimum-1)] : []),
+                ...(domain.exclusive_minimum ? [String(domain.minimum)] : []),
+                ...(domain.exclusive_maximum ? [String(domain.maximum)] : []),
+                ...(field.types.includes('integer') ? ['2.5'] : [])]) {{
+                cancelled=false;
+                optimizeBoundChipEdit={{key,field:'high'}};
+                applyOptimizeBoundChipEdit(key,'high',invalid);
+                assert.equal(cancelled,true,key+' '+invalid);
+                assert.equal(entry.highValue,before,key);
+                updateOptimizeBoundSlider(key,'high',invalid);
+                assert.equal(entry.highValue,before,key+' slider '+invalid);
+            }}
+            checked++;
+        }}
+        assert.equal(checked,183);
+        // Catalog objects returned to the page do not expose mutable shared state.
+        const key='global.risk.total_wallet_exposure_limit_ratio';
+        optimizeEditorAdapter.boundField(key).domain.maximum=1.5;
+        assert.equal(optimizeEditorAdapter.boundField(key).domain.maximum,null);
+    """))
 
 
 def test_pb8_invalid_optimize_endpoints_are_clamped_even_with_runtime_metadata() -> None:
