@@ -393,6 +393,37 @@ def test_fresh_offer_selection_respects_exclusions(queue, monkeypatch):
         pool.select_offer(queue, settings)
 
 
+@pytest.mark.parametrize('runtime,mode,automatic,minimum', [
+    ('pb9', 'max', True, 12), ('pb9', 'conservative', True, 2),
+    ('pb8', 'max', True, 2), ('pb9', 'max', False, 4),
+])
+def test_automatic_native_max_offers_allow_parallel_preparation(queue, monkeypatch, runtime, mode, automatic, minimum):
+    """Native Max auto-sizing avoids serial-only CPUs within unchanged price limits."""
+    identifier = add_row(queue, 10)
+    queue.store.update(identifier, runtime=runtime, auto_cpu_workers=automatic, workers=4)
+    config = queue.store.read(identifier, 'input/optimize.json')
+    config.setdefault('optimize', {}).setdefault('gpu', {})['tuning_mode'] = mode
+    write_json(queue.store.directory(identifier) / 'input/optimize.json', config)
+    queue.update(pool_authorization={'runtime':runtime})
+    monkeypatch.setattr(pool, 'worker_compatible_jobs', lambda store, rows, **kwargs: rows)
+    monkeypatch.setattr(pool, 'VastCredentialStore', lambda *args: SimpleNamespace(secrets=lambda: {'api_key':'fake'}))
+    monkeypatch.setattr(pool, 'VastClient', lambda *args: object())
+    requests = []
+
+    def offers(client, state, **preferences):
+        """Capture provider constraints without any real rental or credentials."""
+        requests.append(preferences)
+        return []
+
+    monkeypatch.setattr(pool, 'search_host_offers', offers)
+    settings = RentalPreferences(min_cpu=2, max_price=.2).model_dump()
+    with pytest.raises(VastError):
+        pool.select_offer(queue, settings)
+    assert requests[0]['min_cpu'] == minimum
+    assert requests[0]['max_price'] == .2
+    assert settings['min_cpu'] == 2
+
+
 @pytest.mark.parametrize('operation', ['deadline', 'reserve', 'budget'])
 def test_controls_target_selected_lease_not_last_worker(queue, monkeypatch, operation):
     """Editing a job rental never adjusts another concurrently rented GPU."""

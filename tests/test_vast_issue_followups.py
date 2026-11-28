@@ -133,6 +133,60 @@ def test_log_failure_is_separate_from_job_failure(queue):
     assert queue.store.read('b'*32)['status'] == 'ready'
 
 
+@pytest.mark.parametrize('runtime', ['pb8', 'pb9'])
+def test_native_completed_log_updates_only_pb9_controller_progress(queue, tmp_path, monkeypatch, runtime):
+    """Native completed candidates unlock PB9 backups without changing legacy Exact units."""
+    import vast_jobs
+    monkeypatch.setattr(vast_jobs, 'PROJECT', tmp_path)
+    queue.store.update('b'*32, runtime=runtime)
+    raw = (b'2026-11-25T22:15:00Z INFO GPU optimizer progress | gen=32 phase=generation | '
+           b'completed=3968 screened=0 prefilter_rejected=0 pending=67 completed/s=1.4\n')
+    remote = SimpleNamespace(remote_root='/work/test', command=lambda *a, **kw: raw)
+    runner.sync_optimizer_log(remote, queue.store, 'b'*32)
+    row = queue.store.read('b'*32)
+    assert row.get('exact_completed', 0) == (3968 if runtime == 'pb9' else 0)
+
+
+@pytest.mark.parametrize('kind', ['optimizer', 'calibration'])
+def test_native_log_progress_drives_partial_collection_and_convergence(queue, tmp_path, monkeypatch, kind):
+    """An older worker reporting zero still reaches backups and stagnation checks for PB9."""
+    import vast_jobs
+    monkeypatch.setattr(vast_jobs, 'PROJECT', tmp_path)
+    identifier = 'a' * 32
+    queue.store.update(identifier, runtime='pb9', kind=kind, uploaded=True, worker_ready=True, started_at=100,
+        status='running', convergence_config={'convergence_enabled':True, 'convergence_min_exact':512,
+                            'convergence_patience':512, 'convergence_tolerance_pct':.25})
+    monkeypatch.setattr(runner, 'validate_intent', lambda value, _: value)
+    monkeypatch.setattr(runner, 'time', SimpleNamespace(time=lambda:1000, sleep=lambda _:None))
+    monkeypatch.setattr(runner, 'VastCredentialStore', lambda _:SimpleNamespace(secrets=lambda:{'api_key':'fake'}))
+    monkeypatch.setattr(runner, 'VastClient', lambda _:object())
+    monkeypatch.setattr(runner, 'owned_instance', lambda *a:{'id':7, 'actual_status':'running'})
+    monkeypatch.setattr('vast_runtime_metrics.sample_metrics', lambda *a:None)
+    raw = (b'2026-11-25T22:15:00Z INFO GPU optimizer progress | gen=32 phase=generation | '
+           b'completed=3968 screened=0 prefilter_rejected=0 pending=67\n')
+    collected = []
+    remote = SimpleNamespace(bootstrap=lambda _:None, remote_root='/work/test',
+        operation=lambda action:{'started':True, 'finished':False, 'exact_completed':0, 'gpu_candidates':0},
+        command=lambda *a, **kw:raw, collect=lambda final, **kw:collected.append(final))
+    monkeypatch.setattr(runner, 'WorkerConnection', lambda *a, **kw:remote)
+    monkeypatch.setattr(runner, 'import_results', lambda *a, **kw:{})
+
+    class Observed(BaseException):
+        """Exit the isolated controller after its verified snapshot reaches convergence."""
+
+    def observe(store, ident):
+        """Capture the same completion total used by the partial backup branch."""
+        assert store.read(ident)['exact_completed'] == 3968
+        raise Observed()
+
+    monkeypatch.setattr('vast_convergence.observe', observe)
+    if kind == 'calibration':
+        monkeypatch.setattr(runner.time, 'sleep', lambda _: (_ for _ in ()).throw(Observed()))
+    with pytest.raises(Observed):
+        runner.run_loop(queue.store, identifier)
+    assert collected == ([False] if kind == 'optimizer' else [])
+
+
 def test_lightweight_convergence_snapshot_is_bounded_and_validated():
     """Only finite one-to-three-axis objective rows cross the SSH boundary."""
     connection = object.__new__(WorkerConnection)
@@ -177,6 +231,73 @@ def test_runner_uses_lightweight_front_after_archive_budget(queue, monkeypatch):
 
     with pytest.raises(Reached):
         runner.run_loop(queue.store, identifier)
+
+
+def test_uploaded_unstarted_stop_skips_empty_collection(queue, monkeypatch):
+    """Replacing during upload preserves input without publishing empty stop results."""
+    identifier = 'a'*32
+    queue.store.update(identifier, uploaded=True, worker_ready=True, status='uploading')
+    queue.store.control(identifier, 'stop')
+    monkeypatch.setattr(runner, 'validate_intent', lambda value, _: value)
+    monkeypatch.setattr(runner, 'time', SimpleNamespace(time=lambda:1000, sleep=lambda _:None))
+    monkeypatch.setattr(runner, 'VastCredentialStore', lambda _:SimpleNamespace(secrets=lambda:{'api_key':'fake'}))
+    monkeypatch.setattr(runner, 'VastClient', lambda _:object())
+    monkeypatch.setattr(runner, 'owned_instance', lambda *a:{'id':7, 'actual_status':'running'})
+    remote = SimpleNamespace(bootstrap=lambda _:None, operation=lambda action:{'started':False})
+    monkeypatch.setattr(runner, 'WorkerConnection', lambda *a, **kw:remote)
+    monkeypatch.setattr(runner, 'stop_and_collect', lambda *a, **kw:pytest.fail('unstarted job must not collect'))
+    runner.run_loop(queue.store, identifier)
+    row = queue.store.read(identifier)
+    assert row['status'] == 'cancelled' and not row.get('stop_results_published')
+
+
+def test_native_gpu_front_stagnation_stops_without_cpu_validation(queue, tmp_path, monkeypatch):
+    """Native feasible Pareto snapshots and completed counters suffice for stopping."""
+    from vast_convergence import observe
+    import vast_jobs
+    monkeypatch.setattr(vast_jobs, 'PROJECT', tmp_path)
+    identifier = 'b'*32
+    queue.store.update(identifier, runtime='pb9', status='running',
+        convergence_config={'convergence_enabled':True, 'convergence_min_exact':512,
+                            'convergence_patience':512, 'convergence_tolerance_pct':.2})
+    front = queue.store.directory(identifier) / 'partial-results/optimize_results/native/pareto'
+    front.mkdir(parents=True)
+    write_json(front / 'point.json', {'config':{'config_version':'v9.0.0'},
+        'metrics':{'constraint_violation':0.0, 'liquidated':False,
+                   'unpenalized_objectives':[-1.5,-1.2]}})
+    for count, stopped in [(512, False), (1024, True)]:
+        raw = f'2026-11-25T22:15:00Z INFO GPU optimizer progress | gen=8 phase=generation | completed={count} screened=0 pending=0\n'.encode()
+        remote = SimpleNamespace(remote_root='/work/synthetic', command=lambda *a, **kw:raw)
+        runner.sync_optimizer_log(remote, queue.store, identifier)
+        assert observe(queue.store, identifier) is stopped
+    assert queue.store.read(identifier, 'control.json')['stop'] is True
+    assert not queue.store.read(identifier, 'control.json')['cleanup']
+
+
+def test_native_seed_phase_is_persisted_without_browser(queue, tmp_path, monkeypatch):
+    """Owned log sync alone carries initialization into both stop and display state."""
+    from vast_convergence import DEFAULTS, observe
+    import vast_jobs
+    monkeypatch.setattr(vast_jobs, 'PROJECT', tmp_path)
+    identifier = 'b' * 32
+    queue.store.update(identifier, runtime='pb9',
+        convergence_config={**DEFAULTS, 'convergence_enabled': True})
+    front = queue.store.directory(identifier) / 'partial-results/optimize_results/run/pareto'
+    front.mkdir(parents=True)
+    write_json(front / 'point.json', {'metrics': {
+        'constraint_violation': 0.0, 'unpenalized_objectives': [-1.5, -1.2],
+    }})
+    for count in (512, 2048, 7000):
+        raw = ('2026-11-25T22:15:00Z INFO GPU optimizer progress | gen=0 phase=seeds | '
+               f'completed={count} screened=0 pending={8192-count}\n').encode()
+        remote = SimpleNamespace(remote_root='/work/synthetic', command=lambda *a, **kw: raw)
+        runner.sync_optimizer_log(remote, queue.store, identifier)
+        state = queue.store.read(identifier)
+        assert state['throughput']['native_phase'] == 'seeds'
+        assert state['throughput']['exact_total'] == count
+        assert not observe(queue.store, identifier)
+        assert queue.store.read(identifier)['convergence']['phase'] == 'initializing'
+    assert not queue.store.read(identifier, 'control.json')['stop']
 
 
 def test_log_failure_cannot_prevent_final_collection(queue, monkeypatch):

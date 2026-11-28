@@ -1029,6 +1029,27 @@ def test_native_gpu_backend_keeps_population_and_pymoo_settings(native_page):
     assert not errors
 
 
+@pytest.mark.parametrize('objective_count', [1,2,3])
+def test_native_cloud_population_auto_roundtrips_without_pinning_template_default(native_page, objective_count):
+    """Auto and explicit values survive the real GPU editor's change events."""
+    page, source, errors, calls, saved = native_page
+    source['optimize']['scoring'] = source['optimize']['scoring'][:objective_count]
+    _open_new_native_draft(page)
+    page.locator('#opted-opt-backend').select_option('gpu')
+    page.locator('#opted-execution').select_option('vast')
+    assert not page.locator('#opted-pymoo-population-mode option[value="auto"]').is_disabled()
+    page.locator('#opted-pymoo-population-mode').select_option('auto')
+    assert 'after GPU rental' in page.locator('#opted-pymoo-population-size-auto').input_value()
+    assert page.evaluate('collectEditorConfig().config.optimize.population_size') is None
+    page.locator('#opted-pymoo-population-mode').select_option('value')
+    page.locator('#opted-pymoo-population-size').fill('128')
+    page.locator('#opted-pymoo-population-size').press('Tab')
+    assert page.evaluate('collectEditorConfig().config.optimize.population_size') == 128
+    page.locator('#opted-pymoo-population-mode').select_option('auto')
+    assert page.evaluate('collectEditorConfig().config.optimize.population_size') is None
+    assert not errors
+
+
 def test_native_result_opens_pb9_pareto_explorer(native_page):
     """The PB9 Results action navigates to the Explorer with the PB9 generation."""
     page, source, errors, calls, saved = native_page

@@ -208,10 +208,11 @@ def queued_gpu_previews(queue, offer: dict, *, limit: int = 100, runtime: str = 
             sizing['population_size'] = sizing['population_size'] or optimize.get('population_size')
             item.update(
                 mode=('auto' if tuning['automatic'].get('population_size') else 'configured'),
+                selection_pending=runtime == 'pb9' and bool(tuning['automatic'].get('population_size')),
                 auto=sizing,
                 candidate_bars_per_largest_scenario=tuning.get('largest_candidate_bars'),
                 dispatch=dispatch_preview(prepared),
-                measurements=matching_measured_profiles(frozen, offer),
+                measurements=[] if runtime == 'pb9' else matching_measured_profiles(frozen, offer),
             )
         except (OSError, ValueError, TypeError, KeyError) as exc:
             _log(SERVICE, f"GPU rental preview unavailable for {row['id']}: {type(exc).__name__}", level='WARNING')

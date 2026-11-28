@@ -6,9 +6,9 @@ PB9 start, and the live APIs call ``check_account_conflict`` (under
 ``account_lock``) before enabling an instance. A conflict is always rejected;
 this module never stops, signals or rewrites another bot.
 
-Only non-secret instance metadata is inspected: ``config.json`` account names
-and PBGui ``enabled_on`` targets. Credential files are never opened, and this
-module neither logs nor imports PBRun.
+Only instance account/assignment metadata and committed Cluster state are
+inspected. Credential files are never opened, and this module neither logs
+nor imports PBRun.
 """
 
 from __future__ import annotations
@@ -170,19 +170,51 @@ def _running_reference(references: dict[str, tuple[str, str]]) -> tuple[str, str
     return None
 
 
+def _committed_cluster_desired(pbgdir: Path) -> dict:
+    """Read a verified publication without rebuilding state or acquiring writer locks."""
+    from master.cluster_state import ClusterStateError, _read_committed_materialized_state
+
+    try:
+        return _read_committed_materialized_state(
+            pbgdir / "data" / "cluster", optimistic=True)["desired_state"]
+    except (OSError, ValueError, TypeError, ClusterStateError):
+        # Missing, foreign or partially published state cannot relax ownership.
+        return {}
+
+
+def _cluster_confirms_stopped(desired: dict, generation: str, directory: Path) -> bool:
+    """Allow only explicit, unconflicted stops at least as new as local metadata."""
+    key = "instances" if generation == "pb7" else generation + "_instances"
+    instances = desired.get(key)
+    record = instances.get(directory.name) if isinstance(instances, dict) else None
+    if (not isinstance(record, dict) or record.get("desired_state") != "stopped"
+            or record.get("conflicted", False) is not False):
+        return False
+    config = _read_object(directory / ("pbgui.json" if generation == "pb9" else "config.json"))
+    metadata = config if generation == "pb9" else config.get("pbgui") if isinstance(config, dict) else None
+    if not isinstance(metadata, dict):
+        return False
+    versions = [str(value) for value in (record.get("version"), metadata.get("version"))]
+    if any(not value.isascii() or not value.isdecimal() or len(value) > 32 for value in versions):
+        return False
+    return int(versions[0]) >= int(versions[1])
+
+
 def check_account_conflict(pbgdir, user, runtime, instance_path) -> None:
     """Raise ``AccountConflictError`` when another generation owns ``user``.
 
     Instances of the other two generations below ``pbgdir/data`` conflict when
     they name the same account and are enabled on any host, when their metadata
     cannot prove they are disabled, or when a disabled one still has a live
-    process. Disabled, stale configs do not block. Instances of ``runtime``
-    itself and ``instance_path`` are never inspected. Read-only.
+    process. A verified Cluster stop supersedes stale enabled metadata, while
+    retaining the live-process check. Disabled, stale configs do not block.
+    Instances of ``runtime`` itself and ``instance_path`` are never inspected. Read-only.
     """
     account = _account(user)
     generation = _generation(runtime)
     own = _real(instance_path) if instance_path else ""
     dormant: dict[str, tuple[str, str]] = {}
+    desired = None
     for other, (folder, label, process_config) in _RUNTIMES.items():
         if other == generation:
             continue
@@ -207,7 +239,12 @@ def check_account_conflict(pbgdir, user, runtime, instance_path) -> None:
             state = _instance_state(other, directory)
             if state is None or state[0] != account:
                 continue
-            if state[1] is False:
+            cluster_stopped = False
+            if state[1] is True:
+                if desired is None:
+                    desired = _committed_cluster_desired(Path(pbgdir))
+                cluster_stopped = _cluster_confirms_stopped(desired, other, directory)
+            if state[1] is False or cluster_stopped:
                 for path in (directory / process_config, Path(_real(directory)) / process_config):
                     dormant[str(path)] = (other, directory.name)
                 continue

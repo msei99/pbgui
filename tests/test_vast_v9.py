@@ -79,11 +79,13 @@ def test_unknown_worker_profile_never_uses_pb8(value):
 def test_native_published_profile_is_bound_to_reviewed_digest_and_source():
     """Native rentals use the exact verified native image, independently of PB8."""
     profile = worker_profile('pb9').require_published()
-    assert profile.image == 'ghcr.io/msei99/pbgui-pb9-worker@sha256:e3459cbbf12b23bfc66854f5f1a03640cf301a2b25272a296bbc39cb0efc54ec'
+    assert profile.image == 'ghcr.io/msei99/pbgui-pb9-worker@sha256:1066828d93c7d002194ae6017a0b4be30f978f00476841b61f7f70aab1990961'
     assert profile.revision == '9004fcd799586a217c65d6d71500b2672694687f'
     assert profile.image != worker_profile('pb8').image
+    from vast_calibration import calibration_worker_available
+    assert calibration_worker_available(profile.image, protocol=6)
     from vast_image_layers import IMAGE_LAYERS
-    assert len(IMAGE_LAYERS[profile.image]) == 80
+    assert len(IMAGE_LAYERS[profile.image]) == 84
     assert all(size > 0 for size in IMAGE_LAYERS[profile.image].values())
 
 
@@ -92,6 +94,7 @@ def test_previous_pb9_rental_identity_survives_worker_update():
     from vast_jobs import SUPPORTED_RENTAL_IMAGE_REVISIONS
     previous = 'ghcr.io/msei99/pbgui-pb9-worker@sha256:9a8a4bbb6c5dfb8f927e1652dd52894da83f4bff03b74d0422814d0b3941d99b'
     assert SUPPORTED_RENTAL_IMAGE_REVISIONS[previous] == '1b5805ed52c9fdf8eab6d21ed938e2c73edda85b'
+    assert SUPPORTED_RENTAL_IMAGE_REVISIONS['ghcr.io/msei99/pbgui-pb9-worker@sha256:e3459cbbf12b23bfc66854f5f1a03640cf301a2b25272a296bbc39cb0efc54ec'] == worker_profile('pb9').revision
 
 
 def test_native_calibration_rejects_before_credentials_or_provider(tmp_path, monkeypatch):
@@ -99,6 +102,7 @@ def test_native_calibration_rejects_before_credentials_or_provider(tmp_path, mon
     from fastapi import HTTPException
     from vast_calibration import calibration_worker_available, NATIVE_CALIBRATION_UNAVAILABLE
     monkeypatch.setattr('vast_calibration.NATIVE_CALIBRATION_IMAGES', frozenset())
+    monkeypatch.setattr('vast_calibration.PIPELINE_CALIBRATION_IMAGES', frozenset())
     assert worker_profile('pb9').published
     assert not calibration_worker_available(worker_profile('pb9').image)
     assert not calibration_worker_available(worker_profile('pb9').image, protocol=4)
@@ -184,7 +188,7 @@ def test_native_build_context_shares_recipe_and_excludes_private_files(tmp_path)
     """Only allowlisted public files enter the Docker context, including its shared worker."""
     from setup.vast_gpu_benchmark.build_worker_context import prepare
     context=prepare('pb9',tmp_path/'worker')
-    assert sorted(p.name for p in context.iterdir())==['Dockerfile','cloud_worker.py','optimize_cli.py','pb9_optimize_options.py','run.py','vast_native_calibration.py','verify_native_calibration.py','worker_candidate.json']
+    assert sorted(p.name for p in context.iterdir())==['Dockerfile','cloud_worker.py','optimize_cli.py','pb9_optimize_options.py','run.py','vast_native_calibration.py','vast_native_pipeline.py','verify_native_calibration.py','verify_native_pipeline.py','worker_candidate.json']
     candidate=json.loads((context/'worker_candidate.json').read_text())
     assert candidate['base_revision']==worker_profile('pb9').revision
     assert candidate['runtime']=='pb9'
@@ -192,7 +196,7 @@ def test_native_build_context_shares_recipe_and_excludes_private_files(tmp_path)
     assert candidate['upstream_repository']==worker_profile('pb9').repository
     recipe=(context/'Dockerfile').read_text()
     assert 'COPY cloud_worker.py /opt/pbgui/worker.py' in recipe
-    assert 'COPY optimize_cli.py pb9_optimize_options.py vast_native_calibration.py /opt/pbgui/' in recipe
+    assert 'COPY optimize_cli.py pb9_optimize_options.py vast_native_calibration.py vast_native_pipeline.py verify_native_calibration.py verify_native_pipeline.py /opt/pbgui/' in recipe
     assert 'ENV PBGUI_WORKER_RUNTIME=pb9' in (context/'Dockerfile').read_text()
     assert (context/'cloud_worker.py').read_bytes()==(ROOT/'setup/vast_gpu_benchmark/cloud_worker.py').read_bytes()
 
@@ -242,6 +246,27 @@ def test_native_gpu_tuning_keeps_native_fields_and_explicit_policy():
     assert len(record['fingerprint'])==64
 
 
+def test_native_max_cannot_be_disabled_by_fixed_calibration(monkeypatch):
+    """Conservative cohort evidence cannot replace native adaptive Max execution."""
+    from vast_pb9 import resolve_gpu_settings
+    import vast_calibration
+    config=json.loads((ROOT/'tests/fixtures/pb9_optimize_metadata.json').read_text())['template']
+    config['optimize'].update(backend='gpu', population_size=None)
+    config['optimize']['gpu'].update(tuning_mode='max', batch_size=None)
+    source=json.loads(json.dumps(config))
+
+    def forbidden(*args, **kwargs):
+        """A fixed-cohort lookup has no authority over adaptive Max sizing."""
+        pytest.fail('Max mode must not use fixed-cohort calibration')
+
+    monkeypatch.setattr(vast_calibration.CalibrationProfiles, 'match', forbidden)
+    for override in (None, {'population_size':512,'batch_size':512,'max_dispatch_candidate_bars':500000000}):
+        record=resolve_gpu_settings(config,{'hardware':{'vram_bytes':12*1024**3}},
+                                    {'gpu_name':'RTX 3060'},override)
+        assert config == source
+        assert record['applied_by'] == 'native_pb9'
+
+
 def test_native_snapshot_contract_rejects_legacy_fields():
     """Frozen native jobs are checked independently of the local CUDA/runtime installation."""
     from vast_pb9 import snapshot_errors
@@ -266,7 +291,8 @@ def test_native_rental_sizing_retains_authored_audit_and_retries_from_source():
         record=resolve_gpu_settings(launch,{'hardware':{'gpu':'fixture'}},{'gpu_name':'fixture'},override)
         assert record['preserved']==source['optimize']['gpu']
         assert record['automatic']['population_size']==6656
-        assert record['automatic']['tuning_mode']=='off'
+        assert 'tuning_mode' not in record['automatic']
+        assert launch['optimize']['gpu']['tuning_mode']=='conservative'
         assert launch['optimize']['population_size']==6656
         assert not {'population_size','exact_workers'} & launch['optimize']['gpu'].keys()
         results.append((launch,record))

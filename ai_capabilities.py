@@ -1043,6 +1043,11 @@ class AICapabilityService:
                 "metric_sets": get_optimize_metric_sets(),
             }
         if version == 'v9':
+            # Present the same new-draft Auto intent as the graphical editor.
+            # Never mutate the native metadata cache or an existing config.
+            selected = copy.deepcopy(selected)
+            if isinstance(selected.get('template'), dict):
+                selected['template'].setdefault('optimize', {})['population_size'] = None
             # Native strategy specifications duplicate large per-path registries.
             # Keep the complete template and metric catalog readable by default;
             # expose the remaining installed metadata through bounded sections.
@@ -5125,7 +5130,7 @@ class AICapabilityService:
         return self._native_optimizer_specs([
             {'name': 'get_vast_optimizer_job', 'description': 'Read one real cloud optimizer job by the job_id returned on approval, matching the current version. Set open_log=true to open its existing shared GUI log on the same PB8/PB9 page. A rental receipt does not prove optimization has started.', 'schema': self._object_schema({'version': {'type': 'string', 'enum': ['v8', 'v9']}, 'job_id': {'type': 'string', 'pattern': '^[0-9a-f]{32}$'}, 'open_log': {'type': 'boolean'}}, ['version', 'job_id'])},
             {'name': 'list_optimizer_queue', 'description': 'Read the actual local PB8/PB9 optimizer queue for the current version. Cloud jobs use get_vast_optimizer_job; never substitute a local queue ID for a cloud job.', 'schema': self._object_schema({'version': {'type': 'string', 'enum': ['v8', 'v9']}, 'limit': {'type': 'integer', 'minimum': 1, 'maximum': 100}}, ['version'])},
-            {'name': 'propose_pb9_optimizer_config', 'description': 'Propose a complete native PB9 optimizer config. Read PB9 template/metadata and current config first. Explicit user review saves only; never starts, queues, rents or changes live bots. Preserve paths and account identity. Use native Global/Portfolio and metric names.', 'schema': self._object_schema({'name': {'type': 'string'}, 'config': {'type': 'object'}}, ['name', 'config']), 'effect': 'draft'},
+            {'name': 'propose_pb9_optimizer_config', 'description': 'Propose a complete native PB9 optimizer config. Read PB9 template/metadata and current config first. Explicit user review saves only; never starts, queues, rents or changes live bots. Preserve paths and account identity. Use native Global/Portfolio and metric names. For new configs retain Auto/null population and native Auto batch/search cohort unless the user requests fixed GPU sizes. Read the PBGui template rather than pinning the native template population of 128.', 'schema': self._object_schema({'name': {'type': 'string'}, 'config': {'type': 'object'}}, ['name', 'config']), 'effect': 'draft'},
             *loop_tool_specs(),
             *[dict(spec, versions=["v9"], name=spec["name"].replace("ai_loop", "pb9_ai_loop"), description=spec["description"].replace("PB8", "PB9")) for spec in loop_tool_specs() if "ai_loop" in spec["name"]],
             *bot_log_tool_specs(),

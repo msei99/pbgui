@@ -9,6 +9,7 @@ from __future__ import annotations
 import fcntl
 import hashlib
 import json
+import math
 from datetime import date
 import os
 import re
@@ -237,7 +238,15 @@ def health() -> dict:
             pci_device_id = value[0].upper()
     except (OSError, subprocess.SubprocessError):
         pass
-    return {"protocol": 1, "revision": Path("/opt/pb8-revision").read_text().strip(),
+    cpu_model = ''
+    try:
+        for line in Path('/proc/cpuinfo').read_text()[:65536].splitlines():
+            if line.startswith('model name') and ':' in line:
+                cpu_model = line.split(':', 1)[1].strip()[:256]
+                break
+    except OSError:
+        pass
+    return {"cpu_model": cpu_model, "protocol": 1, "revision": Path("/opt/pb8-revision").read_text().strip(),
             "gpu": torch.cuda.get_device_name(0), "cpu_cores": cpus,
             "vram_bytes": properties.total_memory,
             "compute_capability": f'{properties.major}.{properties.minor}',
@@ -250,13 +259,18 @@ def stop_process(process: subprocess.Popen) -> None:
     if process.poll() is not None:
         process.wait()
         return
-    for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGKILL):
+    # Native PB9 drains complete candidates and saves its checkpoint after
+    # SIGINT. A measured wide suite needs more than PB8's ten-second grace.
+    # Keep forced termination bounded and the independent rental guard active.
+    interrupt_grace = 60 if os.environ.get('PBGUI_WORKER_RUNTIME', 'pb8') == 'pb9' else 10
+    for sig, timeout in ((signal.SIGINT, interrupt_grace),
+                         (signal.SIGTERM, 10), (signal.SIGKILL, 10)):
         try:
             os.killpg(process.pid, sig)
         except ProcessLookupError:
             break
         try:
-            process.wait(timeout=10)
+            process.wait(timeout=timeout)
             break
         except subprocess.TimeoutExpired:
             continue
@@ -517,12 +531,19 @@ def gpu_memory_used_bytes() -> int | None:
         return None
 
 
-def calibration_failure_reason(log_path: Path) -> str | None:
+def calibration_failure_reason(log_path: Path, *, strict=False) -> str | None:
     """Classify only the bounded CUDA capacity failure used for safe fallback."""
     try:
         with log_path.open('rb') as stream:
             stream.seek(max(0, log_path.stat().st_size - 1024 * 1024))
             text = stream.read().decode(errors='replace').lower()
+        if strict:
+            # Generic host MemoryError after a GPU log line is not a CUDA OOM.
+            pattern = (r'(?:^|\n)(?:torch\.cuda\.outofmemoryerror:'
+                       r'|cupy\.cuda\.memory\.outofmemoryerror:'
+                       r'|torch\.outofmemoryerror:\s*cuda out of memory'
+                       r'|runtimeerror:\s*(?:cuda out of memory|cuda error:\s*out of memory))')
+            return 'vram_limit' if re.search(pattern, text) else None
         return 'vram_limit' if 'out of memory' in text and ('cuda' in text or 'gpu' in text) else None
     except OSError:
         return None
@@ -572,18 +593,37 @@ def seed_calibration_case_caches(output: Path, case_root: Path, exchanges: list[
         shutil.copy2(original, destination)
 
 
+def gpu_power_sample():
+    """Sample GPU power/utilization without changing clocks or power limits."""
+    try:
+        raw = subprocess.check_output(
+            ['nvidia-smi', '--query-gpu=power.draw,utilization.gpu', '--format=csv,noheader,nounits'],
+            text=True, timeout=5).strip().split(',')
+        power, utilization = map(float, raw)
+        if math.isfinite(power) and power >= 0 and math.isfinite(utilization) and 0 <= utilization <= 100:
+            return power, utilization
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    return None
+
+
 def run_calibration(config: dict, hardware: dict, environment: dict, plan: dict) -> dict:
     """Run bounded fresh-process population probes on one immutable input."""
     protocol = plan.get('protocol')
     native = str(config.get('config_version', '')).startswith('v9.')
-    if native != (protocol == 5):
+    pipeline = protocol in (6, 7)
+    if native != (protocol in (5, 6, 7)):
         raise ValueError('Calibration protocol does not match worker runtime')
     if native:
         # SSH starts the control script from /work/pbgui, while generation-
         # specific helpers are immutable files baked into the native image.
         sys.path.insert(0, '/opt/pbgui')
         from vast_native_calibration import native_calibration_progress, NativeCohortReader
-    if protocol in (4, 5):
+        if pipeline:
+            from vast_native_pipeline import (validate_plan, pipeline_decision, NativePipelineReader)
+    if pipeline:
+        validate_plan(plan)
+    elif protocol in (4, 5):
         configurable_calibration_plan(plan)
     else:
         if (protocol != 3 or plan.get('populations') != [4096, 8192]
@@ -600,18 +640,22 @@ def run_calibration(config: dict, hardware: dict, environment: dict, plan: dict)
     output.mkdir(exist_ok=True)
     combined_log = output / 'optimizer.log'
     while True:
-        decision = (configurable_calibration_decision(cases, plan) if protocol in (4, 5)
+        decision = (pipeline_decision(cases, plan) if pipeline else
+                    configurable_calibration_decision(cases, plan) if protocol in (4, 5)
                     else calibration_decision(cases))
-        population = decision['next_population']
+        chosen_case = decision.get('next_case') if pipeline else None
+        population = chosen_case['population_size'] if chosen_case else (None if pipeline else decision['next_population'])
+        case_key = chosen_case['id'] if chosen_case else str(population)
+        width = chosen_case['requested_batch_size'] if chosen_case else population
         if population is None:
-            recommendation = decision.get('recommended_population')
+            recommendation = decision.get('recommended_case') if pipeline else decision.get('recommended_population')
             stop_reason = decision.get('stop_reason')
             break
         if (ROOT / 'stop').exists() or time.time() >= json.loads((GUARD_ROOT / 'guard.json').read_text())['deadline'] - 240:
             cancelled = True
             stop_reason = 'user_cancelled' if (ROOT / 'stop').exists() else 'rental_deadline'
             break
-        previous_population = max((int(key) for key in cases), default=0)
+        previous_population = (0 if pipeline else max((int(key) for key in cases), default=0))
         if previous_population:
             previous = cases[str(previous_population)]
             baseline = int(previous.get('baseline_vram_bytes') or 0)
@@ -623,7 +667,7 @@ def run_calibration(config: dict, hardware: dict, environment: dict, plan: dict)
                     recommendation = previous_population
                     stop_reason = 'vram_limit'
                     break
-        case_root = ROOT / 'calibration-cases' / str(population)
+        case_root = ROOT / 'calibration-cases' / case_key
         case_root.mkdir(parents=True, exist_ok=False)
         seed_calibration_case_caches(output, case_root, config['backtest']['exchanges'])
         case_config = json.loads(json.dumps(config))
@@ -632,7 +676,12 @@ def run_calibration(config: dict, hardware: dict, environment: dict, plan: dict)
         optimize['population_size'] = population
         gpu = optimize.setdefault('gpu', {})
         if str(case_config.get('config_version','')).startswith('v9.'):
-            gpu.update(batch_size=population,tuning_mode='off')
+            if pipeline:
+                optimize['seed'] = plan['seed']
+                gpu.update(batch_size=width, tuning_mode=chosen_case['tuning_mode'],
+                           search_cohort_size=chosen_case['search_cohort_size'])
+            else:
+                gpu.update(batch_size=population,tuning_mode='off')
             case_config.setdefault('logging', {})['level'] = 'info'
         else:
             gpu.update(population_size=population, batch_size=population, auto_lean_parallelism=False)
@@ -645,7 +694,10 @@ def run_calibration(config: dict, hardware: dict, environment: dict, plan: dict)
         peak_vram = baseline_vram
         last_memory_sample = 0.0
         case_log = case_root / 'optimizer.log'
-        native_reader = NativeCohortReader(population) if native else None
+        native_reader = (NativePipelineReader(chosen_case, minimum_cohorts=2) if protocol == 7 else
+                         NativePipelineReader(chosen_case) if pipeline else
+                         NativeCohortReader(population) if native else None)
+        power_samples = []
         with case_log.open('ab') as log, combined_log.open('ab') as combined:
             combined.write((f'PBGUI calibration case | population={population}\n').encode())
             combined.flush()
@@ -656,6 +708,8 @@ def run_calibration(config: dict, hardware: dict, environment: dict, plan: dict)
                 start_new_session=True,
             )
             requested_stop = False
+            timed_out = False
+            frozen_progress = None
             try:
                 while process.poll() is None:
                     mirrored_bytes = mirror_log_delta(case_log, combined, mirrored_bytes)
@@ -663,21 +717,37 @@ def run_calibration(config: dict, hardware: dict, environment: dict, plan: dict)
                         current_vram = gpu_memory_used_bytes()
                         if current_vram is not None:
                             peak_vram = current_vram if peak_vram is None else max(peak_vram, current_vram)
+                        if pipeline:
+                            power = gpu_power_sample()
+                            if power is not None:
+                                power_samples.append(power)
                         last_memory_sample = time.monotonic()
-                    progress = (native_calibration_progress(case_log, reader=native_reader) if native else
+                    progress = (native_reader.read(case_log) if pipeline else
+                                native_calibration_progress(case_log, reader=native_reader) if native else
                                 calibration_generation_profile(case_log) if protocol == 4
                                 else calibration_progress(case_log))
+                    if pipeline:
+                        write_record(ROOT / 'calibration-result.json', {
+                            'schema': 1, 'protocol': protocol, 'status': 'running', 'cases': cases,
+                            'active_case': chosen_case, 'active_progress': progress or {},
+                            'updated_at': time.time()})
+                        if native_reader.failed:
+                            stop_reason = 'invalid_evidence'
+                            break
                     if ((native and progress and progress['rate_window_seconds'] >= plan['sample_seconds'])
                             or (protocol == 4 and progress and progress.get('all_dispatches_full')
                          and progress.get('dispatch_batch_size') == population)
-                            or (protocol not in (4, 5) and progress and progress.get('source') == 'heartbeat'
+                            or (protocol not in (4, 5, 6, 7) and progress and progress.get('source') == 'heartbeat'
                                 and progress.get('valid')
                                 and (protocol < 3 or (progress.get('dispatch_batch_size') == population
                                                      and type(progress.get('candidate_bars')) is int
                                                      and progress['candidate_bars'] > 0)))):
                         requested_stop = True
+                        if pipeline:
+                            frozen_progress = dict(progress)
                         break
-                    if time.monotonic() - case_started >= (plan['case_timeout_seconds'] if protocol in (4, 5) else 390):
+                    if time.monotonic() - case_started >= (plan['case_timeout_seconds'] if protocol in (4, 5, 6, 7) else 390):
+                        timed_out = True
                         requested_stop = True
                         break
                     if (ROOT / 'stop').exists() or time.time() >= json.loads((GUARD_ROOT / 'guard.json').read_text())['deadline'] - 240:
@@ -692,7 +762,11 @@ def run_calibration(config: dict, hardware: dict, environment: dict, plan: dict)
                 else:
                     process.wait()
                 mirror_log_delta(case_log, combined, mirrored_bytes)
-        progress = (native_calibration_progress(case_log, reader=native_reader) if native else
+        # A controlled stop can append an interrupted cohort. It must not
+        # replace the already completed, accepted measurement window.
+        progress = (frozen_progress if pipeline and frozen_progress is not None else
+                    native_reader.read(case_log) if pipeline else
+                    native_calibration_progress(case_log, reader=native_reader) if native else
                     calibration_generation_profile(case_log) if protocol == 4
                     else calibration_progress(case_log)) or {}
         case_valid = bool(progress.get('valid')) and not cancelled
@@ -705,7 +779,7 @@ def run_calibration(config: dict, hardware: dict, environment: dict, plan: dict)
                           and type(progress.get('candidate_bars')) is int
                           and progress['candidate_bars'] > 0
                           and (protocol != 4 or progress.get('all_dispatches_full') is True))
-        cases[str(population)] = {
+        cases[case_key] = {
             **progress, 'population_size': population,
             'tested_dispatch_limit': gpu.get('max_dispatch_candidate_bars'),
             'wall_seconds': time.monotonic() - case_started,
@@ -716,13 +790,38 @@ def run_calibration(config: dict, hardware: dict, environment: dict, plan: dict)
             'peak_vram_bytes': peak_vram,
         }
         if native:
-            cases[str(population)]['requested_batch_size'] = population
+            cases[case_key]['requested_batch_size'] = width
+        if pipeline:
+            cases[case_key].update(chosen_case)
+            if power_samples:
+                cases[case_key]['power_mean_watts'] = sum(x[0] for x in power_samples) / len(power_samples)
+                cases[case_key]['power_peak_watts'] = max(x[0] for x in power_samples)
+                cases[case_key]['gpu_utilization_mean_pct'] = sum(x[1] for x in power_samples) / len(power_samples)
+                cases[case_key]['power_samples'] = len(power_samples)
         if not cancelled and not case_valid:
-            failure_reason = calibration_failure_reason(case_log)
-            if failure_reason == 'vram_limit' and previous_population:
+            failure_reason = (calibration_failure_reason(case_log, strict=True) if protocol == 7
+                              else calibration_failure_reason(case_log))
+            if protocol == 7:
+                if stop_reason != 'invalid_evidence':
+                    stopped_on_timeout = timed_out and process.returncode in (
+                        -signal.SIGTERM, -signal.SIGINT, -signal.SIGKILL, 130, 143)
+                    stop_reason = failure_reason or ('case_timeout' if stopped_on_timeout else 'invalid_evidence')
+            elif pipeline:
+                stop_reason = failure_reason or ('case_timeout' if time.monotonic() - case_started >= plan['case_timeout_seconds'] else 'invalid_evidence')
+            if not pipeline and failure_reason == 'vram_limit' and previous_population:
                 cases.pop(str(population), None)
                 recommendation = previous_population
                 stop_reason = failure_reason
+        if protocol == 7 and not cancelled and not case_valid and stop_reason in {'vram_limit', 'case_timeout'}:
+            from vast_native_pipeline import failed_case
+            cases[case_key] = failed_case(chosen_case, stop_reason, process.returncode)
+            write_record(ROOT / 'calibration-result.json', {
+                'schema': 1, 'protocol': protocol, 'status': 'running', 'hardware': hardware,
+                'cases': cases, 'updated_at': time.time(),
+            })
+            stop_reason = None
+            shutil.rmtree(case_root, ignore_errors=True)
+            continue
         write_record(ROOT / 'calibration-result.json', {
             'schema': 1, 'protocol': protocol, 'status': 'running', 'hardware': hardware,
             'cases': cases, 'updated_at': time.time(),
@@ -732,14 +831,16 @@ def run_calibration(config: dict, hardware: dict, environment: dict, plan: dict)
         shutil.rmtree(case_root, ignore_errors=True)
     if cancelled:
         cases = {key: value for key, value in cases.items() if value.get('valid')}
-    rates = {int(key): float(value['rate_per_second']) for key, value in cases.items()
+    rates = {(key if pipeline else int(key)): float(value['rate_per_second']) for key, value in cases.items()
              if value.get('valid') and isinstance(value.get('rate_per_second'), (int, float))}
-    if recommendation is None and rates and stop_reason in {'rental_deadline', 'maximum_safety_limit'}:
+    if not pipeline and recommendation is None and rates and stop_reason in {'rental_deadline', 'maximum_safety_limit'}:
         recommendation = max(rates, key=rates.get)
     result = {
         'schema': 1, 'protocol': protocol,
         'status': ('cancelled' if stop_reason == 'user_cancelled' else 'completed' if recommendation else 'failed'),
-        'hardware': hardware, 'cases': cases, 'population_size': recommendation,
+        'hardware': hardware, 'cases': cases,
+        'population_size': (recommendation['population_size'] if pipeline and recommendation else recommendation),
+        **({'selected_case_id': recommendation['id']} if pipeline and recommendation else {}),
         'stop_reason': stop_reason, 'wall_seconds': time.monotonic() - started, 'finished_at': time.time(),
     }
     write_record(ROOT / 'calibration-result.json', result)

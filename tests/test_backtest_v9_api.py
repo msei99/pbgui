@@ -667,6 +667,51 @@ def test_new_backtest_and_run_handoff_default_to_same_pbgui_source(native,monkey
     assert bt._read(bt._job_path(job,'.config.json'))['backtest']['ohlcv_source_dir']==chosen_source
 
 
+def test_cloud_pareto_local_handoff_keeps_local_candles_through_draft_and_queue(native, monkeypatch):
+    """A cloud result's worker path never reaches a local backtest snapshot."""
+    from api.optimize_v9 import NativeOptimizeEngine
+    source, _, root = native
+    source['backtest'].update(offline=True,
+        ohlcv_source_dir='/work/pbgui/jobs/' + 'a' * 32 + '/input/ohlcv')
+    original = copy.deepcopy(source)
+    engine = NativeOptimizeEngine()
+    engine.PBGDIR = root
+    monkeypatch.setattr(engine, 'get_pbgui_data_path', lambda _session: {'path': bt._pbgui_data_path()})
+    monkeypatch.setattr(engine.native, 'result_config', lambda record: copy.deepcopy(record['config']))
+    candidate = engine._result_record_config({'result_version': 1, 'config': source})
+    token = operation('draft_create', {'config': candidate}, owner='alice')['draft_id']
+    draft = operation('draft_get', id=token, owner='alice')['config']
+    operation('save', {'config': draft}, name='cloud-candidate')
+    job = operation('enqueue', {'name': 'cloud-candidate', 'config': draft})['filename']
+    snapshot = bt._read(bt._job_path(job, '.config.json'))
+    assert snapshot['backtest']['ohlcv_source_dir'] == bt._pbgui_data_path()
+    assert snapshot['backtest']['offline'] is True
+    assert snapshot['bot'] == source['bot']
+    assert source == original
+
+
+def test_cloud_result_source_stays_local_through_backtest_draft_and_queue(native, monkeypatch):
+    """Shared result restoration reaches the saved snapshot without copying candles."""
+    from api.optimize_v9 import NativeOptimizeEngine
+    source, _, root = native
+    source['backtest']['ohlcv_source_dir'] = '/work/pbgui/jobs/' + 'a' * 32 + '/input/ohlcv'
+    before = copy.deepcopy(source)
+    engine = NativeOptimizeEngine()
+    local = str(root / 'local-candles')
+    monkeypatch.setattr(engine, 'get_pbgui_data_path', lambda _session: {'path': local})
+    monkeypatch.setattr(engine.native, 'result_config', lambda record: copy.deepcopy(record['config']))
+    config = engine._result_record_config({'result_version': 1, 'config': source})
+    token = operation('draft_create', {'config': config}, owner='alice')['draft_id']
+    draft = operation('draft_get', id=token, owner='alice')['config']
+    operation('save', {'config': draft}, name='cloud-candidate')
+    job = operation('enqueue', {'name': 'cloud-candidate', 'config': draft})['filename']
+    snapshot = bt._read(bt._job_path(job, '.config.json'))
+    assert snapshot['backtest']['ohlcv_source_dir'] == local
+    assert snapshot['bot'] == source['bot']
+    assert source == before
+    assert not Path(local).exists()
+
+
 def test_missing_offline_metadata_leaves_queue_and_snapshot_unchanged(native,monkeypatch):
     """Readiness failures return a useful conflict and do not consume a process slot."""
     source,_,_=native

@@ -115,11 +115,15 @@ class NativeOptimizeEngine(OptimizeEngine):
                 additions.update(filter_starting_configs=False, compress_starting_configs=None)
             return super()._reset_queue_item(filename, {**additions, **options})
 
-    def get_pareto_file(self, path: str, session=Depends(require_auth)):
-        """Convert a managed native result record before handing it to config consumers."""
-        result = super().get_pareto_file(path, session)
-        result['config'] = self.native.result_config(result['config'])
-        return result
+    def _result_record_config(self, record):
+        """Decode native result envelopes before checking their saved window plan."""
+        return super()._result_record_config(self.native.result_config(record))
+
+    def _extract_result_config(self, data):
+        """Project result metadata for listings without invoking the native runtime."""
+        if isinstance(data, dict) and isinstance(data.get('config'), dict):
+            data = data['config']
+        return super()._extract_result_config(data)
 
     def migrate_v7(self, body, session=Depends(require_auth)):
         """Never expose the inherited PB7-to-PB8 converter through a native PB9 route."""
@@ -203,6 +207,10 @@ class NativeOptimizeEngine(OptimizeEngine):
     def new_config(self, session=Depends(require_auth)):
         """Show the configured launch source in new drafts without changing metadata."""
         result = copy.deepcopy(super().new_config(session))
+        # A new PBGui draft has no user-authored population override. Retain
+        # Auto until execution knows the hardware; imported/saved configs keep
+        # their explicit native values.
+        result['config'].setdefault('optimize', {})['population_size'] = None
         settings = self.load_ini_section(self._QUEUE_SETTINGS_SECTION)
         if str(settings.get('use_pbgui_market_data', 'True')).lower() == 'true':
             result['config'].setdefault('backtest', {})['ohlcv_source_dir'] = self.get_pbgui_data_path(session)['path']

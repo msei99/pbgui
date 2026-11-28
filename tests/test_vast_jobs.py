@@ -2044,6 +2044,39 @@ def test_collection_without_stop_anchor_has_persisted_teardown_limit(job, monkey
     assert store.read(identifier)['rental_state'] == 'destroy_pending'
 
 
+@pytest.mark.parametrize('runtime', ['pb8', 'pb9'])
+@pytest.mark.parametrize('reason,expected', [(None, 'convergence'), ('requested', 'requested'),
+                                          ('rental_deadline', 'rental_deadline')])
+def test_stop_rpc_preserves_automatic_cause_through_final_collection(job, monkeypatch, runtime, reason, expected):
+    """A detector's Stop must retain its cause without relabeling an explicit manual Stop."""
+    import vast_job_runner as runner
+    store, identifier, intent = job
+    monkeypatch.setattr(runner.time, 'time', lambda: 1000.0)
+    monkeypatch.setattr(runner, 'import_results', lambda *args, **kwargs: {'result_path': 'mock-results'})
+    store.update(identifier, runtime=runtime, status='running', uploaded=True, started_at=999.0,
+                 exact_completed=1117, stop_reason=reason, convergence={'stop_requested': True})
+
+    class Connection:
+        """Acknowledge Stop and expose the native interrupted-run result."""
+        def operation(self, action, timeout):
+            """Return independent process-exit evidence after Stop."""
+            return {'finished': {'exit_code': 130, 'cancelled': True}} if action == 'status' else {}
+
+        def collect(self, final, **kwargs):
+            """Publish only this fixture's final artifacts."""
+            assert final
+            final_result_fixture(store, identifier)
+            write_json(store.directory(identifier) / 'final-results/finished.json',
+                       {'exit_code': 130, 'cancelled': True})
+
+    assert runner.stop_and_collect(Connection(), store, identifier, intent)
+    state = store.read(identifier)
+    assert state['stop_reason'] == expected
+    assert state['completion_reason'] == expected
+    assert state['status'] == ('cancelled' if expected == 'requested' else 'completed')
+    assert state['final_collected'] and state['stop_results_published']
+
+
 def test_failed_stop_rpc_is_retried_before_any_result_publication(job, monkeypatch):
     """A lost Stop never frees a live GPU; retry intent and confirmation survive restart."""
     import vast_job_runner as runner

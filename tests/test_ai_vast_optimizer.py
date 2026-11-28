@@ -136,6 +136,58 @@ def test_normal_vast_run_approval_and_recovery_are_scoped_and_idempotent(cloud, 
     asyncio.run(scenario())
 
 
+@pytest.mark.parametrize('cloud', ['v8', 'v9'], indirect=True)
+@pytest.mark.parametrize('stop', [True, False])
+def test_stagnation_launch_uses_reviewed_ceiling_instead_of_small_saved_limit(cloud, stop):
+    """The approved ceiling reaches preparation without changing saved input or rental limits."""
+    service, queue, current, calls = cloud
+    current['source']['optimize']['iters'] = 2048
+    version = 'v9' if str(current['source'].get('config_version', '')).startswith('v9.') else 'v8'
+    before_source = copy.deepcopy(current['source'])
+    before_settings = queue.read()
+    expected = 20_000_000 if stop else 2048
+
+    async def scenario():
+        """Exercise review and execution through the normal approval flow."""
+        created = await service.dispatch('a' * 32, 'b' * 32, 'propose_vast_optimizer_run', {
+            'name': 'hype', 'version': version, 'stop_when_no_improvement': stop})
+        preview = created['preview']
+        assert preview['iterations'] == expected
+        assert preview['convergence']['convergence_enabled'] is stop
+        assert ('safety ceiling' in preview['stopping_rule']) is stop
+        assert calls == [] and queue.store.list() == []
+        proposal = service.proposals[created['proposal_id']]
+        assert proposal.config['source']['optimize']['iters'] == 2048
+        assert proposal.config['iterations'] == expected
+        receipt = await service.approve('a' * 32, proposal.id, proposal.payload_digest, 'b' * 32)
+        assert queue.store.read(receipt['job_id'])['iterations'] == expected
+        assert calls[0][2] == expected
+        assert calls[0][1] == before_source
+        assert calls[-1][-1]['convergence']['convergence_enabled'] is stop
+        assert queue.read() == before_settings
+        assert current['source'] == before_source
+        await service.shutdown()
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize('cloud', ['v8', 'v9'], indirect=True)
+def test_legacy_approved_stagnation_run_keeps_original_iteration_limit(cloud):
+    """An approval persisted before this change cannot silently authorize a larger job."""
+    from types import SimpleNamespace
+    service, queue, current, calls = cloud
+    current['source']['optimize']['iters'] = 2048
+    version = 'v9' if str(current['source'].get('config_version', '')).startswith('v9.') else 'v8'
+    payload = capability._snapshot(service, 'hype', version)
+    payload['convergence'] = {**capability.DEFAULTS, 'convergence_enabled': True}
+    assert 'iterations' not in payload
+    proposal = SimpleNamespace(id='c' * 32, name='hype', config=payload)
+    receipt = capability.execute(service, proposal)
+    assert calls[0][2] == 2048
+    assert queue.store.read(receipt['job_id'])['iterations'] == 2048
+    asyncio.run(service.shutdown())
+
+
 @pytest.mark.parametrize('changed', ['source', 'settings', 'account', 'new_pause'])
 def test_changed_review_inputs_never_prepare_or_rent(cloud, changed):
     """Approval cannot silently use a different config, price limit or account."""

@@ -40,7 +40,10 @@ def test_native_approved_save_continues_only_unrestricted_chat(environment, monk
         assert result['status'] == 'executed'
         assert len(writes) == 1
         if research_only:
-            assert 'continuation' not in result
+            assert result['continuation']['status'] == 'blocked'
+            assert result['continuation']['code'] == 'analysis_only'
+            assert 'Config saved.' in result['continuation']['message']
+            assert 'Use New' in result['continuation']['message']
             chat.start_turn.assert_not_awaited()
             assert caps.analysis_only(OWNER, CID)
         else:
@@ -167,9 +170,14 @@ def test_native_metadata_default_is_compact_and_details_remain_queryable(environ
     metadata = {'template': config, 'strategies': ['ema_anchor'], 'scoring': {'metrics': metrics},
                 'strategy_specs': {'ema_anchor': {str(i): 'x' * 1000 for i in range(600)}}}
     api.native.metadata = lambda: metadata
+    original = copy.deepcopy(config)
     result = caps._get_optimizer_metadata({'version': 'v9'})
+    assert result['metadata']['template']['optimize']['population_size'] is None
     caps._require_bounded_result(result)
-    assert result['metadata']['template'] == caps._sanitize_config(config)
+    expected = copy.deepcopy(config)
+    expected['optimize']['population_size'] = None
+    assert result['metadata']['template'] == caps._sanitize_config(expected)
+    assert config == original
     assert result['metadata']['scoring']['metrics'] == metrics
     assert 'strategy_specs' in result['available_sections']
     details = caps._get_optimizer_metadata({'version': 'v9', 'section': 'strategy_specs',

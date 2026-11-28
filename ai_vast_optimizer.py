@@ -6,6 +6,7 @@ from pathlib import Path
 from file_lock import advisory_file_lock
 from optimize_convergence import DEFAULTS
 from vast_credentials import VastCredentialStore
+from vast_config_validation import MAX_ITERATIONS
 from vast_jobs import native_job_config
 from vast_provider import VastError
 from vast_queue import CloudQueue, queue_pause_generation, single_job_worker_id
@@ -17,7 +18,7 @@ def tool_specs() -> list[dict]:
     """Expose the same explicit cloud action to every AI provider."""
     return [{
         'name': 'propose_vast_optimizer_run',
-        'description': 'Propose one normal PB8 or PB9 optimizer on Vast.ai, without an AI Loop. Set version to the current Optimize page generation and use its saved config. Native schema, worker, iterations, strategy and dates are preserved. Explicitly choose stop_when_no_improvement. Approval can rent one paid GPU within saved limits and cleans it up afterward. Does not enable global Auto rent, change shared preferences or start local optimizers.',
+        'description': 'Propose one normal PB8 or PB9 optimizer on Vast.ai, without an AI Loop. Set version to the current Optimize page generation and use its saved config. Native schema, worker, strategy and dates are preserved. Explicitly choose stop_when_no_improvement: true means optimize until stagnation, using a 20,000,000-iteration safety ceiling instead of the saved iteration count; false retains the saved iteration limit. Budget and time limits always apply. The review shows the actual run limit. Approval can rent one paid GPU within saved limits and cleans it up afterward. Does not modify the saved config, enable global Auto rent, change shared preferences or start local optimizers.',
         'schema': {'type': 'object', 'properties': {
             'name': {'type': 'string', 'maxLength': 128},
             'version': {'type': 'string', 'enum': ['v8', 'v9']},
@@ -81,10 +82,15 @@ async def propose(service, owner: str, conversation_id: str, args: dict) -> dict
     convergence = {key: settings[key] for key in DEFAULTS}
     convergence['convergence_enabled'] = stop
     payload['convergence'] = convergence
+    # Freeze the actual launch ceiling separately from the saved source, which
+    # remains the immutable baseline for revalidation at both rental gates.
+    payload['iterations'] = MAX_ITERATIONS if stop else payload['source'].get('optimize', {}).get('iters', 512)
     preview = {
         'action': 'run_vast_optimizer', 'name': name, 'execution': 'vast', 'job_count': 1,
         'version': version,
-        'iterations': payload['source'].get('optimize', {}).get('iters'),
+        'iterations': payload['iterations'],
+        'stopping_rule': ('Stop on stagnation; 20,000,000 iterations is a safety ceiling. Budget and time limits still apply.'
+                          if stop else 'Stop at the saved iteration limit, or earlier at the budget/time limit.'),
         'gpu_name': settings['gpu_name'], 'max_price_per_hour': settings['max_price'],
         'budget': settings['budget'], 'hours': settings['hours'], 'convergence': convergence,
         'may_start_immediately': True,
@@ -128,8 +134,11 @@ def execute(service, proposal) -> dict:
             raise AICapabilityError('Optimizer config, Vast settings, account or queue pause changed after review; create a new proposal')
         source = payload['source']
         opt = source.get('optimize') or {}
+        # Older approvals retain exactly the limit that was reviewed; never
+        # retroactively widen a paid job when loading it after an API update.
+        iterations = payload.get('iterations', opt.get('iters', 512))
         workers = (opt.get('gpu') or {}).get('exact_workers') or opt.get('n_cpus') or 4
-        job = store.create_preparation(proposal.name, opt.get('iters', 512), workers, False,
+        job = store.create_preparation(proposal.name, iterations, workers, False,
                                        operation_id=proposal.id, **({'runtime': 'pb9'} if version == 'v9' else {}))
         scope = {'id': proposal.id, 'job_id': job['id'], 'hours': settings['hours'],
                  'budget': settings['budget'], 'convergence': payload['convergence'],
@@ -138,7 +147,7 @@ def execute(service, proposal) -> dict:
         if job['status'] == 'preparing':
             root = Path(optimize_api.PBGDIR)
             job = store.prepare(proposal.name, source, payload['source_digest'], root / 'data/ohlcv',
-                                root / 'data/coindata', optimize_api._results_root(), opt.get('iters', 512),
+                                root / 'data/coindata', optimize_api._results_root(), iterations,
                                 workers, False, identifier=job['id'])
         if job['status'] != 'ready':
             raise AICapabilityError('Approved cloud input is no longer ready; inspect the job before a new proposal')

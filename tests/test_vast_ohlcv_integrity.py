@@ -91,6 +91,41 @@ def test_original_listing_and_edges(tmp_path, offset, listing_offset, end_offset
             export(root, [path], listing=listing)
 
 
+@pytest.mark.parametrize('runtime', ['pb8', 'pb9'])
+@pytest.mark.parametrize('fault', ['', 'gap', 'tail', 'empty'])
+def test_native_external_windows_keep_gap_and_end_checks(tmp_path, runtime, fault):
+    """Different real source starts are valid for PB9, with PB8 admission unchanged."""
+    shards = []
+    markets = {}
+    for venue, offset in [('bybit', 775), ('hyperliquid', 547)]:
+        ts = START + np.arange(offset, 1441) * MINUTE
+        if fault == 'gap':
+            ts = ts[(ts < START + 900 * MINUTE) | (ts > START + 1100 * MINUTE)]
+        elif fault == 'tail':
+            ts = ts[:-1]
+        elif fault == 'empty':
+            ts = ts[:0]
+        for day, values in [('2026-01-01', ts[ts < START + 1440 * MINUTE]),
+                            ('2026-01-02', ts[ts >= START + 1440 * MINUTE])]:
+            path = candles(tmp_path / f'{venue}/1m/HYPE_USDT:USDT/{day}.npz', values)
+            shards.append((path, path.relative_to(tmp_path)))
+        markets[venue] = {'HYPE': 'HYPE/USDT:USDT'}
+    requirements = [dict(label='combined', exchanges=list(markets), coins=['HYPE'],
+                         start_ts=START, end_ts=START + 1440 * MINUTE, tolerance=120)]
+    inception = {'files': {CACHE_FILES[0]: {'HYPE': START - 100 * MINUTE},
+                           CACHE_FILES[1]: {'HYPE': {venue: START - 100 * MINUTE for venue in markets}}}}
+    if runtime == 'pb9' and not fault:
+        checked = integrity.validate_export(shards, requirements, markets, inception,
+                                             tmp_path / 'checksums.sqlite', runtime=runtime)
+        assert len(checked) == 4
+    else:
+        message = ('internal gap' if runtime == 'pb9' and fault == 'gap' else
+                   'incomplete range end' if runtime == 'pb9' and fault == 'tail' else 'missing minutes')
+        with pytest.raises(VastError, match=message):
+            integrity.validate_export(shards, requirements, markets, inception,
+                                      tmp_path / 'checksums.sqlite', runtime=runtime)
+
+
 @pytest.mark.parametrize('npz_mode,expected', [('healthy', True), ('gapped', False), ('broken', True), ('empty', True)])
 def test_original_format_priority_and_normalization(tmp_path, npz_mode, expected):
     """Readable NPZ wins; broken/empty NPZ falls back to seconds-based NPY unchanged."""
@@ -262,6 +297,9 @@ def test_native_preparation_archives_and_verifies_cli_artifacts(preparation, mon
     profile = worker_profile('pb9')
     native_config = copy.deepcopy(p.config)
     native_config['backtest']['offline'] = True
+    # PB9's explicit external window starts after the requested warmup and
+    # independently of listing metadata. Exercise the real JobStore gateway.
+    candles(p.paths[0], START + np.arange(775, 1440) * MINUTE)
     monkeypatch.setattr(vast_pb9, 'prepare', lambda *args: (native_config, profile, export_config, [0]))
     artifacts = {'launch_options.json': b'{"mode":"pareto_seed","source":"starting_configs"}',
                  'starting_configs/0000.json': b'{"config_version":"v9.0.0"}'}
@@ -624,10 +662,10 @@ def test_forced_source_outside_scenario_venues_is_checked(tmp_path):
 
 
 def test_pinned_default_hydration_is_distinct_from_validator_defaults(tmp_path, monkeypatch):
-    """Use the provenance-bound native template at the existing editor loader boundary."""
+    """Keep historical template hydration independent of the current worker revision."""
     from pb8_config import load_pb8_editor_config
     fixture = json.loads((Path(__file__).parent / 'fixtures/pb8_october_template.json').read_text())
-    assert fixture['origin']['revision'] == REVISION
+    assert fixture['origin']['revision'] == 'b9d6692ea41266ecb4ab81d40bb5e5baef29b50a'
     assert fixture['origin']['callable'] == 'config.schema.get_template_config'
     assert fixture['config']['backtest']['gap_tolerance_ohlcvs_minutes'] == 120
     config = direction_config()

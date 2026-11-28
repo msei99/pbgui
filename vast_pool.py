@@ -112,8 +112,17 @@ def select_offer(queue: CloudQueue, settings: dict, *, job_authorization: dict |
     waiting=worker_compatible_jobs(queue.store,rows,**({'image':profile.image,'revision':profile.revision} if profile.runtime=='pb9' else {}))
     if not waiting:
         raise VastError('No prepared jobs match the current worker image; prepare compatible input first', 409)
-    preferences['min_cpu'] = max(preferences['min_cpu'], max(
-        (1 if row.get('auto_cpu_workers') else row['workers'] for row in waiting), default=1))
+    cpu_requirements = []
+    for row in waiting:
+        minimum = 1 if row.get('auto_cpu_workers') else row['workers']
+        if profile.runtime == 'pb9' and row.get('auto_cpu_workers'):
+            config = queue.store.read(row['id'], 'input/optimize.json')
+            if config.get('optimize', {}).get('gpu', {}).get('tuning_mode') == 'max':
+                # Native Max's largest supported CPU preparation pool has
+                # eight workers plus two reserved cores. Allow quota headroom.
+                minimum = max(minimum, 12)
+        cpu_requirements.append(minimum)
+    preferences['min_cpu'] = max(preferences['min_cpu'], max(cpu_requirements, default=1))
     state = queue.read()
     blocked = blocked_machine_ids(state)
     active_offers = {r.get('offer_id') for r in queue.workers()}
@@ -133,7 +142,22 @@ def select_offer(queue: CloudQueue, settings: dict, *, job_authorization: dict |
                and (r.get('disk_gb') or 0) >= preferences['disk_gb']
                and (not preferences['verified_only'] or r.get('verified') is True)]
     if not matches:
-        raise VastError('No available GPU matches the pool requirements; queued jobs are waiting', 409)
+        detail = (' PB9 Max with Auto CPU requires at least 12 advertised CPU cores.'
+                  if profile.runtime == 'pb9' and 12 in cpu_requirements else '')
+        raise VastError('No available GPU matches the pool requirements; queued jobs are waiting.' + detail, 409)
+    if profile.runtime == 'pb9' and len(waiting) == 1:
+        from vast_native_pipeline import measured_host_scores
+        from vast_hosts import host_preferences
+        try:
+            config = queue.store.read(waiting[0]['id'], 'input/optimize.json')
+            scores = measured_host_scores(matches, config, automatic_cpus=waiting[0].get('auto_cpu_workers') is True)
+            if scores:
+                marks = host_preferences(state)
+                return min(matches, key=lambda row: (
+                    not marks.get(str(row.get('machine_id')), {}).get('preferred', False),
+                    -scores[row['id']], row['price_hour_usd'], row['id']))
+        except (OSError, ValueError, TypeError, KeyError) as exc:
+            _log(SERVICE, 'PB9 measured host comparison unavailable: ' + type(exc).__name__, level='WARNING')
     return min(matches, key=lambda row: offer_priority(row, state))
 
 
@@ -141,6 +165,10 @@ def pool_step(queue: CloudQueue) -> dict | None:
     """Create at most one lease per pass; serialize concurrent scheduler instances."""
     ensure_private_directory(queue.root)
     with advisory_file_lock(queue.root / '.pool-tick-lock'):
+        from vast_single_job import resume_replacements
+        replacement = resume_replacements(queue)
+        if replacement is not None:
+            return replacement
         state = queue.read()
         if state.get('calibration_watch'):
             from vast_calibration_watch import watch_step

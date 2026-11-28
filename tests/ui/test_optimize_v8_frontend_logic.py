@@ -1695,6 +1695,27 @@ def test_pb8_gpu_dashboard_uses_exact_budget_and_log_activity() -> None:
     assert "buildBacktestMainPageUrl({ panel: 'queue' })" in page
 
 
+@pytest.mark.parametrize('native', [False, True])
+def test_shared_cloud_progress_uses_native_completed_units(native) -> None:
+    """Execute the production label builder for both native and legacy GPU counters."""
+    page = (ROOT / 'frontend/v7_optimize.html').read_text()
+    renderer = _page_function(page, 'renderOptimizeLogDashboard')
+    start = renderer.index('var progress =')
+    label = renderer[start:renderer.index("el('optlog-updated-label')", start)]
+    _run_node(textwrap.dedent(f"""
+        const assert = browserAssert;
+        const nodes = {{}};
+        const el = id => nodes[id] || (nodes[id] = {{style:{{}}}});
+        const status = {{runtime:{{backend:'gpu'}},progress:{{exact_evaluations:256,
+            target_exact_evaluations:1000000,proxy_evaluations:4000,percent:.0256,
+            counter_kind:{repr('pb9_candidates' if native else 'proxy_exact')}}}}};
+        {label}
+        assert.match(nodes['optlog-progress-label'].textContent, /256/);
+        assert.equal(nodes['optlog-progress-label'].textContent.includes('completed candidates'), {str(native).lower()});
+        assert.equal(nodes['optlog-progress-label'].textContent.includes(' proxy'), {str(not native).lower()});
+    """))
+
+
 def test_pb8_pareto_page_applies_typed_ai_selection_actions() -> None:
     """The AI may select exact visible Pareto candidates without executing arbitrary script."""
     page = (ROOT / "frontend" / "v7_optimize.html").read_text(encoding="utf-8")

@@ -40,6 +40,7 @@ PREVIOUS_REVISION = "69227b75e808f8ce1f4b8949350b3311916bd377"
 ORIGINAL_REVISION = "ee2b7d49fd53ef790a66a28e2c85f2a6c8faebe8"
 # Persisted rental intents keep their own immutable image/revision pair.
 SUPPORTED_RENTAL_IMAGE_REVISIONS = {
+    'ghcr.io/msei99/pbgui-pb9-worker@sha256:e3459cbbf12b23bfc66854f5f1a03640cf301a2b25272a296bbc39cb0efc54ec': '9004fcd799586a217c65d6d71500b2672694687f',
     'ghcr.io/msei99/pbgui-pb9-worker@sha256:2570575aa0cc7c9745b5e86382a2dfdf162279bb42850a981e57eaffb342f258': '7e3f6d4ea37e6ff0713ffb37a73a52a886072706',
     'ghcr.io/msei99/pbgui-pb9-worker@sha256:7ee6a7bf0f6bb0c235e87ab2988efd1d2f0529f4348f1d9c20a13d8384395bcb': 'bf7329b039595e65acdf5c14475078912aeede96',
     IMAGE: REVISION,
@@ -454,15 +455,20 @@ class JobStore:
             state = self.read(identifier)
             if state.get('lease_id') != lease_id:
                 raise VastError('Replacement lease no longer owns this job', 409)
-            if (state.get('final_collected') or state.get('result_path') or
+            if (state.get('started_at') or state.get('gpu_candidates') or state.get('final_collected') or state.get('result_path') or
                     int(state.get('exact_completed') or 0) > 0 or int(state.get('downloaded_bytes') or 0) > 0):
                 raise VastError('Optimizer results already exist; requeue this job explicitly', 409)
+            for key in list(state):
+                if key.startswith(('stop_', 'collection_', 'next_stop_')):
+                    state.pop(key)
             for key in (
                 'lease_id', 'dispatch_at', 'setup_started_at', 'worker_ready', 'hardware',
                 'uploaded', 'upload_progress', 'upload_attempts', 'upload_recovery_since',
                 'upload_retry_at', 'upload_retry_failures', 'upload_retry_bytes', 'started_at',
                 'stop_reason', 'completion_reason', 'throughput', 'runtime_metrics',
                 'exact_queue', 'convergence', 'gpu_tuning', 'finished_at', 'elapsed_seconds', 'exit_code',
+                'stop_results_published', 'stop_snapshot_collected', 'collection_incomplete',
+                'final_collection_at', 'stop_requested_at', 'stop_deadline',
             ):
                 state.pop(key, None)
             state.update(status='ready', rental_state='none', exact_completed=0,
@@ -601,7 +607,8 @@ class JobStore:
                     if symbol not in snapshots[exchange]['markets']:
                         raise VastError(f'Local market metadata is missing {exchange}/{coin}; wait for the Market Data update', 422)
             inception = ensure_local_inception(markets)
-            checked = validate_export(shards, requirements, markets, inception, market_root / 'checksums.sqlite')
+            checked = validate_export(shards, requirements, markets, inception, market_root / 'checksums.sqlite',
+                                      **({'runtime': 'pb9'} if native else {}))
             folder = ensure_private_directory(directory / "input")
             if native:
                 save_native(config,folder/'optimize.json')
@@ -767,6 +774,8 @@ class JobStore:
             from vast_calibration import calibration_worker_available, NATIVE_CALIBRATION_UNAVAILABLE
             if not calibration_worker_available(profile.image):
                 raise VastError(NATIVE_CALIBRATION_UNAVAILABLE, 409)
+            if isinstance(plan, dict) and plan.get('protocol') == 7 and not calibration_worker_available(profile.image, protocol=7):
+                raise VastError('Wide PB9 calibration requires a verified protocol-7 worker; no GPU was rented', 409)
         if (source.get('kind') in {'worker', 'calibration'} or source.get('status') != 'ready'
                 or source.get('lease_id') or source.get('deleted_at')):
             raise VastError('Choose an inactive prepared PB8 queue item for calibration', 409)
@@ -774,11 +783,14 @@ class JobStore:
             raise VastError('Invalid GPU calibration plan', 422)
         from vast_calibration import configurable_calibration_plan
         try:
-            expected = configurable_calibration_plan(
-                plan.get('populations', [None])[0], plan.get('population_step'),
-                plan.get('max_population'), plan.get('min_scale_gain'),
-                plan.get('sample_seconds'), plan.get('case_timeout_seconds'),
-                protocol=5 if profile.runtime == 'pb9' else 4)
+            if profile.runtime == 'pb9':
+                from vast_calibration import calibration_plan_for_runtime
+                expected = calibration_plan_for_runtime(plan, 'pb9')
+            else:
+                expected = configurable_calibration_plan(
+                    plan.get('populations', [None])[0], plan.get('population_step'),
+                    plan.get('max_population'), plan.get('min_scale_gain'),
+                    plan.get('sample_seconds'), plan.get('case_timeout_seconds'), protocol=4)
         except (AttributeError, IndexError, TypeError, ValueError) as exc:
             raise VastError('Invalid GPU calibration plan', 422) from exc
         if plan != expected:
@@ -872,19 +884,18 @@ class JobStore:
                                               configurable_calibration_plan)
                 from vast_worker_profiles import worker_profile
                 native_profile = worker_profile('pb9')
-                if not calibration_worker_available(native_profile.image, protocol=5):
+                requested_protocol = (state.get('calibration_plan') or {}).get('protocol')
+                if requested_protocol not in (6, 7) or not calibration_worker_available(native_profile.image, protocol=requested_protocol):
                     raise VastError(NATIVE_CALIBRATION_UNAVAILABLE, 409)
                 intent = self.read(identifier, 'intent.json')
                 if (intent.get('image') != native_profile.image
                         or intent.get('pb8_revision') != native_profile.revision
-                        or (state.get('calibration_plan') or {}).get('protocol') != 5):
+                        or (state.get('calibration_plan') or {}).get('protocol') not in (6, 7)):
                     raise VastError(NATIVE_CALIBRATION_UNAVAILABLE, 409)
                 plan = state['calibration_plan']
                 try:
-                    expected = configurable_calibration_plan(
-                        plan.get('populations', [None])[0], plan.get('population_step'),
-                        plan.get('max_population'), plan.get('min_scale_gain'),
-                        plan.get('sample_seconds'), plan.get('case_timeout_seconds'), protocol=5)
+                    from vast_native_pipeline import validate_plan
+                    expected = validate_plan(plan)
                     if expected != plan:
                         raise ValueError('Noncanonical native calibration plan')
                 except (AttributeError, IndexError, TypeError, ValueError) as exc:

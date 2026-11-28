@@ -638,7 +638,18 @@ class WorkerConnection:
             from vast_calibration import (ANCHOR_POPULATIONS, PROTOCOL_VERSION,
                                           CONFIGURABLE_PROTOCOL_VERSION, configurable_calibration_plan)
             plan = state.get('calibration_plan') or {}
-            if plan.get('protocol') in (CONFIGURABLE_PROTOCOL_VERSION, 5):
+            if plan.get('protocol') in (6, 7) and state.get('runtime') == 'pb9':
+                from vast_native_pipeline import validate_plan
+                try:
+                    valid_plan = validate_plan(plan) == plan
+                except (ValueError, TypeError, KeyError):
+                    valid_plan = False
+                if valid_plan and plan['protocol'] == 7:
+                    from vast_calibration import calibration_worker_available
+                    intent = self.store.read(self.identifier, 'intent.json')
+                    if not calibration_worker_available(intent.get('image'), protocol=7):
+                        raise VastError('Wide PB9 calibration requires a verified protocol-7 worker', 409)
+            elif plan.get('protocol') in (CONFIGURABLE_PROTOCOL_VERSION, 5):
                 try:
                     expected_plan = configurable_calibration_plan(
                         plan['populations'][0], plan['population_step'], plan['max_population'],

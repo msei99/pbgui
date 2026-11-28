@@ -753,8 +753,14 @@ async def approve_proposal(
             and result.get("version") == "v9"
             and result.get("kind") == "optimizer"
             and result.get("mode") == "save"
-            and not get_ai_capability_service().analysis_only(_owner(session), body.conversation_id)
         )
+        if native_config_saved and get_ai_capability_service().analysis_only(_owner(session), body.conversation_id):
+            result['continuation'] = {
+                'status': 'blocked', 'code': 'analysis_only',
+                'message': 'Config saved. This chat is analysis-only; jobs and rentals are disabled. Use New to continue with the saved config.',
+            }
+            _log(SERVICE, 'PB9 config saved; AI continuation blocked by analysis-only conversation', level='INFO')
+            return _json(result)
         if result.get("action") == "reviewed_config_change" and not native_config_saved:
             return _json(result)  # Research-derived changes never restore action permissions.
         if result.get("status") == "executed" or (result.get('action') == 'vast_host_block' and result.get('status') == 'failed'):
@@ -764,6 +770,10 @@ async def approve_proposal(
                 for key in ("proposal_id", "status", "action", "name", "version", "kind", "mode", "queued_count", "template", "jev_result", "issue_url", "review_id", "publication_status")
                 if result.get(key) is not None
             }
+            if result.get('action') == 'run_vast_optimizer':
+                continuation_result.update({key: result[key] for key in
+                    ('job_id', 'worker_id', 'worker_status', 'rental_state', 'execution', 'ai_loop')
+                    if key in result})
             if result.get('action') == 'vast_host_block':
                 continuation_result.update({key: result[key] for key in
                     ('job_id', 'lease_id', 'machine_id', 'execution_status', 'blocked',
@@ -782,6 +792,13 @@ async def approve_proposal(
                     "The native PB9 optimizer config is saved. Continue the user's requested PB9 workflow; "
                     "prepare the separately reviewed Vast proposal if requested. Config approval does not "
                     "authorize queueing, job execution, a paid rental or changes to shared rental settings."
+                )
+            elif result.get('action') == 'run_vast_optimizer':
+                continuation_guidance = (
+                    "Use the returned job_id and version with get_vast_optimizer_job to check the actual "
+                    "cloud job and its worker; report the verified status and open its log if requested. "
+                    "Approval completion is not proof that optimization has started. Do not create or "
+                    "start another job or rental for this completed approval."
                 )
             elif result.get("action") == "jev_analysis":
                 continuation_guidance = (

@@ -1566,6 +1566,8 @@
       } else if (continuationStatus === 'queued' || continuationStatus === 'running') {
         setStatus('Approved action completed. Continuing requested workflow...', false);
         await loadConversation(conversationId);
+      } else if (continuationStatus === 'blocked') {
+        setStatus(result.continuation.message || 'Config saved, but this chat cannot continue with actions. Use New.', true);
       } else if (continuationStatus === 'not_started') {
         setStatus('Approved action completed, but the AI continuation could not start.', true);
       } else {

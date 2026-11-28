@@ -136,6 +136,11 @@ def normalize_optimizer_observation(raw: dict, now: float) -> tuple[dict | None,
                     )
             except (TypeError, ValueError, json.JSONDecodeError):
                 continue
+    from vast_throughput import parse_throughput
+    measured = parse_throughput(log.encode('utf-8'))
+    if measured and measured.get('counter_kind') == 'pb9_candidates':
+        exact_completed = gpu_candidates = measured['exact_total']
+        activity = 'PB9 optimizer: ' + str(exact_completed) + ' completed candidates'
     return ({'running': True, 'pid': pid, 'name': name, 'sampled_at': now,
              'activity': activity, 'exact_completed': exact_completed,
              'gpu_candidates': gpu_candidates}, log)

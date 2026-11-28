@@ -493,6 +493,14 @@ GPU compatibility is checked before reviewing optimizer/Loop proposals, saving a
 
 A normal optimizer on Vast.ai does not need an AI Loop. Save its optimizer config, then ask the AI to run that config on Vast.ai with the desired stopping rule. Review the single-job cloud proposal: it shows iterations, GPU requirements, maximum hourly price, budget, duration and convergence settings. Approval can rent one GPU and runs only this optimizer; PBGui cleans up the rental afterward. The reviewed job can start while the shared cloud queue stays paused; other waiting jobs remain paused. A later Pause or End still prevents new dispatch; a pause during review/preparation requires a fresh proposal. Global Auto rent and shared convergence preferences are unchanged. Local optimizer queue/start proposals explicitly target the PBGui host and do not rent a GPU.
 
+For “run until no further improvement”, the AI Vast start uses a reviewed safety
+ceiling of 20,000,000 iterations instead of a small limit inherited from the saved
+config. It stops when the configured convergence detector reports stagnation, or
+when the rental budget/time limit is reached; the iteration ceiling remains a
+final limit. Without stagnation stopping, the saved iteration limit is retained.
+The saved config and already reviewed jobs are not changed. Create a new start
+proposal to use this policy.
+
 ### Local OHLCV Python analysis
 
 Candle analysis uses selected local data passed to Python through JSON stdin. It requires neither Bubblewrap nor AppArmor changes. PBGui reads only the requested exchange, dataset (`1m`, or Hyperliquid `1m_api`), mapped markets and UTC minutes. An optional PB8 Run/Backtest config snapshot can be included. The approval freezes the exact code and dataset; later source changes do not change it. Python cannot read the data directory, write files or use the network.
@@ -506,3 +514,5 @@ On PB9 Optimize, config proposals and normal Vast runs stay on PB9. The cloud re
 Native PB9 metadata is available as a compact template/metric summary, with section, dictionary path and pagination for detailed registries. The shared window-preview tool and typed scenario_template proposal input preserve Training/Holdout plans. A trusted config-save proposal does not prohibit the subsequent, separate cloud-run review. Research-only conversations keep their original restrictions.
 
 Normal PB9 optimizer proposals created without research restriction resume the requested workflow automatically after an approved save. PBGui tells the same chat which PB9 config was saved; a requested Vast start is prepared for its own explicit review. Saving a config never approves a job or rental. Research-derived changes described below still receive only a completion receipt and never restore action permissions.
+
+If a PB9 config is saved in an analysis-only chat, the approval receipt explicitly reports that actions are blocked. Use **New** and refer to the saved config to prepare a run; the old chat remains restricted.

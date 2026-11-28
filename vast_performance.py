@@ -169,7 +169,8 @@ def summarize(samples, price=None):
         if previous:
             seconds = sample['sampled_at'] - previous['sampled_at']
             dp, de = sample['proxy_total'] - previous['proxy_total'], sample['exact_total'] - previous['exact_total']
-            if seconds >= 10 and dp >= 0 and de >= 0:
+            if (seconds >= 10 and dp >= 0 and de >= 0
+                    and sample.get('counter_kind', 'proxy_exact') == previous.get('counter_kind', 'proxy_exact')):
                 duration += seconds; proxy += dp; exact += de
                 proxy_rates.append(60 * dp / seconds); exact_rates.append(60 * de / seconds)
         previous = sample

@@ -381,10 +381,8 @@ class ReviewedConfigChanges:
                     candidate = api.prepare_pb8_config(copy.deepcopy(payload['config']))
                     if candidate != payload['config']:
                         raise self._error('PB9 normalization changed after review; request a new proposal')
-                    if payload.get('create_only'):
-                        api._save_config_bundle(name, candidate, create_only=True, expected_config=payload['config'])
-                    else:
-                        api.native.write(target, candidate)
+                    api._save_config_bundle(name, candidate,
+                        create_only=bool(payload.get('create_only')), expected_config=payload['config'])
                 else:
                     save_prepared_pb8_config(copy.deepcopy(payload['config']), target)
                 secure_private_file(target)

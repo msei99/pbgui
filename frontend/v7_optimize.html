@@ -5946,9 +5946,11 @@ function renderOptimizeLogDashboard(status) {
   el('optlog-progress-fill').style.width = percent == null ? '0%' : Math.max(0, Math.min(100, percent)) + '%';
   var progressText = progress.eval == null ? 'Waiting for evaluations...' : (progress.estimated ? '≥ ' : '') + progress.eval.toLocaleString() + ' evals';
   if (runtime.backend === 'gpu' && progress.exact_evaluations != null) {
-    var gpuBits = [progress.exact_evaluations.toLocaleString() + (progress.target_exact_evaluations != null ? ' / ' + progress.target_exact_evaluations.toLocaleString() : '') + ' exact'];
+    var nativeCandidates = progress.counter_kind === 'pb9_candidates';
+    var gpuBits = [progress.exact_evaluations.toLocaleString() + (progress.target_exact_evaluations != null ? ' / ' + progress.target_exact_evaluations.toLocaleString() : '') + (nativeCandidates ? ' completed candidates' : ' exact')];
     if (progress.generation != null) gpuBits.push('gen ' + progress.generation.toLocaleString());
-    if (progress.proxy_evaluations != null) gpuBits.push(progress.proxy_evaluations.toLocaleString() + ' proxy');
+    if (!nativeCandidates && progress.proxy_evaluations != null) gpuBits.push(progress.proxy_evaluations.toLocaleString() + ' proxy');
+    if (nativeCandidates && progress.pending_candidates != null) gpuBits.push(progress.pending_candidates.toLocaleString() + ' pending candidates');
     if (progress.exact_inflight != null) gpuBits.push(progress.exact_inflight.toLocaleString() + ' inflight');
     progressText = gpuBits.join(' · ');
     if (percent != null) progressText += ' (' + percent.toFixed(1) + '%)';
@@ -8681,9 +8683,10 @@ function resolveOptimizePymooRequestedPopulationSize(populationModeValue, rawPop
 
 function shouldPreserveOptimizePymooAutoPopulation(backend, effectiveAlgorithm, populationMode) {
   var isV8Editor = typeof optimizeEditorAdapter !== 'undefined' && optimizeEditorAdapter.isV8;
+  var nativeGpuAuto = typeof optimizeEditorAdapter !== 'undefined' && optimizeEditorAdapter.isV9 && backend === 'gpu';
   return optimizeBackendUsesPymooSettings(backend)
     && normalizeOptimizePymooPopulationMode(populationMode) === 'auto'
-    && (isV8Editor || effectiveAlgorithm !== 'nsga2');
+    && (isV8Editor || nativeGpuAuto || effectiveAlgorithm !== 'nsga2');
 }
 
 function optimizeObjectiveCount(fallbackCount) {
@@ -8770,6 +8773,10 @@ function resolveOptimizePymooEffectivePopulationSize(
 
 function formatOptimizePymooPopulationAutoLabel(visibility) {
   if (!visibility || !visibility.showPymoo) return '';
+  if (typeof optimizeEditorAdapter !== 'undefined' && optimizeEditorAdapter.isV9
+      && el('opted-opt-backend')?.value === 'gpu' && el('opted-execution')?.value === 'vast') {
+    return 'auto after GPU rental (measured profile or native fallback)';
+  }
   var isV8Editor = typeof optimizeEditorAdapter !== 'undefined' && optimizeEditorAdapter.isV8;
   if (visibility.effectiveAlgorithm === 'nsga3') {
     var populationMode = el('opted-pymoo-population-mode');
@@ -8928,8 +8935,9 @@ function updateOptimizeBackendSections() {
   if (populationMode) {
     var autoOption = populationMode.querySelector ? populationMode.querySelector('option[value="auto"]') : null;
     var isV8Editor = typeof optimizeEditorAdapter !== 'undefined' && optimizeEditorAdapter.isV8;
+    var nativeGpuAuto = typeof optimizeEditorAdapter !== 'undefined' && optimizeEditorAdapter.isV9 && visibility.backend === 'gpu';
     var allowAutoPopulation = visibility.showPymoo
-      && (isV8Editor || visibility.effectiveAlgorithm !== 'nsga2');
+      && (isV8Editor || nativeGpuAuto || visibility.effectiveAlgorithm !== 'nsga2');
     if (autoOption) autoOption.disabled = !allowAutoPopulation;
     if (!allowAutoPopulation && normalizeOptimizePymooPopulationMode(populationMode.value) === 'auto') {
       populationMode.value = 'value';
@@ -10237,8 +10245,8 @@ function buildOptimizeEditorHtml(config, name, sourceName) {
       + '<div class="form-row cols-8">'
         + fieldSelect('opted-pymoo-algorithm', 'pymoo_algorithm', getOptimizePymooAlgorithmOptions(pymoo.algorithm), pymooAlgorithmValue, false, optimizeEditorAdapter.label + ' supports auto, nsga2 and nsga3. Auto resolves from the current objective count.')
         + fieldText2('opted-pymoo-effective-algorithm', 'effective_algorithm', formatOptimizeEffectiveAlgorithmLabel({ showPymoo: true, algorithm: pymooAlgorithmValue, effectiveAlgorithm: effectiveAlgorithm }), false, '', optimizeEditorAdapter.label + ' derives the effective algorithm from backend plus objective count.', 1)
-        + fieldSelect('opted-pymoo-population-mode', 'population_size_mode', [{ value: 'auto', label: 'auto' }, { value: 'value', label: 'explicit' }], pymooPopulationMode, false, optimizeEditorAdapter.isV8 ? 'Auto preserves null so PB8 uses its native default: NSGA-II 250 or the NSGA-III reference-direction budget of 500.' : 'For NSGA-III, auto lets ' + optimizeEditorAdapter.label + ' derive the effective population from reference directions. NSGA-II requires an explicit value.')
-        + '<div class="form-group"><label>' + tipSpan('population_size', optimizeEditorAdapter.isV8 ? 'Auto preserves null and previews PB8 native population defaults.' : 'Auto mode is read-only and shows that ' + optimizeEditorAdapter.label + ' derives the size from the active NSGA-III reference directions. NSGA-II requires an explicit value.') + '</label>'
+        + fieldSelect('opted-pymoo-population-mode', 'population_size_mode', [{ value: 'auto', label: 'auto' }, { value: 'value', label: 'explicit' }], pymooPopulationMode, false, optimizeEditorAdapter.isV9 ? 'Auto preserves null. With conservative tuning, Vast GPU execution selects a compatible measured profile or bounded native fallback after rental. Explicit values and Max/off/refresh policies remain unchanged.' : optimizeEditorAdapter.isV8 ? 'Auto preserves null so PB8 uses its native default: NSGA-II 250 or the NSGA-III reference-direction budget of 500.' : 'For NSGA-III, auto lets ' + optimizeEditorAdapter.label + ' derive the effective population from reference directions. NSGA-II requires an explicit value.')
+        + '<div class="form-group"><label>' + tipSpan('population_size', optimizeEditorAdapter.isV9 ? 'Auto preserves null. With conservative tuning, Vast GPU execution selects a compatible measured profile or bounded native fallback after rental. Explicit values and Max/off/refresh policies remain unchanged.' : optimizeEditorAdapter.isV8 ? 'Auto preserves null and previews PB8 native population defaults.' : 'Auto mode is read-only and shows that ' + optimizeEditorAdapter.label + ' derives the size from the active NSGA-III reference directions. NSGA-II requires an explicit value.') + '</label>'
           + '<input type="number" id="opted-pymoo-population-size" value="' + esc(String(pymooPopulationInputValue == null ? '' : pymooPopulationInputValue)) + '"' + (pymooPopulationMode === 'value' ? '' : ' style="display:none"') + '>'
           + '<input type="text" id="opted-pymoo-population-size-auto" readonly value="' + esc(formatOptimizePymooPopulationAutoLabel(populationVisibility)) + '"' + (pymooPopulationMode === 'auto' ? '' : ' style="display:none"') + '>'
         + '</div>'
@@ -16786,8 +16794,8 @@ window.PBGUI_NAV_CONFIG = {
 
 <script src="/app/js/backtest_queue_actions.js?v=4"></script>
 <script src="/app/js/backtest_v9_migration.js?v=2" defer></script>
-<script src="/app/js/vast_performance.js?v=4"></script>
+<script src="/app/js/vast_performance.js?v=5"></script>
 <script src="/app/js/optimizer_log_layout.js?v=7"></script>
-<script src="/app/js/vast.js?v=192"></script>
+<script src="/app/js/vast.js?v=199"></script>
 </body>
 </html>

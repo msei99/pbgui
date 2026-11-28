@@ -34,7 +34,21 @@ def test_manifest_complete_download_is_not_ready():
     assert progress['ready'] == 0
 
 
-@pytest.mark.parametrize('url,allowed', [('https://s3.amazonaws.com/vast.ai/instance_logs/abc.log', True), ('https://s3.amazonaws.com/public.vast.ai/instance_logs/abc.log', True), ('http://127.0.0.1/private', False)])
+@pytest.mark.parametrize('url,allowed', [
+    ('https://s3.amazonaws.com/vast.ai/instance_logs/abc.log', True),
+    ('https://s3.amazonaws.com/public.vast.ai/instance_logs/abc.log', True),
+    ('https://s3.amazonaws.com/public.vast.ai/instance_logs/abc.log?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=fixture&X-Amz-Signature=fixture&X-Amz-Security-Token=fixture', True),
+    ('http://127.0.0.1/private', False),
+    ('https://s3.amazonaws.com.evil.test/public.vast.ai/instance_logs/a.log', False),
+    ('https://user@s3.amazonaws.com/public.vast.ai/instance_logs/a.log', False),
+    ('https://s3.amazonaws.com:444/public.vast.ai/instance_logs/a.log', False),
+    ('https://s3.amazonaws.com/another-bucket/a.log?X-Amz-Signature=fixture', False),
+    ('https://s3.amazonaws.com/public.vast.ai/instance_logs/a.log?redirect=https://evil.test', False),
+    ('https://s3.amazonaws.com/public.vast.ai/instance_logs/a.log?X-Amz-Signature=one&X-Amz-Signature=two', False),
+    ('https://s3.amazonaws.com/public.vast.ai/instance_logs/a.log?X-Amz-Signature=', False),
+    ('https://s3.amazonaws.com/public.vast.ai/instance_logs/a.log#fragment', False),
+    ('https://s3.amazonaws.com/public.vast.ai/instance_logs/a.log\n', False),
+])
 def test_provider_log_download_is_bounded_and_throttled(tmp_path, monkeypatch, url, allowed):
     """Only the provider log bucket may be fetched; repeated polls use a cooldown."""
     state = {}

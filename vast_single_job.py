@@ -68,18 +68,25 @@ def _read_review(queue, review_id: str) -> dict:
         raise VastError('Start review is unreadable; no new rental authorized', 409) from None
 
 
-def _snapshot(queue, identifier: str) -> tuple[dict, str | None]:
+def _snapshot(queue, identifier: str, *, replacement_lease: str | None = None) -> tuple[dict, str | None]:
     """Check a ready, unleased ordinary input and bind its spending/control state."""
     from api.vast import RentalPreferences
     store = queue.store
     row = store.read(identifier)
     control = store.read(identifier, 'control.json')
+    replacing = replacement_lease is not None
+    if replacing:
+        if (row.get('lease_id') != job_id(replacement_lease)
+                or row.get('started_at') or row.get('exact_completed', 0) or row.get('gpu_candidates', 0)
+                or row.get('final_collected') or row.get('result_path') or row.get('downloaded_bytes', 0)):
+            raise VastError('Replacement input is no longer unstarted or owned by this rental', 409)
     if (row.get('kind') in {'worker', 'calibration'} or row.get('loop_id')
-            or row.get('status') != 'ready' or row.get('lease_id')
+            or (row.get('status') not in {'provisioning', 'uploading'} if replacing else row.get('status') != 'ready')
+            or (not replacing and row.get('lease_id'))
             or row.get('rental_state') != 'none' or control.get('stop') or control.get('cleanup')):
         raise VastError('Select a ready, unstarted normal cloud optimizer job', 409)
     for worker in queue.workers():
-        if (worker.get('job_authorization') or {}).get('job_id') == identifier:
+        if worker['id'] != replacement_lease and (worker.get('job_authorization') or {}).get('job_id') == identifier:
             raise VastError('This job already has a GPU rental; check its rental card', 409)
     state = queue.read()
     if not state.get('gpu_preferences'):
@@ -102,6 +109,9 @@ def _snapshot(queue, identifier: str) -> tuple[dict, str | None]:
         job_id(previous)
     backtest = config.get('backtest') or {}
     identity = {key: row.get(key) for key in ('id', 'config_name', 'iterations', 'workers', 'auto_cpu_workers', 'use_adg')}
+    if row.get('auto_cpu_workers'):
+        # Runtime quota discovery is derived allocation, not an input edit.
+        identity['workers'] = (config.get('optimize') or {}).get('n_cpus')
     return {'job_id': identifier, 'name': name, 'iterations': row['iterations'],
             'exchanges': backtest.get('exchanges') or [], 'start_date': backtest.get('start_date'),
             'end_date': backtest.get('end_date'), 'settings': settings, 'convergence': convergence,
@@ -120,11 +130,71 @@ def _public(review: dict) -> dict:
         'hours': settings['hours'], 'budget': settings['budget'], 'expires_at': review['expires_at']}
 
 
-def preview(queue, identifier: str, user_id: str) -> dict:
+def prepare_replacement(queue, worker: dict) -> dict:
+    """Freeze one replacement start at the explicit Replace action, before stopping."""
+    from vast_queue import check_job_rental_settings, validated_job_authorization
+    scope = validated_job_authorization(worker['job_authorization'])
+    if queue.store.read(worker['id'], 'intent.json').get('job_authorization') != scope:
+        raise VastError('Single-job rental authorization changed', 409)
+    check_job_rental_settings(queue, scope)
+    identifier = worker.get('active_job')
+    if identifier != scope['job_id']:
+        raise VastError('The selected rental no longer owns its reviewed optimizer', 409)
+    row = queue.store.read(identifier)
+    if row.get('lease_id') != worker['id'] or row.get('rental_authorization_id') != scope['id']:
+        raise VastError('The optimizer belongs to another rental or approval', 409)
+    if (row.get('started_at') or row.get('final_collected') or row.get('result_path')
+            or row.get('exact_completed', 0) or row.get('gpu_candidates', 0) or row.get('downloaded_bytes', 0)):
+        raise VastError('This optimizer already started. Stop and collect its results, then explicitly requeue a fresh run.', 409)
+    previous = worker.get('single_job_replacement')
+    if previous and previous.get('status') == 'pending':
+        return previous
+    review = preview(queue, identifier, 'gpu-replacement:' + worker['id'], replacement_lease=worker['id'])
+    return {'status': 'pending', 'job_id': identifier, 'review_id': review['review_id'],
+            'payload_digest': review['payload_digest'], 'retry_at': 0}
+
+
+def resume_replacements(queue) -> dict | None:
+    """Consume exactly the frozen replacement review after verified old-lease cleanup."""
+    for worker in queue.workers(active_only=False):
+        plan = worker.get('single_job_replacement') or {}
+        if (plan.get('status') != 'pending' or worker.get('rental_state') != 'deletion_verified'
+                or plan.get('retry_at', 0) > time.time()):
+            continue
+        with advisory_file_lock(queue.root / ('.single-replacement-' + worker['id'])):
+            fresh = queue.store.read(worker['id'])
+            if fresh.get('single_job_replacement') != plan:
+                continue
+            target = None
+            try:
+                scope = fresh.get('job_authorization') or {}
+                if plan.get('job_id') != scope.get('job_id'):
+                    raise VastError('Replacement job authorization changed', 409)
+                target = queue.store.read(job_id(plan['job_id']))
+                if target.get('lease_id') == worker['id']:
+                    if fresh.get('active_job'):
+                        continue  # The native reconciler still owns the reset.
+                    raise VastError('Replacement input was not reset; progress was preserved. Requeue explicitly.', 422)
+                result = start(queue, target['id'], 'gpu-replacement:' + worker['id'],
+                               plan['review_id'], plan['payload_digest'], replacement_parent=worker['id'])
+            except VastError as exc:
+                permanent = exc.status in (400, 401, 403, 404, 422) or 'changed' in str(exc).lower() or 'expired' in str(exc).lower()
+                plan = dict(plan, status='blocked' if permanent else 'pending', error=str(exc), retry_at=time.time() + 30)
+                queue.store.update(worker['id'], single_job_replacement=plan)
+                if target:
+                    queue.store.update(target['id'], error='GPU replacement: ' + str(exc))
+                _log(SERVICE, 'Single-job GPU replacement deferred: ' + str(exc), level='WARNING')
+                continue
+            queue.store.update(worker['id'], single_job_replacement=dict(plan, status='started', worker_id=result['id'], error=None))
+            return result
+    return None
+
+
+def preview(queue, identifier: str, user_id: str, *, replacement_lease: str | None = None) -> dict:
     """Prepare a bounded owner-bound review; never rent, dispatch or rebind input."""
     identifier, owner = job_id(identifier), _owner(user_id)
     with advisory_file_lock(queue.root / '.queue-lock'):
-        snapshot, previous = _snapshot(queue, identifier)
+        snapshot, previous = _snapshot(queue, identifier, replacement_lease=replacement_lease)
         with advisory_file_lock(queue.root / '.single-job-reviews-lock'):
             root = _review_root(queue)
             retained = []
@@ -142,15 +212,22 @@ def preview(queue, identifier: str, user_id: str) -> dict:
                     return _public(review)
             if len(retained) >= MAX_REVIEWS:
                 raise VastError('Manual start review capacity reached; try again after old reviews expire', 429)
+            expiry = now + REVIEW_TTL
+            if replacement_lease:
+                # Cleanup and offer availability can outlast an interactive review.
+                # Consent remains frozen; Pause/End/settings changes still cancel it.
+                deadline = queue.store.read(replacement_lease, 'intent.json').get('deadline', now)
+                expiry = max(now + 3600, min(now + RETENTION, deadline + REVIEW_TTL))
             review = {'id': uuid4().hex, 'owner': owner, 'snapshot': snapshot,
                       'previous_authorization': previous, 'status': 'pending',
-                      'created_at': now, 'updated_at': now, 'expires_at': now + REVIEW_TTL}
+                      'created_at': now, 'updated_at': now, 'expires_at': expiry}
             review['payload_digest'] = _review_digest(review)
             write_json(root / (review['id'] + '.json'), review)
             return _public(review)
 
 
-def start(queue, identifier: str, user_id: str, review_id: str, payload_digest: str) -> dict:
+def start(queue, identifier: str, user_id: str, review_id: str, payload_digest: str,
+          *, replacement_parent: str | None = None) -> dict:
     """Bind the selected frozen input to one durable rental identity after confirmation."""
     from vast_pool import select_offer
     identifier, review_id, owner = job_id(identifier), job_id(review_id), _owner(user_id)
@@ -164,9 +241,20 @@ def start(queue, identifier: str, user_id: str, review_id: str, payload_digest: 
             worker = store.read(worker_id)
             if worker['rental_state'] != 'none':
                 return worker  # Even after cleanup: retries never create a second rental.
+            intent = store.read(worker_id, 'intent.json')
+            if intent.get('accepted_at') is not None:
+                scope = intent.get('job_authorization') or {}
+                if scope.get('id') != review_id or scope.get('job_id') != identifier:
+                    raise VastError('Existing rental acceptance belongs to another approval', 409)
+                # Acceptance is durable before the state update. Recover that
+                # same identity after interruption, without a new offer/intent.
+                store.launch_service(worker_id, 'guard')
+                store.launch_service(worker_id, 'run')
+                return worker
         if time.time() >= review['expires_at']:
             raise VastError('Start review expired; review this job again', 409)
         with advisory_file_lock(queue.root / '.queue-lock'):
+            _check_replacement(queue, replacement_parent, review)
             fresh, authorization = _snapshot(queue, identifier)
             if fresh != review['snapshot'] or authorization not in (review['previous_authorization'], review_id):
                 raise VastError('Job, rental limits, account or queue controls changed; review this job again', 409)
@@ -182,6 +270,7 @@ def start(queue, identifier: str, user_id: str, review_id: str, payload_digest: 
         try:
             offer = select_offer(queue, settings, job_authorization=scope)
             with advisory_file_lock(queue.root / '.queue-lock'):
+                _check_replacement(queue, replacement_parent, review)
                 fresh, authorization = _snapshot(queue, identifier)
                 if fresh != snapshot or authorization != review_id:
                     raise VastError('Job or rental authorization changed; review this job again', 409)
@@ -209,3 +298,15 @@ def start(queue, identifier: str, user_id: str, review_id: str, payload_digest: 
                 raise
             _log(SERVICE, 'Manual optimizer start failed', level='ERROR', meta={'error_type': type(exc).__name__})
             raise VastError('Optimizer start could not be confirmed; check its GPU rental card before trying again', 500) from None
+
+
+def _check_replacement(queue, parent: str | None, review: dict) -> None:
+    """Recheck cancellation under Queue ownership immediately before renting."""
+    if parent is None:
+        return
+    worker = queue.store.read(job_id(parent))
+    plan = worker.get('single_job_replacement') or {}
+    if (worker.get('rental_state') != 'deletion_verified' or plan.get('status') != 'pending'
+            or plan.get('review_id') != review['id'] or plan.get('payload_digest') != review['payload_digest']
+            or plan.get('job_id') != review['snapshot']['job_id']):
+        raise VastError('GPU replacement authorization changed or was cancelled', 409)

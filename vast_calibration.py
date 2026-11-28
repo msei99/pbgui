@@ -13,12 +13,22 @@ from secure_files import atomic_write_private_text, ensure_private_directory
 
 SERVICE = "VastCalibration"
 NATIVE_CALIBRATION_UNAVAILABLE = (
-    'PB9 performance tuning requires the verified native-cohort worker image. Optimization is supported.'
+    'PB9 performance tuning requires the published pipeline-calibration worker (protocol 6). Normal optimization remains available.'
 )
 NATIVE_PROTOCOL_VERSION = 5
+PIPELINE_PROTOCOL_VERSION = 6
+WIDE_PIPELINE_PROTOCOL_VERSION = 7
+PIPELINE_PROTOCOLS = frozenset({PIPELINE_PROTOCOL_VERSION, WIDE_PIPELINE_PROTOCOL_VERSION})
+# Deliberately empty until a new immutable worker is built and verified.
+WIDE_PIPELINE_CALIBRATION_IMAGES = frozenset()
+# Anonymous manifest and native protocol verified; physical qualification is separate.
+PIPELINE_CALIBRATION_IMAGES = frozenset({
+    'ghcr.io/msei99/pbgui-pb9-worker@sha256:1066828d93c7d002194ae6017a0b4be30f978f00476841b61f7f70aab1990961',
+})
 # Public immutable image with its native format/protocol verified offline.
 # Physical calibration verification is recorded separately in the build receipt.
 NATIVE_CALIBRATION_IMAGES = frozenset({
+    'ghcr.io/msei99/pbgui-pb9-worker@sha256:1066828d93c7d002194ae6017a0b4be30f978f00476841b61f7f70aab1990961',
     'ghcr.io/msei99/pbgui-pb9-worker@sha256:e3459cbbf12b23bfc66854f5f1a03640cf301a2b25272a296bbc39cb0efc54ec',
     'ghcr.io/msei99/pbgui-pb9-worker@sha256:2570575aa0cc7c9745b5e86382a2dfdf162279bb42850a981e57eaffb342f258',
     'ghcr.io/msei99/pbgui-pb9-worker@sha256:7ee6a7bf0f6bb0c235e87ab2988efd1d2f0529f4348f1d9c20a13d8384395bcb',
@@ -30,7 +40,7 @@ NATIVE_CALIBRATION_IMAGES = frozenset({
 PROFILE_SCHEMA = 1
 PROTOCOL_VERSION = 3
 CONFIGURABLE_PROTOCOL_VERSION = 4
-SUPPORTED_PROFILE_PROTOCOLS = frozenset({1, 2, PROTOCOL_VERSION, CONFIGURABLE_PROTOCOL_VERSION, NATIVE_PROTOCOL_VERSION})
+SUPPORTED_PROFILE_PROTOCOLS = frozenset({1, 2, PROTOCOL_VERSION, CONFIGURABLE_PROTOCOL_VERSION, NATIVE_PROTOCOL_VERSION, PIPELINE_PROTOCOL_VERSION, WIDE_PIPELINE_PROTOCOL_VERSION})
 # The published upstream worker supports both fixed and configurable tests.
 CALIBRATION_WORKER_DIGEST: str | None = "f5bc5f31c80b0d3e923aba2ca02cacc9d4980e20b63245c9ff24e999d7fb1d4a"
 PREVIOUS_CALIBRATION_WORKER_DIGEST = "8ad62f43decae47fe670f3ac15ba7e4d7c648f0bb030fa511cd4771321ff4327"
@@ -86,7 +96,10 @@ def calibration_worker_available(image: str, protocol: int | None = None) -> boo
     from vast_worker_profiles import worker_profile
     native=worker_profile('pb9')
     if native.published and image==native.image:
-        return image in NATIVE_CALIBRATION_IMAGES and protocol in (None, NATIVE_PROTOCOL_VERSION)
+        if protocol == WIDE_PIPELINE_PROTOCOL_VERSION:
+            return image in WIDE_PIPELINE_CALIBRATION_IMAGES
+        return (image in (PIPELINE_CALIBRATION_IMAGES | WIDE_PIPELINE_CALIBRATION_IMAGES) if protocol in (None, PIPELINE_PROTOCOL_VERSION)
+                else image in NATIVE_CALIBRATION_IMAGES and protocol == NATIVE_PROTOCOL_VERSION)
     if protocol is None:
         protocol = PROTOCOL_VERSION
     return (protocol in (PROTOCOL_VERSION, CONFIGURABLE_PROTOCOL_VERSION)
@@ -273,24 +286,47 @@ def calibration_plan_for_runtime(plan: dict, runtime: str) -> dict:
         return plan
     if runtime != 'pb9' or not isinstance(plan, dict):
         raise ValueError('Invalid calibration runtime')
+    from vast_native_pipeline import pipeline_plan, validate_plan
+    from vast_worker_profiles import worker_profile
+    image = worker_profile('pb9').image
+    selected_protocol = (WIDE_PIPELINE_PROTOCOL_VERSION
+                         if calibration_worker_available(image, protocol=WIDE_PIPELINE_PROTOCOL_VERSION)
+                         else PIPELINE_PROTOCOL_VERSION)
+    if plan.get('protocol') in PIPELINE_PROTOCOLS:
+        normalized = validate_plan(plan)
+        if normalized['protocol'] == WIDE_PIPELINE_PROTOCOL_VERSION:
+            if not calibration_worker_available(image, protocol=WIDE_PIPELINE_PROTOCOL_VERSION):
+                raise ValueError('Wide PB9 calibration requires a verified protocol-7 worker; no GPU was rented')
+        return normalized
     if plan.get('protocol') == PROTOCOL_VERSION:
-        # The Small preset uses the same bounded step search, with native timing.
         legacy = {'protocol': PROTOCOL_VERSION, 'populations': list(ANCHOR_POPULATIONS),
                   'sample_seconds': 300, 'population_step': 4096, 'min_scale_gain': .10,
                   'max_population': 131072, 'vram_reserve_ratio': .15}
         if plan != legacy:
             raise ValueError('Invalid native calibration plan')
-        return configurable_calibration_plan(128, 128, 256, .10,
-                                             case_timeout_seconds=600, protocol=NATIVE_PROTOCOL_VERSION)
+        return pipeline_plan(protocol=selected_protocol)
     if not isinstance(plan.get('populations'), list) or len(plan['populations']) != 2:
         raise ValueError('Invalid native calibration plan')
     expected = configurable_calibration_plan(
-        plan.get('populations', [None])[0], plan.get('population_step'),
-        plan.get('max_population'), plan.get('min_scale_gain'), plan.get('sample_seconds'),
-        plan.get('case_timeout_seconds'), protocol=plan.get('protocol'))
+        plan['populations'][0], plan.get('population_step'), plan.get('max_population'),
+        plan.get('min_scale_gain'), plan.get('sample_seconds'), plan.get('case_timeout_seconds'),
+        protocol=plan.get('protocol'))
     if expected != plan:
         raise ValueError('Invalid native calibration plan')
-    return dict(expected, protocol=NATIVE_PROTOCOL_VERSION)
+    first, second = plan['populations']
+    maximum = plan['max_population']
+    widths = sorted({first, second, maximum} | {x for x in (512, 1024, 2048, 4096, 6144, 8192)
+                                              if first <= x <= maximum})
+    try:
+        return pipeline_plan(widths, sample_seconds=plan['sample_seconds'],
+                             case_timeout_seconds=plan['case_timeout_seconds'], protocol=selected_protocol)
+    except ValueError:
+        if selected_protocol != WIDE_PIPELINE_PROTOCOL_VERSION:
+            raise
+        # Preserve previously valid explicit legacy controls on dual-capability
+        # images. An explicitly requested protocol-seven plan remains strict.
+        return pipeline_plan(widths, sample_seconds=plan['sample_seconds'],
+                             case_timeout_seconds=plan['case_timeout_seconds'], protocol=PIPELINE_PROTOCOL_VERSION)
 
 
 def calibration_decision(cases: dict[int, dict], *, protocol: int = PROTOCOL_VERSION,
@@ -420,6 +456,17 @@ class CalibrationProfiles:
                     row.get('runtime') != 'pb9' or row.get('measurement') != 'native_cohort_v1'
                     or row.get('requested_batch_size') != row['population_size']):
                 raise ValueError('Invalid native calibration profile')
+            if row.get('protocol') in PIPELINE_PROTOCOLS:
+                from vast_native_pipeline import pipeline_decision, MEASUREMENT
+                chosen = pipeline_decision(row.get('cases', {}), row.get('plan'))['recommended_case']
+                if (chosen is None or row.get('runtime') != 'pb9' or row.get('measurement') != MEASUREMENT
+                        or row.get('plan', {}).get('protocol') != row['protocol']
+                        or (row['protocol'] == WIDE_PIPELINE_PROTOCOL_VERSION
+                            and row.get('worker_image') not in WIDE_PIPELINE_CALIBRATION_IMAGES)
+                        or row.get('selected_case_id') != chosen['id']
+                        or any(row.get(k) != chosen[k] for k in
+                               ('population_size', 'requested_batch_size', 'search_cohort_size', 'tuning_mode'))):
+                    raise ValueError('Invalid PB9 pipeline calibration profile')
             result.append(dict(row, source=source))
         return result
 
@@ -533,8 +580,13 @@ def finalize_calibration_result(store, identifier: str) -> dict:
     protocol = result.get('protocol')
     stop_reason = result.get('stop_reason')
     native = state.get('runtime', 'pb8') == 'pb9'
-    if native != (protocol == NATIVE_PROTOCOL_VERSION):
+    if native != (protocol in ({NATIVE_PROTOCOL_VERSION} | PIPELINE_PROTOCOLS)):
         raise ValueError('Calibration evidence does not match its runtime')
+    if protocol in PIPELINE_PROTOCOLS:
+        if not native:
+            raise ValueError('Calibration evidence does not match its runtime')
+        from vast_native_pipeline import finalize_result
+        return finalize_result(store, identifier, result, state)
     configurable = protocol in (CONFIGURABLE_PROTOCOL_VERSION, NATIVE_PROTOCOL_VERSION)
     plan = state.get('calibration_plan') if configurable else None
     if configurable:

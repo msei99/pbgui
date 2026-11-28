@@ -843,6 +843,10 @@ class CloudQueue:
             raise VastError('Invalid GPU action', 422)
         with advisory_file_lock(self.root / '.queue-lock'):
             worker = self.worker_for(identifier)
+            if worker and action == 'end' and (worker.get('single_job_replacement') or {}).get('status') == 'pending':
+                self.store.update(identifier, single_job_replacement=dict(worker['single_job_replacement'], status='cancelled'))
+                if worker.get('rental_state') == 'deletion_verified':
+                    return self.store.read(identifier)
             if not worker or worker.get('rental_state') in ('none', 'deletion_verified'):
                 raise VastError('GPU rental is no longer active', 409)
             state = self.read()
@@ -857,8 +861,14 @@ class CloudQueue:
             else:
                 replacing = action == 'replace'
                 preferences = state.get('gpu_preferences') or {}
-                if replacing and not (state.get('pool_enabled') and preferences.get('auto_rent')):
+                single = bool(worker.get('job_authorization')) and not worker.get('loop_id')
+                if replacing and single:
+                    from vast_single_job import prepare_replacement
+                    self.store.update(identifier, single_job_replacement=prepare_replacement(self, worker))
+                elif replacing and not (state.get('pool_enabled') and preferences.get('auto_rent')):
                     raise VastError('Enable Auto rent & start before replacing a GPU automatically', 409)
+                elif not replacing and worker.get('single_job_replacement'):
+                    self.store.update(identifier, single_job_replacement=dict(worker['single_job_replacement'], status='cancelled'))
                 if state.get('start_worker_id') == identifier:
                     self.update(start_worker_id=None)
                 active_job = worker.get('active_job')
@@ -867,7 +877,7 @@ class CloudQueue:
                 self.store.control(identifier, 'stop')
             self.store.launch_service(identifier, 'guard')
             self.store.launch_service(identifier, 'run')
-            if action == 'replace' and state.get('pool_enabled'):
+            if action == 'replace':
                 from vast_pool import launch_pool
                 launch_pool(self)
             return self.store.read(identifier)
@@ -884,6 +894,11 @@ def worker_step(queue: CloudQueue, identifier: str, *, now: float | None = None)
     """Verify replacement inputs without locks, then serialize the final claim with controls."""
     pending = _worker_step_locked(queue, identifier, now=now)
     if not isinstance(pending, _ReplacementDispatch):
+        worker = queue.store.read(identifier)
+        if (worker.get('rental_state') == 'deletion_verified'
+                and (worker.get('single_job_replacement') or {}).get('status') == 'pending'):
+            from vast_pool import launch_pool
+            launch_pool(queue)
         return pending
     from pb8_loop_backend import LoopBackend
     from pb8_loop_store import LoopStore
@@ -917,7 +932,18 @@ def _worker_step_locked(queue: CloudQueue, identifier: str, *, now: float | None
             creation_message = uncreated_rental_message(worker)
             replacement_job = worker.get('replacement_job') if worker.get('replacement_requested') else None
             if replacement_job:
-                replacement = store.read(job_id(replacement_job))
+                try:
+                    replacement = store.read(job_id(replacement_job))
+                except VastError as exc:
+                    if exc.status not in (400, 404, 422):
+                        raise
+                    replacement = {}
+                    plan = worker.get('single_job_replacement') or {}
+                    if plan.get('status') == 'pending':
+                        store.update(identifier, single_job_replacement=dict(plan, status='blocked',
+                            error='Replacement input is missing or unreadable; no new rental was started'))
+                    from logging_helpers import human_log
+                    human_log(SERVICE, 'Replacement input unavailable after verified GPU deletion', level='WARNING')
                 if replacement.get('lease_id') == identifier and not replacement.get('final_collected'):
                     try:
                         store.reset_unstarted_for_replacement(replacement_job, identifier)

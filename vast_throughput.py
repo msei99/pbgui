@@ -15,6 +15,9 @@ _COUNTERS = re.compile(
     r"[^\n]*?\bevolution_exact=(\d+)/\d+(?=\s|$))"
 )
 _REPORTED_PROXY_RATE = re.compile(r"GPU optimize\s*\|[^\n]*?\bproxy=\d+\s+\(([0-9.]+)/s\)")
+_PB9_COUNTERS = re.compile(
+    r"GPU optimizer progress\s*\|[^\n]*?\bcompleted=(\d+)\s+screened=(\d+)(?=\s|$)"
+)
 
 
 def parse_throughput(raw_log: bytes, previous: dict | None = None) -> dict | None:
@@ -27,19 +30,26 @@ def parse_throughput(raw_log: bytes, previous: dict | None = None) -> dict | Non
         if not stamp:
             continue
         counts = _COUNTERS.search(line)
+        native_counts = _PB9_COUNTERS.search(line) if counts is None else None
         progress = None
-        if counts is None and '[gpu-profile] ' in line:
+        if counts is None and native_counts is None and '[gpu-profile] ' in line:
             try:
                 progress = json.loads(line.split('[gpu-profile] ', 1)[1])
             except json.JSONDecodeError:
                 continue
             if not isinstance(progress, dict) or progress.get('event') != 'exact_progress':
                 continue
-        elif counts is None:
+        elif counts is None and native_counts is None:
             continue
         try:
             sampled_at = datetime.strptime(stamp[1], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=timezone.utc).timestamp()
-            if counts is not None:
+            kind = 'pb9_candidates' if native_counts is not None else 'proxy_exact'
+            if native_counts is not None:
+                # Reuse the shared rate/history pipeline, with an explicit unit
+                # tag: PB9 screening and completed candidates are not PB8 GPU
+                # proxy rows or independent CPU exact checks.
+                exact, proxy = (int(value) for value in native_counts.groups())
+            elif counts is not None:
                 pair = next((counts[index], counts[index + 1]) for index in (1, 3, 5) if counts[index] is not None)
                 proxy, exact = (int(value) for value in pair)
             else:
@@ -60,9 +70,20 @@ def parse_throughput(raw_log: bytes, previous: dict | None = None) -> dict | Non
                 if math.isfinite(native_rate):
                     reported_proxy_rate = native_rate
         sample = dict(sampled_at=sampled_at, proxy_total=proxy, exact_total=exact)
+        if kind == 'pb9_candidates':
+            sample['counter_kind'] = kind
+            pending = re.search(r'\bpending=(\d{1,16})(?=\s|$)', line)
+            phase = re.search(r'\bphase=([a-z_]+)\b', line)
+            if pending and int(pending[1]) <= 2**53 - 1:
+                sample['pending_candidates'] = int(pending[1])
+            if phase:
+                sample['native_phase'] = phase[1]
         if samples:
             last = samples[-1]
-            if (sampled_at < last['sampled_at'] or proxy < last['proxy_total']
+            if kind != last.get('counter_kind', 'proxy_exact'):
+                reported_proxy_rate = None
+            if (kind != last.get('counter_kind', 'proxy_exact')
+                    or sampled_at < last['sampled_at'] or proxy < last['proxy_total']
                     or exact < last['exact_total']):
                 samples = []  # A restarted counter/clock must not create a cross-run rate.
                 reset = True
@@ -79,14 +100,16 @@ def parse_throughput(raw_log: bytes, previous: dict | None = None) -> dict | Non
             return previous  # A delayed HTTP snapshot must not roll telemetry backwards.
         if latest == old:
             return previous
-        if (not reset and latest['proxy_total'] >= old['proxy_total']
+        if (not reset and latest.get('counter_kind', 'proxy_exact') == old.get('counter_kind', 'proxy_exact')
+                and latest['proxy_total'] >= old['proxy_total']
                 and latest['exact_total'] >= old['exact_total']):
             prefix = [sample for sample in previous['samples'][-128:]
                       if sample['sampled_at'] < samples[0]['sampled_at']
                       and sample['proxy_total'] <= samples[0]['proxy_total']
                       and sample['exact_total'] <= samples[0]['exact_total']]
             samples = (prefix + samples)[-128:]
-        elif latest['proxy_total'] < old['proxy_total'] or latest['exact_total'] < old['exact_total']:
+        elif (latest.get('counter_kind', 'proxy_exact') != old.get('counter_kind', 'proxy_exact')
+              or latest['proxy_total'] < old['proxy_total'] or latest['exact_total'] < old['exact_total']):
             samples = [latest]
             reset = True
     latest = samples[-1]
@@ -119,6 +142,14 @@ def observe_throughput(store, identifier: str, raw_log: bytes) -> dict | None:
         state = store.read(identifier)
         previous = state.get('throughput')
         result = parse_throughput(raw_log, previous)
-        if result != previous:
-            store.update(identifier, throughput=result)
+        changes = {'throughput': result} if result != previous else {}
+        if state.get('runtime') == 'pb9' and result and result.get('counter_kind') == 'pb9_candidates':
+            # Readers must see phase and its counters in one atomic record,
+            # whether the observation comes from the controller or the browser.
+            counters = dict(exact_completed=max(state.get('exact_completed', 0), result['exact_total']),
+                            gpu_candidates=max(state.get('gpu_candidates', 0), result['exact_total']),
+                            progress_counter_kind='pb9_candidates')
+            changes.update({key: value for key, value in counters.items() if state.get(key) != value})
+        if changes:
+            store.update(identifier, **changes)
     return {key: value for key, value in result.items() if key != 'samples'} if result else None

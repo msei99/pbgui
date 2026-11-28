@@ -1320,6 +1320,18 @@ class OptimizeEngine:
             raise self.HTTPException(status_code=422, detail='Pareto seed directory contains no supported .json or *_pareto.txt seed files')
         return str(source_path)
 
+    def _result_record_config(self, data: dict) -> dict:
+        """Restore exported PBGui candles for local reuse without changing artifacts."""
+        backtest = data.get('backtest') if isinstance(data, dict) else None
+        source = backtest.get('ohlcv_source_dir') if isinstance(backtest, dict) else None
+        # These paths are assigned by PBGui's Vast exporter/worker, whose input
+        # shards come from the local Market Data store. They are not local paths.
+        if isinstance(source, str) and self.re.fullmatch(
+                r'/work/pbgui/(?:jobs/[0-9a-f]{32}/)?input/ohlcv/?', source):
+            data = self.copy.deepcopy(data)
+            data['backtest']['ohlcv_source_dir'] = self.get_pbgui_data_path(None)['path']
+        return data
+
     def _extract_result_config(self, data: dict | None) -> dict | None:
         if not isinstance(data, dict):
             return None
@@ -4363,7 +4375,7 @@ class OptimizeEngine:
             result_dir = self._resolve_result_path(path)
             config = self._recover_result_config(result_dir)
             if config is not None:
-                config = self._restore_result_window_plan(result_dir, config)
+                config = self._restore_result_window_plan(result_dir, self._result_record_config(config))
         if config is None:
             raise self.HTTPException(status_code=404, detail='No recoverable PB8 config found for result')
         try:
@@ -4782,13 +4794,14 @@ class OptimizeEngine:
             pareto = self._resolve_result_path(path, require_directory=False)
             if not pareto.is_file() or pareto.parent.name != 'pareto':
                 raise self.HTTPException(status_code=400, detail='Path is not a managed PB8 pareto file')
-            config = self._restore_result_window_plan(pareto.parent.parent, self._read_json(pareto))
+            record = self._read_json(pareto)
+            config = self._restore_result_window_plan(pareto.parent.parent, self._result_record_config(record))
             response = {'config': config, 'override_configs': self._result_override_payloads(pareto.parent.parent, config)}
             response['validation_holdouts'] = self.validation_holdouts(pareto.parent.parent)
             sweep_plan = self._load_sweep_plan(pareto.parent.parent)
             if sweep_plan is not None:
-                suite_metrics, _labels = self._suite_metric_payload(config)
-                response['sweep_cycles'] = self.evaluate_sweep_cycles(sweep_plan, suite_metrics, self._suite_metric_sources(config))
+                suite_metrics, _labels = self._suite_metric_payload(record)
+                response['sweep_cycles'] = self.evaluate_sweep_cycles(sweep_plan, suite_metrics, self._suite_metric_sources(record))
             return response
 
     def create_pareto_seed_bundle(self, body: dict, session: SessionToken=Depends(require_auth)) -> dict:

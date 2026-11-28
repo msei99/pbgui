@@ -12,6 +12,31 @@ SERVICE = "VastRunner"
 from optimize_convergence import DEFAULTS, advance, hypervolume, validate_config
 
 
+def _observe_native_initialization(row, previous, exact):
+    """Finish the native seed cohort before establishing a patience baseline."""
+    progress = row.get('throughput') or {}
+    if (row.get('runtime') == 'pb9' and isinstance(progress, dict)
+            and not previous.get('stop_requested')
+            and progress.get('counter_kind') == 'pb9_candidates'
+            and progress.get('native_phase') == 'seeds'):
+        return {'phase': 'initializing', 'checked_exact': exact,
+                'reason': 'Waiting for the initial candidate cohort to finish'}
+    return None
+
+
+def _advance_snapshot(row, previous, points, exact, config):
+    """Start monitoring at the seed boundary even if its counter did not advance."""
+    initial = _observe_native_initialization(row, previous, exact)
+    if initial is not None:
+        return initial
+    if previous.get('phase') == 'initializing' and not previous.get('stop_requested'):
+        # Initialization records displayed progress, not a patience baseline.
+        # Its explanatory text must not survive into ordinary monitoring.
+        previous = {key: value for key, value in previous.items()
+                    if key not in {'checked_exact', 'phase', 'reason'}}
+    return advance(previous, points, exact, config)
+
+
 def observe(store, identifier, *, final=False):
     """Evaluate the newly verified snapshot and persist a recoverable stop request."""
     with advisory_file_lock(store.directory(identifier) / '.convergence-lock'):
@@ -42,7 +67,8 @@ def observe(store, identifier, *, final=False):
                 # Keep that historical decision separate from this retrospective check.
                 previous.pop('stop_requested', None)
                 previous.pop('checked_exact', None)
-            state = advance(previous, points, exact, config)
+            state = (advance(previous, points, exact, config) if final
+                     else _advance_snapshot(row, previous, points, exact, config))
         except (OSError, ValueError, TypeError, KeyError) as exc:
             _log(SERVICE, 'Convergence check unavailable; automatic stop suspended', level='WARNING')
             state = {'phase': 'waiting', 'reason': 'Waiting for a valid exact result snapshot'}
@@ -62,7 +88,8 @@ def observe_points(store, identifier, points, exact):
         config = row.get('convergence_config', DEFAULTS)
         if not config.get('convergence_enabled'):
             return False
-        state = advance(dict(row.get('convergence') or {}), points, int(exact), config)
+        previous = dict(row.get('convergence') or {})
+        state = _advance_snapshot(row, previous, points, int(exact), config)
         return persist_observation(store, identifier, state)
 
 

@@ -199,17 +199,17 @@
       <div class="optlog-card"><div class="optlog-label"><span data-tip="Submitted CPU validations not yet incorporated into results: waiting, running, or finished but awaiting earlier submissions. PB8 does not report these groups separately. Sampled from generation profiles, not a live process count.">CPU checks outstanding</span></div><div id="cloud-exact-queue" class="optlog-value">—</div><div id="cloud-exact-queue-age" class="muted"></div></div>
     </div>
     <div id="cloud-throughput" class="optlog-summary-grid" aria-label="Optimizer throughput">
-      <div class="optlog-card"><div class="optlog-label"><span data-tip="Measured proxy counter increase per minute over the most recent log interval (about 60 seconds when available). Excludes image preparation and input upload. The last valid measurement remains visible with its sample age.">Proxy / min</span></div><div id="cloud-proxy-rate" class="optlog-value">—</div><div id="cloud-proxy-total" class="muted"></div></div>
-      <div class="optlog-card"><div class="optlog-label"><span data-tip="Completed exact CPU evaluations per minute, measured over the same interval as the proxy rate.">Exact / min</span></div><div id="cloud-exact-rate" class="optlog-value">—</div><div id="cloud-exact-total" class="muted"></div></div>
-      <div class="optlog-card"><div class="optlog-label"><span data-tip="Cumulative logged proxy evaluations divided by completed exact evaluations. Describes screening workload, not result quality, acceptance rate or hardware utilization. Exact evaluations can lag behind proxy work.">Proxy / exact</span></div><div id="cloud-proxy-exact" class="optlog-value">—</div></div>
-      <div class="optlog-card"><div class="optlog-label"><span data-tip="Estimated completed exact evaluations per USD from the last valid measured rate and this rental's hourly price. Excludes transfer charges, startup and idle time; this is not actual billed efficiency or a quality score.">Exact / USD (estimate)</span></div><div id="cloud-cost-efficiency" class="optlog-value">—</div></div>
+      <div class="optlog-card"><div class="optlog-label"><span id="cloud-proxy-label" data-tip="Measured proxy counter increase per minute over the most recent log interval (about 60 seconds when available). Excludes image preparation and input upload. The last valid measurement remains visible with its sample age.">Proxy / min</span></div><div id="cloud-proxy-rate" class="optlog-value">—</div><div id="cloud-proxy-total" class="muted"></div></div>
+      <div class="optlog-card"><div class="optlog-label"><span id="cloud-exact-label" data-tip="Completed exact CPU evaluations per minute, measured over the same interval as the proxy rate.">Exact / min</span></div><div id="cloud-exact-rate" class="optlog-value">—</div><div id="cloud-exact-total" class="muted"></div></div>
+      <div class="optlog-card"><div class="optlog-label"><span id="cloud-ratio-label" data-tip="Cumulative logged proxy evaluations divided by completed exact evaluations. Describes screening workload, not result quality, acceptance rate or hardware utilization. Exact evaluations can lag behind proxy work.">Proxy / exact</span></div><div id="cloud-proxy-exact" class="optlog-value">—</div></div>
+      <div class="optlog-card"><div class="optlog-label"><span id="cloud-efficiency-label" data-tip="Estimated completed exact evaluations per USD from the last valid measured rate and this rental's hourly price. Excludes transfer charges, startup and idle time; this is not actual billed efficiency or a quality score.">Exact / USD (estimate)</span></div><div id="cloud-cost-efficiency" class="optlog-value">—</div></div>
     </div>
     <p id="cloud-throughput-sample" class="muted" role="status">Waiting for timestamped optimizer counters.</p>
     <div id="cloud-convergence" class="optlog-summary-grid" hidden>
       <form id="job-convergence-form" class="optlog-card" style="grid-column:1/-1">
         <div class="fields">
           <label><span tabindex="0" data-tip="Apply stopping settings to this running job. Saving starts a fresh observation window from the next verified exact Pareto snapshot; optimizer inputs and rental limits stay unchanged.">Stop on stagnation</span><select id="job-convergence-enabled"><option value="false">Off</option><option value="true">On</option></select></label>
-          <label>Minimum exact<input id="job-convergence-min" type="number" min="256" max="10000000" step="1" required></label>
+          <label><span id="job-convergence-min-label">Minimum exact</span><input id="job-convergence-min" type="number" min="256" max="10000000" step="1" required></label>
           <label>Patience<input id="job-convergence-patience" type="number" min="128" max="10000000" step="1" required></label>
           <label>Improvement %<input id="job-convergence-tolerance" type="number" min="0.000001" max="10" step="any" required></label>
           <button id="job-convergence-save" type="submit">Apply to this job</button>
@@ -240,7 +240,7 @@
 
     </div>
 
-    <a id="job-results" href="#paretos" hidden>Open PB8 optimizer results</a>
+    <a id="job-results" href="#paretos" hidden>Open optimizer results</a>
     </div>
   </section>
   <p id="settings-supervision-status" role="status" hidden></p>

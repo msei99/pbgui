@@ -52,13 +52,16 @@ def prepare(runtime,output, *, revision=None, repository=None, reuse_runtime_bas
         recipe=recipe.replace('# pip/maturin builds',
             "RUN cd /opt/passivbot && python -m pip install --no-cache-dir -r requirements-live.txt '.[full,gpu-cuda]' && python -m pip check && python -m pip freeze > /opt/pb8-pip-freeze.txt\n# pip/maturin builds")
         recipe += ('\nCOPY cloud_worker.py /opt/pbgui/worker.py\n'
-                   'COPY optimize_cli.py pb9_optimize_options.py vast_native_calibration.py /opt/pbgui/\n'
+                   'COPY optimize_cli.py pb9_optimize_options.py vast_native_calibration.py vast_native_pipeline.py verify_native_calibration.py verify_native_pipeline.py /opt/pbgui/\n'
                    'RUN python -m py_compile /opt/pbgui/worker.py /opt/pbgui/optimize_cli.py /opt/pbgui/pb9_optimize_options.py /opt/pbgui/vast_native_calibration.py\n'
+                   'RUN cd /work && PYTHONPATH=/opt/pbgui:/opt/passivbot/src python /opt/pbgui/verify_native_calibration.py && PYTHONPATH=/opt/pbgui:/opt/passivbot/src python /opt/pbgui/verify_native_pipeline.py\n'
                    'LABEL pbgui.worker.protocol="native-launch-v1"\n'
-                   'LABEL pbgui.worker.calibration="native-cohort-v1"\n')
+                   'LABEL pbgui.worker.calibration="native-pipeline-v2"\n')
     recipe=recipe.replace('WORKDIR /work',f'ENV PBGUI_WORKER_RUNTIME={runtime}\nWORKDIR /work')
     if reuse_runtime_base:
-        recipe = (source/f'Dockerfile.{runtime}-runtime').read_text()
+        recipe_name = ('Dockerfile.pb9-calibration' if runtime == 'pb9' and revision == profile.revision
+                       else f'Dockerfile.{runtime}-runtime')
+        recipe = (source/recipe_name).read_text()
         runtime_base = candidate['runtime_base'] if candidate is not None else profile.image
         recipe = recipe.replace('%%BASE_IMAGE%%', runtime_base).replace('%%REVISION%%', revision)
         recipe = recipe.replace('%%REPOSITORY%%', repository)
@@ -67,9 +70,10 @@ def prepare(runtime,output, *, revision=None, repository=None, reuse_runtime_bas
     for name in ('run.py','cloud_worker.py'):
         shutil.copy2(source/name,output/name)
     if runtime == 'pb9':
-        for name in ('optimize_cli.py', 'pb9_optimize_options.py', 'vast_native_calibration.py'):
+        for name in ('optimize_cli.py', 'pb9_optimize_options.py', 'vast_native_calibration.py', 'vast_native_pipeline.py'):
             shutil.copy2(ROOT/name, output/name)
         shutil.copy2(source/'verify_native_calibration.py', output/'verify_native_calibration.py')
+        shutil.copy2(source/'verify_native_pipeline.py', output/'verify_native_pipeline.py')
     if candidate is not None:
         for name in (*candidate['build_input_sha256'], 'verify_pb8_current.py'):
             shutil.copy2(source/name, output/name)

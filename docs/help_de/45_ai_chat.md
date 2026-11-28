@@ -498,6 +498,15 @@ Die GPU-Kompatibilität wird vor der Freigabe von Optimizer-/Loop-Vorschlägen, 
 
 Ein normaler Optimizer auf Vast.ai benötigt keinen AI Loop. Speichere die Optimizer-Config und bitte die KI, diese Config mit der gewünschten Stoppregel auf Vast.ai auszuführen. Die Freigabe zeigt Iterationen, GPU-Anforderungen, maximalen Stundenpreis, Budget, Laufzeit und Konvergenzeinstellungen. Sie kann eine GPU mieten und führt nur diesen Optimizer aus; danach räumt PBGui die Miete auf. Der freigegebene Einzeljob kann starten, während die gemeinsame Cloud-Queue pausiert bleibt; andere wartende Jobs bleiben pausiert. Ein späteres Pause oder End verhindert weiterhin neue Starts; eine Pause während Freigabe/Vorbereitung erfordert einen neuen Vorschlag. Globales Auto rent und gemeinsame Konvergenzeinstellungen bleiben unverändert. Lokale Queue-/Start-Vorschläge nennen den PBGui-Host als Ziel und mieten keine GPU.
 
+Bei „laufen lassen, bis kein Fortschritt mehr erkennbar ist“ verwendet der
+KI-Vast-Start eine zur Freigabe angezeigte Sicherheitsgrenze von 20.000.000
+Iterationen statt einer kleinen Grenze aus der gespeicherten Config. Gestoppt
+wird, sobald die eingestellte Konvergenzerkennung Stagnation meldet oder das
+Budget-/Laufzeitlimit erreicht ist; die Iterationsgrenze bleibt als letzte Grenze
+bestehen. Ohne Stagnationsstopp gilt weiterhin die gespeicherte Iterationszahl.
+Die gespeicherte Config und bereits geprüfte Aufträge bleiben unverändert.
+Für diese Regel muss ein neuer Startvorschlag erstellt werden.
+
 ### Lokale OHLCV-Python-Analyse
 
 Die Kerzenanalyse erhält ausgewählte lokale Daten als JSON über stdin. Dafür sind weder Bubblewrap noch AppArmor-Änderungen nötig. PBGui liest nur die angeforderte Börse, das Dataset (`1m`, bei Hyperliquid auch `1m_api`), die gemappten Märkte und UTC-Minuten. Optional kommt ein Snapshot der gewählten PB8-Run-/Backtest-Config hinzu. Die Freigabe bindet den exakten Code und die eingefrorenen Daten; spätere Dateiänderungen ändern sie nicht. Python kann das Datenverzeichnis nicht lesen, keine Dateien schreiben und kein Netzwerk nutzen.
@@ -511,3 +520,5 @@ In PB9 Optimize bleiben Config-Vorschläge und normale Vast-Läufe auf PB9. Die 
 Native PB9-Metadaten sind als kompakte Template-/Metrikübersicht verfügbar; Details lassen sich nach Abschnitt und Wörterbuchpfad seitenweise lesen. Gemeinsame Fenstervorschau und scenario_template-Eingabe erhalten Training-/Holdout-Pläne. Ein vertrauenswürdiger Speichervorschlag verhindert die anschließende separate Cloud-Freigabe nicht. Reine Recherche-Chats behalten ihre ursprünglichen Sperren.
 
 Normale PB9-Optimizer-Vorschläge ohne Recherchebeschränkung setzen den angefragten Ablauf nach dem freigegebenen Speichern automatisch fort. Derselbe Chat erhält den Namen der gespeicherten PB9-Config; ein gewünschter Vast-Start wird zur separaten Freigabe vorbereitet. Die Config-Freigabe erlaubt keinen Jobstart und keine Miete. Die unten beschriebenen Rechercheänderungen erhalten weiterhin nur eine Abschlussbestätigung und schalten keine Aktionsrechte frei.
+
+Wird eine PB9-Config in einem Analyse-Chat gespeichert, zeigt die Freigabe ausdrücklich die Aktionssperre an. Verwende **New** und verweise auf die gespeicherte Config, um einen Lauf vorzubereiten. Der alte Chat bleibt gesperrt.

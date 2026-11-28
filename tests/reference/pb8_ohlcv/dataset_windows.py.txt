@@ -41,8 +41,8 @@ def _derive_dataset_windows(
             windows.setdefault(str(exchange), base_window)
         return windows
 
-    exchange_set = {str(exchange) for exchange in exchanges}
-    use_combined = len(exchange_set) > 1
+    exchange_set = set(require_config_value(base_config, "backtest.exchanges"))
+    use_combined = len(set(exchanges)) > 1
     windows: Dict[str, DatasetWindow] = {}
 
     if use_combined:

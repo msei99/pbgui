@@ -2054,6 +2054,33 @@ def test_embedded_instance_collector_remains_valid_python() -> None:
     assert "'history': bot_history" in monitor_mod.INSTANCE_COLLECT_SCRIPT
 
 
+@pytest.mark.parametrize("runtime", ["8", "9"])
+@pytest.mark.parametrize("stamped_package", [True, False])
+def test_rust_readiness_follows_package_import_precedence(tmp_path, runtime, stamped_package):
+    """A newer duplicate module cannot override the package that PB8/PB9 imports."""
+    prefix = 'python3 -u -c "\n'
+    tree = ast.parse(monitor_mod.INSTANCE_COLLECT_SCRIPT[len(prefix):-2])
+    selected = [node for node in tree.body if isinstance(node, ast.FunctionDef)
+                and node.name == "_native_rust_stamp_error"]
+    namespace = {"os": os}
+    exec(compile(ast.Module(body=selected, type_ignores=[]), "<rust-readiness>", "exec"), namespace)
+    source = tmp_path / ("pb" + runtime)
+    site = tmp_path / "venv" / "lib" / "python3.12" / "site-packages"
+    package = site / "passivbot_rust" / "passivbot_rust.abi3.so"
+    package.parent.mkdir(parents=True)
+    package.write_bytes(b"package")
+    module = site / "passivbot_rust.cpython-312-x86_64-linux-gnu.so"
+    module.write_bytes(b"module")
+    os.utime(package, (100, 100))
+    os.utime(module, (200, 200))
+    chosen_stamp = package if stamped_package else module
+    Path(str(chosen_stamp) + ".rust-src-sha256").write_text("fixture")
+    error = namespace["_native_rust_stamp_error"](str(source), str(tmp_path / "venv/bin/python"))
+    assert (error == "") is stamped_package
+    if not stamped_package:
+        assert "no source fingerprint stamp" in error
+
+
 @pytest.mark.parametrize("runtime", ["7", "8", "9"])
 def test_collector_manifest_matches_cluster_with_local_monitor_files(tmp_path, runtime):
     """Telemetry files cannot block an unchanged config; real edits still block."""

@@ -59,6 +59,112 @@ def manual(tmp_path, monkeypatch):
     return queue, target, other, calls, account
 
 
+def replacement_source(manual, monkeypatch):
+    """Create a paid, scoped input still waiting for its first optimizer start."""
+    import vast_pool
+    queue, target, other, calls, account = manual
+    review = single.preview(queue, target, 'user')
+    worker = single.start(queue, target, 'user', review['review_id'], review['payload_digest'])
+    queue.store.update(worker['id'], rental_state='active', active_job=target)
+    queue.store.update(target, status='provisioning', lease_id=worker['id'],
+                       convergence_config=copy.deepcopy(review['convergence']))
+    monkeypatch.setattr(queue.store, 'launch_service', lambda *args, **kwargs: None)
+    monkeypatch.setattr(vast_pool, 'launch_pool', lambda *args: None)
+    calls.clear()
+    return queue, target, other, worker['id'], calls
+
+
+def test_replacement_missing_input_finishes_predecessor_cleanup(manual, monkeypatch):
+    """A deleted input blocks its own replacement without wedging rental cleanup."""
+    import shutil
+    from vast_queue import worker_step
+    queue, target, other, parent, calls = replacement_source(manual, monkeypatch)
+    queue.worker_action(parent, 'replace')
+    queue.store.update(parent, rental_state='deletion_verified')
+    shutil.rmtree(queue.store.directory(target))
+    worker_step(queue, parent)
+    current = queue.store.read(parent)
+    assert current['active_job'] is None
+    assert current['replacement_requested'] is False
+    assert current['single_job_replacement']['status'] == 'blocked'
+    assert 'missing or unreadable' in current['single_job_replacement']['error']
+    assert not calls
+    assert queue.store.read(other)['status'] == 'ready'
+
+
+@pytest.mark.parametrize('cancel', [None, 'pause', 'end', 'settings', 'started'])
+def test_single_job_replacement_uses_frozen_start_after_cleanup(manual, monkeypatch, cancel):
+    """Replacement needs no second Start and cannot bypass controls or duplicate paid work."""
+    from vast_pool import pool_step
+    queue, target, other, parent, calls = replacement_source(manual, monkeypatch)
+    before = queue.read()
+    frozen = (queue.store.directory(target) / 'input/optimize.json').read_bytes()
+    if cancel == 'started':
+        queue.store.update(target, started_at=100)
+        with pytest.raises(VastError, match='already started'):
+            queue.worker_action(parent, 'replace')
+        assert not queue.store.read(parent).get('single_job_replacement')
+        return
+    queue.worker_action(parent, 'replace')
+    plan = queue.store.read(parent)['single_job_replacement']
+    queue.worker_action(parent, 'replace')
+    assert queue.store.read(parent)['single_job_replacement'] == plan
+    assert single.resume_replacements(queue) is None and calls == []
+    if cancel == 'end':
+        queue.worker_action(parent, 'end')
+    queue.store.update(parent, rental_state='deletion_verified', status='completed', active_job=None)
+    queue.store.reset_unstarted_for_replacement(target, parent)
+    if cancel == 'pause':
+        queue.update(queue_pause_generation=1)
+    if cancel == 'settings':
+        queue.update(gpu_preferences=dict(before['gpu_preferences'], budget=6))
+    result = pool_step(queue)
+    if cancel:
+        assert result is None and calls == []
+    else:
+        assert result['id'] != parent
+        assert [entry[0] for entry in calls] == ['offer', 'rent']
+        assert (calls[-1][-1]['hours'], calls[-1][-1]['budget']) == (24, 5)
+        assert calls[-1][-1]['convergence'] == single._read_review(queue, plan['review_id'])['snapshot']['convergence']
+        assert pool_step(queue) is None
+        assert len(calls) == 2
+        assert queue.read() == before
+    assert queue.store.read(other)['status'] == 'ready'
+    assert (queue.store.directory(target) / 'input/optimize.json').read_bytes() == frozen
+
+
+@pytest.mark.parametrize('failure', ['missing', 'unreset', 'cancel_during_search', 'slow_cleanup'])
+def test_single_replacement_handles_cleanup_and_cancellation(manual, monkeypatch, failure):
+    """A delayed or invalid predecessor cannot hang the queue or rent after End."""
+    queue, target, other, parent, calls = replacement_source(manual, monkeypatch)
+    queue.worker_action(parent, 'replace')
+    plan = queue.store.read(parent)['single_job_replacement']
+    review = single._read_review(queue, plan['review_id'])
+    assert review['expires_at'] >= time.time() + 3500
+    queue.store.update(parent, rental_state='deletion_verified', status='completed', active_job=None)
+    if failure == 'missing':
+        import shutil
+        shutil.rmtree(queue.store.directory(target))
+    elif failure != 'unreset':
+        queue.store.reset_unstarted_for_replacement(target, parent)
+        if failure == 'slow_cleanup':
+            now = time.time()
+            monkeypatch.setattr(single.time, 'time', lambda: now + 1800)
+        else:
+            def offer(*args, **kwargs):
+                """End the predecessor between the offer lookup and final rent gate."""
+                queue.worker_action(parent, 'end')
+                return {'id':42}
+            monkeypatch.setattr('vast_pool.select_offer', offer)
+    result = single.resume_replacements(queue)
+    if failure == 'slow_cleanup':
+        assert result and len(calls) == 2
+    else:
+        assert result is None and not calls
+        assert queue.store.read(parent)['single_job_replacement']['status'] in {'blocked', 'cancelled'}
+    assert queue.store.read(other)['status'] == 'ready'
+
+
 @pytest.mark.parametrize('ai_prepared', [False, True])
 def test_manual_review_and_start_preserve_queue_and_replay_once(manual, ai_prepared):
     """Ordinary and failed AI inputs use the same manual path, without any AI context."""
@@ -82,6 +188,26 @@ def test_manual_review_and_start_preserve_queue_and_replay_once(manual, ai_prepa
     assert len(calls) == 2
     with pytest.raises(VastError, match='already has a GPU rental'):
         single.preview(queue, target, 'manual-user')
+
+
+def test_accepted_reservation_recovers_without_another_offer_or_acceptance(manual, monkeypatch):
+    """Interruption between intent and state persistence retains the original paid identity."""
+    queue, target, other, calls, account = manual
+    review = single.preview(queue, target, 'user')
+    worker = single.start(queue, target, 'user', review['review_id'], review['payload_digest'])
+    intent = queue.store.read(worker['id'], 'intent.json')
+    intent['accepted_at'] = 1000
+    write_json(queue.store.directory(worker['id']) / 'intent.json', intent)
+    queue.store.update(worker['id'], status='ready', rental_state='none')
+    launched = []
+    monkeypatch.setattr(queue.store, 'launch_service', lambda identifier, mode: launched.append((identifier, mode)))
+    saved = (queue.store.directory(worker['id']) / 'intent.json').read_bytes()
+    result = single.start(queue, target, 'user', review['review_id'], review['payload_digest'])
+    assert result['id'] == worker['id']
+    assert [call[0] for call in calls] == ['offer', 'rent']
+    assert launched == [(worker['id'], 'guard'), (worker['id'], 'run')]
+    assert (queue.store.directory(worker['id']) / 'intent.json').read_bytes() == saved
+    assert queue.store.read(other)['status'] == 'ready'
 
 
 @pytest.mark.parametrize('changed', ['owner', 'job', 'digest', 'input', 'budget', 'account', 'pause', 'expired', 'stopped', 'loop'])

@@ -215,9 +215,19 @@ def rental_card_profile(offer: dict, state: dict | None = None,
             match = None
     except (OSError, ValueError, TypeError, json.JSONDecodeError):
         match = None
+    # A card-wide PB9 preview has neither an optimizer workload nor its final
+    # CPU allocation. Never present a fixed-cohort profile as applicable here.
+    native_pending = runtime == 'pb9'
+    if native_pending:
+        match = None
     bandwidth = _positive_number(offer.get('gpu_mem_bw_gbps'))
     tflops = _positive_number(offer.get('tflops'))
-    population = int(match['population_size']) if match else (128 if runtime == 'pb9' else _cuda_population(vram_gb, bandwidth, tflops))
+    if runtime == 'pb9':
+        from vast_pb9 import automatic_population
+        fallback_population = automatic_population(state, offer)
+    else:
+        fallback_population = _cuda_population(vram_gb, bandwidth, tflops)
+    population = int(match['population_size']) if match else fallback_population
     measured_limit = match.get('max_dispatch_candidate_bars') if match else None
     has_measured_limit = type(measured_limit) is int and measured_limit > 0
     return {
@@ -225,14 +235,15 @@ def rental_card_profile(offer: dict, state: dict | None = None,
         'batch_size': population,
         'max_dispatch_candidate_bars': (measured_limit if has_measured_limit
                                         else 500_000_000 if runtime == 'pb9' else _dispatch_limit(vram_gb, None)),
-        'source': match.get('source') if match else 'hardware_fallback',
+        'source': 'native_auto_pending' if native_pending else match.get('source') if match else 'hardware_fallback',
+        'selection_pending': native_pending,
         'match_type': match.get('match_type') if match else None,
         'profile_power_limit_watts': ((match.get('hardware_identity') or {}).get('gpu_power_limit_watts')
                                       if match else None),
         'profile_cpu_workers': match.get('cpu_workers') if match else None,
         'card_power_limit_watts': power or _positive_number(offer.get('gpu_max_power_watts')),
         'runtime_verified': bool(identity['runtime_verified'] and power is not None),
-        'work_limit_is_floor': not has_measured_limit,
+        'work_limit_is_floor': not has_measured_limit and not native_pending,
     }
 
 
@@ -249,7 +260,7 @@ def _validated_rental_gpu_profile(value: dict | None, *, runtime: str = 'pb8') -
     limit = value['max_dispatch_candidate_bars']
     if (runtime not in ('pb8', 'pb9') or type(population) is not int
             or not (16 if runtime == 'pb9' else 1024) <= population <= 131072
-            or type(batch) is not int or not 1 <= batch <= population
+            or type(batch) is not int or not 1 <= batch <= (131072 if runtime == 'pb9' else population)
             or type(limit) is not int or not 1 <= limit <= 1_000_000_000_000):
         raise ValueError('Invalid rental GPU profile')
     return dict(value)

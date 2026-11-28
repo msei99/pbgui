@@ -2273,6 +2273,7 @@ def _native_rust_stamp_error(source_dir, python_path):
     except Exception:
         src_candidates = []
     installed_candidates = []
+    installed_package_candidates = []
     venv_root = os.path.dirname(os.path.dirname(python_path))
     site_roots = [os.path.join(venv_root, 'Lib', 'site-packages')]
     lib_root = os.path.join(venv_root, 'lib')
@@ -2287,7 +2288,8 @@ def _native_rust_stamp_error(source_dir, python_path):
     for site_root in site_roots:
         for candidate_root in (site_root, os.path.join(site_root, 'passivbot_rust')):
             try:
-                installed_candidates.extend(
+                target_candidates = installed_package_candidates if candidate_root != site_root else installed_candidates
+                target_candidates.extend(
                     os.path.join(candidate_root, name)
                     for name in os.listdir(candidate_root)
                     if name.startswith('passivbot_rust') and name.endswith(('.so', '.pyd', '.dll', '.dylib'))
@@ -2295,7 +2297,8 @@ def _native_rust_stamp_error(source_dir, python_path):
                 )
             except Exception:
                 continue
-    candidates = installed_candidates or src_candidates
+    # Match PB8's importer and static readiness check: package before module.
+    candidates = installed_package_candidates or installed_candidates or src_candidates
     if not candidates:
         return 'PB8 Rust extension is missing; rerun Update PB8 on this host'
     try:

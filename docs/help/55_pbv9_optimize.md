@@ -329,6 +329,13 @@ Queue Settings controls Autostart, CPU allocation and the default PBGui candle s
 
 ## Vast.ai
 
+The OHLCV preflight follows PB9's external-source policy: each coin/exchange starts at its first available real candle when the requested warmup begins earlier. This does not assert its listing date or synthesize earlier prices. Empty datasets, excessive internal gaps and missing end candles still block preparation before rental.
+
+The offline OHLCV preflight follows PB9's external-source policy: each coin and
+exchange starts at its first available real candle. An earlier requested warmup
+does not require an exchange listing proof. Empty data, excessive internal gaps
+and missing end-of-range candles still block preparation before rental.
+
 The account, marketplace, calibration, rental automation and controls are shared with PB8. Native Performance History updates automatically and remains readable after job cleanup. PB9 requires its own
 pinned worker image and native GPU contract. The published PB9 image is selected
 by its immutable digest, independently of PB8. Before renting, PBGui verifies
@@ -337,31 +344,22 @@ Missing or unverified images block rental; PB9 never falls back to a PB8 image.
 Building an image locally does not publish it, rent a GPU or deploy to a host.
 A physical GPU test is required before claiming a verified cloud execution path.
 
-GPU optimization has passed a synthetic RTX 3090 smoke test, including upload
-and result import. PB9 performance tuning uses a separate native-cohort
-measurement (protocol 5) through the shared test controls. Each population/batch
-probe runs in a fresh process, excludes its first compilation cohort and requires
-at least five minutes of fully completed GPU cohort measurements. Failed,
-prefiltered and cached-only cohorts cannot establish a recommendation. The rate
-includes host preparation and result handling; it is not a CUDA-kernel-only rate.
-The result lists GPU rows, requested batch width and completed cohorts. It does
-not claim a measured dispatch work cap. PB8 retains its own measurement protocol.
+GPU optimization has passed earlier synthetic hardware smoke tests. New PB9 performance tests use **pipeline protocol 6**, requiring a matching published worker image. The published `9004fcd-pipeline-v2` worker enables this protocol; physical protocol-6 qualification is still pending. Older protocol-5 measurements remain readable, but their 128/256 plateau is not used as a hardware optimum.
 
-The published native-calibration worker supports protocol 5 and is pinned by
-its verified public digest. Small tests compare populations 128 and 256. Native
-reference workloads use 2 coins / 3 days (Small), 3 coins / 7 days (Medium), or
-3 coins / 14 days (Large); PB8 reference workloads remain unchanged. A matching
-job snapshot measures its own workload instead. Physical GPU verification must
-complete before a measured profile can be accepted.
-A synthetic RTX 3090 calibration verified population 128 with ten completed
-cohorts over 316 seconds. The 256 probe reached the rental collection reserve
-before its full window and was excluded; this does not establish an optimum
-for other workloads. Accepted PB9 profiles are separate from PB8. Automatic application requires the
-same workload, allocated CPU worker count, source/image and measured GPU identity and both population and
-batch set to Auto with tuning enabled. Explicit values remain authoritative;
-the profile does not replace the dispatch work cap.
+The default batch ladder is **128, 512, 1024, 2048, 4096, 6144, 8192**, using native Max, 128 retained survivors and a search cohort equal to the requested batch. The full ladder runs despite an early plateau. Then retained populations 256, 512 and 1024 are compared at the winning cohort where they fit. Custom search limits select a bounded ladder including the CUDA transition widths in that range. This measures throughput, not the best population for trading quality.
+
+Optional **pipeline protocol 7** also tests retained populations 2,048, 4,096 and 8,192, including population 8,192 with execution batches 1,024, 2,048 and 4,096. Cohort size and physical batch size are recorded separately. It requires an explicitly verified newer worker before any rental; existing protocol-6 images keep their current matrix. The default wider matrix has at most 16 cases (up to 21 with custom widths), uses a per-case timeout of at least 1,200 seconds, and requires two complete warm cohorts inside the measured interval. Complete calibration can take substantially longer than a smoke test. Classified GPU-memory/time-limit failures remain visible as failed cases and cannot win; malformed evidence and cancellation still abort. Selection uses completed-candidate throughput, not watts or occupancy. The existing rental budget and deadline remain authoritative.
+
+Each case runs in a fresh optimizer process against the same frozen input and fixed seed. The first observed completed nonzero cohort and any cohorts already buffered in that observation are excluded; the actual excluded count is reported. At least one complete following cohort and five minutes of **monotonic wall time** are required; search scheduling, preparation and result processing are included. Buffered initial records, partial generations, failed/prefiltered/cache-only work cannot become completed measurement evidence. Requested batch and observed dispatch range are separate. The report shows completed candidates/min, scenario GPU rows, cohort count and sampled mean/peak power; power is diagnostic, not the selection objective.
+
+Only a complete valid matrix can become a profile. Timeout, rental deadline, cancellation and failed cases retain partial evidence without an automatic recommendation. Existing rental budgets/deadlines and cleanup still apply; large real datasets may need much longer than the Small reference. Normal optimizer jobs never rent a GPU for a tuning pretest. PB8 keeps its existing protocol.
+
+An accepted PB9 profile requires the exact workload, strategy/data shape, Max policy, dispatch budget, measured GPU/power limit, CPU model/effective core allocation, CPU worker count, source revision and worker image. Auto batch/cohort may be resolved independently of survivors; an explicit population must equal the measured population. Other explicit settings and off/refresh/conservative policies remain authoritative. Old or unmatched profiles do not force Off or extrapolate PB8 proxy widths. The conservative Auto survivor fallback is 128, not a demonstrated optimum; batch/cohort stay native Auto.
 
 Native cloud bundles include the same launch options and managed seed artifacts.
+When handing a cloud result to a local backtest or config draft, PBGui replaces
+its worker-only candle path with the local PBGui Market Data directory. Custom
+source paths and the stored result files are preserved; no candles are copied.
 Host paths are replaced by verified bundle paths. Only the selected scenarios'
 training inputs are exported. Local checkpoints use local Resume; cloud Requeue
 starts a new job. The native worker is pinned to public source `9004fcd7`; the local
@@ -385,17 +383,31 @@ or invented PB8 ADG/Gain aliases. Pause, stop and API restart retain owned jobs
 and resume supervision from durable state. PB9 GPU evaluation counts are native
 evaluations, not the PB8 proxy throughput unit. Strategy Explorer remains deferred.
 
+Vast statistics read PB9's timestamped `completed` and `screened` counters. **Completed / min** measures native completed candidates (including terminal prefilter rejections); **Screened / min** measures screening-stage candidates. Pending work and scenario GPU rows are not counted as completed candidates. Both rates use actual counter differences, with the last measured interval and sample age shown. PB8 retains its Proxy / Exact units. Completed / USD is a rate-based compute estimate, excluding startup, transfers and idle time.
+
 Offline tests cover temporary state and browser fixtures. No paid PB9 AI/GPU
 Loop is started as part of this integration verification.
 
 The PB9 cloud worker starts through the official native CLI, preserving prepared
 configuration reuse. Search mode is not changed automatically: Max can improve
-CPU preparation throughput but changes the search schedule. PB8 GPU proxy rates
+CPU preparation throughput but changes the search schedule. PBGui preserves Max
+instead of replacing it with a fixed conservative calibration. With automatic CPU
+allocation, Max rentals require at least twelve advertised CPU cores for eight native
+preparation workers plus reserved host capacity; the actual usable quota is checked by PB9. Existing price,
+budget and duration limits still apply. Explicit CPU choices remain unchanged.
+PB8 GPU proxy rates
 are not directly comparable to complete PB9 GPU evaluations.
 
 The current worker pins official v9 source `9004fcd7` (including the current post-PR #2318 risk layout) and includes the Hyperliquid
 numeric market-ID age fix. The published image passed 36 offline candle-window, Rust backtest and GPU preparation tests plus native
-CLI/cohort probes; this revision has no new physical GPU performance measurement.
+CLI/cohort probes. A synthetic four-scenario RTX 3060 test measured about 6.3
+completed candidates/s in a warmed native Max cohort (population 128, explicit
+search cohort 512, eight native preparation workers), versus about 1.44/s in the
+conservative low-CPU comparison. These are different execution settings, not an
+isolated GPU comparison or a guarantee for your strategy. The 512 search cohort
+is an explicit test setting; PBGui does not silently replace your native search
+cohort. Initial CPU preparation and image download time remain separate from
+GPU replay throughput.
 
 ## Current PB9 risk layout
 
@@ -429,3 +441,11 @@ The runtime warning’s **Update PB9** link opens **VPS Manager → Master (loca
 A normal AI-proposed Vast run also uses the PB9 config, native worker and PB9 cloud queue. The review identifies PB9 explicitly. After approval, use the returned cloud job ID for status and log viewing; the local optimizer queue is separate. AI actions on PB9 Optimize cannot create a PB8 optimizer config or switch into PB8.
 
 PB9 AI config proposals support the same typed Training/Holdout windows as PB8. The review shows native validation and the window counts. Holdout dates are excluded from optimizer training and saved with the config for later candidate validation. Saving is separate from approving a paid Vast run.
+
+Native Vast progress counts completed PB9 candidates, including intermediate Pareto imports and stagnation observations. CPU validation is not a required second stage for these GPU results; its PB8 queue card is hidden. Stagnation advances from verified feasible Pareto snapshots and requests graceful stop/collection after the configured patience without significant improvement. Missing or invalid snapshots suspend automatic stopping.
+The shared exact hypervolume detector currently supports one to three objectives;
+larger objective sets do not provide an automatic stagnation decision.
+
+For an individually approved optimizer that has not started, **Replace GPU** freezes its input and stopping settings, verifies deletion of the old rental, then starts one replacement automatically. Each replacement has the same reviewed budget and duration per rental; earlier rental charges remain payable. Pause, End or changed requirements cancel the pending start. Already started work is preserved and requires explicit requeue.
+
+During the initial Max seed cohort, the log dashboard shows **Preparing initial candidates** and the native pending-candidate count. Completed candidates still advance the progress counter, but stagnation monitoring waits for the entire initial cohort to finish. It then establishes a fresh baseline and uses your configured minimum and patience; initialization does not consume patience. Workers without native phase telemetry retain their existing stopping behavior. Rental time and budget limits always remain active.

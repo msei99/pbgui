@@ -3,6 +3,17 @@
   'use strict';
   function create({request}) {
     const el = id => document.getElementById(id);
+    const nativeCandidates = global.OPTIMIZE_VERSION === 'v9';
+    if (nativeCandidates) {
+      const headers = el('performance-browser')?.querySelectorAll('thead th');
+      [[8, 'Screened/min'], [9, 'Completed/min'], [10, 'Screened/min range'],
+       [12, 'Completed/USD'], [13, 'Minutes / 1k completed'], [14, 'USD / 1k completed']].forEach(([index, label]) => {
+        if (headers?.[index]) {
+          headers[index].textContent = label;
+          if (index === 13 || index === 14) headers[index].title = 'Projected from measured completed PB9 candidates; excludes startup, transfers and idle time.';
+        }
+      });
+    }
     const events = new AbortController();
     let rows = [], selected = new Map(), offset = 0, total = 0, fingerprint = null;
     let active = false, disposed = false, generation = 0, drag = null, comparing = false, timer = null, loading = false;
@@ -110,6 +121,7 @@
         const base = samples[0]?.sampled_at; const points = [];
         for (let i = 1; i < samples.length; i++) {
           const a = samples[i-1], b = samples[i], dt = b.sampled_at - a.sampled_at;
+          if ((a.counter_kind || 'proxy_exact') !== (b.counter_kind || 'proxy_exact')) { points.push(null); continue; }
           const dp = b.proxy_total - a.proxy_total, de = b.exact_total - a.exact_total;
           points.push(dt >= 10 && dp >= 0 && de >= 0 ? {
             x:(b.sampled_at-base)/60, y:60 * (key === 'proxy_total' ? dp : de)/dt, seconds:dt
@@ -177,11 +189,11 @@
           const card = text('div', '', details, 'optlog-card'), w = run.workload || {}, h = run.hardware || {}, s = run.summary || {};
           text('strong', (run.config_name || run.id) + ' · ' + (h.gpu_name || 'Unknown GPU') + ' · machine ' + (h.machine_id ?? '—'), card);
           [number(run.workers) + ' CPU workers · ' + number(h.ram_gb) + ' GB RAM · ' + number(h.vram_gb) + ' GB VRAM',
-            number(s.proxy_per_minute) + ' proxy/min · ' + number(s.exact_per_minute) + ' exact/min',
+            number(s.proxy_per_minute) + (w.runtime === 'pb9' ? ' screened/min · ' : ' proxy/min · ') + number(s.exact_per_minute) + (w.runtime === 'pb9' ? ' completed/min' : ' exact/min'),
             'Est. coin candles / full candidate: ' + number(w.estimated_coin_candles),
-            'Per 1,000 exact: ' + number(s.exact_per_minute > 0 ? 1000 / s.exact_per_minute : null) + ' minutes · $' + money(s.exact_per_usd > 0 ? 1000 / s.exact_per_usd : null) + ' compute (measured-rate projection; excludes startup, transfers and idle)',
+            (w.runtime === 'pb9' ? 'Per 1,000 completed: ' : 'Per 1,000 exact: ') + number(s.exact_per_minute > 0 ? 1000 / s.exact_per_minute : null) + ' minutes · $' + money(s.exact_per_usd > 0 ? 1000 / s.exact_per_usd : null) + ' compute (measured-rate projection; excludes startup, transfers and idle)',
             'Covered: ' + number(s.covered_seconds) + 's · ' + number(s.samples) + ' counter samples',
-            'Exact/min range: ' + number(s.exact_rate_min) + ' – ' + number(s.exact_rate_max),
+            (w.runtime === 'pb9' ? 'Completed/min range: ' : 'Exact/min range: ') + number(s.exact_rate_min) + ' – ' + number(s.exact_rate_max),
             'Cost estimate: $' + money(run.cost_estimate?.compute_usd) + ' compute + $' + money(run.cost_estimate?.transfer_usd) + ' transfer',
             'Coins: ' + (w.coins || []).join(', ') + ' · exchanges: ' + (w.exchanges || []).join(', '),
             'Scenarios: ' + number(w.scenario_count) + ' · timeframe: ' + (w.start_date || '—') + ' → ' + (w.end_date || '—'),
@@ -190,8 +202,9 @@
             (w.runtime === 'pb9' ? 'PB9: ' : 'PB8: ') + (w.revision || '—') + ' · outcome: ' + (run.status || '—') + ' / ' + (run.stop_reason || '—')
           ].forEach(value => text('p', value, card, 'muted'));
         }
-        drawChart('performance-proxy-chart', data.runs, 'proxy_total', 'Proxy evaluations / minute');
-        drawChart('performance-exact-chart', data.runs, 'exact_total', 'Exact evaluations / minute');
+        const candidates = data.runs.every(run => run.workload?.runtime === 'pb9');
+        drawChart('performance-proxy-chart', data.runs, 'proxy_total', candidates ? 'Screened candidates / minute' : 'Proxy evaluations / minute');
+        drawChart('performance-exact-chart', data.runs, 'exact_total', candidates ? 'Completed candidates / minute' : 'Exact evaluations / minute');
         el('performance-browser').hidden = true; el('performance-comparison').hidden = false;
         el('performance-back').hidden = false; status(mode === 'config' ? 'Config workload comparison · rates also depend on GPU, CPU allocation, worker version and search settings. This is not an isolated hardware benchmark.' : (data.runs.length > 1 ? 'Identical frozen workload · ' : 'Workload · ') + (data.runs[0].fingerprint || 'Unverified — comparison unavailable'));
       } catch (error) { if (!disposed && active && current === generation) status(error.message); }

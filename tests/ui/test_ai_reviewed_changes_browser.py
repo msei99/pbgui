@@ -40,18 +40,21 @@ def review_page(request):
                 'source_name': 'loop_original_holdout', 'start_date': '2024-12-05', 'end_date': '2026-10-30',
                 'exchanges': ['bybit', 'hyperliquid'], 'jobs': 2,
                 'strategy_parameters': 'Unchanged from source result', 'coin_override_files': ['HYPE.json']}}]}
-    if getattr(request, 'param', '') == 'vast_optimizer':
+    if getattr(request, 'param', '') in {'vast_optimizer', 'vast_optimizer_v9'}:
         conversation['analysis_only'] = False
         proposal['preview'] = {
             'action': 'run_vast_optimizer', 'name': 'hype_vast_20M', 'execution': 'vast',
+            'version': 'v9' if request.param == 'vast_optimizer_v9' else 'v8',
             'iterations': 20000000, 'gpu_name': 'RTX 3060', 'max_price_per_hour': .3,
             'budget': 5, 'hours': 24, 'job_count': 1, 'convergence': {'convergence_enabled': True},
             'effect': 'Run one normal optimizer on Vast.ai. Approval authorizes one paid rental within these limits and automatic cleanup after this job. No AI Loop; global Auto rent and shared preferences stay unchanged.',
-            'changes': [{'path': 'convergence', 'kind': 'added', 'after': {
+            'changes': [{'path': 'stopping_rule', 'kind': 'added', 'after':
+                         'Stop on stagnation; 20,000,000 iterations is a safety ceiling. Budget and time limits still apply.'},
+                        {'path': 'convergence', 'kind': 'added', 'after': {
                 'convergence_enabled': True, 'convergence_min_exact': 512,
                 'convergence_patience': 512, 'convergence_tolerance_pct': .2}}]}
-    if getattr(request, 'param', '') == 'pb9_windows':
-        conversation['analysis_only'] = False
+    if getattr(request, 'param', '') in {'pb9_windows', 'pb9_restricted'}:
+        conversation['analysis_only'] = request.param == 'pb9_restricted'
         proposal['preview'].update(version='v9', kind='optimizer', name='Native fixture',
             validation={'valid': True, 'runtime': 'v9'}, effect='Save config only',
             generated_scenario_template={'parameters': {'windows': [{'role': 'training'}] * 4},
@@ -100,6 +103,10 @@ def review_page(request):
                     conversation['busy'] = True
                     result.update(kind='optimizer', version='v9', name='Native fixture',
                                   continuation={'status': 'queued', 'conversation_id': cid})
+                elif getattr(request, 'param', '') == 'pb9_restricted':
+                    result.update(kind='optimizer', version='v9', name='Native fixture',
+                                  continuation={'status': 'blocked', 'code': 'analysis_only',
+                                      'message': 'Config saved. This chat is analysis-only; jobs and rentals are disabled. Use New to continue with the saved config.'})
                 route.fulfill(json=result)
             elif path.endswith('/turns'):
                 calls.append(('turn', route.request.post_data_json))
@@ -240,7 +247,7 @@ def test_cancelled_confirmation_restores_the_pending_review(review_page):
     assert calls == []
 
 
-@pytest.mark.parametrize('review_page', ['vast_optimizer'], indirect=True)
+@pytest.mark.parametrize('review_page', ['vast_optimizer', 'vast_optimizer_v9'], indirect=True)
 @pytest.mark.parametrize('surface', ['drawer', 'page'])
 def test_normal_vast_review_shows_paid_single_job_limits(review_page, surface):
     """The actual shared review clearly distinguishes cloud execution and costs."""
@@ -253,7 +260,8 @@ def test_normal_vast_review_shows_paid_single_job_limits(review_page, surface):
     dialog = page.locator('.pai-review-dialog')
     for value in ('Run normal Vast.ai optimizer', '20000000 iterations', 'RTX 3060',
                   'USD 0.3/h', 'USD 5 budget', '24 hours maximum', 'stop when no improvement',
-                  'paid rental and automatic cleanup; no AI Loop', 'convergence_min_exact'):
+                  'paid rental and automatic cleanup; no AI Loop', 'convergence_min_exact',
+                  '20,000,000 iterations is a safety ceiling', 'Budget and time limits still apply'):
         expect(dialog).to_contain_text(value)
     assert calls == []
     dialog.get_by_role('button', name='Approve', exact=True).click()
@@ -289,4 +297,17 @@ def test_native_save_shows_automatic_continuation_without_submitting_a_second_tu
     confirm.get_by_role('button', name='Approve', exact=True).click()
     expect(page.locator('.pai-compose textarea')).to_be_disabled()
     expect(page.get_by_role('button', name='Stop', exact=True)).to_be_visible()
+    assert [kind for kind, _ in calls] == ['review', 'approve']
+
+
+@pytest.mark.parametrize('review_page', ['pb9_restricted'], indirect=True)
+def test_native_saved_config_shows_actual_analysis_only_blocker(review_page):
+    """An existing restriction is explicit after save, without a false continuation or new turn."""
+    page, calls = review_page
+    page.locator('#pbgui-ai-btn').click()
+    page.get_by_role('button', name='Review changes', exact=True).click()
+    page.locator('.pai-review-dialog').get_by_role('button', name='Approve', exact=True).click()
+    page.locator('#pbgui-dialog-ovl').get_by_role('button', name='Approve', exact=True).click()
+    expect(page.locator('.pai-status')).to_contain_text('Config saved. This chat is analysis-only')
+    expect(page.locator('.pai-status')).to_contain_text('Use New')
     assert [kind for kind, _ in calls] == ['review', 'approve']

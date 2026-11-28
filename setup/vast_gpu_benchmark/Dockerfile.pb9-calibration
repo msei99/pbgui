@@ -1,0 +1,13 @@
+# PBGui-only pipeline calibration update; retain official PB9 and CUDA/Rust layers.
+FROM %%BASE_IMAGE%%
+COPY worker_candidate.json /opt/pb8-worker-provenance.json
+COPY cloud_worker.py /opt/pbgui/worker.py
+COPY optimize_cli.py pb9_optimize_options.py vast_native_calibration.py vast_native_pipeline.py verify_native_calibration.py verify_native_pipeline.py /opt/pbgui/
+RUN cd /work && PYTHONPATH=/opt/pbgui:/opt/passivbot/src python /opt/pbgui/verify_native_calibration.py \
+    && PYTHONPATH=/opt/pbgui:/opt/passivbot/src python /opt/pbgui/verify_native_pipeline.py
+ENV PBGUI_WORKER_RUNTIME=pb9
+LABEL pbgui.worker.protocol="native-launch-v1"
+LABEL pbgui.worker.calibration="native-pipeline-v2"
+LABEL pbgui.worker.native.entrypoint="module-cli-v1"
+WORKDIR /work
+CMD ["bash"]

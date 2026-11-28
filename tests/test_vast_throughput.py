@@ -23,6 +23,74 @@ def modern_line(seconds, proxy, exact, phase='generation_complete'):
             f'evolution_exact={exact}/10000000 evolution_pending=64 front=47\n').encode()
 
 
+def pb9_line(seconds, completed, screened=0):
+    """Emit PB9's native candidate counters without interpreting scenario rows."""
+    return (f'2026-09-16T10:{seconds // 60:02}:{seconds % 60:02}Z INFO '
+            f'GPU optimizer progress | gen=4 phase=generation | completed={completed} '
+            f'screened={screened} prefilter_rejected=0 pending=999 '
+            f'completed/s=9999 screened/s=9999 phase_elapsed=1m run_elapsed=5m\n').encode()
+
+
+def test_native_pb9_measures_completed_and_screened_candidates():
+    """Only completed cumulative work drives rates, not rates, pending or GPU rows."""
+    raw = pb9_line(0, 128, 10) + b'2026-09-16T10:00:30Z INFO GPU cohort | attempts=128 gpu_rows=512 wall_s=5\n' + pb9_line(60, 256, 30)
+    result = parse_throughput(raw)
+    assert result['counter_kind'] == 'pb9_candidates'
+    assert result['exact_total'] == 256 and result['proxy_total'] == 30
+    assert result['exact_per_minute'] == 128 and result['proxy_per_minute'] == 20
+    assert result['proxy_per_exact'] == 30 / 256
+    assert result['pending_candidates'] == 999
+    assert result['native_phase'] == 'generation'
+    assert parse_throughput(raw, result) == result
+
+
+@pytest.mark.parametrize('pending', ['9' * 5000, '9007199254740992', '1.5', '-1'])
+def test_native_pb9_invalid_pending_does_not_hide_completed_work(pending):
+    """Invalid optional pending counts cannot break or misstate native progress."""
+    raw = pb9_line(0, 128).replace(b'pending=999', ('pending=' + pending).encode())
+    result = parse_throughput(raw)
+    assert result['exact_total'] == 128
+    assert 'pending_candidates' not in result
+
+
+def test_native_pb9_zero_screening_and_disjoint_poll_windows():
+    """Disabled screening is zero, and successive log tails keep real baselines."""
+    first = parse_throughput(pb9_line(0, 128))
+    assert first['exact_per_minute'] is None
+    second = parse_throughput(pb9_line(60, 256), first)
+    assert second['exact_per_minute'] == 128 and second['proxy_per_minute'] == 0
+    assert parse_throughput(pb9_line(0, 128), second) == second
+    reset = parse_throughput(pb9_line(90, 1), second)
+    assert reset['exact_per_minute'] is None and len(reset['samples']) == 1
+
+
+@pytest.mark.parametrize('completed,screened', [('-1', '0'), ('nan', '0'), ('2', '-1'), (str(2**54), '0')])
+def test_native_pb9_invalid_counters_are_not_measurements(completed, screened):
+    """Reject negative, noninteger and browser-unsafe candidate counters."""
+    assert parse_throughput(pb9_line(0, completed, screened)) is None
+
+
+def test_native_pb9_never_combines_pb8_counter_units():
+    """Changing units starts a new baseline within a tail and across polls."""
+    previous = parse_throughput(line(0, 100, 10))
+    result = parse_throughput(pb9_line(60, 128, 120), previous)
+    assert result['exact_per_minute'] is None and result['proxy_per_minute'] is None
+    assert len(result['samples']) == 1
+    result = parse_throughput(line(0, 100, 10) + pb9_line(60, 128, 120))
+    assert result['exact_per_minute'] is None and len(result['samples']) == 1
+    assert result['proxy_per_minute'] is None
+
+
+def test_performance_summary_does_not_bridge_native_unit_changes():
+    """A retained history measures the PB9 interval, never a PB8/PB9 transition."""
+    from vast_performance import summarize
+    previous = parse_throughput(line(0, 100, 10))
+    native = parse_throughput(pb9_line(60, 128, 120) + pb9_line(120, 256, 140))
+    result = summarize(previous['samples'] + native['samples'])
+    assert result['covered_seconds'] == 60
+    assert result['exact_per_minute'] == 128 and result['proxy_per_minute'] == 20
+
+
 def test_current_pb8_progress_measures_completed_evolution_work():
     """Current progress uses logged work rather than seeds, pending tasks or population."""
     raw=modern_line(0,8192,64)+b'2026-09-16T10:00:00Z INFO GPU optimizer progress | gen=2 phase=generation_complete | run_elapsed=58s\n'+modern_line(60,16384,128)
@@ -192,6 +260,38 @@ def test_observations_survive_store_reconstruction_without_duplicate_writes(tmp_
     assert second['proxy_per_minute'] == 600
     assert store.read(identifier)['stop_requested'] is True
     assert store.read(identifier)['status'] == 'running'
+
+
+def test_native_phase_and_counters_are_published_in_one_record(tmp_path, monkeypatch):
+    """Lock-free readers never see the new phase paired with an older candidate count."""
+    from secure_files import ensure_private_directory
+    from vast_jobs import JobStore, write_json
+    from vast_throughput import observe_throughput
+    store = JobStore(tmp_path)
+    identifier = 'e' * 32
+    folder = ensure_private_directory(tmp_path / 'jobs' / identifier)
+    write_json(folder / 'state.json', {'id': identifier, 'status': 'running',
+        'runtime': 'pb9', 'exact_completed': 0, 'gpu_candidates': 0,
+        'stop_requested': True})
+    published = []
+    original = store.update
+
+    def capture(*args, **changes):
+        """Read each atomically published record as another consumer would."""
+        result = original(*args, **changes)
+        published.append(store.read(identifier))
+        return result
+
+    monkeypatch.setattr(store, 'update', capture)
+    raw = b'2026-11-25T22:15:00Z INFO GPU optimizer progress | gen=0 phase=seeds | completed=1024 screened=0 pending=7168\n'
+    assert observe_throughput(store, identifier, raw)['native_phase'] == 'seeds'
+    assert len(published) == 1
+    assert published[0]['throughput']['native_phase'] == 'seeds'
+    assert published[0]['exact_completed'] == 1024
+    assert published[0]['gpu_candidates'] == 1024
+    assert published[0]['stop_requested']
+    observe_throughput(store, identifier, raw)
+    assert len(published) == 1
 
 
 def test_overlapping_multi_line_tails_keep_earlier_persisted_baseline():

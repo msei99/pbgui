@@ -112,7 +112,8 @@ def _issue(exchange, coin, start, end, context, kind='missing candles'):
     return parts
 
 
-def validate_dataset(facts, start, end, tolerance, listing, *, exchange, coin, context):
+def validate_dataset(facts, start, end, tolerance, listing, *, exchange, coin, context,
+                     external_source_window=False):
     """Apply the worker's gap, listing-prefix and exact-end decisions to file runs."""
     runs = []
     for item in facts:
@@ -135,7 +136,8 @@ def validate_dataset(facts, start, end, tolerance, listing, *, exchange, coin, c
             merged.append([first, last])
     errors = []
     first, last = merged[0][0], merged[-1][1]
-    if first > start and (listing is None or abs(first - int(listing)) > MINUTE):
+    if (not external_source_window and first > start
+            and (listing is None or abs(first - int(listing)) > MINUTE)):
         errors += _issue(exchange, coin, start, first - MINUTE, context, 'unverified listing prefix')
     if last < end:
         errors += _issue(exchange, coin, last + MINUTE, end, context, 'incomplete range end')
@@ -182,10 +184,15 @@ def _has_finite_rows(files, start, end):
     return False
 
 
-def validate_export(shards, requirements, markets, inception, db_path):
+def validate_export(shards, requirements, markets, inception, db_path, *, runtime='pb8'):
     """Check all selected datasets offline; return byte-bound facts for copying."""
     from vast_inception import CACHE_FILES
 
+    if runtime not in ('pb8', 'pb9'):
+        raise VastError('Unsupported OHLCV integrity runtime', 422)
+    # The pinned PB9 reader treats each explicit source directory's first
+    # candle as its data window, not as evidence of exchange inception.
+    external_source_window = runtime == 'pb9'
     checked = {str(relative): inspect_file(path, db_path) for path, relative in shards}
     selected = {}
     for _path, relative in shards:
@@ -234,7 +241,8 @@ def validate_export(shards, requirements, markets, inception, db_path):
                 continue  # The worker skips markets not old enough in this window.
             usable = usable_files(days, start, request['end_ts'])
             issues += validate_dataset(usable, start, request['end_ts'], request['tolerance'], listing,
-                                       exchange=exchange, coin=coin, context=request['label'])
+                                       exchange=exchange, coin=coin, context=request['label'],
+                                       external_source_window=external_source_window)
             if not _has_finite_rows(usable, start, request['end_ts']):
                 continue
             first_rows = [first + max(0, math.ceil((start - first) / MINUTE)) * MINUTE
@@ -253,7 +261,8 @@ def validate_export(shards, requirements, markets, inception, db_path):
                 continue
             issues += validate_dataset(usable_files(days, reference_start, request['end_ts']), reference_start,
                                        request['end_ts'], request['tolerance'], listing,
-                                       exchange=exchange, coin=coin, context=request['label'] + ' BTC reference')
+                                       exchange=exchange, coin=coin, context=request['label'] + ' BTC reference',
+                                       external_source_window=external_source_window)
     if issues:
         raise VastError('OHLCV integrity preflight failed before rental: ' + '; '.join(dict.fromkeys(issues))
                         + '. Download the affected 1m history in Market Data and prepare the job again. No instance rented.', 422)

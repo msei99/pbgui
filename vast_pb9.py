@@ -4,7 +4,6 @@ from pathlib import Path
 
 from vast_provider import VastError
 from logging_helpers import human_log as _log
-from logging_helpers import human_log as _log
 from vast_worker_profiles import worker_profile
 
 SERVICE = 'Vast'
@@ -189,6 +188,20 @@ def snapshot_errors(config,revision):
     return errors
 
 
+def automatic_population(state, offer):
+    """Use a cautious survivor fallback; this is independent of GPU batch/cohort sizing.
+
+    Profiles from the old 128/256 plateau test do not establish an optimum.
+    Only complete pipeline matrices may resolve native Max's Auto axes.
+    """
+    return 128
+
+
+def _automatic_population_value(value):
+    """Recognize the native population Auto forms without treating zero as Auto."""
+    return value is None or (isinstance(value, str) and value.strip().lower() in {'', 'auto', 'none', 'null'})
+
+
 def resolve_gpu_settings(config,state,offer,rental_override=None):
     """Keep native GPU resource policy; never insert retired PB8 tuning fields."""
     import hashlib
@@ -197,44 +210,58 @@ def resolve_gpu_settings(config,state,offer,rental_override=None):
     opt=config.setdefault('optimize',{});gpu=opt.setdefault('gpu',{})
     override=_validated_rental_gpu_profile(rental_override, runtime='pb9')
     automatic={}
+    # Keep the original policy intact for transfer retry/audit readers. The
+    # renderer overlays resolved automatic values rather than rewriting this.
     preserved=copy.deepcopy(gpu)
+    authored_population=copy.deepcopy(opt.get('population_size'))
     calibrated = None
-    if (override is None and opt.get('population_size') is None and gpu.get('batch_size') is None
-            and str(gpu.get('tuning_mode', 'conservative')).strip().lower() != 'off'):
-        from vast_calibration import (CalibrationProfiles, calibration_workload_fingerprint,
-                                      gpu_variant_identity, NATIVE_CALIBRATION_IMAGES)
+    reason = 'Explicit GPU values or native tuning policy preserved.'
+    tuning_mode = str(gpu.get('tuning_mode', 'conservative')).strip().lower()
+    # Authored execution and search policies remain authoritative.
+    fixed_tuning = tuning_mode not in {'off', 'max', 'refresh'}
+    batch_auto = _automatic_population_value(gpu.get('batch_size'))
+    cohort_auto = _automatic_population_value(gpu.get('search_cohort_size'))
+    population_auto = _automatic_population_value(opt.get('population_size'))
+    if override is None and tuning_mode == 'max' and batch_auto and cohort_auto:
+        from vast_native_pipeline import matching_profile
         from logging_helpers import human_log as _log
-        hardware = dict(state.get('hardware') or {})
-        measured_power = (state.get('runtime_metrics') or {}).get('gpu_power_limit_watts')
-        if measured_power is not None:
-            hardware['gpu_power_limit_watts'] = measured_power
         try:
-            candidate = CalibrationProfiles(Path(__file__).resolve().parent/'data/vast', runtime='pb9').match(
-                gpu_variant_identity(offer, hardware), calibration_workload_fingerprint(config))
-            profile = worker_profile('pb9')
-            if (candidate and candidate.get('protocol') == 5
-                    and candidate.get('worker_image') == profile.image
-                    and profile.image in NATIVE_CALIBRATION_IMAGES
-                    and candidate.get('pb8_revision') == profile.revision):
+            candidate = matching_profile(config, state, offer)
+            if candidate and (population_auto or candidate['population_size'] == opt.get('population_size')):
                 calibrated = candidate
-                population = candidate['population_size']
-                opt['population_size'] = population
-                gpu.update(batch_size=population, tuning_mode='off')
-                automatic.update(population_size=population, batch_size=population, tuning_mode='off')
+                if population_auto:
+                    opt['population_size'] = candidate['population_size']
+                    automatic['population_size'] = candidate['population_size']
+                for key in ('batch_size', 'search_cohort_size'):
+                    field = 'requested_batch_size' if key == 'batch_size' else key
+                    gpu[key] = candidate[field]
+                    automatic[key] = candidate[field]
+                reason = 'Verified complete native pipeline matrix for this CPU/GPU, worker and workload.'
         except (OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
-            _log(SERVICE, 'Native GPU calibration profile unavailable: ' + type(exc).__name__, level='WARNING')
-    if override is not None and str(gpu.get('tuning_mode','conservative')).strip().lower()!='off':
+            _log(SERVICE, 'Native GPU pipeline profile unavailable: ' + type(exc).__name__, level='WARNING')
+    if calibrated is None and population_auto and batch_auto and cohort_auto and tuning_mode not in {'off', 'max', 'refresh'}:
+        opt['population_size'] = automatic_population(state, offer)
+        automatic['population_size'] = opt['population_size']
+        reason = ('No compatible measured pipeline profile: use 128 retained survivors; batch and search cohort remain native Auto. '
+                  'Legacy 128/256 cohort profiles are not used as an optimum.')
+    if override is not None and fixed_tuning:
         opt['population_size']=override['population_size']
         automatic['population_size']=override['population_size']
         for key in ('batch_size','max_dispatch_candidate_bars'):
             gpu[key]=override[key];automatic[key]=override[key]
-        gpu['tuning_mode']='off';automatic['tuning_mode']='off'
+        reason = 'Explicitly reviewed rental GPU override; native tuning mode preserved.'
+    elif override is not None:
+        reason = 'Rental sizing override not applied: native ' + tuning_mode + ' tuning policy remains authoritative.'
     record={'schema_version':1,'runtime':'pb9','applied_by':('rental_override' if override and automatic else
-            'native_calibration' if calibrated else 'native_pb9'),
+            'native_calibration' if calibrated else 'native_auto' if automatic else 'native_pb9'),
         'calibration_profile_id':calibrated.get('id') if calibrated else None,
+        'calibration_profile_match':calibrated.get('match_type') if calibrated else None,
+        'sizing_reason':reason,'cpu_workers':state.get('workers'),
+        'authored_population_size':authored_population,
         'gpu_name':(state.get('hardware') or {}).get('gpu') or offer.get('gpu_name'),
         'automatic':automatic,'preserved':preserved,'rental_gpu_profile':override,
         'population_size':opt.get('population_size'),'batch_size':gpu.get('batch_size'),
+        'search_cohort_size':gpu.get('search_cohort_size'),
         'max_dispatch_candidate_bars':gpu.get('max_dispatch_candidate_bars')}
     record['fingerprint']=hashlib.sha256(json.dumps(record,sort_keys=True,allow_nan=False).encode()).hexdigest()
     return record

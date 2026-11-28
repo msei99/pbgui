@@ -31,6 +31,15 @@
   let gpuRecommendation = null, gpuRecommendationGeneration = 0;
 
   const el = id => document.getElementById(id);
+  if (nativeRuntime) {
+    for (const field of ['convergence-min', 'convergence-patience', 'convergence-enabled']) {
+      const help = el(field)?.closest('label')?.querySelector('span');
+      if (help) {
+        help.textContent = help.textContent.replace(/exact/gi, 'completed');
+        if (help.dataset.tip) help.dataset.tip = help.dataset.tip.replace(/exact evaluations/gi, 'completed PB9 candidates').replace(/exact Pareto/gi, 'verified Pareto');
+      }
+    }
+  }
   function setCalibrationOptionsOpen(open) {
     el('calibration-options').hidden = !open;
     el('calibration-open').setAttribute('aria-expanded', String(open));
@@ -46,9 +55,9 @@
   });
   el('calibration-close').addEventListener('click', () => setCalibrationOptionsOpen(false));
   const calibrationDefaults = nativeRuntime ? {
-    small:{start:128, step:128, maximum:256, gain:10, timeout:600},
-    medium:{start:256, step:128, maximum:1024, gain:5, timeout:1200},
-    large:{start:512, step:256, maximum:2048, gain:5, timeout:1800},
+    small:{start:128, step:384, maximum:8192, gain:10, timeout:3600},
+    medium:{start:128, step:384, maximum:8192, gain:10, timeout:5400},
+    large:{start:128, step:384, maximum:8192, gain:10, timeout:7200},
   } : {
     small:{start:4096, step:4096, maximum:131072, gain:10, timeout:390},
     medium:{start:5632, step:512, maximum:12288, gain:5, timeout:3600},
@@ -61,6 +70,13 @@
       el('calibration-' + key).step = '16';
       el('calibration-' + key).value = String(calibrationDefaults.small[key === 'population' ? 'start' : key]);
     }
+    el('calibration-population').min = '128';
+    el('calibration-maximum').min = '512';
+    for (const [key, label] of [['population','Start batch'], ['maximum','Maximum batch']]) {
+      const control = el('calibration-' + key);
+      if (control.parentElement.firstChild?.nodeType === 3) control.parentElement.firstChild.textContent = label;
+    }
+    for (const key of ['step','gain']) el('calibration-' + key).parentElement.hidden = true;
     el('calibration-timeout').value = String(calibrationDefaults.small.timeout);
     for (const prefix of ['offer','active']) el(prefix + '-gpu-population').min = '16';
   }
@@ -72,6 +88,17 @@
     const legacy = preset === 'small' && defaultPlan && Object.keys(defaultPlan)
       .every(key => values[key] === defaultPlan[key]);
     return {preset, ...values, legacy};
+  }
+  function nativeCalibrationLadder(selection) {
+    return [...new Set([selection.start, selection.start + selection.step, selection.maximum,
+      ...[512,1024,2048,4096,6144,8192].filter(width => width >= selection.start && width <= selection.maximum)])]
+      .sort((a,b) => a-b);
+  }
+  function nativeCalibrationSummary(selection) {
+    return 'Max batch/cohort ladder ' + nativeCalibrationLadder(selection).map(value => value.toLocaleString()).join(', ')
+      + ' with 128 retained survivors, then populations 256, 512 and 1,024 at the winning cohort where they fit. '
+      + 'Each case excludes cold work and requires five minutes of complete followup cohorts. '
+      + 'There is no early plateau stop; an incomplete matrix creates no automatic profile. ';
   }
   function saveCalibrationSelection() {
     const state = window.history.state;
@@ -453,6 +480,7 @@
 
   function rentalGpuProfileSource(profile) {
     if (!profile) return 'Checking the selected card profile…';
+    if (profile.selection_pending) return 'PB9 Auto sizing is resolved per job after rental, using the workload, allocated CPU workers and verified GPU. These are manual starting values, not a measured recommendation.';
     const source = profile.source === 'local' ? 'Local GPU measurement'
       : profile.source === 'pbgui' ? 'PBGui measurement' : 'Hardware fallback (no usable measurement)';
     const power = Number(profile.profile_power_limit_watts);
@@ -608,7 +636,9 @@
         card.appendChild(fields);
       } else {
         const summary = document.createElement('p'); summary.className = 'rental-gpu-values';
-        summary.textContent = 'Population ' + gpuNumber(values?.population_size)
+        summary.textContent = row.selection_pending && state.mode === 'auto'
+          ? 'Auto · resolved after rental from this workload, allocated CPU workers and verified GPU; native batch tuning stays active.'
+          : 'Population ' + gpuNumber(values?.population_size)
           + ' · batch ' + gpuNumber(values?.batch_size)
           + ' · work limit ' + gpuWorkBillions(values?.max_dispatch_candidate_bars);
         card.appendChild(summary);
@@ -801,7 +831,7 @@
         && !job.calibration_source_id
         && (selection.legacy
           ? !job.calibration_preset
-          : job.calibration_preset === selection.preset && [4, 5].includes(Number(job.calibration_profile_candidate?.protocol)))
+          : job.calibration_preset === selection.preset && [4, 5, 6].includes(Number(job.calibration_profile_candidate?.protocol)))
         && (!pendingOnly || !job.calibration_profile_accepted_at));
     candidates.sort((left, right) => {
       const powerOf = ({job}) => Number(job.calibration_profile_candidate.hardware_identity?.gpu_power_limit_watts);
@@ -815,25 +845,32 @@
 
   function renderCalibrationResult(container, job) {
     container.replaceChildren();
-    if (!completedCalibration(job)) { container.hidden = true; return; }
-    const candidate = job.calibration_profile_candidate;
-    const nativeCohorts = Number(candidate.protocol) === 5;
+    const partial = !job?.calibration_profile_candidate && Number(job?.calibration_result?.protocol) === 6
+      && Object.keys(job.calibration_result.cases || {}).length > 0;
+    if (!completedCalibration(job) && !partial) { container.hidden = true; return; }
+    const candidate = job.calibration_profile_candidate || job.calibration_result;
+    const pipeline = Number(candidate.protocol) === 6;
+    const nativeCohorts = [5, 6].includes(Number(candidate.protocol));
     const identity = candidate.hardware_identity || {};
     const head = document.createElement('div'); head.className = 'calibration-result-head';
     const title = document.createElement('span'); title.className = 'calibration-result-title';
     title.textContent = identity.gpu_name || 'GPU performance test'; head.appendChild(title);
     const summary = document.createElement('span'); summary.className = 'calibration-result-summary';
-    summary.textContent = 'Population / batch ' + Number(candidate.population_size).toLocaleString()
+    summary.textContent = (pipeline ? 'Population ' : 'Population / batch ') + Number(candidate.population_size).toLocaleString()
+      + (pipeline ? ' · cohort ' + Number(candidate.search_cohort_size).toLocaleString()
+        + ' · batch ≤' + Number(candidate.requested_batch_size).toLocaleString() : '')
       + (Number(candidate.max_dispatch_candidate_bars) > 0
         ? ' · measured work cap ' + Number(candidate.max_dispatch_candidate_bars).toLocaleString() + ' candidate-bars' : '');
+    if (partial) summary.textContent = 'Incomplete matrix · no automatic profile';
     head.appendChild(summary);
     container.appendChild(head);
     const meta = document.createElement('div'); meta.className = 'calibration-result-meta';
     const metaParts = [];
-    if ([4, 5].includes(Number(candidate.protocol))) metaParts.push(job.calibration_source_id
+    if ([4, 5, 6].includes(Number(candidate.protocol))) metaParts.push(job.calibration_source_id
       ? 'Exact frozen queue input · source ' + job.calibration_source_id
       : 'EMA-anchor ' + (job.calibration_preset || 'custom') + ' reference');
-    if (nativeCohorts) metaParts.push('PB9 completed cohorts · cold cohort excluded · dispatch work cap not measured');
+    if (nativeCohorts) metaParts.push(pipeline ? 'PB9 complete pipeline · monotonic time · cold cohort excluded'
+      : 'Legacy fixed-cohort measurement · not applied by PB9 Auto');
     if (nativeCohorts && Number(candidate.cpu_workers) > 0) metaParts.push('CPU preparation workers ' + Number(candidate.cpu_workers));
     if (Number(candidate.protocol) === 3) metaParts.push('EMA-anchor calibration');
     else if (Number(candidate.protocol) === 2) metaParts.push('Legacy trailing-martingale calibration; rate may cover only one logged generation');
@@ -846,15 +883,18 @@
     const stopReason = job.calibration_result?.stop_reason || candidate.stop_reason;
     const stopLabels = {scaling_plateau:'Scaling plateau reached',performance_regression:'Next step was slower',
       vram_limit:'VRAM safety limit reached',rental_deadline:'Rental deadline reached; faster populations may exist',
+      matrix_complete:'Batch and population matrix completed',
       maximum_safety_limit:nativeCohorts ? 'Configured maximum population reached' : '131k safety limit reached'};
     if (stopLabels[stopReason]) metaParts.push(stopLabels[stopReason]);
-    metaParts.push(job.calibration_profile_accepted_at ? 'Local profile active' : 'Ready to use as a local profile');
+    metaParts.push(partial ? 'Partial evidence only' : Number(candidate.protocol) === 5 ? 'Stored legacy evidence'
+      : job.calibration_profile_accepted_at ? 'Local profile active' : 'Ready to use as a local profile');
     meta.textContent = metaParts.join(' · '); container.appendChild(meta);
     const wrap = document.createElement('div'); wrap.className = 'table-wrap';
     const table = document.createElement('table'); table.setAttribute('aria-label', 'GPU performance test results');
     const thead = document.createElement('thead'), header = document.createElement('tr');
-    ['Population', 'Candidates / s', 'Rate window', nativeCohorts ? 'GPU rows' : 'Completed GPU proxy',
-      nativeCohorts ? 'Requested batch' : 'Effective dispatch', 'Measured', 'Evidence', 'Result'].forEach(label => {
+    (pipeline ? ['Population', 'Cohort', 'Candidates / min', 'Rate window', 'GPU rows', 'Requested batch', 'Observed dispatch', 'Power avg / peak', 'Measured', 'Evidence', 'Result']
+      : ['Population', 'Candidates / s', 'Rate window', nativeCohorts ? 'GPU rows' : 'Completed GPU proxy',
+         nativeCohorts ? 'Requested batch' : 'Effective dispatch', 'Measured', 'Evidence', 'Result']).forEach(label => {
       const cell = document.createElement('th'); cell.textContent = label; header.appendChild(cell);
     });
     thead.appendChild(header); table.appendChild(thead);
@@ -862,7 +902,9 @@
     Object.values(candidate.cases || {}).filter(row => row && Number.isFinite(Number(row.population_size)))
       .sort((left, right) => Number(left.population_size) - Number(right.population_size)).forEach(row => {
         const tr = document.createElement('tr');
-        if (Number(row.population_size) === Number(candidate.population_size)) tr.className = 'is-recommended';
+        const recommended = pipeline ? row.id === candidate.selected_case_id
+          : Number(row.population_size) === Number(candidate.population_size);
+        if (recommended) tr.className = 'is-recommended';
         const dispatchSize = Number(row.dispatch_batch_size);
         const dispatchCount = Number(row.dispatch_count);
         const lastDispatch = Number(row.last_dispatch_size);
@@ -874,16 +916,20 @@
         const generations = Number(nativeCohorts ? row.completed_cohorts : row.generation_count);
         const values = [
           Number(row.population_size).toLocaleString(),
-          Number.isFinite(Number(row.rate_per_second)) ? fmt(Number(row.rate_per_second), 1) : '—',
+          ...(pipeline ? [Number(row.search_cohort_size).toLocaleString()] : []),
+          Number.isFinite(Number(row.rate_per_second)) ? fmt(Number(row.rate_per_second) * (pipeline ? 60 : 1), 1) : '—',
           rateWindow > 0 ? formatElapsedSeconds(rateWindow) + (generations > 0 ? ' · ' + generations + (nativeCohorts ? ' cohorts' : ' gen') : '') : '—',
           nativeCohorts ? Number(row.gpu_rows).toLocaleString() : Number(row.proxy_seconds) > 0 ? formatElapsedSeconds(Number(row.proxy_seconds)) : '—',
           nativeCohorts ? Number(row.requested_batch_size).toLocaleString() : dispatch,
+          ...(pipeline ? [Number(row.dispatch_min).toLocaleString() + '–' + Number(row.dispatch_max).toLocaleString(),
+            Number.isFinite(row.power_mean_watts) && Number.isFinite(row.power_peak_watts)
+              ? fmt(row.power_mean_watts, 1) + ' / ' + fmt(row.power_peak_watts, 1) + ' W' : '—'] : []),
           Number.isFinite(Number(row.wall_seconds)) ? formatElapsedSeconds(Number(row.wall_seconds)) : '—',
           nativeCohorts ? 'Native completed cohorts; host overhead included' : row.source === 'heartbeat' ? '5-minute heartbeat' : row.source === 'generation_profile'
             ? (row.all_dispatches_full ? 'One batch per scenario · ' + Number(row.scenario_count || 1)
               + ' scenarios' : 'PB8 GPU profile')
             : row.source === 'completed_generation' ? 'Sparse legacy log' : String(row.source || '—'),
-          row.valid ? (Number(row.population_size) === Number(candidate.population_size) ? 'Recommended' : 'Valid') : 'Invalid',
+          row.valid ? (recommended ? 'Recommended' : 'Valid') : 'Invalid',
         ];
         values.forEach(value => { const cell = document.createElement('td'); cell.textContent = value; tr.appendChild(cell); });
         tbody.appendChild(tr);
@@ -1410,7 +1456,10 @@
     if (job.kind === 'calibration') {
       const calibration = job.calibration_result || {};
       const cases = Object.values(calibration.cases || {}).filter(item => item && item.valid);
-      const parts = [phase, cases.length + ' valid population' + (cases.length === 1 ? '' : 's')];
+      const pipeline = Number(calibration.protocol) === 6;
+      const parts = [phase, cases.length + (pipeline ? ' valid cases' : ' valid population' + (cases.length === 1 ? '' : 's'))];
+      if (pipeline && calibration.active_case) parts.push('population ' + calibration.active_case.population_size
+        + ' · cohort ' + calibration.active_case.search_cohort_size + ' · batch ≤' + calibration.active_case.requested_batch_size);
       if (calibration.active_population) parts.push('testing ' + Number(calibration.active_population).toLocaleString());
       const progress = calibration.active_progress || {};
       if (Number.isFinite(progress.elapsed_seconds)) parts.push(Math.round(progress.elapsed_seconds) + 's sample');
@@ -1465,13 +1514,17 @@
     const proxy = Number(job.gpu_candidates) || 0;
     const progress = target > 0 ? 100 * exact / target : null;
     const parts = [phase];
-    if (target > 0) parts.push(exact.toLocaleString() + ' / ' + target.toLocaleString() + ' exact');
-    if (proxy > 0 || exact > 0) parts.push(proxy.toLocaleString() + ' proxy' + (progress == null ? '' : ' (' + fmt(progress, 1) + '%)'));
+    const nativeCandidates = job.runtime === 'pb9';
+    if (target > 0) parts.push(exact.toLocaleString() + ' / ' + target.toLocaleString() + (nativeCandidates ? ' completed candidates' : ' exact'));
+    if (!nativeCandidates && (proxy > 0 || exact > 0)) parts.push(proxy.toLocaleString() + ' proxy' + (progress == null ? '' : ' (' + fmt(progress, 1) + '%)'));
     const throughput = job.throughput || {};
     const sampleAge = Number.isFinite(throughput.sampled_at) ? Date.now() / 1000 - throughput.sampled_at : Infinity;
     if (sampleAge <= 90 && Number.isFinite(throughput.proxy_per_minute)) {
-      parts.push(throughput.proxy_per_minute.toLocaleString(undefined, {maximumFractionDigits:1}) + ' proxy/min');
+      parts.push(throughput.proxy_per_minute.toLocaleString(undefined, {maximumFractionDigits:1}) +
+        (throughput.counter_kind === 'pb9_candidates' ? ' screened/min' : ' proxy/min'));
     }
+    if (sampleAge <= 90 && throughput.counter_kind === 'pb9_candidates' && Number.isFinite(throughput.exact_per_minute))
+      parts.push(throughput.exact_per_minute.toLocaleString(undefined, {maximumFractionDigits:1}) + ' completed/min');
     return parts.join(' · ');
   }
 
@@ -1683,7 +1736,8 @@
           if (measured.length) {
             const speeds = document.createElement('div'); speeds.className = 'queue-gpu-tuning';
             speeds.textContent = 'Measured: ' + measured.map(row =>
-              Number(row.population_size).toLocaleString() + ' → '
+              Number(row.population_size).toLocaleString()
+              + (row.search_cohort_size ? ' / cohort ' + Number(row.search_cohort_size).toLocaleString() : '') + ' → '
               + fmt(Number(row.rate_per_second), 1) + ' candidates/s').join(' · ');
             card.appendChild(speeds);
           }
@@ -1697,7 +1751,8 @@
         if (item.rental_gpu_profile) {
           const rental = item.rental_gpu_profile;
           const summary = document.createElement('div'); summary.className = 'queue-gpu-tuning';
-          summary.textContent = 'Rental GPU override · population ' + Number(rental.population_size).toLocaleString()
+          const ignoredNativeOverride = job?.gpu_tuning?.runtime === 'pb9' && job.gpu_tuning.applied_by !== 'rental_override';
+          summary.textContent = (ignoredNativeOverride ? 'Reviewed rental override (not applied; native tuning preserved)' : 'Rental GPU override') + ' · population ' + Number(rental.population_size).toLocaleString()
             + ' · batch ' + Number(rental.batch_size).toLocaleString()
             + ' · work limit ' + gpuWorkBillions(rental.max_dispatch_candidate_bars);
           card.appendChild(summary);
@@ -1705,14 +1760,19 @@
         if (job?.gpu_tuning) {
           const tuning = document.createElement('div'); tuning.className = 'queue-gpu-tuning';
           const automatic = job.gpu_tuning.automatic || {};
-          const sizing = {...automatic, ...(job.gpu_tuning.preserved || {})};
+          const sizing = {population_size:job.gpu_tuning.population_size,
+            search_cohort_size:job.gpu_tuning.search_cohort_size,
+            ...(job.gpu_tuning.preserved || {}), ...automatic};
           const details = [];
           if (Number(sizing.max_dispatch_candidate_bars) > 0) {
             details.push(gpuWorkBillions(sizing.max_dispatch_candidate_bars));
           }
           if (Number(sizing.population_size) > 0) details.push('population ' + Number(sizing.population_size).toLocaleString());
           if (Number(sizing.batch_size) > 0) details.push('batch ' + Number(sizing.batch_size).toLocaleString());
-          if (Number.isFinite(Number(job.gpu_tuning.cpu_workers))) details.push(Number(job.gpu_tuning.cpu_workers).toLocaleString() + ' exact workers');
+          if (job.gpu_tuning.runtime === 'pb9' && sizing.tuning_mode) details.push('tuning ' + sizing.tuning_mode);
+          if (Number(sizing.search_cohort_size) > 0) details.push('search cohort ' + Number(sizing.search_cohort_size).toLocaleString());
+          if (job.gpu_tuning.runtime === 'pb9' && !Number(sizing.batch_size)) details.push('batch Auto (native)');
+          if (Number(job.gpu_tuning.cpu_workers) > 0) details.push(Number(job.gpu_tuning.cpu_workers).toLocaleString() + (job.gpu_tuning.runtime === 'pb9' ? ' CPU workers' : ' exact workers'));
           if (job.gpu_tuning.calibration_profile_match === 'exact') {
             const watts = Number(job.gpu_tuning.gpu_power_limit_watts);
             details.push('exact calibration profile' + (watts > 0 ? ' · ' + fmt(watts, 0) + ' W' : ''));
@@ -1725,8 +1785,10 @@
               + (Number.isFinite(delta) ? ' (Δ ' + fmt(delta, 0) + ' W)' : ''));
           }
           tuning.textContent = (job.gpu_tuning.applied_by === 'rental_override' ? 'Rental GPU override'
+            : job.gpu_tuning.applied_by === 'native_calibration' ? 'Measured native profile'
+            : job.gpu_tuning.applied_by === 'native_auto' ? 'Auto sizing (fallback)'
             : Object.keys(automatic).length ? 'Auto tuned' : 'Execution settings') + (details.length ? ' · ' + details.join(' · ') : ' · explicit GPU values preserved');
-          tuning.title = 'Resolved from the rented GPU and frozen optimizer workload. Explicitly configured values are preserved.';
+          tuning.title = job.gpu_tuning.sizing_reason || 'Resolved from the rented GPU and frozen optimizer workload. Explicitly configured values are preserved.';
           card.appendChild(tuning);
         }
         const actions = document.createElement('div'); actions.className = 'queue-gpu-actions';
@@ -1753,7 +1815,8 @@
           }); actions.appendChild(profile);
           const start = document.createElement('button'); start.type = 'button'; start.className = 'act-btn'; start.textContent = pending === 'start' ? 'Starting…' : 'Start queue'; start.disabled = !!pending || (activeGpuWorkerId === item.id && activeGpuDirty); start.title = activeGpuWorkerId === item.id && activeGpuDirty ? 'Save GPU profile changes first' : 'Start queued jobs on this rental'; start.addEventListener('click', () => runWorkerAction(item, 'start')); actions.appendChild(start);
         }
-        const autoReplace = !!(queueState.pool_enabled && (queueState.gpu_preferences?.auto_rent || savedPreferences?.auto_rent));
+        const singleReplace = !!(item.job_authorization && !item.loop_id && item.active_job);
+        const autoReplace = singleReplace || !!(queueState.pool_enabled && (queueState.gpu_preferences?.auto_rent || savedPreferences?.auto_rent));
         if (item.loop_id && !ending) {
           const replace = document.createElement('button'); replace.type = 'button'; replace.className = 'act-btn';
           replace.textContent = 'Replace GPU and continue loop'; replace.disabled = !!pending;
@@ -1769,7 +1832,7 @@
         }
         const end = document.createElement('button'); end.type = 'button'; end.className = 'act-btn';
         end.textContent = pending ? (pending === 'replace' || pending === 'loop-replace' ? 'Replacing…' : 'Ending…') : ending ? 'Retry cleanup' : (autoReplace && !item.loop_id ? 'Replace GPU' : 'End rental');
-        end.title = autoReplace ? 'End this rental. After provider cleanup is verified, Auto rent & start restores the pool capacity. Unstarted input is returned to the queue.' : 'End only this GPU rental.';
+        end.title = singleReplace ? 'Replace this GPU and automatically start its unstarted optimizer after verified cleanup, using the same reviewed per-rental limits.' : autoReplace ? 'End this rental. After provider cleanup is verified, Auto rent & start restores the pool capacity. Unstarted input is returned to the queue.' : 'End only this GPU rental.';
         if (ending) end.title = 'Retry the existing termination request; deletion is not yet confirmed.';
         end.disabled = !!pending; end.addEventListener('click', () => runWorkerAction(item, ending ? (item.replacement_requested ? 'replace' : 'end') : autoReplace && !item.loop_id ? 'replace' : 'end')); actions.appendChild(end);
         card.appendChild(actions); cards.appendChild(card);
@@ -1799,7 +1862,9 @@
         title:'Replace GPU?',
         message:'End ' + (item.gpu_name || 'this GPU') + ' instance ' + (item.instance_id || 'pending')
           + (job ? ' running "' + job.config_name + '"' : '')
-          + '? Current results will be collected. After verified cleanup, Auto rent & start may rent a replacement GPU.',
+          + (item.job_authorization
+            ? '? After verified cleanup, the same unstarted job starts automatically on one replacement GPU. The frozen input and stagnation settings are retained. This authorizes one replacement rental with the same reviewed budget and duration per rental. A later Pause or End prevents a new start; no other jobs are started. Already started optimizers require explicit requeue.'
+            : '? Current results will be collected. After verified cleanup, Auto rent & start may rent a replacement GPU.'),
         confirmText:'Replace GPU'
       });
       if (!accepted || disposed || workerActions.has(item.id)) return;
@@ -2398,6 +2463,7 @@
   }
 
   function renderUtilization(job) {
+    el('cloud-exact-queue').closest('.optlog-card').hidden = job.runtime === 'pb9';
     const queue = job.exact_queue || {};
     const age = Number.isFinite(queue.sampled_at) ? Math.max(0, Math.floor(Date.now()/1000 - queue.sampled_at)) : null;
     const active = ['running', 'collecting'].includes(job.status);
@@ -2421,6 +2487,20 @@
 
   function renderThroughput(job) {
     const sample = job.throughput;
+    const candidates = sample?.counter_kind === 'pb9_candidates' || (!sample && nativeRuntime);
+    const labels = [
+      ['cloud-proxy-label', 'Screened / min', 'Completed screening evaluations per minute from native PB9 counters. Zero is valid when screening is disabled. These are not PB8 proxy rows.'],
+      ['cloud-exact-label', 'Completed / min', 'Completed PB9 candidate evaluations per minute over the measured log interval. Includes configuration prefilter rejections counted by PB9; excludes pending work. Not an independent CPU validation rate.'],
+      ['cloud-ratio-label', 'Screened / completed', 'Cumulative PB9 screening evaluations divided by completed candidate evaluations. Not a quality or hardware-utilization measure.'],
+      ['cloud-efficiency-label', 'Completed / USD (estimate)', 'Estimated completed PB9 candidates per USD from the measured rate and hourly rental price. Excludes transfer, startup and idle costs.']
+    ];
+    labels.forEach(([id, label, tip]) => {
+      const node = el(id);
+      if (!node) return;
+      if (!node.dataset.originalLabel) { node.dataset.originalLabel = node.textContent; node.dataset.originalTip = node.dataset.tip; }
+      node.textContent = candidates ? label : node.dataset.originalLabel;
+      node.dataset.tip = candidates ? tip : node.dataset.originalTip;
+    });
     const terminal = ['completed', 'cancelled', 'failed'].includes(job.status);
     const age = sample && Number.isFinite(sample.sampled_at) ? Math.max(0, Math.floor(Date.now()/1000 - sample.sampled_at)) : null;
     const current = age !== null && (terminal || (['running', 'collecting'].includes(job.status) && age <= 90));
@@ -2428,8 +2508,8 @@
     const rate = value => number(value);
     el('cloud-proxy-rate').textContent = rate(sample?.proxy_per_minute);
     el('cloud-exact-rate').textContent = rate(sample?.exact_per_minute);
-    el('cloud-proxy-total').textContent = sample ? number(sample.proxy_total) + ' logged proxy evaluations' : '';
-    el('cloud-exact-total').textContent = sample ? number(sample.exact_total) + ' logged exact evaluations' : '';
+    el('cloud-proxy-total').textContent = sample ? number(sample.proxy_total) + (candidates ? ' logged screening evaluations' : ' logged proxy evaluations') : '';
+    el('cloud-exact-total').textContent = sample ? number(sample.exact_total) + (candidates ? ' completed candidates' : ' logged exact evaluations') : '';
     el('cloud-proxy-exact').textContent = number(sample?.proxy_per_exact);
     const price = job.rental?.offer?.price_hour_usd;
     const efficiency = Number.isFinite(price) && price > 0 && Number.isFinite(sample?.exact_per_minute) ? sample.exact_per_minute * 60 / price : null;
@@ -2447,6 +2527,7 @@
     convergence_patience:'patience', convergence_tolerance_pct:'tolerance'};
 
   function renderJobConvergenceEditor(job) {
+    el('job-convergence-min-label').textContent = job.runtime === 'pb9' ? 'Minimum completed' : 'Minimum exact';
     const form = el('job-convergence-form');
     const editable = /^[a-f0-9]{32}$/.test(job.id || '') && !job.loop_id &&
       !['worker','calibration'].includes(job.kind) && ['running','uploading'].includes(job.status) &&
@@ -2519,8 +2600,11 @@
     const uploadPhase = job.status === 'uploading' ? (directInputCache
       ? ({preparing_worker:'Transferring job metadata', installing:'Publishing cached input', synchronized:'Cached input ready', reconnecting:'Waiting to retry input sync'}[job.upload_progress?.stage] || 'Checking GPU input cache')
       : {preparing_files:'Preparing file synchronization', preparing_worker:'Transferring job metadata', checking_cache:'Checking cache', packing:'Preparing transfer archive', installing:'Installing input data', verifying:'Verifying input data', reconnecting:'Waiting to retry upload'}[job.upload_progress?.stage]) : null;
-    renderOptimizeLogDashboard({name:job.config_name, phase:stopPhase(job) || uploadPhase || job.status,
-      progress:{exact_evaluations:job.exact_completed || 0,target_exact_evaluations:job.iterations,
+    const preparingNative = job.runtime === 'pb9' && job.status === 'running' && job.throughput?.native_phase === 'seeds';
+    renderOptimizeLogDashboard({name:job.config_name, phase:stopPhase(job) || uploadPhase || (preparingNative ? 'Preparing initial candidates' : job.status),
+      progress:{counter_kind:job.runtime === 'pb9' ? 'pb9_candidates' : 'proxy_exact',
+        pending_candidates:job.runtime === 'pb9' ? job.throughput?.pending_candidates : null,
+        exact_evaluations:job.exact_completed || 0,target_exact_evaluations:job.iterations,
         proxy_evaluations:job.gpu_candidates || 0,percent:job.iterations ? 100*(job.exact_completed || 0)/job.iterations : 0},
       runtime:{backend:'gpu',algorithm:'Vast.ai',config_n_cpus:job.auto_cpu_workers && !job.cpu_allocation_resolved ? null : job.workers},
       process:{started_at:job.started_at ? new Date(job.started_at*1000).toISOString() : null},
@@ -2536,33 +2620,38 @@
     renderUtilization(job);
     renderThroughput(job);
     const config = job.convergence_config || {}, history = job.convergence || {};
+    const evaluationUnit = job.runtime === 'pb9' ? 'completed candidates' : 'exact evaluations';
     const convergence = history.final || history;
     const terminal = ['completed', 'cancelled', 'failed'].includes(job.status);
     const finalChecked = !!history.final && convergence.phase !== 'waiting' && convergence.checked_exact != null;
-    el('convergence-help').dataset.tip = 'First collect at least ' + (config.convergence_min_exact || 512) +
-      ' exact CPU evaluations. Then stop and collect after ' + (config.convergence_patience || 512) +
-      ' further exact evaluations without a Pareto hypervolume improvement greater than ' +
+    el('convergence-help').dataset.tip = (job.runtime === 'pb9' ? 'Finish the initial candidate cohort first. ' : '') +
+      'First collect at least ' + (config.convergence_min_exact || 512) +
+      ' ' + evaluationUnit + '. Then stop and collect after ' + (config.convergence_patience || 512) +
+      ' further ' + evaluationUnit + ' without a Pareto hypervolume improvement greater than ' +
       (config.convergence_tolerance_pct ?? 0.25) +
       '%. Hypervolume measures the feasible front across all configured objectives on a fixed scale, not just the number of results. Small gains accumulate against the last accepted baseline. Checked after verified snapshots (normally about a minute plus transfer time). Zero means a baseline or significant improvement was recorded. This is not overall run progress.';
     renderJobConvergenceEditor(job);
     el('cloud-convergence').hidden = false;
     el('convergence-sample').hidden = !config.convergence_enabled;
     el('convergence-sample').textContent = convergence.checked_exact == null ? 'Waiting for the first verified result snapshot.' :
-      'Checked through exact result ' + Number(convergence.checked_exact).toLocaleString() +
+      'Checked through ' + evaluationUnit + ' ' + Number(convergence.checked_exact).toLocaleString() +
       (convergence.last_improvement_exact == null ? '' : ' · Last significant improvement at ' + Number(convergence.last_improvement_exact).toLocaleString()) +
       (finalChecked ? ' · Final snapshot checked (not a per-result replay)' : terminal ? ' · Final convergence check unavailable' :
         ' · ' + Math.max(0, (job.exact_completed || 0) - convergence.checked_exact).toLocaleString() + ' newer results awaiting snapshot check');
     if (terminal && !finalChecked && convergence.checked_exact == null) el('convergence-sample').textContent = 'Final convergence check unavailable';
+    if (!terminal && convergence.phase === 'initializing') el('convergence-sample').textContent =
+      'The initial candidate cohort is still running; stagnation monitoring starts afterwards.';
     el('convergence-phase').textContent = !config.convergence_enabled ? 'Disabled' : job.completion_reason === 'convergence' ? 'Completed: no significant improvement' :
       job.completion_reason === 'rental_deadline' ? 'Stopped: rental time limit' :
       terminal && finalChecked ? (convergence.threshold_reached ? 'Final snapshot: stagnation threshold reached' : 'Final snapshot checked') :
       terminal ? 'Final convergence check unavailable' :
-      convergence.reason || ({warming:'Minimum evaluations', tracking:'Monitoring', stopping:'Collecting results'}[convergence.phase] || 'Waiting for exact results');
+      convergence.reason || ({warming:'Minimum evaluations', tracking:'Monitoring', stopping:'Collecting results'}[convergence.phase] || 'Waiting for verified results');
     el('convergence-since').textContent = !config.convergence_enabled || convergence.last_improvement_exact == null ? '—' :
-      Math.max(0, (job.exact_completed || 0) - convergence.last_improvement_exact).toLocaleString() + ' exact evaluations';
-    el('convergence-progress').textContent = !config.convergence_enabled ? 'Off' : convergence.phase === 'warming' ?
+      Math.max(0, (job.exact_completed || 0) - convergence.last_improvement_exact).toLocaleString() + ' ' + evaluationUnit;
+    el('convergence-progress').textContent = !config.convergence_enabled ? 'Off' : convergence.phase === 'initializing' ?
+      'Waiting for initial cohort' : convergence.phase === 'warming' ?
       (job.exact_completed || 0).toLocaleString() + ' / ' + Number(config.convergence_min_exact).toLocaleString() + ' minimum' :
-      Number(convergence.stalled_exact || 0).toLocaleString() + ' / ' + Number(config.convergence_patience || 0).toLocaleString() + ' exact evaluations';
+      Number(convergence.stalled_exact || 0).toLocaleString() + ' / ' + Number(config.convergence_patience || 0).toLocaleString() + ' ' + evaluationUnit;
     el('convergence-bar').value = config.convergence_patience ? Math.min(100, 100 * (convergence.stalled_exact || 0) / config.convergence_patience) : 0;
     window.state.logResultName = job.result_path ? job.result_path.split('/').pop() : job.config_name;
     el('optlog-open-results').disabled = !job.result_path;
@@ -3034,11 +3123,10 @@
         + '" using exactly its already prepared data. The original queued job will not run or change. Rent '
         + offer.gpu_name + ' on machine ' + offer.machine_id + ' for up to '
         + savedPreferences.hours + ' hours and a $' + fmt(savedPreferences.budget,2)
-        + ' budget target? Test populations ' + search.start.toLocaleString() + ' to '
-        + search.maximum.toLocaleString() + ' in ' + search.step.toLocaleString()
-        + ' steps, requiring ' + search.gain + (nativeRuntime
-          ? '% gain and five minutes of completed cohorts per case after first-use warmup. '
-          : '% gain and one complete generation per case. ')
+        + ' budget target? ' + (nativeRuntime ? nativeCalibrationSummary(search)
+          : 'Test populations ' + search.start.toLocaleString() + ' to ' + search.maximum.toLocaleString()
+            + ' in ' + search.step.toLocaleString() + ' steps, requiring ' + search.gain
+            + '% gain and one complete generation per case. ')
         + 'Each case has a ' + search.timeout + '-second timeout. The rental is deleted when finished.',
       confirmText:'Rent and tune this job'
     });
@@ -3241,7 +3329,8 @@
     }
     if (!window.PBGuiDialogs?.confirm) { message('Calibration confirmation unavailable. Reload this page.', true); return; }
     const offer = selectedOffer;
-    const workload = selection.legacy
+    const workload = nativeRuntime ? selection.preset + ' native EMA-anchor reference; ' + nativeCalibrationSummary(selection)
+      : selection.legacy
       ? (nativeRuntime ? 'fixed native Small EMA-anchor reference (2 coins, 3 days, Binance)'
         : 'fixed Small EMA-anchor reference (3 coins, Binance, 2024)')
       : selection.preset + ' EMA-anchor reference with population ' + selection.start.toLocaleString()
@@ -3252,7 +3341,9 @@
       message:'Rent exactly ' + offer.gpu_name + ' on machine ' + offer.machine_id + ' at up to $'
         + fmt(offer.price_hour_usd,4) + '/hour for at most ' + savedPreferences.hours
         + ' hours and a $' + fmt(savedPreferences.budget,2) + ' budget target? PBGui will prepare the '
-        + workload + ' only after this click, then measure full one-batch generations when using the configurable mode. The rental is deleted when finished. The result needs explicit acceptance.',
+        + workload + (nativeRuntime ? ' Each case has a ' + selection.timeout + '-second timeout. '
+          : ' only after this click, then measure full one-batch generations when using the configurable mode. ')
+        + 'The rental is deleted when finished. The result needs explicit acceptance.',
       confirmText:'Run performance test'
     });
     if (!accepted || disposed || selectedOffer?.id !== offer.id) return;
@@ -3287,7 +3378,9 @@
     const job = jobRows.find(item => item.id === identifier);
     const population = job?.calibration_profile_candidate?.population_size;
     if (!await window.PBGuiDialogs.confirm({title:'Use local GPU profile?',
-      message:'Use population ' + Number(population).toLocaleString() + ' for future exact matches of this runtime-verified GPU variant and workload? The PBGui reference remains unchanged.',
+      message:'Use population ' + Number(population).toLocaleString()
+        + (Number(job?.calibration_profile_candidate?.protocol) === 6 ? ', cohort ' + job.calibration_profile_candidate.search_cohort_size
+          + ' and batch ≤' + job.calibration_profile_candidate.requested_batch_size : '') + ' for future exact matches of this runtime-verified GPU variant and workload? The PBGui reference remains unchanged.',
       confirmText:'Use local profile'})) return;
     if (disposed || selectedOffer !== offer || latestCompletedCalibration({pendingOnly:true})?.id !== identifier) return;
     try {
@@ -3304,10 +3397,13 @@
     const candidate = job.calibration_profile_candidate;
     if (!await window.PBGuiDialogs.confirm({
       title:'Save measured GPU settings for this workload?',
-      message:'Save population and batch ' + Number(candidate.population_size).toLocaleString()
+      message:(Number(candidate.protocol) === 6 ? 'Save population ' + candidate.population_size
+        + ', search cohort ' + candidate.search_cohort_size + ' and batch ≤' + candidate.requested_batch_size
+        + ' for the matching CPU/GPU, workload and worker? The original queued job remains unchanged.'
+        : 'Save population and batch ' + Number(candidate.population_size).toLocaleString()
         + ' with measured work cap ' + Number(candidate.max_dispatch_candidate_bars || 0).toLocaleString()
         + ' candidate-bars as a local profile for this exact workload and runtime GPU variant? '
-        + 'The original queued job remains unchanged.',
+        + 'The original queued job remains unchanged.'),
       confirmText:'Save local profile',
     })) return;
     if (disposed || selectedJob()?.id !== identifier) return;

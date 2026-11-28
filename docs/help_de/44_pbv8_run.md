@@ -1,5 +1,7 @@
 # PBv8 Run
 
+Beim Wechsel eines Kontos von PB7 zu PB8 ersetzt ein verifizierter Cluster-Stopp ältere aktivierte PB7-Metadaten auf Remote-Hosts. Ein noch laufender PB7-Prozess blockiert PB8 weiterhin bis zu seinem Ende. Fehlender, inkonsistenter, konfliktbehafteter oder älterer Cluster-Zustand kann den Kontoschutz nicht umgehen. Runtime-Warnungen prüfen das von der installierten Runtime tatsächlich verwendete Rust-Paket; ein neueres doppeltes Modul löst daher nicht irrtümlich **Update PB8** aus.
+
 Speichern bestätigt die lokal gesicherte Config und Cluster-Operation, bevor die SSH-Aktivierung abgeschlossen ist. Activation pending bedeutet, dass das Ziel die Aktivierung noch nicht bestätigt hat; PBCluster kann die Übertragung nach einem API-Neustart fortsetzen. Lokale PB8-Config-Prüfungen nutzen den verwalteten Helper-Prozess erneut.
 
 Antworten zu Backup-Aufbewahrungswerten erhalten während des Ladens eingegebene Werte. Laufende Delete- und Forced-Mode-Aktionen können keinen späteren Dialog schließen. Dynamic-Ignore-Vorschauen aktualisieren sich bei Tag-Änderungen.

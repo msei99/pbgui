@@ -83,6 +83,11 @@ def sync_optimizer_log(connection, store: JobStore, identifier: str) -> None:
                                      max_output=LOG_TAIL_BYTES * 2)
         raw_log = raw_log[-LOG_TAIL_BYTES:]
         if raw_log:
+            from vast_throughput import observe_throughput
+            # Phase tracking must survive without an open browser: native
+            # initialization gates stagnation even after partial results arrive.
+            if store.read(identifier).get('runtime') == 'pb9':
+                observe_throughput(store, identifier, raw_log)
             from vast_exact_queue import parse_exact_queue
             exact_queue = parse_exact_queue(raw_log)
             if exact_queue is not None:
@@ -787,7 +792,8 @@ def stop_and_collect(connection, store, identifier, intent, *, lease_id=None):
         if send_stop or not state.get('stop_rpc_at'):
             state = store.update(identifier, stop_rpc_at=state.get('stop_rpc_at') or time.time(),
                                  status=state['status'] if state['status'] in {'completed', 'failed', 'cancelled'} else 'collecting',
-                                 stop_reason=state.get('stop_reason') if state['status'] in {'completed', 'failed', 'cancelled'} else state.get('stop_reason') or 'requested')
+                                 stop_reason=state.get('stop_reason') if state['status'] in {'completed', 'failed', 'cancelled'} else state.get('stop_reason') or (
+                                     'convergence' if (state.get('convergence') or {}).get('stop_requested') else 'requested'))
     if send_stop:
         attempted_at = time.time()
         try:
@@ -1029,6 +1035,14 @@ def run_loop(store: JobStore, identifier: str, lease_id: str | None = None) -> N
                 store.control(identifier, 'stop')
                 control['stop'] = True
             if control['stop']:
+                if (not store.read(identifier).get('started_at')
+                        and not connection.operation('status').get('started')):
+                    # An upload is not an optimizer run. Preserve its input for
+                    # replacement without manufacturing empty result snapshots.
+                    store.update(identifier, status='cancelled')
+                    if not lease_id:
+                        store.control(identifier, 'cleanup')
+                    return
                 if stop_and_collect(connection, store, identifier, intent, lease_id=lease_id):
                     return
                 time.sleep(1)
@@ -1057,8 +1071,16 @@ def run_loop(store: JobStore, identifier: str, lease_id: str | None = None) -> N
                 store.update(identifier, status="running")
                 if lease_id:
                     store.update(lease_id, status="running")
-            store.update(identifier, exact_completed=max(state.get("exact_completed", 0), progress.get("exact_completed", 0)),
-                         gpu_candidates=max(state.get("gpu_candidates", 0), progress.get("gpu_candidates", 0)), error=None)
+            # Log synchronization can publish native PB9 counters even when an
+            # older worker image still reports zero through its status command.
+            # Use the same totals for the UI, backups and stagnation detector.
+            with advisory_file_lock(store.directory(identifier) / '.state-lock'):
+                current = store.read(identifier)
+                progress = dict(progress,
+                    exact_completed=max(current.get('exact_completed', 0), progress.get('exact_completed', 0)),
+                    gpu_candidates=max(current.get('gpu_candidates', 0), progress.get('gpu_candidates', 0)))
+                store.update(identifier, exact_completed=progress['exact_completed'],
+                             gpu_candidates=progress['gpu_candidates'], error=None)
             if progress.get("finished"):
                 store.update(identifier, status="collecting")
                 def final_remaining():
@@ -1072,7 +1094,8 @@ def run_loop(store: JobStore, identifier: str, lease_id: str | None = None) -> N
                     if not store.read(identifier).get('final_collected'):
                         connection.collect(True, timeout=final_remaining())
                 continue
-            if time.time() - last_backup >= 60 and progress.get("exact_completed", 0) > 0:
+            if (state.get('kind') != 'calibration' and time.time() - last_backup >= 60
+                    and progress.get("exact_completed", 0) > 0):
                 if state.get("downloaded_bytes", 0) < 1024**3:
                     def partial_remaining():
                         """Recompute the effective reserve after every lock wait."""

@@ -350,6 +350,15 @@ Queue Settings steuert Autostart, CPU-Zuteilung und die voreingestellten PBGui-K
 
 ## Vast.ai
 
+Die Vast-Statistik liest PB9s datierte Zähler `completed` und `screened`. **Completed / min** misst abgeschlossene native Kandidaten einschließlich abschließender Prefilter-Ablehnungen; **Screened / min** misst Kandidaten der Screening-Phase. Ausstehende Arbeit und GPU-Zeilen einzelner Szenarien zählen nicht als abgeschlossene Kandidaten. Die Raten verwenden echte Zählerdifferenzen und zeigen Messintervall und Alter der Stichprobe an. PB8 behält Proxy-/Exact-Einheiten. Completed / USD ist eine Schätzung anhand der Rechenrate ohne Start-, Transfer- und Leerlaufkosten.
+
+Der OHLCV-Preflight verwendet PB9s Regel für externe Daten: Jeder Coin und jede Börse beginnt bei der ersten vorhandenen echten Kerze, wenn der angeforderte Warmup früher beginnt. Das bestimmt kein Listing-Datum und erfindet keine früheren Kurse. Leere Datensätze, zu große interne Lücken und fehlende Endkerzen verhindern die Vorbereitung weiterhin vor einer Miete.
+
+Die Offline-OHLCV-Prüfung folgt PB9s Regel für externe Daten: Jeder Coin und jede
+Börse beginnt bei der ersten vorhandenen echten Kerze. Ein früher angeforderter
+Warmup benötigt keinen Listing-Nachweis. Leere Daten, zu große innere Lücken und
+fehlende Kerzen am Ende blockieren die Vorbereitung weiterhin vor der Miete.
+
 Konto, Marktplatz und Bedienung werden mit PB8 geteilt. PB9 benötigt ein eigenes,
 fest gepinntes Worker-Image mit nativem GPU-Vertrag. Das veröffentlichte PB9-Image
 wird unabhängig von PB8 über seinen unveränderlichen Digest ausgewählt. Vor der
@@ -359,34 +368,23 @@ es gibt keinen Rückfall auf ein PB8-Image. Ein lokaler Image-Build veröffentli
 nichts, mietet keine GPU und installiert nichts auf einem Host. Ein Test auf einer
 echten GPU ist nötig, bevor der Cloud-Ablauf als verifiziert gilt.
 
-GPU-Optimierung wurde mit synthetischen Daten auf einer RTX 3090 einschließlich
-Upload und Ergebnisimport geprüft. PB9-Performance-Tuning verwendet über die
-gemeinsamen Bedienelemente eine eigene Messung abgeschlossener GPU-Gruppen
-(Protokoll 5). Jede Populations-/Batch-Probe läuft in einem neuen Prozess,
-verwirft dessen erste Gruppe mit Kompilierung und verlangt mindestens fünf
-Minuten vollständig abgeschlossener GPU-Messungen. Fehler, Vorfilter und reine
-Cache-Treffer begründen keine Empfehlung. Die Rate umfasst auch Vorbereitung
-und Ergebnisverarbeitung auf der CPU; sie ist keine reine CUDA-Kernel-Rate.
-Angezeigt werden GPU-Zeilen, angeforderte Batch-Breite und abgeschlossene
-Gruppen. Eine gemessene Dispatch-Arbeitsgrenze wird daraus nicht abgeleitet.
-PB8 behält sein eigenes Messprotokoll.
+GPU-Optimierung wurde bereits mit synthetischen Daten auf echter Hardware geprüft. Neue PB9-Performance-Tests verwenden **Pipeline-Protokoll 6** und benötigen ein passendes veröffentlichtes Worker-Image. Der veröffentlichte Worker `9004fcd-pipeline-v2` unterstützt dieses Protokoll; seine echte Protokoll-6-GPU-Prüfung steht noch aus. Alte Protokoll-5-Messungen bleiben lesbar; ihr 128/256-Plateau gilt nicht als Hardware-Optimum.
 
-Der veröffentlichte Kalibrierungs-Worker unterstützt Protokoll 5 und ist über
-seinen geprüften öffentlichen Digest festgelegt. Small vergleicht Populationen
-128 und 256. Native Referenztests verwenden 2 Coins / 3 Tage (Small), 3 Coins /
-7 Tage (Medium) oder 3 Coins / 14 Tage (Large); PB8-Referenztests bleiben gleich.
-Ein Test aus einem Job-Snapshot misst dessen eigenen Workload. Erst eine
-abgeschlossene echte GPU-Messung ermöglicht die Profilannahme. Angenommene
-Eine synthetische RTX-3090-Kalibrierung bestätigte Population 128 mit zehn
-abgeschlossenen Gruppen über 316 Sekunden. Die 256er-Probe erreichte vor ihrem
-vollen Messfenster die Sammelreserve und wurde verworfen; daraus folgt kein
-Optimum für andere Workloads. PB9-Profile bleiben von PB8 getrennt. Automatische Anwendung erfordert denselben Workload, dieselbe Anzahl
-zugeteilter CPU-Worker, Quellstand und
-Worker sowie die gemessene GPU-Identität. Population und Batch müssen auf Auto
-stehen und Tuning muss aktiviert sein. Ausdrückliche Werte bleiben maßgeblich;
-die Dispatch-Arbeitsgrenze wird durch das Profil nicht ersetzt.
+Die Standard-Batch-Reihe ist **128, 512, 1024, 2048, 4096, 6144, 8192**: natives Max, zunächst 128 behaltene Individuen und eine Suchkohorte entsprechend der angeforderten Batch-Größe. Die ganze Reihe wird trotz eines frühen Plateaus geprüft. Danach folgen Populationen 256, 512 und 1024 bei der besten Kohorte, soweit sie hineinpassen. Eigene Suchgrenzen ergeben eine begrenzte Reihe mit den CUDA-Übergangsgrößen in diesem Bereich. Gemessen wird Durchsatz, nicht die für Handelsqualität beste Population.
+
+Das optionale **Pipeline-Protokoll 7** prüft zusätzlich behaltene Populationen von 2.048, 4.096 und 8.192 sowie Population 8.192 mit Ausführungsbatches von 1.024, 2.048 und 4.096. Kohortengröße und physische Batch-Größe werden getrennt erfasst. Vor jeder Miete verlangt es ein ausdrücklich verifiziertes neueres Worker-Image; bestehende Protokoll-6-Images behalten ihre bisherige Matrix. Die erweiterte Standardmatrix umfasst höchstens 16 Fälle (bis zu 21 bei eigenen Batch-Reihen), verlangt mindestens 1.200 Sekunden Zeitlimit pro Fall und zwei vollständige warme Kohorten im Messintervall. Die vollständige Kalibrierung kann deutlich länger als ein kurzer Funktionstest dauern. Erkannte GPU-Speicherfehler und Zeitüberschreitungen bleiben als fehlgeschlagene Fälle sichtbar und können nicht gewinnen; ungültige Messdaten und Abbruch beenden weiterhin die Prüfung. Gewählt wird nach vollständigem Kandidatendurchsatz, nicht nach Watt oder Auslastung. Mietbudget und Abschaltfrist bleiben verbindlich.
+
+Jeder Fall läuft in einem neuen Optimizer-Prozess mit demselben eingefrorenen Input und Seed. Die erste abgeschlossene Gruppe mit tatsächlicher Arbeit wird verworfen. Benötigt werden mindestens eine vollständige Folgekohorte und fünf Minuten **monotone Laufzeit**, einschließlich Suchplanung, Vorbereitung und Ergebnisverarbeitung. Bereits gepufferte Anfangsergebnisse, Teilgenerationen, Fehler, Vorfilter und reine Cache-Treffer werden nicht als abgeschlossene Messarbeit anerkannt. Angeforderte Batch-Größe und beobachteter Dispatch-Bereich sind getrennt. Der Bericht zeigt vollständige Kandidaten/min, Szenario-GPU-Zeilen, Kohortenanzahl und mittlere/maximale Leistungsaufnahme; Watt dienen der Diagnose, nicht der Auswahl.
+
+Nur eine vollständige gültige Matrix kann zum Profil werden. Timeout, Mietende, Abbruch und fehlerhafte Fälle erhalten ihre Teilbefunde ohne automatische Empfehlung. Budget, Deadline und Aufräumen gelten weiterhin; echte große Datensätze können deutlich länger als die Small-Referenz benötigen. Normale Optimizer-Jobs mieten keine GPU für einen Tuning-Vortest. PB8 behält seinen Ablauf.
+
+Ein angenommenes PB9-Profil benötigt denselben Workload, Strategie/Datenumfang, Max-Modus, Dispatch-Budget, gemessene GPU samt Leistungsgrenze, CPU-Modell/effektive Kernzuteilung, CPU-Worker, Quellstand und Worker-Image. Batch und Kohorte auf Auto lassen sich unabhängig von der Population auflösen; eine feste Population muss der gemessenen entsprechen. Andere feste Werte sowie off/refresh/conservative bleiben maßgeblich. Alte oder unpassende Profile erzwingen weder Off noch PB8-Proxy-Größen. Die konservative Ausweichgröße von 128 behaltenen Individuen ist kein nachgewiesenes Optimum; Batch und Kohorte bleiben natives Auto.
 
 Native Cloud-Pakete enthalten dieselben Startoptionen und verwalteten Seeds.
+Bei der Übergabe eines Cloud-Ergebnisses an einen lokalen Backtest oder Config-Entwurf
+ersetzt PBGui den internen Worker-Kerzenpfad durch den lokalen PBGui-Marktdatenordner.
+Eigene Quellpfade und die gespeicherten Ergebnisdateien bleiben erhalten; Kerzen
+werden dabei nicht kopiert.
 Lokale Pfade werden durch geprüfte Paketpfade ersetzt. Exportiert werden die
 Trainingseingaben der ausgewählten Szenarien. Lokale Checkpoints verwenden
 lokales Resume; Cloud Requeue startet einen neuen Job. Der Worker ist auf den
@@ -417,13 +415,25 @@ Die native Performance History aktualisiert sich automatisch und bleibt nach dem
 Der PB9-Cloud-Worker startet über die offizielle native CLI und verwendet bereits
 vorbereitete Konfigurationen wieder. Der Suchmodus wird nicht automatisch geändert:
 Max kann die CPU-Vorbereitung beschleunigen, verändert aber den Suchablauf.
+PBGui behält Max bei und ersetzt den Modus nicht durch eine feste konservative
+Kalibrierung. Bei automatischer CPU-Zuteilung werden für Max mindestens zwölf
+angebotene CPU-Kerne verlangt, damit acht native Vorbereitungs-Worker neben
+den reservierten CPU-Kernen laufen können; PB9 prüft die tatsächlich nutzbare Quote. Preis-, Budget- und Zeitgrenzen
+gelten weiterhin. Ausdrücklich gewählte CPU-Zahlen bleiben unverändert.
 PB8-GPU-Vorbewertungen sind nicht direkt mit vollständigen PB9-GPU-Auswertungen
 vergleichbar.
 
 Der aktuelle Worker ist auf den offiziellen v9-Stand `9004fcd7` (mit dem aktuellen Risikolayout nach PR #2318) gepinnt und enthält die
 Altersauflösung numerischer Hyperliquid-Markt-IDs. Offline-Alterstests und native
-CLI/Cohort-Prüfungen sind bestanden. Für diese Revision gibt es keine neue
-Leistungsmessung auf einer echten GPU.
+CLI/Cohort-Prüfungen sind bestanden. Ein synthetischer RTX-3060-Test mit vier
+Szenarien erreichte etwa 6,3 vollständige Kandidaten/s in einer aufgewärmten
+nativen Max-Gruppe (Population 128, ausdrücklich gesetzte Suchgruppe 512, acht
+native Vorbereitungsprozesse). Der konservative Vergleich mit wenig CPU lag bei
+etwa 1,44/s. Die Ausführungseinstellungen unterscheiden sich; dies ist weder ein
+isolierter GPU-Vergleich noch eine Geschwindigkeitsgarantie für deine Strategie.
+Die Suchgruppe 512 ist eine ausdrückliche Testeinstellung. PBGui ersetzt deine
+native Suchgruppengröße nicht stillschweigend. CPU-Vorbereitung und Image-Download
+bleiben vom Durchsatz der GPU-Auswertung getrennt.
 
 ## Aktuelles PB9-Risikolayout
 
@@ -460,3 +470,13 @@ Der Link **Update PB9** in der Laufzeitwarnung öffnet **VPS Manager → Master 
 Auch ein normaler KI-Vorschlag für Vast verwendet die PB9-Config, den nativen Worker und die PB9-Cloud-Queue. Die Freigabe nennt PB9 ausdrücklich. Nach der Freigabe dient die zurückgegebene Cloud-Job-ID zum Anzeigen von Status und Log; die lokale Optimizer-Queue ist davon getrennt. KI-Aktionen in PB9 Optimize dürfen keine PB8-Optimizer-Config erstellen oder zu PB8 wechseln.
 
 PB9-KI-Vorschläge unterstützen dieselben Training-/Holdout-Fenster wie PB8. Die Freigabe zeigt die native Validierung und die Fensteranzahl. Holdout-Zeiten bleiben vom Training ausgeschlossen und werden für spätere Kandidatenprüfungen gespeichert. Speichern und Freigabe eines kostenpflichtigen Vast-Laufs sind getrennte Schritte.
+
+Der Vast-Fortschritt zählt abgeschlossene PB9-Kandidaten. Diese Zähler steuern auch Zwischenresultate und Stagnationsprüfungen. Eine nachgelagerte CPU-Validierung ist für diese GPU-Ergebnisse nicht erforderlich; die entsprechende PB8-Warteschlangenkarte wird ausgeblendet. Die Stagnation wird anhand geprüfter zulässiger Pareto-Snapshots ausgewertet und fordert nach der eingestellten Geduld ohne ausreichende Verbesserung einen geordneten Stop mit Ergebnissammlung an. Fehlende oder ungültige Snapshots setzen das automatische Stoppen aus.
+
+Für einen einzeln freigegebenen, noch nicht gestarteten Optimizer hält **Replace GPU** Eingabe und Stop-Einstellungen fest, prüft die Löschung der alten Miete und startet genau einen Ersatz automatisch. Jede Ersatzmiete hat dieselben geprüften Budget- und Zeitgrenzen je Miete; Kosten der vorherigen Miete bleiben bestehen. Pause, End oder geänderte Anforderungen verhindern den neuen Start. Bereits gestartete Arbeit bleibt erhalten und muss ausdrücklich neu eingereiht werden.
+
+Während der ersten Max-Startgruppe zeigt das Log-Dashboard **Preparing initial candidates** und die Zahl ausstehender Kandidaten. Abgeschlossene Kandidaten erhöhen weiterhin den Fortschrittszähler. Die Stagnationsprüfung wartet jedoch auf den Abschluss der gesamten Startgruppe. Danach setzt sie einen neuen Ausgangswert und verwendet deine eingestellten Mindest- und Geduldswerte; die Initialisierung verbraucht keine Geduld. Worker ohne native Phasen-Telemetrie behalten ihr bisheriges Stop-Verhalten. Mietdauer und Budgetgrenzen bleiben immer aktiv.
+
+Die gemeinsame exakte Hypervolumen-Prüfung unterstützt derzeit ein bis drei
+Optimierungsziele. Bei mehr Zielen liefert sie keine automatische
+Stagnationsentscheidung.

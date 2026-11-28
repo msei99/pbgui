@@ -70,7 +70,9 @@ def startup() -> None:
     from vast_job_runner import recover_cancelled_empty_results
     recover_cancelled_empty_results(queue.store)
     _reconcile_pool_consent(queue)
-    if queue.read().get('pool_enabled') or queue.read().get('calibration_watch'):
+    if (queue.read().get('pool_enabled') or queue.read().get('calibration_watch')
+            or any((worker.get('single_job_replacement') or {}).get('status') == 'pending'
+                   for worker in queue.workers(active_only=False))):
         try:
             from vast_pool import launch_pool
             launch_pool(queue)
@@ -651,7 +653,7 @@ def _calibration_status(body: CalibrationOfferRequest, response: Response,
                      'end_date': '2024-01-03' if runtime == 'pb9' else '2024-12-31',
                      'seed': 7, 'objective':'cagr_fraction_strategy_equity' if runtime=='pb9' else 'adg_strategy_eq'},
         'calibration_worker': calibration_worker_available(IMAGE),
-        'configurable_worker': calibration_worker_available(IMAGE, protocol=5 if runtime == 'pb9' else 4),
+        'configurable_worker': calibration_worker_available(IMAGE, protocol=6 if runtime == 'pb9' else 4),
         'unavailable_reason': (NATIVE_CALIBRATION_UNAVAILABLE
                                if runtime == 'pb9' and not calibration_worker_available(IMAGE) else ''),
     }
@@ -745,7 +747,7 @@ def _start_configurable_calibration(body: ConfigurableCalibrationRequest,
     if runtime=='pb9':
         from vast_worker_profiles import worker_profile
         IMAGE=worker_profile('pb9').image
-    if not calibration_worker_available(IMAGE, protocol=5 if runtime == 'pb9' else 4):
+    if not calibration_worker_available(IMAGE, protocol=6 if runtime == 'pb9' else 4):
         from vast_calibration import NATIVE_CALIBRATION_UNAVAILABLE
         raise HTTPException(
             status_code=409,

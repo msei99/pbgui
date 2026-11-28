@@ -562,6 +562,39 @@ def test_approved_jev_result_is_forwarded_to_original_chat(monkeypatch) -> None:
     assert json_body(response)["continuation"]["status"] == "queued"
 
 
+@pytest.mark.parametrize('version', ['v8', 'v9'])
+def test_approved_vast_job_identity_reaches_original_chat(monkeypatch, version):
+    """Forward exact cloud identities for follow-up reads without leaking provider payloads."""
+    receipt = dict(status='executed', action='run_vast_optimizer', name='owned_config',
+                   version=version, job_id='1' * 32, worker_id='2' * 32,
+                   worker_status='provisioning', rental_state='active', execution='cloud',
+                   ai_loop=False, provider_response={'credential': 'must-not-be-forwarded'})
+    class FakeCapabilities:
+        """Represent only an already completed user approval."""
+        async def approve(self, *args):
+            """No queue publication, rental or network request is performed."""
+            return dict(receipt)
+    class FakeChat:
+        """Inspect the internal continuation delivered to the same conversation."""
+        async def start_turn(self, owner, conversation_id, message, *args):
+            """Require usable job identity and read-only follow-up guidance."""
+            import json
+            assert conversation_id == 'c' * 32
+            data = json.loads(message.split('Approved action result:\n', 1)[1])
+            for key in ('version', 'job_id', 'worker_id', 'worker_status', 'rental_state', 'execution', 'ai_loop'):
+                assert data[key] == receipt[key]
+            assert 'get_vast_optimizer_job' in message
+            assert 'Do not create or start another job' in message
+            assert 'must-not-be-forwarded' not in message and 'provider_response' not in data
+            assert args[-1] is True
+            return {'status': 'queued'}
+    monkeypatch.setattr(ai_api, 'get_ai_capability_service', lambda: FakeCapabilities())
+    monkeypatch.setattr(ai_api, 'get_ai_chat_service', lambda: FakeChat())
+    response = asyncio_run(ai_api.approve_proposal('a' * 32, ai_api.ProposalDecisionRequest(
+        payload_digest='sha256:' + 'b' * 64, conversation_id='c' * 32), SimpleNamespace(user_id='owner')))
+    assert json_body(response)['continuation']['status'] == 'queued'
+
+
 def test_page_action_ack_passes_current_context(monkeypatch):
     """The authenticated acknowledgement route forwards newly collected page controls."""
     class FakeService:

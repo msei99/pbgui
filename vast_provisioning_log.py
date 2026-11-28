@@ -2,6 +2,7 @@
 import re
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -47,8 +48,8 @@ def collect_provisioning_log(store, identifier, client, instance_id, *, retry_wa
             _log('VastRunner', f'{identifier}: provisioning log unavailable (HTTP {exc.code})', level='WARNING')
     except VastError as exc:
         _log('VastRunner', f'{identifier}: provisioning log: {exc}', level='WARNING')
-    except (OSError, ValueError):
-        _log('VastRunner', f'{identifier}: provisioning log temporarily unavailable', level='WARNING')
+    except (urllib.error.URLError, OSError, ValueError) as exc:
+        _log('VastRunner', f'{identifier}: provisioning log unavailable ({type(exc).__name__})', level='WARNING')
 
 
 def _download_log(client, instance_id, *, daemon):
@@ -56,8 +57,23 @@ def _download_log(client, instance_id, *, daemon):
     response = client.request('PUT', f'/instances/request_logs/{positive_id(instance_id)}/',
                               {'tail':'1000', **({'daemon_logs':'true'} if daemon else {})})
     url = response.get('result_url', '')
-    # Only the documented log bucket, no redirects or forwarded API key.
-    if not isinstance(url, str) or not re.fullmatch(r'https://s3\.amazonaws\.com/(?:public\.)?vast\.ai/instance_logs/[A-Za-z0-9_.-]+\.log', url):
+    # Presigned S3 queries authorize this exact object. Keep them server-side;
+    # their presence must not widen the allowed host/path or enable redirects.
+    try:
+        if not isinstance(url, str) or len(url) > 16384 or any(ord(c) < 32 or ord(c) == 127 for c in url):
+            raise ValueError('Invalid log URL')
+        parsed = urllib.parse.urlsplit(url)
+        query = urllib.parse.parse_qsl(parsed.query, keep_blank_values=True, max_num_fields=16)
+        allowed = {'X-Amz-Algorithm', 'X-Amz-Credential', 'X-Amz-Date', 'X-Amz-Expires',
+                   'X-Amz-SignedHeaders', 'X-Amz-Security-Token', 'X-Amz-Signature'}
+        valid = (parsed.scheme == 'https' and parsed.netloc == 's3.amazonaws.com'
+                 and not parsed.fragment
+                 and re.fullmatch(r'/(?:public\.)?vast\.ai/instance_logs/[A-Za-z0-9_.-]+\.log', parsed.path)
+                 and len({key for key, value in query}) == len(query)
+                 and all(key in allowed and value for key, value in query))
+    except ValueError:
+        valid = False
+    if not valid:
         raise VastError('Vast returned an unsupported provisioning-log location')
     for attempt in range(8):
         try:

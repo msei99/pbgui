@@ -1,6 +1,7 @@
 """Native optimizer isolation and shared engine contracts with temporary data only."""
 
 import copy
+import asyncio
 import hashlib
 import json
 from pathlib import Path
@@ -213,6 +214,51 @@ def test_native_save_and_queue_use_shared_gateway_and_exact_provenance(native_op
     assert source['pbgui']['note']=='native preference'
 
 
+@pytest.mark.parametrize('existing,changed_after_review', [(False, False), (True, False), (False, True), (True, True)])
+def test_reviewed_native_ai_save_uses_real_bundle_gateway(native_optimizer, tmp_path, monkeypatch, existing, changed_after_review):
+    """Real AI approval creates/updates through native storage and rejects concurrent changes."""
+    from ai_capabilities import AICapabilityService, AICapabilityError
+    engine, metadata, _ = native_optimizer
+    caps = AICapabilityService(tmp_path / 'ai-capabilities')
+    monkeypatch.setattr(caps, '_optimizer_api', lambda version: engine if version == 'v9' else pytest.fail('legacy gateway'))
+    monkeypatch.setattr(caps, '_runtime_fingerprint', lambda version: {'installed': True, 'state_digest': 'fixture'})
+    owner, cid, name = 'a' * 32, 'b' * 32, 'reviewed-native'
+    source = copy.deepcopy(metadata['template'])
+    source['pbgui'] = {'note': 'retained native note'}
+    if existing:
+        engine.save_config(name, {'config': source}, session=None)
+    parameters = {'template': 'custom_windows', 'start_date': '2024-01-01', 'end_date': '2024-01-06',
+        'training_windows': 1, 'exchanges': ['bybit'], 'windows': [
+        {'id': 'train', 'label': 'train', 'role': 'training', 'start_date': '2024-01-01', 'end_date': '2024-01-04'},
+        {'id': 'holdout', 'label': 'holdout', 'role': 'holdout', 'start_date': '2024-01-05', 'end_date': '2024-01-06'},
+    ]}
+
+    async def run():
+        receipt = await caps.dispatch(owner, cid, 'propose_pb9_optimizer_config', {
+            'name': name, 'config': caps._sanitize_config(source), 'scenario_template': parameters})
+        proposal = caps.proposals[receipt['proposal_id']]
+        review = await caps.reviewed_changes.review(owner, proposal.id, cid, proposal.payload_digest)
+        if changed_after_review:
+            concurrent = copy.deepcopy(source)
+            concurrent['pbgui']['note'] = 'concurrent writer must survive'
+            engine.save_config(name, {'config': concurrent}, session=None)
+            before = engine._config_file(name).read_bytes()
+            with pytest.raises(AICapabilityError, match='changed'):
+                await caps.approve(owner, proposal.id, proposal.payload_digest, cid, review_token=review['review_token'])
+            assert engine._config_file(name).read_bytes() == before
+        else:
+            result = await caps.approve(owner, proposal.id, proposal.payload_digest, cid, review_token=review['review_token'])
+            assert result['status'] == 'executed'
+            saved = engine.native.load(engine._config_file(name))
+            assert saved == proposal.config['config']
+            assert saved['pbgui']['scenario_template']['holdout_scenarios'][0]['label'] == 'holdout'
+            if existing:
+                assert saved['pbgui']['note'] == 'retained native note'
+        assert not list(engine._configs_dir().glob('.*.stage-*'))
+        assert not engine._queue_dir().exists()
+    asyncio.run(run())
+
+
 @pytest.mark.parametrize('changed',['snapshot','commit','schema','runtime','source_sha256'])
 def test_native_launch_identity_rejects_changed_or_legacy_input(native_optimizer,changed):
     """No native launch can accept a mismatched generation, schema, source or snapshot."""
@@ -280,6 +326,7 @@ def test_new_native_draft_shows_selected_candle_source(native_optimizer, monkeyp
     expected = (metadata['template']['backtest'].get('ohlcv_source_dir') if preference == 'False'
                 else str(engine.PBGDIR/'candles'))
     assert result['config']['backtest'].get('ohlcv_source_dir') == expected
+    assert result['config']['optimize']['population_size'] is None
     assert metadata == original
 
 
@@ -350,6 +397,115 @@ def test_pareto_handoff_uses_native_result_extraction_and_preserves_original(nat
     assert response['config']['pbgui'] == record['pbgui']
     assert response['override_configs'] == {}
     assert path.read_bytes() == before
+
+
+@pytest.mark.parametrize('entry', ['pareto', 'result_config'])
+@pytest.mark.parametrize('mismatch', [False, True])
+def test_wrapped_native_result_restores_exact_holdout_before_handoff(native_optimizer, monkeypatch, entry, mismatch):
+    """PB9 envelopes are decoded before plan checks; unrelated plans still fail closed."""
+    from scenario_windows import VALIDATION_PLAN_FILENAME, preview_windows
+    engine, metadata, _ = native_optimizer
+    plan = preview_windows({'start_date': '2025-01-01', 'end_date': '2025-09-30', 'windows': [
+        {'id': 'one', 'label': 'train_01', 'role': 'training', 'start_date': '2025-01-01', 'end_date': '2025-03-31'},
+        {'id': 'two', 'label': 'train_02', 'role': 'training', 'start_date': '2025-04-01', 'end_date': '2025-06-30'},
+        {'id': 'three', 'label': 'holdout_01', 'role': 'holdout', 'start_date': '2025-07-01', 'end_date': '2025-09-30'},
+    ]})
+    config = copy.deepcopy(metadata['template'])
+    config['backtest'].update(suite_enabled=True, start_date='2025-01-01', end_date='2025-09-30',
+                              scenarios=copy.deepcopy(plan['training_scenarios']))
+    config['optimize']['write_all_results'] = True
+    config['backtest']['ohlcv_source_dir'] = '/work/pbgui/jobs/' + 'a' * 32 + '/input/ohlcv'
+    local_source = str(engine.PBGDIR / 'data' / 'ohlcv')
+    monkeypatch.setattr(engine, 'get_pbgui_data_path', lambda _session: {'path': local_source})
+    if mismatch:
+        config['backtest']['scenarios'][0]['end_date'] = '2025-03-30'
+    for scenario in config['backtest']['scenarios']:
+        for field in ('start_date', 'end_date'):
+            scenario[field] += 'T00:00:00'
+    record = {'result_version': 1, 'config': config, 'suite_metrics': {'fixture': 'retained'}}
+    root = engine._results_root() / 'wrapped-suite'
+    path = root / 'pareto' / 'candidate.json'
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps(record))
+    sidecar = root / VALIDATION_PLAN_FILENAME
+    sidecar.write_text(json.dumps(plan['provenance']))
+    before = path.read_bytes(), sidecar.read_bytes()
+    decoded = []
+    def native_decode(document):
+        """Replace only the separately tested native interpreter boundary."""
+        assert document == (record if entry == 'pareto' else config)
+        decoded.append(True)
+        return copy.deepcopy(document.get('config', document))
+    monkeypatch.setattr(engine.native, 'result_config', native_decode)
+    read = (lambda: engine.get_pareto_file(str(path), session=None)) if entry == 'pareto' else (
+            lambda: engine.get_result_config(str(root), session=None))
+    if mismatch:
+        with pytest.raises(HTTPException) as error:
+            read()
+        assert error.value.status_code == 422 and 'Training/Holdout' in error.value.detail
+    else:
+        result = read()
+        assert result['config']['pbgui']['scenario_template'] == plan['provenance']
+        assert result['config']['backtest']['scenarios'] == plan['training_scenarios']
+        assert result['config']['bot'] == config['bot']
+        assert result['config']['backtest']['ohlcv_source_dir'] == local_source
+        if entry == 'pareto':
+            assert result['validation_holdouts'] == plan['holdout_scenarios']
+    assert decoded == [True]
+    assert (path.read_bytes(), sidecar.read_bytes()) == before
+    assert not engine._queue_dir().exists()
+
+
+@pytest.mark.parametrize('runtime', ['pb8', 'pb9'])
+@pytest.mark.parametrize('source,exported', [
+    ('/work/pbgui/jobs/' + 'a' * 32 + '/input/ohlcv', True),
+    ('/work/pbgui/jobs/' + 'b' * 32 + '/input/ohlcv/', True),
+    ('/work/pbgui/input/ohlcv', True),
+    ('/custom/ohlcv', False), (None, False), ('', False),
+    ('/work/pbgui/jobs/not-a-job/input/ohlcv', False),
+    ('/work/pbgui/input/ohlcv-custom', False),
+])
+def test_result_handoff_restores_only_exported_candle_paths(native_optimizer, monkeypatch, runtime, source, exported):
+    """Shared PB8/PB9 handoffs restore worker paths while retaining authored sources."""
+    native, metadata, _ = native_optimizer
+    engine = native if runtime == 'pb9' else OptimizeEngine()
+    engine.PBGDIR = native.PBGDIR
+    config = copy.deepcopy(metadata['template'])
+    config['backtest']['ohlcv_source_dir'] = source
+    record = {'result_version': 1, 'config': config} if runtime == 'pb9' else config
+    before = copy.deepcopy(record)
+    local = str(native.PBGDIR / 'data' / 'ohlcv')
+    monkeypatch.setattr(engine, 'get_pbgui_data_path', lambda _session: {'path': local})
+    if runtime == 'pb9':
+        monkeypatch.setattr(engine.native, 'result_config', lambda value: copy.deepcopy(value['config']))
+    decoded = engine._result_record_config(record)
+    assert decoded['backtest']['ohlcv_source_dir'] == (local if exported else source)
+    assert decoded['bot'] == config['bot']
+    assert record == before
+
+
+def test_native_results_list_retains_retired_and_wrapped_records_without_validation(native_optimizer, monkeypatch):
+    """One incompatible historical config cannot hide every optimize result."""
+    engine, metadata, _ = native_optimizer
+    for name, wrapped in [('retired', False), ('current', True)]:
+        config = copy.deepcopy(metadata['template'])
+        config['optimize']['write_all_results'] = True
+        if not wrapped:
+            config['bot'] = {'long': {'hsl': {'enabled': False}}, 'short': {}}
+        record = {'result_version': 1, 'config': config, 'metrics': {}} if wrapped else config
+        path = engine._results_root() / name / 'pareto' / 'candidate.json'
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps(record))
+    def no_native(*args, **kwargs):
+        """Listing is an artifact read, never a current-source compatibility check."""
+        pytest.fail('result listing invoked the native runtime')
+    monkeypatch.setattr(engine.native, 'result_config', no_native)
+    monkeypatch.setattr(engine.native, 'metadata', no_native)
+    monkeypatch.setattr(engine.native, 'runtime', no_native)
+    rows = engine.list_results(session=None)['results']
+    assert len(rows) == 2
+    assert all(row['pareto_count'] == 1 for row in rows)
+    assert not engine._queue_dir().exists()
 
 
 def test_native_queue_workload_shares_counting_without_loading_pb8(native_optimizer, monkeypatch):

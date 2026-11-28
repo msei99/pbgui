@@ -75,7 +75,8 @@ def test_stale_edit_cannot_replace_another_user_edit(editable_job):
     assert store.read(identifier)['convergence_config'] == enabled
 
 
-def test_settings_edit_serializes_with_inflight_observation(editable_job, monkeypatch):
+@pytest.mark.parametrize('route', ['archive', 'live'])
+def test_settings_edit_serializes_with_inflight_observation(editable_job, monkeypatch, route):
     """An old in-flight observation must not restore history after a settings reset."""
     store, identifier = editable_job
     enabled = {**DEFAULTS, 'convergence_enabled': True}
@@ -88,8 +89,20 @@ def test_settings_edit_serializes_with_inflight_observation(editable_job, monkey
         return advance(*args)
 
     monkeypatch.setattr('vast_convergence.advance', blocked_advance)
+    if route == 'archive':
+        from vast_jobs import write_json
+        front = store.directory(identifier) / 'partial-results/optimize_results/run/pareto'
+        front.mkdir(parents=True)
+        write_json(front / 'point.json', {'metrics': {
+            'unpenalized_objectives': [1, 1], 'constraint_violation': 0,
+        }})
+        store.update(identifier, exact_completed=9000)
     with ThreadPoolExecutor(max_workers=2) as executor:
-        observed = executor.submit(observe_points, store, identifier, [[1, 1]], 9000)
+        if route == 'archive':
+            from vast_convergence import observe
+            observed = executor.submit(observe, store, identifier)
+        else:
+            observed = executor.submit(observe_points, store, identifier, [[1, 1]], 9000)
         assert entered.wait(5)
         edit_started = threading.Event()
 

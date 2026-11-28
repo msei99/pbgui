@@ -93,7 +93,7 @@ def test_vast_controls_from_real_menu_preserve_shell_and_guide(unconfirmed):
                 page.locator('#collect-job').click()
                 page.wait_for_function("document.getElementById('queue-message').textContent.includes('Pareto results collected')")
             assert sum(method == 'POST' and url.endswith('/collect') for method, url in calls) == int(not unconfirmed)
-            assert any('/app/js/vast.js?v=192' in url for _, url in calls)
+            assert any('/app/js/vast.js?v=199' in url for _, url in calls)
             location_before = page.url
             page.locator('#pbgui-guide-btn').click()
             page.wait_for_function("document.getElementById('pbgui-shared-help-ovl')?.getAttribute('aria-hidden')==='false'")
@@ -678,6 +678,7 @@ def test_convergence_dashboard_progress_and_completion():
             page.set_content(shell + component)
             page.add_script_tag(content='''
                 const el = id => document.getElementById(id);
+                const nativeRuntime = false;
                 window.state = {cloudLogId:'test'};
                 const jobRows = [], worker = null, billingLease = null, billingSnapshot = null;
                 const fmt = (value, digits) => Number(value).toFixed(digits);
@@ -735,6 +736,27 @@ def test_convergence_dashboard_progress_and_completion():
             page.evaluate('job.convergence_config.convergence_enabled=false; renderCloudDashboard(job)')
             assert not page.locator('#cloud-convergence').evaluate('node => node.hidden')
             assert page.locator('#convergence-phase').inner_text() == 'Disabled'
+            page.evaluate('''() => {
+                job.runtime='pb9'; job.status='running'; job.completion_reason=null;
+                job.exact_completed=7000;
+                job.throughput={counter_kind:'pb9_candidates',native_phase:'seeds',pending_candidates:1192};
+                job.convergence_config.convergence_enabled=true;
+                job.convergence={phase:'initializing',checked_exact:7000,
+                    reason:'Waiting for the initial candidate cohort to finish'};
+                renderCloudDashboard(job);
+            }''')
+            assert page.evaluate('lastDashboard.phase') == 'Preparing initial candidates'
+            assert page.locator('#convergence-progress').inner_text() == 'Waiting for initial cohort'
+            assert 'monitoring starts afterwards' in page.locator('#convergence-sample').inner_text()
+            assert page.locator('#convergence-since').inner_text() == '—'
+            assert page.locator('#convergence-bar').evaluate('node => node.value') == 0
+            page.evaluate('''() => {
+                job.throughput.native_phase='generation'; job.exact_completed=8192;
+                job.convergence={phase:'tracking',checked_exact:8192,last_improvement_exact:8192,stalled_exact:0};
+                renderCloudDashboard(job);
+            }''')
+            assert page.evaluate('lastDashboard.phase') == 'running'
+            assert page.locator('#convergence-progress').inner_text() == '0 / 512 completed candidates'
             page.evaluate('''() => {
                 state.cloudLogId = 'worker-observed';
                 state.logFile = '';
@@ -892,11 +914,29 @@ def test_completed_calibration_remains_visible_and_acceptable():
                   completed_cohorts:1,gpu_rows:4096,source:'native_cohort_v1',valid:true}}}
             })''')
             native_text = page.locator('#calibration-result').inner_text()
-            assert 'PB9 completed cohorts' in native_text
-            assert 'dispatch work cap not measured' in native_text
+            assert 'Legacy fixed-cohort measurement' in native_text
+            assert 'not applied by PB9 Auto' in native_text
             assert 'GPU rows' in native_text and 'Requested batch' in native_text
             assert 'Completed GPU proxy' not in native_text
             assert '1 cohorts' in native_text
+            page.evaluate("""renderCalibrationResult(document.getElementById('calibration-result'), {
+              kind:'calibration', status:'completed', calibration_profile_candidate:{
+                protocol:6,population_size:512,requested_batch_size:6144,search_cohort_size:6144,
+                selected_case_id:'p512-b6144-c6144-max',stop_reason:'matrix_complete',
+                hardware_identity:{gpu_name:'Native PB9 pipeline card'},
+                cases:{a:{id:'p128-b6144-c6144-max',population_size:128,requested_batch_size:6144,search_cohort_size:6144,
+                    rate_per_second:8,rate_window_seconds:600,wall_seconds:1200,completed_cohorts:1,gpu_rows:24576,
+                    dispatch_min:511,dispatch_max:2048,power_mean_watts:63,power_peak_watts:101,valid:true},
+                  b:{id:'p512-b6144-c6144-max',population_size:512,requested_batch_size:6144,search_cohort_size:6144,
+                    rate_per_second:10,rate_window_seconds:600,wall_seconds:1200,completed_cohorts:1,gpu_rows:24576,
+                    dispatch_min:512,dispatch_max:6144,power_mean_watts:80,power_peak_watts:105,valid:true}}}
+            })""")
+            pipeline_text = page.locator('#calibration-result').inner_text()
+            for expected in ('Population 512', 'cohort 6,144', 'batch ≤6,144', 'monotonic time',
+                             'Candidates / min', 'Observed dispatch', 'Power avg / peak', '600.0'):
+                assert expected in pipeline_text
+            assert page.locator('#calibration-result tbody tr').count() == 2
+            assert page.locator('#calibration-result tr.is-recommended').inner_text().startswith('512')
         finally:
             browser.close()
 
@@ -1016,5 +1056,39 @@ def test_pool_summary_and_explicit_start_consent():
             page.evaluate('sent.length=0; savedPreferences.auto_rent=false; window.accept=false; window.confirmation=null; startCloudQueue()')
             page.wait_for_function('sent.length === 1')
             assert page.evaluate('window.confirmation') is None
+        finally:
+            browser.close()
+
+
+def test_native_calibration_controls_review_full_matrix_without_renting():
+    """PB9 controls expose actual bounded batch/cohort tests, not PB8 population steps."""
+    browser_api = __import__('browser_driver')
+    source = (ROOT / 'frontend/js/vast.js').read_text()
+    controls = source[source.index('  const calibrationDefaults ='):source.index('  const savedSettingsDetails =')]
+    with browser_api.sync_browser() as playwright:
+        browser = playwright.chromium.launch(headless=True)
+        try:
+            page = browser.new_page()
+            page.set_content('<select id="calibration-preset"><option>small</option><option>medium</option></select>'
+                + ''.join('<label>Old label<input id="calibration-' + key + '"></label>'
+                    for key in ['population','step','maximum','gain','timeout'])
+                + '<input id="offer-gpu-population"><input id="active-gpu-population">')
+            page.add_script_tag(content="const el=id=>document.getElementById(id); const nativeRuntime=true; const renderCalibration=()=>{};" + controls)
+            assert page.locator('#calibration-population').input_value() == '128'
+            assert page.locator('#calibration-maximum').input_value() == '8192'
+            assert page.locator('#calibration-timeout').input_value() == '3600'
+            assert page.locator('#calibration-step').is_hidden()
+            assert page.locator('#calibration-gain').is_hidden()
+            assert 'Start batch' in page.locator('#calibration-population').evaluate('(e)=>e.parentElement.textContent')
+            summary = page.evaluate('nativeCalibrationSummary(calibrationSelection())')
+            for value in ['128, 512, 1,024, 2,048, 4,096, 6,144, 8,192', '128 retained survivors',
+                          'five minutes', 'no early plateau stop', 'incomplete matrix']:
+                assert value in summary
+            page.locator('#calibration-preset').select_option('medium')
+            assert page.locator('#calibration-timeout').input_value() == '5400'
+            page.locator('#calibration-maximum').fill('4096')
+            page.locator('#calibration-maximum').dispatch_event('change')
+            assert page.evaluate('nativeCalibrationLadder(calibrationSelection())') == [128,512,1024,2048,4096]
+            assert page.evaluate('history.state.vastCalibrationSelection.maximum') == 4096
         finally:
             browser.close()

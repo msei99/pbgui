@@ -65,17 +65,14 @@ def test_native_case_revalidates_rate_and_scope(tmp_path, change):
 
 
 def test_native_plan_and_worker_share_scaling_decision():
-    """Shared scaling logic retains PB8 protocol and selects native protocol 5."""
-    from setup.vast_gpu_benchmark.cloud_worker import configurable_calibration_decision
+    """PB9 uses a complete matrix while PB8 retains its reviewed linear plan."""
+    from vast_native_pipeline import pipeline_decision, validate_plan
     legacy = configurable_calibration_plan(4096, 512, 8192, .1)
     plan = calibration_plan_for_runtime(legacy, 'pb9')
-    assert plan['protocol'] == 5 and legacy['protocol'] == 4
+    assert plan['protocol'] == 6 and legacy['protocol'] == 4
+    assert validate_plan(plan) == plan
     assert calibration_plan_for_runtime(legacy, 'pb8') is legacy
-    cases = {4096: {'valid': True, 'rate_per_second': 100},
-             4608: {'valid': True, 'rate_per_second': 105}}
-    host = calibration_decision(cases, protocol=5, plan=plan)
-    assert host == configurable_calibration_decision({str(k): v for k, v in cases.items()}, plan)
-    assert host['recommended_population'] == 4608
+    assert pipeline_decision({}, plan)['next_case']['requested_batch_size'] == 4096
 
 
 def test_native_small_populations_do_not_relax_pb8_limits():
@@ -108,6 +105,13 @@ def test_native_override_and_fallback_use_native_sizes(tmp_path):
         _validated_rental_gpu_profile(values)
     preview = rental_card_profile({'vram_gb': 24}, {'runtime': 'pb9'}, tmp_path)
     assert preview['population_size'] == 128 and preview['max_dispatch_candidate_bars'] == 500000000
+    assert preview['selection_pending'] is True
+    assert preview['source'] == 'native_auto_pending'
+    assert preview['work_limit_is_floor'] is False
+    assert preview['match_type'] is None
+    assert preview['selection_pending'] is True
+    assert preview['source'] == 'native_auto_pending'
+    assert preview['work_limit_is_floor'] is False
 
 
 def test_finalize_native_evidence_preserves_scope_and_identity(tmp_path, monkeypatch):
@@ -222,8 +226,9 @@ def test_native_worker_controller_measures_and_stops_fresh_processes(tmp_path, m
 
 
 @pytest.mark.parametrize('population,batch,mode,applied', [
-    (None, None, 'conservative', True), (128, None, 'conservative', False),
+    (None, None, 'conservative', False), (128, None, 'conservative', False),
     (None, 8, 'conservative', False), (None, None, 'off', False),
+    (None, None, 'refresh', False),
 ])
 def test_native_profile_application_preserves_explicit_settings(tmp_path, monkeypatch, population, batch, mode, applied):
     """Only an accepted exact-workload profile supplies native Auto widths."""
@@ -234,7 +239,7 @@ def test_native_profile_application_preserves_explicit_settings(tmp_path, monkey
     profile = worker_profile('pb9')
     config = {'config_version': 'v9.0.0', 'optimize': {'population_size': population,
               'gpu': {'batch_size': batch, 'tuning_mode': mode, 'max_dispatch_candidate_bars': 777}}}
-    state = {'hardware': {'gpu': 'RTX 3090', 'vram_bytes': 24*1024**3,
+    state = {'workers':8, 'hardware': {'gpu': 'RTX 3090', 'vram_bytes': 24*1024**3,
                          'compute_capability': '8.6', 'pci_device_id': '2204'},
              'runtime_metrics': {'gpu_power_limit_watts': 250}}
     identity = gpu_variant_identity({'gpu_name': 'RTX 3090', 'vram_gb': 24},
@@ -244,7 +249,7 @@ def test_native_profile_application_preserves_explicit_settings(tmp_path, monkey
     profiles = CalibrationProfiles(tmp_path, shipped, runtime='pb9')
     profiles.accept({'id': 'a'*64, 'gpu_variant_fingerprint': identity['fingerprint'],
                      'workload_fingerprint': calibration_workload_fingerprint(config),
-                     'population_size': 4096, 'protocol': 5, 'runtime': 'pb9',
+                     'population_size': 4096, 'protocol': 5, 'runtime': 'pb9', 'cpu_workers':8,
                      'measurement': 'native_cohort_v1', 'requested_batch_size': 4096,
                      'worker_image': profile.image, 'pb8_revision': profile.revision})
     monkeypatch.setattr(calibration, 'CalibrationProfiles', lambda *_args, **_kwargs: profiles)
@@ -252,8 +257,17 @@ def test_native_profile_application_preserves_explicit_settings(tmp_path, monkey
     result = resolve_gpu_settings(config, state, {})
     assert bool(result['calibration_profile_id']) == applied
     assert config['optimize']['gpu']['max_dispatch_candidate_bars'] == 777
-    assert config['optimize']['population_size'] == (4096 if applied else population)
+    assert config['optimize']['population_size'] == (128 if population is None and batch is None and mode == 'conservative' else population)
     assert config['optimize']['gpu']['batch_size'] == (4096 if applied else batch)
+    if applied:
+        # Matching JSON fingerprints cannot compensate for missing or mismatched
+        # allocation evidence in a stored measurement.
+        changed = {'config_version':'v9.0.0','optimize':{'population_size':None,
+                   'gpu':{'batch_size':None,'tuning_mode':'conservative','max_dispatch_candidate_bars':777}}}
+        mismatch = dict(state, workers=4)
+        result = resolve_gpu_settings(changed, mismatch, {})
+        assert result['calibration_profile_id'] is None
+        assert changed['optimize']['population_size'] == 128
 
 
 def test_persisted_native_plan_is_checked_before_credentials(tmp_path, monkeypatch):
@@ -264,12 +278,13 @@ def test_persisted_native_plan_is_checked_before_credentials(tmp_path, monkeypat
     from vast_provider import VastError
     from vast_worker_profiles import worker_profile
     profile = worker_profile('pb9')
-    monkeypatch.setattr(vast_calibration, 'NATIVE_CALIBRATION_IMAGES', {profile.image})
+    monkeypatch.setattr(vast_calibration, 'PIPELINE_CALIBRATION_IMAGES', {profile.image})
     monkeypatch.setattr(vast_jobs, 'services_available', lambda: True)
     monkeypatch.setattr(vast_jobs, 'VastCredentialStore', lambda: pytest.fail('Credentials consulted'))
     store = JobStore(tmp_path/'vast')
     row = store.create_preparation('native', 512, 4, False, runtime='pb9')
-    plan = configurable_calibration_plan(4096, 512, 8192, .1, protocol=5)
+    from vast_native_pipeline import pipeline_plan
+    plan = pipeline_plan()
     plan['sample_seconds'] = 1
     store.update(row['id'], kind='calibration', status='ready', calibration_plan=plan)
     write_json(store.directory(row['id'])/'intent.json', {'image': profile.image,
@@ -307,8 +322,11 @@ def test_native_worker_only_advertises_native_protocol(monkeypatch):
     from vast_worker_profiles import worker_profile
     image = worker_profile('pb9').image
     monkeypatch.setattr(calibration, 'NATIVE_CALIBRATION_IMAGES', {image})
-    assert calibration.calibration_worker_available(image)
+    monkeypatch.setattr(calibration, 'PIPELINE_CALIBRATION_IMAGES', set())
+    assert not calibration.calibration_worker_available(image)
     assert calibration.calibration_worker_available(image, protocol=5)
+    monkeypatch.setattr(calibration, 'PIPELINE_CALIBRATION_IMAGES', {image})
+    assert calibration.calibration_worker_available(image, protocol=6)
     assert not calibration.calibration_worker_available(image, protocol=4)
     assert not calibration.calibration_worker_available(image, protocol=3)
 

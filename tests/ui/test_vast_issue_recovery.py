@@ -31,7 +31,8 @@ def test_rental_form_uses_server_duration_limit(cloud_page, maximum):
 
 def poll_cloud(page):
     """Trigger the production return-to-view GET, without a manual refresh control."""
-    with page.expect_request('**/api/vast/jobs'):
+    endpoint = '/api/vast-v9/jobs' if page.evaluate('window.OPTIMIZE_VERSION') == 'v9' else '/api/vast/jobs'
+    with page.expect_request('**' + endpoint):
         page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
 
 
@@ -968,7 +969,7 @@ def test_rental_amounts_and_deadline_fit_separate_cards(cloud_page, width):
 
 
 @pytest.fixture
-def cloud_page():
+def cloud_page(request):
     """Run the production component with intercepted HTTP and no provider access."""
     browser_api = __import__('browser_driver')
     preferences = dict(gpu_name=None, max_price=.5, min_vram=12, min_ram=16,
@@ -1000,6 +1001,7 @@ def cloud_page():
     window.renderQueueMaybeDeferred=()=>{document.getElementById('rows').replaceChildren(...PBGuiVast.queueItems().map(PBGuiVast.queueRow));};
     window.openLogPanel=(id)=>{PBGuiVast.closeLog();state.cloudLogId=id;state.logFile=null;document.getElementById('log-panel').hidden=false;};
     window.renderOptimizeLogDashboard=(d)=>{
+      window.lastCloudDashboard=d;
       document.getElementById('phase').textContent=d.phase;
       document.getElementById('activity').textContent=d.log.last_line;
       document.getElementById('last-error').textContent=d.log.last_error;
@@ -1009,11 +1011,15 @@ def cloud_page():
     window.PBGuiDialogs={confirm:async()=>true};
     </script><script src="/app/js/vast.js"></script></body></html>'''
 
+    html = html.replace("'/api/optimize-v8'", "'/api/optimize-" + getattr(request, 'param', 'v8') + "'")
+    html = html.replace("OPTIMIZE_VERSION='v8'", "OPTIMIZE_VERSION='" + getattr(request, 'param', 'v8') + "'")
+
     def route_request(route):
         """Supply mock state or hold individual responses for race tests."""
         request = route.request
         path = urlsplit(request.url).path
         calls.append((request.method, request.url))
+        path = path.replace('/api/vast-v9/', '/api/vast/')
         if path in overrides:
             override = overrides[path]
             if override == 'hold':
@@ -1677,6 +1683,106 @@ def test_missing_statistics_never_uses_estimated_gpu_population(cloud_page):
     assert 'Waiting' in page.locator('#cloud-throughput-sample').inner_text()
 
 
+@pytest.mark.parametrize('cloud_page', ['v9'], indirect=True)
+def test_native_initial_preparation_shows_pending_work(cloud_page):
+    """A large native seed cohort shows preparation work before verified results exist."""
+    import time
+    from datetime import datetime, timezone
+    from vast_throughput import parse_throughput
+    page, data, _, _, _ = cloud_page
+    stamp = datetime.fromtimestamp(time.time(), timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+    data['jobs'][0].update(status='running', runtime='pb9', exact_completed=0,
+        throughput=parse_throughput((stamp + ' INFO GPU optimizer progress | gen=0 phase=seeds | completed=0 screened=0 pending=620\n').encode()))
+    page.reload()
+    page.wait_for_function('window.PBGuiVast && PBGuiVast.queueItems().length === 1')
+    page.locator('[title="Open log"]').click()
+    assert page.evaluate('window.lastCloudDashboard.phase') == 'Preparing initial candidates'
+    assert page.evaluate('window.lastCloudDashboard.progress.pending_candidates') == 620
+    assert page.evaluate('window.lastCloudDashboard.progress.exact_evaluations') == 0
+    data['jobs'][0].update(exact_completed=7000,
+        throughput=parse_throughput((stamp + ' INFO GPU optimizer progress | gen=0 phase=seeds | completed=7000 screened=0 pending=1192\n').encode()),
+        convergence_config={'convergence_enabled': True, 'convergence_min_exact': 512, 'convergence_patience': 512},
+        convergence={'phase': 'initializing', 'checked_exact': 7000,
+            'reason': 'Waiting for the initial candidate cohort to finish'})
+    poll_cloud(page)
+    page.wait_for_function('window.lastCloudDashboard.progress.exact_evaluations === 7000')
+    assert page.evaluate('window.lastCloudDashboard.phase') == 'Preparing initial candidates'
+    assert page.evaluate('window.lastCloudDashboard.progress.pending_candidates') == 1192
+    assert page.locator('#convergence-progress').inner_text() == 'Waiting for initial cohort'
+    assert page.locator('#job-results').text_content() == 'Open optimizer results'
+    data['jobs'][0].update(exact_completed=8192,
+        throughput=parse_throughput((stamp + ' INFO GPU optimizer progress | gen=2 phase=generation | completed=8192 screened=0 pending=0\n').encode()),
+        convergence={'phase': 'tracking', 'checked_exact': 8192,
+            'last_improvement_exact': 8192, 'stalled_exact': 0})
+    poll_cloud(page)
+    page.wait_for_function('window.lastCloudDashboard.progress.exact_evaluations === 8192')
+    assert page.evaluate('window.lastCloudDashboard.phase') == 'running'
+    assert page.locator('#convergence-progress').inner_text() == '0 / 512 completed candidates'
+
+
+@pytest.mark.parametrize('cloud_page', ['v9'], indirect=True)
+def test_native_sizing_summary_shows_resolved_values_over_authored_auto(cloud_page):
+    """The real rental card distinguishes fallback from measured or manual policy."""
+    page, data, _, _, _ = cloud_page
+    page.add_init_script("""document.addEventListener('DOMContentLoaded',()=>{
+      const box=document.createElement('div');box.id='queue-rental';
+      box.innerHTML='<span id="queue-rental-status"></span><div id="queue-worker-cards"></div>';
+      document.body.prepend(box);
+    });""")
+    worker=dict(id='b'*32,rental_state='active',status='running',gpu_name='RTX 3060',instance_id=123,
+                active_job='a'*32)
+    data.update(workers=[worker],worker=worker)
+    data['jobs'][0].update(runtime='pb9',status='running',lease_id='b'*32,gpu_tuning={
+        'runtime':'pb9','applied_by':'native_auto','population_size':256,'cpu_workers':21,
+        'automatic':{'population_size':256},'preserved':{'batch_size':None,'tuning_mode':'conservative'},
+        'sizing_reason':'Bounded fallback; native Auto batch.'})
+    page.reload()
+    page.wait_for_function("document.querySelector('.queue-gpu-tuning')?.textContent.includes('population 256')")
+    text=page.locator('.queue-gpu-tuning').inner_text()
+    assert 'Auto sizing (fallback)' in text
+    assert 'batch Auto (native)' in text
+    assert '21 CPU workers' in text
+    assert 'exact workers' not in text
+    assert page.locator('.queue-gpu-tuning').get_attribute('title') == 'Bounded fallback; native Auto batch.'
+
+
+@pytest.mark.parametrize('cloud_page', ['v9'], indirect=True)
+def test_native_pb9_statistics_show_real_candidate_units(cloud_page):
+    """Actual Vast log controls render native rates without PB8 proxy/CPU labels."""
+    import time
+    from datetime import datetime, timezone
+    from vast_throughput import parse_throughput
+    page, data, _, _, _ = cloud_page
+    lines = []
+    for seconds, completed, screened in [(-60, 128, 10), (0, 256, 30)]:
+        stamp = datetime.fromtimestamp(time.time() + seconds, timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+        lines.append(f'{stamp} INFO GPU optimizer progress | gen=4 phase=generation | completed={completed} screened={screened} pending=999\n')
+    data['jobs'][0].update(status='running', runtime='pb9', exact_completed=256, gpu_candidates=256,
+        throughput=parse_throughput(''.join(lines).encode()),
+        convergence_config={'convergence_enabled': True, 'convergence_min_exact': 512,
+                            'convergence_patience':512, 'convergence_tolerance_pct':.2},
+        convergence={'phase':'tracking', 'checked_exact':256, 'last_improvement_exact':128, 'stalled_exact':128})
+    data['jobs'][0]['rental']['offer']['price_hour_usd'] = .5
+    page.reload()
+    page.wait_for_function('window.PBGuiVast && PBGuiVast.queueItems().length === 1')
+    page.locator('[title="Open log"]').click()
+    assert page.locator('#cloud-exact-label').inner_text() == 'Completed / min'
+    assert page.locator('#cloud-proxy-label').inner_text() == 'Screened / min'
+    assert page.locator('#cloud-exact-rate').inner_text() == '128'
+    assert page.locator('#cloud-proxy-rate').inner_text() == '20'
+    assert page.locator('#cloud-exact-total').inner_text() == '256 completed candidates'
+    assert page.locator('#cloud-cost-efficiency').inner_text() == '15,360'
+    assert 'prefilter' in page.locator('#cloud-exact-label').get_attribute('data-tip')
+    progress = page.evaluate('window.lastCloudDashboard.progress')
+    assert progress['exact_evaluations'] == 256
+    assert progress['counter_kind'] == 'pb9_candidates'
+    assert page.locator('#cloud-exact-queue').is_hidden()
+    assert '128 completed candidates' in page.locator('#convergence-since').inner_text()
+    # Automatic observations must update the open view without resetting it.
+    data['jobs'][0]['throughput']['exact_per_minute'] = 64
+    page.wait_for_function("document.getElementById('cloud-exact-rate').textContent === '64'")
+
+
 def performance_rows():
     """Build two comparable synthetic runs, containing an untrusted display string."""
     rows = []
@@ -1692,11 +1798,15 @@ def performance_rows():
     return rows
 
 
+@pytest.mark.parametrize('cloud_page', ['v8', 'v9'], indirect=True)
 def test_performance_sidebar_selection_and_comparison(cloud_page):
     """Use the real history script, compare safe table selections and render local SVG charts."""
     page, _, calls, overrides, _ = cloud_page
     page.add_init_script(script=(ROOT/'frontend/js/vast_performance.js').read_text())
     rows = performance_rows()
+    native = page.evaluate('window.OPTIMIZE_VERSION') == 'v9'
+    for row in rows:
+        row['workload']['runtime'] = 'pb9' if native else 'pb8'
     overrides['/api/vast/performance'] = (200, json.dumps(dict(runs=rows,total=2)), {'Content-Type':'application/json'})
     overrides['/api/vast/performance/compare'] = (200, json.dumps(dict(runs=rows)), {'Content-Type':'application/json'})
     errors = []; page.on('pageerror', lambda error: errors.append(str(error)))
@@ -1714,6 +1824,7 @@ def test_performance_sidebar_selection_and_comparison(cloud_page):
     assert pending.value.post_data_json == {'ids':['a'*32,'b'*32], 'mode':'hardware'}
     page.locator('#performance-proxy-chart svg').wait_for()
     assert page.locator('#performance-exact-chart svg').is_visible()
+    assert ('Completed candidates / minute' if native else 'Exact evaluations / minute') in page.locator('#performance-exact-chart').inner_text()
     legend = page.locator('#performance-proxy-chart .performance-legend button').first
     legend.click()
     assert legend.get_attribute('aria-pressed') == 'false'
