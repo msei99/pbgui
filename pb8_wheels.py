@@ -1,4 +1,4 @@
-"""Build and verify source-bound PB7/PB8 Linux wheels on the controlling master.
+"""Build and verify source-bound PB7/PB8/PB9 Linux wheels on the controlling master.
 
 Invoked by Ansible, never at API startup. Native builds execute the controller-
 selected source as the controlling master. The controller resolves normal PB8
@@ -124,9 +124,10 @@ def builder_identity(target: dict) -> tuple[dict, dict]:
         if tool in {'cargo', 'rustc'} and not version.startswith(tool + ' 1.90.0 '):
             raise ValueError('Build master requires Rust/Cargo 1.90.0')
         tools[tool] = {'path': executable, 'version': version}
-    baseline = min(int(probe()['libc'][1].split('.')[1]), int(target['libc'][1].split('.')[1]))
-    identity = {'mode': 'native-v2', 'host': probe(), 'tools': tools,
-                'platform': f'manylinux_2_{baseline}_x86_64',
+    # The host's glibc release is not necessarily an auditwheel policy name.
+    # Audit the compiled wheels; verify_bundle still checks the target ABI.
+    identity = {'mode': 'native-v3', 'host': probe(), 'target': target, 'tools': tools,
+                'platform': 'auto',
                 'requirements': list(BUILD_REQUIREMENTS), 'python': sys.version}
     return identity, env
 
@@ -261,6 +262,23 @@ def wheel_extension_hash(wheel: Path, *, combined=False) -> str:
         return hashlib.sha256(archive.read(candidates[0])).hexdigest()
 
 
+def wheel_glibc_baselines(name: str) -> list[int]:
+    """Read audited x86-64 glibc tags, including legacy aliases emitted by Auto."""
+    match = re.fullmatch(r'(?:passivbot|passivbot_rust)-[A-Za-z0-9_.+]+-cp312-(?:cp312|abi3)-([A-Za-z0-9_.]+)\.whl', name)
+    if not match:
+        raise ValueError('Unsupported wheel platform or filename')
+    aliases = {'manylinux1_x86_64': 5, 'manylinux2010_x86_64': 12,
+               'manylinux2014_x86_64': 17}
+    baselines = []
+    for tag in match[1].split('.'):
+        policy = re.fullmatch(r'manylinux_2_(\d+)_x86_64', tag)
+        baseline = int(policy[1]) if policy else aliases.get(tag)
+        if baseline is None or baseline < 5:
+            raise ValueError('Unsupported wheel platform or filename')
+        baselines.append(baseline)
+    return baselines
+
+
 def verify_bundle(bundle: Path, commit: str | None = None, target: dict | None = None,
                   product: str = 'pb8') -> dict:
     """Verify immutable artifact hashes, names and platform before installation."""
@@ -291,12 +309,7 @@ def verify_bundle(bundle: Path, commit: str | None = None, target: dict | None =
         if path.is_symlink() or not path.is_file() or digest(path) != expected:
             raise ValueError(f'Artifact checksum mismatch: {name}')
         if name != 'Cargo.lock':
-            match = re.fullmatch(r'(?:passivbot|passivbot_rust)-[A-Za-z0-9_.+]+-cp312-(?:cp312|abi3)-((?:manylinux_2_\d+_x86_64)(?:\.manylinux_2_\d+_x86_64)*)\.whl', name)
-            if not match:
-                raise ValueError('Unsupported wheel platform or filename')
-            baselines = [int(x) for x in re.findall(r'manylinux_2_(\d+)_x86_64', match[1])]
-            if min(baselines) < 28:
-                raise ValueError('Unsupported wheel libc baseline')
+            baselines = wheel_glibc_baselines(name)
             if target is not None:
                 require_target(target)
                 if min(baselines) > int(target['libc'][1].split('.')[1]):

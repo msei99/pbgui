@@ -471,7 +471,8 @@ def test_native_builder_reaps_owned_process_groups(monkeypatch, result):
     assert len(waits) == 2
 
 
-def test_native_build_uses_private_environment_and_audited_platform(tmp_path, monkeypatch):
+@pytest.mark.parametrize('product', ['pb7', 'pb8', 'pb9'])
+def test_native_build_uses_private_environment_and_audited_platform(tmp_path, monkeypatch, product):
     """Build settings cannot inherit native CPU flags, tokens or a user's Cargo cache."""
     source = tmp_path / 'source'
     artifacts = tmp_path / 'artifacts'
@@ -492,11 +493,11 @@ def test_native_build_uses_private_environment_and_audited_platform(tmp_path, mo
 
     monkeypatch.setattr(wheels, 'run', run)
     monkeypatch.setattr(wheels.subprocess, 'check_output', lambda *a, **kw: 'b' * 64)
-    wheels.compile_wheels(source, artifacts, {'platform': 'manylinux_2_35_x86_64'},
-                          {'PATH': '/usr/bin', 'RUSTUP_HOME': '/existing/toolchain'})
+    wheels.compile_wheels(source, artifacts, {'platform': 'auto'},
+                          {'PATH': '/usr/bin', 'RUSTUP_HOME': '/existing/toolchain'}, product=product)
     repairs = [argv for argv, kw in calls if 'auditwheel' in argv]
-    assert len(repairs) == 2
-    assert all('manylinux_2_35_x86_64' in argv for argv in repairs)
+    assert len(repairs) == (1 if product == 'pb9' else 2)
+    assert all(argv[argv.index('--plat')+1] == 'auto' for argv in repairs)
     for argv, kwargs in calls:
         env = kwargs['env']
         assert env['RUSTFLAGS'] == '-C target-cpu=x86-64'
@@ -518,3 +519,57 @@ def test_master_import_cache_is_bounded(tmp_path, monkeypatch):
     entries = [p for p in (tmp_path / 'cache').iterdir() if p.is_dir()]
     assert len(entries) == 4
     assert all(wheels.verify_bundle(p, COMMIT, TARGET) for p in entries)
+
+
+@pytest.mark.parametrize('host_minor,target_minor', [(43,43), (43,35), (35,43)])
+def test_builder_uses_audited_auto_instead_of_host_glibc_policy(monkeypatch, host_minor, target_minor):
+    """A glibc release unknown to the pinned auditor never becomes its --plat argument."""
+    host = {**TARGET, 'libc': ['glibc', f'2.{host_minor}']}
+    target = {**TARGET, 'libc': ['glibc', f'2.{target_minor}']}
+    monkeypatch.setattr(wheels, 'probe', lambda: host)
+    monkeypatch.setattr(wheels.shutil, 'which', lambda tool, **_kw: '/fake/'+tool)
+    def version(argv, **_kw):
+        """Return tool identities without inspecting or executing a real toolchain."""
+        tool = Path(argv[0]).name
+        return tool+' 1.90.0 (fixture)' if tool in {'cargo','rustc'} else 'cc fixture'
+    monkeypatch.setattr(wheels.subprocess, 'check_output', version)
+    identity, _ = wheels.builder_identity(target)
+    assert identity['platform'] == 'auto'
+    assert identity['host'] == host and identity['target'] == target
+    assert identity['mode'] == 'native-v3'
+
+
+@pytest.mark.parametrize('platforms,baseline', [
+    ('manylinux_2_5_x86_64.manylinux1_x86_64',5),
+    ('manylinux_2_12_x86_64.manylinux2010_x86_64',12),
+    ('manylinux_2_17_x86_64.manylinux2014_x86_64',17),
+    ('manylinux_2_34_x86_64',34), ('manylinux_2_41_x86_64',41),
+])
+def test_auto_repaired_tags_preserve_target_compatibility(tmp_path, platforms, baseline):
+    """Real auditor tags remain admissible only on compatible supported targets."""
+    bundle = tmp_path/'bundle'
+    manifest = make_bundle(bundle)
+    for name in list(manifest['artifacts']):
+        if name.endswith('.whl'):
+            renamed = name.replace('manylinux_2_28_x86_64', platforms)
+            (bundle/name).rename(bundle/renamed)
+            manifest['artifacts'][renamed] = manifest['artifacts'].pop(name)
+    (bundle/'manifest.json').write_text(json.dumps(manifest))
+    modern = {**TARGET, 'libc':['glibc','2.43']}
+    assert wheels.verify_bundle(bundle, COMMIT, modern)['commit'] == COMMIT
+    if baseline > 35:
+        with pytest.raises(ValueError, match='newer glibc'):
+            wheels.verify_bundle(bundle, COMMIT, TARGET)
+    else:
+        assert wheels.verify_bundle(bundle, COMMIT, TARGET)['commit'] == COMMIT
+    with pytest.raises(ValueError, match='glibc >= 2.28'):
+        wheels.verify_bundle(bundle, COMMIT, {**TARGET, 'libc':['glibc','2.17']})
+
+
+@pytest.mark.parametrize('tag', ['linux_x86_64','manylinux_2_4_x86_64',
+    'manylinux_2_28_aarch64', 'musllinux_1_2_x86_64',
+    'manylinux_2_28_x86_64.linux_x86_64'])
+def test_auto_mode_does_not_admit_unaudited_or_foreign_platforms(tag):
+    """Auto selection never broadens the artifact contract to raw Linux or musl."""
+    with pytest.raises(ValueError, match='Unsupported wheel'):
+        wheels.wheel_glibc_baselines('passivbot-1.0-cp312-cp312-'+tag+'.whl')
