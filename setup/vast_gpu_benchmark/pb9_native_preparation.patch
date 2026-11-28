@@ -1,0 +1,701 @@
+diff --git a/src/config/bot_inheritance.py b/src/config/bot_inheritance.py
+index fd8d996da..c69300042 100644
+--- a/src/config/bot_inheritance.py
++++ b/src/config/bot_inheritance.py
+@@ -170,6 +170,20 @@ class SideField:
+     optimizable: bool
+     inheritable: bool = True
+ 
++    def __deepcopy__(self, memo):
++        """Share exact immutable declarations; retain foreign copy semantics."""
++        if (type(self) is SideField and self.__dict__.keys() == {
++                "suffix", "types", "nullable", "default", "native_keys", "optimizable", "inheritable"}
++                and type(self.suffix) is tuple and all(type(x) is str for x in self.suffix)
++                and type(self.types) is tuple and all(type(x) is FieldType for x in self.types)
++                and type(self.nullable) is bool and type(self.optimizable) is bool
++                and type(self.inheritable) is bool and type(self.native_keys) is tuple
++                and all(x is None or type(x) is str for x in self.native_keys)
++                and _immutable_frozen_value(self.default)):
++            memo[id(self)] = self
++            return self
++        return _deepcopy_frozen_value(self, memo)
++
+     def default_value(self):
+         return _thaw(self.default)
+ 
+@@ -369,17 +383,7 @@ class BotPolicy:
+                 if value is not ABSENT:
+                     _set(common, field.suffix, deepcopy(value))
+             result["global"] = common
+-            portfolio = {}
+-            for field in self.catalog.portfolio_fields:
+-                if field.default is not NO_DEFAULT:
+-                    _set(portfolio, field.path[2:], deepcopy(field.default))
+-            def overlay(target, authored):
+-                for key, value in authored.items():
+-                    if isinstance(value, Mapping) and isinstance(target.get(key), dict):
+-                        overlay(target[key], value)
+-                    else:
+-                        target[key] = deepcopy(value)
+-            overlay(portfolio, result.get("portfolio", {}))
++            portfolio = self._portfolio_view(result.get("portfolio", {}))
+             result["portfolio"] = portfolio
+             # Complete defaults describe the selected engine. Explicit inactive
+             # declarations remain source pins rather than being erased for size.
+@@ -391,14 +395,29 @@ class BotPolicy:
+                     common["strategy"].pop(kind)
+         return result
+ 
++    def _portfolio_view(self, authored):
++        """Materialize portfolio defaults without building discarded side defaults."""
++        portfolio = {}
++        for field in self.catalog.portfolio_fields:
++            if field.default is not NO_DEFAULT:
++                _set(portfolio, field.path[2:], deepcopy(field.default))
++        def overlay(target, values):
++            for key, value in values.items():
++                if isinstance(value, Mapping) and isinstance(target.get(key), dict):
++                    overlay(target[key], value)
++                else:
++                    target[key] = deepcopy(value)
++        overlay(portfolio, authored)
++        return portfolio
++
+     def has_side_pin(self, side, suffix):
+         value = _get(self.source_view(), (side, *suffix))
+         return value is not ABSENT and not (suffix == ("universe", "approved_coins") and value is None)
+ 
+-    def resolve(self):
++    def resolve(self, *, _include_origins=True):
+         source = self.source_view()
+         common = source.get("global", {})
+-        result = {"portfolio": self.source_view(include_defaults=True)["portfolio"], "global": {}, "long": {}, "short": {}}
++        result = {"portfolio": self._portfolio_view(source.get("portfolio", {})), "global": {}, "long": {}, "short": {}}
+         origins = []
+         for field in self.catalog.fields:
+             shared = _get(common, field.suffix)
+@@ -435,11 +454,13 @@ class BotPolicy:
+                             available_members=prepared.available_members,
+                         )
+                 _set(result[side], field.suffix, value)
+-                origins.append(LeafOrigin(path, owner, "gene" if owner in self._genes else kind, declaration))
++                if _include_origins:
++                    origins.append(LeafOrigin(path, owner, "gene" if owner in self._genes else kind, declaration))
+         for derived in self._derived:
+             _set(result, derived.path[1:], _thaw(derived.value))
+-            origins = [origin for origin in origins if origin.target != derived.path]
+-            origins.append(LeafOrigin(derived.path, None, derived.owner))
++            if _include_origins:
++                origins = [origin for origin in origins if origin.target != derived.path]
++                origins.append(LeafOrigin(derived.path, None, derived.owner))
+         # Formatting follows the transform without changing its origin.
+         # A fresh derived write clears intersecting stale formatter entries.
+         for normalized in self._normalized:
+@@ -447,7 +468,20 @@ class BotPolicy:
+         return result, tuple(origins)
+ 
+     def effective_view(self):
+-        return self.resolve()[0]
++        resolver = self.resolve
++        owned = (type(self) is BotPolicy
++                 and getattr(resolver, "__func__", None) is _DEFAULT_POLICY_RESOLVE
++                 and self.__dict__.keys() == {"catalog", "_source", "_prepared", "_derived", "_genes", "_normalized"}
++                 and type(self.catalog) is SideFieldCatalog and type(self.catalog.fields) is tuple
++                 and all(type(entry) is SideField and type(entry.suffix) is tuple
++                         and all(type(part) is str for part in entry.suffix) for entry in self.catalog.fields)
++                 and type(self._genes) is frozenset
++                 and all(type(path) is tuple and all(type(part) is str for part in path) for path in self._genes)
++                 and type(self._derived) is tuple
++                 and all(type(entry) is _DerivedValue and type(entry.owner) is str
++                         and type(entry.path) is tuple and all(type(part) is str for part in entry.path)
++                         for entry in self._derived))
++        return resolver(_include_origins=False)[0] if owned else resolver()[0]
+ 
+     def candidate_view(self):
+         """Materialize only derived result leaves needed by ordinary replay.
+@@ -461,6 +495,9 @@ class BotPolicy:
+         return result
+ 
+ 
++_DEFAULT_POLICY_RESOLVE = BotPolicy.resolve
++
++
+ def resolve_bot_policy(source: Mapping, catalog: SideFieldCatalog) -> BotPolicy:
+     if not isinstance(source, Mapping) or set(source) - {"portfolio", "global", *SIDES}:
+         raise ValueError("bot policy accepts only portfolio/global/long/short scopes")
+@@ -527,7 +564,11 @@ def install_bot_policy(config: dict, policy: BotPolicy, *, effective_bot=None,
+     """Install a defensive runtime projection after its owning preparation."""
+     if type(policy) is not BotPolicy:
+         raise TypeError("a typed BotPolicy is required")
+-    values = deepcopy(policy.effective_view() if effective_bot is None else effective_bot)
++    values = policy.effective_view() if effective_bot is None else deepcopy(effective_bot)
++    if effective_bot is None and getattr(policy.resolve, "__func__", None) is not _DEFAULT_POLICY_RESOLVE:
++        # Foreign resolvers may retain their returned mapping; pruning below
++        # must not mutate that caller-owned view.
++        values = deepcopy(values)
+     # The catalog retains all registered engines; execution exposes only the
+     # selected engine. Inactive authored declarations remain in policy._source.
+     active = values.get("portfolio", {}).get("strategy_kind")
+diff --git a/src/config/inherited_bounds.py b/src/config/inherited_bounds.py
+index 1e5bc090d..839ba3f31 100644
+--- a/src/config/inherited_bounds.py
++++ b/src/config/inherited_bounds.py
+@@ -16,7 +16,7 @@ from typing import Mapping, Sequence
+ 
+ from optimization.bounds import Bound
+ from .bot_inheritance import (ABSENT, SIDES, BotPolicy, Path, _get, _set, _freeze, _thaw, _intersects,
+-                              apply_bot_policy_patch, install_bot_policy, reconciled_bot_policy)
++                              apply_bot_policy_patch, install_bot_policy, reconciled_bot_policy, _deepcopy_frozen_value)
+ from .field_spec import FieldType
+ from .risk_memory import (LOSS_GATE_CAP_PATH, LOSS_REALIZATION_PATH, normalize_loss_gate_cap,
+                           normalize_memory_ema_span_minutes, optimizer_loss_gate_policies)
+@@ -126,6 +126,30 @@ class BoundPlan:
+     strategy_kind: str
+     hsl_scope: str
+ 
++    def __deepcopy__(self, memo):
++        """Share exact immutable bindings; preserve foreign copy semantics."""
++        def path(value):
++            return type(value) is tuple and all(type(item) is str for item in value)
++        def binding(value):
++            return (type(value) is GeneBinding and value.__dict__.keys() == {
++                    "authoring_path", "bound_path", "bound", "effective_targets",
++                    "native_ids", "source", "requires_side_pin"}
++                    and path(value.authoring_path) and path(value.bound_path)
++                    and type(value.bound) is Bound
++                    and all(type(x) in (int, float) for x in (value.bound.low, value.bound.high))
++                    and (value.bound.step is None or type(value.bound.step) in (int, float))
++                    and type(value.effective_targets) is tuple and all(path(x) for x in value.effective_targets)
++                    and path(value.native_ids) and type(value.source) is str
++                    and type(value.requires_side_pin) is bool)
++        if (type(self) is BoundPlan and self.__dict__.keys() == {
++                "bindings", "unused_bounds", "source_signature", "strategy_kind", "hsl_scope"}
++                and type(self.bindings) is tuple and all(binding(x) for x in self.bindings)
++                and type(self.unused_bounds) is tuple and all(path(x) for x in self.unused_bounds)
++                and all(type(x) is str for x in (self.source_signature, self.strategy_kind, self.hsl_scope))):
++            memo[id(self)] = self
++            return self
++        return _deepcopy_frozen_value(self, memo)
++
+     def identity(self):
+         """Capture coupling/pin authority even when current values are equal."""
+         payload = {
+diff --git a/src/config/universe.py b/src/config/universe.py
+index aa58a497f..607b4373d 100644
+--- a/src/config/universe.py
++++ b/src/config/universe.py
+@@ -259,6 +259,11 @@ def shared_universe_source(config, field):
+ 
+     policy = reconciled_bot_policy(config)
+     bot = policy.source_view() if policy is not None else config.get("bot", {})
++    return _shared_universe_source_view(bot, policy, field)
++
++
++def _shared_universe_source_view(bot, policy, field):
++    """Project one common source from this operation's reconciled snapshot."""
+     common = bot.get("global", {}).get("universe", {})
+     if field in common:
+         value = common[field]
+@@ -285,6 +290,11 @@ def raw_side_universe_sources(config, field):
+ 
+     policy = reconciled_bot_policy(config)
+     bot = policy.source_view() if policy is not None else config.get("bot", {})
++    return _raw_side_universe_sources_view(bot, field)
++
++
++def _raw_side_universe_sources_view(bot, field):
++    """Project authored side sources without reopening or retaining a snapshot."""
+     result = {}
+     for side in ("long", "short"):
+         universe = bot.get(side, {}).get("universe", {})
+@@ -302,8 +312,14 @@ def get_side_universe_sources(config, field, default=None):
+     if field not in COIN_SOURCE_FIELDS:
+         raise KeyError(field)
+     result = {}
+-    shared = shared_universe_source(config, field)
+-    sources = raw_side_universe_sources(config, field)
++    from .bot_inheritance import reconciled_bot_policy
++
++    policy = reconciled_bot_policy(config)
++    bot = policy.source_view() if policy is not None else config.get("bot", {})
++    # Reconciliation already checked the live prepared wrappers against this
++    # authored snapshot; keep wrapper identity when those sources still match.
++    shared = _shared_universe_source_view(bot, policy, field)
++    sources = _raw_side_universe_sources_view(bot, field)
+     for side in ("long", "short"):
+         universe = config.get("bot", {}).get(side, {}).get("universe", {})
+         value = universe.get(field)
+@@ -392,8 +408,11 @@ def materialize_side_universe_sources(config, field, values, *, sources=None, ac
+     from .bot_inheritance import reconciled_bot_policy, install_bot_policy, with_prepared_bot_sources
+ 
+     policy = reconciled_bot_policy(config)
+-    sources = raw_side_universe_sources(config, field) if sources is None else sources
+-    shared = shared_universe_source(config, field)
++    if field not in COIN_SOURCE_FIELDS:
++        raise KeyError(field)
++    bot = policy.source_view() if policy is not None else config.get("bot", {})
++    sources = _raw_side_universe_sources_view(bot, field) if sources is None else sources
++    shared = _shared_universe_source_view(bot, policy, field)
+     for side, value in values.items():
+         if side not in {"long", "short"}:
+             raise ValueError(f"{field} membership must contain only long/short")
+diff --git a/src/config_utils.py b/src/config_utils.py
+index cd76ad2b3..049a21e98 100644
+--- a/src/config_utils.py
++++ b/src/config_utils.py
+@@ -717,6 +717,38 @@ def _clean_with_template(template_node, source_node, path: Path = ()):
+ 
+ 
+ def clean_config(config: dict) -> dict:
++    """Export with a fresh canonical field catalog, as for ordinary callers."""
++    return _clean_config(config, side_catalog=None)
++
++
++def new_config_cleaner():
++    """Own one canonical catalog for a bounded run, never cache config values.
++
++    Returned source exports are detached plain containers. The closure retains
++    only fresh schema declarations, not a config, policy, membership or result.
++    A new run must construct its own cleaner.
++    """
++    from config.bot_inheritance import get_side_field_catalog
++    catalog = get_side_field_catalog()
++
++    def clean(config):
++        """Retain all source, schema and bound validation for each export."""
++        return _clean_config(config, side_catalog=catalog)
++    clean._native_side_catalog = catalog
++    # Serialize only canonical declarations, excluding derived lookup indexes.
++    # A foreign/unserializable extension merely disables optional wire reuse.
++    try:
++        import hashlib
++        import pickle
++        clean._native_catalog_token = hashlib.sha256(pickle.dumps(
++            (catalog.fields, catalog.portfolio_fields), protocol=5,
++        )).hexdigest()
++    except Exception:
++        clean._native_catalog_token = None
++    return clean
++
++
++def _clean_config(config: dict, *, side_catalog) -> dict:
+     """
+     Return a sanitized config aligned with the template structure, stripped of helper keys,
+     with dictionaries sorted recursively.
+@@ -788,7 +820,8 @@ def clean_config(config: dict) -> dict:
+     # side pins. Hydrating an expanded side tree would silently freeze future
+     # common edits, including equal-valued explicit pins.
+     cleaned["bot"] = resolve_bot_policy(
+-        _clean_dynamic_node(source.get("bot", {})), get_side_field_catalog()
++        _clean_dynamic_node(source.get("bot", {})),
++        get_side_field_catalog() if side_catalog is None else side_catalog
+     ).source_view(include_defaults=True)
+     for side in ("long", "short"):
+         cleaned["bot"].setdefault(side, {})
+diff --git a/src/optimization/backends/gpu_backend.py b/src/optimization/backends/gpu_backend.py
+index 3d97c4b8d..0c4319448 100644
+--- a/src/optimization/backends/gpu_backend.py
++++ b/src/optimization/backends/gpu_backend.py
+@@ -31,7 +31,7 @@ from optimization.backends.pymoo_backend import (
+     _build_algorithm, _build_random_sampling, _prepare_resumed_algorithm,
+     _reduce_starting_population, _resolve_pymoo_population_plan,
+ )
+-from optimization.callback import build_pymoo_record_entry
++from optimization.callback import build_pymoo_record_entry, _RecordEnvelope
+ from optimization.evaluation_contract import CONTRACT_KEY, build_evaluation_contract
+ from optimization.interrupts import OptimizerInterruptRequested, no_interrupt_requested
+ from optimization.native_checkpoint import CHECKPOINT_VERSION, checkpoint_config, load_checkpoint, save_checkpoint
+@@ -46,7 +46,7 @@ from optimization.gpu.search_budget import CudaMaxSearchBudget
+ from optimization.gpu.search_sampling import max_starting_vectors
+ 
+ 
+-def _open_preparation_workers(planner, lifetime, *, device, available_rows, interrupt_check):
++def _open_preparation_workers(planner, lifetime, *, device, available_rows, interrupt_check, prepare_record_sources=False):
+     from optimization.native_planner_capacity import cuda_plan_worker_count, mps_plan_worker_count
+ 
+     interrupt_check()
+@@ -58,7 +58,7 @@ def _open_preparation_workers(planner, lifetime, *, device, available_rows, inte
+ 
+     pool = lifetime.enter_context(OrderedCandidateWorkers(
+         planner, workers=workers, max_pending=min(2 * workers, available_rows),
+-        interrupt_check=interrupt_check,
++        interrupt_check=interrupt_check, prepare_record_sources=prepare_record_sources, compact_record_sources=prepare_record_sources,
+     ))
+     logging.info("%s max CPU preparation | workers=%d", "CUDA" if device == "cuda" else "Metal", workers)
+     return pool
+@@ -93,6 +93,8 @@ class _Search:
+         self._record_configs = {}
+         from optimize import individual_to_config
+         self._reuse_record_configs = build_config_fn is individual_to_config
++        from config_utils import new_config_cleaner
++        self._record_cleaner = new_config_cleaner() if self._reuse_record_configs else None
+         self._cadence = ResultCadence()
+         self.screening_policy = screening_policy
+         self._preparation_lifetime = preparation_lifetime
+@@ -152,13 +154,15 @@ class _Search:
+         rejected = payload["metrics"].get("evaluation_origin") == "config_prefilter"
+         # Cached duplicate completions own their evaluation vector. Rebuild if
+         # it differs rather than recording a config from another canonical row.
+-        record_config = (prepared[1] if self._reuse_record_configs and prepared is not None
+-                         and tuple(payload["evaluation_vector"]) == prepared[0] else None)
++        matching = (self._reuse_record_configs and prepared is not None
++                    and tuple(payload["evaluation_vector"]) == prepared[0])
++        record_config = prepared[1] if matching else None
+         self.recorder.record(build_pymoo_record_entry(
+             vector=payload["evaluation_vector"], metrics=payload["metrics"],
+             template=self.template, build_config_fn=self.build_config_fn,
+             overrides_fn=self.overrides_fn, overrides_list=self.overrides_list,
+-            prepared_config=record_config,
++            prepared_config=record_config, clean_config_fn=self._record_cleaner,
++            prepared_source=prepared[2] if matching and len(prepared) > 2 else None,
+         ))
+         individual.F = objectives
+         if problem.n_ieq_constr:
+@@ -226,6 +230,7 @@ class _Search:
+             self._preparation_workers = _open_preparation_workers(
+                 self.registry.planner, self._preparation_lifetime,
+                 device=device, available_rows=available_rows, interrupt_check=self.interrupt_check,
++                prepare_record_sources=getattr(self, "_reuse_record_configs", False),
+             )
+         workers = self._preparation_workers
+         return workers if workers is not None and available_rows >= workers.worker_count else None
+@@ -322,15 +327,15 @@ class _Search:
+                 if plan.prefilter_payload is not None:
+                     with diagnostics.measure("consume"):
+                         self.apply_terminal(index, plan.prefilter_payload,
+-                                            prepared=(plan.vector, plan.record_config))
++                                            prepared=(plan.vector, plan.record_config, plan.record_source))
+                     if time.perf_counter() - started >= self._cadence.budget_seconds:
+                         break
+                     continue
+                 with diagnostics.measure("prepare"):
+-                    self.session.admit(replace(plan, record_config=None))
++                    self.session.admit(replace(plan, record_config=None, record_source=None))
+                 self._pending[candidate_id] = index
+-                if plan.record_config is not None and self._reuse_record_configs:
+-                    self._record_configs[candidate_id] = (plan.vector, plan.record_config)
++                if self._reuse_record_configs and (plan.record_config is not None or type(plan.record_source) is _RecordEnvelope):
++                    self._record_configs[candidate_id] = (plan.vector, plan.record_config, plan.record_source)
+                 if initial or time.perf_counter() - started >= self._cadence.budget_seconds:
+                     initial = False
+                     break
+diff --git a/src/optimization/callback.py b/src/optimization/callback.py
+index fb8b02bdf..2858c9eba 100644
+--- a/src/optimization/callback.py
++++ b/src/optimization/callback.py
+@@ -1,6 +1,7 @@
+ from __future__ import annotations
+ 
+ from copy import deepcopy
++from dataclasses import dataclass
+ from typing import Sequence
+ 
+ import numpy as np
+@@ -11,6 +12,104 @@ from config_utils import clean_config, strip_config_metadata
+ from optimization.evaluation_contract import CONTRACT_KEY, recorded_evaluation_contract
+ 
+ 
++@dataclass(frozen=True)
++class _PreparedRecordSource:
++    """Ephemeral worker-owned source, never a metric or persistence authority."""
++    owner: dict
++    vector: tuple
++    authored: dict
++    catalog: str
++    exporter: tuple
++
++
++def _record_source(config, cleaner):
++    """Keep canonical source projection and every export validation together."""
++    return cleaner(strip_config_metadata(anchored_universe_source_view(config, candidate=True)))
++
++
++def _record_source_identity():
++    """Retain the exporter's code identity across the trusted process wire."""
++    code = getattr(_record_source, "__code__", None)
++    if code is None:
++        return None
++    return (_record_source.__module__, _record_source.__qualname__, code.co_code,
++            code.co_consts, code.co_names)
++
++
++def _prepare_record_source(config, vector, cleaner):
++    """Prepare an optional source hint on an existing CPU worker."""
++    catalog = getattr(cleaner, "_native_catalog_token", None)
++    if catalog is None:
++        return None
++    authored = _record_source(config, cleaner)
++    return _PreparedRecordSource(config, tuple(vector), authored, catalog, _record_source_identity())
++
++
++@dataclass(frozen=True)
++class _RecordEnvelope:
++    """Run-local, canonical CPU export and only its original provenance facts."""
++    vector: tuple
++    exporter: tuple
++    catalog: str
++    contract: str
++    overrides: tuple
++    authored: dict
++    coins_present: bool
++    coins: object
++    anchor: object
++
++
++def _record_contract_fingerprint(contract):
++    import hashlib
++    import json
++    return hashlib.sha256(json.dumps(contract, sort_keys=True, allow_nan=False,
++                                     separators=(",", ":")).encode()).hexdigest()
++
++
++def _compact_record_plan(plan, cleaner, contract, overrides):
++    """Speculative optimization: any failure preserves the complete old wire."""
++    from dataclasses import replace
++    import pickle
++    try:
++        source = plan.record_source
++        config = plan.record_config
++        if not (type(source) is _PreparedRecordSource and source.owner is config
++                and source.vector == tuple(plan.vector) and source.exporter is not None
++                and source.exporter == _record_source_identity()
++                and source.catalog == getattr(cleaner, "_native_catalog_token", None)
++                and type(contract) is str and len(contract) == 64):
++            return plan
++        backtest = config.get("backtest", {})
++        if type(backtest) is not dict:
++            return plan
++        envelope = _RecordEnvelope(tuple(plan.vector), source.exporter, source.catalog,
++            contract, tuple(overrides), deepcopy(source.authored), "coins" in backtest,
++            deepcopy(backtest.get("coins")), deepcopy(config.get("_optimizer_anchor")))
++        compact = replace(plan, record_config=None, record_source=envelope)
++        pickle.dumps(compact.record_source, protocol=pickle.HIGHEST_PROTOCOL)
++        return compact
++    except Exception:
++        return plan
++
++
++def _envelope_context_matches(source, vector, cleaner, build_config_fn, overrides_fn, overrides_list):
++    if type(source) is not _RecordEnvelope:
++        return False
++    import math
++    from optimize import individual_to_config
++    from optimizer_overrides import optimizer_overrides
++    return (type(source) is _RecordEnvelope and type(source.authored) is dict
++            and type(source.coins_present) is bool and type(source.vector) is tuple
++            and all(type(x) in (int, float) and math.isfinite(x) for x in source.vector)
++            and source.vector == tuple(vector) and source.exporter is not None
++            and source.exporter == _record_source_identity()
++            and type(source.catalog) is str
++            and source.catalog == getattr(cleaner, "_native_catalog_token", None)
++            and type(source.contract) is str and len(source.contract) == 64
++            and type(source.overrides) is tuple and source.overrides == tuple(overrides_list or [])
++            and build_config_fn is individual_to_config and overrides_fn is optimizer_overrides)
++
++
+ def build_pymoo_record_entry(
+     *,
+     vector,
+@@ -20,17 +119,41 @@ def build_pymoo_record_entry(
+     overrides_fn,
+     overrides_list: Sequence[str] | None = None,
+     prepared_config: dict | None = None,
++    clean_config_fn=None,
++    prepared_source=None,
+ ) -> dict:
+     """Build a result entry from a vector or its exact prepared config."""
+     if isinstance(vector, np.ndarray):
+         vector = vector.tolist()
+     metrics = dict(metrics or {})
+     suite_metrics = metrics.pop("suite_metrics", None)
+-    config = prepared_config if prepared_config is not None else build_config_fn(
+-        vector, overrides_fn, list(overrides_list or []), template,
+-    )
+-    authored = clean_config(strip_config_metadata(anchored_universe_source_view(config, candidate=True)))
+-    provenance = {CONTRACT_KEY: recorded_evaluation_contract(template)}
++    cleaner = clean_config if clean_config_fn is None else clean_config_fn
++    source = prepared_source
++    envelope_contract = None
++    if _envelope_context_matches(source, vector, cleaner, build_config_fn, overrides_fn, overrides_list):
++        try:
++            candidate_contract = recorded_evaluation_contract(template)
++            if source.contract == _record_contract_fingerprint(candidate_contract):
++                envelope_contract = candidate_contract
++        except Exception:
++            pass  # The existing rebuild/export path retains its original error order.
++    if envelope_contract is not None:
++        authored = deepcopy(source.authored)
++        config = {"backtest": {"coins": deepcopy(source.coins)} if source.coins_present else {}}
++        if source.anchor is not None:
++            config["_optimizer_anchor"] = deepcopy(source.anchor)
++    else:
++        config = prepared_config if prepared_config is not None else build_config_fn(
++            vector, overrides_fn, list(overrides_list or []), template,
++        )
++        if (type(source) is _PreparedRecordSource and source.owner is config
++                and source.vector == tuple(vector) and source.exporter is not None and source.exporter == _record_source_identity()
++                and source.catalog == getattr(cleaner, "_native_catalog_token", None)):
++            authored = deepcopy(source.authored)
++        else:
++            authored = _record_source(config, cleaner)
++    provenance = {CONTRACT_KEY: (envelope_contract if envelope_contract is not None
++                                else recorded_evaluation_contract(template))}
+     backtest = config.get("backtest", {})
+     if suite_metrics is None and "coins" in backtest:
+         provenance["backtest_coins"] = deepcopy(backtest["coins"])
+diff --git a/src/optimization/native_planner_capacity.py b/src/optimization/native_planner_capacity.py
+index 2899494be..719971784 100644
+--- a/src/optimization/native_planner_capacity.py
++++ b/src/optimization/native_planner_capacity.py
+@@ -15,7 +15,9 @@ _MIB = 2**20
+ # Leave CPU time for the optimizer and the CUDA owner. Only consider worker
+ # counts exercised in throughput qualification.
+ _CPU_RESERVE = 2
+-_WORKER_COUNTS = (8, 4)
++_WORKER_COUNTS = (12, 8, 4)
++# Extra CPU workers must not shrink the previously qualified CUDA window.
++_WINDOW_WORKER_TARGET = 8
+ # Metal tests these cohort sizes against shared host headroom before spawning.
+ _MPS_WORKER_COUNTS = (6, 4, 2)
+ _MINIMUM_CANDIDATES_PER_WORKER = 16
+@@ -70,9 +72,14 @@ def _read_optional(path):
+ def _read_cgroup_limits(proc):
+     lines = (proc / "cgroup").read_text().splitlines()
+     mounts = (proc / "mountinfo").read_text().splitlines()
+-    unified = _cgroup_root(lines, mounts, filesystem="cgroup2", controller="")
+     cpu_v1 = _cgroup_root(lines, mounts, filesystem="cgroup", controller="cpu")
+     memory_v1 = _cgroup_root(lines, mounts, filesystem="cgroup", controller="memory")
++    # A controller belongs to at most one hierarchy. Verified v1 CPU and
++    # memory roots therefore leave no CPU/memory limits in cgroup v2.
++    unified = (
++        None if cpu_v1 is not None and memory_v1 is not None
++        else _cgroup_root(lines, mounts, filesystem="cgroup2", controller="")
++    )
+     cpu_limits, memory_limits = [], []
+     for directory in _ancestors(unified):
+         cpu = _read_optional(directory / "cpu.max")
+@@ -175,7 +182,7 @@ def cuda_plan_worker_count(planner, *, admission_slots, available_rows):
+ 
+ 
+ def cuda_plan_parallel_window(planner, maximum):
+-    """Find the widest startup window for the largest available preparation pool."""
++    """Keep the qualified window before adding extra preparation workers."""
+     capacity = _host_capacity()
+     if capacity is None:
+         return None
+@@ -185,7 +192,7 @@ def cuda_plan_parallel_window(planner, maximum):
+             workers = _worker_count(planner, window, window, capacity)
+             if workers > largest_pool:
+                 selected, largest_pool = window, workers
+-                if workers == _WORKER_COUNTS[0]:
++                if workers >= _WINDOW_WORKER_TARGET:
+                     return selected
+         upper //= 2
+     return selected
+diff --git a/src/optimization/native_planner_workers.py b/src/optimization/native_planner_workers.py
+index 9b3d383d7..e96860752 100644
+--- a/src/optimization/native_planner_workers.py
++++ b/src/optimization/native_planner_workers.py
+@@ -65,9 +65,11 @@ class _Snapshot:
+     overrides: tuple
+     rust_source_stamp: str
+     rust_artifact_sha256: str
++    prepare_record_sources: bool = False
++    compact_record_sources: bool = False
+ 
+     @classmethod
+-    def capture(cls, planner):
++    def capture(cls, planner, *, prepare_record_sources=False, compact_record_sources=False):
+         source, artifact = _runtime_identity()
+         evaluator = planner.scorer.evaluator
+         base = planner.base
+@@ -75,7 +77,7 @@ class _Snapshot:
+                          for ctx in evaluator.contexts) if planner.scorer.suite else None
+         return cls(base.config, tuple(base.exchanges), base.msss, contexts,
+                    evaluator.reducer_cfg if contexts is not None else None,
+-                   planner.bindings, planner.overrides, source, artifact)
++                   planner.bindings, planner.overrides, source, artifact, prepare_record_sources, compact_record_sources)
+ 
+     def build_planner(self):
+         from optimization.native_planning import NativeCandidatePlanner
+@@ -116,13 +118,41 @@ def _failure(error):
+     return type(error).__name__, str(error), traceback.format_exc()
+ 
+ 
++def _with_record_source(plan, cleaner):
++    """Add an export hint, retaining the parent's original failure boundary."""
++    if cleaner is None or plan.record_config is None:
++        return plan
++    from optimization.callback import _prepare_record_source
++    try:
++        source = _prepare_record_source(plan.record_config, plan.vector, cleaner)
++        pickle.dumps(source, protocol=pickle.HIGHEST_PROTOCOL)
++    except Exception:
++        # Speculation never changes admission or failure timing. A failed hint
++        # is rebuilt by the ordinary synchronous record path in the parent.
++        return plan
++    return replace(plan, record_source=source)
++
++
+ def _prepare_worker(connection):
+     signal.signal(signal.SIGINT, signal.SIG_IGN)
+     os.environ.pop("CUPY_CACHE_DIR", None)
+     with connection:
+         try:
+             packed_snapshot = connection.recv_bytes()
+-            planner = pickle.loads(packed_snapshot).build_planner()
++            snapshot = pickle.loads(packed_snapshot)
++            planner = snapshot.build_planner()
++            from config_utils import new_config_cleaner
++            cleaner = new_config_cleaner() if snapshot.prepare_record_sources else None
++            compact_records = snapshot.compact_record_sources
++            record_contract = None
++            if compact_records and cleaner is not None:
++                try:
++                    from optimization.callback import _record_contract_fingerprint
++                    from optimization.evaluation_contract import recorded_evaluation_contract
++                    record_contract = _record_contract_fingerprint(recorded_evaluation_contract(planner.base.config))
++                except Exception:
++                    pass  # Keep the old complete transport and failure boundary.
++            del snapshot
+             del packed_snapshot
+             _check_cpu_only()
+             connection.send((True, None))
+@@ -139,8 +169,12 @@ def _prepare_worker(connection):
+             candidate_id, vector, scenarios = job
+             try:
+                 plan = planner.prepare(candidate_id, vector, scenarios=scenarios)
++                plan = _with_record_source(plan, cleaner)
+                 _check_cpu_only()
+                 wire = _plan_parameters(plan, freeze=False)
++                if compact_records and record_contract is not None:
++                    from optimization.callback import _compact_record_plan
++                    wire = _compact_record_plan(wire, cleaner, record_contract, planner.overrides)
+                 payload = pickle.dumps(wire, protocol=pickle.HIGHEST_PROTOCOL)
+                 connection.send((True, payload))
+             except Exception as error:
+@@ -176,10 +210,10 @@ class OrderedCandidateWorkers:
+     whether to wait or advance the cohort. Later ready rows remain buffered.
+     """
+ 
+-    def __init__(self, planner, *, workers, max_pending, interrupt_check=None):
++    def __init__(self, planner, *, workers, max_pending, interrupt_check=None, prepare_record_sources=False, compact_record_sources=False):
+         if type(workers) is not int or type(max_pending) is not int or not 1 <= workers <= max_pending:
+             raise ValueError("planner worker count and pending capacity must satisfy 1 <= workers <= max_pending")
+-        self._snapshot = pickle.dumps(_Snapshot.capture(planner), protocol=pickle.HIGHEST_PROTOCOL)
++        self._snapshot = pickle.dumps(_Snapshot.capture(planner, prepare_record_sources=prepare_record_sources, compact_record_sources=compact_record_sources), protocol=pickle.HIGHEST_PROTOCOL)
+         self._interrupt_check = interrupt_check
+         self.worker_count = workers
+         self.max_pending = max_pending
+diff --git a/src/optimization/native_planning.py b/src/optimization/native_planning.py
+index f8aee14c3..ea424a230 100644
+--- a/src/optimization/native_planning.py
++++ b/src/optimization/native_planning.py
+@@ -343,6 +343,7 @@ class CandidatePlan:
+     slots: tuple[ResultSlot, ...]
+     prefilter_payload: dict | None = None
+     record_config: dict | None = None
++    record_source: object | None = None
+ 
+     def collector(self, scorer):
+         return CandidateEvaluation(self.candidate_id, self.vector, self.slots, scorer, stage=self.stage)

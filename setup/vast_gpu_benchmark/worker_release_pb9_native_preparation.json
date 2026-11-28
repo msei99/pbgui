@@ -1,0 +1,19 @@
+{
+    "image": "ghcr.io/msei99/pbgui-pb9-worker@sha256:f61226848312a7be731a987b2db9ab43be83db2184c9b9f3da36cb9243bb6690",
+    "tag": "9004fcd-native-preparation-v1",
+    "config_digest": "sha256:41523e433a9869f2790abf643b97546ed4524ad5f347f5caaa5048108032b576",
+    "anonymous_manifest_verified": true,
+    "base_revision": "9004fcd799586a217c65d6d71500b2672694687f",
+    "upstream_pr": "https://github.com/enarjord/passivbot/pull/2363",
+    "overlay_patch_sha256": "cf7341bf7f0c436eb6b21dcd098869d8798447f13cc419316a51e565d9d35394",
+    "rust_unchanged": true,
+    "validation": {
+        "native_focused_passed": 339,
+        "pbgui_pre_pin_focused_passed": 361,
+        "both_strategy_cpu_replays": true,
+        "fable": "no blockers",
+        "fresh_physical_gpu_run": false,
+        "pbgui_post_pin_focused_passed": 402,
+        "native_additional_catalog_isolation_passed": 6
+    }
+}

@@ -23,11 +23,13 @@ PIPELINE_PROTOCOLS = frozenset({PIPELINE_PROTOCOL_VERSION, WIDE_PIPELINE_PROTOCO
 WIDE_PIPELINE_CALIBRATION_IMAGES = frozenset()
 # Anonymous manifest and native protocol verified; physical qualification is separate.
 PIPELINE_CALIBRATION_IMAGES = frozenset({
+    'ghcr.io/msei99/pbgui-pb9-worker@sha256:f61226848312a7be731a987b2db9ab43be83db2184c9b9f3da36cb9243bb6690',
     'ghcr.io/msei99/pbgui-pb9-worker@sha256:1066828d93c7d002194ae6017a0b4be30f978f00476841b61f7f70aab1990961',
 })
 # Public immutable image with its native format/protocol verified offline.
 # Physical calibration verification is recorded separately in the build receipt.
 NATIVE_CALIBRATION_IMAGES = frozenset({
+    'ghcr.io/msei99/pbgui-pb9-worker@sha256:f61226848312a7be731a987b2db9ab43be83db2184c9b9f3da36cb9243bb6690',
     'ghcr.io/msei99/pbgui-pb9-worker@sha256:1066828d93c7d002194ae6017a0b4be30f978f00476841b61f7f70aab1990961',
     'ghcr.io/msei99/pbgui-pb9-worker@sha256:e3459cbbf12b23bfc66854f5f1a03640cf301a2b25272a296bbc39cb0efc54ec',
     'ghcr.io/msei99/pbgui-pb9-worker@sha256:2570575aa0cc7c9745b5e86382a2dfdf162279bb42850a981e57eaffb342f258',

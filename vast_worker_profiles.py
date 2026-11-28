@@ -30,7 +30,7 @@ class WorkerProfile:
 
 
 PB9 = WorkerProfile('pb9',pb9_release_commit(),
-                    'ghcr.io/msei99/pbgui-pb9-worker@sha256:1066828d93c7d002194ae6017a0b4be30f978f00476841b61f7f70aab1990961','v9.0.0',
+                    'ghcr.io/msei99/pbgui-pb9-worker@sha256:f61226848312a7be731a987b2db9ab43be83db2184c9b9f3da36cb9243bb6690','v9.0.0',
                     'https://github.com/enarjord/passivbot')
 
 

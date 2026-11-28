@@ -1,0 +1,20 @@
+# Keep the official source/Rust identity; declare the Python-only worker overlay.
+FROM %%BASE_IMAGE%%
+COPY pb9_native_preparation.patch worker_candidate.json /opt/pbgui/native-preparation/
+RUN python -c 'import hashlib,json,pathlib; p=pathlib.Path("/opt/pbgui/native-preparation"); m=json.loads((p/"worker_candidate.json").read_text()); assert all(hashlib.sha256((p/n).read_bytes()).hexdigest()==h for n,h in m["build_input_sha256"].items())' \
+    && cd /opt/passivbot \
+    && test "$(git rev-parse HEAD)" = "%%REVISION%%" \
+    && git apply --check /opt/pbgui/native-preparation/pb9_native_preparation.patch \
+    && git apply /opt/pbgui/native-preparation/pb9_native_preparation.patch
+COPY worker_candidate.json /opt/pb8-worker-provenance.json
+COPY cloud_worker.py /opt/pbgui/worker.py
+COPY optimize_cli.py pb9_optimize_options.py vast_native_calibration.py vast_native_pipeline.py verify_native_calibration.py verify_native_pipeline.py verify_native_preparation.py /opt/pbgui/
+ENV PBGUI_WORKER_RUNTIME=pb9 PYTHONPATH=/opt/pbgui:/opt/passivbot/src
+RUN cd /opt/passivbot && python /opt/pbgui/verify_native_preparation.py \
+    && cd /work && python /opt/pbgui/verify_native_calibration.py \
+    && python /opt/pbgui/verify_native_pipeline.py
+LABEL pbgui.passivbot.base-revision="%%REVISION%%"
+LABEL pbgui.worker.native.preparation="compact-record-v1"
+LABEL pbgui.worker.calibration="native-pipeline-v2"
+WORKDIR /work
+CMD ["bash"]

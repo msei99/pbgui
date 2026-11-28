@@ -79,13 +79,13 @@ def test_unknown_worker_profile_never_uses_pb8(value):
 def test_native_published_profile_is_bound_to_reviewed_digest_and_source():
     """Native rentals use the exact verified native image, independently of PB8."""
     profile = worker_profile('pb9').require_published()
-    assert profile.image == 'ghcr.io/msei99/pbgui-pb9-worker@sha256:1066828d93c7d002194ae6017a0b4be30f978f00476841b61f7f70aab1990961'
+    assert profile.image == 'ghcr.io/msei99/pbgui-pb9-worker@sha256:f61226848312a7be731a987b2db9ab43be83db2184c9b9f3da36cb9243bb6690'
     assert profile.revision == '9004fcd799586a217c65d6d71500b2672694687f'
     assert profile.image != worker_profile('pb8').image
     from vast_calibration import calibration_worker_available
     assert calibration_worker_available(profile.image, protocol=6)
     from vast_image_layers import IMAGE_LAYERS
-    assert len(IMAGE_LAYERS[profile.image]) == 84
+    assert len(IMAGE_LAYERS[profile.image]) == 90
     assert all(size > 0 for size in IMAGE_LAYERS[profile.image].values())
 
 
@@ -331,3 +331,52 @@ def test_previous_7e3f6d4_pb9_rental_identity_survives_worker_update():
     """Existing rentals keep their reviewed source when the current pin advances."""
     from vast_jobs import SUPPORTED_RENTAL_IMAGE_REVISIONS
     assert SUPPORTED_RENTAL_IMAGE_REVISIONS['ghcr.io/msei99/pbgui-pb9-worker@sha256:2570575aa0cc7c9745b5e86382a2dfdf162279bb42850a981e57eaffb342f258'] == '7e3f6d4ea37e6ff0713ffb37a73a52a886072706'
+
+
+def test_native_preparation_context_keeps_official_base_and_declares_overlay(tmp_path):
+    """A production performance overlay cannot impersonate another PB9 revision."""
+    from setup.vast_gpu_benchmark.build_worker_context import prepare
+    context = prepare('pb9', tmp_path/'native', reuse_runtime_base=True, native_preparation=True)
+    manifest = json.loads((context/'worker_candidate.json').read_text())
+    assert manifest['base_revision'] == worker_profile('pb9').revision
+    assert manifest['overlays'] and manifest['rust_unchanged'] is True
+    recipe = (context/'Dockerfile').read_text()
+    assert f"FROM {manifest['runtime_base']}" in recipe
+    assert 'git apply --check' in recipe
+    assert 'PYTHONPATH=/opt/pbgui:/opt/passivbot/src' in recipe
+    assert (context/'pb9_native_preparation.patch').is_file()
+    assert (context/'verify_native_preparation.py').is_file()
+    assert all(name.startswith('src/') and name.endswith('.py') for name in manifest['source_sha256'])
+
+
+@pytest.mark.parametrize('options', [
+    {'reuse_runtime_base':False}, {'revision':'a'*40, 'reuse_runtime_base':True},
+])
+def test_native_preparation_rejects_unreviewed_source_before_writes(tmp_path, options):
+    """An overlay is specific to its reviewed source, never an automatic rebase."""
+    from setup.vast_gpu_benchmark.build_worker_context import prepare
+    with pytest.raises(ValueError, match='reviewed official PB9'):
+        prepare('pb9', tmp_path/'bad', native_preparation=True, **options)
+    assert not (tmp_path/'bad').exists()
+
+
+def test_previous_official_pipeline_worker_remains_valid_for_owned_rentals():
+    """Changing the production pin never invalidates an existing immutable lease."""
+    from vast_jobs import SUPPORTED_RENTAL_IMAGE_REVISIONS
+    old = 'ghcr.io/msei99/pbgui-pb9-worker@sha256:1066828d93c7d002194ae6017a0b4be30f978f00476841b61f7f70aab1990961'
+    assert SUPPORTED_RENTAL_IMAGE_REVISIONS[old] == '9004fcd799586a217c65d6d71500b2672694687f'
+
+
+def test_native_preparation_checks_patch_hash_before_creating_context(tmp_path, monkeypatch):
+    """A damaged public build input is rejected before output files exist."""
+    import setup.vast_gpu_benchmark.build_worker_context as builder
+    source = tmp_path/'recipe'
+    source.mkdir()
+    original = ROOT/'setup/vast_gpu_benchmark'
+    (source/'worker_candidate_pb9_native_preparation.json').write_bytes(
+        (original/'worker_candidate_pb9_native_preparation.json').read_bytes())
+    (source/'pb9_native_preparation.patch').write_text('damaged patch')
+    monkeypatch.setattr(builder, '__file__', str(source/'build_worker_context.py'))
+    with pytest.raises(ValueError, match='checksum mismatch'):
+        builder.prepare('pb9', tmp_path/'bad', reuse_runtime_base=True, native_preparation=True)
+    assert not (tmp_path/'bad').exists()

@@ -1,0 +1,26 @@
+{
+    "schema_version": 1,
+    "runtime": "pb9",
+    "upstream_repository": "https://github.com/enarjord/passivbot",
+    "base_revision": "9004fcd799586a217c65d6d71500b2672694687f",
+    "runtime_base": "ghcr.io/msei99/pbgui-pb9-worker@sha256:1066828d93c7d002194ae6017a0b4be30f978f00476841b61f7f70aab1990961",
+    "upstream_pr": "https://github.com/enarjord/passivbot/pull/2363",
+    "overlays": [
+        "native CPU preparation and compact result transport; single GPU owner; custom resolver isolation"
+    ],
+    "build_input_sha256": {
+        "pb9_native_preparation.patch": "cf7341bf7f0c436eb6b21dcd098869d8798447f13cc419316a51e565d9d35394"
+    },
+    "source_sha256": {
+        "src/config/bot_inheritance.py": "5de22e2719931f9d06a6bac19937ff9e334a429ffbb6a8597a60319592a46e9f",
+        "src/config/inherited_bounds.py": "e4e73be363fa0244c166ef0c02f2b1c897016c4435b4d9f12286be7b4345a2bb",
+        "src/config/universe.py": "e926512555d30d6d58fead012961ace803f08d64dd9ab0a7020d25a0239e4154",
+        "src/config_utils.py": "66979394ddf2b13803ae41c24400f9086f8f97db196f7d7b85505eb4847add26",
+        "src/optimization/backends/gpu_backend.py": "6d01222adb096af9f25dbf725ec054e0b6c8a91296662f0835218664596f29c7",
+        "src/optimization/callback.py": "f2541b9c1be3ac35c2eb8ebd058389076699953be0669a0ad3155e3eec69853c",
+        "src/optimization/native_planner_capacity.py": "d4130b0f39198059480d684cb1a8b779541d543f3a510d7f220db9faf3957f0a",
+        "src/optimization/native_planner_workers.py": "c19c9f06903ec5f3be13c412cac836ea03229e654a7cb843ad5cb1b8ffbcee78",
+        "src/optimization/native_planning.py": "e18e1c97ec4e8bad3c81b25ff0bd5100d0ba0443a04194460c89b72873720420"
+    },
+    "rust_unchanged": true
+}

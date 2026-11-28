@@ -11,7 +11,8 @@ ROOT=Path(__file__).resolve().parents[2]
 SERVICE='Vast'
 
 
-def prepare(runtime,output, *, revision=None, repository=None, reuse_runtime_base=False):
+def prepare(runtime,output, *, revision=None, repository=None, reuse_runtime_base=False,
+            native_preparation=False):
     """Copy public build inputs only; never include PBGui config, keys or user data."""
     sys.path.insert(0,str(ROOT))
     from vast_worker_profiles import worker_profile
@@ -26,6 +27,17 @@ def prepare(runtime,output, *, revision=None, repository=None, reuse_runtime_bas
         raise ValueError('Runtime reuse requires a published base')
     source=Path(__file__).resolve().parent
     candidate = None
+    if native_preparation:
+        candidate = json.loads((source/'worker_candidate_pb9_native_preparation.json').read_text())
+        if (runtime != 'pb9' or not reuse_runtime_base
+                or revision != candidate['base_revision']
+                or repository != candidate['upstream_repository']):
+            raise ValueError('Native preparation requires its reviewed official PB9 runtime base')
+        if set(candidate['build_input_sha256']) != {'pb9_native_preparation.patch'}:
+            raise ValueError('Unsupported PB9 preparation build input')
+        for name, expected in candidate['build_input_sha256'].items():
+            if hashlib.sha256((source/name).read_bytes()).hexdigest() != expected:
+                raise ValueError('PB9 preparation checksum mismatch')
     if reuse_runtime_base and runtime == 'pb8':
         from vast_jobs import SUPPORTED_RENTAL_IMAGE_REVISIONS
         candidate = json.loads((source/'worker_candidate_pb8_current.json').read_text())
@@ -59,7 +71,8 @@ def prepare(runtime,output, *, revision=None, repository=None, reuse_runtime_bas
                    'LABEL pbgui.worker.calibration="native-pipeline-v2"\n')
     recipe=recipe.replace('WORKDIR /work',f'ENV PBGUI_WORKER_RUNTIME={runtime}\nWORKDIR /work')
     if reuse_runtime_base:
-        recipe_name = ('Dockerfile.pb9-calibration' if runtime == 'pb9' and revision == profile.revision
+        recipe_name = ('Dockerfile.pb9-preparation' if native_preparation else
+                       'Dockerfile.pb9-calibration' if runtime == 'pb9' and revision == profile.revision
                        else f'Dockerfile.{runtime}-runtime')
         recipe = (source/recipe_name).read_text()
         runtime_base = candidate['runtime_base'] if candidate is not None else profile.image
@@ -75,7 +88,8 @@ def prepare(runtime,output, *, revision=None, repository=None, reuse_runtime_bas
         shutil.copy2(source/'verify_native_calibration.py', output/'verify_native_calibration.py')
         shutil.copy2(source/'verify_native_pipeline.py', output/'verify_native_pipeline.py')
     if candidate is not None:
-        for name in (*candidate['build_input_sha256'], 'verify_pb8_current.py'):
+        verifier = 'verify_native_preparation.py' if native_preparation else 'verify_pb8_current.py'
+        for name in (*candidate['build_input_sha256'], verifier):
             shutil.copy2(source/name, output/name)
         (output/'worker_candidate.json').write_text(json.dumps(candidate, indent=4)+'\n')
         return output
@@ -96,9 +110,11 @@ def main():
     parser.add_argument('--revision')
     parser.add_argument('--repository')
     parser.add_argument('--reuse-runtime-base', action='store_true')
+    parser.add_argument('--native-preparation', action='store_true',
+                        help='Apply the reviewed Python-only PB9 worker preparation overlay')
     args=parser.parse_args()
     prepare(args.runtime,args.output,revision=args.revision,repository=args.repository,
-            reuse_runtime_base=args.reuse_runtime_base)
+            reuse_runtime_base=args.reuse_runtime_base, native_preparation=args.native_preparation)
 
 
 if __name__=='__main__':main()
