@@ -1,14 +1,24 @@
 """Conservative config-only estimates of full-candidate candle workload."""
 from datetime import date
 from functools import lru_cache
+import json
 import math
+import os
 from pathlib import Path
+import re
+import stat
 from threading import RLock
 
 from logging_helpers import human_log as _log
 
 SERVICE = "OptimizerWorkload"
 _snapshot_cache_lock = RLock()
+_MAX_SNAPSHOT_BYTES = 16 * 1024**2
+
+
+def _snapshot_signature(value):
+    """Bind a frozen metadata read to the exact file inspected by its caller."""
+    return (value.st_mtime_ns, value.st_ctime_ns, value.st_size, value.st_dev, value.st_ino)
 
 
 @lru_cache(maxsize=256)
@@ -16,8 +26,26 @@ def _estimate_snapshot_cached(path, signature, estimator=None, context=None):
     """Cache estimates by file identity, runtime owner and source revision."""
     if estimator is not None:
         return estimator(Path(path))
-    from pb8_config import load_pb8_config
-    return estimate_coin_candles(load_pb8_config(Path(path)))
+    # These are already prepared execution snapshots, not editable configs.
+    # Read only metadata for the optional display estimate: normalizing through
+    # a current bot helper can reject historical inputs and has no role here.
+    descriptor = os.open(path, os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0))
+    with os.fdopen(descriptor, 'rb') as source:
+        before = os.fstat(source.fileno())
+        if not stat.S_ISREG(before.st_mode) or _snapshot_signature(before) != signature:
+            return None
+        raw = source.read(_MAX_SNAPSHOT_BYTES + 1)
+        if len(raw) > _MAX_SNAPSHOT_BYTES or _snapshot_signature(os.fstat(source.fileno())) != signature:
+            return None
+    try:
+        metadata = json.loads(raw)
+    except (ValueError, UnicodeError) as exc:
+        _log(SERVICE, 'Frozen optimizer workload metadata is invalid', level='WARNING',
+             meta={'error_type': type(exc).__name__})
+        return None
+    if not isinstance(metadata, dict) or not re.fullmatch(r'v8\.\d+\.\d+', str(metadata.get('config_version', ''))):
+        return None
+    return estimate_coin_candles(metadata)
 
 
 def _coins(value):
@@ -96,9 +124,9 @@ def estimate_snapshot(path, root, *, estimator=None, context=None):
             return None
         path.resolve().relative_to(root.resolve())
         stat = path.stat()
-        if any(part.is_symlink() for part in (path, *path.parents)) or stat.st_size > 16 * 1024**2:
+        if any(part.is_symlink() for part in (path, *path.parents)) or stat.st_size > _MAX_SNAPSHOT_BYTES:
             return None
-        signature = (stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size, stat.st_dev, stat.st_ino)
+        signature = _snapshot_signature(stat)
         context = context() if callable(context) else context
         with _snapshot_cache_lock:
             return _estimate_snapshot_cached(str(path.resolve()), signature, estimator, context)

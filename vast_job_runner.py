@@ -1109,8 +1109,24 @@ def run_loop(store: JobStore, identifier: str, lease_id: str | None = None) -> N
                         if not current.get('final_collected') and current.get('downloaded_bytes', 0) < 1024**3:
                             connection.collect(False, timeout=partial_remaining())
                             store.update(identifier, **import_results(store, identifier, partial=True, check=partial_remaining))
-                            observe(store, identifier)
-                elif (store.read(identifier).get('convergence_config') or {}).get('convergence_enabled'):
+                            if state.get('runtime') != 'pb9':
+                                observe(store, identifier)
+                if (state.get('runtime') == 'pb9'
+                        and (store.read(identifier).get('convergence_config') or {}).get('convergence_enabled')):
+                    from vast_convergence import observe_points, suspend_native_observation
+                    try:
+                        proof = connection.native_convergence_snapshot()
+                    except (VastError, OSError, ValueError) as exc:
+                        suspend_native_observation(store, identifier)
+                        _log(SERVICE, 'PB9 coherent convergence snapshot unavailable; automatic stop suspended',
+                             level='WARNING', meta={'error_type': type(exc).__name__})
+                    else:
+                        observe_points(store, identifier, proof['points'], proof['exact_completed'],
+                                       snapshot_basis=proof['basis'])
+                        store.update(identifier, last_convergence_snapshot_at=time.time(),
+                                     convergence_snapshot_source=proof['basis'])
+                elif (state.get('downloaded_bytes', 0) >= 1024**3
+                        and (store.read(identifier).get('convergence_config') or {}).get('convergence_enabled')):
                     from vast_convergence import observe_points
                     points = connection.convergence_snapshot()
                     observe_points(store, identifier, points, progress.get('exact_completed', 0))

@@ -472,6 +472,36 @@ def test_existing_vast_job_displays_recomputed_estimate_without_requeue(client, 
     assert JobStore(store.root).read(identifier)['estimated_coin_candles'] == 777_600
 
 
+def test_native_waiting_history_uses_its_closed_owner_and_can_be_batch_deleted(client):
+    """The UI and purge endpoint agree despite a different currently active rental."""
+    from fastapi import Response
+    from vast_jobs import write_json
+    from secure_files import ensure_private_directory
+    http, credentials, _ = client
+    old, current, waiting, finished, running = ('a'*32, 'b'*32, 'c'*32, 'd'*32, 'e'*32)
+    rows = [
+        dict(id=old, kind='worker', status='completed', rental_state='deletion_verified', active_job=None),
+        dict(id=current, kind='worker', status='running', rental_state='active', active_job=running),
+        dict(id=waiting, kind='job', status='ready', rental_state='none', lease_id=old),
+        dict(id=finished, kind='job', status='completed', rental_state='none', lease_id=old),
+        dict(id=running, kind='job', status='running', rental_state='none', lease_id=current),
+    ]
+    for row in rows:
+        folder = ensure_private_directory(credentials.root / 'jobs' / row['id'])
+        write_json(folder / 'state.json', {**row, 'created_at': 1, 'runtime': 'pb9', 'config_name': 'fixture'})
+    write_json(credentials.root / 'queue.json', {'worker_id': current})
+    response = vast._jobs(Response(), object(), runtime='pb9')
+    indexed = {row['id']: row for row in response['jobs']}
+    assert indexed[waiting]['can_delete'] is True
+    assert indexed[finished]['can_delete'] is True
+    assert indexed[running]['can_delete'] is False
+    deleted = http.post('/api/vast/jobs/delete', json={'ids': [waiting, finished]})
+    assert deleted.status_code == 200, deleted.text
+    assert set(deleted.json()['purged_ids']) == {waiting, finished}
+    for identifier in (old, current, running):
+        assert (credentials.root / 'jobs' / identifier / 'state.json').is_file()
+
+
 def test_start_uses_persisted_rental_settings(client, monkeypatch, tmp_path):
     """The row Start request uses server-side limits, not unsaved browser fields."""
     from vast_jobs import JobStore

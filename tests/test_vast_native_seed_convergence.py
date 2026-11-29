@@ -1,6 +1,7 @@
 """Keep native GPU initialization outside the stagnation observation window."""
 
 import pytest
+import msgpack
 
 from vast_convergence import DEFAULTS, advance, observe, observe_points
 from vast_jobs import JobStore, write_json
@@ -17,7 +18,8 @@ def _job(tmp_path, monkeypatch, runtime='pb9'):
     write_json(directory / 'state.json', {
         'id': identifier, 'status': 'running', 'runtime': runtime,
         'exact_completed': 512, 'convergence_config': config,
-        'convergence': advance({}, [[1, 1]], 512, config),
+        'convergence': {**advance({}, [[1, 1]], 512, config),
+                        **({'snapshot_basis': 'native_records_v1'} if runtime == 'pb9' else {})},
         'throughput': {'counter_kind': 'pb9_candidates', 'native_phase': 'seeds'},
     })
     write_json(directory / 'control.json', {'stop': False, 'cleanup': False})
@@ -30,8 +32,12 @@ def _job(tmp_path, monkeypatch, runtime='pb9'):
 def _observe(store, identifier, count, route):
     """Exercise both archive-backed and bounded live-snapshot observations."""
     store.update(identifier, exact_completed=count)
+    if route == 'archive' and store.read(identifier).get('runtime') == 'pb9':
+        binary = store.directory(identifier) / 'partial-results/optimize_results/run/all_results.bin'
+        binary.write_bytes(msgpack.packb({'metrics': {
+            'constraint_violation': 0, 'unpenalized_objectives': [1, 1]}}) * count)
     return (observe(store, identifier) if route == 'archive'
-            else observe_points(store, identifier, [[1, 1]], count))
+            else observe_points(store, identifier, [[1, 1]], count, snapshot_basis='native_records_v1'))
 
 
 @pytest.mark.parametrize('route', ['archive', 'live'])
@@ -93,6 +99,8 @@ def test_final_snapshot_remains_a_retrospective_check_during_initialization(tmp_
     write_json(front / 'point.json', {'metrics': {
         'unpenalized_objectives': [1, 1], 'constraint_violation': 0,
     }})
+    (front.parent / 'all_results.bin').write_bytes(msgpack.packb({'metrics': {
+        'unpenalized_objectives': [1, 1], 'constraint_violation': 0}}) * 8192)
     assert not observe(store, identifier, final=True)
     final = store.read(identifier)['convergence']['final']
     assert final['checked_exact'] == 8192

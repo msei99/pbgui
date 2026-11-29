@@ -4385,6 +4385,7 @@
           pb9_layout: String(st.pb9_config_layout || 'unknown'),
           pb9_allowed: !!st.pb9_action_allowed,
           pb9_reason: String(st.pb9_action_reason || st.pb9_runtime_reason || ''),
+          pb9_version: getPb9VersionModel(st, st.summary_row || {}),
           pb8_installed: !!st.pb8_installed,
           pb8_up: !!st.pb8_update_available,
           pb8_blocked: !!st.pb8_runtime_blocked,
@@ -4407,6 +4408,7 @@
         const st = (detail && detail.status) || {};
         return stableStringify({
           view: store.view,
+          status_loaded: !!(detail && detail.status),
           pbgui_up: !!st.pbgui_update_available,
           pb7_up: !!st.pb7_update_available,
           pb7_installed: !!st.pb7_installed,
@@ -4415,6 +4417,7 @@
           pb9_layout: String(st.pb9_config_layout || 'unknown'),
           pb9_allowed: !!st.pb9_action_allowed,
           pb9_reason: String(st.pb9_action_reason || st.pb9_runtime_reason || ''),
+          pb9_version: getPb9VersionModel(st, st.summary_row || {}),
           pb8_installed: !!st.pb8_installed,
           pb8_up: !!st.pb8_update_available,
           pb8_blocked: !!st.pb8_runtime_blocked,
@@ -4764,6 +4767,28 @@
       return !!(String(pending || '').trim() && String(pending).trim() !== '0' && String(pending).trim() !== 'N/A');
     }
 
+    function getPb9VersionModel(status, summary) {
+      const installed = !!(status.pb9_installed || summary.pb9_installed);
+      const layout = String(status.pb9_config_layout || summary.pb9_config_layout || 'unknown');
+      const blocked = !!(status.pb9_runtime_blocked || summary.pb9_runtime_blocked || layout === 'legacy');
+      const reason = String(status.pb9_runtime_reason || summary.pb9_runtime_reason ||
+        (layout === 'legacy' ? 'Update PB9: the installed runtime uses the pre-PR #2318 risk layout.' : ''));
+      const wheelRequired = !!(status.pb9_wheel_required || summary.pb9_wheel_required);
+      const ready = (status.pb9_runtime_ready ?? summary.pb9_runtime_ready) === true;
+      const sourceTone = getOverviewVersionTone(summary.pb9_github, summary.pb9);
+      const needsUpdate = blocked || !ready || layout !== 'current' || wheelRequired || sourceTone === 'error';
+      const tone = blocked ? 'error' : (!installed || !ready || layout !== 'current' || wheelRequired
+        ? 'warning' : sourceTone);
+      const sub = blocked ? (reason || 'PB9 runtime unavailable; run Update PB9')
+        : !installed ? 'Not installed' : layout !== 'current' ? 'Installed · compatibility unknown'
+        : wheelRequired ? 'Wheel update required'
+        : !ready ? (reason || 'PB9 runtime unavailable; run Update PB9')
+        : getVersionStatusSub(String(summary.pb9_branch || '-'), summary.pb9_github, tone);
+      const buttonClass = !installed ? 'sb-btn install' : needsUpdate ? 'sb-btn warning'
+        : sourceTone === 'ok' ? 'sb-btn ok' : 'sb-btn';
+      return { installed, blocked, reason, tone, sub, buttonClass };
+    }
+
     function getSystemHeaderModel(status, summary, isMaster, rtd) {
       const hostname = String(status.name || summary.name || store.hostname || '-');
       const online = !!status.online;
@@ -4806,17 +4831,8 @@
       const pbguiSub = getVersionStatusSub(pbguiBranch, summary.pbgui_github, pbguiTone);
       const pb7Sub = pb7WheelRequired ? 'Wheel update required' : getVersionStatusSub(pb7Branch, summary.pb7_github, pb7Tone);
       const pb8Sub = pb8Blocked ? (pb8Reason || 'PB8 runtime unavailable; run Update PB8') : (pb8WheelRequired ? 'Wheel update required' : getVersionStatusSub(pb8Branch, summary.pb8_github, pb8Tone));
-      const pb9Installed = !!(status.pb9_installed || summary.pb9_installed);
-      const pb9Layout = String(status.pb9_config_layout || summary.pb9_config_layout || 'unknown');
-      const pb9Blocked = !!(status.pb9_runtime_blocked || summary.pb9_runtime_blocked || pb9Layout === 'legacy');
-      const pb9Reason = String(status.pb9_runtime_reason || summary.pb9_runtime_reason ||
-        (pb9Layout === 'legacy' ? 'Update PB9: the installed runtime uses the pre-PR #2318 risk layout.' : ''));
-      const pb9WheelRequired = !!summary.pb9_wheel_required;
-      const pb9Tone = pb9Blocked ? 'error' : (!pb9Installed || pb9Layout !== 'current' || pb9WheelRequired
-        ? 'warning' : getOverviewVersionTone(summary.pb9_github, summary.pb9));
-      const pb9Sub = pb9Blocked ? (pb9Reason || 'PB9 runtime unavailable; run Update PB9')
-        : !pb9Installed ? 'Not installed' : pb9Layout !== 'current' ? 'Installed · compatibility unknown'
-        : pb9WheelRequired ? 'Wheel update required' : getVersionStatusSub(pb9Branch, summary.pb9_github, pb9Tone);
+      const pb9Model = getPb9VersionModel(status, summary);
+      const { blocked: pb9Blocked, reason: pb9Reason, tone: pb9Tone, sub: pb9Sub } = pb9Model;
       const tags = [];
       if (!isMaster) {
         tags.push(`<span class='tag ${hostConnected ? (telemetryStale ? 'warning' : 'ok') : 'error'}'>${esc(onlineText)}</span>`);
@@ -11941,7 +11957,9 @@
       if (isMasterContextView()) {
         const detail = store.detail && store.detail.kind === 'master' ? store.detail : null;
         const st = (detail && detail.status) || {};
+        const statusLoaded = !!(detail && detail.status);
         const masterPbguiBtnClass = st.pbgui_update_available ? 'sb-btn warning' : 'sb-btn ok';
+        const pb9Model = getPb9VersionModel(st, st.summary_row || {});
         const masterPb7BtnClass = st.pb7_update_available ? 'sb-btn warning' : (st.pb7_installed ? 'sb-btn ok' : 'sb-btn install');
         const masterPb7ButtonText = st.pb7_installed ? 'Update PB7' : 'Install PB7';
         const masterPb8RuntimeBlocked = !!st.pb8_runtime_blocked;
@@ -11974,6 +11992,7 @@
           <button class='sb-btn' type='button' onclick='selectView("master-pbgui-branch")'>PBGui Versions</button>
           <button class='sb-btn' type='button' onclick='selectView("master-pb7-branch")'>PB7 Branch</button>
           <button class='sb-btn' type='button' onclick='selectView("master-pb8-branch")'>PB8 Versions</button>
+          ${!statusLoaded ? `<div class='notice info' role='status'>Loading local status...</div>` : `
           <div class='sb-separator'>Tasks</div>
           <div class='sb-field'>
             <label class='sb-toggle'><input type='checkbox' ${store.master.debug ? 'checked' : ''} onchange="setMasterBool('debug', this.checked)"> Debug</label>
@@ -11982,7 +12001,7 @@
           <button class='${masterPbguiBtnClass}' type='button' onclick='runMasterWithLog("master-update-pbgui", "Update PBGui")'>Update PBGui</button>
           <button class='${masterPb7BtnClass}' type='button' onclick='runMasterWithLog("master-update-pb7", "${masterPb7ButtonText}")'>${masterPb7ButtonText}</button>
           ${st.pb8_action_allowed ? `<button class='${masterPb8BtnClass}' type='button' title='${escAttr(masterPb8ButtonTitle)}' onclick='runMasterWithLog("master-update-pb8", "${masterPb8ButtonText}")'>${masterPb8ButtonText}</button>` : ''}
-          ${st.pb9_action_allowed ? `<button class='sb-btn ${st.pb9_installed ? (st.pb9_runtime_ready && st.pb9_config_layout === 'current' ? 'ok' : 'warning') : 'install'}' type='button' title='${escAttr(st.pb9_runtime_reason || "Official PB9 v9 branch; separate source and environment")}' onclick='runMasterWithLog("master-update-pb9", "${st.pb9_installed ? "Update PB9" : "Install PB9"}")'>${st.pb9_installed ? 'Update PB9' : 'Install PB9'}</button>` : ''}
+          ${st.pb9_action_allowed ? `<button class='${pb9Model.buttonClass}' type='button' title='${escAttr(pb9Model.reason || pb9Model.sub)}' onclick='runMasterWithLog("master-update-pb9", "${pb9Model.installed ? "Update PB9" : "Install PB9"}")'>${pb9Model.installed ? 'Update PB9' : 'Install PB9'}</button>` : ''}
           ${masterHasBothRuntimes ? `<button class='${masterPbguiPb8BtnClass}' type='button' onclick='runMasterWithLog("master-update-pbgui-pb8", "Update PBGui and PB8")'>Update PBGui and PB8</button>` : ''}
           <div class='sb-field'>
             <label class='sb-toggle'><input type='checkbox' ${store.master.updateReboot ? 'checked' : ''} ${linuxUpdateSupported ? '' : 'disabled'} onchange="setMasterBool('updateReboot', this.checked)"> Reboot after Linux update</label>
@@ -11993,12 +12012,14 @@
           ${blockedTasksNotice ? `<div class='notice warning'>${esc(blockedTasksNotice)}</div>` : ''}
           <div class='sb-separator'>Tools</div>
           <button class='sb-btn' type='button' ${localSudoSupported ? '' : 'disabled'} onclick='masterActionWithSudo("master-install-rustup", "Install or Update rustup")'>Install or Update rustup</button>
+          `}
           `;
       } else if (isVpsContextView()) {
         const detail = store.detail && store.detail.kind === 'vps' && store.detail.hostname === store.hostname ? store.detail : null;
         const ui = ensureVpsUi(store.hostname, detail);
         const selectedHost = store.hostname;
         const st = (detail && detail.status) || {};
+        const pb9Model = getPb9VersionModel(st, st.summary_row || {});
         const isRemoteMaster = String(((st.summary_row || {}).role) || '').toLowerCase() === 'master';
         const pbguiBtnClass = st.pbgui_update_available ? 'sb-btn warning' : 'sb-btn ok';
         const pb7BtnClass = st.pb7_update_available ? 'sb-btn warning' : (st.pb7_installed ? 'sb-btn ok' : 'sb-btn install');
@@ -12058,7 +12079,7 @@
           <button class='${pb7BtnClass}' type='button' title='${escAttr(st.pb7_action_reason || '')}' ${pb7ActionAllowed ? '' : 'disabled'} data-vps-action='run-command' data-host='${escAttr(selectedHost)}' data-command='vps-update-pb7' data-command-text='${pb7ButtonText}'>${pb7ButtonText}</button>
           ${!pb7ActionAllowed && st.pb7_action_reason ? `<div class='notice warning'>${esc(st.pb7_action_reason)}</div>` : ''}
           ${st.pb8_action_allowed ? `<button class='${pb8BtnClass}' type='button' title='${escAttr(pb8ButtonTitle)}' data-vps-action='run-command' data-host='${escAttr(selectedHost)}' data-command='vps-update-pb8' data-command-text='${pb8ButtonText}'>${pb8ButtonText}</button>` : ''}
-          <button class='sb-btn ${st.pb9_installed ? (st.pb9_runtime_ready && st.pb9_config_layout === 'current' ? 'ok' : 'warning') : 'install'}' type='button' title='${escAttr(st.pb9_action_reason || st.pb9_runtime_reason || "Official PB9 v9 branch; separate source and environment")}' ${st.pb9_action_allowed ? '' : 'disabled'} data-vps-action='run-command' data-host='${escAttr(selectedHost)}' data-command='vps-update-pb9' data-command-text='${st.pb9_installed ? "Update PB9" : "Install PB9"}'>${st.pb9_installed ? 'Update PB9' : 'Install PB9'}</button>
+          <button class='${pb9Model.buttonClass}' type='button' title='${escAttr(st.pb9_action_reason || pb9Model.reason || pb9Model.sub)}' ${st.pb9_action_allowed ? '' : 'disabled'} data-vps-action='run-command' data-host='${escAttr(selectedHost)}' data-command='vps-update-pb9' data-command-text='${pb9Model.installed ? "Update PB9" : "Install PB9"}'>${pb9Model.installed ? 'Update PB9' : 'Install PB9'}</button>
           ${!st.pb8_action_allowed && st.pb8_action_reason ? `<div class='notice warning'>${esc(st.pb8_action_reason)}</div>` : ''}
           <button class='${bothBtnClass}' type='button' data-vps-action='run-command' data-host='${escAttr(selectedHost)}' data-command='${combinedCommand}' data-command-text='${combinedText}'>${combinedText}</button>
           ${hasBothRuntimes ? `<button class='${pbguiPb8BtnClass}' type='button' data-vps-action='run-command' data-host='${escAttr(selectedHost)}' data-command='vps-update-pbgui-pb8' data-command-text='Update PBGui and PB8'>Update PBGui and PB8</button>` : ''}

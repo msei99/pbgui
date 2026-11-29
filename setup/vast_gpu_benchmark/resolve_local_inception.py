@@ -1,4 +1,4 @@
-"""Resolve cloud-job first candles with local PB8, isolated from its live caches."""
+"""Resolve cloud-job first candles with the selected native runtime, isolated from its live caches."""
 
 import asyncio
 from contextlib import redirect_stdout
@@ -11,14 +11,16 @@ import tempfile
 
 
 async def resolve(request):
-    """Fetch only the missing exchange/coin pairs into a temporary PB8 cache."""
-    pb8_dir = Path(request['pb8_dir']).resolve()
-    if not (pb8_dir / 'src/procedures.py').is_file():
-        raise RuntimeError('PB8 procedures are unavailable')
+    """Fetch only the missing exchange/coin pairs into a temporary native cache."""
+    repo_dir = Path(request['repo_dir']).resolve()
+    if request.get('runtime') not in ('pb8', 'pb9'):
+        raise ValueError('Unsupported native runtime')
+    if not (repo_dir / 'src/procedures.py').is_file():
+        raise RuntimeError('Native procedures are unavailable')
     markets = request['markets']
     if not isinstance(markets, dict):
         raise ValueError('Invalid market requirements')
-    sys.path.insert(0, str(pb8_dir / 'src'))
+    sys.path.insert(0, str(repo_dir / 'src'))
     from procedures import get_first_timestamps_unified
 
     with tempfile.TemporaryDirectory(prefix='pbgui-vast-inception-', dir=request.get('temporary_root')) as directory:
@@ -31,7 +33,7 @@ async def resolve(request):
                     await get_first_timestamps_unified(sorted(coins), exchange=identifier)
             root = Path(directory) / 'caches'
             if (root / 'first_ohlcv_timestamps_unified.version').read_text().strip() != '2':
-                raise RuntimeError('PB8 resolver cache version is incompatible')
+                raise RuntimeError('Native resolver cache version is incompatible')
             specific = json.loads((root / 'first_ohlcv_timestamps_unified_exchange_specific.json').read_text())
             symbols = json.loads((root / 'first_ohlcv_timestamps_unified_exchange_specific_symbols.json').read_text())
             return {

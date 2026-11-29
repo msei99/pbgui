@@ -4,6 +4,10 @@ PB7, PB8 and PB9 updates compare the verified wheel contents with the installed 
 
 The Wheel update warning verifies the installed source commit and Rust binary against the deployment receipt; it does not mean a new Passivbot version was published. Legacy flat and package-layout Rust copies are accepted together only when every copy matches the receipt. No files are removed to clear the indicator.
 
+The PB9 update button uses the same source and wheel status as its version card: orange when an update or runtime repair is required, green only when the runtime is ready and its source is verified current. An unavailable upstream comparison leaves the button neutral. Development revisions can share the same `v9.0.0.dev0` version number; compare the displayed commits. Colors update automatically on local masters and remote hosts.
+
+While local-master details are loading, the sidebar shows **Loading local status...** instead of installation/update actions or cache warnings. Navigation remains available. Tasks and the actual cache status appear automatically when the details arrive, including after reloading the current view.
+
 Installed systemd services count as migrated even when stopped or autostart is disabled. Use the existing Services Start/Stop and Enable/Disable controls to manage those states; they do not require another migration. Missing required units or remaining legacy startup files still require migration.
 
 Starting Update Linux or another VPS command saves its required settings locally; it does not implicitly apply firewall or swap changes. Only the explicit Apply/Save configuration action may start Apply VPS Config.

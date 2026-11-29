@@ -739,7 +739,6 @@
       { page: 'v8_pareto_explorer',   icon: '&#9733;',   label: 'Pareto Explorer'   }
     ]},
     { id: 'pbv9', label: 'PBv9 (experimental)', items: [
-      { page: 'v9_editor', icon: '&#9998;', label: 'Config Editor' },
       { page: 'v9_run', icon: '&#9654;', label: 'Run' },
       { page: 'v9_backtest', icon: '&#128202;', label: 'Backtest' },
       { page: 'v9_optimize', icon: '&#128269;', label: 'Optimize' },

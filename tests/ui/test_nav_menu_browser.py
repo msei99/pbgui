@@ -83,6 +83,22 @@ def dashboard_nav(request):
             browser.close()
 
 
+def test_pb9_menu_uses_workflow_editors_without_standalone_preview(dashboard_nav):
+    """The real PB9 menu opens Run directly, with no obsolete JSON editor entry."""
+    nav = dashboard_nav
+    page, prefix = nav.page, nav.prefix
+    page.goto('http://nav.test' + prefix + '/api/services/main_page')
+    page.locator('.nav-group-btn[data-group="pbv9"]').click()
+    # Read the rendered dropdown, not a second copy of its menu definition.
+    items = page.evaluate("""() => Array.from(document.querySelector('.nav-group-btn[data-group="pbv9"]').parentElement.querySelectorAll('.nav-item')).map(item => item.dataset.page)""")
+    assert items == ['v9_run', 'v9_backtest', 'v9_optimize', 'v9_pareto_explorer']
+    assert page.locator('.nav-item[data-page="v9_editor"]').count() == 0
+    page.locator('.nav-item[data-page="v9_run"]').click()
+    nav.expect(page).to_have_url('http://nav.test' + prefix + '/api/v9/main_page')
+    assert not nav.outside_mount
+    assert not nav.errors
+
+
 def test_dashboard_main_menu_preserves_mount(dashboard_nav):
     """Click Information → Dashboards → System → PBGUI Services with real pages."""
     nav = dashboard_nav

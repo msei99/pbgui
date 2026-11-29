@@ -1232,3 +1232,88 @@ def test_pb9_header_card_and_update_action_follow_live_compatibility(manager):
     page.reload()
     expect(page.locator('[data-role="pb9-card"]')).to_contain_text('v9.0.0.dev0 /3.12')
     assert page.url.endswith('#master')
+
+
+@pytest.mark.parametrize('is_master', [True, False], ids=['local-master', 'remote-host'])
+def test_pb9_update_button_uses_source_and_wheel_status(manager, is_master):
+    """Real host controls track wheel/source changes even with identical dev versions."""
+    page = manager
+    host = 'local-fixture' if is_master else 'remote-fixture'
+    row = dict(name=host, hostname=host, nav='master' if is_master else 'vps',
+               role='master' if is_master else 'slave', online=True,
+               pbgui='v2.12', pb7='v7.12', pb8='v8.6', pb9='v9.0.0.dev0 /3.12',
+               pb9_branch='v9 (284f25d)', pb9_github='✅', pb9_installed=True,
+               pb9_config_layout='current', pb9_runtime_ready=True,
+               pb9_runtime_blocked=False, pb9_wheel_required=False)
+    page.evaluate("row => handleMessage({type:'state',data:{overview:{rows:[row]},vps:[],deploys:{}}})", row)
+    detail = page.evaluate('(host) => buildProvisionalVpsDetail(host)', host)
+    detail['kind'] = 'master' if is_master else 'vps'
+    detail['provisional'] = False
+    detail['status'].update(name=host, online=True, ssh_online=True, setup_ok=True,
+                            pb9_action_allowed=True, summary_row=row)
+    path = 'detail-master' if is_master else 'detail/' + host
+    page.route('**/api/vps-manager/' + path, lambda route: route.fulfill(json=detail))
+    page.get_by_role('button', name=host, exact=True).click()
+    card = page.locator('[data-role="pb9-card"]')
+    expect(page.locator('#sidebar-actions').get_by_role('button', name='Update PB9', exact=True)).to_have_class('sb-btn ok')
+    page.evaluate("window.originalPb9Card = document.querySelector('[data-role=pb9-card]')")
+    cases = [
+        ({'pb9_wheel_required': True}, 'warning', 'warning', 'Wheel update required'),
+        ({'pb9_wheel_required': False, 'pb9_github': '❌ 4c278756'}, 'warning', 'error', '4c278756'),
+        ({'pb9_github': 'upstream unavailable'}, '', 'warning', 'v9 (284f25d)'),
+        ({'pb9_github': '✅'}, 'ok', 'ok', 'v9 (284f25d)'),
+        ({'pb9_runtime_ready': False}, 'warning', 'warning', 'PB9 runtime unavailable'),
+        ({'pb9_runtime_ready': True, 'pb9_config_layout': 'legacy'}, 'warning', 'error', 'pre-PR #2318'),
+        ({'pb9_config_layout': 'current'}, 'ok', 'ok', 'v9 (284f25d)'),
+    ]
+    for changes, button_tone, card_tone, text in cases:
+        row.update(changes)
+        detail['status'].update({key: value for key, value in row.items() if key.startswith('pb9_')})
+        page.evaluate("detail => handleMessage({type:'detail',data:detail,context_generation:store.contextGeneration})", detail)
+        button = page.locator('#sidebar-actions').get_by_role('button', name='Update PB9', exact=True)
+        expect(button).to_have_class('sb-btn' + (' ' + button_tone if button_tone else ''))
+        assert card.locator('[data-role="pb9-dot"]').get_attribute('class') == 'dot ' + card_tone, (
+            changes, page.evaluate('({model:getPb9VersionModel(store.detail.status,store.detail.status.summary_row),view:store.view})'))
+        expect(card).to_contain_text(text)
+    page.reload()
+    expect(page.locator('#sidebar-actions').get_by_role('button', name='Update PB9', exact=True)).to_have_class('sb-btn ok')
+    assert ('#master' if is_master else '#vps') in page.url
+
+
+@pytest.mark.parametrize('delivery', ['fetch', 'websocket'])
+def test_local_master_loading_does_not_claim_missing_installations(manager, delivery):
+    """Delayed local details never render actionable guesses, including after reload."""
+    page = manager
+    pending = []
+    page.route('**/api/vps-manager/detail-master', lambda route: pending.append(route))
+    row = dict(name='local-fixture', hostname='local-fixture', nav='master', role='master',
+               online=True, pb7='v7.12.0', pb8='v8.2.0.dev0', pb9='v9.0.0.dev0')
+    page.evaluate("row => handleMessage({type:'state',data:{overview:{rows:[row]},vps:[],deploys:{}}})", row)
+    detail = page.evaluate("buildProvisionalVpsDetail('local-fixture')")
+    detail.update(kind='master', provisional=False)
+    detail['status'].update(name='local-fixture', online=True, pb7_installed=True,
+                            pb8_installed=True, pb8_action_allowed=True, pb9_installed=True,
+                            pb9_action_allowed=True, pb9_runtime_ready=True,
+                            pb9_config_layout='current')
+    page.get_by_role('button', name='local-fixture', exact=True).click()
+    sidebar = page.locator('#sidebar-actions')
+    for attempt in range(2):
+        expect(sidebar.get_by_role('status')).to_have_text('Loading local status...')
+        expect(sidebar).not_to_contain_text('Install PB7')
+        expect(sidebar).not_to_contain_text('Agent cache: Missing')
+        assert sidebar.get_by_role('button', name='Update PBGui', exact=True).count() == 0
+        assert sidebar.get_by_role('button', name='Reboot Master', exact=True).count() == 0
+        expect(sidebar.get_by_role('button', name='Overview', exact=True)).to_be_visible()
+        assert page.url.endswith('#master')
+        if delivery == 'fetch':
+            page.wait_for_function('store.detailAbortController !== null')
+            assert pending
+            pending[-1].fulfill(json=detail)
+        else:
+            page.evaluate("detail => handleMessage({type:'detail',data:detail,context_generation:store.contextGeneration})", detail)
+        expect(sidebar.get_by_role('button', name='Update PB7', exact=True)).to_be_visible()
+        expect(sidebar.get_by_role('button', name='Update PB9', exact=True)).to_be_visible()
+        assert sidebar.get_by_role('status').count() == 0
+        assert page.url.endswith('#master')
+        if attempt == 0:
+            page.reload()

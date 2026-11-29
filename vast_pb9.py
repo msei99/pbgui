@@ -189,7 +189,7 @@ def snapshot_errors(config,revision):
 
 
 def automatic_population(state, offer):
-    """Use a cautious survivor fallback; this is independent of GPU batch/cohort sizing.
+    """Offer a manual preview starting value, never an execution Auto override.
 
     Profiles from the old 128/256 plateau test do not establish an optimum.
     Only complete pipeline matrices may resolve native Max's Auto axes.
@@ -239,11 +239,9 @@ def resolve_gpu_settings(config,state,offer,rental_override=None):
                 reason = 'Verified complete native pipeline matrix for this CPU/GPU, worker and workload.'
         except (OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
             _log(SERVICE, 'Native GPU pipeline profile unavailable: ' + type(exc).__name__, level='WARNING')
-    if calibrated is None and population_auto and batch_auto and cohort_auto and tuning_mode not in {'off', 'max', 'refresh'}:
-        opt['population_size'] = automatic_population(state, offer)
-        automatic['population_size'] = opt['population_size']
-        reason = ('No compatible measured pipeline profile: use 128 retained survivors; batch and search cohort remain native Auto. '
-                  'Legacy 128/256 cohort profiles are not used as an optimum.')
+    if calibrated is None and population_auto and batch_auto and cohort_auto:
+        reason = ('Native ' + tuning_mode + ' Auto preserved; no unmeasured population, batch or search cohort is imposed. '
+                  'Max tuning allows hardware-sized search cohorts independently of the retained population.')
     if override is not None and fixed_tuning:
         opt['population_size']=override['population_size']
         automatic['population_size']=override['population_size']

@@ -24,17 +24,31 @@ def _observe_native_initialization(row, previous, exact):
     return None
 
 
-def _advance_snapshot(row, previous, points, exact, config):
+def _advance_snapshot(row, previous, points, exact, config, *, snapshot_basis=None):
     """Start monitoring at the seed boundary even if its counter did not advance."""
+    if row.get('runtime') == 'pb9':
+        if snapshot_basis != 'native_records_v1':
+            raise ValueError('PB9 convergence needs a coherent result prefix')
+        if previous.get('snapshot_basis') != snapshot_basis and not previous.get('stop_requested'):
+            previous = {}  # Old progress/front pairs cannot seed a new decision.
+        previous = dict(previous)
+        previous.pop('reason', None)
+        if previous.get('phase') == 'waiting':
+            # A failed read does not consume a prefix. Recheck that same
+            # trusted prefix on recovery, retaining the quality baseline.
+            previous.pop('checked_exact', None)
     initial = _observe_native_initialization(row, previous, exact)
     if initial is not None:
-        return initial
+        return {**initial, **({'snapshot_basis': snapshot_basis} if snapshot_basis else {})}
     if previous.get('phase') == 'initializing' and not previous.get('stop_requested'):
         # Initialization records displayed progress, not a patience baseline.
         # Its explanatory text must not survive into ordinary monitoring.
         previous = {key: value for key, value in previous.items()
                     if key not in {'checked_exact', 'phase', 'reason'}}
-    return advance(previous, points, exact, config)
+    state = advance(previous, points, exact, config)
+    if snapshot_basis:
+        state['snapshot_basis'] = snapshot_basis
+    return state
 
 
 def observe(store, identifier, *, final=False):
@@ -47,7 +61,17 @@ def observe(store, identifier, *, final=False):
         points = []
         try:
             source = 'final-results' if final else 'partial-results'
-            files = list((store.directory(identifier) / source / 'optimize_results').glob('*/pareto/*.json'))
+            root = store.directory(identifier) / source / 'optimize_results'
+            native = row.get('runtime') == 'pb9'
+            proof = None
+            if native:
+                from vast_native_snapshot import native_result_snapshot
+                binaries = list(root.glob('*/all_results.bin'))
+                if len(binaries) != 1:
+                    raise ValueError('PB9 archive has no coherent record counter')
+                proof = native_result_snapshot(binaries[0])
+                points = proof['points']
+            files = [] if native else list(root.glob('*/pareto/*.json'))
             for path in files:
                 if path.is_symlink() or path.stat().st_size > 4 * 1024**2:
                     raise ValueError('Invalid Pareto snapshot')
@@ -61,17 +85,20 @@ def observe(store, identifier, *, final=False):
                 points.append([float(x) for x in metrics['unpenalized_objectives']])
             previous = dict(row.get('convergence') or {})
             previous.pop('final', None)
-            exact = int(row.get('evaluations', 0) if final else row.get('exact_completed', 0))
+            exact = proof['exact_completed'] if proof else int(row.get('evaluations', 0) if final else row.get('exact_completed', 0))
             if final:
                 # Inspect the final front even after a stop was already requested.
                 # Keep that historical decision separate from this retrospective check.
                 previous.pop('stop_requested', None)
                 previous.pop('checked_exact', None)
             state = (advance(previous, points, exact, config) if final
-                     else _advance_snapshot(row, previous, points, exact, config))
+                     else _advance_snapshot(row, previous, points, exact, config,
+                                            snapshot_basis=proof['basis'] if proof else None))
         except (OSError, ValueError, TypeError, KeyError) as exc:
             _log(SERVICE, 'Convergence check unavailable; automatic stop suspended', level='WARNING')
-            state = {'phase': 'waiting', 'reason': 'Waiting for a valid exact result snapshot'}
+            state = {**(row.get('convergence') or {}), 'phase': 'waiting',
+                     'reason': 'Waiting for a valid exact result snapshot'} if row.get('runtime') == 'pb9' else {
+                         'phase': 'waiting', 'reason': 'Waiting for a valid exact result snapshot'}
         if final:
             state['threshold_reached'] = bool(state.pop('stop_requested', False))
             if state.get('phase') == 'stopping':
@@ -81,7 +108,7 @@ def observe(store, identifier, *, final=False):
         return persist_observation(store, identifier, state)
 
 
-def observe_points(store, identifier, points, exact):
+def observe_points(store, identifier, points, exact, *, snapshot_basis=None):
     """Advance from a bounded live worker snapshot without a full result archive."""
     with advisory_file_lock(store.directory(identifier) / '.convergence-lock'):
         row = store.read(identifier)
@@ -89,8 +116,18 @@ def observe_points(store, identifier, points, exact):
         if not config.get('convergence_enabled'):
             return False
         previous = dict(row.get('convergence') or {})
-        state = _advance_snapshot(row, previous, points, int(exact), config)
+        state = _advance_snapshot(row, previous, points, int(exact), config, snapshot_basis=snapshot_basis)
         return persist_observation(store, identifier, state)
+
+
+def suspend_native_observation(store, identifier):
+    """Preserve the last trusted baseline when a coherent prefix is unavailable."""
+    with advisory_file_lock(store.directory(identifier) / '.convergence-lock'):
+        row = store.read(identifier)
+        previous = row.get('convergence') or {}
+        if not previous.get('stop_requested'):
+            store.update(identifier, convergence={**previous, 'phase': 'waiting',
+                'reason': 'Waiting for a coherent PB9 result-record snapshot'})
 
 
 def persist_observation(store, identifier, state):

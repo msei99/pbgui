@@ -608,7 +608,7 @@ class JobStore:
                 for coin, symbol in coins.items():
                     if symbol not in snapshots[exchange]['markets']:
                         raise VastError(f'Local market metadata is missing {exchange}/{coin}; wait for the Market Data update', 422)
-            inception = ensure_local_inception(markets)
+            inception = ensure_local_inception(markets, **({'runtime': 'pb9'} if native else {}))
             checked = validate_export(shards, requirements, markets, inception, market_root / 'checksums.sqlite',
                                       **({'runtime': 'pb9'} if native else {}))
             folder = ensure_private_directory(directory / "input")

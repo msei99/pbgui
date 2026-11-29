@@ -4,6 +4,10 @@ PB7-, PB8- und PB9-Updates vergleichen die geprueften Wheel-Inhalte mit den inst
 
 Die Warnung Wheel update prüft Quellcommit und Rust-Datei gegen den Installationsnachweis; sie bedeutet nicht, dass eine neue Passivbot-Version erschienen ist. Alte Rust-Dateien direkt unter site-packages und im Paketordner werden gemeinsam akzeptiert, wenn jede Kopie zum Nachweis passt. Zum Entfernen der Anzeige werden keine Dateien gelöscht.
 
+Der PB9-Updateknopf verwendet denselben Quell- und Wheel-Status wie seine Versionskarte: Orange bedeutet, dass ein Update oder eine Laufzeitreparatur nötig ist. Grün erscheint nur bei betriebsbereiter Laufzeit und verifiziert aktuellem Quellstand. Ohne verfügbaren Upstream-Vergleich bleibt der Knopf neutral. Entwicklungsstände können dieselbe Versionsnummer `v9.0.0.dev0` tragen; maßgeblich sind die angezeigten Commits. Die Farben aktualisieren sich auf lokalen Mastern und entfernten Hosts automatisch.
+
+Solange die lokalen Master-Details laden, zeigt die Seitenleiste **Loading local status...** statt Installations-/Updateaktionen oder Cache-Warnungen. Die Navigation bleibt verfügbar. Aufgaben und der tatsächliche Cache-Status erscheinen automatisch beim Eintreffen der Details, auch nach dem Neuladen der aktuellen Ansicht.
+
 Installierte systemd-Dienste gelten auch dann als migriert, wenn sie gestoppt sind oder ihr Autostart deaktiviert ist. Diese Zustände werden über die vorhandenen Start/Stop- und Enable/Disable-Aktionen unter Services verwaltet und erfordern keine erneute Migration. Fehlende erforderliche Units oder verbliebene alte Startdateien erfordern weiterhin eine Migration.
 
 Update Linux und andere VPS-Befehle speichern benötigte Einstellungen vorher nur lokal. Dabei werden weder Firewall noch Swap automatisch geändert. Apply VPS Config darf nur über die ausdrückliche Aktion zum Anwenden/Speichern der VPS-Konfiguration starten.

@@ -850,6 +850,40 @@ def test_remove_claimed_job_is_rejected(queue):
     assert not queue.store.read(identifier).get('deleted_at')
 
 
+@pytest.mark.parametrize('change', [None, 'active', 'unverified', 'claimed', 'missing', 'wrong-owner', 'own-rental'])
+def test_waiting_job_with_ended_lease_can_only_be_purged_after_verified_release(queue, change):
+    """Closed old leases cannot strand queue history or weaken active-rental protection."""
+    from vast_provider import VastError
+    from vast_queue import can_remove_job
+    queue, worker = queue
+    identifier = 'b' * 32
+    queue.store.update(worker, status='completed', rental_state='deletion_verified', active_job=None)
+    queue.store.update(identifier, status='ready', lease_id=worker)
+    if change == 'active':
+        queue.store.update(worker, status='running', rental_state='active')
+    elif change == 'unverified':
+        queue.store.update(worker, rental_state='deletion_requested')
+    elif change == 'claimed':
+        queue.store.update(worker, active_job=identifier)
+    elif change == 'own-rental':
+        queue.store.update(identifier, rental_state='active')
+    row, owner = queue.store.read(identifier), queue.store.read(worker)
+    if change in ('missing', 'wrong-owner'):
+        owner = None if change == 'missing' else {**owner, 'id': 'f' * 32}
+        assert not can_remove_job(row, owner)
+        return
+    assert can_remove_job(row, owner) is (change is None)
+    if change is None:
+        result = queue.purge_job_histories([identifier, 'c' * 32])
+        assert set(result['purged_ids']) == {identifier, 'c' * 32}
+        assert queue.store.read(worker)['rental_state'] == 'deletion_verified'
+    else:
+        with pytest.raises(VastError, match='Stop every retry attempt'):
+            queue.purge_job_histories([identifier, 'c' * 32])
+        assert queue.store.directory(identifier).is_dir()
+        assert queue.store.directory('c' * 32).is_dir()
+
+
 def test_convergence_preferences_are_frozen_at_dispatch(queue):
     """Setup changes affect subsequent jobs, never an already claimed run."""
     from vast_convergence import DEFAULTS

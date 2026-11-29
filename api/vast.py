@@ -1228,7 +1228,6 @@ def _jobs(response: Response, session: SessionToken, *, runtime: str | None = No
         for item in workers:
             path = CLOUD_LOG_ROOT / ('vast_' + job_id(item['id']) + '_provider.log')
             item['has_provider_log'] = path.is_file() and not path.is_symlink()
-        worker_by_id = {item['id']: item for item in workers}
         if worker:
             provider_log = CLOUD_LOG_ROOT / ('vast_' + job_id(worker['id']) + '_provider.log')
             worker = dict(worker, has_provider_log=provider_log.is_file() and not provider_log.is_symlink())
@@ -1282,7 +1281,7 @@ def _jobs(response: Response, session: SessionToken, *, runtime: str | None = No
                     if current is not None:
                         estimate = current
             row = dict(row, estimated_coin_candles=estimate, exchange=', '.join(queue.store.exchanges(row)),
-                       has_log=log.is_file() and not log.is_symlink(), can_delete=can_remove_job(row, worker_by_id.get(row.get('lease_id'), worker)))
+                       has_log=log.is_file() and not log.is_symlink(), can_delete=can_remove_job(row, by_id.get(row.get('lease_id'), worker)))
             row.update(availability(queue.store, row, collect_owners))
             is_terminal = row.get('status') in _TERMINAL_JOB_STATES
             # Stop requests are moot once a job has finished; skip the control file read.

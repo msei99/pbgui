@@ -248,6 +248,14 @@ def preparation(tmp_path, monkeypatch):
         (cache / filename).write_text(json.dumps(value))
     monkeypatch.setattr(vast_inception, 'pb8dir', lambda: str(cache.parent))
     monkeypatch.setattr(vast_inception, 'pb8venv', lambda: sys.executable)
+    from configparser import ConfigParser
+    settings = ConfigParser()
+    pb9_cache = tmp_path / 'pb9/caches'
+    pb9_cache.mkdir(parents=True)
+    for path in cache.iterdir():
+        (pb9_cache / path.name).write_bytes(path.read_bytes())
+    settings.read_dict({'main': {'pb9dir': str(pb9_cache.parent), 'pb9venv': sys.executable}})
+    monkeypatch.setattr(vast_inception, 'load_ini_snapshot', lambda: settings)
     monkeypatch.setattr(vast_market_cache, 'MARKET_ROOT', mapping_root)
     monkeypatch.setattr('pb8_config._call_helper', lambda *a, **kw: {'minutes': [0] * len(kw['configs'])})
     monkeypatch.setattr('pb8_config.save_prepared_pb8_config', lambda config, path: write_json(path, config))

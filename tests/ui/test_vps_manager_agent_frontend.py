@@ -144,6 +144,7 @@ def test_pb8_versions_render_in_overview_and_host_details() -> None:
             "getOverviewGithubTarget",
             "getVersionStatusSub",
             "linuxUpdateCounts",
+            "getPb9VersionModel",
             "getSystemHeaderModel",
             "renderSystemHeader",
         )

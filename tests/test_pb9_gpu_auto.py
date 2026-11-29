@@ -35,18 +35,18 @@ def test_actual_vram_has_precedence_over_offer():
 
 
 def test_native_auto_resolves_at_execution_without_claiming_measurement(no_profiles):
-    """Only Auto population is resolved, with a visible non-measured reason."""
+    """Unmeasured Auto stays native rather than silently pinning 128 survivors."""
     config={'config_version':'v9.0.0','optimize':{'population_size':None,'gpu':{'batch_size':None,'tuning_mode':'conservative'}}}
     source=deepcopy(config)
     record=resolve_gpu_settings(config,{'workers':21,'hardware':{'vram_bytes':12*1024**3}}, {})
     assert source['optimize']['population_size'] is None
-    assert config['optimize']['population_size'] == 128
+    assert config['optimize']['population_size'] is None
     assert config['optimize']['gpu'] == source['optimize']['gpu']
-    assert record['applied_by'] == 'native_auto'
+    assert record['applied_by'] == 'native_pb9'
     assert record['calibration_profile_id'] is None
-    assert record['automatic'] == {'population_size':128}
+    assert record['automatic'] == {}
     assert 'population_size' not in record['preserved']
-    assert 'No compatible measured pipeline profile' in record['sizing_reason']
+    assert 'Native conservative Auto preserved' in record['sizing_reason']
 
 
 @pytest.mark.parametrize('population,batch,mode,cohort', [
@@ -73,4 +73,19 @@ def test_native_auto_aliases_do_not_pin_width(no_profiles,population,batch):
     """Native accepted Auto spellings have the same runtime selection semantics."""
     config={'config_version':'v9.0.0','optimize':{'population_size':population,'gpu':{'batch_size':batch}}}
     result=resolve_gpu_settings(config,{'workers':21},{'vram_gb':12})
-    assert result['automatic']['population_size'] == 128
+    assert result['automatic'] == {}
+    assert config['optimize']['population_size'] == population
+
+
+def test_unmeasured_max_leaves_all_three_native_auto_axes_unpinned(monkeypatch):
+    """Max must size wide work supply independently of retained survivor count."""
+    import vast_native_pipeline
+    monkeypatch.setattr(vast_native_pipeline, 'matching_profile', lambda *_args: None)
+    config = {'config_version': 'v9.0.0', 'optimize': {'population_size': None,
+        'gpu': {'tuning_mode': 'max', 'batch_size': None, 'search_cohort_size': None}}}
+    before = deepcopy(config)
+    result = resolve_gpu_settings(config, {'workers': 21}, {'vram_gb': 12})
+    assert config == before
+    assert result['automatic'] == {}
+    assert result['calibration_profile_id'] is None
+    assert 'Native max Auto preserved' in result['sizing_reason']

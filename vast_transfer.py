@@ -312,6 +312,35 @@ class WorkerConnection:
         except ValueError:
             raise VastError('Invalid remote Pareto file count', 409) from None
 
+    def native_convergence_snapshot(self) -> dict:
+        """Read PB9 objectives and their counter from the same result prefix."""
+        import inspect
+        from vast_native_snapshot import native_result_snapshot
+        script = inspect.getsource(native_result_snapshot) + (
+            '\nimport json,pathlib\n'
+            'root=pathlib.Path(' + repr(self.remote_root) + ')/"output"\n'
+            'files=list(root.glob("optimize_results/*/all_results.bin"))\n'
+            'assert len(files)==1\n'
+            'print(json.dumps(native_result_snapshot(files[0]),allow_nan=False))\n'
+        )
+        raw = self.command('/usr/local/bin/python -c ' + shlex.quote(script), timeout=60,
+                           max_output=16 * 1024 * 1024)
+        try:
+            result = json.loads(raw)
+            if (not isinstance(result, dict) or set(result) != {'basis', 'exact_completed', 'points'}
+                    or result['basis'] != 'native_records_v1' or type(result['exact_completed']) is not int
+                    or not 0 <= result['exact_completed'] <= 2**53 - 1
+                    or not isinstance(result['points'], list) or len(result['points']) > 100_000):
+                raise ValueError('Invalid result prefix')
+            dimensions = len(result['points'][0]) if result['points'] else None
+            if any(not isinstance(point, list) or not 1 <= len(point) <= 3 or len(point) != dimensions
+                   or any(type(value) not in (int, float) or not math.isfinite(value) for value in point)
+                   for point in result['points']):
+                raise ValueError('Invalid result objectives')
+            return result
+        except (KeyError, TypeError, ValueError):
+            raise VastError('Invalid coherent PB9 convergence snapshot') from None
+
     def convergence_snapshot(self) -> list[list[float]]:
         """Read only bounded feasible Pareto objectives after full backups stop."""
         script = (

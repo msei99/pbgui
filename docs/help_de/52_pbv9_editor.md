@@ -1,6 +1,6 @@
 # PB9 Config Editor
 
-Unter **PBv9 → Config Editor** findest du die erste Vorschau des PB9-Editors. Er bearbeitet die vollständige ursprüngliche Konfiguration als JSON. PB7/PB8-Editoren und deren Konfigurationen bleiben getrennt.
+Bearbeite PB9-Konfigurationen wie bei PB8 über **PBv9 → Run**, **Backtest** oder **Optimize**. Die nachfolgend beschriebene frühe separate JSON-Vorschau ist kein Eintrag mehr im PBv9-Menü.
 
 ## Runtime-Pfade
 

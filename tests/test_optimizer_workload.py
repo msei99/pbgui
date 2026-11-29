@@ -2,6 +2,7 @@
 from copy import deepcopy
 from concurrent.futures import ThreadPoolExecutor
 import os
+import json
 
 import pytest
 
@@ -9,29 +10,31 @@ from optimizer_workload import estimate_coin_candles, estimate_snapshot
 
 
 def test_snapshot_estimate_is_shared_and_invalidated_by_replacement(tmp_path, monkeypatch):
-    """Concurrent polls parse once; same-size replacements with restored mtime reload."""
+    """Concurrent metadata reads share cache; same-size replacements reload without a bot."""
     import pb8_config
+    import optimizer_workload
     root = tmp_path / 'jobs'
     root.mkdir()
     path = root / 'job.json'
-    path.write_text('{}')
+    source = {**config(), 'config_version': 'v8.6.0'}
+    path.write_text(json.dumps(source))
     calls = []
+    estimate = estimate_coin_candles
 
-    def load(path):
-        """Record normalized config reads without calling any runtime helper."""
-        calls.append(path)
-        source = config()
-        if len(calls) > 1:
-            source['backtest']['end_date'] = '2026-01-03'
-        return source
+    def count(metadata):
+        """Record frozen metadata estimates without starting native helpers."""
+        calls.append(metadata)
+        return estimate(metadata)
 
-    monkeypatch.setattr(pb8_config, 'load_pb8_config', load)
+    monkeypatch.setattr(pb8_config, 'load_pb8_config', lambda _: pytest.fail('Display must not normalize through PB8'))
+    monkeypatch.setattr(optimizer_workload, 'estimate_coin_candles', count)
     with ThreadPoolExecutor(max_workers=8) as pool:
         assert list(pool.map(lambda _: estimate_snapshot(path, root), range(16))) == [11520] * 16
     assert len(calls) == 1
     before = path.stat()
     replacement = root / 'replacement.json'
-    replacement.write_text('[]')
+    source['backtest']['end_date'] = '2026-01-03'
+    replacement.write_text(json.dumps(source))
     os.utime(replacement, ns=(before.st_atime_ns, before.st_mtime_ns))
     replacement.replace(path)
     assert estimate_snapshot(path, root) == 17280
@@ -46,8 +49,8 @@ def test_cached_snapshot_still_checks_containment_and_symlinks(tmp_path, monkeyp
     root = tmp_path / 'jobs'
     root.mkdir()
     path = root / 'job.json'
-    path.write_text('{}')
-    monkeypatch.setattr(pb8_config, 'load_pb8_config', lambda _: config())
+    path.write_text(json.dumps({**config(), 'config_version': 'v8.6.0'}))
+    monkeypatch.setattr(pb8_config, 'load_pb8_config', lambda _: pytest.fail('Unexpected helper call'))
     assert estimate_snapshot(path, root) == 11520
     assert estimate_snapshot(path, tmp_path / 'other-root') is None
     link = root / 'link.json'
@@ -57,17 +60,45 @@ def test_cached_snapshot_still_checks_containment_and_symlinks(tmp_path, monkeyp
 
 def test_snapshot_parse_failure_can_recover_without_file_change(tmp_path, monkeypatch):
     """Transient helper errors must not cache an unknown estimate indefinitely."""
-    import pb8_config
     path = tmp_path / 'job.json'
     path.write_text('{}')
+    available = False
 
     def unavailable(_):
         """Simulate a transient helper startup failure."""
+        if available:
+            return 11520
         raise RuntimeError('helper unavailable')
 
-    monkeypatch.setattr(pb8_config, 'load_pb8_config', unavailable)
-    assert estimate_snapshot(path, tmp_path) is None
-    monkeypatch.setattr(pb8_config, 'load_pb8_config', lambda _: config())
+    assert estimate_snapshot(path, tmp_path, estimator=unavailable) is None
+    available = True
+    assert estimate_snapshot(path, tmp_path, estimator=unavailable) == 11520
+
+
+@pytest.mark.parametrize('schema', ['v8.4.0', 'v8.6.0', 'v9.0.0', 'v10.0.0', None])
+def test_frozen_estimate_never_requires_runtime_validation(tmp_path, monkeypatch, schema):
+    """Historical PB8 inputs remain estimable; other generations require their own adapter."""
+    import pb8_config
+    path = tmp_path / 'config.json'
+    source = {**config(), 'config_version': schema}
+    source['bot'] = {'long': {'hsl': {'enabled': True}}}
+    path.write_text(json.dumps(source))
+    monkeypatch.setattr(pb8_config, 'load_pb8_config', lambda _: pytest.fail('No normalization, migration or helper'))
+    expected = 11520 if schema in ('v8.4.0', 'v8.6.0') else None
+    assert estimate_snapshot(path, tmp_path) == expected
+
+
+def test_invalid_frozen_metadata_logs_once_and_recovers_after_replacement(tmp_path, monkeypatch):
+    """Unchanged malformed snapshots do not flood logs or prevent correction."""
+    import optimizer_workload
+    path = tmp_path / 'config.json'
+    path.write_text('{bad json')
+    logs = []
+    monkeypatch.setattr(optimizer_workload, '_log', lambda *args, **kwargs: logs.append((args, kwargs)))
+    for _ in range(4):
+        assert estimate_snapshot(path, tmp_path) is None
+    assert len(logs) == 1
+    path.write_text(json.dumps({**config(), 'config_version': 'v8.6.0'}))
     assert estimate_snapshot(path, tmp_path) == 11520
 
 

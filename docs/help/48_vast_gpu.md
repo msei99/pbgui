@@ -1,5 +1,9 @@
 # Vast.ai GPU queue
 
+**Delete Selected** can remove waiting jobs whose old GPU rental has been confirmed deleted. Active jobs, unfinished rental cleanup and unknown lease ownership remain protected; an unsafe item blocks the whole batch. Deleting queue history does not stop a rental.
+
+PB8 workload labels read frozen snapshot metadata without starting or validating through the PB8 helper. Historical inputs therefore do not need migration merely to display this optional estimate. Unsupported schemas or unresolved fields show **—**.
+
 ## Collect Pareto
 
 A completed publication is also loaded automatically when returning from a hidden browser tab. The selected Results/Paretos context is retained, even without active local optimizer runs; no browser reload or repeated Collect is needed.
@@ -464,6 +468,12 @@ the first evaluation. Vast always runs with `backtest.offline=true`, including
 when the local source config allows downloads. PBGui supplies candle shards,
 public market snapshots and first-candle metadata before optimizer startup.
 Missing inputs fail explicitly instead of triggering exchange downloads on Vast.
+On a fresh installation, missing first-candle metadata is resolved locally with
+the selected PB8 or PB9 runtime before rental; no pre-created cache is required.
+Valid cached entries are reused. Incomplete first builds are resolved again, while
+corrupt or incompatible metadata stops preparation. This lookup needs exchange
+access when verified metadata is absent; offline candle files alone do not prove
+a market listing date. PB9 never falls back to the PB8 runtime.
 Prepared offline bundles can include public market caches;
 their original freshness is retained, and expired snapshots block startup.
 
@@ -561,4 +571,6 @@ In **PBv8 → Optimize → Queue**, an incomplete-inventory warning identifies u
 
 PB9 keeps retained population, search cohort and GPU batch separate. Protocol 6 compares the entire batch ladder (128–8192), then multiple retained populations. Selection uses complete warm optimizer cohorts and monotonic elapsed time, including host work; physical dispatch range and sampled power are reported separately. A failed or interrupted matrix cannot become an automatic profile. The new protocol requires a matching published worker; a local candidate alone is insufficient.
 
-Profiles bind the exact workload, native Max policy, CPU model/allocation, measured GPU/power limit and immutable worker/source. Explicit settings remain authoritative. Old protocol-5 fixed-cohort evidence stays readable but is not applied as an optimum. Without matching evidence, PBGui retains native batch/cohort Auto and a cautious survivor fallback. Automatic Max offer searches require at least twelve advertised CPU cores to allow eight preparation workers plus host headroom. Fully measured matching hosts can be compared by completed candidates per cost; unknown hosts retain the existing price/preference ordering. Budget and duration limits are unchanged. See the PB9 Optimize guide for the full measurement contract.
+Profiles bind the exact workload, native Max policy, CPU model/allocation, measured GPU/power limit and immutable worker/source. Explicit settings remain authoritative. Old protocol-5 fixed-cohort evidence stays readable but is not applied as an optimum. Without matching evidence, PBGui leaves population, batch and search cohort at native Auto; it does not impose an unmeasured 128-survivor fallback. Native Max can supply hardware-sized search cohorts independently of the retained population. Conservative and explicit settings remain authoritative. Automatic Max offer searches require at least twelve advertised CPU cores to allow eight preparation workers plus host headroom. Fully measured matching hosts can be compared by completed candidates per cost; unknown hosts retain the existing price/preference ordering. Budget and duration limits are unchanged. See the PB9 Optimize guide for the full measurement contract.
+
+PB9 stagnation uses the completed-record count and objective front from the same fixed prefix of `all_results.bin`, rather than combining a live progress counter with newer Pareto files. A display counter catching up cannot consume patience again. If coherent result history is unavailable (for example, `optimize.write_all_results` is disabled), automatic stopping waits and retains the last trusted baseline. Existing active PB9 baselines from the older counter/front protocol are rebuilt once; accepted stops are not undone. Configured minimum evaluations, patience and improvement threshold stay unchanged.

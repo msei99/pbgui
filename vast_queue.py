@@ -209,7 +209,14 @@ def can_remove_job(row: dict, worker: dict | None) -> bool:
     if row.get('status') not in TERMINAL | {'ready'}:
         return False
     if row.get('status') == 'ready' and row.get('lease_id'):
-        return False
+        # An unstarted job can retain its old lease after that rental ends.
+        # Missing ownership or incomplete cleanup must still fail closed.
+        return bool(worker and worker.get('id') == row['lease_id']
+                    and worker.get('kind') == 'worker'
+                    and worker.get('status') in TERMINAL
+                    and worker.get('rental_state') == 'deletion_verified'
+                    and not worker.get('active_job')
+                    and row.get('rental_state') in ('none', 'deletion_verified'))
     return row.get('rental_state') in ('none', 'deletion_verified') or bool(row.get('lease_id'))
 
 
@@ -233,9 +240,9 @@ def preflight_local_metadata(store: JobStore, jobs: list[dict], resolve_missing:
                     or any(type(stamp) not in (int, float) or not 0 <= time.time() - stamp < 86400
                            for stamp in cache_times.values())):
                 raise VastError('Prepared market cache is invalid or expired; prepare fresh input before renting', 422)
-        requirements.append(required)
-    snapshots = _load_local_markets(sorted({exchange for required in requirements for exchange in required}))
-    for required in requirements:
+        requirements.append((required, row.get('runtime', 'pb8')))
+    snapshots = _load_local_markets(sorted({exchange for required, _ in requirements for exchange in required}))
+    for required, runtime in requirements:
         for exchange, coins in required.items():
             available = snapshots[exchange]['markets']
             for coin, symbol in coins.items():
@@ -243,7 +250,8 @@ def preflight_local_metadata(store: JobStore, jobs: list[dict], resolve_missing:
                     raise VastError(
                         f'Local market metadata is missing {exchange}/{coin}; wait for the Market Data update', 422,
                     )
-        (ensure_local_inception if resolve_missing else load_local_inception)(required)
+        (ensure_local_inception if resolve_missing else load_local_inception)(
+            required, **({'runtime': runtime} if runtime != 'pb8' else {}))
 
 
 

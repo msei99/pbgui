@@ -15,6 +15,8 @@ DOCUMENTED_SCRIPT_DIRS = {
     "tools": "Developer audit and comparison tools intentionally report to stdout.",
 }
 PRINT_ALLOWLIST = {
+    "setup/vast_gpu_benchmark/verify_native_pipeline.py": "Explicit offline worker-verification CLI prints a fixed non-secret completion message; synthetic diagnostics stay in its owned temporary directory.",
+    "setup/vast_gpu_benchmark/verify_native_preparation.py": "Explicit image-verification CLI prints a fixed completion message after synthetic replay and source/Rust checks, without runtime credentials.",
     "setup/vast_gpu_benchmark/verify_pb8_current.py": "Offline worker-verification CLI emits only source fingerprints and synthetic verification results as JSON from its explicit main entry point.",
     "pb8_wheels.py": "Offline wheel-build CLI prints its non-secret result for the invoking playbook.",
     "pb_wheel_status.py": "Runtime wheel-status CLI prints its non-secret receipt result for the invoking playbook.",
@@ -70,6 +72,7 @@ PRINT_ALLOWLIST = {
     "tools/verify_executions_db_vs_exchange.py": "Read-only execution verification CLI.",
 }
 APPEND_ALLOWLIST = {
+    "setup/vast_gpu_benchmark/verify_native_pipeline.py": "Synthetic native diagnostics fixture appends only to native.log inside its owned TemporaryDirectory; never a production log sink.",
     "vast_job_runner.py": "Advisory per-role process lock, not a log sink.",
     "setup/vast_gpu_benchmark/cloud_worker.py": "Worker lock and dedicated optimizer subprocess transcript.",
     "setup/vast_gpu_benchmark/rental.py": "Advisory rental ownership lock, not a log sink.",

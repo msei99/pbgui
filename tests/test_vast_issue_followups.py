@@ -7,6 +7,7 @@ import time
 from types import SimpleNamespace
 
 import pytest
+import msgpack
 from fastapi import HTTPException
 
 from api import vast
@@ -167,19 +168,21 @@ def test_native_log_progress_drives_partial_collection_and_convergence(queue, tm
     collected = []
     remote = SimpleNamespace(bootstrap=lambda _:None, remote_root='/work/test',
         operation=lambda action:{'started':True, 'finished':False, 'exact_completed':0, 'gpu_candidates':0},
-        command=lambda *a, **kw:raw, collect=lambda final, **kw:collected.append(final))
+        command=lambda *a, **kw:raw, collect=lambda final, **kw:collected.append(final),
+        native_convergence_snapshot=lambda:{'basis':'native_records_v1', 'points':[[1,1]], 'exact_completed':4200})
     monkeypatch.setattr(runner, 'WorkerConnection', lambda *a, **kw:remote)
     monkeypatch.setattr(runner, 'import_results', lambda *a, **kw:{})
 
     class Observed(BaseException):
         """Exit the isolated controller after its verified snapshot reaches convergence."""
 
-    def observe(store, ident):
-        """Capture the same completion total used by the partial backup branch."""
+    def observe(store, ident, points, exact, **kwargs):
+        """The coherent snapshot wins over the independent, lagging live counter."""
         assert store.read(ident)['exact_completed'] == 3968
+        assert exact == 4200 and kwargs['snapshot_basis'] == 'native_records_v1'
         raise Observed()
 
-    monkeypatch.setattr('vast_convergence.observe', observe)
+    monkeypatch.setattr('vast_convergence.observe_points', observe)
     if kind == 'calibration':
         monkeypatch.setattr(runner.time, 'sleep', lambda _: (_ for _ in ()).throw(Observed()))
     with pytest.raises(Observed):
@@ -266,6 +269,8 @@ def test_native_gpu_front_stagnation_stops_without_cpu_validation(queue, tmp_pat
         'metrics':{'constraint_violation':0.0, 'liquidated':False,
                    'unpenalized_objectives':[-1.5,-1.2]}})
     for count, stopped in [(512, False), (1024, True)]:
+        (front.parent / 'all_results.bin').write_bytes(msgpack.packb({'metrics': {
+            'constraint_violation': 0, 'unpenalized_objectives': [-1.5, -1.2]}}) * count)
         raw = f'2026-11-25T22:15:00Z INFO GPU optimizer progress | gen=8 phase=generation | completed={count} screened=0 pending=0\n'.encode()
         remote = SimpleNamespace(remote_root='/work/synthetic', command=lambda *a, **kw:raw)
         runner.sync_optimizer_log(remote, queue.store, identifier)
@@ -288,6 +293,8 @@ def test_native_seed_phase_is_persisted_without_browser(queue, tmp_path, monkeyp
         'constraint_violation': 0.0, 'unpenalized_objectives': [-1.5, -1.2],
     }})
     for count in (512, 2048, 7000):
+        (front.parent / 'all_results.bin').write_bytes(msgpack.packb({'metrics': {
+            'constraint_violation': 0, 'unpenalized_objectives': [-1.5, -1.2]}}) * count)
         raw = ('2026-11-25T22:15:00Z INFO GPU optimizer progress | gen=0 phase=seeds | '
                f'completed={count} screened=0 pending={8192-count}\n').encode()
         remote = SimpleNamespace(remote_root='/work/synthetic', command=lambda *a, **kw: raw)

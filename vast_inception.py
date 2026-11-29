@@ -1,4 +1,4 @@
-"""Resolve authoritative first-candle metadata locally for isolated PB8 workers."""
+"""Resolve authoritative first-candle metadata locally for isolated PB8/PB9 workers."""
 
 import gzip
 import hashlib
@@ -13,7 +13,7 @@ import time
 
 from file_lock import advisory_file_lock
 from logging_helpers import human_log
-from pbgui_purefunc import pb8dir, pb8venv
+from pbgui_purefunc import pb8dir, pb8venv, load_ini_snapshot
 from secure_files import atomic_write_private_text, read_regular_file_nofollow
 from vast_jobs import PROJECT
 from vast_provider import VastError
@@ -21,7 +21,7 @@ from vast_provider import VastError
 from vast_exchanges import SUPPORTED_EXCHANGES, quote_currency
 
 SERVICE = 'VastRunner'
-CACHE_VERSION = 2  # Resolver format used by the pinned PB8 worker revision.
+CACHE_VERSION = 2  # Resolver format shared by the pinned PB8 and PB9 workers.
 CACHE_FILES = (
     'first_ohlcv_timestamps_unified.json',
     'first_ohlcv_timestamps_unified_exchange_specific.json',
@@ -77,20 +77,58 @@ def required_markets(manifest, mapping_root):
     return result
 
 
-def load_local_inception(markets):
-    """Build a complete resolver-v2 snapshot from PB8's local public cache."""
-    configured = pb8dir()
-    if not configured:
-        raise VastError('Local PB8 first-candle cache is unavailable; configure the PB8 directory', 422)
-    root = Path(configured).expanduser().resolve() / 'caches'
+def _runtime_paths(runtime):
+    """Select only the requested generation, without a PB9-to-PB8 fallback."""
+    if runtime == 'pb8':
+        configured, interpreter = pb8dir(), pb8venv()
+    elif runtime == 'pb9':
+        snapshot = load_ini_snapshot()
+        configured = snapshot.get('main', 'pb9dir') if snapshot.has_option('main', 'pb9dir') else ''
+        interpreter = snapshot.get('main', 'pb9venv') if snapshot.has_option('main', 'pb9venv') else ''
+    else:
+        raise VastError('Unsupported first-candle runtime', 422)
+    if not configured or not str(configured).strip():
+        raise VastError(f'Local {runtime.upper()} runtime is unavailable for first-candle preparation', 422)
+    source = Path(configured).expanduser()
+    if not source.is_absolute() or not source.is_dir():
+        raise VastError(f'Local {runtime.upper()} source directory is unavailable', 422)
+    return source.resolve() / 'caches', interpreter
+
+
+def _read_cache(root, runtime, *, allow_missing=False):
+    """Read verified cache data; incomplete first builds are unresolved, never proof."""
+    def read(name):
+        try:
+            return read_regular_file_nofollow(root / name, root)
+        except FileNotFoundError:
+            if not allow_missing or (root / name).is_symlink():
+                raise
+            return None
     try:
-        version = int(read_regular_file_nofollow(root / 'first_ohlcv_timestamps_unified.version', root).strip())
-        specific = json.loads(read_regular_file_nofollow(root / CACHE_FILES[1], root))
-        symbols = json.loads(read_regular_file_nofollow(root / CACHE_FILES[2], root))
+        raw_version = read('first_ohlcv_timestamps_unified.version')
+        version = int(raw_version.strip()) if raw_version is not None else None
+        if version is not None and version != CACHE_VERSION:
+            raise ValueError('incompatible version')
+        values = []
+        for name in CACHE_FILES[1:]:
+            raw = read(name)
+            value = json.loads(raw) if raw is not None else None
+            if value is not None and (not isinstance(value, dict)
+                                      or any(not isinstance(row, dict) for row in value.values())):
+                raise ValueError('invalid structure')
+            # An explicit JSON null is not an absent file.
+            if raw is not None and value is None:
+                raise ValueError('invalid structure')
+            values.append(value)
+        if version is None or any(value is None for value in values):
+            return {}, {}
+        return tuple(values)
     except (OSError, RuntimeError, ValueError, TypeError):
-        raise VastError('Local PB8 first-candle cache is missing or invalid; prepare it before renting', 422) from None
-    if version != CACHE_VERSION or not isinstance(specific, dict) or not isinstance(symbols, dict):
-        raise VastError('Local PB8 first-candle cache version or structure is incompatible', 422)
+        raise VastError(f'Local {runtime.upper()} first-candle cache is missing, invalid or incompatible', 422) from None
+
+
+def _inception_snapshot(markets, specific, symbols):
+    """Validate exact market identities and expose only the requested pairs."""
     selected_specific, selected_symbols = {}, {}
     for exchange, coins in markets.items():
         identifier = 'binanceusdm' if exchange == 'binance' else exchange
@@ -111,20 +149,21 @@ def load_local_inception(markets):
     return {'version': CACHE_VERSION, 'files': dict(zip(CACHE_FILES, (unified, selected_specific, selected_symbols)))}
 
 
-def ensure_local_inception(markets):
-    """Resolve missing first candles on the PBGui host before any Vast rental."""
-    configured = pb8dir()
-    if not configured:
-        raise VastError('Local PB8 runtime is unavailable for first-candle preparation', 422)
-    root = Path(configured).expanduser().resolve() / 'caches'
-    try:
-        version = int(read_regular_file_nofollow(root / 'first_ohlcv_timestamps_unified.version', root).strip())
-        specific = json.loads(read_regular_file_nofollow(root / CACHE_FILES[1], root))
-        symbols = json.loads(read_regular_file_nofollow(root / CACHE_FILES[2], root))
-    except (OSError, RuntimeError, ValueError, TypeError):
-        raise VastError('Local PB8 first-candle cache is missing or invalid; prepare it before renting', 422) from None
-    if version != CACHE_VERSION or not isinstance(specific, dict) or not isinstance(symbols, dict):
-        raise VastError('Local PB8 first-candle cache version or structure is incompatible', 422)
+def load_local_inception(markets, *, runtime='pb8'):
+    """Build a complete resolver-v2 snapshot without network access or cache creation."""
+    root, _ = _runtime_paths(runtime)
+    if not root.is_dir():
+        raise VastError(f'Local {runtime.upper()} first-candle cache is missing', 422)
+    with advisory_file_lock(root / 'first_ohlcv_timestamps_unified'):
+        specific, symbols = _read_cache(root, runtime)
+        return _inception_snapshot(markets, specific, symbols)
+
+
+def ensure_local_inception(markets, *, runtime='pb8'):
+    """Resolve absent metadata with the selected native resolver before any rental."""
+    root, interpreter = _runtime_paths(runtime)
+    with advisory_file_lock(root / 'first_ohlcv_timestamps_unified'):
+        specific, symbols = _read_cache(root, runtime, allow_missing=True)
     missing = {}
     for exchange, coins in markets.items():
         identifier = 'binanceusdm' if exchange == 'binance' else exchange
@@ -137,10 +176,9 @@ def ensure_local_inception(markets):
                     or not 1262304000000 < timestamp <= time.time() * 1000 or cached_symbol != symbol):
                 missing.setdefault(exchange, {})[coin] = symbol
     if not missing:
-        return load_local_inception(markets)
-    interpreter = pb8venv()
+        return _inception_snapshot(markets, specific, symbols)
     if not interpreter:
-        raise VastError('Local PB8 interpreter is unavailable for first-candle preparation', 422)
+        raise VastError(f'Local {runtime.upper()} interpreter is unavailable for first-candle preparation', 422)
 
     helper = Path(__file__).parent / 'setup/vast_gpu_benchmark/resolve_local_inception.py'
     try:
@@ -150,15 +188,15 @@ def ensure_local_inception(markets):
         with tempfile.TemporaryDirectory(prefix='pbgui-vast-inception-owner-') as temporary_root:
             completed = subprocess.run(
                 [str(Path(interpreter).expanduser().absolute()), '-I', str(helper)],
-                input=json.dumps({'pb8_dir': str(root.parent), 'markets': missing, 'temporary_root': temporary_root}),
+                input=json.dumps({'repo_dir': str(root.parent), 'runtime': runtime, 'markets': missing, 'temporary_root': temporary_root}),
                 cwd=str(root.parent), text=True, capture_output=True, timeout=300, check=False,
             )
         if completed.returncode or len(completed.stdout) > 1024 * 1024:
-            raise ValueError('PB8 resolver failed')
+            raise ValueError('Native resolver failed')
         resolved = json.loads(completed.stdout)
     except (OSError, subprocess.TimeoutExpired, ValueError, TypeError):
         human_log(SERVICE, 'Local first-candle resolver failed before Vast rental', level='ERROR')
-        raise VastError('Could not prepare local PB8 first-candle metadata; no Vast rental started', 422) from None
+        raise VastError(f'Could not prepare local {runtime.upper()} first-candle metadata; no Vast rental started', 422) from None
 
     for exchange, coins in missing.items():
         for coin, symbol in coins.items():
@@ -168,28 +206,38 @@ def ensure_local_inception(markets):
             if (not isinstance(item, dict) or item.get('symbol') != symbol
                     or type(timestamp) not in (int, float) or not math.isfinite(timestamp)
                     or not 1262304000000 < timestamp <= time.time() * 1000):
-                raise VastError(f'PB8 could not resolve a matching first candle for {exchange}/{coin}; no Vast rental started', 422)
+                raise VastError(f'{runtime.upper()} could not resolve a matching first candle for {exchange}/{coin}; no Vast rental started', 422)
 
     with advisory_file_lock(root / 'first_ohlcv_timestamps_unified'):
+        # Network work stays outside the lock. Re-read to retain concurrent additions.
+        specific, symbols = _read_cache(root, runtime, allow_missing=True)
+        for exchange, coins in missing.items():
+            identifier = 'binanceusdm' if exchange == 'binance' else exchange
+            for coin in coins:
+                specific.setdefault(coin, {})[identifier] = resolved[exchange][coin]['timestamp']
+                symbols.setdefault(coin, {})[identifier] = resolved[exchange][coin]['symbol']
+        result = _inception_snapshot(markets, specific, symbols)
+        unified = {}
+        for coin, venues in specific.items():
+            valid = [stamp for venue, stamp in venues.items()
+                     if type(stamp) in (int, float) and math.isfinite(stamp)
+                     and 1262304000000 < stamp <= time.time() * 1000
+                     and isinstance(symbols.get(coin, {}).get(venue), str)]
+            if valid:
+                unified[coin] = min(valid)
         try:
-            if int(read_regular_file_nofollow(root / 'first_ohlcv_timestamps_unified.version', root).strip()) != CACHE_VERSION:
-                raise ValueError('cache version changed')
-            specific = json.loads(read_regular_file_nofollow(root / CACHE_FILES[1], root))
-            symbols = json.loads(read_regular_file_nofollow(root / CACHE_FILES[2], root))
-            if not isinstance(specific, dict) or not isinstance(symbols, dict):
-                raise ValueError('cache structure changed')
-            for exchange, coins in missing.items():
-                identifier = 'binanceusdm' if exchange == 'binance' else exchange
-                for coin in coins:
-                    if not isinstance(specific.get(coin, {}), dict) or not isinstance(symbols.get(coin, {}), dict):
-                        raise ValueError('coin cache structure changed')
-                    specific.setdefault(coin, {})[identifier] = resolved[exchange][coin]['timestamp']
-                    symbols.setdefault(coin, {})[identifier] = resolved[exchange][coin]['symbol']
-            atomic_write_private_text(root / CACHE_FILES[2], json.dumps(symbols, indent=4, sort_keys=True) + '\n')
-            atomic_write_private_text(root / CACHE_FILES[1], json.dumps(specific, indent=4, sort_keys=True) + '\n')
+            payloads = [(name, json.dumps(value, indent=4, sort_keys=True, allow_nan=False) + '\n')
+                        for name, value in zip(CACHE_FILES, (unified, specific, symbols))]
+            # Invalidate the previous commit marker before replacing multiple files.
+            # An interrupted publication must not leave a mixed cache marked valid.
+            (root / 'first_ohlcv_timestamps_unified.version').unlink(missing_ok=True)
+            for name, payload in payloads:
+                atomic_write_private_text(root / name, payload)
+            atomic_write_private_text(root / 'first_ohlcv_timestamps_unified.version', str(CACHE_VERSION))
         except (OSError, RuntimeError, ValueError, TypeError):
-            raise VastError('Local PB8 first-candle cache changed during preparation; no Vast rental started', 409) from None
-    return load_local_inception(markets)
+            raise VastError(f'Local {runtime.upper()} first-candle cache could not be published; no Vast rental started', 409) from None
+        return result
+
 
 
 def stage_inception(connection):
@@ -199,7 +247,8 @@ def stage_inception(connection):
         snapshot = (manifest.get('metadata_snapshot') or {}).get('inception')
         if snapshot is None:  # Keep already running legacy jobs recoverable.
             markets = required_markets(manifest, PROJECT / 'data/coindata')
-            snapshot = load_local_inception(markets)
+            runtime = connection.store.read(connection.identifier).get('runtime', 'pb8')
+            snapshot = load_local_inception(markets, **({'runtime': runtime} if runtime != 'pb8' else {}))
     except Exception as exc:
         human_log(SERVICE, 'Local first-candle metadata preparation failed; optimizer was not started',
                   level='ERROR', meta={'error_type': type(exc).__name__})
