@@ -18,9 +18,11 @@ Nur ursprüngliche Root-`pbgui`-Metadaten bleiben als GUI-Daten erhalten und wer
 
 ## Speichern und wieder öffnen
 
-**Save** erstellt eine neue Datei exklusiv im privaten PBGui-Verzeichnis `data/configs_v9`. Wähle den Namen in der Seitenleiste zum Öffnen. Aktualisierungen benötigen genau die geladene Revision; Änderungen anderer Schreiber werden nicht still überschrieben. Ein anderer Dateiname erzeugt eine Kopie. Die Vorschau löscht oder benennt keine Dateien um und startet keine Backtests, Optimierungen oder Live-Bots.
+**Save** erstellt eine neue Datei exklusiv im privaten PBGui-Verzeichnis `data/configs_v9`. Wähle den Namen in der Seitenleiste zum Öffnen. Aktualisierungen benötigen genau die geladene Revision; Änderungen anderer Schreiber werden nicht still überschrieben. Ein anderer Dateiname erzeugt eine Kopie. Die Vorschau benennt keine Dateien um und startet keine Backtests, Optimierungen oder Live-Bots.
 
 Wenn ein anderer Schreiber die Datei verändert, bleibt dein Text erhalten. **Open stored version** öffnet den aktuellen gespeicherten Stand nach Bestätigung des Verwerfens ungespeicherter Änderungen; alternativ kannst du unter einem neuen Namen speichern. Schlägt die Speicherbestätigung nach Veröffentlichung fehl, prüft der Editor die gespeicherte Datei und wiederholt den Schreibvorgang nicht blind. Eine fehlgeschlagene native Validierung kann das Öffnen einer gespeicherten Datei verhindern; füge korrigiertes JSON ins Textfeld ein und speichere unter einem neuen Namen.
+
+Die Aktion **×** neben einem gespeicherten Dateinamen löscht diese Bibliotheksdatei nach Bestätigung, auch inkompatible oder beschädigte Configs, die sich nicht öffnen lassen. Das Löschen prüft die bestätigte Dateirevision; eine inzwischen geänderte Datei bleibt erhalten. Der aktuelle Editor-Text bleibt als Entwurf erhalten und die Liste aktualisiert sich automatisch. Run-Instanzen, Backtests und Optimizer-Jobs bleiben erhalten.
 
 ## Automatische Aktualisierung und Navigation
 

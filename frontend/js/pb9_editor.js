@@ -18,6 +18,7 @@
     runtime_not_detected:'A separate PB9 runtime is required. Check Runtime paths.',
     config_directory_not_private:'The PB9 config directory must be owned by this user with permissions 0700.',
     config_file_unavailable:'The PB9 config file or directory is unavailable.',
+    config_revision_conflict:'The stored file changed. Your edits are kept; review its current revision before retrying.',
     config_library_limit:'The PB9 config directory contains too many entries.',
     invalid_document:'Invalid JSON document, duplicate key, Unicode, depth or size limit.',
     config_version_mismatch:'The document schema must match the configured PB9 runtime.',
@@ -134,7 +135,12 @@
       button.classList.toggle('active', name === state.name);
       if (name === state.name) button.setAttribute('aria-current', 'page');
       button.addEventListener('click', () => openFile(name));
-      host.appendChild(button);
+      const row = document.createElement('div'); row.className = 'config-library-entry';
+      const actions = document.createElement('div'); actions.className = 'sb-icon-row';
+      const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'sb-btn danger';
+      remove.textContent = '×'; remove.setAttribute('aria-label', 'Delete ' + name);
+      remove.addEventListener('click', () => deleteFile(name));
+      actions.appendChild(remove); row.append(button, actions); host.appendChild(row);
       if (focused === name) button.focus();
     }
     if (!visible.length) {
@@ -184,6 +190,24 @@
       if (version !== state.version) { message('Your newer edits were kept; the file was not opened.', 'error'); return; }
       applyDocument(loaded.config, name, loaded.revision, loaded.config_text);
       message('Opened ' + name, 'success');
+    });
+  }
+  async function deleteFile(name) {
+    if (state.busy) return;
+    return action(async generation => {
+      const observed = await post('/configs/revision', JSON.stringify({name}));
+      if (state.disposed || generation !== state.generation) return;
+      const confirmed = await window.PBGuiDialogs.confirm({title:'Delete config',
+        message:'Delete ' + name + '? The current editor text is kept as a draft.', confirmText:'Delete', danger:true});
+      if (!confirmed || state.disposed || generation !== state.generation) return;
+      await post('/configs/delete', JSON.stringify({name, revision:observed.revision}));
+      if (state.disposed || generation !== state.generation) return;
+      state.files = state.files.filter(file => file !== name);
+      if (state.name === name) {
+        state.name = ''; state.revision = null; state.clean = ''; filename.value = '';
+        state.conflict = false; state.uncertain = ''; state.pendingSave = null; locationState();
+      }
+      renderFiles(); message('Deleted ' + name, 'success');
     });
   }
   async function syncView(forceDocument) {

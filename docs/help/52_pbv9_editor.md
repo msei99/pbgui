@@ -18,9 +18,11 @@ Only original root `pbgui` metadata is kept as GUI data and is excluded from nat
 
 ## Save and reopen
 
-**Save** creates a new file exclusively in PBGui's private `data/configs_v9` directory. Select its name in the sidebar to open it. Updates require the exact loaded revision; another writer's changes cannot be overwritten silently. Enter a different filename to create a copy. The preview does not delete or rename files or start backtests, optimizers or live bots.
+**Save** creates a new file exclusively in PBGui's private `data/configs_v9` directory. Select its name in the sidebar to open it. Updates require the exact loaded revision; another writer's changes cannot be overwritten silently. Enter a different filename to create a copy. The preview does not rename files or start backtests, optimizers or live bots.
 
 If another writer changes the file, your text is kept. **Open stored version** opens the current saved document after confirming that unsaved edits may be discarded; alternatively save with a new filename. If storage acknowledgement fails after publication, the editor checks the stored file and does not blindly retry the write. A native validation failure can prevent opening a stored file; paste corrected JSON into the editor and save it with a new filename.
+
+The **×** action beside a saved filename deletes that library file after confirmation, including incompatible or corrupt configs that cannot be opened. Deletion checks the reviewed file revision; a changed file is kept. The current editor text remains as a draft and the list updates automatically. Run instances, backtests and optimizer jobs are unaffected.
 
 ## Automatic updates and navigation
 

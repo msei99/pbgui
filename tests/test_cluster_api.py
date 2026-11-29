@@ -474,9 +474,11 @@ def test_get_status_reports_materialized_counts(monkeypatch, tmp_path: Path) -> 
         "nodes": 2,
         "instances": 1,
         "pb8_instances": 0,
+        "pb9_instances": 0,
         "conflicts": 0,
         "tombstones": 0,
         "pb8_tombstones": 0,
+        "pb9_tombstones": 0,
         "oplog": 3,
     }
     assert status["warnings"] == []
@@ -1142,9 +1144,11 @@ def test_get_status_initializes_empty_cluster_identity(monkeypatch, tmp_path: Pa
         "nodes": 0,
         "instances": 0,
         "pb8_instances": 0,
+        "pb9_instances": 0,
         "conflicts": 0,
         "tombstones": 0,
         "pb8_tombstones": 0,
+        "pb9_tombstones": 0,
         "oplog": 0,
     }
     assert status["warnings"] == ["No cluster node membership operation has been recorded yet."]

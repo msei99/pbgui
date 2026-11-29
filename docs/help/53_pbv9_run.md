@@ -77,3 +77,5 @@ convert existing PB9 development configs. Update the separate PB9 runtime if the
 editor reports that its native template is too old.
 
 If a new editor cannot initialize because the installed PB9 runtime predates the required risk layout, its metadata error now shows the update requirement. Update PB9 separately when you choose to; opening the editor does not install, migrate or delete anything.
+
+Saves and forced-mode changes attempt bounded direct Cluster delivery and request immediate background synchronization when delivery remains pending. Deleting a managed instance also requests synchronization; deleting an unadopted local instance does not publish a Cluster tombstone. Synchronization still needs a reachable peer and never proves a remote bot has stopped.

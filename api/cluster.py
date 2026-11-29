@@ -1173,10 +1173,10 @@ def _tombstone_list(desired_state: dict[str, Any]) -> list[dict[str, Any]]:
     return result
 
 
-def _pb8_instance_list(desired_state: dict[str, Any]) -> list[dict[str, Any]]:
-    """Return materialized PB8 instances as a stable list."""
+def _pb8_instance_list(desired_state: dict[str, Any], *, key: str = "pb8_instances") -> list[dict[str, Any]]:
+    """Return materialized native instances from the selected generation map."""
 
-    instances = desired_state.get("pb8_instances") if isinstance(desired_state, dict) else {}
+    instances = desired_state.get(key) if isinstance(desired_state, dict) else {}
     if not isinstance(instances, dict):
         return []
     result: list[dict[str, Any]] = []
@@ -1188,10 +1188,10 @@ def _pb8_instance_list(desired_state: dict[str, Any]) -> list[dict[str, Any]]:
     return result
 
 
-def _pb8_tombstone_list(desired_state: dict[str, Any]) -> list[dict[str, Any]]:
-    """Return materialized PB8 tombstones as a stable list."""
+def _pb8_tombstone_list(desired_state: dict[str, Any], *, key: str = "pb8_tombstones") -> list[dict[str, Any]]:
+    """Return materialized native tombstones from the selected generation map."""
 
-    tombstones = desired_state.get("pb8_tombstones") if isinstance(desired_state, dict) else {}
+    tombstones = desired_state.get(key) if isinstance(desired_state, dict) else {}
     if not isinstance(tombstones, dict):
         return []
     result: list[dict[str, Any]] = []
@@ -5161,8 +5161,10 @@ def get_status(session: SessionToken = Depends(require_auth)) -> dict[str, Any]:
     tombstones = _tombstone_list(desired_state)
     pb8_instances = _pb8_instance_list(desired_state)
     pb8_tombstones = _pb8_tombstone_list(desired_state)
+    pb9_instances = _pb8_instance_list(desired_state, key="pb9_instances")
+    pb9_tombstones = _pb8_tombstone_list(desired_state, key="pb9_tombstones")
     credentials = _credential_status(snapshot)
-    conflict_count = sum(1 for item in instances + pb8_instances if item.get("conflicted") is True)
+    conflict_count = sum(1 for item in instances + pb8_instances + pb9_instances if item.get("conflicted") is True)
     warnings: list[str] = []
     if not nodes:
         warnings.append("No cluster node membership operation has been recorded yet.")
@@ -5182,9 +5184,11 @@ def get_status(session: SessionToken = Depends(require_auth)) -> dict[str, Any]:
             "nodes": len(nodes),
             "instances": len(instances),
             "pb8_instances": len(pb8_instances),
+            "pb9_instances": len(pb9_instances),
             "conflicts": conflict_count,
             "tombstones": len(tombstones),
             "pb8_tombstones": len(pb8_tombstones),
+            "pb9_tombstones": len(pb9_tombstones),
             "oplog": int(cluster_nodes.get("generation") or 0),
         },
         "api_keys": desired_state.get("api_keys"),
@@ -5512,6 +5516,13 @@ def remove_cluster_node(node_id: str, session: SessionToken = Depends(require_au
     if assigned_pb8_instances:
         preview = ", ".join(sorted(assigned_pb8_instances)[:5])
         raise HTTPException(status_code=400, detail=f"Node still has assigned PB8 configs: {preview}")
+    assigned_pb9_instances = [
+        row["instance"] for row in _pb8_instance_list(desired_state, key="pb9_instances")
+        if str(row.get("assigned_host") or "") == str(node.get("node_id") or "")
+    ]
+    if assigned_pb9_instances:
+        preview = ", ".join(sorted(assigned_pb9_instances)[:5])
+        raise HTTPException(status_code=400, detail=f"Node still has assigned PB9 configs: {preview}")
     secrets = desired_state.get("secrets") if isinstance(desired_state.get("secrets"), dict) else {}
     affected_credentials = {"cmc": 0, "tradfi": 0}
     for secret in secrets.values():
@@ -6144,7 +6155,7 @@ async def resolve_cluster_migration_conflict(
 
 @router.get("/desired-state")
 def get_desired_state(session: SessionToken = Depends(require_auth)) -> dict[str, Any]:
-    """Return materialized V7/PB8 desired state and tombstones."""
+    """Return materialized V7/PB8/PB9 desired state and tombstones."""
 
     snapshot = _load_cluster_snapshot()
     desired_state = snapshot["desired_state"]
@@ -6155,6 +6166,8 @@ def get_desired_state(session: SessionToken = Depends(require_auth)) -> dict[str
         "tombstones": _tombstone_list(desired_state),
         "pb8_instances": _pb8_instance_list(desired_state),
         "pb8_tombstones": _pb8_tombstone_list(desired_state),
+        "pb9_instances": _pb8_instance_list(desired_state, key="pb9_instances"),
+        "pb9_tombstones": _pb8_tombstone_list(desired_state, key="pb9_tombstones"),
         "credentials": _credential_status(snapshot),
     }
 

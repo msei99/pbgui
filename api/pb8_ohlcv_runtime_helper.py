@@ -268,6 +268,44 @@ def _compact(entry: dict[str, Any]) -> dict[str, Any]:
     return {key: copy.deepcopy(entry[key]) for key in keys if entry.get(key) is not None}
 
 
+def _inception_warmup_validation(entries_by_coin, effective_start_ts, warmup_minutes, ts_to_date,
+                                 *, trading_coins, dataset_requirements=None):
+    """Reject only datasets whose trading pairs are all known to start too late.
+
+    Unknown timestamps cannot prove failure. Reference-only rows are not trading
+    candidates. Partial selections retain the native best-market admission.
+    """
+    datasets = {}
+    for coin, entries in entries_by_coin.items():
+        for entry in entries:
+            exchange = entry['requested_exchange']
+            allowed = (set((dataset_requirements.get(exchange) or {}).get('coins') or [])
+                       if dataset_requirements else trading_coins)
+            if coin not in allowed or entry.get('status') == 'missing_market':
+                continue
+            # Native Optimize combines ordinary exchanges best-per-coin;
+            # Suite datasets have independent exchange/coin requirements.
+            datasets.setdefault(exchange if dataset_requirements else 'combined', []).append(entry)
+    late = [entry for entries in datasets.values() for entry in entries
+            if int(entry.get('_available_start_ts') or 0) > effective_start_ts]
+    blocked = {name: entries for name, entries in datasets.items()
+               if entries and all(int(entry.get('_available_start_ts') or 0) > effective_start_ts for entry in entries)}
+    unknown = [name for name, entries in datasets.items()
+               if not any(0 < int(entry.get('_available_start_ts') or 0) <= effective_start_ts for entry in entries)
+               and any(int(entry.get('_available_start_ts') or 0) <= 0 for entry in entries)]
+    required_ts = max((min(int(entry['_available_start_ts']) for entry in entries)
+                       + warmup_minutes * 60_000 for entries in blocked.values()), default=0)
+    day_ms = 86_400_000
+    return {
+        'valid': False if blocked else None if unknown or not datasets else True,
+        'required_start_date': ts_to_date(((required_ts + day_ms - 1) // day_ms) * day_ms)[:10] if blocked else None,
+        'blocked_datasets': sorted(blocked),
+        'unknown_datasets': sorted(unknown),
+        'late_pair_count': len(late),
+        'late_pairs': [{'coin': entry['coin'], 'exchange': entry['requested_exchange']} for entry in late[:20]],
+    }
+
+
 def _group_samples(entries: list[dict[str, Any]], limit: int = 6) -> dict[str, list[dict[str, Any]]]:
     """Return bounded representative entries grouped by status."""
     grouped: dict[str, list[dict[str, Any]]] = {key: [] for key in STATUS_LABELS}
@@ -819,6 +857,27 @@ async def _build(payload: dict[str, Any], modules=None, diagnostic=None, *, cach
         "requirements": requirements,
         "notes": notes,
     }
+    if modules.get('validate_inception_warmup'):
+        # Native PB9 acquires the whole warmup interval, even when a minimum
+        # coin-age gate postpones trading. Inspect every pair, not UI samples.
+        # Explicit sources use the native loader's separate source admission
+        # policy; listing metadata cannot override an admitted source window.
+        result['start_date_validation'] = _inception_warmup_validation(
+            entries_by_coin if not source_dir else {}, effective_start_ts, warmup_minutes, modules['ts_to_date'],
+            trading_coins=trading_coins,
+            dataset_requirements=_gpu_suite_dataset_requirements(config, base_exchanges, sorted(trading_coins)) if gpu_suite else None)
+        if backtest.get('suite_enabled') and not gpu_suite:
+            # This report shell has no resolved CPU Suite dataset contract.
+            result['start_date_validation'].update(valid=None, required_start_date=None, blocked_datasets=[])
+        if gpu_suite and any(
+                isinstance(scenario, dict) and any(
+                    scenario.get(key) is not None and not isinstance(scenario[key], list)
+                    for key in ('coins', 'ignored_coins'))
+                for scenario in backtest.get('scenarios') or []):
+            # Do not infer a universe from scenario text/files/side objects.
+            result['start_date_validation'].update(valid=None, required_start_date=None, blocked_datasets=[])
+        if result['start_date_validation']['late_pair_count']:
+            result['notes'].append('Some selected markets start after the requested warmup. Native selection may omit them; use 1st/All to review coverage.')
     if "reference_coins" in modules and not include_start_date_options:
         result["market_data"] = {
             "start_date": request["effective_start_date"][:10],

@@ -14,7 +14,10 @@ from tests.test_pb9_config import runtime
 
 
 @pytest.mark.parametrize('references,start_dates', [(True, False), (True, True), (False, False)])
-def test_readiness_checks_reference_on_each_venue_without_changing_trading_coins(tmp_path, monkeypatch, references, start_dates):
+@pytest.mark.parametrize('first_date', [None, '2024-12-05T12:55:00'])
+@pytest.mark.parametrize('explicit_source', [True, False])
+@pytest.mark.parametrize('cpu_suite', [True, False])
+def test_readiness_checks_reference_on_each_venue_without_changing_trading_coins(tmp_path, monkeypatch, references, start_dates, first_date, explicit_source, cpu_suite):
     """Missing BTC blocks cloud readiness, not the independent coin date lookup."""
     from api import pb8_ohlcv_runtime_helper as helper
 
@@ -23,6 +26,11 @@ def test_readiness_checks_reference_on_each_venue_without_changing_trading_coins
     config = {'backtest': {'exchanges': ['bybit', 'hyperliquid'], 'start_date': '2025-01-16',
         'end_date': '2025-02-01', 'ohlcv_source_dir': str(source), 'gap_tolerance_ohlcvs_minutes': 120},
         'live': {'approved_coins': {'long': ['HYPE'], 'short': []}, 'minimum_coin_age_days': 0}}
+    if not explicit_source:
+        config['backtest'].pop('ohlcv_source_dir')
+    if cpu_suite:
+        config['backtest'].update(suite_enabled=True, scenarios=[{'label': 'fixture', 'coins': ['HYPE']}])
+        config['optimize'] = {'backend': 'pymoo'}
     original = copy.deepcopy(config)
     calls = []
 
@@ -55,8 +63,8 @@ def test_readiness_checks_reference_on_each_venue_without_changing_trading_coins
             return coin + '/USDT:USDT'
 
         def load_first_timestamp(self, coin):
-            """Do not impose an inception date in the fixture."""
-            return 0
+            """Use a known inception after the requested warmup boundary, or unknown."""
+            return timestamp(first_date) if first_date else 0
 
         async def get_first_timestamp(self, coin):
             """Keep explicit lookups offline."""
@@ -70,6 +78,7 @@ def test_readiness_checks_reference_on_each_venue_without_changing_trading_coins
         return int(datetime.fromisoformat(value).replace(tzinfo=timezone.utc).timestamp() * 1000)
 
     modules = {'prepare_config': lambda cfg, **_: copy.deepcopy(cfg), 'require_config_value': require,
+        'validate_inception_warmup': True, 'age_gate_limits_acquisition': False,
         'require_live_value': lambda cfg, key: cfg['live'][key], 'format_end_date': lambda value: value,
         'date_to_ts': timestamp, 'ts_to_date': lambda value: datetime.fromtimestamp(value / 1000, timezone.utc).isoformat(),
         'compute_backtest_warmup_minutes': lambda _: 60001, 'format_approved_ignored_coins': format_coins,
@@ -82,14 +91,18 @@ def test_readiness_checks_reference_on_each_venue_without_changing_trading_coins
     result = asyncio.run(helper._build({'pb8_dir': str(tmp_path), 'config': config,
                                        'include_start_date_options': start_dates}, modules=modules))
     assert config == original
+    check = result['start_date_validation']
+    blocked = first_date is not None and not explicit_source and not cpu_suite
+    assert check['valid'] is (False if blocked else None)
+    assert check['required_start_date'] == ('2025-01-17' if blocked else None)
     assert result['universe']['coin_count'] == 1
     if references and not start_dates:
         assert ('bybit', 'BTC') in calls and ('hyperliquid', 'BTC') in calls
-        assert result['summary']['counts']['missing_local'] == 2
+        assert result['summary']['counts']['missing_local'] == (2 if explicit_source else 3)
         assert result['market_data']['start_date'] == '2024-12-05'
         assert result['market_data']['exchanges'] == [
             {'exchange': venue, 'coins': ['BTC', 'HYPE']} for venue in ['bybit', 'hyperliquid']]
-        assert all(entry['purpose'] == 'BTC reference' for entry in result['best_samples']['missing_local'])
+        assert sum(entry.get('purpose') == 'BTC reference' for entry in result['best_samples']['missing_local']) == 2
     else:
         assert all(coin == 'HYPE' for _, coin in calls)
         assert 'market_data' not in result

@@ -27,6 +27,16 @@ class NativeOptimizeEngine(OptimizeEngine):
         from pb9_config_helper import incompatible_pb9_layout, INCOMPATIBLE_PB9_MESSAGE
         return INCOMPATIBLE_PB9_MESSAGE if incompatible_pb9_layout(config) else ''
 
+    def _validate_queue_config(self, config):
+        """Inspect the source used by this queue without changing the saved input."""
+        projected = config
+        if (config.get('pbgui') or {}).get('execution') != 'vast':
+            settings = {'use_pbgui_market_data': 'True', **self.load_ini_section(self._QUEUE_SETTINGS_SECTION)}
+            path = (self.get_pbgui_data_path(None)['path']
+                    if str(settings['use_pbgui_market_data']).lower() == 'true' else None)
+            projected = self._apply_queue_launch_settings(config, settings, automatic=False, pbgui_data_path=path)
+        self.native.validate_start_date(projected)
+
     def __init__(self):
         """Construct native hooks after the shared engine's own isolated state."""
         super().__init__(OptimizeProfile('v9'))

@@ -33,6 +33,8 @@
     #message[data-kind="success"] { color:#86efac; }
     #runtime-status,#document-status { overflow-wrap:anywhere; }
     #runtime-fields { padding:12px 0; }
+    .config-library-entry { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:start; gap:4px; }
+    .config-library-entry .sb-section { overflow-wrap:anywhere; }
     [hidden] { display:none!important; }
     @media(max-width:760px) { #main-content { padding:var(--sp-md); } #config-json { min-height:300px; } }
   </style>
@@ -91,6 +93,6 @@
   <script src="/app/pbgui_nav.js?v=%%NAV_HASH%%"></script>
   <script src="/app/js/pbgui_dialogs.js?v=12"></script>
   <script src="/app/js/data_tip.js?v=3"></script>
-  <script src="/app/js/pb9_editor.js?v=2"></script>
+  <script src="/app/js/pb9_editor.js?v=3"></script>
 </body>
 </html>

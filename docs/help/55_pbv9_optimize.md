@@ -227,6 +227,8 @@ the Suite is marked `(not in Suite)` and must be unchecked before saving.
 
 ## Candles and execution
 
+Before queueing CPU/GPU optimizers, PBGui checks the actual selected source, including local Queue Settings, against known native inception and warmup dates. A native download is rejected only when every trading pair of a required dataset is known to start too late. Partial coverage remains usable; reference-only BTC rows do not count as trading candidates. The error recommends a safe date; use **1st/All** to review the current draft. No candles are downloaded and dates are not silently changed. Unknown or temporarily unavailable inception metadata does not establish failure. Explicit candle sources retain PB9’s separate native source-admission policy.
+
 Suite data preparation uses each scenario's coin policy, dates and exchanges. PBGui renews native optimizer bindings after applying those overrides; it does not rewrite the saved config or its search ranges.
 
 PBGui Market Data is the default candle source and its path is shown in new drafts. Changing that queue setting

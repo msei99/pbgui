@@ -2386,6 +2386,9 @@ class TestVpsManagerFrontendLogic:
         openBotLog('pb-host', 'pb7_bot', '7');
         assert.equal(ui.log.filename, 'software/pb7/logs/pb7_bot.log');
         assert.equal(normalizeVpsLogViewerTarget(ui.log.filename), 'Bot:pb7_bot:7');
+        openBotLog('pb-host', 'pb9_bot', '9');
+        assert.equal(ui.log.filename, 'software/pb9/logs/pb9_bot.log');
+        assert.equal(normalizeVpsLogViewerTarget(ui.log.filename), 'Bot:pb9_bot:9');
         assert.equal(metricHistoryTitle('memory', 'pb-host', '8:pb8_bot'), 'Memory History - pb8_bot @ pb-host');
         """
         _run_node_assertions(

@@ -777,6 +777,9 @@ class OptimizeEngine:
         """Retain legacy defaults; native profiles resolve omitted values without saving them."""
         return (config.get('optimize') or {}).get(key,default)
 
+    def _validate_queue_config(self, config: dict) -> None:
+        """Allow a generation to inspect the exact queue input under the config lock."""
+
     def _validate_optimize_backend(self, config: dict, *, base_config_path: str) -> dict:
         """Fail closed on unavailable or unsupported PB8 optimizer backends."""
         optimize = config.get('optimize') if isinstance(config.get('optimize'), dict) else {}
@@ -3742,6 +3745,7 @@ class OptimizeEngine:
                     if not path.is_file() or path.is_symlink():
                         raise self.HTTPException(status_code=404, detail=f"Config '{name}' not found")
                     prepared = self.load_pb8_config(path)
+                self._validate_queue_config(prepared)
                 cloud = (prepared.get('pbgui') or {}).get('execution') == 'vast'
                 if cloud:
                     from vast_jobs import digest

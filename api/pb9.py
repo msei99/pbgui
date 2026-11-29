@@ -23,7 +23,7 @@ from pb9_runtime import PB9RuntimePathError, inspect_pb9_runtime, save_pb9_runti
 from pbgui_purefunc import PBGDIR, load_ini_snapshot
 from pb7_config import load_pb7_config, save_pb7_config
 from pb9_config_library import config_library, config_name, list_configs, require_config
-from pb9_config_storage import inspect_pb9_config_revision, reconcile_pb9_config_file
+from pb9_config_storage import inspect_pb9_config_revision, reconcile_pb9_config_file, delete_pb9_config_file
 
 
 SERVICE = "PB9Config"
@@ -181,6 +181,10 @@ def _operation(operation: str, cancel_event: PB9CancelSignal, payload: bytes | N
     envelope = None
     if operation in {"config_load", "config_revision"}:
         envelope = _request_envelope(payload, {"name"})
+    elif operation == "config_delete":
+        envelope = _request_envelope(payload, {"name", "revision"})
+        if not isinstance(envelope["revision"], str) or not re.fullmatch(r'[0-9a-f]{64}', envelope["revision"]):
+            raise PB9ConfigError("invalid_revision")
     elif operation == "config_reconcile":
         envelope = _request_envelope(payload, {"name", "config"})
         if not isinstance(envelope["config"], dict):
@@ -198,7 +202,7 @@ def _operation(operation: str, cancel_event: PB9CancelSignal, payload: bytes | N
     if cancel_event.is_set():
         raise PB9ConfigError("helper_cancelled")
     other_slots = {key: paths[key] for key in _PATH_KEYS[2:]}
-    if operation in {"config_list", "config_load", "config_revision", "config_reconcile", "config_save"}:
+    if operation in {"config_list", "config_load", "config_revision", "config_reconcile", "config_save", "config_delete"}:
         try:
             create = operation == "config_save" and envelope["revision"] is None
             with config_library(PBGDIR, paths, cancel_event, create=create) as context:
@@ -206,6 +210,9 @@ def _operation(operation: str, cancel_event: PB9CancelSignal, payload: bytes | N
                     return {"configs": list_configs(context)}
                 if operation == "config_revision":
                     return inspect_pb9_config_revision(envelope["name"], context)
+                if operation == "config_delete":
+                    delete_pb9_config_file(envelope["name"], envelope["revision"], context)
+                    return {"deleted": True, "name": envelope["name"]}
                 if operation == "config_reconcile":
                     return reconcile_pb9_config_file(envelope["name"], envelope["config"], context)
                 if operation == "config_load":
@@ -265,7 +272,7 @@ def _worker(operation: str, future: Future, cancel_event: PB9CancelSignal, paylo
     except BaseException as exc:
         code = exc.error_codes[0] if isinstance(exc, PB9ConfigError) else "api_operation_failed"
         expected = _VALIDATION_ERRORS | {"config_file_not_found", "config_file_exists", "config_revision_conflict"}
-        level = "WARNING" if operation in {"validate", "config_save", "config_load", "config_revision", "config_reconcile", "runtime_paths"} and code in expected else "ERROR"
+        level = "WARNING" if operation in {"validate", "config_save", "config_load", "config_revision", "config_reconcile", "config_delete", "runtime_paths"} and code in expected else "ERROR"
         _log(SERVICE, "PB9 API operation failed", level=level,
              meta={"operation": operation, "error_codes": [code]})
         future.set_exception(PB9ConfigError(code))
@@ -469,7 +476,7 @@ async def _execute(request: Request, operation: str, payload: bytes | None = Non
     except HTTPException:
         raise
     except PB9ConfigError as exc:
-        if operation in {"validate", "config_save", "config_load", "config_revision", "config_reconcile", "runtime_paths"} and exc.error_codes[0] in _VALIDATION_ERRORS:
+        if operation in {"validate", "config_save", "config_load", "config_revision", "config_reconcile", "config_delete", "runtime_paths"} and exc.error_codes[0] in _VALIDATION_ERRORS:
             raise _error(422, exc.error_codes[0], "PB9 config was rejected") from None
         if exc.error_codes[0] in {"config_file_exists", "config_revision_conflict"}:
             raise _error(409, exc.error_codes[0], "PB9 config changed; load its current revision") from None
@@ -555,6 +562,12 @@ async def config_load(request: Request, session: SessionToken = Depends(require_
 async def config_save(request: Request, session: SessionToken = Depends(require_auth)):
     """Create exclusively or update an exact revision; never migrate or overwrite implicitly."""
     return await _file_payload(request, "config_save", MAX_VALIDATION_BODY_BYTES)
+
+
+@router.post("/configs/delete")
+async def config_delete(request: Request, session: SessionToken = Depends(require_auth)):
+    """Delete one reviewed library revision without loading incompatible JSON."""
+    return await _file_payload(request, "config_delete", 4096)
 
 
 @router.post("/configs/revision")

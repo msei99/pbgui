@@ -49,7 +49,7 @@ def cluster(tmp_path, monkeypatch):
     ensure_local_identity(root, role='master', pbname='node-a', cluster_id=CLUSTER_ID, node_id=NODE_A)
     append_operation(root, 'ADD_NODE', {'node_id': NODE_A, 'role': 'master', 'pbname': 'node-a'})
     monkeypatch.setattr(sync, '_pb8_materialization_blockers', lambda *a, **k: [])
-    monkeypatch.setattr(sync, '_require_pb9_stopped', lambda path: None)
+    monkeypatch.setattr(sync, '_pb9_process_references', lambda path: False)
     return root
 
 

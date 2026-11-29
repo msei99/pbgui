@@ -1530,6 +1530,7 @@ def _materialize_pb8_configs(
 
         reconciled: list[dict[str, Any]] = []
         deleted: list[dict[str, Any]] = []
+        deferred: list[dict[str, Any]] = []
         for item in plan.get("items") or []:
             if (
                 not isinstance(item, dict)
@@ -1545,7 +1546,9 @@ def _materialize_pb8_configs(
                 continue
             if runtime == "pb9":
                 _require_pb9_owned(target_dir)
-                _require_pb9_stopped(target_dir)
+                if _pb9_process_references(target_dir):
+                    deferred.append({"instance": instance, "reason": "Waiting for PBRun to stop the config-referencing process"})
+                    continue
             removals = [
                 str(file_item.get("name") or "")
                 for file_item in item.get("files") or []
@@ -1587,7 +1590,9 @@ def _materialize_pb8_configs(
                 continue
             if runtime == "pb9":
                 _require_pb9_owned(target)
-                _require_pb9_stopped(target)
+                if _pb9_process_references(target):
+                    deferred.append({"instance": instance, "reason": "Waiting for PBRun to stop the config-referencing process"})
+                    continue
             backup_path = _backup_and_delete_pb8_dir(Path(cluster_root), target, instance, runtime=runtime)
             deleted.append({"instance": instance, "backup": str(backup_path)})
 
@@ -1602,7 +1607,10 @@ def _materialize_pb8_configs(
             "counts": counts,
             "reconciled": reconciled,
             "deleted": deleted,
-            "message": f"{runtime.upper()} JSON configs were exactly reconciled from verified blobs; removed files were backed up. No bots were started or stopped.",
+            "deferred": deferred,
+            "materialization_pending": bool(deferred),
+            "message": (f"{runtime.upper()} ready configs reconciled; {len(deferred)} destructive removals await PBRun. No bots were started or stopped."
+                        if deferred else f"{runtime.upper()} JSON configs were exactly reconciled from verified blobs; removed files were backed up. No bots were started or stopped."),
         })
         return plan
 
@@ -1617,11 +1625,10 @@ def _require_pb9_owned(target: Path) -> None:
         raise ClusterSyncCommandError("PB9 cleanup cannot remove an unadopted local bundle")
 
 
-def _require_pb9_stopped(target: Path) -> None:
-    """Defer destructive reconciliation while a process references this bundle."""
+def _pb9_process_references(target: Path) -> bool:
+    """Observe process ownership without failing an entire reconciliation batch."""
     from native_live_process import config_is_referenced
-    if config_is_referenced(target / "config.json"):
-        raise ClusterSyncCommandError("PB9 instance still has a config-referencing process; waiting for PBRun")
+    return config_is_referenced(target / "config.json")
 
 
 def _publish_pb9_bundle(cluster_root: Path, target: Path, row: dict[str, Any]) -> dict[str, Any]:
@@ -1632,7 +1639,6 @@ def _publish_pb9_bundle(cluster_root: Path, target: Path, row: dict[str, Any]) -
     stage = target.parent / f".pbgui-v9-stage-{uuid.uuid4().hex}"
     backup = None
     try:
-        _require_pb9_stopped(target)
         ensure_private_directory_tree(target.parent, stage)
         if target.exists():
             backup = _new_pb8_backup_path(cluster_root, target.name, "cluster_update", runtime="pb9")
@@ -1642,7 +1648,9 @@ def _publish_pb9_bundle(cluster_root: Path, target: Path, row: dict[str, Any]) -
                     raise ClusterSyncCommandError("PB9 bundle contains an unsafe entry")
                 shutil.copy2(path, backup / path.name)
                 if path.suffix != ".json":
-                    shutil.copy2(path, stage / path.name)
+                    # Keep log/PID inode ownership across the atomic bundle swap,
+                    # just like a local Run edit; PBRun owns any process restart.
+                    os.link(path, stage / path.name)
         blobs = ClusterPaths.from_root(cluster_root).config_blobs
         for item in row["files"]:
             if item.get("action") == "remove":

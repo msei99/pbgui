@@ -377,3 +377,5 @@ files before they can use this workflow. Default-path local uninstall includes
 `pb9` and `venv_pb9` under the selected parent, as stated in its confirmation.
 
 The shared local-master and remote-host header includes a **PB9** card with version, branch and readiness. Presence of PB9 files does not establish compatibility: older pre-PR #2318 risk layouts show **Update PB9**; missing layout evidence shows compatibility as unknown. These states also highlight the Update PB9 action. Status updates preserve the current view.
+
+Clicking a PB9 bot name opens its native PB9 log. The selected runtime remains distinct from PB7/PB8 even when names match.

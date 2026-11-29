@@ -1687,11 +1687,16 @@ def _resolve_result_dir(
         except (KeyError, TypeError, ValueError) as exc:
             raise HTTPException(status_code=400, detail="Invalid PB8 legacy result config") from exc
     if selected_root == archive_root:
+        from pb9_result_records import InvalidPB9ResultRecord
         try:
             config = _read_json_object_nofollow(result_dir / "config.json", archive_root, required=True)
+            generation = config_version_info(config)["backtest_version"]
+        except InvalidPB9ResultRecord:
+            _log(SERVICE, 'Invalid or unsupported archived result envelope', level='WARNING')
+            raise HTTPException(422, 'Invalid or unsupported archived result envelope') from None
         except RuntimeError as exc:
             raise HTTPException(status_code=400, detail="Invalid archived PB8 result") from exc
-        if config_version_info(config)["backtest_version"] != "v8":
+        if generation != "v8":
             raise HTTPException(status_code=400, detail="Archived result does not belong to PB8")
     return result_dir
 

@@ -387,3 +387,5 @@ Elternverzeichnis; darauf weist ihre Bestätigung hin.
 Der gemeinsame Kopfbereich für lokalen Master und entfernte Hosts enthält eine **PB9**-Karte mit Version, Branch und Bereitschaft. Vorhandene PB9-Dateien belegen noch keine Kompatibilität: Beim Risikolayout vor PR #2318 erscheint **Update PB9**, ohne Formatinformation bleibt die Kompatibilität unbekannt. Auch die Update-PB9-Aktion wird entsprechend hervorgehoben. Statusänderungen erhalten die aktuelle Ansicht.
 
 PB9 wird bei Standard-Installation und Update auf den geprüften Commit aus `pb9_ref.txt` gesetzt, passend zum veröffentlichten Vast-Worker dieses PBGui-Releases. Ein beweglicher v9-HEAD wird dabei nicht verwendet. Eine ausdrücklich gewählte Branch-Version bleibt für lokale Tests möglich; Vast prüft vor dem Einreihen die genaue Quellen- und Schemaübereinstimmung.
+
+Ein Klick auf den Namen eines PB9-Bots öffnet dessen natives PB9-Log. Die gewählte Laufzeit bleibt auch bei gleichen Namen von PB7/PB8 getrennt.

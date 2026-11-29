@@ -74,6 +74,7 @@ def _native_modules(repo: Path) -> dict:
     source_window_check = partial(check_source_window, offline_error=OfflineDataError,
                                   repo=repo, offline_policy=simulation_data_policy)
     age_gate_limits_acquisition = False
+    validate_inception_warmup = True
     def OhlcvCatalog(path):
         """Inspect the actual execution catalog without creating or updating it."""
         return NativeOhlcvCatalog(path, read_only=True)

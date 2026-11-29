@@ -206,6 +206,35 @@ class NativeOptimizeAdapter:
             raise HTTPException(503, runtime['reason'])
         return {'valid':True, 'backend':'gpu', 'runtime':runtime}
 
+    def validate_start_date(self, config):
+        """Reject known inception/warmup conflicts without downloading candles."""
+        backtest = config.get('backtest') or {}
+        if backtest.get('ohlcv_source_dir') or backtest.get('hlcvs_data_dir'):
+            # This advisory check targets native downloads. Explicit sources
+            # retain their existing native admission and path validation.
+            return {'start_date_validation': {'valid': None}}
+        from api.pb9_ohlcv_tools import preflight
+        try:
+            report = preflight(config, self.stop_flag())
+        except HTTPException as exc:
+            if exc.status_code != 503:
+                raise
+            _log(SERVICE, 'Native optimizer inception metadata is unavailable', level='WARNING')
+            return {'start_date_validation': {'valid': None}}
+        except (PB9ConfigError, TimeoutError) as exc:
+            if self.stop_flag().is_set() or getattr(exc, 'error_codes', ()) == ('helper_cancelled',):
+                raise
+            _log(SERVICE, 'Native optimizer inception probe was inconclusive', level='WARNING',
+                 meta={'error_type': type(exc).__name__})
+            return {'start_date_validation': {'valid': None}}
+        check = report.get('start_date_validation') or {}
+        if check.get('valid') is False:
+            date = check.get('required_start_date')
+            _log(SERVICE, 'Native optimizer start precedes known market inception plus warmup', level='WARNING')
+            raise HTTPException(422, 'No selected trading market covers the requested PB9 warmup on a required dataset. '
+                                f'Choose start_date {date} or later, or use the OHLCV 1st/All date lookup before queueing.')
+        return report
+
     def exchanges(self):
         """Use native capabilities rather than the template's selected exchanges."""
         return copy.deepcopy(self.metadata()['exchange_options'])

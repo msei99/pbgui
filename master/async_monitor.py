@@ -2223,8 +2223,38 @@ def _config_manifest_hash(config_dir):
     return 'sha256:' + hashlib.sha256(manifest).hexdigest()
 
 def _cluster_gate_status(name, config_dir, version, cluster, instances_key='instances', tombstones_key='tombstones'):
-    if instances_key == 'pb9_instances' and not cluster.get('pb9_configured'):
-        return {'blocked': False, 'cluster_gate': 'not_configured', 'blocked_reason': ''}
+    'Mirror PBRun ownership checks before reporting a safe restart target.'
+    managed_pb9 = False
+    if instances_key == 'pb9_instances':
+        try:
+            import stat
+            path = os.path.join(config_dir, 'pbgui.json')
+            if os.path.islink(config_dir) or os.path.islink(path):
+                raise ValueError('Unsafe PB9 metadata')
+            descriptor = os.open(path, os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0))
+            try:
+                info = os.fstat(descriptor)
+                if not stat.S_ISREG(info.st_mode) or info.st_size > 65536:
+                    raise ValueError('Invalid PB9 metadata')
+                raw = os.read(descriptor, 65537)
+                if len(raw) > 65536:
+                    raise ValueError('Invalid PB9 metadata')
+                metadata = json.loads(raw)
+            finally:
+                os.close(descriptor)
+            if not isinstance(metadata, dict):
+                raise ValueError('Invalid PB9 metadata')
+            managed_pb9 = metadata.get('cluster_managed') is True
+        except (OSError, ValueError):
+            return {'blocked': True, 'cluster_gate': 'invalid_metadata', 'blocked_reason': 'Invalid PB9 metadata'}
+        if not cluster.get('configured') or not cluster.get('desired_loaded'):
+            return {'blocked': managed_pb9, 'cluster_gate': 'missing_desired_state' if managed_pb9 else 'not_configured',
+                    'blocked_reason': 'PB9 Cluster desired state is missing' if managed_pb9 else ''}
+        if not cluster.get('pb9_configured'):
+            return {'blocked': managed_pb9, 'cluster_gate': 'missing_instance' if managed_pb9 else 'not_configured',
+                    'blocked_reason': 'PB9 Cluster desired state is missing' if managed_pb9 else ''}
+        if not isinstance(cluster.get(instances_key), dict) or not isinstance(cluster.get(tombstones_key, {}), dict):
+            return {'blocked': True, 'cluster_gate': 'desired_state_error', 'blocked_reason': 'Invalid PB9 desired-state maps'}
     if not cluster.get('configured'):
         return {'blocked': False, 'cluster_gate': 'not_configured', 'blocked_reason': ''}
     if not cluster.get('desired_loaded'):
@@ -2237,6 +2267,8 @@ def _cluster_gate_status(name, config_dir, version, cluster, instances_key='inst
     instances = cluster.get(instances_key) if isinstance(cluster.get(instances_key), dict) else {}
     item = instances.get(name)
     if not isinstance(item, dict):
+        if instances_key == 'pb9_instances' and not managed_pb9:
+            return {'blocked': False, 'cluster_gate': 'not_configured', 'blocked_reason': ''}
         return {'blocked': True, 'cluster_gate': 'missing_instance', 'blocked_reason': 'Instance is missing from Cluster desired state'}
     if item.get('conflicted') is True:
         return {'blocked': True, 'cluster_gate': 'conflicted', 'blocked_reason': 'Cluster desired state marks this instance as conflicted'}

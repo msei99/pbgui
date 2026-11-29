@@ -5656,7 +5656,7 @@
         'data/logs/tradfi_sync.log': 'data/logs/tradfi_sync.log'
       };
       if (serviceMap[normalized]) return serviceMap[normalized];
-      const newBotMatch = normalized.match(/software\/pb([78])\/logs\/(.+)\.log$/);
+      const newBotMatch = normalized.match(/software\/pb([789])\/logs\/(.+)\.log$/);
       if (newBotMatch) return 'Bot:' + newBotMatch[2] + ':' + newBotMatch[1];
       const oldBotMatch = normalized.match(/pb7\/logs\/(\d{8}_.+?)\.log$/);
       if (oldBotMatch) return 'software/pb7/logs/' + oldBotMatch[1] + '.log';
@@ -6951,7 +6951,7 @@
 
     function openBotLog(hostname, botName, pbVersion) {
       const ui = ensureVpsUi(hostname, store.detail && store.detail.hostname === hostname ? store.detail : null);
-      const version = String(pbVersion || '7') === '8' ? '8' : '7';
+      const version = ['7', '8', '9'].includes(String(pbVersion)) ? String(pbVersion) : '7';
       ui.log.filename = 'software/pb' + version + '/logs/' + botName + '.log';
       ui.log.openKey = String(Date.now());
       openVpsHostLogs(hostname);

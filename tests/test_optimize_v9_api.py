@@ -44,6 +44,9 @@ def native_optimizer(tmp_path, monkeypatch):
     monkeypatch.setattr(engine.subprocess,'Popen',lambda *args,**kwargs:pytest.fail('native execution during offline test'))
     monkeypatch.setattr(engine,'load_ini_section',lambda section:{})
     monkeypatch.setattr(engine,'save_ini_section',lambda *args:pytest.fail('unexpected settings write'))
+    monkeypatch.setattr(engine, 'get_pbgui_data_path', lambda _session: {'path': str(tmp_path / 'candles')})
+    from api import pb9_ohlcv_tools
+    monkeypatch.setattr(pb9_ohlcv_tools, 'preflight', lambda *args: {})
     return engine,metadata,runtime
 
 

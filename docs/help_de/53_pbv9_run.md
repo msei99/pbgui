@@ -85,3 +85,5 @@ Entwurf und konvertiert keine bestehenden PB9-Entwicklungsconfigs. Aktualisiere 
 separate PB9-Installation, wenn der Editor ein zu altes natives Template meldet.
 
 Kann ein neuer Editor nicht starten, weil die installierte PB9-Laufzeit noch das frühere Risikolayout verwendet, nennt die Metadaten-Fehlermeldung jetzt das erforderliche Update. PB9 wird erst auf deine Anweisung separat aktualisiert; das Öffnen des Editors installiert, migriert oder löscht nichts.
+
+Speicherungen und Forced-Mode-Änderungen versuchen eine zeitlich begrenzte direkte Cluster-Übertragung und fordern bei ausstehender Zustellung sofort die Hintergrundsynchronisierung an. Auch das Löschen einer verwalteten Instanz fordert die Synchronisierung an; das Löschen einer nicht übernommenen lokalen Instanz veröffentlicht keinen Cluster-Tombstone. Die Synchronisierung benötigt weiterhin einen erreichbaren Peer und bestätigt keinen Remote-Stopp.

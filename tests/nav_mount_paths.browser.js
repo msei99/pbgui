@@ -141,7 +141,7 @@ async function main() {
       b.nodes['pbgui-guide-btn'].click();
       assert.equal(b.assets.at(-1).src, expected + '/app/js/shared_help_overlay.js?v=12');
       b.assets.at(-1).onerror();
-      assert.equal(c.location.href, origin + expected + '/app/help.html?v=1783');
+      assert.equal(c.location.href, origin + expected + '/app/help.html?v=1784');
     }
   }
 
@@ -222,7 +222,7 @@ async function main() {
     b.nodes['pbgui-guide-btn'].click();
     assert.equal(b.assets.at(-1).src, prefix + '/app/js/shared_help_overlay.js?v=12');
     b.assets.at(-1).onerror();
-    assert.equal(c.location.href, app + '/app/help.html?v=1783');
+    assert.equal(c.location.href, app + '/app/help.html?v=1784');
     b.nodes['pbgui-ai-btn'].click();
     assert.equal(b.assets.at(-2).href, prefix + '/app/css/ai_drawer.css?v=30');
     assert.equal(b.assets.at(-1).src, prefix + '/app/js/pbgui_dialogs.js?v=12');
@@ -247,7 +247,7 @@ async function main() {
     assert.equal(b.assets.at(-1).src, prefix + '/app/js/ai_model_search.js?v=15');
     c.PBGuiAIModelSearch = {attach() {}};
     b.assets.at(-1).onload();
-    assert.equal(b.assets.at(-1).src, prefix + '/app/js/ai_drawer.js?v=102');
+    assert.equal(b.assets.at(-1).src, prefix + '/app/js/ai_drawer.js?v=106');
     b.nodes['pbgui-notify-btn'].click();
     assert.equal(b.assets.at(-1).src, prefix + '/app/js/log_viewer_panel.js?v=50');
     let viewerOptions;

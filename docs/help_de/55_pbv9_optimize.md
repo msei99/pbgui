@@ -244,6 +244,8 @@ gespeichertes Label, das in der Suite nicht mehr existiert, erscheint als
 
 ## Kursdaten und Ausführung
 
+Vor dem Einreihen von CPU-/GPU-Optimierungen prüft PBGui die tatsächlich gewählte Quelle einschließlich lokaler Queue Settings gegen bekannte native Marktanfänge und Warmup-Zeiten. Ein nativer Download wird nur abgewiesen, wenn alle Trading-Paare eines benötigten Datensatzes bekanntermaßen zu spät beginnen. Teilweise verfügbare Auswahlen bleiben nutzbar; reine BTC-Referenzdaten zählen nicht als Trading-Kandidaten. Die Fehlermeldung empfiehlt ein sicheres Datum; mit **1st/All** prüfst du den aktuellen Entwurf. Dabei werden keine Kerzen heruntergeladen und keine Daten still verschoben. Unbekannte oder vorübergehend nicht verfügbare Metadaten belegen keinen Fehler. Explizite Kerzenquellen behalten PB9s separate native Prüfung der zulässigen Quelldaten.
+
 Die Suite-Datenvorbereitung berücksichtigt Coin-Auswahl, Zeitraum und Börsen jedes Szenarios. PBGui erneuert nach diesen Overrides die native Optimierungsbindung; die gespeicherte Config und ihre Suchbereiche bleiben unverändert.
 
 PBGui Market Data ist die voreingestellte Kursdatenquelle; neue Entwürfe zeigen den zugehörigen Pfad. Wird diese

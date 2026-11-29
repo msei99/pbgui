@@ -1146,9 +1146,12 @@ def _save(
         try:
             direct = push_pb9_activation(_cluster_root(), operation, timeout=3)
             sync.update(ok=bool(direct.get("ok")), pending=not bool(direct.get("ok")),
-                        direct=bool(direct.get("direct")))
+                        direct=bool(direct.get("direct")), status="active" if direct.get("ok") else "pending")
         except Exception as exc:
             _log(SERVICE, f"PB9 activation deferred for '{name}': {type(exc).__name__}", level="WARNING")
+    if operation and sync["pending"]:
+        from api.cluster import _request_pbcluster_sync
+        _request_pbcluster_sync(_cluster_root())
     return {
         "ok": True,
         "name": name,
@@ -1324,7 +1327,7 @@ def _op_forced_mode(args, body, cancel_event) -> dict[str, Any]:
         raise HTTPException(status_code=422, detail="live.modes must be an object")
     modes["long"] = mode
     modes["short"] = mode
-    result = _save(name, {**native, "pbgui": sidecar}, expected_version=sidecar["version"], cancel_event=cancel_event)
+    result = _save(name, {**native, "pbgui": sidecar}, expected_version=sidecar["version"], cancel_event=cancel_event, activate=True)
     _log(
         SERVICE,
         f"Set PB9 forced mode '{requested}' for all positions on '{name}' (v{result['version']})",
@@ -1346,7 +1349,18 @@ def _op_next_version(args, body, cancel_event) -> dict[str, Any]:
     name = _validate_name(args["name"])
     with _read_lock():
         current = _current_version(name)
-    return {"name": name, "next_version": max(current, _highest_backup_version(name)) + 1}
+        from master.cluster_state import ClusterStateError, read_materialized_state
+        root = _cluster_root()
+        try:
+            desired = (read_materialized_state(root).get("desired_state") or {}
+                       if (root / "node_id").exists() and (root / "cluster_id").exists() else {})
+        except (ClusterStateError, OSError, ValueError):
+            _log(SERVICE, 'PB9 version preview cannot read Cluster state', level='WARNING')
+            raise HTTPException(409, 'PB9 Cluster state is unavailable; wait for automatic reconciliation') from None
+        known = (desired.get("pb9_instances") or {}).get(name) or (desired.get("pb9_tombstones") or {}).get(name) or {}
+        cluster_version = _coerce_version(known.get("version"))
+        next_version = max(current, cluster_version, _highest_backup_version(name)) + 1
+    return {"name": name, "next_version": next_version}
 
 
 def _op_copy(args, body, cancel_event) -> dict[str, Any]:
@@ -1393,7 +1407,14 @@ def _op_delete(args, body, cancel_event) -> dict[str, Any]:
         _native, sidecar = _read_bundle(target)
         if sidecar.get("enabled_on") != "disabled":
             raise HTTPException(409, "Disable the PB9 instance before deleting it")
-        context = _cluster_context("disabled", str(_native.get("config_version") or ""))
+        # A local prototype must never publish a tombstone for another host.
+        managed = sidecar.get("cluster_managed") is True
+        cluster_root = _cluster_root()
+        if not managed and (cluster_root / "node_id").exists() and (cluster_root / "cluster_id").exists():
+            from master.cluster_state import read_materialized_state
+            desired = read_materialized_state(cluster_root).get("desired_state") or {}
+            managed = name in (desired.get("pb9_instances") or {})
+        context = (_cluster_context("disabled", str(_native.get("config_version") or "")) if managed else None)
         _check_cancel(cancel_event)
         try:
             backup_id = _snapshot(name, target)
@@ -1408,6 +1429,8 @@ def _op_delete(args, body, cancel_event) -> dict[str, Any]:
                 append_operation(_cluster_root(), "DELETE_PB9_INSTANCE", {
                     "instance": name, "version": str(sidecar["version"]),
                 })
+                from api.cluster import _request_pbcluster_sync
+                _request_pbcluster_sync(_cluster_root())
                 try:
                     rebuild_materialized_state(_cluster_root())
                 except Exception as exc:

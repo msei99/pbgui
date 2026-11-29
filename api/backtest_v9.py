@@ -515,14 +515,21 @@ def _summaries(paths):
     items = []
     root = _root('results')
     for analysis_path in paths:
-        directory = _result(str(analysis_path.parent.relative_to(root)))
-        analysis = _read(_safe(directory, 'analysis.json'), 8 * 1024 * 1024)
-        config = _result_config_view(_read(_safe(directory, 'config.json')))
-        authored = _result_source(directory)
-        arrays = _equity_arrays(directory) if _safe(directory, 'balance_and_equity.npz').is_file() else None
-        items.append(summarize_native_result(directory, config, authored, analysis, arrays,
-            config_name=directory.relative_to(root).parts[0], display_name=str(directory.relative_to(root)),
-            modified=dt.datetime.fromtimestamp(analysis_path.stat().st_mtime).isoformat()))
+        try:
+            directory = _result(str(analysis_path.parent.relative_to(root)))
+            analysis = _read(_safe(directory, 'analysis.json'), 8 * 1024 * 1024)
+            config = _result_config_view(_read(_safe(directory, 'config.json')))
+            authored = _result_source(directory)
+            arrays = _equity_arrays(directory) if _safe(directory, 'balance_and_equity.npz').is_file() else None
+            items.append(summarize_native_result(directory, config, authored, analysis, arrays,
+                config_name=directory.relative_to(root).parts[0], display_name=str(directory.relative_to(root)),
+                modified=dt.datetime.fromtimestamp(analysis_path.stat().st_mtime).isoformat()))
+        except HTTPException as exc:
+            if exc.status_code not in {400, 404, 413, 422}:
+                raise
+            _log(SERVICE, 'Skipping unreadable PB9 result', level='WARNING', meta={'status': exc.status_code})
+        except (OSError, ValueError, TypeError, KeyError) as exc:
+            _log(SERVICE, 'Skipping unreadable PB9 result', level='WARNING', meta={'error_type': type(exc).__name__})
     return items
 
 

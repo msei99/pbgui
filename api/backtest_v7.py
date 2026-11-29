@@ -53,7 +53,7 @@ from api.archive_helpers import (
     build_archive_score_payload,
     cleanup_empty_parents,
     copy_backtest_result_to_archive,
-    config_version_info,
+    config_version_info as _archive_config_version_info,
     _config_name_from_result,
     detect_liquidation,
     ensure_config_version,
@@ -104,6 +104,16 @@ from ini_settings import apply_metadata
 from file_lock import advisory_file_lock
 
 SERVICE = "BacktestQueueAPI"
+
+
+def config_version_info(config: dict, **kwargs) -> dict:
+    """Translate malformed result envelopes at this authenticated API boundary."""
+    from pb9_result_records import InvalidPB9ResultRecord
+    try:
+        return _archive_config_version_info(config, **kwargs)
+    except InvalidPB9ResultRecord:
+        _log(SERVICE, 'Invalid or unsupported result config envelope', level='WARNING')
+        raise HTTPException(422, 'Invalid or unsupported result config envelope') from None
 ARCHIVE_SERVICE = "ArchiveSync"
 CLEANUP_SERVICE = "HLCVSCleanup"
 ARCHIVE_RETEST_SERVICE = "ArchiveRetest"

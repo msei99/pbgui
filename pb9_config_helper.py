@@ -162,8 +162,8 @@ def check_inline_config(config: dict, expected_schema: str | None = None, *, all
                         # Native file discovery checks the whole list item before
                         # splitting commas; check both representations.
                         for token in [item, *item.split(",")]:
-                            token = token.strip()
-                            if (any(ord(char) < 32 or ord(char) == 127 for char in item)
+                            token = token.strip(' \t\r\n')
+                            if (any(ord(char) < 32 or ord(char) == 127 for char in token)
                                     or token.startswith(("./", "../", "/", "~"))
                                     or "\\" in token or "://" in token
                                     or ".." in token.split("/")

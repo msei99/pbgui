@@ -34,7 +34,7 @@ def test_pb9_routes_are_mounted_with_shared_auth() -> None:
     import httpx
 
     expected = {("/api/pb9/runtime", "GET"), ("/api/pb9/template", "POST"), ("/api/pb9/validate", "POST"),
-                ("/api/pb9/configs", "GET"), ("/api/pb9/configs/load", "POST"), ("/api/pb9/configs/save", "POST"), ("/api/pb9/configs/revision", "POST"), ("/api/pb9/configs/reconcile", "POST"),
+                ("/api/pb9/configs", "GET"), ("/api/pb9/configs/load", "POST"), ("/api/pb9/configs/save", "POST"), ("/api/pb9/configs/revision", "POST"), ("/api/pb9/configs/reconcile", "POST"), ("/api/pb9/configs/delete", "POST"),
                 ("/api/pb9/runtime/paths", "POST"), ("/api/pb9/main_page", "GET")}
     found = set()
     # FastAPI can defer included-router expansion in app.routes. Check auth at

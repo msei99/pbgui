@@ -195,6 +195,42 @@ def _parse_document(data: bytes) -> dict:
     raise PB9ConfigError("invalid_document") from None
 
 
+def delete_pb9_config_file(name: str, expected_revision: str, context: PB9FileContext) -> None:
+    """Delete exact reviewed bytes under the same directory lock as guarded saves.
+
+    No JSON parse or native runtime is needed, so retired/corrupt files remain
+    removable. Noncooperating same-UID writers have the same limits as saves.
+    """
+    try:
+        root = _approved_root(context)
+        filename = _config_name(name)
+        if not isinstance(expected_revision, str) or not re.fullmatch(r'[0-9a-f]{64}', expected_revision):
+            raise PB9ConfigError('invalid_revision')
+        with _root_directory(root) as directory_fd:
+            info = os.fstat(directory_fd)
+            if info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != PRIVATE_DIR_MODE:
+                raise PB9ConfigError('config_directory_not_private')
+            options = ({'cancel_requested': context.cancel_event.is_set, 'timeout': 2}
+                       if context.cancel_event is not None else {})
+            with advisory_directory_lock(directory_fd, **options):
+                with _config_descriptor_at(directory_fd, filename) as file_fd:
+                    _expect_revision(_read_descriptor_bytes(file_fd), expected_revision)
+                    current = os.fstat(file_fd)
+                    latest = os.stat(filename, dir_fd=directory_fd, follow_symlinks=False)
+                    if (current.st_dev, current.st_ino) != (latest.st_dev, latest.st_ino):
+                        raise PB9ConfigError('config_revision_conflict')
+                    _check_cancel(context)
+                    os.unlink(filename, dir_fd=directory_fd)
+                    os.fsync(directory_fd)
+        return
+    except FileNotFoundError:
+        code = 'config_file_not_found'
+    except (OSError, ValueError, RuntimeError) as exc:
+        code = exc.error_codes[0] if isinstance(exc, PB9ConfigError) else 'config_file_unavailable'
+    _log(SERVICE, 'PB9 config delete rejected', level='WARNING', meta={'error_codes': [code]})
+    raise PB9ConfigError(code) from None
+
+
 def inspect_pb9_config_revision(name: str, context: PB9FileContext) -> dict:
     """Read bounded exact-byte provenance without native validation or imports."""
     error = None

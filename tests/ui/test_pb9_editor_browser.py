@@ -134,6 +134,16 @@ def editor(request):
                         fixture.pending.append(route)
                     else:
                         route.fulfill(json={"saved": True, "name": body["name"]})
+            elif path == "/api/pb9/configs/delete":
+                body = route.request.post_data_json
+                stored = fixture.files.get(body['name'])
+                if not stored:
+                    reject(route, 404, 'config_file_not_found')
+                elif stored['revision'] != body['revision']:
+                    reject(route, 409, 'config_revision_conflict')
+                else:
+                    del fixture.files[body['name']]
+                    route.fulfill(json={'deleted': True, 'name': body['name']})
             elif path.endswith("/stream"):
                 route.fulfill(status=204, body="")
             else:
@@ -151,9 +161,11 @@ def editor(request):
 
 
 def _enter(editor):
-    """Open the retained JSON-library preview; the PBv9 menu now opens Run."""
+    """Reach the JSON library using the real PBv9 menu and shared navigation."""
     page = editor.page
-    page.goto("http://pb9.test" + editor.prefix + "/api/pb9/main_page")
+    page.goto("http://pb9.test" + editor.prefix + "/api/services/main_page")
+    page.locator('.nav-group-btn[data-group="pbv9"]').click()
+    page.locator('.nav-item[data-page="v9_editor"]').click()
     editor.expect(page).to_have_url("http://pb9.test" + editor.prefix + "/api/pb9/main_page")
     editor.expect(page.locator("#runtime-status")).to_contain_text("PB9 detected")
     editor.expect(page.locator("#new-template")).to_be_enabled()
@@ -164,6 +176,43 @@ def _draft(editor, name="example.json"):
     editor.page.locator("#new-template").click()
     editor.page.wait_for_function("document.getElementById('config-json').value.includes('v9.0.0')")
     editor.page.locator("#config-name").fill(name)
+
+
+def test_delete_incompatible_file_from_sidebar_without_loading_it(editor):
+    """An incompatible library entry remains removable with an exact revision review."""
+    editor.files['retired.json'] = {'config': {}, 'revision': '1' * 64}
+    editor.load_error = 'incompatible_pb9_config'
+    _enter(editor)
+    page = editor.page
+    page.locator('#sidebar-inner .sb-section').click()
+    editor.expect(page.locator('#message')).to_contain_text('incompatible')
+    page.get_by_role('button', name='Delete retired.json', exact=True).click()
+    editor.expect(page.locator('#pbgui-dialog-accept')).to_be_visible()
+    # Outside clicks cannot dismiss the irreversible-action review.
+    page.locator('#topnav').click(position={'x': 1, 'y': 1}, force=True)
+    editor.expect(page.locator('#pbgui-dialog-accept')).to_be_visible()
+    page.locator('#pbgui-dialog-accept').click()
+    editor.expect(page.locator('#message')).to_contain_text('Deleted retired.json')
+    assert 'retired.json' not in editor.files
+    assert ('/api/pb9/configs/delete', 'POST') in editor.requests
+    assert not editor.errors and not editor.violations
+
+
+def test_delete_rejects_file_changed_during_confirmation_and_keeps_draft(editor):
+    """Reviewing one revision never authorizes deletion of a later external edit."""
+    editor.files['external.json'] = {'config': {}, 'revision': '1' * 64}
+    _enter(editor)
+    _draft(editor)
+    page = editor.page
+    draft = page.locator('#config-json').input_value()
+    page.get_by_role('button', name='Delete external.json', exact=True).click()
+    editor.expect(page.locator('#pbgui-dialog-accept')).to_be_visible()
+    editor.files['external.json']['revision'] = '2' * 64
+    page.locator('#pbgui-dialog-accept').click()
+    editor.expect(page.locator('#message')).to_contain_text('stored file changed')
+    assert 'external.json' in editor.files
+    assert page.locator('#config-json').input_value() == draft
+    assert not editor.errors
 
 
 def _pending(editor):
@@ -228,7 +277,7 @@ def test_automatic_change_and_conflict_keep_draft(editor):
     editor.files["example.json"] = {"config": {"config_version": "v9.0.0", "pbgui": {"name": "Original"}}, "revision": "1" * 64}
     _enter(editor)
     page = editor.page
-    page.locator('#sidebar-inner button').click()
+    page.locator('#sidebar-inner .sb-section').click()
     page.wait_for_function("document.getElementById('config-json').value.includes('Original')")
     editor.files["example.json"] = {"config": {"config_version": "v9.0.0", "pbgui": {"name": "External"}}, "revision": "2" * 64}
     page.evaluate("window.dispatchEvent(new Event('focus'))")
@@ -294,7 +343,7 @@ def test_late_load_cannot_replace_typing(editor):
     _enter(editor)
     page = editor.page
     editor.delay = "load"
-    page.locator('#sidebar-inner button').click()
+    page.locator('#sidebar-inner .sb-section').click()
     pending = _pending(editor)
     draft = '{"config_version":"v9.0.0","pbgui":{"name":"Newer local text"}}'
     page.locator("#config-json").fill(draft)
@@ -326,7 +375,7 @@ def test_sidebar_bounds_and_focus_remain_current_across_automatic_update(editor)
     editor.files[long_name] = {"config": {"config_version": "v9.0.0", "pbgui": {"name": "Old"}}, "revision": "1" * 64}
     _enter(editor)
     page = editor.page
-    page.locator('#sidebar-inner button').click()
+    page.locator('#sidebar-inner .sb-section').click()
     page.wait_for_function("document.getElementById('config-json').value.includes('Old')")
     page.locator("#config-json").focus()
     page.evaluate("document.getElementById('config-json').setSelectionRange(8,12)")
@@ -404,7 +453,7 @@ def test_unchanged_open_document_uses_revision_reads_not_native_loads(editor):
     editor.files["example.json"] = {"config": {"config_version": "v9.0.0"}, "revision": "1" * 64}
     _enter(editor)
     page = editor.page
-    page.locator('#sidebar-inner button').click()
+    page.locator('#sidebar-inner .sb-section').click()
     page.wait_for_function("document.getElementById('config-json').value.includes('v9.0.0')")
     original = len([path for path, _method in editor.requests if path == "/api/pb9/configs/load"])
     for _ in range(3):
@@ -427,7 +476,7 @@ def test_save_that_never_arrives_finishes_reconciliation_and_allows_manual_retry
     _enter(editor)
     page = editor.page
     if existing:
-        page.locator('#sidebar-inner button').click()
+        page.locator('#sidebar-inner .sb-section').click()
         page.wait_for_function("document.getElementById('config-json').value.includes('Before')")
         page.locator("#config-json").fill('{"config_version":"v9.0.0","pbgui":{"name":"My draft"}}')
     else:
