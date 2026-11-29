@@ -1260,7 +1260,7 @@
       var sides = Array.isArray(entry.sides)
         ? entry.sides.filter(function(side) { return !!side; })
         : [];
-      var sideLabel = sides.length ? (' [' + sides.join('/') + ']') : '';
+      var sideLabel = entry.purpose ? (' [' + entry.purpose + ']') : (sides.length ? (' [' + sides.join('/') + ']') : '');
       var title = escapeHtml((entry.coin || '?') + sideLabel + (entry.exchange ? (' on ' + entry.exchange) : ''));
       var meta = [];
       if (entry.symbol) meta.push(String(entry.symbol));
@@ -1334,6 +1334,53 @@
     return html;
   }
 
+  function normalizeMarketDataRequest(value) {
+    if (!value || typeof value !== 'object' || !Array.isArray(value.exchanges) ||
+        !value.exchanges.length || value.exchanges.length > 16) throw new Error('Invalid Market Data request');
+    function day(text) {
+      if (typeof text !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(text) ||
+          !Number.isFinite(Date.parse(text)) || new Date(text).toISOString().slice(0, 10) !== text) {
+        throw new Error('Invalid Market Data dates');
+      }
+      return text;
+    }
+    var start = day(value.start_date), end = day(value.end_date);
+    if (start > end) throw new Error('Invalid Market Data date range');
+    var seen = new Set();
+    var exchanges = value.exchanges.map(function(row) {
+      if (!row || typeof row.exchange !== 'string' || !/^[a-z][a-z0-9_]{0,39}$/.test(row.exchange) ||
+          seen.has(row.exchange) || !Array.isArray(row.coins) || row.coins.length > 1000) throw new Error('Invalid Market Data selection');
+      seen.add(row.exchange);
+      var coins = row.coins.map(function(coin) {
+        if (typeof coin !== 'string' || !coin.length || coin.length > 128 || coin !== coin.trim() || /[\x00-\x1f\x7f]/.test(coin)) throw new Error('Invalid Market Data coin');
+        return coin;
+      });
+      return {exchange: row.exchange, coins: Array.from(new Set(coins))};
+    });
+    var source = value.source_dir == null ? '' : value.source_dir;
+    if (typeof source !== 'string' || source.length > 4096 || /[\x00-\x1f\x7f]/.test(source)) throw new Error('Invalid Market Data source');
+    var result = {start_date: start, end_date: end, source_dir: source, exchanges: exchanges};
+    if (JSON.stringify(result).length > 24000) throw new Error('Market Data selection is too large to open; select fewer coins.');
+    return result;
+  }
+
+  function readMarketDataRequest(search) {
+    var raw = new URLSearchParams(search).get('ohlcv_request');
+    if (raw === null) return null;
+    if (raw.length > 24000) throw new Error('Market Data selection is too large');
+    return normalizeMarketDataRequest(JSON.parse(raw));
+  }
+
+  function marketDataRequestUrl(apiBase, value) {
+    var base = new URL(apiBase, window.location.href);
+    var index = base.pathname.lastIndexOf('/api/');
+    if (base.origin !== window.location.origin || index < 0) throw new Error('Invalid Market Data destination');
+    var url = new URL(base.pathname.slice(0, index) + '/api/market-data/main_page', window.location.origin);
+    url.searchParams.set('ohlcv_request', JSON.stringify(normalizeMarketDataRequest(value)));
+    url.hash = 'best1m-panel';
+    return url.href;
+  }
+
   function renderOhlcvPreflightPanel(target, model) {
     var panel = resolveElement(target);
     if (!panel) return null;
@@ -1359,7 +1406,8 @@
 
     var job = model.job || null;
     var jobRunning = job && (job.status === 'queued' || job.status === 'running');
-    var preloadDisabled = !summary.preload_supported || jobRunning;
+    var marketDataAction = payload.runtime === 'pb9' && payload.market_data;
+    var preloadDisabled = marketDataAction ? Boolean(model.stale) : (!summary.preload_supported || jobRunning);
     var preloadBtnClass = jobRunning ? 'sb-btn info' : 'sb-btn info';
     var sourceLabel = request.source_dir || ((payload.runtime === 'pb9' ? 'PB9' : payload.runtime === 'pb8' ? 'PB8' : 'PB7') + ' native OHLCV store');
     var chipKind = getOhlcvPreflightChipKind(summary.overall_status);
@@ -1380,7 +1428,7 @@
     html += '</div>';
 
     html += '<div class="sb-preview-actions">';
-    html += '<button type="button" class="' + preloadBtnClass + '" data-action="preload"' + (preloadDisabled ? ' disabled' : '') + '>' +
+    html += '<button type="button" class="' + preloadBtnClass + '" data-action="' + (marketDataAction ? 'market-data' : 'preload') + '"' + (preloadDisabled ? ' disabled' : '') + '>' +
       escapeHtml(jobRunning ? '⏳ Preload running...' : (summary.preload_label || 'Preload OHLCV Data')) +
     '</button>';
     if (summary.preload_detail) {
@@ -1992,7 +2040,15 @@
         var target = event.target && event.target.closest ? event.target.closest('[data-action]') : null;
         if (!target) return;
         var action = target.getAttribute('data-action');
-        if (action === 'preload' && !target.disabled) {
+        if (action === 'market-data' && !target.disabled) {
+          event.preventDefault();
+          if (isStale) return;
+          try {
+            window.open(marketDataRequestUrl(apiBase, cachedPayload.market_data), '_blank', 'noopener');
+          } catch (error) {
+            renderMessage('error', 'OHLCV Readiness', error.message);
+          }
+        } else if (action === 'preload' && !target.disabled) {
           event.preventDefault();
           api.startPreload().catch(function() {});
         } else if (action === 'stop') {
@@ -3495,6 +3551,9 @@
     renderOhlcvPreviewPanel: renderOhlcvPreviewPanel,
     createOhlcvPreviewController: createOhlcvPreviewController,
     renderOhlcvPreflightPanel: renderOhlcvPreflightPanel,
+    normalizeMarketDataRequest: normalizeMarketDataRequest,
+    readMarketDataRequest: readMarketDataRequest,
+    marketDataRequestUrl: marketDataRequestUrl,
     createOhlcvPreflightController: createOhlcvPreflightController,
     createMultiselectController: createMultiselectController,
     setFixedValidationStatus: setFixedValidationStatus,

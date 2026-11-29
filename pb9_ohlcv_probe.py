@@ -125,6 +125,8 @@ def build(config: dict, repo: Path, *, work: Path, metadata_roots=(), start_date
         return {side: values.get(side, []) for side in enabled_sides(prepared)}
 
     modules["approved_sources"] = approved_sources
+    if not start_dates:
+        modules["reference_coins"] = ["BTC"]
     modules["minimum_coin_age_days"] = lambda cfg: max((age_days(cfg, side) for side in enabled_sides(cfg)), default=0)
     modules["coin_minimum_age_ms"] = lambda cfg, sides: int(min((age_days(cfg, side) for side in sides), default=0) * 86_400_000)
     # Metadata lookup owns a disposable working directory. Candle coverage

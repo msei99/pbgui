@@ -3298,6 +3298,7 @@
       </section>
 
       <section class="content-panel" id="best1m-panel" hidden>
+        <article class="panel-card" id="ohlcv-editor-request" hidden></article>
         <article class="panel-card best1m-shell best1m-panel-generic" id="best1m-generic-panel" hidden>
           <div id="best1m-feedback" class="callout" hidden></div>
           <div id="best1m-generic-wrap">
@@ -3610,7 +3611,7 @@
   <script src="/app/pbgui_nav.js?v=%%NAV_HASH%%"></script>
   <script src="/app/js/log_viewer_panel.js?v=50"></script>
   <script src="/app/js/pbgui_dialogs.js?v=12"></script>
-  <script src="/app/js/editor_shared.js?v=32"></script>
+  <script src="/app/js/editor_shared.js?v=33"></script>
   <script src="/app/plotly.min.js?v=1"></script>
   <script>
     (function () {
@@ -7392,6 +7393,11 @@
           if (!confirmed || requestId !== contextExchangeRequestId) return;
         }
         uiState.contextExchange = meta.key;
+        if (typeof ohlcvEditorRequest !== 'undefined' && ohlcvEditorRequest) {
+          var contextUrl = new URL(window.location.href);
+          contextUrl.searchParams.set('exchange', meta.key);
+          window.history.replaceState(null, '', contextUrl.href);
+        }
         var pageExchange = document.getElementById('page-exchange');
         if (pageExchange) pageExchange.value = meta.key;
         try {
@@ -7662,11 +7668,58 @@
         });
       }
 
+      var ohlcvEditorRequest = null;
+      var ohlcvEditorRequestApplied = new Set();
+
+      function renderOhlcvEditorRequest() {
+        var panel = document.getElementById('ohlcv-editor-request');
+        if (!panel || !ohlcvEditorRequest) return;
+        panel.hidden = false;
+        panel.replaceChildren();
+        var title = document.createElement('h3');
+        title.textContent = 'Required editor history (including warmup)';
+        panel.appendChild(title);
+        var note = document.createElement('p');
+        note.className = 'note';
+        note.style.overflowWrap = 'anywhere';
+        note.textContent = ohlcvEditorRequest.start_date + ' → ' + ohlcvEditorRequest.end_date +
+          '. BTC is included as the cloud reference. Review the selection below and queue the history yourself; nothing starts automatically.' +
+          (ohlcvEditorRequest.source_dir ? ' Editor source: ' + ohlcvEditorRequest.source_dir + '. Market Data writes to the configured PBGui store; a custom editor source must be supplied separately.' : '');
+        panel.appendChild(note);
+        ohlcvEditorRequest.exchanges.forEach(function(row) {
+          var button = document.createElement('button');
+          button.type = 'button';
+          button.className = 'btn secondary';
+          button.textContent = row.exchange;
+          button.disabled = !exchangeOptions.some(function(item) { return item.key === row.exchange; });
+          button.addEventListener('click', function() { setContextExchange(row.exchange); });
+          panel.appendChild(button);
+          var coins = document.createElement('p');
+          coins.className = 'note';
+          coins.style.overflowWrap = 'anywhere';
+          coins.textContent = row.coins.join(', ') || 'No listed coins';
+          panel.appendChild(coins);
+        });
+      }
+
+      function applyOhlcvEditorRequest(exchange) {
+        if (!ohlcvEditorRequest || ohlcvEditorRequestApplied.has(exchange)) return;
+        var row = ohlcvEditorRequest.exchanges.find(function(item) { return item.exchange === exchange; });
+        if (!row) return;
+        ohlcvEditorRequestApplied.add(exchange);
+        best1mState.selectedCoins = new Set(row.coins.filter(function(coin) { return best1mState.enabledCoins.indexOf(coin) >= 0; }));
+        document.getElementById('best1m-start-date').value = ohlcvEditorRequest.start_date;
+        document.getElementById('best1m-end-date').value = ohlcvEditorRequest.end_date;
+        var missing = row.coins.filter(function(coin) { return !best1mState.selectedCoins.has(coin); });
+        if (missing.length) setBest1mFeedback('Requested coins are not available for build yet: ' + missing.join(', ') + '. Check Coin Data and Market Data settings for this exchange.', 'warning');
+      }
+
       function mountHyperliquidDataActions(section, forceReload) {
         var frame = document.getElementById('best1m-hyperliquid-frame');
         if (!frame) return;
         var targetSection = section === 'download' ? 'download' : 'build';
         var nextSrc = apiUrl('/data-actions/hyperliquid') + '?section=' + encodeURIComponent(targetSection);
+        if (ohlcvEditorRequest) nextSrc += '&ohlcv_request=' + encodeURIComponent(JSON.stringify(ohlcvEditorRequest));
         if (forceReload || frame.dataset.src !== nextSrc) {
           frame.dataset.src = nextSrc;
           frame.src = nextSrc;
@@ -7707,6 +7760,7 @@
         }));
 
         best1mState.selectedCoins = new Set(nextSelected);
+        applyOhlcvEditorRequest(exchangeKey);
         resetBest1mDragSelection();
         renderBest1mCoinPicker();
         renderBest1mDistributedHosts();
@@ -7714,7 +7768,7 @@
         if (queueButton) queueButton.disabled = !coins.length;
         if (!coins.length) {
           setBest1mFeedback(payload.empty_message || 'No available coins found for this exchange. Refresh CoinData first.', 'warning');
-        } else {
+        } else if (!ohlcvEditorRequest) {
           clearBest1mFeedback();
         }
       }
@@ -7795,6 +7849,10 @@
         var startDate = inputDayToBest1m(document.getElementById('best1m-start-date').value);
         var endDate = inputDayToBest1m(document.getElementById('best1m-end-date').value);
         var selectedCoins = getBest1mSelectedCoins();
+        if (ohlcvEditorRequest && !selectedCoins.length) {
+          setBest1mFeedback('Select the requested coins before queueing; an empty selection would build all available coins.', 'warning');
+          return;
+        }
         var distributedEnabled = meta.key === 'bitget' && Boolean(document.getElementById('best1m-distributed-enabled').checked);
         var distributedHosts = distributedEnabled ? getBest1mSelectedDistributedHosts() : [];
         if (distributedEnabled && !distributedHosts.length) {
@@ -9314,6 +9372,11 @@
       }
 
       function setActivePanel(panelId) {
+        if (ohlcvEditorRequest) {
+          var panelUrl = new URL(window.location.href);
+          panelUrl.hash = panelId;
+          window.history.replaceState(null, '', panelUrl.href);
+        }
         var activeLabel = 'Overview';
         sectionButtons.forEach(function (item) {
           var button = item.buttonId ? document.getElementById(item.buttonId) : null;
@@ -10058,6 +10121,7 @@
           void error;
         }
         if (panelId === 'actions-panel') panelId = 'settings-panel';
+        if (ohlcvEditorRequest) panelId = window.location.hash.slice(1) || 'best1m-panel';
         if (!document.getElementById(panelId)) panelId = 'settings-panel';
         setActivePanel(panelId);
       }
@@ -10073,14 +10137,29 @@
       installBest1mJobMonitorFrameAutoResize();
       bindSectionButtons();
       bindActions();
-      restorePanel();
+      try {
+        ohlcvEditorRequest = window.PBGuiEditorShared.readMarketDataRequest(window.location.search);
+      } catch (error) {
+        showToast('Could not restore editor history request: ' + error.message, 'error');
+      }
       try {
         uiState.contextExchange = window.localStorage.getItem(contextExchangeKey) || 'hyperliquid';
       } catch (error) {
         uiState.contextExchange = 'hyperliquid';
       }
       settingsState.exchange = uiState.contextExchange;
+      if (ohlcvEditorRequest) {
+        var requestedExchange = new URLSearchParams(window.location.search).get('exchange');
+        var firstRequestedExchange = ohlcvEditorRequest.exchanges.find(function(row) {
+          return exchangeOptions.some(function(item) { return item.key === row.exchange; });
+        });
+        if (requestedExchange && exchangeOptions.some(function(item) { return item.key === requestedExchange; })) {
+          uiState.contextExchange = requestedExchange;
+        } else if (firstRequestedExchange) uiState.contextExchange = firstRequestedExchange.exchange;
+        renderOhlcvEditorRequest();
+      }
       setContextExchange(uiState.contextExchange);
+      restorePanel();
       refreshStatuses();
     }());
   </script>

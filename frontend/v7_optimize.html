@@ -2894,7 +2894,7 @@ input.cloud-invalid, select.cloud-invalid { border-color:#ef4444 !important; out
 <div id="toast-stack"></div>
 <div id="data-tip-tooltip"></div>
 
-<script src="/app/js/editor_shared.js?v=32"></script>
+<script src="/app/js/editor_shared.js?v=33"></script>
 <script src="/app/js/date_overwrite.js?v=2"></script>
 <link rel="stylesheet" href="/app/css/scenario_visual_editor.css?v=9">
 <script src="/app/js/scenario_visual_editor.js?v=24"></script>
@@ -9593,7 +9593,10 @@ async function optFetchV7Json(path, opts) {
   opts.credentials = 'same-origin';
   var response = await fetch(v7Base + path, opts);
   var data = await response.json();
-  if (!response.ok) throw new Error((data && data.detail) || response.statusText || 'Request failed');
+  if (!response.ok) {
+    var detail = data && data.detail;
+    throw new Error((detail && typeof detail === 'object' ? detail.message : detail) || response.statusText || 'Request failed');
+  }
   return data;
 }
 
@@ -9649,7 +9652,7 @@ async function loadOptSymbols(cfg, opts) {
       });
       symbolResults = [{ status: 'fulfilled', value: resolverResult }];
     } catch (error) {
-      if (requestSeq === _optSymbolsLoadSeq) toast('PB8 market resolver error: ' + error.message, 'err');
+      if (requestSeq === _optSymbolsLoadSeq) toast((optimizeEditorAdapter.isV9 ? 'PB9 market resolver error: ' : 'PB8 market resolver error: ') + error.message, 'err');
       return;
     }
   } else {

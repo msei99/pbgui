@@ -485,3 +485,9 @@ Während der ersten Max-Startgruppe zeigt das Log-Dashboard **Preparing initial 
 Die gemeinsame exakte Hypervolumen-Prüfung unterstützt derzeit ein bis drei
 Optimierungsziele. Bei mehr Zielen liefert sie keine automatische
 Stagnationsentscheidung.
+
+### Fehlende Historie nach einer Neuinstallation vorbereiten
+
+Readiness prüft zusätzlich **BTC reference** auf jeder ausgewählten Börse für den Cloud-Export, einschließlich Warmup. BTC wird nicht in die Trading-Auswahl aufgenommen. **Use Market Data** öffnet den vorhandenen Builder in einem separaten Tab mit den benötigten Coins, Börsen und Daten; der Optimizer-Entwurf bleibt offen. Wähle die Börsen in der Anforderungskarte und prüfe/starte ihre Historienaufträge. Das Öffnen startet weder Download noch GPU-Miete. Market Data schreibt in seinen konfigurierten PBGui-Datenspeicher; eigene externe Editor-Quellen müssen separat versorgt werden. Offline auszuschalten lädt beim Vast-Export keine fehlenden Kerzen nach.
+
+Warte, bis PB9 installiert ist und Coin Data die Märkte geladen hat. Marktmetadaten und Kerzenhistorie sind getrennte Voraussetzungen. Resolverfehler unterscheiden fehlende Metadaten, eine nicht verfügbare Runtime und native Resolverfehler; Stufen-/Kategorieangaben im Log geben keine Config-Inhalte preis.

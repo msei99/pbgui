@@ -573,3 +573,9 @@ Inventar-Löschaktionen und Job-Aktionen verhindern doppelte Anfragen. Gelöscht
 Save Settings sendet jeweils nur eine Anfrage. Änderungen während eines laufenden Speichervorgangs bleiben im Formular erhalten und können danach gespeichert werden.
 
 Nach dem Speichern einer TradFi-Symbolzuordnung schließt sich der Editor und die aktualisierte Zeile bleibt ausgewählt. Während der Anfrage ist die Schaltfläche Speichern deaktiviert.
+
+## Anforderungen aus PB9 Readiness
+
+**Use Market Data** in PB9 Backtest/Optimize Readiness öffnet **Build Best 1m** in einem separaten Tab. Eine Anforderungskarte zeigt Börsen, benötigte Coins (einschließlich BTC-Cloud-Referenz), Quelle und Zeitraum mit Warmup. Die Börsenknöpfe wählen den vorhandenen Kontext; Bybit und die anderen allgemeinen Builder sowie der eingebettete Hyperliquid-Builder übernehmen Coin-Auswahl und Daten. Prüfe und starte die Historie mit den normalen Bedienelementen. Beim Öffnen startet kein Download. Nicht verfügbare Coins werden gemeldet; eine leere übernommene Auswahl kann nicht versehentlich alle Coins einreihen. Eigene Editor-Quellen werden nicht automatisch geändert oder befüllt.
+
+Browser-Neuladen erhält Anforderung, Börse und Bereich. Bei der Rückkehr zum ursprünglichen Readiness-Fenster aktualisiert sich die Prüfung automatisch. Coin Datas Markt-Erkennung lädt keine OHLCV-Historie.

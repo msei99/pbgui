@@ -573,3 +573,9 @@ Inventory deletion and job actions reject duplicate clicks while pending. Deleti
 Save Settings accepts only one request at a time. Edits made while a save is pending remain in the form and can be saved afterward.
 
 After saving a TradFi symbol mapping, the editor closes and the updated row remains selected. The Save button is disabled while the request is in progress.
+
+## Requests from PB9 Readiness
+
+**Use Market Data** in PB9 Backtest/Optimize Readiness opens **Build Best 1m** in a separate tab. A request card lists exchanges, required coins (including the BTC cloud reference), the source and dates including warmup. Exchange buttons select the existing exchange context; Bybit and the other generic builders, and the embedded Hyperliquid builder, receive the requested coin selection and dates. Review and queue the history using their normal controls. Nothing downloads on entry. Unavailable coins are reported; an empty imported selection cannot accidentally queue all coins. Custom editor sources are not changed or populated automatically.
+
+Browser reload retains the request and active exchange/panel. Returning to the original open Readiness panel updates the check automatically. Coin Data market discovery does not download OHLCV history.

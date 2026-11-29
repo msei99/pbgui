@@ -261,6 +261,7 @@ def _compact(entry: dict[str, Any]) -> dict[str, Any]:
         "sides",
         "symbol",
         "effective_start_date",
+        "purpose",
         "catalog_bounds",
         "persistent_gap",
     )
@@ -503,6 +504,10 @@ async def _build(payload: dict[str, Any], modules=None, diagnostic=None, *, cach
     _set_start_date_stage(diagnostic, "configuration")
     approved = approved_sources(config) if "approved_sources" in modules else require_live_value(config, "approved_coins")
     coin_sides = _collect_coin_sides(approved)
+    trading_coins = set(coin_sides)
+    reference_coins = set(modules.get("reference_coins", ())) if coin_sides and not include_start_date_options else set()
+    for coin in reference_coins:
+        coin_sides.setdefault(coin, [])
     coins = sorted(coin_sides)
     coins_mode = "all" if uses_all_coins else "explicit"
     if include_start_date_options:
@@ -534,7 +539,7 @@ async def _build(payload: dict[str, Any], modules=None, diagnostic=None, *, cach
         "catalog_present": catalog is not None,
     }
     universe = {
-        "coin_count": len(coins),
+        "coin_count": len(trading_coins),
         "coins_mode": coins_mode,
         "exchange_count": len(exchanges),
     }
@@ -602,6 +607,8 @@ async def _build(payload: dict[str, Any], modules=None, diagnostic=None, *, cach
                     "sides": list(coin_sides.get(coin, [])),
                     "effective_start_date": modules["ts_to_date"](effective_start_ts),
                 }
+                if coin in reference_coins:
+                    entry["purpose"] = "BTC reference"
                 if not manager.has_coin(coin):
                     entry.update(
                         status="missing_market",
@@ -769,6 +776,11 @@ async def _build(payload: dict[str, Any], modules=None, diagnostic=None, *, cach
             entries = entries_by_coin.get(coin, [])
             if not entries:
                 continue
+            if coin in reference_coins:
+                best_entries.extend(entries)
+                for entry in entries:
+                    best_counts[entry["status"]] += 1
+                continue
             best = min(entries, key=lambda item: (STATUS_RANK.get(str(item.get("status")), 999), item.get("exchange") or ""))
             best_entries.append(best)
             best_counts[best["status"]] += 1
@@ -807,6 +819,21 @@ async def _build(payload: dict[str, Any], modules=None, diagnostic=None, *, cach
         "requirements": requirements,
         "notes": notes,
     }
+    if "reference_coins" in modules and not include_start_date_options:
+        result["market_data"] = {
+            "start_date": request["effective_start_date"][:10],
+            "end_date": end_date[:10],
+            "source_dir": request["source_dir"],
+            "exchanges": [
+                {"exchange": str(exchange), "coins": sorted({
+                    coin for coin, entries in entries_by_coin.items()
+                    if any(entry.get("requested_exchange") == str(exchange)
+                           and entry.get("status") != "missing_market" for entry in entries)
+                })}
+                for exchange in exchanges
+            ],
+        }
+        result["notes"].append("BTC reference candles are checked on every selected exchange for cloud export, including warmup. They are not added to the trading coin selection.")
     if include_start_date_options:
         result["start_date_options"] = _build_start_date_options(
             entries_by_coin,

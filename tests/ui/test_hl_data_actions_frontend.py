@@ -229,6 +229,7 @@ def test_queue_submissions_render_http_errors_instead_of_false_success() -> None
         var API_BASE = '/api';
         var dlSelected = new Set(), dlCoins = ['BTC'];
         var buildSelected = new Set(), buildCoins = ['BTC'];
+        var editorHistoryRequest = null;
         let response;
         async function fetch() {{ return response; }}
         {functions}

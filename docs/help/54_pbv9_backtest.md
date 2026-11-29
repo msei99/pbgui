@@ -142,3 +142,7 @@ The existing reviewed PB8-to-PB9 converter uses the installed official converter
 and must produce this current layout. It creates an unsaved draft; it does not
 convert existing PB9 development configs. Update the separate PB9 runtime if the
 editor reports that its native template is too old.
+
+### Readiness and Market Data
+
+**Use Market Data** opens the existing history builder in a separate tab with the requested exchanges, coins and warmup dates, preserving the open editor. The request also shows BTC reference candles required for cloud export, separately from trading coins. Review the existing build controls for each exchange; nothing is queued automatically. Market Data writes to its configured PBGui store, not an arbitrary custom editor source.

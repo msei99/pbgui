@@ -35,16 +35,24 @@ def validate_selection(exchanges, identifiers):
 
 def get_market_identifiers(paths, exchanges, identifiers, cancel_event, *, coindata=None):
     """Reuse PB9's bounded, cancellable helper with an owned temporary cache view."""
-    from pb9_config import _config_operation
+    from pb9_config import PB9ConfigError, _config_operation
     from pb9_backtest_runtime import prepare_market_metadata
+    from logging_helpers import human_log as _log
 
     exchanges, identifiers = validate_selection(exchanges, identifiers)
     selected = [value for value in identifiers if value.lower() != "all"]
     metadata_roots = [str(Path(paths[key]).expanduser().resolve()) for key in ('pb7dir','pb8dir') if paths.get(key)]
     with TemporaryDirectory(prefix="pbgui-pb9-markets-") as work:
         config = {'backtest':{'offline':True,'exchanges':exchanges,'ohlcv_source_dir':str(ROOT/'data/ohlcv')}}
-        prepare_market_metadata(Path(work), config, Path(coindata) if coindata is not None else ROOT/'data/coindata',
-                                Path(paths['pb9dir']), metadata_roots)
+        try:
+            prepare_market_metadata(Path(work), config, Path(coindata) if coindata is not None else ROOT/'data/coindata',
+                                    Path(paths['pb9dir']), metadata_roots)
+        except (ValueError, OSError) as exc:
+            _log(SERVICE, "PB9 market lookup could not prepare cached Coin Data metadata", level="ERROR",
+                 meta={"stage": "market_metadata", "error_codes": ["market_metadata_missing"],
+                       "kind": type(exc).__name__ if type(exc) in (ValueError, OSError, FileNotFoundError, PermissionError) else "metadata_error",
+                       "exchanges": exchanges})
+            raise PB9ConfigError("market_metadata_missing") from None
         response = _config_operation("market_identifiers", paths['pb9dir'], paths['pb9venv'],
             {key:value for key,value in paths.items() if not key.startswith('pb9')}, timeout=60,
             cancel_event=cancel_event, probe_context={"work_dir":work,

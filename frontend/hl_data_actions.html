@@ -469,6 +469,7 @@
     }
 </style>
 
+<script src="/app/js/editor_shared.js?v=33"></script>
 <div id="__HLDA_ROOT__" class="hlda-root"
     data-api-base="%%API_BASE_ATTR%%" data-base-prefix="%%BASE_PREFIX_ATTR%%" data-initial-section="">
 
@@ -528,6 +529,9 @@
     var dlDragStart = null, dlDragSelecting = false, dlDragMode = null;
     var buildCoins = [], buildSelected = new Set(), buildFilter = '', buildTradfiOnly = false, buildNoLocalData = false;
     var buildCoinsWithDownloadedHistory = new Set();
+    var editorHistoryRequest = null, editorHistoryApplied = false;
+    try { editorHistoryRequest = window.PBGuiEditorShared.readMarketDataRequest(window.location.search); }
+    catch (error) { editorHistoryApplied = true; }
     var buildEmptyReason = '', buildRetryable = false, buildRetryExhausted = false;
     var buildInfoRetryTimer = null, initGeneration = 0;
     var buildDragStart = null, buildDragSelecting = false, buildDragMode = null;
@@ -1141,6 +1145,17 @@
             '\x3Cdiv class="hlda-msg" id="' + P + 'build-msg"\x3E\x3C/div\x3E' +
             renderJobMonitorHTML('build');
         buildFilter = '';
+        if (editorHistoryRequest && !editorHistoryApplied) {
+            var row = editorHistoryRequest.exchanges.find(function(item) { return item.exchange === 'hyperliquid'; });
+            if (row) {
+                buildSelected = new Set(row.coins.filter(function(coin) { return buildCoins.indexOf(coin) >= 0; }));
+                $('build-sd').value = editorHistoryRequest.start_date;
+                $('build-ed').value = editorHistoryRequest.end_date;
+                var missing = row.coins.filter(function(coin) { return !buildSelected.has(coin); });
+                if (missing.length) showMsg('build', 'warning', 'Requested coins are not eligible yet: ' + missing.join(', ') + '. Check Market Data settings and available source history.');
+            }
+            editorHistoryApplied = true;
+        }
         renderBuildCoinPicker();
     }
 
@@ -1670,7 +1685,8 @@
         var btn=$('build-btn'), lo=$('build-lo');
         btn.disabled=true; lo.classList.add('active'); hideMsg('build');
         try {
-            var coins = buildSelected.size===0||buildSelected.size===buildCoins.length ? ['All'] : Array.from(buildSelected);
+            if (editorHistoryRequest && !buildSelected.size) { showMsg('build','warning','Select the requested coins before queueing; an empty selection would build all coins.'); return; }
+            var coins = !editorHistoryRequest && (buildSelected.size===0||buildSelected.size===buildCoins.length) ? ['All'] : Array.from(buildSelected);
             var sd=inputToDay($('build-sd')?$('build-sd').value:''), ed=inputToDay($('build-ed')?$('build-ed').value:'');
             if (sd&&ed&&ed < sd) { showMsg('build','error','Start date must be on or before End date.'); return; }
             var resp = await fetch(API_BASE + '/heatmap/queue-build-ohlcv', authOptions({

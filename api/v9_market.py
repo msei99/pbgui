@@ -6,6 +6,8 @@ from api.auth import SessionToken, require_auth
 from api import editor_market_data as markets
 from api.pb9 import _execute, _request_envelope
 from pb9_market import get_market_identifiers, validate_selection
+from pb9_config import PB9ConfigError
+from logging_helpers import human_log as _log
 
 SERVICE = 'V9Instances'
 router = APIRouter()
@@ -14,7 +16,6 @@ router = APIRouter()
 def _operation(operation, cancel_event, payload):
     """Read published mappings in the existing bounded PB9 request owner."""
     if cancel_event.is_set():
-        from pb9_config import PB9ConfigError
         raise PB9ConfigError('helper_cancelled')
     keys = {'symbols': {'exchange'}, 'tags': {'exchange'},
             'status': {'exchanges', 'coins'},
@@ -29,7 +30,33 @@ def _operation(operation, cancel_event, payload):
     if operation == 'tags':
         return {'tags': markets.tags(body['exchange'])}
     from api.pb9 import _read_paths
-    catalog = get_market_identifiers(_read_paths(), exchanges, identifiers, cancel_event)
+    try:
+        catalog = get_market_identifiers(_read_paths(), exchanges, identifiers, cancel_event)
+    except HTTPException:
+        raise
+    except PB9ConfigError as exc:
+        messages = {
+            'market_metadata_missing': 'PB9 market metadata is unavailable. Wait for Coin Data to finish loading the selected exchanges; check PBCoinData.log if it fails.',
+            'runtime_not_detected': 'PB9 is not installed or its installation is incomplete. Check Install/Update PB9 on the local master.',
+            'runtime_upgrade_required': 'Update PB9 on the local master before using the market resolver.',
+            'native_metadata_failed': 'The native PB9 market resolver failed. Check the metadata stage and error category in PBGui.log; update PB9 if its resolver API is incompatible.',
+        }
+        code = exc.error_codes[0]
+        if code not in messages:
+            raise
+        _log(SERVICE, 'PB9 market lookup unavailable', level='WARNING',
+             meta={'operation': operation, 'error_codes': [code], **exc.diagnostic})
+        raise HTTPException(503, messages[code], headers={
+            'Cache-Control': 'no-store', 'X-PBGUI-Error-Codes': code}) from None
+    except Exception as exc:
+        # Exception text may contain URLs, credentials or arbitrary native output.
+        # Fixed stage and exception class locate the failure without exposing it.
+        _log(SERVICE, 'PB9 market lookup failed', level='ERROR',
+             meta={'operation': operation, 'stage': 'market_catalog',
+                   'kind': type(exc).__name__[:80], 'error_codes': ['market_lookup_failed']})
+        raise HTTPException(503,
+            'PB9 market lookup failed. Check the market_catalog diagnostic in PBGui.log and the selected exchange metadata.',
+            headers={'Cache-Control': 'no-store', 'X-PBGUI-Error-Codes': 'market_lookup_failed'}) from None
     if operation == 'status':
         return catalog
     exchange = body['exchange']

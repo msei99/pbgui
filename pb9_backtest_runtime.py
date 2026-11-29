@@ -123,11 +123,13 @@ def _public_metadata(root: Path, relative: Path, *, version=False):
             descriptors.append(descriptor)
         descriptor = os.open(relative.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=descriptor)
         descriptors.append(descriptor)
-        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+        metadata_stat = os.fstat(descriptor)
+        limit = 128 * 1024 * 1024
+        if not stat.S_ISREG(metadata_stat.st_mode) or metadata_stat.st_size > limit:
             return None
         with os.fdopen(os.dup(descriptor), 'rb') as stream:
-            raw = stream.read(32 * 1024 * 1024 + 1)
-        if len(raw) > 32 * 1024 * 1024:
+            raw = stream.read(limit + 1)
+        if len(raw) > limit:
             return None
         value = int(raw.strip()) if version else json.loads(raw)
         return value if (isinstance(value, int) and value > 0 if version else isinstance(value, dict)) else None

@@ -592,8 +592,8 @@ def handle(request: dict) -> dict:
                 resolver_file = _module_path(importlib.import_module('utils'), src)
             except _HelperError:
                 raise
-            except Exception:
-                raise _HelperError('native_metadata_failed') from None
+            except Exception as exc:
+                raise _HelperError('native_metadata_failed', stage='metadata') from exc
             return {'market_catalog':catalog,'resolver_module_file':resolver_file,
                     'config_schema':schema_version,'package_version':package_version,
                     'schema_module_file':schema_file,'version_module_file':version_file}
