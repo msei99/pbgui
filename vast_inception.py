@@ -29,6 +29,27 @@ CACHE_FILES = (
 )
 
 
+VERSION_FILE = 'first_ohlcv_timestamps_unified.version'
+
+
+def _bootstrap_missing_cache(root):
+    """Create an empty resolver-v2 cache on a fresh PB8 install; partial or corrupt caches stay rejected."""
+    names = (VERSION_FILE, *CACHE_FILES)
+
+    def untouched():
+        return not any((root / name).exists() or (root / name).is_symlink() for name in names)
+
+    if not root.parent.is_dir() or not untouched():
+        return
+    with advisory_file_lock(root / 'first_ohlcv_timestamps_unified'):
+        if not untouched():
+            return
+        for name in CACHE_FILES:
+            atomic_write_private_text(root / name, '{}\n')
+        atomic_write_private_text(root / VERSION_FILE, str(CACHE_VERSION))
+        human_log(SERVICE, 'Initialized empty local PB8 first-candle cache before resolving markets')
+
+
 def required_markets(manifest, mapping_root):
     """Resolve exactly the exported datasets through PBGui's market mappings."""
     datasets = set()
@@ -117,6 +138,7 @@ def ensure_local_inception(markets):
     if not configured:
         raise VastError('Local PB8 runtime is unavailable for first-candle preparation', 422)
     root = Path(configured).expanduser().resolve() / 'caches'
+    _bootstrap_missing_cache(root)
     try:
         version = int(read_regular_file_nofollow(root / 'first_ohlcv_timestamps_unified.version', root).strip())
         specific = json.loads(read_regular_file_nofollow(root / CACHE_FILES[1], root))

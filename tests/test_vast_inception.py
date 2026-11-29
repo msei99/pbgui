@@ -226,3 +226,39 @@ async def get_first_timestamps_unified(coins, exchange=None):
         'DOGE': {'timestamp': 1640995200000, 'symbol': 'DOGE/USDC:USDC'},
     }}
     assert not (pb8 / 'caches').exists()
+
+
+def test_preflight_bootstraps_missing_cache_on_fresh_pb8_install(tmp_path, monkeypatch):
+    """A fresh PB8 checkout without caches/ resolves exported pairs instead of failing closed."""
+    monkeypatch.setattr(inception, 'pb8dir', lambda: str(tmp_path))
+    monkeypatch.setattr(inception, 'pb8venv', lambda: '/usr/bin/python3')
+    requests = []
+
+    def resolver(argv, **kwargs):
+        """Return the local PB8 result for the requested pair."""
+        requests.append(json.loads(kwargs['input'])['markets'])
+        return SimpleNamespace(returncode=0, stdout=json.dumps({'bybit': {
+            'HYPE': {'timestamp': 1733356800000, 'symbol': 'HYPE/USDT:USDT'},
+        }}))
+
+    monkeypatch.setattr(inception.subprocess, 'run', resolver)
+    result = inception.ensure_local_inception({'bybit': {'HYPE': 'HYPE/USDT:USDT'}})
+    assert requests == [{'bybit': {'HYPE': 'HYPE/USDT:USDT'}}]
+    assert result['files'][inception.CACHE_FILES[0]] == {'HYPE': 1733356800000}
+    assert (tmp_path / 'caches/first_ohlcv_timestamps_unified.version').read_text() == '2'
+
+
+@pytest.mark.parametrize('present', ['version', 'specific'])
+def test_preflight_still_rejects_partial_cache(tmp_path, monkeypatch, present):
+    """Only a completely absent cache is initialized; a partial cache remains fail-closed."""
+    cache = tmp_path / 'caches'
+    cache.mkdir()
+    if present == 'version':
+        (cache / 'first_ohlcv_timestamps_unified.version').write_text('2')
+    else:
+        (cache / inception.CACHE_FILES[1]).write_text('{}')
+    monkeypatch.setattr(inception, 'pb8dir', lambda: str(tmp_path))
+    with pytest.raises(VastError, match='missing or invalid'):
+        inception.ensure_local_inception({'bybit': {'HYPE': 'HYPE/USDT:USDT'}})
+    assert sorted(p.name for p in cache.iterdir() if not p.name.endswith('.lock')) == sorted(
+        ['first_ohlcv_timestamps_unified.version'] if present == 'version' else [inception.CACHE_FILES[1]])
