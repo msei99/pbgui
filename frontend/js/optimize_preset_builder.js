@@ -79,7 +79,10 @@
             var parsed = JSON.parse(text);
             detail = parsed.detail || detail;
           } catch (_err) {}
-          throw new Error(detail);
+          var error = new Error(detail);
+          error.status = res.status;
+          error.code = res.headers.get('X-PBGUI-Error-Codes') || '';
+          throw error;
         });
       }
       return res.json();
@@ -88,7 +91,7 @@
 
   function extractConfigSections(raw) {
     var out = {};
-    ['backtest', 'bot', 'live', 'optimize', 'pbgui', 'coin_overrides'].forEach(function (key) {
+    ['config_version', 'backtest', 'bot', 'live', 'optimize', 'pbgui', 'coin_overrides', 'logging', 'monitor'].forEach(function (key) {
       if (raw && Object.prototype.hasOwnProperty.call(raw, key)) out[key] = raw[key];
     });
     return out;
@@ -110,18 +113,24 @@
     return String(prefix || '').replace(/\/+$/, '');
   }
 
+  function runtimeVersion(version) {
+    var runtime = String(version || 'v7').toLowerCase();
+    if (['v7', 'v8', 'v9'].indexOf(runtime) < 0) throw new Error('Unsupported optimizer version.');
+    return runtime;
+  }
+
   function optimizeApiBase(version) {
-    return basePrefix() + '/api/optimize-' + (String(version || 'v7').toLowerCase() === 'v8' ? 'v8' : 'v7');
+    return basePrefix() + '/api/optimize-' + runtimeVersion(version);
   }
 
   function backtestApiBase(version) {
-    return basePrefix() + '/api/backtest-' + (String(version || 'v7').toLowerCase() === 'v8' ? 'v8' : 'v7');
+    return basePrefix() + '/api/backtest-' + runtimeVersion(version);
   }
 
   function saveOptimizePresetConfig(name, config, version) {
     var encoded = encodeURIComponent(name);
     var apiBase = optimizeApiBase(version);
-    return apiJson(apiBase + '/configs/' + encoded, {
+    return apiJson(apiBase + '/configs/' + encoded + (runtimeVersion(version) === 'v9' ? '?create_only=true' : ''), {
       method: 'PUT',
       body: JSON.stringify(config)
     }).then(function () {
@@ -139,12 +148,13 @@
     });
   }
 
-  function openOptimizeSeedDraft(config, draftName, version) {
-    var runtime = String(version || 'v7').toLowerCase() === 'v8' ? 'v8' : 'v7';
+  function openOptimizeSeedDraft(config, draftName, version, isCurrent) {
+    var runtime = runtimeVersion(version);
     return apiJson(backtestApiBase(runtime) + '/optimize-draft', {
       method: 'POST',
       body: JSON.stringify({ config: extractConfigSections(config) })
     }).then(function (draft) {
+      if (typeof isCurrent === 'function' && !isCurrent()) return;
       var params = new URLSearchParams();
       params.set('opt_draft_id', draft && draft.draft_id ? draft.draft_id : '');
       if (draftName) params.set('draft_name', draftName);
@@ -202,6 +212,7 @@
 
   function closeActive(silent) {
     var previous = active;
+    if (previous) previous.seq++;
     if (active && active.timer) window.clearTimeout(active.timer);
     if (active && active.root && active.root.parentNode) active.root.parentNode.removeChild(active.root);
     if (!active) {
@@ -254,8 +265,15 @@
       document.body.appendChild(root);
     }
 
-    var state = active = { root: root, seq: 0, timer: null, options: options };
+    var state = active = { root: root, seq: 0, timer: null, retries: 0, options: options };
     function q(name) { return root.querySelector('[data-opb="' + name + '"]'); }
+    root.querySelector('.opb-title').textContent = 'Create PB' + runtimeVersion(options.version).slice(1) + ' Optimize Preset';
+    var initial = options.initialParams || {};
+    if (typeof initial.preset_name === 'string') q('name').value = sanitizeName(initial.preset_name, defaultName);
+    if (directions.indexOf(initial.direction) >= 0) q('direction').value = initial.direction;
+    if (typeof initial.only_adjust_near_bounds === 'boolean') q('only-near').checked = initial.only_adjust_near_bounds;
+    q('bounds-window').value = Math.max(0, Math.min(100, parseIntSafe(initial.bounds_window_pct, 0)));
+    q('risk-adjust').value = Math.max(-50, Math.min(50, parseIntSafe(initial.risk_adjust, 0)));
 
     function updateLabels() {
       var windowPct = parseIntSafe(q('bounds-window').value, 0);
@@ -324,7 +342,7 @@
         renderRows(q('bounds'), [], 'No bounds changes detected.', []);
         return;
       }
-      if (payload.preset_name) q('name').value = String(payload.preset_name);
+      if (payload.preset_name && document.activeElement !== q('name')) q('name').value = String(payload.preset_name);
       renderSummary(payload);
       q('json').textContent = JSON.stringify({ scoring: payload.scoring || [], limits: payload.limits || [] }, null, 2);
       renderRows(q('bounds'), payload.bounds_preview_rows || [], 'No bounds changes detected.', [
@@ -340,27 +358,45 @@
     }
 
     function setWorking(working) {
+      state.working = !!working;
       q('create').disabled = !!working;
       q('queue').disabled = !!working;
+      root.querySelectorAll('input,select').forEach(function(input) { input.disabled = !!working; });
     }
 
     function loadPreview(includeConfig) {
       var seq = ++state.seq;
       q('status').textContent = includeConfig ? 'Building preset config...' : 'Building preset preview...';
       return options.buildPreset(buildBody(!!includeConfig)).then(function (payload) {
-        if (seq === state.seq) {
+        if (active === state && seq === state.seq) {
+          state.retries = 0;
           renderPreview(payload);
           q('status').textContent = '';
         }
+        if (includeConfig && (active !== state || seq !== state.seq)) throw new Error('Preset inputs changed; try again.');
         return payload;
       }).catch(function (err) {
-        if (seq === state.seq) q('status').textContent = 'Preset preview failed: ' + err.message;
+        if (active === state && seq === state.seq) {
+          q('status').textContent = 'Preset preview failed: ' + err.message;
+          var busy = err.status === 503 && String(err.code || '').split(',').indexOf('pb9_busy') >= 0;
+          if (!includeConfig && (busy || [429, 504].indexOf(err.status) >= 0)) {
+            state.retries = Math.min(6, state.retries + 1);
+            q('status').textContent = 'Waiting for preset preview: ' + err.message;
+            state.timer = window.setTimeout(function() {
+              state.timer = null;
+              if (active === state) loadPreview(false).catch(function() {});
+            }, Math.min(30000, Math.pow(2, state.retries - 1) * 1000));
+          }
+        }
         throw err;
       });
     }
 
     function schedulePreview(delay) {
+      state.seq++;
+      state.retries = 0;
       if (state.timer) window.clearTimeout(state.timer);
+      if (typeof options.onStateChange === 'function') options.onStateChange(buildBody(false).preset);
       state.timer = window.setTimeout(function () {
         state.timer = null;
         loadPreview(false).catch(function () {});
@@ -368,6 +404,8 @@
     }
 
     function createPreset(queueAfter) {
+      if (state.working || active !== state) return;
+      if (state.timer) { window.clearTimeout(state.timer); state.timer = null; }
       setWorking(true);
       loadPreview(true).then(function (payload) {
         if (!payload || !payload.preset_config) throw new Error('Preset config was not generated.');
@@ -376,11 +414,13 @@
         if (typeof options.saveConfig !== 'function') throw new Error('saveConfig callback is required.');
         q('status').textContent = 'Saving optimize preset...';
         return options.saveConfig(name, payload.preset_config).then(function (savedConfig) {
+          if (active !== state) return savedConfig;
           notify(options, 'Optimize preset created: ' + name + '.json', 'ok');
           if (queueAfter) {
             if (typeof options.queueConfig !== 'function') throw new Error('queueConfig callback is required.');
             q('status').textContent = 'Queueing optimize preset...';
             return options.queueConfig(name).then(function (queueData) {
+              if (active !== state) return savedConfig;
               var suffix = queueData && queueData.filename ? ' (' + queueData.filename + ')' : '';
               q('status').textContent = 'Optimize preset queued: ' + name + '.json' + suffix;
               notify(options, 'Optimize preset queued: ' + name + '.json', 'ok');
@@ -388,17 +428,18 @@
             });
           }
           if (typeof options.openOptimize === 'function') {
-            q('status').textContent = 'Opening PBv7 Optimize...';
-            return options.openOptimize(savedConfig, name);
+            q('status').textContent = 'Opening PB' + runtimeVersion(options.version).slice(1) + ' Optimize...';
+            return options.openOptimize(savedConfig, name, function() { return active === state; });
           }
           q('status').textContent = 'Optimize preset saved: ' + name + '.json';
           return savedConfig;
         });
       }).catch(function (err) {
+        if (active !== state) return;
         q('status').textContent = 'Create preset failed: ' + err.message;
         notify(options, 'Create preset failed: ' + err.message, 'err');
       }).finally(function () {
-        setWorking(false);
+        if (active === state) setWorking(false);
       });
     }
 
@@ -406,6 +447,9 @@
     q('bounds-window').addEventListener('input', updateLabels);
     q('risk-adjust').addEventListener('input', updateLabels);
     ['bounds-window', 'risk-adjust', 'direction', 'only-near', 'name'].forEach(function (name) {
+      q(name).addEventListener('input', function() {
+        schedulePreview();
+      });
       q(name).addEventListener('change', function () {
         updateLabels();
         schedulePreview(0);
@@ -421,7 +465,7 @@
   window.PBGuiOptimizePresetBuilder = {
     directions: DIRECTIONS.slice(),
     open: open,
-    close: function () { closeActive(false); },
+    close: function (silent) { closeActive(!!silent); },
     sanitizeName: sanitizeName,
     saveOptimizePresetConfig: saveOptimizePresetConfig,
     queueOptimizePreset: queueOptimizePreset,

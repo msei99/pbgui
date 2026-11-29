@@ -1,0 +1,1011 @@
+{
+    "status": "completed",
+    "source_revision": "f4c390ccaf91370d7112796756b7a121a3050c57",
+    "same_population_and_fitness": true,
+    "completed": 1024,
+    "population_fitness_sha256": "ee769cd9d8e3395ce0f859871d94b05f7e2a2d400f410ee036596e610d801551",
+    "seconds": 134.61598727386445,
+    "exit": 0,
+    "forced": false,
+    "main_thread_profile_only": false,
+    "automatic_profile_qualified": false,
+    "cpu_usage": {
+        "self_cpu_seconds": 117.144305,
+        "children_cpu_seconds": 399.148412
+    },
+    "top_own_time": [
+        {
+            "file": "copy.py",
+            "line": 118,
+            "function": "deepcopy",
+            "primitive_calls": 635240,
+            "calls": 10323570,
+            "own_seconds": 16.109549667,
+            "cumulative_seconds": 39.388026129
+        },
+        {
+            "file": "~",
+            "line": 0,
+            "function": "<method 'acquire' of '_thread.lock' objects>",
+            "primitive_calls": 2790,
+            "calls": 37333,
+            "own_seconds": 14.87478225,
+            "cumulative_seconds": 86.52380807600001
+        },
+        {
+            "file": "~",
+            "line": 0,
+            "function": "<method 'get' of 'dict' objects>",
+            "primitive_calls": 22599053,
+            "calls": 22599053,
+            "own_seconds": 7.38797773,
+            "cumulative_seconds": 7.38797773
+        },
+        {
+            "file": "streams.py",
+            "line": 225,
+            "function": "query",
+            "primitive_calls": 13165707,
+            "calls": 13165707,
+            "own_seconds": 6.659237940000001,
+            "cumulative_seconds": 12.869304908
+        },
+        {
+            "file": "~",
+            "line": 0,
+            "function": "<function Event.query at 0x7b77e2b06c00>",
+            "primitive_calls": 13165707,
+            "calls": 13165707,
+            "own_seconds": 6.2101584,
+            "cumulative_seconds": 6.2101584
+        },
+        {
+            "file": "copy.py",
+            "line": 217,
+            "function": "_deepcopy_dict",
+            "primitive_calls": 49925,
+            "calls": 831803,
+            "own_seconds": 4.152602686,
+            "cumulative_seconds": 33.938940935000005
+        },
+        {
+            "file": "~",
+            "line": 0,
+            "function": "<built-in method posix.read>",
+            "primitive_calls": 12,
+            "calls": 2081,
+            "own_seconds": 4.120164446,
+            "cumulative_seconds": 0.003245922
+        },
+        {
+            "file": "optimization/gpu/runtime.py",
+            "line": 55,
+            "function": "wait_for_cuda_stream",
+            "primitive_calls": 618,
+            "calls": 618,
+            "own_seconds": 3.157784749,
+            "cumulative_seconds": 10.826308911
+        },
+        {
+            "file": "~",
+            "line": 0,
+            "function": "<built-in method _pickle.loads>",
+            "primitive_calls": 1985,
+            "calls": 2060,
+            "own_seconds": 2.951892372,
+            "cumulative_seconds": 6.44046126
+        },
+        {
+            "file": "optimization/native_session.py",
+            "line": 212,
+            "function": "poll",
+            "primitive_calls": 7825,
+            "calls": 7825,
+            "own_seconds": 2.522625848,
+            "cumulative_seconds": 108.230008192
+        },
+        {
+            "file": "~",
+            "line": 0,
+            "function": "<built-in method time.perf_counter>",
+            "primitive_calls": 13270203,
+            "calls": 13270203,
+            "own_seconds": 2.482794943,
+            "cumulative_seconds": 2.482794943
+        },
+        {
+            "file": "~",
+            "line": 0,
+            "function": "<built-in method builtins.id>",
+            "primitive_calls": 13257980,
+            "calls": 13257980,
+            "own_seconds": 2.4475986030000003,
+            "cumulative_seconds": 2.4475986030000003
+        },
+        {
+            "file": "~",
+            "line": 0,
+            "function": "<built-in method builtins.isinstance>",
+            "primitive_calls": 9319724,
+            "calls": 10794692,
+            "own_seconds": 2.242862446,
+            "cumulative_seconds": 4.342284139
+        },
+        {
+            "file": "encoder.py",
+            "line": 205,
+            "function": "iterencode",
+            "primitive_calls": 62184,
+            "calls": 62184,
+            "own_seconds": 2.08327038,
+            "cumulative_seconds": 2.1808506380000003
+        },
+        {
+            "file": "optimization/native_planner_workers.py",
+            "line": 380,
+            "function": "poll",
+            "primitive_calls": 7277,
+            "calls": 7277,
+            "own_seconds": 1.963132507,
+            "cumulative_seconds": 122.437063393
+        },
+        {
+            "file": "copy.py",
+            "line": 172,
+            "function": "_deepcopy_atomic",
+            "primitive_calls": 8875439,
+            "calls": 8880358,
+            "own_seconds": 1.3682454940000002,
+            "cumulative_seconds": 1.411569078
+        },
+        {
+            "file": "config/bot_inheritance.py",
+            "line": 145,
+            "function": "_get",
+            "primitive_calls": 1304587,
+            "calls": 1304587,
+            "own_seconds": 1.082368605,
+            "cumulative_seconds": 2.114618723
+        },
+        {
+            "file": "copy.py",
+            "line": 231,
+            "function": "_keep_alive",
+            "primitive_calls": 1242904,
+            "calls": 1243307,
+            "own_seconds": 1.0666069120000001,
+            "cumulative_seconds": 1.615797305
+        },
+        {
+            "file": "config/bot_inheritance.py",
+            "line": 417,
+            "function": "resolve",
+            "primitive_calls": 2160,
+            "calls": 2160,
+            "own_seconds": 1.030231307,
+            "cumulative_seconds": 3.9205921580000003
+        },
+        {
+            "file": "~",
+            "line": 0,
+            "function": "<method 'get' of '_queue.SimpleQueue' objects>",
+            "primitive_calls": 10885,
+            "calls": 10885,
+            "own_seconds": 0.9803029080000001,
+            "cumulative_seconds": 3.178608966
+        },
+        {
+            "file": "~",
+            "line": 0,
+            "function": "<built-in method builtins.all>",
+            "primitive_calls": 624521,
+            "calls": 1126587,
+            "own_seconds": 0.9210626810000001,
+            "cumulative_seconds": 3.199632562
+        },
+        {
+            "file": "~",
+            "line": 0,
+            "function": "<method 'poll' of 'select.epoll' objects>",
+            "primitive_calls": 30,
+            "calls": 30,
+            "own_seconds": 0.7510348840000001,
+            "cumulative_seconds": 0.7510348840000001
+        },
+        {
+            "file": "config/bot_inheritance.py",
+            "line": 137,
+            "function": "_thaw",
+            "primitive_calls": 96921,
+            "calls": 1061420,
+            "own_seconds": 0.717070697,
+            "cumulative_seconds": 0.9945197750000001
+        },
+        {
+            "file": "config/bot_inheritance.py",
+            "line": 284,
+            "function": "visit",
+            "primitive_calls": 26724,
+            "calls": 339436,
+            "own_seconds": 0.694274237,
+            "cumulative_seconds": 2.8595547260000003
+        },
+        {
+            "file": "copy.py",
+            "line": 191,
+            "function": "_deepcopy_list",
+            "primitive_calls": 271974,
+            "calls": 368149,
+            "own_seconds": 0.629404154,
+            "cumulative_seconds": 8.746730013
+        },
+        {
+            "file": "~",
+            "line": 0,
+            "function": "<method 'append' of 'list' objects>",
+            "primitive_calls": 2656843,
+            "calls": 2656843,
+            "own_seconds": 0.623899807,
+            "cumulative_seconds": 0.623899807
+        },
+        {
+            "file": "config/bot_inheritance.py",
+            "line": 35,
+            "function": "_immutable_frozen_value",
+            "primitive_calls": 62362,
+            "calls": 563402,
+            "own_seconds": 0.609462862,
+            "cumulative_seconds": 1.339392082
+        },
+        {
+            "file": "~",
+            "line": 0,
+            "function": "<method 'update' of '_hashlib.HASH' objects>",
+            "primitive_calls": 2673,
+            "calls": 2673,
+            "own_seconds": 0.6019537100000001,
+            "cumulative_seconds": 0.6019537100000001
+        },
+        {
+            "file": "opt_utils.py",
+            "line": 14,
+            "function": "_dict_diff",
+            "primitive_calls": 1023,
+            "calls": 154473,
+            "own_seconds": 0.572661453,
+            "cumulative_seconds": 0.794200761
+        },
+        {
+            "file": "~",
+            "line": 0,
+            "function": "<method 'compress' of 'zlib.Compress' objects>",
+            "primitive_calls": 7,
+            "calls": 7,
+            "own_seconds": 0.523071075,
+            "cumulative_seconds": 0.523071075
+        }
+    ],
+    "top_cumulative_time": [
+        {
+            "file": "connection.py",
+            "line": 202,
+            "function": "send",
+            "primitive_calls": 979,
+            "calls": 1036,
+            "own_seconds": 0.014476209,
+            "cumulative_seconds": 168.726860189
+        },
+        {
+            "file": "connection.py",
+            "line": 406,
+            "function": "_send_bytes",
+            "primitive_calls": 980,
+            "calls": 1048,
+            "own_seconds": 0.00926207,
+            "cumulative_seconds": 166.76062230600002
+        },
+        {
+            "file": "connection.py",
+            "line": 381,
+            "function": "_send",
+            "primitive_calls": 981,
+            "calls": 1060,
+            "own_seconds": 0.013294033,
+            "cumulative_seconds": 166.36356524800001
+        },
+        {
+            "file": "~",
+            "line": 0,
+            "function": "<built-in method posix.write>",
+            "primitive_calls": 1006,
+            "calls": 1096,
+            "own_seconds": 0.06304003500000001,
+            "cumulative_seconds": 166.318730519
+        },
+        {
+            "file": "optimization/native_planner_workers.py",
+            "line": 380,
+            "function": "poll",
+            "primitive_calls": 7277,
+            "calls": 7277,
+            "own_seconds": 1.963132507,
+            "cumulative_seconds": 122.437063393
+        },
+        {
+            "file": "optimization/native_session.py",
+            "line": 212,
+            "function": "poll",
+            "primitive_calls": 7825,
+            "calls": 7825,
+            "own_seconds": 2.522625848,
+            "cumulative_seconds": 108.230008192
+        },
+        {
+            "file": "optimization/backends/__init__.py",
+            "line": 4,
+            "function": "run_gpu_backend",
+            "primitive_calls": 1,
+            "calls": 1,
+            "own_seconds": 0.003120681,
+            "cumulative_seconds": 91.91615720600001
+        },
+        {
+            "file": "optimization/backends/gpu_backend.py",
+            "line": 383,
+            "function": "run_backend",
+            "primitive_calls": 1,
+            "calls": 1,
+            "own_seconds": 0.00110793,
+            "cumulative_seconds": 91.89267316700001
+        },
+        {
+            "file": "~",
+            "line": 0,
+            "function": "<method 'acquire' of '_thread.lock' objects>",
+            "primitive_calls": 2790,
+            "calls": 37333,
+            "own_seconds": 14.87478225,
+            "cumulative_seconds": 86.52380807600001
+        },
+        {
+            "file": "optimization/gpu/native.py",
+            "line": 328,
+            "function": "close",
+            "primitive_calls": 1,
+            "calls": 1,
+            "own_seconds": 2.716e-05,
+            "cumulative_seconds": 83.70100288100001
+        },
+        {
+            "file": "optimization/gpu/executor.py",
+            "line": 528,
+            "function": "close",
+            "primitive_calls": 1,
+            "calls": 1,
+            "own_seconds": 0.000156853,
+            "cumulative_seconds": 83.70093004600001
+        },
+        {
+            "file": "threading.py",
+            "line": 1117,
+            "function": "join",
+            "primitive_calls": 13,
+            "calls": 13,
+            "own_seconds": 3.5764000000000005e-05,
+            "cumulative_seconds": 83.687323254
+        },
+        {
+            "file": "threading.py",
+            "line": 1155,
+            "function": "_wait_for_tstate_lock",
+            "primitive_calls": 25,
+            "calls": 25,
+            "own_seconds": 5.47e-05,
+            "cumulative_seconds": 83.687287733
+        },
+        {
+            "file": "selectors.py",
+            "line": 402,
+            "function": "select",
+            "primitive_calls": 16,
+            "calls": 16,
+            "own_seconds": 0.000239523,
+            "cumulative_seconds": 83.653986089
+        },
+        {
+            "file": "~",
+            "line": 0,
+            "function": "<method 'poll' of 'select.poll' objects>",
+            "primitive_calls": 16,
+            "calls": 16,
+            "own_seconds": 0.49941344600000004,
+            "cumulative_seconds": 83.652516104
+        },
+        {
+            "file": "contextlib.py",
+            "line": 567,
+            "function": "__exit__",
+            "primitive_calls": 1817,
+            "calls": 1821,
+            "own_seconds": 0.0037655300000000004,
+            "cumulative_seconds": 83.64064765100001
+        },
+        {
+            "file": "threading.py",
+            "line": 1018,
+            "function": "_bootstrap",
+            "primitive_calls": 1,
+            "calls": 13,
+            "own_seconds": 0.000184401,
+            "cumulative_seconds": 83.63715693
+        },
+        {
+            "file": "threading.py",
+            "line": 1058,
+            "function": "_bootstrap_inner",
+            "primitive_calls": 1,
+            "calls": 13,
+            "own_seconds": 0.0007846550000000001,
+            "cumulative_seconds": 83.637148756
+        },
+        {
+            "file": "contextlib.py",
+            "line": 616,
+            "function": "close",
+            "primitive_calls": 2,
+            "calls": 2,
+            "own_seconds": 1.62e-05,
+            "cumulative_seconds": 83.62381867900001
+        },
+        {
+            "file": "optimization/native_planner_workers.py",
+            "line": 469,
+            "function": "__exit__",
+            "primitive_calls": 1,
+            "calls": 1,
+            "own_seconds": 1.7552e-05,
+            "cumulative_seconds": 83.623665507
+        },
+        {
+            "file": "optimization/native_planner_workers.py",
+            "line": 424,
+            "function": "close",
+            "primitive_calls": 1,
+            "calls": 1,
+            "own_seconds": 0.000286615,
+            "cumulative_seconds": 83.623640818
+        },
+        {
+            "file": "process.py",
+            "line": 142,
+            "function": "join",
+            "primitive_calls": 36,
+            "calls": 36,
+            "own_seconds": 0.00012412,
+            "cumulative_seconds": 83.62260179
+        },
+        {
+            "file": "popen_fork.py",
+            "line": 36,
+            "function": "wait",
+            "primitive_calls": 36,
+            "calls": 36,
+            "own_seconds": 0.000106101,
+            "cumulative_seconds": 83.62242438300001
+        },
+        {
+            "file": "connection.py",
+            "line": 1122,
+            "function": "wait",
+            "primitive_calls": 12,
+            "calls": 12,
+            "own_seconds": 0.00010060200000000001,
+            "cumulative_seconds": 83.621272175
+        },
+        {
+            "file": "optimization/native_planner_workers.py",
+            "line": 293,
+            "function": "_relay",
+            "primitive_calls": 1,
+            "calls": 12,
+            "own_seconds": 0.00033392700000000003,
+            "cumulative_seconds": 83.15290488000001
+        },
+        {
+            "file": "~",
+            "line": 0,
+            "function": "<built-in method posix.close>",
+            "primitive_calls": 143,
+            "calls": 149,
+            "own_seconds": 0.001009689,
+            "cumulative_seconds": 83.139639601
+        },
+        {
+            "file": "connection.py",
+            "line": 174,
+            "function": "close",
+            "primitive_calls": 30,
+            "calls": 36,
+            "own_seconds": 0.00012120700000000001,
+            "cumulative_seconds": 83.139281452
+        },
+        {
+            "file": "connection.py",
+            "line": 376,
+            "function": "_close",
+            "primitive_calls": 18,
+            "calls": 24,
+            "own_seconds": 0.000122485,
+            "cumulative_seconds": 83.13918557800001
+        },
+        {
+            "file": "optimization/native_session.py",
+            "line": 129,
+            "function": "_pump",
+            "primitive_calls": 18910,
+            "calls": 18910,
+            "own_seconds": 0.043844563,
+            "cumulative_seconds": 63.647482229000005
+        },
+        {
+            "file": "optimization/gpu/native.py",
+            "line": 322,
+            "function": "submit",
+            "primitive_calls": 4096,
+            "calls": 4096,
+            "own_seconds": 0.011862874,
+            "cumulative_seconds": 61.598598877
+        },
+        {
+            "file": "optimization/native_session.py",
+            "line": 180,
+            "function": "submit_ready",
+            "primitive_calls": 6989,
+            "calls": 6989,
+            "own_seconds": 0.013369536000000001,
+            "cumulative_seconds": 39.532670028000005
+        },
+        {
+            "file": "copy.py",
+            "line": 118,
+            "function": "deepcopy",
+            "primitive_calls": 635240,
+            "calls": 10323570,
+            "own_seconds": 16.109549667,
+            "cumulative_seconds": 39.388026129
+        },
+        {
+            "file": "copy.py",
+            "line": 217,
+            "function": "_deepcopy_dict",
+            "primitive_calls": 49925,
+            "calls": 831803,
+            "own_seconds": 4.152602686,
+            "cumulative_seconds": 33.938940935000005
+        },
+        {
+            "file": "queue.py",
+            "line": 154,
+            "function": "get",
+            "primitive_calls": 20183,
+            "calls": 23426,
+            "own_seconds": 0.21380891900000001,
+            "cumulative_seconds": 29.725625319000002
+        },
+        {
+            "file": "optimization/gpu/native.py",
+            "line": 307,
+            "function": "evaluate",
+            "primitive_calls": 4,
+            "calls": 4,
+            "own_seconds": 4.9521e-05,
+            "cumulative_seconds": 23.974446305
+        },
+        {
+            "file": "optimization/gpu/service.py",
+            "line": 1791,
+            "function": "evaluate_results",
+            "primitive_calls": 4,
+            "calls": 4,
+            "own_seconds": 0.000568027,
+            "cumulative_seconds": 23.974125077
+        },
+        {
+            "file": "optimization/gpu/service.py",
+            "line": 1809,
+            "function": "_evaluate",
+            "primitive_calls": 4,
+            "calls": 4,
+            "own_seconds": 0.015128805,
+            "cumulative_seconds": 23.97355705
+        },
+        {
+            "file": "optimization/gpu/mps_kernel.py",
+            "line": 2098,
+            "function": "run",
+            "primitive_calls": 4,
+            "calls": 4,
+            "own_seconds": 0.00015660200000000002,
+            "cumulative_seconds": 23.76510798
+        },
+        {
+            "file": "optimization/gpu/mps_kernel.py",
+            "line": 2105,
+            "function": "_run_factual_attempt",
+            "primitive_calls": 4,
+            "calls": 4,
+            "own_seconds": 0.002171534,
+            "cumulative_seconds": 23.729796272
+        },
+        {
+            "file": "optimization/gpu/mps_kernel.py",
+            "line": 2339,
+            "function": "_dispatch",
+            "primitive_calls": 4,
+            "calls": 4,
+            "own_seconds": 0.004339264000000001,
+            "cumulative_seconds": 23.389989542000002
+        }
+    ],
+    "caveat": "Profile times include blocking and profiler overhead; not a throughput comparison.",
+    "kind": "exploratory_cpu_profile",
+    "qualified_for_production": false,
+    "valid_for_per_thread_time_attribution": false,
+    "attribution_limitation": "Collected cumulative call times exceed wall time and include worker frames despite enabling only in the coordinator entry. Do not use as a per-thread wall-time budget or speed comparison. Call counts are diagnostic leads only.",
+    "production_source_changed": false,
+    "production_worker_pin_changed": false,
+    "isolated_single_thread_synthetic_planner": {
+        "wall": 22.345603156019934,
+        "plans": 32,
+        "top_own": [
+            {
+                "file": "/usr/local/lib/python3.12/copy.py",
+                "line": 118,
+                "function": "deepcopy",
+                "calls": 3811872,
+                "own_seconds": 3.190517959,
+                "cumulative_seconds": 8.307029078000001
+            },
+            {
+                "file": "config/bot_inheritance.py",
+                "line": 137,
+                "function": "_thaw",
+                "calls": 3344960,
+                "own_seconds": 1.47933041,
+                "cumulative_seconds": 2.012707691
+            },
+            {
+                "file": "~",
+                "line": 0,
+                "function": "<built-in method builtins.isinstance>",
+                "calls": 11811264,
+                "own_seconds": 1.320062794,
+                "cumulative_seconds": 2.466968354
+            },
+            {
+                "file": "~",
+                "line": 0,
+                "function": "<method 'get' of 'dict' objects>",
+                "calls": 8615584,
+                "own_seconds": 1.2108014280000001,
+                "cumulative_seconds": 1.2108014280000001
+            },
+            {
+                "file": "config/bot_inheritance.py",
+                "line": 145,
+                "function": "_get",
+                "calls": 1317536,
+                "own_seconds": 0.7876417880000001,
+                "cumulative_seconds": 1.485765733
+            },
+            {
+                "file": "~",
+                "line": 0,
+                "function": "<built-in method builtins.all>",
+                "calls": 1317920,
+                "own_seconds": 0.7451464510000001,
+                "cumulative_seconds": 2.4605466170000003
+            },
+            {
+                "file": "/usr/local/lib/python3.12/copy.py",
+                "line": 217,
+                "function": "_deepcopy_dict",
+                "calls": 214496,
+                "own_seconds": 0.673938326,
+                "cumulative_seconds": 7.397898356000001
+            },
+            {
+                "file": "config/bot_inheritance.py",
+                "line": 417,
+                "function": "resolve",
+                "calls": 2080,
+                "own_seconds": 0.61876513,
+                "cumulative_seconds": 2.31028403
+            },
+            {
+                "file": "config/bot_inheritance.py",
+                "line": 284,
+                "function": "visit",
+                "calls": 411616,
+                "own_seconds": 0.569434427,
+                "cumulative_seconds": 2.2800990150000002
+            },
+            {
+                "file": "~",
+                "line": 0,
+                "function": "<built-in method builtins.id>",
+                "calls": 5072800,
+                "own_seconds": 0.5151090340000001,
+                "cumulative_seconds": 0.5151090340000001
+            },
+            {
+                "file": "config/bot_inheritance.py",
+                "line": 309,
+                "function": "_validate_value",
+                "calls": 345024,
+                "own_seconds": 0.40041613400000003,
+                "cumulative_seconds": 0.5681463010000001
+            },
+            {
+                "file": "config/bot_inheritance.py",
+                "line": 35,
+                "function": "_immutable_frozen_value",
+                "calls": 579776,
+                "own_seconds": 0.38400633900000003,
+                "cumulative_seconds": 0.910892604
+            }
+        ],
+        "deepcopy_callers": [
+            {
+                "file": "/usr/local/lib/python3.12/copy.py",
+                "line": 217,
+                "function": "_deepcopy_dict",
+                "stats": [
+                    2384576,
+                    115328,
+                    1.8895204620000001,
+                    7.359154230000001
+                ]
+            },
+            {
+                "file": "/usr/local/lib/python3.12/copy.py",
+                "line": 247,
+                "function": "_reconstruct",
+                "stats": [
+                    44448,
+                    12096,
+                    0.05109044,
+                    4.9266254620000005
+                ]
+            },
+            {
+                "file": "/usr/local/lib/python3.12/copy.py",
+                "line": 200,
+                "function": "_deepcopy_tuple",
+                "stats": [
+                    529536,
+                    391808,
+                    0.43856604800000004,
+                    2.278529573
+                ]
+            },
+            {
+                "file": "config/inherited_bounds.py",
+                "line": 225,
+                "function": "optimize_bounds_source_view",
+                "stats": [
+                    256,
+                    256,
+                    0.000550177,
+                    2.165028689
+                ]
+            },
+            {
+                "file": "/usr/local/lib/python3.12/copy.py",
+                "line": 191,
+                "function": "_deepcopy_list",
+                "stats": [
+                    416448,
+                    375520,
+                    0.39179024100000004,
+                    1.228354411
+                ]
+            },
+            {
+                "file": "config/bot_inheritance.py",
+                "line": 535,
+                "function": "__init__",
+                "stats": [
+                    448,
+                    448,
+                    0.000972009,
+                    1.069842151
+                ]
+            },
+            {
+                "file": "optimize.py",
+                "line": 2094,
+                "function": "build_scenario_candidate_config",
+                "stats": [
+                    224,
+                    224,
+                    0.0006004080000000001,
+                    0.7885868060000001
+                ]
+            },
+            {
+                "file": "config/bot_inheritance.py",
+                "line": 562,
+                "function": "install_bot_policy",
+                "stats": [
+                    128,
+                    128,
+                    0.0008110200000000001,
+                    0.7589375500000001
+                ]
+            },
+            {
+                "file": "/usr/local/lib/python3.12/copy.py",
+                "line": 252,
+                "function": "<genexpr>",
+                "stats": [
+                    31968,
+                    31968,
+                    0.029376870000000003,
+                    0.62336077
+                ]
+            },
+            {
+                "file": "config/schema.py",
+                "line": 30,
+                "function": "get_expanded_config_prototype",
+                "stats": [
+                    224,
+                    224,
+                    0.00046168800000000003,
+                    0.6121428750000001
+                ]
+            },
+            {
+                "file": "config/runtime_compile.py",
+                "line": 13,
+                "function": "compile_runtime_config",
+                "stats": [
+                    64,
+                    64,
+                    0.000159517,
+                    0.57866123
+                ]
+            },
+            {
+                "file": "backtest.py",
+                "line": 2808,
+                "function": "prep_backtest_args",
+                "stats": [
+                    832,
+                    832,
+                    0.00143489,
+                    0.41419629700000005
+                ]
+            },
+            {
+                "file": "optimization/warmup.py",
+                "line": 537,
+                "function": "build_optimizer_vector_config",
+                "stats": [
+                    32,
+                    32,
+                    6.748500000000001e-05,
+                    0.405894062
+                ]
+            },
+            {
+                "file": "config/bot_inheritance.py",
+                "line": 417,
+                "function": "resolve",
+                "stats": [
+                    153920,
+                    153920,
+                    0.13914257700000002,
+                    0.23397194500000001
+                ]
+            },
+            {
+                "file": "config/hsl.py",
+                "line": 103,
+                "function": "normalization_template",
+                "stats": [
+                    64,
+                    64,
+                    8.690400000000001e-05,
+                    0.173877985
+                ]
+            },
+            {
+                "file": "config/bot_inheritance.py",
+                "line": 501,
+                "function": "resolve_bot_policy",
+                "stats": [
+                    128,
+                    128,
+                    0.000254948,
+                    0.118520436
+                ]
+            },
+            {
+                "file": "config/optimize_bounds.py",
+                "line": 178,
+                "function": "flatten_optimize_bounds",
+                "stats": [
+                    15840,
+                    15840,
+                    0.018698606,
+                    0.10566064200000001
+                ]
+            },
+            {
+                "file": "config/strategy_spec.py",
+                "line": 23,
+                "function": "_set_path",
+                "stats": [
+                    39936,
+                    39936,
+                    0.036150913,
+                    0.10320836300000001
+                ]
+            },
+            {
+                "file": "config/universe.py",
+                "line": 190,
+                "function": "__init__",
+                "stats": [
+                    17408,
+                    17408,
+                    0.023231204000000002,
+                    0.08058809600000001
+                ]
+            },
+            {
+                "file": "config_utils.py",
+                "line": 681,
+                "function": "_clean_with_template",
+                "stats": [
+                    29376,
+                    29376,
+                    0.025842838,
+                    0.07717848000000001
+                ]
+            }
+        ]
+    },
+    "review": {
+        "provider": "Fable CLI",
+        "scope": "Bounded non-secret source excerpts, no tools or changes",
+        "conclusion": "Public executor admission must preserve caller-mutation isolation. Concurrent replay requires separate resource and failure ownership; a cloned kernel probe does not prove optimizer integration."
+    },
+    "request_snapshot_cost_budget": {
+        "kind": "local_generated_two_scenario_cpu_cost_budget",
+        "plans_per_repeat": 16,
+        "repeats": 3,
+        "request_parameters": 130,
+        "requests_per_plan": 2,
+        "plan_seconds": [
+            0.1834014414998819,
+            0.202910293435707,
+            0.20262390387506457
+        ],
+        "deepcopy_seconds_per_request": [
+            5.29127668471574e-05,
+            4.368669287657667e-05,
+            4.596476026108576e-05
+        ],
+        "guarded_shallow_seconds_per_request": [
+            1.0266564203220696e-05,
+            1.1232093015678402e-05,
+            1.1666081050520916e-05
+        ],
+        "maximum_snapshot_fraction_of_planning": 0.0009073906756712587,
+        "caveat": "Synthetic CPU-only microbenchmark, not production GPU throughput. Two copies per request upper-bound comparison; it does not justify removing mutation isolation."
+    },
+    "request_copy_decision": "Do not remove or optimize public mutation-isolation copies: the generated two-scenario CPU experiment places both snapshots below 0.1 percent of planner time. This does not exclude other config-copy work."
+}

@@ -1,0 +1,34 @@
+{
+    "image": "ghcr.io/msei99/pbgui-pb9-worker@sha256:e87f4a2431b8018207897d1e3d225223c48d8e50d890bf7104e7798cc6fe4ec9",
+    "tag": "3f49457-compact-record-v1",
+    "config_digest": "sha256:e0a5f6f1935de370f273c7be06a73d3954d57bebc19b4cc95265839d0d3084ec",
+    "source_revision": "3f49457e51877e279b6f754f14a470b1723f9c02",
+    "anonymous_manifest_verified": true,
+    "schema": 1,
+    "runtime": "pb9",
+    "kind": "approved_compact_record_test_worker",
+    "branch": "pbgui/compact-record-wire",
+    "source_parent": "f4c390ccaf91370d7112796756b7a121a3050c57",
+    "production_pins_changed": false,
+    "installed_pb9_changed": false,
+    "gpu_candles_or_configs_in_build_context": false,
+    "controller_files_unchanged": true,
+    "offline_checks": {
+        "focused_tests_passed": 148,
+        "rust_source_verified": true,
+        "native_calibration_and_pipeline_build_checks": true
+    },
+    "physical_evidence": {
+        "source_compact_original_seconds": [
+            153.04078251402825,
+            145.04050469212234,
+            153.0420443098992
+        ],
+        "all_2048_complete_records_identical": true,
+        "population_and_fitness_identical": true,
+        "published_image_gpu_run_performed": false
+    },
+    "parallel_window_adapter_in_image": false,
+    "remaining": "Sustained maximum GPU utilization remains unresolved; parallel-window experiment not promoted",
+    "task_rental_spend_approx_usd": 2.124
+}

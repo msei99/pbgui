@@ -1,5 +1,6 @@
 # Changelog
 
+- [v2.12.16](releases/v2.12.16.md)
 - [v2.12.15](releases/v2.12.15.md)
 - [v2.12.14](releases/v2.12.14.md)
 - [v2.12.13](releases/v2.12.13.md)

@@ -1,0 +1,220 @@
+{
+    "schema": 1,
+    "source_revision": "f4c390ccaf91370d7112796756b7a121a3050c57",
+    "runtime_only_capacity_override": true,
+    "same_population_and_fitness": true,
+    "cpu_limits": [
+        12,
+        24,
+        12
+    ],
+    "warm_candidates_per_second": [
+        32.56313671960743,
+        32.55892033400992,
+        32.69297495737761
+    ],
+    "baseline_repeat_difference_fraction": 0.003979343372859039,
+    "twenty_four_worker_gain_fraction": -0.0021188974551475948,
+    "candidate_for_further_qualification": false,
+    "production_source_or_profile_changed": false,
+    "warm_gpu_mean_pct": [
+        58.0040899795501,
+        58.14314928425358,
+        59.64681724845996
+    ],
+    "warm_power_mean_watts": [
+        152.98584867075664,
+        152.58574642126788,
+        153.2829363449692
+    ],
+    "case_settings": {
+        "id": "p8192-b1024-c8192-max",
+        "population_size": 8192,
+        "requested_batch_size": 1024,
+        "search_cohort_size": 8192,
+        "tuning_mode": "max"
+    },
+    "limits": "One same-host ABA experiment. Twenty-four logical CPU workers use SMT on a sixteen-core host. This is not a new-source calibration profile or proof of sustained maximum GPU utilization.",
+    "cases": [
+        {
+            "index": 0,
+            "requested_cpu_limit": 12,
+            "actual_pools": [
+                12
+            ],
+            "seconds": 761.2259261769941,
+            "exit": 0,
+            "forced": false,
+            "warm_qualified": true,
+            "completed": 24576,
+            "population_fitness_sha256": "f025d904e5f491a6a393a735f5eb8a3dfc26242df496ff057d47798540075865",
+            "power_mean_watts": 151.00758108108107,
+            "gpu_mean_pct": 56.98243243243243,
+            "warm_power_mean_watts": 152.98584867075664,
+            "warm_gpu_mean_pct": 58.0040899795501,
+            "measurement": {
+                "id": "p8192-b1024-c8192-max",
+                "population_size": 8192,
+                "requested_batch_size": 1024,
+                "search_cohort_size": 8192,
+                "tuning_mode": "max",
+                "source": "native_pipeline_v2",
+                "clock": "monotonic_observer_v1",
+                "valid": true,
+                "warmup_cohorts": 1,
+                "completed_cohorts": 2,
+                "completed_candidates": 16384,
+                "gpu_rows": 65536,
+                "scenario_count": 4,
+                "rate_window_seconds": 503.145631855994,
+                "rate_per_second": 32.56313671960743,
+                "dispatch_count": 66,
+                "dispatch_min": 463,
+                "dispatch_max": 1024,
+                "dispatch_median": 1024.0
+            },
+            "selected_base_case": {
+                "id": "p8192-b1024-c8192-max",
+                "population_size": 8192,
+                "requested_batch_size": 1024,
+                "search_cohort_size": 8192,
+                "tuning_mode": "max"
+            },
+            "last_warm_timing_seconds": {
+                "wall_s": 248.397,
+                "main_thread_cpu_s": 90.311652,
+                "prepare_wall_s": 167.111953,
+                "prepare_cpu_s": 47.671767,
+                "poll_wall_s": 45.630053,
+                "poll_cpu_s": 16.883476,
+                "consume_wall_s": 34.113738,
+                "consume_cpu_s": 24.334515,
+                "other_wall_s": 1.540903,
+                "other_cpu_s": 1.421893,
+                "overlapping_owner_execution_seconds": 224.405433,
+                "overlapping_owner_accumulation_seconds": 20.318954,
+                "overlapping_owner_preparation_seconds": 0.0
+            }
+        },
+        {
+            "index": 1,
+            "requested_cpu_limit": 24,
+            "actual_pools": [
+                24
+            ],
+            "seconds": 764.3187558800273,
+            "exit": 0,
+            "forced": false,
+            "warm_qualified": true,
+            "completed": 24576,
+            "population_fitness_sha256": "f025d904e5f491a6a393a735f5eb8a3dfc26242df496ff057d47798540075865",
+            "power_mean_watts": 151.37075471698114,
+            "gpu_mean_pct": 57.34501347708895,
+            "warm_power_mean_watts": 152.58574642126788,
+            "warm_gpu_mean_pct": 58.14314928425358,
+            "measurement": {
+                "id": "p8192-b1024-c8192-max",
+                "population_size": 8192,
+                "requested_batch_size": 1024,
+                "search_cohort_size": 8192,
+                "tuning_mode": "max",
+                "source": "native_pipeline_v2",
+                "clock": "monotonic_observer_v1",
+                "valid": true,
+                "warmup_cohorts": 1,
+                "completed_cohorts": 2,
+                "completed_candidates": 16384,
+                "gpu_rows": 65536,
+                "scenario_count": 4,
+                "rate_window_seconds": 503.21078929898795,
+                "rate_per_second": 32.55892033400992,
+                "dispatch_count": 66,
+                "dispatch_min": 279,
+                "dispatch_max": 1024,
+                "dispatch_median": 1024.0
+            },
+            "selected_base_case": {
+                "id": "p8192-b1024-c8192-max",
+                "population_size": 8192,
+                "requested_batch_size": 1024,
+                "search_cohort_size": 8192,
+                "tuning_mode": "max"
+            },
+            "last_warm_timing_seconds": {
+                "wall_s": 249.715,
+                "main_thread_cpu_s": 98.430997,
+                "prepare_wall_s": 116.783556,
+                "prepare_cpu_s": 50.47286,
+                "poll_wall_s": 93.627724,
+                "poll_cpu_s": 18.818571,
+                "consume_wall_s": 37.891352,
+                "consume_cpu_s": 27.901906,
+                "other_wall_s": 1.411936,
+                "other_cpu_s": 1.23766,
+                "overlapping_owner_execution_seconds": 235.591624,
+                "overlapping_owner_accumulation_seconds": 11.432136,
+                "overlapping_owner_preparation_seconds": 0.0
+            }
+        },
+        {
+            "index": 2,
+            "requested_cpu_limit": 12,
+            "actual_pools": [
+                12
+            ],
+            "seconds": 759.2309711559792,
+            "exit": 0,
+            "forced": false,
+            "warm_qualified": true,
+            "completed": 24576,
+            "population_fitness_sha256": "f025d904e5f491a6a393a735f5eb8a3dfc26242df496ff057d47798540075865",
+            "power_mean_watts": 151.53654471544715,
+            "gpu_mean_pct": 58.38075880758807,
+            "warm_power_mean_watts": 153.2829363449692,
+            "warm_gpu_mean_pct": 59.64681724845996,
+            "measurement": {
+                "id": "p8192-b1024-c8192-max",
+                "population_size": 8192,
+                "requested_batch_size": 1024,
+                "search_cohort_size": 8192,
+                "tuning_mode": "max",
+                "source": "native_pipeline_v2",
+                "clock": "monotonic_observer_v1",
+                "valid": true,
+                "warmup_cohorts": 1,
+                "completed_cohorts": 2,
+                "completed_candidates": 16384,
+                "gpu_rows": 65536,
+                "scenario_count": 4,
+                "rate_window_seconds": 501.1474184090039,
+                "rate_per_second": 32.69297495737761,
+                "dispatch_count": 66,
+                "dispatch_min": 446,
+                "dispatch_max": 1024,
+                "dispatch_median": 1024.0
+            },
+            "selected_base_case": {
+                "id": "p8192-b1024-c8192-max",
+                "population_size": 8192,
+                "requested_batch_size": 1024,
+                "search_cohort_size": 8192,
+                "tuning_mode": "max"
+            },
+            "last_warm_timing_seconds": {
+                "wall_s": 248.238,
+                "main_thread_cpu_s": 93.391815,
+                "prepare_wall_s": 171.215514,
+                "prepare_cpu_s": 51.299727,
+                "poll_wall_s": 44.789415,
+                "poll_cpu_s": 16.803341,
+                "consume_wall_s": 30.488446,
+                "consume_cpu_s": 23.656831,
+                "other_wall_s": 1.744592,
+                "other_cpu_s": 1.631915,
+                "overlapping_owner_execution_seconds": 224.489734,
+                "overlapping_owner_accumulation_seconds": 20.430035,
+                "overlapping_owner_preparation_seconds": 0.0
+            }
+        }
+    ]
+}

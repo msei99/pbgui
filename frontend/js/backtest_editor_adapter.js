@@ -33,19 +33,18 @@
       websocketPath:'/api/backtest-v9/ws/bt9',
       queueLogFile:function(id) { return 'backtests_v9/' + id + '.log'; },
       navItems:function() { return [{panel:'configs',icon:'📋',label:'Configs'}, {panel:'queue',icon:'⏳',label:'Queue',badge:true}, {panel:'results',icon:'📊',label:'Results'}, {panel:'archive',icon:'🗄️',label:'Archive'}]; },
-      initialPanels:['configs','queue','results','archive'],
+      initialPanels:['configs','queue','results','archive','optimize-preset'],
       configureUi:function() {
         var versions=document.getElementById('results-version-filter');
         versions.replaceChildren();[['v9','PB9'],['v8','PB8'],['v7','PB7'],['both','All']].forEach(function(item){var option=document.createElement('option');option.value=item[0];option.textContent=item[1];versions.appendChild(option);});
         window.PBGuiBacktestV9.restoreSearch();
         document.querySelectorAll('button[onclick]').forEach(function(button) {
           var action=button.getAttribute('onclick') || '';
-          if (/^(?:optimizePresetFromResult|strategyExplorerFromResult|convertConfigToV8|goStrategyExplorer)/.test(action)) {
+          if (/^(?:strategyExplorerFromResult|convertConfigToV8|goStrategyExplorer)/.test(action)) {
             button.hidden=true;button.disabled=true;button.style.display='none';
           }
         });
         window.optimizeFromResult = resultOptimizeAction('v9', String(window.API_BASE).replace(/\/api\/backtest-v9$/, ''));
-        ['arc-tab-optimize'].forEach(function(id){var node=document.getElementById(id);if(node){node.hidden=true;node.disabled=true;node.style.display='none';}});
         var readiness=document.getElementById('sb-btn-ohlcv-preflight');
         if (readiness) readiness.title='Check PB9 OHLCV readiness for the current config';
         ['goStrategyExplorer'].forEach(function(action) {

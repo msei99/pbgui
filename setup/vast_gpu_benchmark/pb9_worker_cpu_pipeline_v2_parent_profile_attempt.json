@@ -1,0 +1,63 @@
+{
+    "status": "rejected",
+    "reason": "incomplete_or_wrong_layout",
+    "qualification": {
+        "kind": "warm_coordinator_thread_cpu_profile",
+        "automatic_profile_qualified": false
+    },
+    "cases": [
+        {
+            "label": "profile",
+            "seconds": 213.05554522015154,
+            "exit": 1,
+            "forced": false,
+            "gpu_mean_pct": 25.737864077669904,
+            "power_mean_watts": 79.57601941747573,
+            "cohort_wall_seconds": [
+                66.674,
+                0.022
+            ],
+            "cohort_records": [
+                {
+                    "generation": 0,
+                    "phase": "seeds",
+                    "attempts": 1024,
+                    "wall_seconds": 66.674
+                },
+                {
+                    "generation": 1,
+                    "phase": "generation",
+                    "attempts": 0,
+                    "wall_seconds": 0.022
+                }
+            ],
+            "warm_candidates_per_second": null,
+            "requested_batch": 1024,
+            "observed_peak_batch": 1024,
+            "actual_cpu_pools": [
+                12
+            ],
+            "sm_clock_mean_mhz": 1409.2718446601941,
+            "temperature_mean_celsius": 34.922330097087375,
+            "owner_streams_verified": true,
+            "parent_profile": null,
+            "warm_cohort_verified": false
+        }
+    ],
+    "probe_alive": false,
+    "schema": 1,
+    "runtime": "pb9",
+    "kind": "rejected_profiler_consistency_check",
+    "performance_comparison_valid": false,
+    "diagnostic_attribution_valid": false,
+    "qualified_for_production": false,
+    "automatic_profile_qualified": false,
+    "failure_class": "Private cProfile self-time consistency assertion stopped diagnostic; not a native simulation failure",
+    "production_source_changed": false,
+    "production_worker_pin_changed": false,
+    "rental": {
+        "rental_state": "deletion_verified",
+        "reported_usd": 0.023
+    },
+    "task_reported_usd_approx": 2.033
+}

@@ -8,7 +8,7 @@
 <script src="/app/plotly.min.js?v=1"></script>
 <link rel="stylesheet" href="/app/css/modals_shared.css?v=3">
 <script src="/app/js/backtest_shell.js?v=5"></script>
-<script src="/app/js/backtest_editor_adapter.js?v=21"></script>
+<script src="/app/js/backtest_editor_adapter.js?v=22"></script>
 <script src="/app/js/backtest_v9_editor.js?v=23"></script>
 <script src="/app/js/backtest_v9_migration.js?v=2" defer></script>
 <script src="/app/js/backtest_advanced_fields.js?v=2"></script>
@@ -1103,7 +1103,7 @@ textarea.json-invalid:focus {
 <script src="/app/js/editor_shared.js?v=33"></script>
 <script src="/app/js/pb8_hsl_report.js?v=1"></script>
 <script src="/app/js/json_panel.js?v=1"></script>
-<script src="/app/js/optimize_preset_builder.js?v=4"></script>
+<script src="/app/js/optimize_preset_builder.js?v=5"></script>
 <script src="/app/js/pbgui_dialogs.js?v=12"></script>
 <script>
 /* ════════════════════════════════════════════════
@@ -1465,7 +1465,11 @@ function apiFetchFrom(base, path, opts) {
           throw new Error('Unexpected non-JSON response from server: ' + text.slice(0, 240));
         }
       }
-      if (!r.ok) throw apiHttpError((payload && payload.detail) || r.statusText, r.status);
+      if (!r.ok) {
+        var error = apiHttpError((payload && payload.detail) || r.statusText, r.status);
+        error.code = r.headers.get('X-PBGUI-Error-Codes') || '';
+        throw error;
+      }
       return payload;
     });
   });
@@ -1696,7 +1700,7 @@ function parseBacktestViewHash() {
       return null;
     }
   }
-  if (['configs', 'queue', 'results', 'archive', 'legacy'].indexOf(raw) >= 0) {
+  if (['configs', 'queue', 'results', 'archive', 'legacy', 'optimize-preset'].indexOf(raw) >= 0) {
     return { panel: raw };
   }
   return null;
@@ -1747,9 +1751,10 @@ function loadStoredBacktestViewState() {
   if (fromHash) {
     fromHash.sorts = sorts;
     fromHash.archiveFilters = stored && stored.archiveFilters;
+    fromHash.preset = stored && stored.preset;
     return fromHash;
   }
-  if (stored && ['configs', 'queue', 'results', 'archive', 'legacy'].indexOf(stored.panel) >= 0) {
+  if (stored && ['configs', 'queue', 'results', 'archive', 'legacy', 'optimize-preset'].indexOf(stored.panel) >= 0) {
     stored.sorts = sorts;
     return stored;
   }
@@ -1769,7 +1774,8 @@ function persistBacktestViewState() {
     archive: selectedArchiveName || '',
     archiveMode: archiveModeFromValue(archiveResultsMode),
     sorts: currentBacktestSortState(),
-    archiveFilters: typeof _archiveFilterState === 'undefined' ? null : _archiveFilterState
+    archiveFilters: typeof _archiveFilterState === 'undefined' ? null : _archiveFilterState,
+    preset: typeof _backtestPresetState === 'undefined' ? null : _backtestPresetState
   };
   try { localStorage.setItem(BACKTEST_VIEW_STATE_KEY, JSON.stringify(state)); } catch (_e) {}
   history.replaceState(null, '', window.location.pathname + window.location.search + '#' + currentBacktestViewHash());
@@ -1780,6 +1786,10 @@ function persistBacktestViewState() {
    ════════════════════════════════════════════════ */
 function selectPanel(id, opts) {
   opts = opts || {};
+  if (id !== 'optimize-preset' && currentPanel === 'optimize-preset') {
+    window.PBGuiOptimizePresetBuilder.close(true);
+    _backtestPresetState = null;
+  }
   window.PBGuiEditorShared.clearFixedValidationStatus();
   if (id !== 'configs') hideEditorSidebar();
   /* If leaving archive while results are open, hide archive-results sidebar */
@@ -2403,6 +2413,7 @@ function goStrategyExplorer() {
 }
 
 function strategyExplorerApiBase(version) {
+  if (String(version || backtestEditorAdapter.version).toLowerCase() === 'v9') throw new Error('Strategy Explorer is not available for PB9.');
   var isV8 = version ? String(version).toLowerCase() === 'v8' : backtestEditorAdapter.isV8;
   return BASE_PREFIX + (isV8 ? '/api/strategy-explorer-v8' : '/api/strategy-explorer');
 }
@@ -10291,6 +10302,10 @@ function strategyExplorerFromResult() {
   var selectedResult = results.find(function(result) { return result.path === path; }) || {
     backtest_version: backtestEditorAdapter.version
   };
+  if (String(selectedResult.backtest_version).toLowerCase() === 'v9') {
+    toast('Strategy Explorer is not available for PB9.', 'err');
+    return;
+  }
   var selectedIsV8 = String(selectedResult.backtest_version || '').toLowerCase() === 'v8';
   var explorerBase = strategyExplorerApiBase(selectedResult.backtest_version);
   toast('Opening Strategy Explorer…', 'ok');
@@ -10475,15 +10490,24 @@ function closeOptimizePresetPanel() {
   selectPanel('results');
 }
 
-function optimizePresetFromResult() {
-  var sel = getSelectedResults();
+var _backtestPresetState = null;
+function optimizePresetFromResult(restored) {
+  var recovering = restored && typeof restored.resultPath === 'string' && restored.resultPath.length <= 4096;
+  var sel = recovering ? [restored.resultPath] : getSelectedResults();
   if (sel.length !== 1) { toast('Select exactly 1 result', 'err'); return; }
   if (!window.PBGuiOptimizePresetBuilder) { toast('Optimize preset builder is not loaded', 'err'); return; }
   var path = sel[0];
+  _backtestPresetState = { resultPath: path, params: recovering ? (restored.params || {}) : {} };
   var resultData = (results || []).find(function(r) { return r && r.path === path; }) || null;
   selectPanel('optimize-preset', { persist: false });
   window.PBGuiOptimizePresetBuilder.open({
     mount: 'optimize-preset-panel-host',
+    version: BACKTEST_VERSION,
+    initialParams: _backtestPresetState.params,
+    onStateChange: function(params) {
+      _backtestPresetState = { resultPath: path, params: params };
+      persistBacktestViewState();
+    },
     closeLabel: 'Back to Results',
     sourceLabel: 'Backtest Result',
     sourceName: (resultData && (resultData.display_name || resultData.result_name)) || path,
@@ -10512,8 +10536,8 @@ function optimizePresetFromResult() {
     queueConfig: function(name) {
       return window.PBGuiOptimizePresetBuilder.queueOptimizePreset(name, BACKTEST_VERSION);
     },
-    openOptimize: function(config, name) {
-      return window.PBGuiOptimizePresetBuilder.openOptimizeSeedDraft(config, name, BACKTEST_VERSION);
+    openOptimize: function(config, name, isCurrent) {
+      return window.PBGuiOptimizePresetBuilder.openOptimizeSeedDraft(config, name, BACKTEST_VERSION, isCurrent);
     }
   });
 }
@@ -10577,12 +10601,14 @@ async function addResultToArchive() {
 var selectedArchiveName = '';
 var ownArchiveName = '';
 var _archiveFilterState = null;
+var _archiveLoadGeneration = 0;
 
 function normalizeArchiveFilterState(value) {
   if(!value || typeof value!=='object' || typeof value.archive!=='string' || value.archive.length>255) return null;
   function text(key){return typeof value[key]==='string'?value[key].slice(0,500):'';}
   return {archive:value.archive,search:text('search'),config:text('config'),coin:text('coin'),
-    selected:Array.isArray(value.selected)?value.selected.filter(function(path){return typeof path==='string' && path.length<=4096;}).slice(0,1000):[]};
+    selected:Array.isArray(value.selected)?value.selected.filter(function(path){return typeof path==='string' && path.length<=4096;}).slice(0,1000):[],
+    optimizeSelected:Array.isArray(value.optimizeSelected)?value.optimizeSelected.filter(function(path){return typeof path==='string' && path.length<=4096;}).slice(0,1000):[]};
 }
 
 function archiveFiltersChanged() {
@@ -10590,7 +10616,8 @@ function archiveFiltersChanged() {
   function value(id){var node=document.getElementById(id);return node?node.value:'';}
   _archiveFilterState=normalizeArchiveFilterState({archive:selectedArchiveName,
     search:value('arc-results-filter'),config:value('arc-results-config-filter'),coin:value('arc-results-coin-filter'),
-    selected:getSelectedArchiveResults()});
+    selected:archiveResultsMode==='backtests'?getSelectedArchiveResults():(_archiveFilterState || {}).selected,
+    optimizeSelected:archiveResultsMode==='optimize'?getSelectedArchiveResults():(_archiveFilterState || {}).optimizeSelected});
   persistBacktestViewState();
 }
 
@@ -10675,6 +10702,7 @@ function renderArchiveList() {
 
 function viewArchive(name, opts) {
   opts = opts || {};
+  var generation = ++_archiveLoadGeneration;
   selectedArchiveName = name;
   if(!_archiveFilterState || _archiveFilterState.archive!==name) _archiveFilterState=normalizeArchiveFilterState({archive:name});
   document.getElementById('arc-results-filter').value=_archiveFilterState.search;
@@ -10690,12 +10718,22 @@ function viewArchive(name, opts) {
   }
   return Promise.all([
     apiFetch('/archives/' + encodeURIComponent(name) + '/results' + (backtestEditorAdapter.metadataDriven ? '?read_only=true' : '')),
-    (backtestEditorAdapter.metadataDriven ? Promise.resolve({configs:[]}) : apiFetch('/archives/' + encodeURIComponent(name) + '/optimize-configs')).catch(function() { return { configs: [] }; }),
+    apiFetch('/archives/' + encodeURIComponent(name) + '/optimize-configs' + (backtestEditorAdapter.metadataDriven ? '?version=v9' : '')),
     apiFetch('/archives/' + encodeURIComponent(name) + '/retest-schedules').catch(function() { return { schedules: [], runs: [] }; })
   ]).then(function(res) {
+    if (generation !== _archiveLoadGeneration || selectedArchiveName !== name) return;
     var resultPayload = res[0] || {};
     archiveResults = resultPayload.results || [];
     archiveOptimizeConfigs = (res[1] || {}).configs || [];
+    if (_archiveFilterState && _archiveFilterState.archive === name) {
+      var available = new Set(archiveOptimizeConfigs.map(function(item) { return item.path; }));
+      var selection = _archiveFilterState.optimizeSelected || [];
+      _archiveFilterState.optimizeSelected = selection.filter(function(path) { return available.has(path); });
+      if (_archiveFilterState.optimizeSelected.length !== selection.length) {
+        persistBacktestViewState();
+        if (currentPanel === 'archive' && archiveResultsMode === 'optimize') toast('A selected Optimize config is no longer available in this archive.', 'info');
+      }
+    }
     archiveRetestSchedules = (res[2] || {}).schedules || [];
     archiveRetestRuns = (res[2] || {}).runs || [];
     selectedArchiveMigrationStatus = resultPayload.migration_status || null;
@@ -10704,10 +10742,18 @@ function viewArchive(name, opts) {
       updateArchiveActionVisibility();
       renderArchiveResults(name);
     }
-  }).catch(function(e) { if (currentPanel === 'archive' && !opts.silent) toast('Load failed: ' + e.message, 'err'); });
+  }).catch(function(e) {
+    if (generation !== _archiveLoadGeneration || currentPanel !== 'archive') return;
+    if (e.status === 404) {
+      toast('This archive is no longer available.', 'err');
+      closeArchiveResults();
+      loadArchives();
+    } else if (!opts.silent) toast('Load failed: ' + e.message, 'err');
+  });
 }
 
 function closeArchiveResults() {
+  _archiveLoadGeneration++;
   selectedArchiveName = '';
   archiveResultsMode = 'backtests';
   persistBacktestViewState();
@@ -10786,7 +10832,7 @@ function updateArchiveActionVisibility() {
 }
 
 function setArchiveResultsMode(mode) {
-  if ((mode === 'schedules' && !selectedArchiveIsOwn()) || (backtestEditorAdapter.metadataDriven && mode === 'optimize')) mode = 'backtests';
+  if (mode === 'schedules' && !selectedArchiveIsOwn()) mode = 'backtests';
   archiveResultsMode = mode === 'optimize' || mode === 'schedules' ? mode : 'backtests';
   persistBacktestViewState();
   var backBtn = document.getElementById('arc-tab-backtests');
@@ -10828,7 +10874,7 @@ function loadLegacyResults() {
 }
 
 function renderArchiveResults(name) {
-  if ((archiveResultsMode === 'schedules' && !selectedArchiveIsOwn()) || (backtestEditorAdapter.metadataDriven && archiveResultsMode === 'optimize')) archiveResultsMode = 'backtests';
+  if (archiveResultsMode === 'schedules' && !selectedArchiveIsOwn()) archiveResultsMode = 'backtests';
   var tableEl = document.getElementById('archive-results-table');
   var chartsEl = document.getElementById('archive-charts');
   var selectedPaths = currentPanel === 'archive' && archiveResultsMode === 'backtests' ? (_archiveFilterState && _archiveFilterState.archive===name ? _archiveFilterState.selected : getSelectedArchiveResults()) : [];
@@ -11049,11 +11095,13 @@ function renderArchiveOptimizeConfigs() {
   html += '\x3C/tbody>\x3C/table>';
   tableEl.innerHTML = html;
   tableEl.querySelectorAll('tbody tr[data-path]').forEach(function(row) {
+    row.classList.toggle('selected', !!(_archiveFilterState && (_archiveFilterState.optimizeSelected || []).indexOf(row.dataset.path) >= 0));
     row.ondblclick = function(e) {
       e.preventDefault();
       e.stopPropagation();
       document.querySelectorAll('#archive-results-table .tbl tbody tr.selected').forEach(function(tr) { tr.classList.remove('selected'); });
       row.classList.add('selected');
+      archiveFiltersChanged();
       viewArchiveOptimizeConfig(row.dataset.path, row.dataset.name, row.dataset.version);
     };
   });
@@ -11163,7 +11211,8 @@ function importArchiveOptimizeWithCollision(path, importName, version) {
 }
 
 function openOptimizeEditorForConfig(configName, version) {
-  var optimizeVersion = String(version || 'v7').toLowerCase() === 'v8' ? 'v8' : 'v7';
+  var optimizeVersion = String(version || 'v7').toLowerCase();
+  if (['v7', 'v8', 'v9'].indexOf(optimizeVersion) < 0) throw new Error('Unsupported optimizer version.');
   window.location.href = BASE_PREFIX + '/api/optimize-' + optimizeVersion + '/main_page?open_config=' + encodeURIComponent(configName);
 }
 
@@ -11838,7 +11887,10 @@ if (initialViewState.panel === 'archive' && initialViewState.archive) {
   selectedArchiveName = initialViewState.archive;
   archiveResultsMode = archiveModeFromValue(initialViewState.archiveMode);
 }
-if (!hasBacktestResultArrival(initialBacktestUrl) && backtestEditorAdapter.initialPanels.indexOf(initialViewState.panel) >= 0) selectPanel(initialViewState.panel);
+if (!hasBacktestResultArrival(initialBacktestUrl) && initialViewState.panel === 'optimize-preset') {
+  if (initialViewState.preset && initialViewState.preset.resultPath) optimizePresetFromResult(initialViewState.preset);
+  else { toast('The preset source is unavailable. Select its result again.', 'err'); selectPanel('results'); }
+} else if (!hasBacktestResultArrival(initialBacktestUrl) && backtestEditorAdapter.initialPanels.indexOf(initialViewState.panel) >= 0) selectPanel(initialViewState.panel);
 initializeBacktestPageFromUrl(initialBacktestUrl).catch(function(error){toast(error.message,'err');});
 </script>
 

@@ -1,0 +1,175 @@
+{
+    "status": "completed",
+    "same_population_and_fitness": true,
+    "baseline_controls_match": true,
+    "qualification": {
+        "kind": "finite_independent_dataset_stream_diagnostic",
+        "automatic_profile_qualified": false
+    },
+    "cases": [
+        {
+            "label": "baseline",
+            "seconds": 151.04135728627443,
+            "exit": 0,
+            "forced": false,
+            "gpu_mean_pct": 32.68493150684932,
+            "power_mean_watts": 81.99239726027398,
+            "cohort_wall_seconds": [
+                67.26,
+                0.022,
+                61.282
+            ],
+            "cohort_records": [
+                {
+                    "generation": 0,
+                    "phase": "seeds",
+                    "attempts": 1024,
+                    "wall_seconds": 67.26
+                },
+                {
+                    "generation": 1,
+                    "phase": "generation",
+                    "attempts": 0,
+                    "wall_seconds": 0.022
+                },
+                {
+                    "generation": 2,
+                    "phase": "generation",
+                    "attempts": 1024,
+                    "wall_seconds": 61.282
+                }
+            ],
+            "warm_candidates_per_second": 16.709637413922522,
+            "requested_batch": 1024,
+            "observed_peak_batch": 1024,
+            "actual_cpu_pools": [
+                12
+            ],
+            "completed": 2048,
+            "population_fitness_sha256": "85c13b78333c8a2a201bb1303f198f0c52224fd9a2a2a894a8d4b8d3dbd8f45f",
+            "sm_clock_mean_mhz": 1436.9178082191781,
+            "temperature_mean_celsius": 34.794520547945204,
+            "owner_streams_verified": true,
+            "warm_cohort_verified": true
+        },
+        {
+            "label": "parallel",
+            "seconds": 128.03778569307178,
+            "exit": 0,
+            "forced": false,
+            "gpu_mean_pct": 28.11382113821138,
+            "power_mean_watts": 83.5789430894309,
+            "cohort_wall_seconds": [
+                55.107,
+                0.02,
+                50.353
+            ],
+            "cohort_records": [
+                {
+                    "generation": 0,
+                    "phase": "seeds",
+                    "attempts": 1024,
+                    "wall_seconds": 55.107
+                },
+                {
+                    "generation": 1,
+                    "phase": "generation",
+                    "attempts": 0,
+                    "wall_seconds": 0.02
+                },
+                {
+                    "generation": 2,
+                    "phase": "generation",
+                    "attempts": 1024,
+                    "wall_seconds": 50.353
+                }
+            ],
+            "warm_candidates_per_second": 20.336424840625185,
+            "requested_batch": 1024,
+            "observed_peak_batch": 1024,
+            "actual_cpu_pools": [
+                12
+            ],
+            "completed": 2048,
+            "population_fitness_sha256": "85c13b78333c8a2a201bb1303f198f0c52224fd9a2a2a894a8d4b8d3dbd8f45f",
+            "sm_clock_mean_mhz": 1323.1707317073171,
+            "temperature_mean_celsius": 35.390243902439025,
+            "owner_streams_verified": true,
+            "warm_cohort_verified": true
+        },
+        {
+            "label": "baseline_repeat",
+            "seconds": 151.0423629861325,
+            "exit": 0,
+            "forced": false,
+            "gpu_mean_pct": 32.99315068493151,
+            "power_mean_watts": 83.34164383561644,
+            "cohort_wall_seconds": [
+                66.805,
+                0.021,
+                61.448
+            ],
+            "cohort_records": [
+                {
+                    "generation": 0,
+                    "phase": "seeds",
+                    "attempts": 1024,
+                    "wall_seconds": 66.805
+                },
+                {
+                    "generation": 1,
+                    "phase": "generation",
+                    "attempts": 0,
+                    "wall_seconds": 0.021
+                },
+                {
+                    "generation": 2,
+                    "phase": "generation",
+                    "attempts": 1024,
+                    "wall_seconds": 61.448
+                }
+            ],
+            "warm_candidates_per_second": 16.664496810311157,
+            "requested_batch": 1024,
+            "observed_peak_batch": 1024,
+            "actual_cpu_pools": [
+                12
+            ],
+            "completed": 2048,
+            "population_fitness_sha256": "85c13b78333c8a2a201bb1303f198f0c52224fd9a2a2a894a8d4b8d3dbd8f45f",
+            "sm_clock_mean_mhz": 1418.527397260274,
+            "temperature_mean_celsius": 35.33561643835616,
+            "owner_streams_verified": true,
+            "warm_cohort_verified": true
+        }
+    ],
+    "runtime_only_independent_owner_adapter": true,
+    "native_source_changed": false,
+    "automatic_profile_qualified": false,
+    "source_base": "f4c390ccaf91370d7112796756b7a121a3050c57",
+    "file_sha256": {
+        "batch_remote.py": "700fb271ef9af780d46c3cb84208f8e0a946afa2d7c441b1114ee8bfbf015eb2",
+        "parallel_service.py": "dbe6b35d56341b5159706a7c8f7848bcdfc9031378056ca3ffcfe063a88bc334",
+        "parallel_hooks.py": "3e03552aceeaaea14439182f18d8aa7bc3ab66c57c88663d0c69b34df5fe6a64"
+    },
+    "probe_alive": false,
+    "schema": 1,
+    "runtime": "pb9",
+    "kind": "finite_independent_dataset_stream_comparison",
+    "qualified_for_production": false,
+    "production_source_changed": false,
+    "production_worker_pin_changed": false,
+    "rental": {
+        "rental_state": "deletion_verified",
+        "reported_usd": 0.033
+    },
+    "task_reported_usd_approx": 1.931,
+    "finite_wall_speedup_vs_mean_control": 1.1796662939663478,
+    "limitations": [
+        "One 1024-candidate warm cohort per case; not a full tuning qualification.",
+        "Four bounded single-coin scenario datasets only.",
+        "No sustained GPU saturation demonstrated.",
+        "Private runtime adapter includes independent owners, scoped stream completion and eager CuPy compiler initialization.",
+        "Known original HlcvsBundlePy cross-thread-drop shutdown warning remains outside this experiment."
+    ]
+}

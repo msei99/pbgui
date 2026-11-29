@@ -1,0 +1,153 @@
+{
+    "status": "completed",
+    "cases": [
+        {
+            "label": "profile",
+            "seconds": 151.0398142049089,
+            "exit": 0,
+            "forced": false,
+            "gpu_mean_pct": 33.62328767123287,
+            "power_mean_watts": 82.22417808219178,
+            "cohort_wall_seconds": [
+                67.059,
+                0.02,
+                61.731
+            ],
+            "cohort_records": [
+                {
+                    "generation": 0,
+                    "phase": "seeds",
+                    "attempts": 1024,
+                    "wall_seconds": 67.059
+                },
+                {
+                    "generation": 1,
+                    "phase": "generation",
+                    "attempts": 0,
+                    "wall_seconds": 0.02
+                },
+                {
+                    "generation": 2,
+                    "phase": "generation",
+                    "attempts": 1024,
+                    "wall_seconds": 61.731
+                }
+            ],
+            "warm_candidates_per_second": 16.58809998218075,
+            "requested_batch": 1024,
+            "observed_peak_batch": 1024,
+            "actual_cpu_pools": [
+                12
+            ],
+            "completed": 2048,
+            "population_fitness_sha256": "85c13b78333c8a2a201bb1303f198f0c52224fd9a2a2a894a8d4b8d3dbd8f45f",
+            "sm_clock_mean_mhz": 1418.013698630137,
+            "temperature_mean_celsius": 34.842465753424655,
+            "streams": [],
+            "owner_streams_verified": true,
+            "parent_profile": {
+                "status": "complete",
+                "completed": 1024,
+                "thread_cpu_seconds": 19.012909089000004,
+                "wall_seconds": 61.73074733512476,
+                "timer": "time.thread_time",
+                "owner_is_main_thread": true,
+                "spans": [
+                    {
+                        "function": "OrderedCandidateWorkers.submit",
+                        "calls": 1024,
+                        "inclusive_cpu_seconds": 0.054479219999969075,
+                        "inclusive_wall_seconds": 0.05650656297802925
+                    },
+                    {
+                        "function": "OrderedCandidateWorkers.poll",
+                        "calls": 8531,
+                        "inclusive_cpu_seconds": 10.11583704899953,
+                        "inclusive_wall_seconds": 31.708212999626994
+                    },
+                    {
+                        "function": "NativeEvaluationSession.submit_ready",
+                        "calls": 7985,
+                        "inclusive_cpu_seconds": 1.0016652989997397,
+                        "inclusive_wall_seconds": 1.0449267579242587
+                    },
+                    {
+                        "function": "NativeEvaluationSession.admit",
+                        "calls": 1024,
+                        "inclusive_cpu_seconds": 0.8703341950000265,
+                        "inclusive_wall_seconds": 1.0173805626109242
+                    },
+                    {
+                        "function": "NativeEvaluationSession.poll",
+                        "calls": 8961,
+                        "inclusive_cpu_seconds": 2.6579651070000168,
+                        "inclusive_wall_seconds": 23.224504307378083
+                    },
+                    {
+                        "function": "_Search.consume",
+                        "calls": 8961,
+                        "inclusive_cpu_seconds": 3.3979322640001257,
+                        "inclusive_wall_seconds": 3.7611255664378405
+                    },
+                    {
+                        "function": "build_pymoo_record_entry",
+                        "calls": 1024,
+                        "inclusive_cpu_seconds": 1.1089236269999887,
+                        "inclusive_wall_seconds": 1.1171486368402839
+                    },
+                    {
+                        "function": "ParetoStore.add_entry",
+                        "calls": 1024,
+                        "inclusive_cpu_seconds": 1.0556054660001024,
+                        "inclusive_wall_seconds": 1.378118451219052
+                    },
+                    {
+                        "function": "ResultRecorder.record",
+                        "calls": 1024,
+                        "inclusive_cpu_seconds": 1.5308683489997819,
+                        "inclusive_wall_seconds": 1.8703957148827612
+                    },
+                    {
+                        "function": "_Search.apply_terminal",
+                        "calls": 1024,
+                        "inclusive_cpu_seconds": 2.9510151740000907,
+                        "inclusive_wall_seconds": 3.3116265097633004
+                    }
+                ],
+                "record_hint_guards": {
+                    "present:True": 1024,
+                    "owner_same:True": 1024,
+                    "vector_same:True": 1024,
+                    "catalog_same:True": 1024,
+                    "exporter_same:True": 1024
+                },
+                "diagnostic_errors": [],
+                "nested_spans_are_not_additive": true
+            },
+            "warm_cohort_verified": true
+        }
+    ],
+    "qualification": {
+        "kind": "warm_coordinator_function_cpu_timers",
+        "automatic_profile_qualified": false
+    },
+    "numerical_reference_matches": true,
+    "performance_comparison_valid": false,
+    "probe_alive": false,
+    "schema": 1,
+    "runtime": "pb9",
+    "kind": "warm_coordinator_function_thread_cpu_timers",
+    "qualified_for_production": false,
+    "production_source_changed": false,
+    "production_worker_pin_changed": false,
+    "rental": {
+        "rental_state": "deletion_verified",
+        "reported_usd": 0.025
+    },
+    "task_reported_usd_approx": 2.058,
+    "limitations": [
+        "Inclusive CPU spans nest and must not be added.",
+        "One warm1024-candidate cohort; not a pipeline tuning profile.",
+        "Transparent diagnostic wrappers; no production code change."
+    ]
+}

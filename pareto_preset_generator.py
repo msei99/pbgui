@@ -923,10 +923,9 @@ def build_optimize_preset(
     near_bounds: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Build a version-aware optimize preset from a selected Pareto config."""
-    metric_sets = get_optimize_metric_sets()
-    currency_metrics = set(metric_sets.get("currency_metrics") or [])
-
     optimize_version = str(config_context.get("optimize_version") or "v7").lower()
+    metric_sets = {} if optimize_version == "v9" else get_optimize_metric_sets()
+    currency_metrics = set(metric_sets.get("currency_metrics") or [])
     nested_bounds = optimize_version in {"v8", "v9"}
     source_optimize = full_config_data.get("optimize", {}) if isinstance(full_config_data, dict) else {}
     if nested_bounds and isinstance(source_optimize, dict):

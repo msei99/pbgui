@@ -1,0 +1,145 @@
+{
+    "status": "rejected",
+    "reason": "incomplete_or_wrong_layout",
+    "qualification": {
+        "kind": "finite_wide_independent_dataset_stream_diagnostic",
+        "automatic_profile_qualified": false
+    },
+    "cases": [
+        {
+            "label": "baseline",
+            "seconds": 709.1885980870575,
+            "exit": 0,
+            "forced": false,
+            "gpu_mean_pct": 36.68029197080292,
+            "power_mean_watts": 87.2521605839416,
+            "cohort_wall_seconds": [
+                332.557,
+                0.447,
+                344.344
+            ],
+            "cohort_records": [
+                {
+                    "generation": 0,
+                    "phase": "seeds",
+                    "attempts": 8192,
+                    "wall_seconds": 332.557
+                },
+                {
+                    "generation": 1,
+                    "phase": "generation",
+                    "attempts": 0,
+                    "wall_seconds": 0.447
+                },
+                {
+                    "generation": 2,
+                    "phase": "generation",
+                    "attempts": 8192,
+                    "wall_seconds": 344.344
+                }
+            ],
+            "warm_candidates_per_second": 23.790163325047047,
+            "requested_batch": 2048,
+            "observed_peak_batch": 2048,
+            "actual_cpu_pools": [
+                12
+            ],
+            "completed": 16384,
+            "population_fitness_sha256": "1eea94c843e346ed17f9f6e5c686e83562456b338d4393801aa6f75d2402fb35",
+            "sm_clock_mean_mhz": 1493.0802919708028,
+            "device_memory_peak_mib": 328.0,
+            "temperature_mean_celsius": 35.31386861313869,
+            "owner_streams_verified": true,
+            "warm_cohort_verified": true
+        },
+        {
+            "label": "parallel",
+            "seconds": 674.1908474192023,
+            "exit": 0,
+            "forced": false,
+            "gpu_mean_pct": 42.757296466973884,
+            "power_mean_watts": 91.82344086021506,
+            "cohort_wall_seconds": [
+                313.5,
+                0.178,
+                328.48
+            ],
+            "cohort_records": [
+                {
+                    "generation": 0,
+                    "phase": "seeds",
+                    "attempts": 8192,
+                    "wall_seconds": 313.5
+                },
+                {
+                    "generation": 1,
+                    "phase": "generation",
+                    "attempts": 0,
+                    "wall_seconds": 0.178
+                },
+                {
+                    "generation": 2,
+                    "phase": "generation",
+                    "attempts": 8192,
+                    "wall_seconds": 328.48
+                }
+            ],
+            "warm_candidates_per_second": 24.939113492450073,
+            "requested_batch": 2048,
+            "observed_peak_batch": 1773,
+            "actual_cpu_pools": [
+                12
+            ],
+            "completed": 16384,
+            "population_fitness_sha256": "1eea94c843e346ed17f9f6e5c686e83562456b338d4393801aa6f75d2402fb35",
+            "sm_clock_mean_mhz": 1495.0921658986176,
+            "device_memory_peak_mib": 416.0,
+            "temperature_mean_celsius": 35.715821812596005,
+            "owner_streams_verified": true,
+            "warm_cohort_verified": true
+        }
+    ],
+    "probe_alive": false,
+    "schema": 1,
+    "runtime": "pb9",
+    "kind": "rejected_wide_independent_dataset_comparison",
+    "automatic_profile_qualified": false,
+    "qualified_for_production": false,
+    "performance_comparison_valid": false,
+    "production_source_changed": false,
+    "production_worker_pin_changed": false,
+    "rental": {
+        "rental_state": "deletion_verified",
+        "reported_usd": 0.079
+    },
+    "task_reported_usd_approx": 2.01,
+    "rejection_detail": "Parallel owner queues never reach the requested2048 physical width (observed1773); the declared gate rejects this layout, so the trailing control is not run.",
+    "observed_population_and_fitness_equal": true,
+    "parallel_warm_cohort_diagnostics": [
+        {
+            "main_thread_cpu_s": 171.558189,
+            "prepare_wall_s": 218.009247,
+            "prepare_cpu_s": 85.550075,
+            "poll_wall_s": 42.597345,
+            "poll_cpu_s": 32.22063,
+            "consume_wall_s": 60.537633
+        },
+        {
+            "consume_cpu_s": 46.654894,
+            "other_wall_s": 7.335586,
+            "other_cpu_s": 7.132589
+        },
+        {
+            "owner_batches": 50.0
+        },
+        {
+            "owner_rows": 32768.0
+        }
+    ],
+    "limitations": [
+        "No trailing control: no qualified comparative speed claim.",
+        "Device memory.used sampled1Hz; sampled peaks are not allocation guarantees.",
+        "Thread CPU counters verified against time.thread_time; owner duration sums overlap and are not wall time.",
+        "Four bounded single-coin windows only; no production change."
+    ]
+}

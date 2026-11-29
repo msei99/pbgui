@@ -1,0 +1,22 @@
+{
+    "schema": 1,
+    "source_revision": "f4c390ccaf91370d7112796756b7a121a3050c57",
+    "isolated_functional_test": true,
+    "initially_prepared_iterations": 1000000,
+    "completed_candidates": 8063,
+    "pareto_count": 7,
+    "stop_requested_at_completed": 7168,
+    "stop_reason": "convergence",
+    "completion_reason": "convergence",
+    "final_collected": true,
+    "rental_deletion_verified": true,
+    "test_only_convergence_config": {
+        "convergence_enabled": true,
+        "convergence_min_exact": 512,
+        "convergence_patience": 512,
+        "convergence_tolerance_pct": 10
+    },
+    "production_settings_changed": false,
+    "browser_verified": false,
+    "limitations": "Controlled standalone test: the temporary import destination was corrected in its process-local adapter and the intended sensitive policy applied through the supported per-job edit. This is not a production UI rental or a claim of sustained GPU saturation."
+}

@@ -1,0 +1,197 @@
+{
+    "schema": 1,
+    "runtime": "pb9",
+    "kind": "isolated_hsl_off_coin_cuda_specialization",
+    "source_base": "f4c390ccaf91370d7112796756b7a121a3050c57",
+    "runtime_only_overlay": true,
+    "qualified_for_production": false,
+    "automatic_profile_qualified": false,
+    "offline_tests": {
+        "passed": 109,
+        "gpu_skipped": 77
+    },
+    "physical_cuda_tests": {
+        "exit": 0,
+        "tests": 10,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+    },
+    "cases": [
+        {
+            "label": "baseline",
+            "seconds": 276.0746575021185,
+            "exit": 0,
+            "forced": false,
+            "completed": 4096,
+            "population_fitness_sha256": "08b1be5992d815dd779d919b5763efb7d345fa2d72cb00e0c7e7943522c310a3",
+            "gpu_mean_pct": 39.69288389513109,
+            "power_mean_watts": 87.3225468164794,
+            "selection": {
+                "compact": 0,
+                "full": 22,
+                "proof": 22
+            },
+            "actual_cpu_pools": [
+                12
+            ],
+            "warm_candidates_per_second": 16.540673257091168,
+            "authoritative_info_cohorts": [
+                {
+                    "generation": 0,
+                    "phase": "seeds",
+                    "attempts": 1024,
+                    "wall_seconds": 67.291
+                },
+                {
+                    "generation": 1,
+                    "phase": "generation",
+                    "attempts": 0,
+                    "wall_seconds": 0.023
+                },
+                {
+                    "generation": 2,
+                    "phase": "generation",
+                    "attempts": 1024,
+                    "wall_seconds": 62.305
+                },
+                {
+                    "generation": 3,
+                    "phase": "generation",
+                    "attempts": 1024,
+                    "wall_seconds": 61.909
+                },
+                {
+                    "generation": 4,
+                    "phase": "generation",
+                    "attempts": 1024,
+                    "wall_seconds": 61.51
+                }
+            ]
+        },
+        {
+            "label": "compact",
+            "seconds": 284.07396169984713,
+            "exit": 0,
+            "forced": false,
+            "completed": 4096,
+            "population_fitness_sha256": "08b1be5992d815dd779d919b5763efb7d345fa2d72cb00e0c7e7943522c310a3",
+            "gpu_mean_pct": 28.284671532846716,
+            "power_mean_watts": 71.22817518248175,
+            "selection": {
+                "compact": 18,
+                "full": 0,
+                "proof": 18
+            },
+            "actual_cpu_pools": [
+                12
+            ],
+            "warm_candidates_per_second": 17.22552427946619,
+            "authoritative_info_cohorts": [
+                {
+                    "generation": 0,
+                    "phase": "seeds",
+                    "attempts": 1024,
+                    "wall_seconds": 82.06
+                },
+                {
+                    "generation": 1,
+                    "phase": "generation",
+                    "attempts": 0,
+                    "wall_seconds": 0.023
+                },
+                {
+                    "generation": 2,
+                    "phase": "generation",
+                    "attempts": 1024,
+                    "wall_seconds": 60.205
+                },
+                {
+                    "generation": 3,
+                    "phase": "generation",
+                    "attempts": 1024,
+                    "wall_seconds": 60.011
+                },
+                {
+                    "generation": 4,
+                    "phase": "generation",
+                    "attempts": 1024,
+                    "wall_seconds": 58.124
+                }
+            ]
+        },
+        {
+            "label": "baseline_repeat",
+            "seconds": 275.0722888526507,
+            "exit": 0,
+            "forced": false,
+            "completed": 4096,
+            "population_fitness_sha256": "08b1be5992d815dd779d919b5763efb7d345fa2d72cb00e0c7e7943522c310a3",
+            "gpu_mean_pct": 37.0187969924812,
+            "power_mean_watts": 87.09718045112783,
+            "selection": {
+                "compact": 0,
+                "full": 22,
+                "proof": 22
+            },
+            "actual_cpu_pools": [
+                12
+            ],
+            "warm_candidates_per_second": 16.632646983979164,
+            "authoritative_info_cohorts": [
+                {
+                    "generation": 0,
+                    "phase": "seeds",
+                    "attempts": 1024,
+                    "wall_seconds": 66.811
+                },
+                {
+                    "generation": 1,
+                    "phase": "generation",
+                    "attempts": 0,
+                    "wall_seconds": 0.021
+                },
+                {
+                    "generation": 2,
+                    "phase": "generation",
+                    "attempts": 1024,
+                    "wall_seconds": 61.537
+                },
+                {
+                    "generation": 3,
+                    "phase": "generation",
+                    "attempts": 1024,
+                    "wall_seconds": 61.031
+                },
+                {
+                    "generation": 4,
+                    "phase": "generation",
+                    "attempts": 1024,
+                    "wall_seconds": 62.129
+                }
+            ]
+        }
+    ],
+    "same_population_and_fitness": true,
+    "warm_speedup": 1.038516745040195,
+    "finite_speedup": 0.9700764953197499,
+    "interpretation": "About 4% warmer throughput, slower finite run and lower GPU utilization. Do not promote as the requested GPU speed fix.",
+    "throughput_method": "INFO native cohort attempts / elapsed wall time; exclude DEBUG duplicates and zero-attempt terminal cohorts. Raw harness warm field is superseded.",
+    "test_corrections": [
+        "Initial harness duplicated directory creation; no CUDA comparison executed.",
+        "Initial liquidation fixture used disallowed floor 1. Corrected to 1-2^-23, checked through real CPU liquidation and all ten physical GPU tests rerun."
+    ],
+    "native_shutdown_warning": "Base worker prints an unsendable HlcvsBundlePy drop warning after shutdown; all finite processes exit 0. Not repaired or hidden by this experiment.",
+    "fable_review": "No concrete blocker after source/cache/delist audit; optional additional coverage noted.",
+    "file_sha256": {
+        "candidate-model.py": "07a765376044dbe8565820ce76ba91db6731ba809437eafb36a1fed61c4a2237",
+        "candidate-mps_kernel.py": "2dca83478edd83414aa237e309a0086e46ce2c2c03a683a400852d3f00257ef0",
+        "candidate-service.py": "58cf079223d4fcff33931992a324a9658dec10f4af7f50dcf16f7b18655ef047",
+        "qualification_test.py": "e4d3920aabd2484b1a463b1d46778aa00af2d5519cbe0bcf91f50940ef683d14",
+        "mps_multicoin_common.metal": "e079272d9f0510c2e03b1414c9a03bc9d5fc05af30165ee1d21816f1255d257a",
+        "pytest-deps.tar.gz": "f3b54eb876f365fb4d85c9303256591d1a7bb9c9aeeece14a5ee753680d35ce3",
+        "hsl_remote.py": "b0539a58b1c8a3cc3198bc15ae922e45e319c9a6cf38d7417352dc74d2cec8fa"
+    },
+    "production_source_changed": false,
+    "production_worker_pin_changed": false
+}

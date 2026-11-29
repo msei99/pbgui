@@ -1042,7 +1042,7 @@ def test_native_archive_reuses_shared_view_charts_and_version_owned_requeue(back
     page.locator('#sidebar [data-panel="archive"]').click()
     page.locator('#archive-list-container tbody tr').dblclick()
     expect(page.locator('#archive-results-table')).to_contain_text('native-archived')
-    expect(page.locator('#arc-tab-optimize')).to_be_hidden()
+    expect(page.locator('#arc-tab-optimize')).to_be_visible()
     expect(page.locator('#arc-tab-schedules')).to_be_visible()
     expect(page.locator('#archive-btn-retest-replace')).to_be_visible()
     page.locator('#archive-results-table .icon-btn[data-action="view"]').click()
@@ -1285,10 +1285,11 @@ def test_result_action_gating_tracks_selection_sort_reload_and_mixed_versions(ba
     expect(button).to_be_disabled()
     page.locator('#results-list tr[data-path="'+native['path']+'"]').click()
     expect(button).to_be_enabled()
-    for action in ('strategyExplorerFromResult()', 'optimizePresetFromResult()'):
+    for action in ('strategyExplorerFromResult()',):
         hidden = page.locator('#ctx-results button[onclick="'+action+'"]')
         expect(hidden).to_be_hidden()
         expect(hidden).to_be_disabled()
+    expect(page.locator('#ctx-results button[onclick="optimizePresetFromResult()"]')).to_be_enabled()
     assert backtest.errors == backtest.unexpected == []
 
 

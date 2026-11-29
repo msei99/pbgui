@@ -1,0 +1,250 @@
+{
+    "status": "completed",
+    "cases": [
+        {
+            "label": "baseline",
+            "seconds": 153.04078251402825,
+            "exit": 0,
+            "forced": false,
+            "gpu_mean_pct": 34.02040816326531,
+            "power_mean_watts": 81.73809523809524,
+            "cohort_wall_seconds": [
+                67.453,
+                0.021,
+                62.611
+            ],
+            "cohort_records": [
+                {
+                    "generation": 0,
+                    "phase": "seeds",
+                    "attempts": 1024,
+                    "wall_seconds": 67.453
+                },
+                {
+                    "generation": 1,
+                    "phase": "generation",
+                    "attempts": 0,
+                    "wall_seconds": 0.021
+                },
+                {
+                    "generation": 2,
+                    "phase": "generation",
+                    "attempts": 1024,
+                    "wall_seconds": 62.611
+                }
+            ],
+            "warm_candidates_per_second": 16.354953602402134,
+            "requested_batch": 1024,
+            "observed_peak_batch": 1024,
+            "actual_cpu_pools": [
+                12
+            ],
+            "completed": 2048,
+            "population_fitness_sha256": "85c13b78333c8a2a201bb1303f198f0c52224fd9a2a2a894a8d4b8d3dbd8f45f",
+            "sm_clock_mean_mhz": 1419.591836734694,
+            "temperature_mean_celsius": 34.82312925170068,
+            "streams": [],
+            "owner_streams_verified": true,
+            "record_transport": {
+                "compact_requested": false,
+                "envelopes": 0,
+                "full_plans": 2048,
+                "result_records": 2048,
+                "full_records_sha256": "5a9dbbd8f22638b4826bdadaaf9c69a716334352226d8b8f37b88f06e1888a61"
+            },
+            "warm_cohort_verified": true
+        },
+        {
+            "label": "compact",
+            "seconds": 145.04050469212234,
+            "exit": 0,
+            "forced": false,
+            "gpu_mean_pct": 35.035714285714285,
+            "power_mean_watts": 83.12035714285715,
+            "cohort_wall_seconds": [
+                64.292,
+                0.021,
+                58.962
+            ],
+            "cohort_records": [
+                {
+                    "generation": 0,
+                    "phase": "seeds",
+                    "attempts": 1024,
+                    "wall_seconds": 64.292
+                },
+                {
+                    "generation": 1,
+                    "phase": "generation",
+                    "attempts": 0,
+                    "wall_seconds": 0.021
+                },
+                {
+                    "generation": 2,
+                    "phase": "generation",
+                    "attempts": 1024,
+                    "wall_seconds": 58.962
+                }
+            ],
+            "warm_candidates_per_second": 17.367117804687766,
+            "requested_batch": 1024,
+            "observed_peak_batch": 1024,
+            "actual_cpu_pools": [
+                12
+            ],
+            "completed": 2048,
+            "population_fitness_sha256": "85c13b78333c8a2a201bb1303f198f0c52224fd9a2a2a894a8d4b8d3dbd8f45f",
+            "sm_clock_mean_mhz": 1449.107142857143,
+            "temperature_mean_celsius": 35.32142857142857,
+            "streams": [],
+            "owner_streams_verified": true,
+            "record_transport": {
+                "compact_requested": true,
+                "envelopes": 2048,
+                "full_plans": 0,
+                "result_records": 2048,
+                "full_records_sha256": "5a9dbbd8f22638b4826bdadaaf9c69a716334352226d8b8f37b88f06e1888a61"
+            },
+            "warm_cohort_verified": true
+        },
+        {
+            "label": "baseline_repeat",
+            "seconds": 153.0420443098992,
+            "exit": 0,
+            "forced": false,
+            "gpu_mean_pct": 31.4421768707483,
+            "power_mean_watts": 83.63353741496599,
+            "cohort_wall_seconds": [
+                67.343,
+                0.022,
+                62.656
+            ],
+            "cohort_records": [
+                {
+                    "generation": 0,
+                    "phase": "seeds",
+                    "attempts": 1024,
+                    "wall_seconds": 67.343
+                },
+                {
+                    "generation": 1,
+                    "phase": "generation",
+                    "attempts": 0,
+                    "wall_seconds": 0.022
+                },
+                {
+                    "generation": 2,
+                    "phase": "generation",
+                    "attempts": 1024,
+                    "wall_seconds": 62.656
+                }
+            ],
+            "warm_candidates_per_second": 16.343207354443308,
+            "requested_batch": 1024,
+            "observed_peak_batch": 1024,
+            "actual_cpu_pools": [
+                12
+            ],
+            "completed": 2048,
+            "population_fitness_sha256": "85c13b78333c8a2a201bb1303f198f0c52224fd9a2a2a894a8d4b8d3dbd8f45f",
+            "sm_clock_mean_mhz": 1449.0816326530612,
+            "temperature_mean_celsius": 35.42176870748299,
+            "streams": [],
+            "owner_streams_verified": true,
+            "record_transport": {
+                "compact_requested": false,
+                "envelopes": 0,
+                "full_plans": 2048,
+                "result_records": 2048,
+                "full_records_sha256": "5a9dbbd8f22638b4826bdadaaf9c69a716334352226d8b8f37b88f06e1888a61"
+            },
+            "warm_cohort_verified": true
+        }
+    ],
+    "qualification": {
+        "kind": "compact_cpu_record_wire_finite_aba",
+        "automatic_profile_qualified": false
+    },
+    "same_population_and_fitness": true,
+    "same_complete_result_records": true,
+    "finite_seconds_reduction_fraction": 0.0522793702793648,
+    "performance_comparison_valid": true,
+    "probe_alive": false,
+    "schema": 1,
+    "runtime": "pb9",
+    "kind": "private_compact_cpu_record_transport_aba",
+    "source_revision": "f4c390ccaf91370d7112796756b7a121a3050c57",
+    "qualified_for_production": false,
+    "production_source_changed": false,
+    "production_worker_pin_changed": false,
+    "rental": {
+        "rental_state": "deletion_verified",
+        "reported_usd": 0.033
+    },
+    "task_reported_usd_approx": 2.091,
+    "focused_test_cases_passed": 148,
+    "fable_review": "No correctness blockers; tail and other prepared-record consumers also inspected",
+    "limitations": [
+        "One warm1024-candidate cohort per run; not an automatic tuning profile.",
+        "Finite runtime reduction about5.23%; sustained GPU saturation is not achieved.",
+        "Known original shutdown warning about HlcvsBundlePy remains."
+    ],
+    "wire_microbenchmark": {
+        "status": "completed",
+        "scenario_count": 2,
+        "original_bytes": 150506,
+        "compact_bytes": 26471,
+        "complete_records_equal": true,
+        "rows": [
+            {
+                "label": "original",
+                "repeat": 0,
+                "load512_cpu_seconds": 3.3895291410000006,
+                "load512_wall_seconds": 3.3921758430078626,
+                "load_and_record128_cpu_seconds": 0.7446142400000006,
+                "load_and_record128_wall_seconds": 0.7447597300051711
+            },
+            {
+                "label": "compact",
+                "repeat": 0,
+                "load512_cpu_seconds": 0.08890883699999996,
+                "load512_wall_seconds": 0.08891410799697042,
+                "load_and_record128_cpu_seconds": 0.24443759099999873,
+                "load_and_record128_wall_seconds": 0.24447833298472688
+            },
+            {
+                "label": "compact",
+                "repeat": 1,
+                "load512_cpu_seconds": 0.10665587000000087,
+                "load512_wall_seconds": 0.10667387797730044,
+                "load_and_record128_cpu_seconds": 0.25879564799999955,
+                "load_and_record128_wall_seconds": 0.2588029960170388
+            },
+            {
+                "label": "original",
+                "repeat": 1,
+                "load512_cpu_seconds": 2.180221189000001,
+                "load512_wall_seconds": 2.180285536975134,
+                "load_and_record128_cpu_seconds": 1.2570680420000002,
+                "load_and_record128_wall_seconds": 1.2579067110200413
+            },
+            {
+                "label": "original",
+                "repeat": 2,
+                "load512_cpu_seconds": 2.1353989799999997,
+                "load512_wall_seconds": 2.1360173519933596,
+                "load_and_record128_cpu_seconds": 0.8222110680000014,
+                "load_and_record128_wall_seconds": 0.8222488420433365
+            },
+            {
+                "label": "compact",
+                "repeat": 2,
+                "load512_cpu_seconds": 0.10756092100000103,
+                "load512_wall_seconds": 0.10757262498373166,
+                "load_and_record128_cpu_seconds": 0.2652033469999999,
+                "load_and_record128_wall_seconds": 0.26549371605506167
+            }
+        ],
+        "qualification": "CPU wire microbenchmark only, not a GPU speed qualification"
+    }
+}

@@ -1,0 +1,123 @@
+{
+    "status": "completed",
+    "source_revision": "f4c390ccaf91370d7112796756b7a121a3050c57",
+    "cases": [
+        {
+            "label": "baseline",
+            "seconds": 269.06873364700004,
+            "exit": 0,
+            "forced": false,
+            "gpu_mean_pct": 35.3,
+            "power_mean_watts": 150.2428846153846,
+            "runtime_only_overlay": false,
+            "actual_cpu_pools": [
+                12
+            ],
+            "self_cpu_seconds": 202.432456,
+            "children_cpu_seconds": 1670.33393,
+            "completed": 4096,
+            "population_fitness_sha256": "08b1be5992d815dd779d919b5763efb7d345fa2d72cb00e0c7e7943522c310a3"
+        },
+        {
+            "label": "blocking",
+            "seconds": 276.0702602100064,
+            "exit": 0,
+            "forced": false,
+            "gpu_mean_pct": 34.06741573033708,
+            "power_mean_watts": 152.62501872659175,
+            "runtime_only_overlay": true,
+            "actual_cpu_pools": [
+                12
+            ],
+            "self_cpu_seconds": 120.360972,
+            "children_cpu_seconds": 1674.838787,
+            "completed": 4096,
+            "population_fitness_sha256": "08b1be5992d815dd779d919b5763efb7d345fa2d72cb00e0c7e7943522c310a3"
+        },
+        {
+            "label": "sleep_1ms",
+            "seconds": 278.06785429599404,
+            "exit": 0,
+            "forced": false,
+            "gpu_mean_pct": 34.45353159851301,
+            "power_mean_watts": 153.50661710037176,
+            "runtime_only_overlay": true,
+            "actual_cpu_pools": [
+                12
+            ],
+            "self_cpu_seconds": 122.788948,
+            "children_cpu_seconds": 1672.725701,
+            "completed": 4096,
+            "population_fitness_sha256": "08b1be5992d815dd779d919b5763efb7d345fa2d72cb00e0c7e7943522c310a3"
+        },
+        {
+            "label": "baseline_repeat",
+            "seconds": 273.06421540300653,
+            "exit": 0,
+            "forced": false,
+            "gpu_mean_pct": 34.21590909090909,
+            "power_mean_watts": 153.9223484848485,
+            "runtime_only_overlay": false,
+            "actual_cpu_pools": [
+                12
+            ],
+            "self_cpu_seconds": 204.51937800000002,
+            "children_cpu_seconds": 1677.099169,
+            "completed": 4096,
+            "population_fitness_sha256": "08b1be5992d815dd779d919b5763efb7d345fa2d72cb00e0c7e7943522c310a3"
+        }
+    ],
+    "preflight": {
+        "blocking": {
+            "current_stream": true,
+            "other_stream_not_waited": true,
+            "device_wide_barrier": true,
+            "asynchronous_fault": {
+                "error_propagated": true,
+                "error_type": "AcceleratorError",
+                "category": "illegal_access"
+            },
+            "sigint_exit": 130,
+            "sigint_seconds": 1.418147187010618,
+            "sigint_handler_seconds": 0.9775492990011116
+        },
+        "sleep_1ms": {
+            "current_stream": true,
+            "other_stream_not_waited": true,
+            "device_wide_barrier": true,
+            "asynchronous_fault": {
+                "error_propagated": true,
+                "error_type": "AcceleratorError",
+                "category": "illegal_access"
+            },
+            "sigint_exit": 130,
+            "sigint_seconds": 0.4650891080091242,
+            "sigint_handler_seconds": 6.774401117581874e-05
+        },
+        "baseline": {
+            "asynchronous_fault": {
+                "error_propagated": true,
+                "error_type": "AcceleratorError",
+                "category": "illegal_access"
+            }
+        }
+    },
+    "graceful_stop": {
+        "requested_after_initial_population": true,
+        "exit": 130,
+        "stop_seconds": 1.0667397929937579,
+        "checkpoint_count": 1
+    },
+    "graceful_stop_passed": true,
+    "same_population_and_fitness": true,
+    "blocking_speedup": 0.9818749557406266,
+    "sleep_speedup": 0.9748213262956386,
+    "baseline_repeat_fraction": 0.014739859523417158,
+    "automatic_profile_qualified": false,
+    "caveat": "Finite same-host real four-window comparison. Runtime-only wait function overlays; no source/image/profile promotion. Whole-job wall includes setup/cold work.",
+    "probe_alive": false,
+    "rental_state": "deletion_verified",
+    "test_job_id": "af21b078babb4527a0bbeff7a95523fa",
+    "reported_rental_usd": 0.067,
+    "decision": "Do not promote as a throughput optimization: cooperative waiting saves ~40% self CPU but is ~2.5% slower than paired baseline."
+}

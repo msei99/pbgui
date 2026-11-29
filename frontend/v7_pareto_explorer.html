@@ -1791,6 +1791,7 @@ window.PBGUI_SERIAL = "%%SERIAL%%";
   }
 
   function strategyExplorerApiBase() {
+    if (optimizeVersion() === 'v9') throw new Error('Strategy Explorer is not available for PB9.');
     return window.location.origin + (state.optimizeVersion === 'v8' ? '/api/strategy-explorer-v8' : '/api/strategy-explorer');
   }
 
@@ -4280,6 +4281,10 @@ window.PBGUI_SERIAL = "%%SERIAL%%";
   }
 
   function openSelectedStrategyExplorer() {
+    if (optimizeVersion() === 'v9') {
+      pushMessage('error', 'Strategy Explorer is not available for PB9.');
+      return;
+    }
     var detail = state.selectedDetail;
     if (!detail || !detail.full_config || detail.config_index !== state.selectedConfigIndex) {
       pushMessage('error', 'No selected config with full configuration is available yet.');

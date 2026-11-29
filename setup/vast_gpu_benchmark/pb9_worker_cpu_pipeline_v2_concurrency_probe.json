@@ -1,0 +1,42 @@
+{
+    "schema": 1,
+    "runtime": "pb9",
+    "source_revision": "f4c390ccaf91370d7112796756b7a121a3050c57",
+    "kind": "unqualified_private_replay_concurrency_diagnostic",
+    "qualified": false,
+    "reason": "Required disabled-HSL kernel specialization absent; clone probe did not execute. No concurrency speed measurement exists.",
+    "actual_kernel": "passivbot_ema_anchor_multicoin",
+    "actual_global_replay_side_state": true,
+    "actual_disabled_hsl_specialization": false,
+    "authored_hsl_enabled": false,
+    "authored_hsl_scope": "coin",
+    "native_policy": "_use_disabled_hsl_specialization excludes coin mode because forced delists retain per-coin panic reporting. This does not establish a performance bug.",
+    "measurement_errors": [
+        "Initial hook accepted only two-element ranges; offline orchestration now covers both two- and three-element ranges.",
+        "Both attempts lacked the explicitly required disabled-HSL specialization; refuse to clone retained pointer-bearing HSL state blindly."
+    ],
+    "offline_probe_checks": [
+        "Pre-state reset",
+        "Single/serial-four/parallel-four modes",
+        "Bitwise output comparison",
+        "Original tensors unchanged",
+        "Resident and streamed range interception"
+    ],
+    "rentals": [
+        {
+            "job_id": "8e40817c3c7147bf9151a0c64730b7a9",
+            "rental_state": "deletion_verified",
+            "reported_usd": 0.022
+        },
+        {
+            "job_id": "6ab83e1ca96846909b943f294dda8dae",
+            "rental_state": "deletion_verified",
+            "reported_usd": 0.025
+        }
+    ],
+    "production_source_changed": false,
+    "production_image_changed": false,
+    "automatic_profile_qualified": false,
+    "reported_task_rental_usd_approx": 1.522,
+    "authorized_total_budget_usd": 3
+}

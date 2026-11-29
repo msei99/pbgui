@@ -602,7 +602,7 @@ def test_editor_page_uses_authenticated_same_origin_mount(endpoint):
     assert "%%" not in response.text
     assert "fixture-auth" not in response.text
     assert "fixture-private-ini-value" not in response.text
-    assert '/app/js/pb9_editor.js?v=2' in response.text
+    assert '/app/js/pb9_editor.js?v=3' in response.text
     assert not endpoint.snapshots
 
 
@@ -649,7 +649,7 @@ def test_editor_page_renderer_retains_trusted_mounted_prefix(monkeypatch):
         response = client.get("/api/pb9/main_page", headers={"Authorization": "Bearer fixture-auth"})
     assert response.status_code == 200
     assert 'window.API_BASE = "/mounted/api/pb9"' in response.text
-    assert 'src="/mounted/app/js/pb9_editor.js?v=2"' in response.text
+    assert 'src="/mounted/app/js/pb9_editor.js?v=3"' in response.text
     assert 'href="/mounted/app/css/sidebar_layout.css?v=4"' in response.text
     assert "%%" not in response.text
 
@@ -706,7 +706,8 @@ def test_run_ui_reads_have_bounded_capacity_separate_from_native_helpers(monkeyp
     asyncio.run(exercise())
 
 
-def test_native_run_and_library_operations_share_two_helper_slots(monkeypatch):
+@pytest.mark.parametrize('blocked_operation', ['run_new_config', 'bt9_result_optimize_preset'])
+def test_native_run_and_library_operations_share_two_helper_slots(monkeypatch, blocked_operation):
     """A third native helper is refused even when its UI group has free capacity."""
     release = threading.Event()
     entered = []
@@ -726,7 +727,7 @@ def test_native_run_and_library_operations_share_two_helper_slots(monkeypatch):
         try:
             await _until(lambda: len(entered) == 2)
             with pytest.raises(HTTPException) as error:
-                await owner.run('run_new_config')
+                await owner.run(blocked_operation)
             assert error.value.status_code == 503
             requests.append(asyncio.create_task(owner.run('run_hosts')))
             await _until(lambda: len(entered) == 3)

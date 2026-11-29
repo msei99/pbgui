@@ -1,0 +1,55 @@
+{
+    "schema": 1,
+    "runtime": "pb9",
+    "kind": "compact_cuda_launch_geometry_microprobe",
+    "source_revision": "f4c390ccaf91370d7112796756b7a121a3050c57",
+    "runtime_only_overlay": true,
+    "probe": {
+        "status": "completed",
+        "all_output_bytes_identical": true,
+        "kernel": "passivbot_ema_anchor_multicoin",
+        "attributes": {
+            "max_threads_per_block": 256,
+            "shared_size_bytes": 0,
+            "const_size_bytes": 0,
+            "local_size_bytes": 448,
+            "num_regs": 182,
+            "ptx_version": 86,
+            "binary_version": 86,
+            "cache_mode_ca": 0,
+            "max_dynamic_shared_size_bytes": 49152,
+            "preferred_shared_memory_carveout": -1
+        },
+        "candidate_count": 1024,
+        "group_median_device_ms": {
+            "4": 43.85878372192383,
+            "8": 46.7788143157959,
+            "16": 60.36633491516113,
+            "32": 74.9695816040039,
+            "64": 80.46899032592773
+        },
+        "recommended_group": 4,
+        "device_speedup": 1.0,
+        "measured_repeats": 20,
+        "caveat": "Single native chunk launch-geometry ceiling only, not an end-to-end result."
+    },
+    "same_population_and_fitness": true,
+    "decision": "No material geometry gain; no finite experiment justified",
+    "qualified_for_production": false,
+    "automatic_profile_qualified": false,
+    "production_source_changed": false,
+    "production_worker_pin_changed": false,
+    "rental": {
+        "job_id": "487ad7fff76e4c929750c08b7a8b1948",
+        "rental_state": "deletion_verified",
+        "reported_usd": 0.024
+    },
+    "reported_task_rental_usd_approx": 1.683,
+    "authorized_total_budget_usd": 3,
+    "offline_orchestration_checks": [
+        "Input reset each iteration",
+        "All five launch choices exercised",
+        "Known fastest choice admitted",
+        "Corrupted output rejected before result publication"
+    ]
+}

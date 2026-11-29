@@ -1,0 +1,61 @@
+{
+    "status": "rejected",
+    "reason": "incomplete_or_wrong_layout",
+    "qualification": {
+        "kind": "finite_clean_source_batch_diagnostic",
+        "automatic_profile_qualified": false
+    },
+    "cases": [
+        {
+            "label": "baseline",
+            "seconds": 684.9531783736311,
+            "exit": 130,
+            "forced": true,
+            "gpu_mean_pct": 35.33534743202417,
+            "power_mean_watts": 86.84070996978852,
+            "cohort_wall_seconds": [
+                332.223,
+                0.189,
+                319.649
+            ],
+            "cohort_records": [
+                {
+                    "generation": 0,
+                    "phase": "seeds",
+                    "attempts": 8192,
+                    "wall_seconds": 332.223
+                },
+                {
+                    "generation": 1,
+                    "phase": "generation",
+                    "attempts": 0,
+                    "wall_seconds": 0.189
+                },
+                {
+                    "generation": 2,
+                    "phase": "generation",
+                    "attempts": 6144,
+                    "wall_seconds": 319.649
+                }
+            ],
+            "warm_candidates_per_second": 19.221083125553342,
+            "requested_batch": 2048,
+            "observed_peak_batch": 2048,
+            "actual_cpu_pools": [
+                12
+            ]
+        }
+    ],
+    "probe_alive": false,
+    "schema": 1,
+    "kind": "unqualified_two_cohort_large_batch_attempt",
+    "decision": "Baseline exceeded per-case time limit; 8192 batch case never ran. No comparative result.",
+    "production_source_changed": false,
+    "production_worker_pin_changed": false,
+    "automatic_profile_qualified": false,
+    "rental": {
+        "job_id": "ed0d8dbd4d7643f1af0b3b44c6e8078d",
+        "rental_state": "deletion_verified",
+        "reported_usd": 0.042
+    }
+}

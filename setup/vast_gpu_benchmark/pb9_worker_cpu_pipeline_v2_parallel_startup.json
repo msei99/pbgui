@@ -1,0 +1,113 @@
+{
+    "status": "rejected",
+    "reason": "incomplete_or_wrong_layout",
+    "qualification": {
+        "kind": "finite_independent_dataset_stream_diagnostic",
+        "automatic_profile_qualified": false
+    },
+    "cases": [
+        {
+            "label": "baseline",
+            "seconds": 151.04125663498417,
+            "exit": 0,
+            "forced": false,
+            "gpu_mean_pct": 33.99315068493151,
+            "power_mean_watts": 81.65924657534246,
+            "cohort_wall_seconds": [
+                66.871,
+                0.024,
+                61.605
+            ],
+            "cohort_records": [
+                {
+                    "generation": 0,
+                    "phase": "seeds",
+                    "attempts": 1024,
+                    "wall_seconds": 66.871
+                },
+                {
+                    "generation": 1,
+                    "phase": "generation",
+                    "attempts": 0,
+                    "wall_seconds": 0.024
+                },
+                {
+                    "generation": 2,
+                    "phase": "generation",
+                    "attempts": 1024,
+                    "wall_seconds": 61.605
+                }
+            ],
+            "warm_candidates_per_second": 16.622027432838244,
+            "requested_batch": 1024,
+            "observed_peak_batch": 1024,
+            "actual_cpu_pools": [
+                12
+            ],
+            "completed": 2048,
+            "population_fitness_sha256": "85c13b78333c8a2a201bb1303f198f0c52224fd9a2a2a894a8d4b8d3dbd8f45f",
+            "sm_clock_mean_mhz": 1418.2191780821918,
+            "temperature_mean_celsius": 34.52739726027397,
+            "streams": [],
+            "owner_streams_verified": true,
+            "warm_cohort_verified": true
+        },
+        {
+            "label": "parallel",
+            "seconds": 67.01977473171428,
+            "exit": 1,
+            "forced": false,
+            "gpu_mean_pct": 8.359375,
+            "power_mean_watts": 67.39328125,
+            "cohort_wall_seconds": [
+                38.39
+            ],
+            "cohort_records": [
+                {
+                    "generation": 0,
+                    "phase": "seeds",
+                    "attempts": 0,
+                    "wall_seconds": 38.39
+                }
+            ],
+            "warm_candidates_per_second": null,
+            "requested_batch": 1024,
+            "observed_peak_batch": 1024,
+            "actual_cpu_pools": [
+                12
+            ],
+            "sm_clock_mean_mhz": 1225.78125,
+            "temperature_mean_celsius": 34.515625,
+            "streams": [
+                133582072854992,
+                133582072894928,
+                133582072895696,
+                133582072947888
+            ],
+            "owner_streams_verified": true,
+            "warm_cohort_verified": false
+        }
+    ],
+    "probe_alive": false,
+    "schema": 1,
+    "runtime": "pb9",
+    "kind": "rejected_independent_dataset_startup",
+    "automatic_profile_qualified": false,
+    "qualified_for_production": false,
+    "production_source_changed": false,
+    "production_worker_pin_changed": false,
+    "failure_class": "CuPy concurrent compiler-options header initialization",
+    "performance_comparison_valid": false,
+    "regression": {
+        "installed_cupy_version": "13.6.0",
+        "offline_gpu_required": false,
+        "race_reproduced": true,
+        "eager_initialization_then_four_readers_pass": true,
+        "test_script": "check_cupy_initialization.py"
+    },
+    "source_reference": "https://github.com/cupy/cupy/blob/v13.6.0/cupy/_core/core.pyx#L2144-L2165",
+    "rental": {
+        "rental_state": "deletion_verified",
+        "reported_usd": 0.039
+    }
+}

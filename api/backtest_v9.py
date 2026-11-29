@@ -568,6 +568,68 @@ def _result_source(directory):
     raise HTTPException(404, 'PB9 result source is unavailable')
 
 
+def _result_optimize_preset(body, cancel):
+    """Build a native result-owned preset without saving configs or starting work."""
+    from ParetoDataLoader import _flatten_bot_params
+    from api.backtest_v8 import _pb8_result_near_bounds, _sanitize_optimize_preset_name
+    from pareto_preset_generator import OPTIMIZE_PRESET_DIRECTIONS, build_optimize_preset
+    from pb9_config import get_pb9_optimize_metadata, get_pb9_optimize_effective, validate_pb9_document
+
+    path = body.get('result_path', body.get('path'))
+    if not isinstance(path, str) or not path.strip():
+        raise HTTPException(400, 'Missing result_path')
+    directory = _read_result(path)
+    source = _result_source(directory)
+    source_optimize = source.get('optimize')
+    if source_optimize is not None and not isinstance(source_optimize, dict):
+        raise HTTPException(422, 'PB9 result optimizer settings must be an object')
+    params = body.get('preset', {})
+    if params is None:
+        params = {}
+    if not isinstance(params, dict):
+        raise HTTPException(422, 'preset must be an object')
+    params = copy.deepcopy(params)
+    _, paths = _runtime(cancel)
+    options = (paths['pb9dir'], paths['pb9venv'],
+               {key: value for key, value in paths.items() if not key.startswith('pb9')})
+    metadata = get_pb9_optimize_metadata(*options, cancel_event=cancel)
+    defaults = copy.deepcopy(metadata['template'].get('optimize') or {})
+    defaults.update(source_optimize or {})
+    source['optimize'] = defaults
+    authored = copy.deepcopy(source)
+    authored.pop('pbgui', None)
+    effective = get_pb9_optimize_effective(authored, *options, cancel_event=cancel)['effective']
+    # The shared PB8 helper is pure bound arithmetic; native policy supplies its values.
+    near_bounds = None
+    if params.get('show_near_bounds') or params.get('only_adjust_near_bounds'):
+        try:
+            tolerance = float(params.get('near_bounds_tol', 0.10))
+        except (TypeError, ValueError):
+            raise HTTPException(422, 'Invalid near-bound tolerance') from None
+        if not math.isfinite(tolerance):
+            raise HTTPException(422, 'Invalid near-bound tolerance')
+        tolerance = max(0.01, min(0.25, tolerance))
+        params['near_bounds_tol'] = tolerance
+        near_bounds = _pb8_result_near_bounds(
+            {'bot': effective['bot'], 'optimize': source['optimize']}, tolerance=tolerance)
+    payload = build_optimize_preset(
+        config_context={'optimize_version': 'v9', 'bot_params': _flatten_bot_params(effective['bot']),
+                        'suite_metrics': _read(_safe(directory, 'analysis.json'), 8 * 1024 * 1024),
+                        'optimize_settings': source['optimize'],
+                        'scoring_goals': metadata['scoring'].get('default_goals') or {}},
+        full_config_data=source, params=params, near_bounds=near_bounds)
+    checked = validate_pb9_document(payload['preset_config'], *options,
+                                   validation_target='optimize', cancel_event=cancel)
+    payload['preset_config'] = checked['config']
+    if checked.get('pbgui') is not None:
+        payload['preset_config']['pbgui'] = checked['pbgui']
+    if not body.get('include_config', True):
+        payload.pop('preset_config')
+    name = _sanitize_optimize_preset_name(params.get('preset_name'), default='bt_refine_result')
+    return {'ok': True, 'result_path': str(directory), 'preset_name': name,
+            'directions': OPTIMIZE_PRESET_DIRECTIONS, **payload}
+
+
 def _result_reference(directory):
     """Read result-owned reference metadata independently of the summary index cache."""
     path=_safe(directory,'pbgui.provenance.json')
@@ -888,6 +950,8 @@ def _operation(operation, cancel, payload=None):
             except ValueError as exc:
                 _log(SERVICE, 'PB9 result price request rejected', level='WARNING')
                 raise HTTPException(400, str(exc)) from None
+        if operation == 'bt9_result_optimize_preset':
+            return _result_optimize_preset(body, cancel)
         if operation == 'bt9_result_config':
             directory = _read_result(args['path'])
             source = _result_source(directory)
@@ -1282,6 +1346,12 @@ async def delete_job(job: str, request: Request, session: SessionToken = Depends
 async def results(request: Request, name: str = '', offset: int = 0, limit: int = 100, session: SessionToken = Depends(require_auth)):
     """Page native results using the shared persistent result index."""
     return await _call(request, 'results', {'name': name, 'offset': offset, 'limit': limit})
+
+
+@router.post('/results/optimize-preset/build')
+async def build_result_optimize_preset(request: Request, session: SessionToken = Depends(require_auth)):
+    """Keep native preset construction under the bounded PB9 request owner."""
+    return await _call(request, 'result_optimize_preset', body=True)
 
 
 @router.delete('/results')

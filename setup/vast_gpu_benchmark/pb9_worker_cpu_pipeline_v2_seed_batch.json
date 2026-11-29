@@ -1,0 +1,133 @@
+{
+    "status": "completed",
+    "same_population_and_fitness": true,
+    "qualification": {
+        "kind": "complete_initial_population_batch_diagnostic",
+        "automatic_profile_qualified": false
+    },
+    "cases": [
+        {
+            "label": "baseline",
+            "seconds": 359.09889842988923,
+            "exit": 0,
+            "forced": false,
+            "gpu_mean_pct": 34.96541786743516,
+            "power_mean_watts": 83.62564841498559,
+            "cohort_wall_seconds": [
+                331.872,
+                0.446
+            ],
+            "cohort_records": [
+                {
+                    "generation": 0,
+                    "phase": "seeds",
+                    "attempts": 8192,
+                    "wall_seconds": 331.872
+                },
+                {
+                    "generation": 1,
+                    "phase": "generation",
+                    "attempts": 0,
+                    "wall_seconds": 0.446
+                }
+            ],
+            "warm_candidates_per_second": null,
+            "requested_batch": 2048,
+            "observed_peak_batch": 2048,
+            "actual_cpu_pools": [
+                12
+            ],
+            "completed": 8192,
+            "population_fitness_sha256": "2d42e717d43bb661d8fd600409b4e523515472d065e3a523ce403d00ce546eb2"
+        },
+        {
+            "label": "large_batch",
+            "seconds": 412.1134479120374,
+            "exit": 0,
+            "forced": false,
+            "gpu_mean_pct": 21.392947103274558,
+            "power_mean_watts": 67.00614609571788,
+            "cohort_wall_seconds": [
+                385.287,
+                0.181
+            ],
+            "cohort_records": [
+                {
+                    "generation": 0,
+                    "phase": "seeds",
+                    "attempts": 8192,
+                    "wall_seconds": 385.287
+                },
+                {
+                    "generation": 1,
+                    "phase": "generation",
+                    "attempts": 0,
+                    "wall_seconds": 0.181
+                }
+            ],
+            "warm_candidates_per_second": null,
+            "requested_batch": 8192,
+            "observed_peak_batch": 8192,
+            "actual_cpu_pools": [
+                12
+            ],
+            "completed": 8192,
+            "population_fitness_sha256": "2d42e717d43bb661d8fd600409b4e523515472d065e3a523ce403d00ce546eb2"
+        },
+        {
+            "label": "baseline_repeat",
+            "seconds": 362.11304321326315,
+            "exit": 0,
+            "forced": false,
+            "gpu_mean_pct": 34.31142857142857,
+            "power_mean_watts": 83.89142857142858,
+            "cohort_wall_seconds": [
+                335.348,
+                0.178
+            ],
+            "cohort_records": [
+                {
+                    "generation": 0,
+                    "phase": "seeds",
+                    "attempts": 8192,
+                    "wall_seconds": 335.348
+                },
+                {
+                    "generation": 1,
+                    "phase": "generation",
+                    "attempts": 0,
+                    "wall_seconds": 0.178
+                }
+            ],
+            "warm_candidates_per_second": null,
+            "requested_batch": 2048,
+            "observed_peak_batch": 2048,
+            "actual_cpu_pools": [
+                12
+            ],
+            "completed": 8192,
+            "population_fitness_sha256": "2d42e717d43bb661d8fd600409b4e523515472d065e3a523ce403d00ce546eb2"
+        }
+    ],
+    "runtime_only_overlay": false,
+    "automatic_profile_qualified": false,
+    "source_base": "f4c390ccaf91370d7112796756b7a121a3050c57",
+    "file_sha256": {
+        "batch_remote.py": "4ddaecdae7faf77db0b3c68796daa32f930efee04616bfe70667c9f645fc6c7a"
+    },
+    "schema": 1,
+    "runtime": "pb9",
+    "source_revision": "f4c390ccaf91370d7112796756b7a121a3050c57",
+    "kind": "equal_complete_seed_population_batch_comparison",
+    "qualified_for_production": false,
+    "production_source_changed": false,
+    "production_worker_pin_changed": false,
+    "decision": "Reject raising physical batch from 2048 to 8192: slower in this equal-population A/B/A. One initial population is not a steady warm calibration.",
+    "rental": {
+        "job_id": "10bbd276e2774aaaaf58f048a0cee1a1",
+        "rental_state": "deletion_verified",
+        "reported_usd": 0.075
+    },
+    "reported_task_rental_usd_approx": 1.804,
+    "authorized_total_budget_usd": 3
+}

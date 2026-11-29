@@ -1,0 +1,157 @@
+{
+    "schema": 1,
+    "runtime": "pb9",
+    "kind": "isolated_cpu_record_and_wire_diagnostics",
+    "source_revision": "f4c390ccaf91370d7112796756b7a121a3050c57",
+    "gpu_rental_required": false,
+    "record_components": {
+        "records": 1024,
+        "component_seconds_profiled": {
+            "canonical_hash": 0.4421539820032194,
+            "incremental_diff": 1.1608458149712533,
+            "delta_serialization": 1.660166275978554
+        },
+        "top_cpu": [
+            {
+                "file": "opt_utils.py",
+                "function": "_dict_diff",
+                "calls": 308946,
+                "self_cpu_seconds": 1.536301222
+            },
+            {
+                "file": "~",
+                "function": "<built-in method builtins.isinstance>",
+                "calls": 1688669,
+                "self_cpu_seconds": 0.632576311
+            },
+            {
+                "file": "encoder.py",
+                "function": "iterencode",
+                "calls": 1023,
+                "self_cpu_seconds": 0.39937259900000005
+            },
+            {
+                "file": "~",
+                "function": "<method 'keys' of 'dict' objects>",
+                "calls": 617892,
+                "self_cpu_seconds": 0.253070681
+            },
+            {
+                "file": "opt_utils.py",
+                "function": "make_json_serializable",
+                "calls": 109283,
+                "self_cpu_seconds": 0.221158651
+            },
+            {
+                "file": "~",
+                "function": "<method 'get' of 'dict' objects>",
+                "calls": 306900,
+                "self_cpu_seconds": 0.133843855
+            },
+            {
+                "file": "~",
+                "function": "<built-in method _hashlib.openssl_sha256>",
+                "calls": 1023,
+                "self_cpu_seconds": 0.027078187
+            },
+            {
+                "file": "~",
+                "function": "<method 'items' of 'dict' objects>",
+                "calls": 51035,
+                "self_cpu_seconds": 0.022635214
+            },
+            {
+                "file": "__init__.py",
+                "function": "packb",
+                "calls": 1023,
+                "self_cpu_seconds": 0.009483985
+            },
+            {
+                "file": "probe.py",
+                "function": "<lambda>",
+                "calls": 1023,
+                "self_cpu_seconds": 0.004868299
+            }
+        ]
+    },
+    "synthetic_candidate_wire": {
+        "scenario_count": 2,
+        "bytes_total": 133429,
+        "bytes_config": 107521,
+        "bytes_record_source": 115918,
+        "operations": 512,
+        "unprofiled_seconds": {
+            "pickle_load": 0.9679092129808851,
+            "pickle_dump": 0.7888658110168763
+        },
+        "top_cpu": [
+            {
+                "file": "~",
+                "function": "<built-in method _pickle.loads>",
+                "calls": 128,
+                "self_cpu_seconds": 0.126631894
+            },
+            {
+                "file": "dataclasses.py",
+                "function": "_dataclass_setstate",
+                "calls": 12416,
+                "self_cpu_seconds": 0.10480270300000001
+            },
+            {
+                "file": "dataclasses.py",
+                "function": "fields",
+                "calls": 12416,
+                "self_cpu_seconds": 0.050515144000000005
+            },
+            {
+                "file": "bot_inheritance.py",
+                "function": "__post_init__",
+                "calls": 128,
+                "self_cpu_seconds": 0.026833447000000003
+            },
+            {
+                "file": "bot_inheritance.py",
+                "function": "<genexpr>",
+                "calls": 39168,
+                "self_cpu_seconds": 0.024352913
+            },
+            {
+                "file": "dataclasses.py",
+                "function": "<genexpr>",
+                "calls": 49664,
+                "self_cpu_seconds": 0.022364601
+            },
+            {
+                "file": "~",
+                "function": "<method 'values' of 'dict' objects>",
+                "calls": 12416,
+                "self_cpu_seconds": 0.006709442
+            },
+            {
+                "file": "~",
+                "function": "<built-in method builtins.getattr>",
+                "calls": 12416,
+                "self_cpu_seconds": 0.005882662
+            },
+            {
+                "file": "~",
+                "function": "<method 'setdefault' of 'dict' objects>",
+                "calls": 9600,
+                "self_cpu_seconds": 0.005706316
+            },
+            {
+                "file": "~",
+                "function": "<built-in method builtins.len>",
+                "calls": 9600,
+                "self_cpu_seconds": 0.00424432
+            }
+        ]
+    },
+    "catalog_token_independent_hash_seed_processes": 4,
+    "catalog_tokens_identical": true,
+    "limitations": [
+        "Record component times include profiler overhead; do not infer end-to-end throughput.",
+        "Wire timing uses a public two-scenario fixture, not the paid four-window workload.",
+        "No runtime change or production tuning decision follows from these microbenchmarks alone."
+    ]
+}

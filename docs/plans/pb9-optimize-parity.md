@@ -4,6 +4,11 @@ PB8 and PB9 use one Optimize engine and page. Generation adapters own native
 config validation, metadata, effective-policy resume identity, process proofs and
 Vast worker profiles. No PB7/PB8 bot source was modified.
 
+Current implementation summary checked on 29 November 2026 (v2.12.14).
+See [the current PB9 audit](pb9-development-status.md) for remaining
+implementation gaps and practical acceptance criteria. Dated evidence below
+retains its historical source/image identities and test limits.
+
 | Area | Current state |
 | --- | --- |
 | Configs/editor | Shared layout, import/save/duplicate/archive, sparse native field bindings and Additional Parameters |
@@ -11,9 +16,10 @@ Vast worker profiles. No PB7/PB8 bot source was modified.
 | Local queue | Separate native namespace, shared Autostart/capacity/owned shutdown and detached runner |
 | OHLCV | PBGui data default, direct source references, shared native Readiness/1st/All/preload |
 | Results/Paretos | Shared readers/selection/seeds/checkpoint/3D/Dash workflows |
+| Backtest follow-up | Native result presets and Backtest Archive Optimize Settings are connected; create-only native saving and version-bound handoffs reuse the shared workflows |
 | Vast | Shared account, marketplace, calibration, pool, transfer, requeue, cleanup and performance history; explicit runtime ownership |
-| Worker candidate | Built locally: `pbgui-pb9-worker:1b85ea6-native-launch-candidate`; source/Rust/worker entry and native CPU CLI contract verified |
-| Paid cloud execution | Blocked until a published immutable native image digest is configured and a separately authorized physical GPU smoke succeeds |
+| Published worker | Official source `4c278756`, immutable digest `sha256:edc3d288dd52a6bed79cc3bd0ef11a3da5b669643002a918f23943f396fb9e76`; clean source/Rust and offline CLI/calibration checks recorded in v2.12.14 |
+| Paid cloud execution | Implemented with publication/source/schema admission checks and explicit rental approval; physical GPU qualification of the current image remains outstanding |
 | AI Loops | Shared controller, routes, Template and UI; separate PB9 state and native policy/metric/backtest bindings. Offline and browser-fixture verification; no paid end-to-end AI/GPU run |
 | Strategy Explorer | Deferred as requested |
 | Pareto Explorer | PB9 result root, `v9` generation, native result reader for handoffs, global/portfolio parameters, native-metric presets |

@@ -1,0 +1,47 @@
+{
+    "schema_version": 1,
+    "state": "published_verified_offline",
+    "runtime": "pb9",
+    "protocol": 6,
+    "measurement": "native_pipeline_v2",
+    "source_revision": "9004fcd799586a217c65d6d71500b2672694687f",
+    "config_schema": "v9.0.0",
+    "runtime_base": "ghcr.io/msei99/pbgui-pb9-worker@sha256:e3459cbbf12b23bfc66854f5f1a03640cf301a2b25272a296bbc39cb0efc54ec",
+    "local_image": "pbgui-pb9-worker:9004fcd-pipeline-v2-candidate",
+    "proposed_image_tag": "ghcr.io/msei99/pbgui-pb9-worker:9004fcd-pipeline-v2",
+    "image_id": "sha256:a3d79a5c67bd24d5830fe6dae08569cbc9768f80e94537464d3de7adf3595432",
+    "build_context_sha256": {
+        "cloud_worker.py": "31e524333ff16b9fb3ad630272972f8e167fdfc1468429218fb13010ca25db0a",
+        "optimize_cli.py": "a55674c969a02a88cb690b5987630b43f75c3ae931446a8ee2f0c37b51e94a40",
+        "pb9_optimize_options.py": "116e6464961dddd259397a7030f167510fcdf51fee349ccbdfbbc17444d68a57",
+        "vast_native_calibration.py": "c31e33eb90fc5d962292e08d31d4a1d1594624b22008627bea89e3ad1ef46cf7",
+        "vast_native_pipeline.py": "f7a37fc9c09b277403a7d5b983dd758bc76205796ab5acd050632b53e7276e0c",
+        "verify_native_calibration.py": "90ba8fdabdcfff0f5e860a597c7b700ea939e4674417d537f880535059defd83",
+        "verify_native_pipeline.py": "7100ce003190cf50a74cfec780cb52a370bb22703551f6d2acc58a79e4e8ada2",
+        "Dockerfile": "37886017137e177e8d8ec27d7a07486a4fb1e5cc630c6e191a1dc4e10295c642",
+        "worker_candidate.json": "9fba6ad17c74b1a3450ac516d15bcdef32c2c98a2dac4669e2a540248e291dfc"
+    },
+    "verification": {
+        "native_legacy_and_pipeline_log_contracts": "Passed in offline Docker build against real native CohortDiagnostics; simulated monotonic timing, no CUDA",
+        "source_and_rust_identity": "Official source revision and compiled source fingerprint match in isolated offline container",
+        "focused_backend": "325 passed; 65 pool/build passed; 72 sizing/transfer passed; 50 pipeline cases passed again after final review corrections (overlapping selections)",
+        "browser": "4 real-menu/render checks and 1 native calibration control check passed using isolated Python browser driver",
+        "guide_coverage": "3 passed",
+        "physical_protocol_6_gpu_test": false,
+        "physical_qualification_attempt": "Stopped on RTX 3060 after two partial cases: native source 9004fcd cannot resolve an advertised but unmounted cgroup2 hierarchy on a hybrid v1 host; _host_capacity returns None despite 16 affinity cores. No reusable profile accepted; rental deletion verified. Separately approved native correction installed and locally committed as fdca7a7ab8a954ac8a6cc048d6731c4cfb3da1af; 53 focused tests pass. Published image still contains official 9004fcd source; correction not pushed or GPU-tested.",
+        "activation": "Local API and Vast-pool restarted on serial 3890; both systemd units active with zero restart failures. HTTP /health returned 200 ok; protocol-6 gate enabled; zero active rentals. Browser access host unavailable, so no live-browser claim.",
+        "published_pin_tests": "61 passed: published digest/source, previous-rental identity and native calibration gates; 171 other focused checks were green in the preceding overlapping selection."
+    },
+    "limitations": [
+        "Published and pinned for new jobs; physical protocol-6 qualification attempted but blocked by native hybrid-cgroup capacity detection. No complete matrix or reusable profile.",
+        "Prior RTX3060 measurements motivated the matrix but do not qualify the new protocol.",
+        "CPU host comparison requires exact model/quota/workload evidence; unknown offers retain existing ordering.",
+        "Throughput selection does not establish optimal search quality or continuous high GPU power."
+    ],
+    "published_image": "ghcr.io/msei99/pbgui-pb9-worker@sha256:1066828d93c7d002194ae6017a0b4be30f978f00476841b61f7f70aab1990961",
+    "publication": {
+        "anonymous_manifest_verified": true,
+        "image_config_verified": true,
+        "layer_count": 84
+    }
+}

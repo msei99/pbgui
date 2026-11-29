@@ -195,7 +195,7 @@ def test_loader_flattens_pb9_global_and_portfolio_params_like_bounds() -> None:
 @pytest.mark.parametrize("direction", generator.OPTIMIZE_PRESET_DIRECTIONS)
 def test_pb9_preset_uses_native_metrics_nested_bounds_and_keeps_limits(monkeypatch, direction) -> None:
     """Every refinement direction writes PB9 metrics and leaves native limits untouched."""
-    monkeypatch.setattr(generator, "get_optimize_metric_sets", lambda: {"currency_metrics": []})
+    monkeypatch.setattr(generator, "get_optimize_metric_sets", lambda: pytest.fail("PB9 must not load PB7 metrics"))
     monkeypatch.setattr(generator, "get_optimize_scoring_default_goals",
                         lambda *_args: pytest.fail("PB9 must not use PB7/PB8 default goals"))
     limits = [{"metric": "backtest_completion_fraction", "penalize_if": "less_than", "value": 0.99}]

@@ -1,0 +1,59 @@
+{
+    "status": "completed",
+    "source_revision": "f4c390ccaf91370d7112796756b7a121a3050c57",
+    "seconds": 94.13488701777533,
+    "exit": 0,
+    "forced": false,
+    "same_population_and_fitness": true,
+    "completed": 1024,
+    "population_fitness_sha256": "ee769cd9d8e3395ce0f859871d94b05f7e2a2d400f410ee036596e610d801551",
+    "replay_probe": {
+        "status": "completed",
+        "kernel": "passivbot_ema_anchor_multicoin",
+        "attributes": {
+            "max_threads_per_block": 256,
+            "shared_size_bytes": 0,
+            "const_size_bytes": 0,
+            "local_size_bytes": 448,
+            "num_regs": 182,
+            "ptx_version": 86,
+            "binary_version": 86,
+            "cache_mode_ca": 0,
+            "max_dynamic_shared_size_bytes": 49152,
+            "preferred_shared_memory_carveout": -1
+        },
+        "threads": [
+            1024,
+            1,
+            1
+        ],
+        "group_size": [
+            4,
+            1,
+            1
+        ],
+        "range": [
+            65949,
+            67997
+        ],
+        "input_bytes_per_copy": 11276764,
+        "independent_chunks": 4,
+        "measured_repeats": 20,
+        "all_output_bytes_identical": true,
+        "serial_median_device_ms": 171.36077117919922,
+        "parallel_median_device_ms": 79.87452697753906,
+        "device_speedup": 2.145374472482151,
+        "single_median_device_ms": 43.726335525512695,
+        "caveat": "Cloned single-chunk concurrency ceiling, not end-to-end optimizer speed or a production change."
+    },
+    "automatic_profile_qualified": false,
+    "caveat": "Cloned single-chunk concurrency ceiling only, not an end-to-end speedup or worker qualification.",
+    "parent_alive": false,
+    "schema": 1,
+    "kind": "compact_global_state_four_stream_ceiling",
+    "qualified_for_production": false,
+    "production_source_changed": false,
+    "production_worker_pin_changed": false,
+    "reported_task_rental_usd_approx": 1.659,
+    "authorized_total_budget_usd": 3
+}

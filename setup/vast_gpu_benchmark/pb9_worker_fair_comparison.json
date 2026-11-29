@@ -1,0 +1,797 @@
+{
+    "schema": 1,
+    "kind": "qualified_same_gpu_official_and_test_source_comparison",
+    "official_revision": "9004fcd799586a217c65d6d71500b2672694687f",
+    "test_revision": "3f49457e51877e279b6f754f14a470b1723f9c02",
+    "gpu_model": "RTX 3080 Ti",
+    "scenarios": 4,
+    "seed": 193705,
+    "strict_population": 1024,
+    "strict_physical_batch": 1024,
+    "strict_completed_candidates_per_case": 2048,
+    "cases": [
+        {
+            "label": "official",
+            "seconds": 318.08025929400173,
+            "completed": 2048,
+            "warm_candidates_per_second": 7.810414394349653,
+            "requested_batch": 1024,
+            "observed_peak_batch": 1024,
+            "actual_cpu_pools": [
+                8
+            ],
+            "gpu_mean_pct": 16.45928338762215,
+            "power_mean_watts": 120.88990228013029,
+            "warm_cohort_verified": true,
+            "owner_streams_verified": true,
+            "population_fitness_sha256": "85c13b78333c8a2a201bb1303f198f0c52224fd9a2a2a894a8d4b8d3dbd8f45f",
+            "power_peak_watts": 241.4,
+            "record_hashes": {
+                "result_records": 2048,
+                "declared_source_sha256": "3c9bf27a766d1f6bf6243e6d15aac978f27a65a3a6479d27f74928f52d3ade7b",
+                "environment_rust_identity_sha256": "659c7ffb6de557c660f0eb5933589f2bddc47004fab3c89a5ccc9cc62a53074b",
+                "full_records_sha256": "6b5ad043ea6b1fd71324d435b7233c69050999fe8103893707adba4408ac3546",
+                "source_normalized_records_sha256": "b353f254be8d00977083572f72d8e99f7f20d80d61279f1eb2d8c7ecf85d11ba"
+            }
+        },
+        {
+            "label": "compact",
+            "seconds": 159.04042843700154,
+            "completed": 2048,
+            "warm_candidates_per_second": 16.557255117550046,
+            "requested_batch": 1024,
+            "observed_peak_batch": 1024,
+            "actual_cpu_pools": [
+                12
+            ],
+            "gpu_mean_pct": 29.0718954248366,
+            "power_mean_watts": 140.71019607843138,
+            "warm_cohort_verified": true,
+            "owner_streams_verified": true,
+            "population_fitness_sha256": "85c13b78333c8a2a201bb1303f198f0c52224fd9a2a2a894a8d4b8d3dbd8f45f",
+            "power_peak_watts": 233.05,
+            "record_hashes": {
+                "result_records": 2048,
+                "declared_source_sha256": "2fbaf48a6b940f6705772599415be48c7c8b1dc4013bc58f24f8edab8ff0046d",
+                "environment_rust_identity_sha256": "659c7ffb6de557c660f0eb5933589f2bddc47004fab3c89a5ccc9cc62a53074b",
+                "full_records_sha256": "149fa54f80f9507e2a44c5dfe1105c90e076f29033833b008dc02f7b3ccccdde",
+                "source_normalized_records_sha256": "b353f254be8d00977083572f72d8e99f7f20d80d61279f1eb2d8c7ecf85d11ba"
+            }
+        },
+        {
+            "label": "parallel",
+            "seconds": 137.03369209599623,
+            "completed": 2048,
+            "warm_candidates_per_second": 19.65979341857697,
+            "requested_batch": 1024,
+            "observed_peak_batch": 1024,
+            "actual_cpu_pools": [
+                12
+            ],
+            "gpu_mean_pct": 21.318181818181817,
+            "power_mean_watts": 142.46848484848485,
+            "warm_cohort_verified": true,
+            "owner_streams_verified": true,
+            "population_fitness_sha256": "85c13b78333c8a2a201bb1303f198f0c52224fd9a2a2a894a8d4b8d3dbd8f45f",
+            "power_peak_watts": 278.01,
+            "record_hashes": {
+                "result_records": 2048,
+                "declared_source_sha256": "2fbaf48a6b940f6705772599415be48c7c8b1dc4013bc58f24f8edab8ff0046d",
+                "environment_rust_identity_sha256": "659c7ffb6de557c660f0eb5933589f2bddc47004fab3c89a5ccc9cc62a53074b",
+                "full_records_sha256": "149fa54f80f9507e2a44c5dfe1105c90e076f29033833b008dc02f7b3ccccdde",
+                "source_normalized_records_sha256": "b353f254be8d00977083572f72d8e99f7f20d80d61279f1eb2d8c7ecf85d11ba"
+            }
+        },
+        {
+            "label": "compact_repeat",
+            "seconds": 156.03878555500705,
+            "completed": 2048,
+            "warm_candidates_per_second": 16.613128265031314,
+            "requested_batch": 1024,
+            "observed_peak_batch": 1024,
+            "actual_cpu_pools": [
+                12
+            ],
+            "gpu_mean_pct": 28.337748344370862,
+            "power_mean_watts": 141.9976821192053,
+            "warm_cohort_verified": true,
+            "owner_streams_verified": true,
+            "population_fitness_sha256": "85c13b78333c8a2a201bb1303f198f0c52224fd9a2a2a894a8d4b8d3dbd8f45f",
+            "power_peak_watts": 233.43,
+            "record_hashes": {
+                "result_records": 2048,
+                "declared_source_sha256": "2fbaf48a6b940f6705772599415be48c7c8b1dc4013bc58f24f8edab8ff0046d",
+                "environment_rust_identity_sha256": "659c7ffb6de557c660f0eb5933589f2bddc47004fab3c89a5ccc9cc62a53074b",
+                "full_records_sha256": "149fa54f80f9507e2a44c5dfe1105c90e076f29033833b008dc02f7b3ccccdde",
+                "source_normalized_records_sha256": "b353f254be8d00977083572f72d8e99f7f20d80d61279f1eb2d8c7ecf85d11ba"
+            }
+        },
+        {
+            "label": "official_repeat",
+            "seconds": 317.07937476900406,
+            "completed": 2048,
+            "warm_candidates_per_second": 7.836354870554743,
+            "requested_batch": 1024,
+            "observed_peak_batch": 1024,
+            "actual_cpu_pools": [
+                8
+            ],
+            "gpu_mean_pct": 17.104575163398692,
+            "power_mean_watts": 123.99571895424836,
+            "warm_cohort_verified": true,
+            "owner_streams_verified": true,
+            "population_fitness_sha256": "85c13b78333c8a2a201bb1303f198f0c52224fd9a2a2a894a8d4b8d3dbd8f45f",
+            "power_peak_watts": 242.67,
+            "record_hashes": {
+                "result_records": 2048,
+                "declared_source_sha256": "3c9bf27a766d1f6bf6243e6d15aac978f27a65a3a6479d27f74928f52d3ade7b",
+                "environment_rust_identity_sha256": "659c7ffb6de557c660f0eb5933589f2bddc47004fab3c89a5ccc9cc62a53074b",
+                "full_records_sha256": "6b5ad043ea6b1fd71324d435b7233c69050999fe8103893707adba4408ac3546",
+                "source_normalized_records_sha256": "b353f254be8d00977083572f72d8e99f7f20d80d61279f1eb2d8c7ecf85d11ba"
+            }
+        },
+        {
+            "label": "wide",
+            "seconds": 737.1685980099865,
+            "completed": 16384,
+            "warm_candidates_per_second": 23.185321246324225,
+            "requested_batch": 2048,
+            "observed_peak_batch": 2048,
+            "actual_cpu_pools": [
+                12
+            ],
+            "gpu_mean_pct": 30.276297335203367,
+            "power_mean_watts": 151.28845722300142,
+            "warm_cohort_verified": true,
+            "owner_streams_verified": true,
+            "population_fitness_sha256": "1eea94c843e346ed17f9f6e5c686e83562456b338d4393801aa6f75d2402fb35",
+            "power_peak_watts": 210.05,
+            "record_hashes": {
+                "result_records": 16384,
+                "declared_source_sha256": "2fbaf48a6b940f6705772599415be48c7c8b1dc4013bc58f24f8edab8ff0046d",
+                "environment_rust_identity_sha256": "659c7ffb6de557c660f0eb5933589f2bddc47004fab3c89a5ccc9cc62a53074b",
+                "full_records_sha256": "a653ba1d859ff728f3d1f970d597dcd4ff994b2edec736aa49dc358792649275",
+                "source_normalized_records_sha256": "c93f8051495200c368c7171b30beab3724191774c6a6928e9d619476a0a70f46"
+            }
+        }
+    ],
+    "same_population_and_fitness": true,
+    "same_complete_source_normalized_records": true,
+    "same_runtime_and_rust": true,
+    "normalization": [
+        "provenance.optimizer_evaluation_contract.implementation.python_source_sha256"
+    ],
+    "metadata_alignment": "Preserve the editable test image package metadata in the clean original checkout; an offline identity check proves only the declared Python source differs. No source file changed and no dependency/Rust identity was normalized.",
+    "earlier_comparison_excluded": "Unaligned editable-package metadata made the first comparison unqualified; it is not used for accepted cross-source speed claims.",
+    "owner_prerequisite_hardware_smoke": {
+        "status": "passed",
+        "distinct_owned_streams": 2,
+        "real_concurrent_compiles": 2,
+        "outside_scope_device_completion": true,
+        "numerical_replay_or_generic_parallel_qualification": false
+    },
+    "owner_prerequisite_offline_tests": {
+        "passed": 106,
+        "hardware_skipped": 67,
+        "fable_review": "No blockers; explicit stream ownership and compiler-lock scope only"
+    },
+    "cpu_local": {
+        "completed_evaluations": 2048,
+        "native_log_wall_seconds": 1902.0,
+        "physical_cores": 12,
+        "cpu_model": "13th Gen Intel(R) Core(TM) i7-1360P",
+        "requested_cpus": 12
+    },
+    "cpu_limitations": [
+        "Running PBGui host, not an isolated hardware benchmark; focused test/probe processes overlapped early in the run",
+        "CPU and GPU search backends may evaluate different vectors",
+        "Second-resolution native log timing; controller report repaired using the actual PB9 environment after a reporting-only missing-dependency error."
+    ],
+    "official_mean_seconds": 317.5798170315029,
+    "test_mean_seconds": 157.5396069960043,
+    "test_vs_official_speedup": 2.0158728531013645,
+    "approx_local_cpu_vs_test_speedup": 12.073154403947706,
+    "approx_local_cpu_vs_private_parallel_speedup": 13.87979825186051,
+    "wide_observation": "Separate 8192-population, 8192-cohort, 2048-batch observation; different search population, no equality claim to the strict comparison and no automatic profile promotion.",
+    "sustained_gpu_saturation_qualified": false,
+    "generic_parallel_replay_qualified": false,
+    "source_policy_projection_experiment": "Rejected: full/shortcut/full-repeat complete planner probe differed by only -0.7%, within repeat variation; installed sources unchanged.",
+    "production_pins_changed": false,
+    "native_prerequisite_committed_or_published": false,
+    "resource_cleanup_verified": true,
+    "maximum_task_budget_usd": 5,
+    "latest_rental_budget_caps_usd": [
+        0.65,
+        0.45,
+        0.35,
+        0.5
+    ],
+    "conservative_task_reserved_upper_bound_usd": 4.774,
+    "local_cpu_process_group_stopped": true,
+    "parallel_replay_status": "Withdrawn by user: all uncommitted parallel scheduler, memory partition, stream-owner and compile-lock changes removed; native test worktree clean at approved compact-record revision. Previous parallel measurements retained as historical evidence only.",
+    "single_owner_follow_up": {
+        "date": "2026-11-28",
+        "source_revision": "3f49457e51877e279b6f754f14a470b1723f9c02",
+        "pb8_reference_paths": [
+            "docs/plans/pb8-worker-15d6404.md",
+            "docs/plans/vast-ai-gpu-benchmark-results.md",
+            "docs/plans/rtx3060-170w-cross-workload-benchmark-2026-09-25.md"
+        ],
+        "pb8_retained_acceleration": [
+            "rolling CPU HSL history",
+            "simulator prefix reuse",
+            "GPU HSL history cache",
+            "HSL-disabled shader specialization",
+            "adaptive memory",
+            "physical batch/population/dispatch tuning",
+            "enough CPU validators"
+        ],
+        "pb9_scope": "One GPU owner and existing CPU preparation pool; no parallel GPU workers. HSL caches cannot be copied blindly into the current risk layout.",
+        "gpu": "RTX 3080 Ti",
+        "owned_test_job_id": "e0ac939b22074b47af8dfff3aa9c2d7e",
+        "restrict_pointer_probe": {
+            "all_mutated_bytes_identical": true,
+            "speedup_approximately": 1.003,
+            "decision": "Rejected: no useful gain"
+        },
+        "large_batch_test": {
+            "population_and_cohort": 8192,
+            "completed_per_case": 16384,
+            "suite_windows": 4,
+            "control_requested_batch": 2048,
+            "control_peak_batch": 2048,
+            "control_seconds": 726.1675464919972,
+            "control_warm_candidates_per_second": 23.368124987520076,
+            "variant_requested_batch": 8192,
+            "variant_peak_batch": 8023,
+            "variant_seconds": 807.182858582004,
+            "variant_warm_candidates_per_second": 22.739511566838953,
+            "decision": "Rejected: requested physical width not reached; repeat cancelled. Observed variant is slower, not a qualified profile.",
+            "final_population_fitness_identical": true,
+            "complete_record_comparison": {
+                "cases": {
+                    "wide_control": {
+                        "count": 16384,
+                        "physical_batch": 2048,
+                        "raw_full_records_sha256": "a72d194d44b0964fd6cadddf349fe0d352da3a8bb25ad3d8b6f83f2336db01b0",
+                        "batch_only_normalized_sha256": "b3dcb5f9868132818c663cfccc5c2d98d6c435c96093d90458cbbe430404fa35",
+                        "bytes": 36352691
+                    },
+                    "wide_batch": {
+                        "count": 16384,
+                        "physical_batch": 8192,
+                        "raw_full_records_sha256": "a97cf58c71b15021d004cab1f2498b9f0aeee7b1a32580df11d7588120e5ea25",
+                        "batch_only_normalized_sha256": "b3dcb5f9868132818c663cfccc5c2d98d6c435c96093d90458cbbe430404fa35",
+                        "bytes": 36352691
+                    }
+                },
+                "all_fields_equal_except_declared_batch": true,
+                "control_repeat_raw_identical": null,
+                "normalization": [
+                    "config.optimize.gpu.batch_size"
+                ],
+                "metrics_rounded": false,
+                "qualification": "No repeat: physical batch gate rejected 8023 < 8192; diagnostic only"
+            }
+        },
+        "cleanup": {
+            "rental_state": "deletion_verified",
+            "cleanup_error": null,
+            "raw_complete_records_retained": true,
+            "diagnostic_import_note": "The ordinary importer did not finalize these additional record-only diagnostic folders. Raw final-results are retained; this is not a missing numerical result."
+        },
+        "derived_candle_cache_test": {
+            "all_mutated_bytes_identical": true,
+            "kernel_speedup": 1.0145196402208116,
+            "medians_ms": {
+                "baseline": 41.69830322265625,
+                "precompute": 41.10950469970703,
+                "baseline_repeat": 41.71449661254883
+            },
+            "decision": "Rejected: only 1.45% kernel gain, below 3% gate; no full optimizer promotion",
+            "job_id": "b4a50876097e465cbe28feb4a1c58fb7",
+            "rental_state": "deletion_verified",
+            "cleanup_error": null
+        },
+        "focused_source_transform_checks_passed": 9,
+        "production_pins_changed": false,
+        "installed_pb9_changed": false,
+        "fable_review": "Restricted read-only medium review: no blocker to the hypothesis; requires unchanged float math, dataset-owned cache/admission and physical differential proof before promotion.",
+        "synthetic_physical_width": {
+            "status": "completed",
+            "cases": [
+                {
+                    "label": "control",
+                    "width": 8192,
+                    "block": 8,
+                    "candidate_step_limit": 2097152,
+                    "cold_seconds": 44.06551232599304,
+                    "warm_seconds": [
+                        1.3342792929906864,
+                        1.3335031369933859
+                    ],
+                    "warm_candidates_per_second": 6141.430356484438,
+                    "actual_peak_width": 8192,
+                    "all_candidates_match_native_rounding_contract": true,
+                    "gpu_mean_pct": 4.793103448275862,
+                    "power_mean_watts": 94.0596551724138,
+                    "power_peak_watts": 246.57
+                },
+                {
+                    "label": "block32",
+                    "width": 8192,
+                    "block": 32,
+                    "candidate_step_limit": 2097152,
+                    "cold_seconds": 1.1431091260164976,
+                    "warm_seconds": [
+                        1.1348614409798756,
+                        1.1273609199852217
+                    ],
+                    "warm_candidates_per_second": 7242.435705131278,
+                    "actual_peak_width": 8192,
+                    "all_candidates_match_native_rounding_contract": true,
+                    "gpu_mean_pct": 43.833333333333336,
+                    "power_mean_watts": 217.655,
+                    "power_peak_watts": 229.22
+                },
+                {
+                    "label": "wide32",
+                    "width": 32768,
+                    "block": 32,
+                    "candidate_step_limit": 33554432,
+                    "cold_seconds": 5.440926909999689,
+                    "warm_seconds": [
+                        5.374146539979847,
+                        5.360697630007053
+                    ],
+                    "warm_candidates_per_second": 6104.979165252286,
+                    "actual_peak_width": 32768,
+                    "all_candidates_match_native_rounding_contract": true,
+                    "gpu_mean_pct": 71.14285714285714,
+                    "power_mean_watts": 245.6782142857143,
+                    "power_peak_watts": 285.54
+                },
+                {
+                    "label": "wide8",
+                    "width": 32768,
+                    "block": 8,
+                    "candidate_step_limit": 33554432,
+                    "cold_seconds": 4.007524226006353,
+                    "warm_seconds": [
+                        3.999271676002536,
+                        3.9753687260090373
+                    ],
+                    "warm_candidates_per_second": 8218.050808092712,
+                    "actual_peak_width": 32768,
+                    "all_candidates_match_native_rounding_contract": true,
+                    "gpu_mean_pct": 62.81818181818182,
+                    "power_mean_watts": 246.47363636363636,
+                    "power_peak_watts": 292.84
+                },
+                {
+                    "label": "control_repeat",
+                    "width": 8192,
+                    "block": 8,
+                    "candidate_step_limit": 2097152,
+                    "cold_seconds": 1.3086849699902814,
+                    "warm_seconds": [
+                        1.3162775009986944,
+                        1.3297100449854042
+                    ],
+                    "warm_candidates_per_second": 6192.017050445505,
+                    "actual_peak_width": 8192,
+                    "all_candidates_match_native_rounding_contract": true,
+                    "gpu_mean_pct": 57.714285714285715,
+                    "power_mean_watts": 213.75571428571428,
+                    "power_peak_watts": 251.77
+                }
+            ],
+            "single_owner": true,
+            "caveat": "Repeated sixteen fixed synthetic vectors; kernel-width ceiling only, not full optimizer throughput or search-quality qualification",
+            "qualification": "Physical ceiling only: repeated sixteen fixed synthetic vectors, not real search or optimizer throughput. Native auto EMA can select block16; control block8 is not a substitute for that comparison."
+        },
+        "real_geometry_follow_up": {
+            "job_id": "3219fa450e2342f9a780f810725d8371",
+            "budget_cap_usd": 0.35,
+            "status": "completed",
+            "rental_state": "deletion_verified",
+            "cleanup_error": null,
+            "single_gpu_owner": true,
+            "probe": {
+                "all_output_bytes_identical": true,
+                "baseline_group": 16,
+                "best_group": 16,
+                "speedup": 1.0028992650803366,
+                "medians_ms": {
+                    "baseline": 16.342687606811523,
+                    "8": 20.25984001159668,
+                    "16": 16.329727172851562,
+                    "32": 17.388511657714844,
+                    "64": 17.57695960998535,
+                    "baseline_repeat": 16.411455154418945
+                },
+                "candidate_count": 5852,
+                "replay_range": [
+                    65844,
+                    66202
+                ],
+                "samples": [
+                    {
+                        "label": "baseline",
+                        "group": 16,
+                        "milliseconds": 16.180896759033203
+                    },
+                    {
+                        "label": "8",
+                        "group": 8,
+                        "milliseconds": 20.25984001159668
+                    },
+                    {
+                        "label": "16",
+                        "group": 16,
+                        "milliseconds": 16.219839096069336
+                    },
+                    {
+                        "label": "32",
+                        "group": 32,
+                        "milliseconds": 17.227615356445312
+                    },
+                    {
+                        "label": "64",
+                        "group": 64,
+                        "milliseconds": 16.96460723876953
+                    },
+                    {
+                        "label": "baseline_repeat",
+                        "group": 16,
+                        "milliseconds": 16.21878433227539
+                    },
+                    {
+                        "label": "baseline",
+                        "group": 16,
+                        "milliseconds": 16.280256271362305
+                    },
+                    {
+                        "label": "8",
+                        "group": 8,
+                        "milliseconds": 20.1429443359375
+                    },
+                    {
+                        "label": "16",
+                        "group": 16,
+                        "milliseconds": 16.287744522094727
+                    },
+                    {
+                        "label": "32",
+                        "group": 32,
+                        "milliseconds": 17.437536239624023
+                    },
+                    {
+                        "label": "64",
+                        "group": 64,
+                        "milliseconds": 17.03014373779297
+                    },
+                    {
+                        "label": "baseline_repeat",
+                        "group": 16,
+                        "milliseconds": 16.350208282470703
+                    },
+                    {
+                        "label": "baseline",
+                        "group": 16,
+                        "milliseconds": 16.312063217163086
+                    },
+                    {
+                        "label": "8",
+                        "group": 8,
+                        "milliseconds": 19.963903427124023
+                    },
+                    {
+                        "label": "16",
+                        "group": 16,
+                        "milliseconds": 16.374784469604492
+                    },
+                    {
+                        "label": "32",
+                        "group": 32,
+                        "milliseconds": 17.281024932861328
+                    },
+                    {
+                        "label": "64",
+                        "group": 64,
+                        "milliseconds": 18.547679901123047
+                    },
+                    {
+                        "label": "baseline_repeat",
+                        "group": 16,
+                        "milliseconds": 17.708032608032227
+                    },
+                    {
+                        "label": "baseline",
+                        "group": 16,
+                        "milliseconds": 17.525760650634766
+                    },
+                    {
+                        "label": "8",
+                        "group": 8,
+                        "milliseconds": 21.50102424621582
+                    },
+                    {
+                        "label": "16",
+                        "group": 16,
+                        "milliseconds": 17.692672729492188
+                    },
+                    {
+                        "label": "32",
+                        "group": 32,
+                        "milliseconds": 18.547712326049805
+                    },
+                    {
+                        "label": "64",
+                        "group": 64,
+                        "milliseconds": 18.216960906982422
+                    },
+                    {
+                        "label": "baseline_repeat",
+                        "group": 16,
+                        "milliseconds": 17.548288345336914
+                    },
+                    {
+                        "label": "baseline",
+                        "group": 16,
+                        "milliseconds": 17.580799102783203
+                    },
+                    {
+                        "label": "8",
+                        "group": 8,
+                        "milliseconds": 21.155839920043945
+                    },
+                    {
+                        "label": "16",
+                        "group": 16,
+                        "milliseconds": 17.78892707824707
+                    },
+                    {
+                        "label": "32",
+                        "group": 32,
+                        "milliseconds": 18.726911544799805
+                    },
+                    {
+                        "label": "64",
+                        "group": 64,
+                        "milliseconds": 18.40015983581543
+                    },
+                    {
+                        "label": "baseline_repeat",
+                        "group": 16,
+                        "milliseconds": 17.430400848388672
+                    },
+                    {
+                        "label": "baseline",
+                        "group": 16,
+                        "milliseconds": 17.703584671020508
+                    },
+                    {
+                        "label": "8",
+                        "group": 8,
+                        "milliseconds": 21.4517765045166
+                    },
+                    {
+                        "label": "16",
+                        "group": 16,
+                        "milliseconds": 17.691648483276367
+                    },
+                    {
+                        "label": "32",
+                        "group": 32,
+                        "milliseconds": 18.715648651123047
+                    },
+                    {
+                        "label": "64",
+                        "group": 64,
+                        "milliseconds": 17.57695960998535
+                    },
+                    {
+                        "label": "baseline_repeat",
+                        "group": 16,
+                        "milliseconds": 16.364639282226562
+                    },
+                    {
+                        "label": "baseline",
+                        "group": 16,
+                        "milliseconds": 16.222911834716797
+                    },
+                    {
+                        "label": "8",
+                        "group": 8,
+                        "milliseconds": 20.073471069335938
+                    },
+                    {
+                        "label": "16",
+                        "group": 16,
+                        "milliseconds": 16.18227195739746
+                    },
+                    {
+                        "label": "32",
+                        "group": 32,
+                        "milliseconds": 17.282047271728516
+                    },
+                    {
+                        "label": "64",
+                        "group": 64,
+                        "milliseconds": 17.03116798400879
+                    },
+                    {
+                        "label": "baseline_repeat",
+                        "group": 16,
+                        "milliseconds": 16.351455688476562
+                    },
+                    {
+                        "label": "baseline",
+                        "group": 16,
+                        "milliseconds": 16.521215438842773
+                    },
+                    {
+                        "label": "8",
+                        "group": 8,
+                        "milliseconds": 19.733503341674805
+                    },
+                    {
+                        "label": "16",
+                        "group": 16,
+                        "milliseconds": 16.329727172851562
+                    },
+                    {
+                        "label": "32",
+                        "group": 32,
+                        "milliseconds": 17.388511657714844
+                    },
+                    {
+                        "label": "64",
+                        "group": 64,
+                        "milliseconds": 17.070079803466797
+                    },
+                    {
+                        "label": "baseline_repeat",
+                        "group": 16,
+                        "milliseconds": 16.411455154418945
+                    },
+                    {
+                        "label": "baseline",
+                        "group": 16,
+                        "milliseconds": 16.342687606811523
+                    },
+                    {
+                        "label": "8",
+                        "group": 8,
+                        "milliseconds": 20.505599975585938
+                    },
+                    {
+                        "label": "16",
+                        "group": 16,
+                        "milliseconds": 16.293888092041016
+                    },
+                    {
+                        "label": "32",
+                        "group": 32,
+                        "milliseconds": 17.354751586914062
+                    },
+                    {
+                        "label": "64",
+                        "group": 64,
+                        "milliseconds": 17.88185691833496
+                    },
+                    {
+                        "label": "baseline_repeat",
+                        "group": 16,
+                        "milliseconds": 17.22060775756836
+                    }
+                ],
+                "caveat": "Single real native chunk; full optimizer controls required before source promotion"
+            },
+            "completed": 8192,
+            "decision": "No change: native auto chose group16, also the fastest measured group; all original-buffer bytes identical. Extra full variant controls skipped below 3% micro gate."
+        },
+        "conservative_reserved_task_upper_bound_usd": 4.774,
+        "cpu_clone_follow_up": {
+            "job_id": "b529025713d946fba222b4123fffec39",
+            "budget_cap_usd": 0.5,
+            "maximum_minutes": 30,
+            "status": "completed",
+            "scope_impact": "HIGH for shared configuration copies; isolated private process bindings only, no installed source edits",
+            "compatibility_tests_passed": 26,
+            "local_micro": {
+                "cases": [
+                    {
+                        "kind": "config",
+                        "seconds_per_copy": {
+                            "original": 0.00018098361333333335,
+                            "prototype": 0.0001377420773333333,
+                            "original_repeat": 0.00015816745266666684
+                        },
+                        "speedup": 1.2311091591106935
+                    },
+                    {
+                        "kind": "complete_record",
+                        "seconds_per_copy": {
+                            "original": 0.0005704747540000001,
+                            "prototype": 0.0005561329679999991,
+                            "original_repeat": 0.0005962176439999993
+                        },
+                        "speedup": 1.0489329577023034
+                    }
+                ],
+                "production_changed": false,
+                "caveat": "Copy microbenchmark only; no pipeline speed claim"
+            },
+            "fable_review": "No blocker to isolated test; added key/custom-object/memo/recursion/subclass checks, fixed hash seed and actual CPU-owner coverage evidence. No global copy-module mutation.",
+            "rental_state": "deletion_verified",
+            "cleanup_error": null,
+            "cases": [
+                {
+                    "label": "control",
+                    "seconds": 153.03913467001985,
+                    "completed": 2048,
+                    "warm_candidates_per_second": 16.912481212942012,
+                    "active_sm_clock_mhz_median": 1980.0,
+                    "population_fitness_sha256": "85c13b78333c8a2a201bb1303f198f0c52224fd9a2a2a894a8d4b8d3dbd8f45f",
+                    "result_records": 2048,
+                    "full_records_sha256": "b31312feb8940b3493a468cf46a79be176b8bdf92dba76f16d3d49178efc93cb",
+                    "owner_count": 13,
+                    "observed_root_copies": 0,
+                    "all_bindings_restored": true,
+                    "stdlib_copy_module_unchanged": true,
+                    "bound_module_counts": [
+                        0
+                    ]
+                },
+                {
+                    "label": "fast_clone",
+                    "seconds": 154.03756089499802,
+                    "completed": 2048,
+                    "warm_candidates_per_second": 16.62931566468544,
+                    "active_sm_clock_mhz_median": 1965.0,
+                    "population_fitness_sha256": "85c13b78333c8a2a201bb1303f198f0c52224fd9a2a2a894a8d4b8d3dbd8f45f",
+                    "result_records": 2048,
+                    "full_records_sha256": "b31312feb8940b3493a468cf46a79be176b8bdf92dba76f16d3d49178efc93cb",
+                    "owner_count": 13,
+                    "observed_root_copies": 3954236,
+                    "all_bindings_restored": true,
+                    "stdlib_copy_module_unchanged": true,
+                    "bound_module_counts": [
+                        45,
+                        50
+                    ]
+                },
+                {
+                    "label": "control_repeat",
+                    "seconds": 153.03940989499097,
+                    "completed": 2048,
+                    "warm_candidates_per_second": 16.6182508641815,
+                    "active_sm_clock_mhz_median": 1965.0,
+                    "population_fitness_sha256": "85c13b78333c8a2a201bb1303f198f0c52224fd9a2a2a894a8d4b8d3dbd8f45f",
+                    "result_records": 2048,
+                    "full_records_sha256": "b31312feb8940b3493a468cf46a79be176b8bdf92dba76f16d3d49178efc93cb",
+                    "owner_count": 13,
+                    "observed_root_copies": 0,
+                    "all_bindings_restored": true,
+                    "stdlib_copy_module_unchanged": true,
+                    "bound_module_counts": [
+                        0
+                    ]
+                }
+            ],
+            "performance_gate": {
+                "minimum_gain_fraction": 0.03,
+                "observed_gain_fraction": -0.006523992880193452,
+                "repeat_noise_fraction": 1.7983960227738442e-06,
+                "stable_active_sm_clocks": true,
+                "passed": false
+            },
+            "all_complete_records_identical": true,
+            "decision": "Rejected: no end-to-end improvement (153.04/154.04/153.04 seconds); no native source change, commit or worker publication follows."
+        },
+        "focused_private_checks_passed": 35,
+        "conclusion": "Retain the already published compact-record single-owner worker. None of these additional experiments qualifies a faster full optimizer or sustained GPU saturation. Do not promote rejected settings or private hooks."
+    }
+}

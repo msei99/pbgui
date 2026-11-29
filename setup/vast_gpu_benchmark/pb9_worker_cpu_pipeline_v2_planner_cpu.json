@@ -1,0 +1,323 @@
+{
+    "schema": 1,
+    "kind": "single_cpu_candidate_preparation_profile",
+    "gpu_execution": false,
+    "snapshot_sha256": "6ed4b49abfb348d277b758ff1ef83cefedfcc3232ebf73d8512275f68131c6e1",
+    "candidates": 128,
+    "profiled_wall_seconds": 235.945394062961,
+    "top_inclusive": [
+        {
+            "file": "src/optimization/native_planning.py",
+            "function": "prepare",
+            "calls": 128,
+            "inclusive_seconds": 218.859926333,
+            "self_seconds": 0.304324072
+        },
+        {
+            "file": "copy.py",
+            "function": "deepcopy",
+            "calls": 23229952,
+            "inclusive_seconds": 110.738140876,
+            "self_seconds": 41.967886077
+        },
+        {
+            "file": "copy.py",
+            "function": "_deepcopy_dict",
+            "calls": 1615616,
+            "inclusive_seconds": 98.426291257,
+            "self_seconds": 11.726528506000001
+        },
+        {
+            "file": "src/optimization/gpu/parameters.py",
+            "function": "prepare_candidate_parameters",
+            "calls": 512,
+            "inclusive_seconds": 92.061128474,
+            "self_seconds": 0.131433559
+        },
+        {
+            "file": "src/optimize.py",
+            "function": "build_scenario_candidate_config",
+            "calls": 512,
+            "inclusive_seconds": 86.94365420800001,
+            "self_seconds": 0.217661177
+        },
+        {
+            "file": "src/config/bot_inheritance.py",
+            "function": "reconciled_bot_policy",
+            "calls": 9216,
+            "inclusive_seconds": 71.48535405700001,
+            "self_seconds": 4.266056881
+        },
+        {
+            "file": "src/config/runtime_compile.py",
+            "function": "compile_runtime_config",
+            "calls": 512,
+            "inclusive_seconds": 67.686361844,
+            "self_seconds": 0.470323506
+        },
+        {
+            "file": "copy.py",
+            "function": "_reconstruct",
+            "calls": 226816,
+            "inclusive_seconds": 60.588174669000004,
+            "self_seconds": 1.636639519
+        },
+        {
+            "file": "src/config/bot_inheritance.py",
+            "function": "bot_policy_source_view",
+            "calls": 1408,
+            "inclusive_seconds": 51.492252217,
+            "self_seconds": 0.19047296000000002
+        },
+        {
+            "file": "src/config/inherited_bounds.py",
+            "function": "optimize_bounds_source_view",
+            "calls": 1408,
+            "inclusive_seconds": 40.452116546,
+            "self_seconds": 0.21581429500000002
+        },
+        {
+            "file": "src/config/bot_inheritance.py",
+            "function": "effective_view",
+            "calls": 11392,
+            "inclusive_seconds": 38.046386785,
+            "self_seconds": 0.478264524
+        },
+        {
+            "file": "src/config/bot_inheritance.py",
+            "function": "install_bot_policy",
+            "calls": 2688,
+            "inclusive_seconds": 36.828403409,
+            "self_seconds": 0.435731423
+        },
+        {
+            "file": "src/config/bot_inheritance.py",
+            "function": "resolve",
+            "calls": 11520,
+            "inclusive_seconds": 32.637596982000005,
+            "self_seconds": 9.339312582
+        },
+        {
+            "file": "src/config/universe.py",
+            "function": "universe_source_view",
+            "calls": 896,
+            "inclusive_seconds": 32.050596368,
+            "self_seconds": 0.015979355
+        },
+        {
+            "file": "copy.py",
+            "function": "_deepcopy_tuple",
+            "calls": 605312,
+            "inclusive_seconds": 32.024078746,
+            "self_seconds": 3.041918763
+        },
+        {
+            "file": "src/config/universe.py",
+            "function": "get_side_universe_sources",
+            "calls": 3328,
+            "inclusive_seconds": 30.432210186000002,
+            "self_seconds": 0.317651138
+        },
+        {
+            "file": "src/optimize.py",
+            "function": "_canonicalize_optimizer_individual",
+            "calls": 128,
+            "inclusive_seconds": 29.028807298,
+            "self_seconds": 0.009227697
+        },
+        {
+            "file": "src/optimize.py",
+            "function": "individual_to_config",
+            "calls": 128,
+            "inclusive_seconds": 28.857336992,
+            "self_seconds": 0.004122027
+        },
+        {
+            "file": "src/optimization/warmup.py",
+            "function": "build_optimizer_vector_config",
+            "calls": 128,
+            "inclusive_seconds": 28.853214965000003,
+            "self_seconds": 0.07038511900000001
+        },
+        {
+            "file": "src/config/universe.py",
+            "function": "copy_universe_source_policy",
+            "calls": 512,
+            "inclusive_seconds": 27.952704280000003,
+            "self_seconds": 0.22703471
+        },
+        {
+            "file": "builtin",
+            "function": "<built-in method builtins.all>",
+            "calls": 5642496,
+            "inclusive_seconds": 26.509112093000002,
+            "self_seconds": 6.8846677970000005
+        },
+        {
+            "file": "copy.py",
+            "function": "_deepcopy_list",
+            "calls": 873344,
+            "inclusive_seconds": 25.068790074000002,
+            "self_seconds": 2.4508395160000003
+        }
+    ],
+    "top_self": [
+        {
+            "file": "copy.py",
+            "function": "deepcopy",
+            "calls": 23229952,
+            "inclusive_seconds": 110.738140876,
+            "self_seconds": 41.967886077
+        },
+        {
+            "file": "builtin",
+            "function": "<method 'get' of 'dict' objects>",
+            "calls": 49580544,
+            "inclusive_seconds": 14.91585337,
+            "self_seconds": 14.91585337
+        },
+        {
+            "file": "copy.py",
+            "function": "_deepcopy_dict",
+            "calls": 1615616,
+            "inclusive_seconds": 98.426291257,
+            "self_seconds": 11.726528506000001
+        },
+        {
+            "file": "builtin",
+            "function": "<built-in method builtins.isinstance>",
+            "calls": 36962304,
+            "inclusive_seconds": 23.513479282000002,
+            "self_seconds": 10.43866489
+        },
+        {
+            "file": "src/config/bot_inheritance.py",
+            "function": "resolve",
+            "calls": 11520,
+            "inclusive_seconds": 32.637596982000005,
+            "self_seconds": 9.339312582
+        },
+        {
+            "file": "src/config/bot_inheritance.py",
+            "function": "_thaw",
+            "calls": 7809920,
+            "inclusive_seconds": 11.779731358000001,
+            "self_seconds": 8.955623039
+        },
+        {
+            "file": "src/config/bot_inheritance.py",
+            "function": "_get",
+            "calls": 7046912,
+            "inclusive_seconds": 16.559058397,
+            "self_seconds": 8.338359903
+        },
+        {
+            "file": "builtin",
+            "function": "<built-in method builtins.all>",
+            "calls": 5642496,
+            "inclusive_seconds": 26.509112093000002,
+            "self_seconds": 6.8846677970000005
+        },
+        {
+            "file": "builtin",
+            "function": "<built-in method builtins.id>",
+            "calls": 30557184,
+            "inclusive_seconds": 6.776213253000001,
+            "self_seconds": 6.776213253000001
+        },
+        {
+            "file": "src/config/bot_inheritance.py",
+            "function": "visit",
+            "calls": 1750144,
+            "inclusive_seconds": 23.081867465000002,
+            "self_seconds": 6.0875633140000005
+        },
+        {
+            "file": "copy.py",
+            "function": "_keep_alive",
+            "calls": 2728576,
+            "inclusive_seconds": 6.234879598,
+            "self_seconds": 4.667032734
+        },
+        {
+            "file": "src/config/bot_inheritance.py",
+            "function": "_immutable_frozen_value",
+            "calls": 2551296,
+            "inclusive_seconds": 10.194119767,
+            "self_seconds": 4.535374078
+        },
+        {
+            "file": "src/config/bot_inheritance.py",
+            "function": "_set",
+            "calls": 2996480,
+            "inclusive_seconds": 6.417357881,
+            "self_seconds": 4.365632064000001
+        },
+        {
+            "file": "src/config/bot_inheritance.py",
+            "function": "reconciled_bot_policy",
+            "calls": 9216,
+            "inclusive_seconds": 71.48535405700001,
+            "self_seconds": 4.266056881
+        },
+        {
+            "file": "src/config/bot_inheritance.py",
+            "function": "_validate_value",
+            "calls": 1432576,
+            "inclusive_seconds": 5.823727884,
+            "self_seconds": 4.102924952
+        },
+        {
+            "file": "src/config/bot_inheritance.py",
+            "function": "_freeze",
+            "calls": 1612672,
+            "inclusive_seconds": 14.525287687,
+            "self_seconds": 4.0694496440000005
+        },
+        {
+            "file": "typing.py",
+            "function": "__subclasscheck__",
+            "calls": 4258688,
+            "inclusive_seconds": 12.153981367,
+            "self_seconds": 3.7118186050000004
+        },
+        {
+            "file": "src/config/bot_inheritance.py",
+            "function": "find",
+            "calls": 1760512,
+            "inclusive_seconds": 8.506890929,
+            "self_seconds": 3.549582925
+        },
+        {
+            "file": "copy.py",
+            "function": "_deepcopy_tuple",
+            "calls": 605312,
+            "inclusive_seconds": 32.024078746,
+            "self_seconds": 3.041918763
+        },
+        {
+            "file": "builtin",
+            "function": "<built-in method builtins.issubclass>",
+            "calls": 5052032,
+            "inclusive_seconds": 6.7601759480000005,
+            "self_seconds": 3.0093795720000003
+        },
+        {
+            "file": "copy.py",
+            "function": "_deepcopy_atomic",
+            "calls": 19259392,
+            "inclusive_seconds": 2.954368403,
+            "self_seconds": 2.954368403
+        },
+        {
+            "file": "src/config/bot_inheritance.py",
+            "function": "<genexpr>",
+            "calls": 2085632,
+            "inclusive_seconds": 9.418261225,
+            "self_seconds": 2.902350679
+        }
+    ],
+    "limitation": "Profile overhead and one repeated vector; inclusive nested spans are not additive",
+    "source_revision": "f4c390ccaf91370d7112796756b7a121a3050c57",
+    "contains_config_or_candle_values": false
+}

@@ -1,0 +1,198 @@
+{
+    "status": "completed",
+    "cases": [
+        {
+            "label": "thin_serial",
+            "seconds": 146.04022603482008,
+            "exit": 0,
+            "forced": false,
+            "gpu_mean_pct": 35.0354609929078,
+            "power_mean_watts": 82.84751773049645,
+            "cohort_wall_seconds": [
+                64.144,
+                0.021,
+                59.011
+            ],
+            "cohort_records": [
+                {
+                    "generation": 0,
+                    "phase": "seeds",
+                    "attempts": 1024,
+                    "wall_seconds": 64.144
+                },
+                {
+                    "generation": 1,
+                    "phase": "generation",
+                    "attempts": 0,
+                    "wall_seconds": 0.021
+                },
+                {
+                    "generation": 2,
+                    "phase": "generation",
+                    "attempts": 1024,
+                    "wall_seconds": 59.011
+                }
+            ],
+            "warm_candidates_per_second": 17.352696954805037,
+            "requested_batch": 1024,
+            "observed_peak_batch": 1024,
+            "actual_cpu_pools": [
+                12
+            ],
+            "completed": 2048,
+            "population_fitness_sha256": "85c13b78333c8a2a201bb1303f198f0c52224fd9a2a2a894a8d4b8d3dbd8f45f",
+            "sm_clock_mean_mhz": 1460.531914893617,
+            "temperature_mean_celsius": 34.815602836879435,
+            "streams": [],
+            "owner_streams_verified": true,
+            "record_transport": {
+                "compact_requested": true,
+                "envelopes": 2048,
+                "full_plans": 0,
+                "result_records": 2048,
+                "full_records_sha256": "cd8e3a553e8f1fbf5714b49700581dad7427ee653b122c6a569224585ac7bb9f"
+            },
+            "warm_cohort_verified": true,
+            "power_peak_watts": 106.37
+        },
+        {
+            "label": "thin_parallel",
+            "seconds": 120.03471914911643,
+            "exit": 0,
+            "forced": false,
+            "gpu_mean_pct": 27.765217391304347,
+            "power_mean_watts": 83.26191304347826,
+            "cohort_wall_seconds": [
+                51.846,
+                0.026,
+                45.825
+            ],
+            "cohort_records": [
+                {
+                    "generation": 0,
+                    "phase": "seeds",
+                    "attempts": 1024,
+                    "wall_seconds": 51.846
+                },
+                {
+                    "generation": 1,
+                    "phase": "generation",
+                    "attempts": 0,
+                    "wall_seconds": 0.026
+                },
+                {
+                    "generation": 2,
+                    "phase": "generation",
+                    "attempts": 1024,
+                    "wall_seconds": 45.825
+                }
+            ],
+            "warm_candidates_per_second": 22.345881069285323,
+            "requested_batch": 1024,
+            "observed_peak_batch": 1024,
+            "actual_cpu_pools": [
+                12
+            ],
+            "completed": 2048,
+            "population_fitness_sha256": "85c13b78333c8a2a201bb1303f198f0c52224fd9a2a2a894a8d4b8d3dbd8f45f",
+            "sm_clock_mean_mhz": 1352.608695652174,
+            "temperature_mean_celsius": 35.495652173913044,
+            "streams": [
+                133067683412432,
+                133067683452368,
+                133067683453136,
+                133067683505328
+            ],
+            "owner_streams_verified": true,
+            "record_transport": {
+                "compact_requested": true,
+                "envelopes": 2048,
+                "full_plans": 0,
+                "result_records": 2048,
+                "full_records_sha256": "cd8e3a553e8f1fbf5714b49700581dad7427ee653b122c6a569224585ac7bb9f"
+            },
+            "warm_cohort_verified": true,
+            "power_peak_watts": 139.35
+        },
+        {
+            "label": "thin_serial_repeat",
+            "seconds": 146.0397994951345,
+            "exit": 0,
+            "forced": false,
+            "gpu_mean_pct": 34.87234042553192,
+            "power_mean_watts": 84.4213475177305,
+            "cohort_wall_seconds": [
+                64.161,
+                0.022,
+                58.897
+            ],
+            "cohort_records": [
+                {
+                    "generation": 0,
+                    "phase": "seeds",
+                    "attempts": 1024,
+                    "wall_seconds": 64.161
+                },
+                {
+                    "generation": 1,
+                    "phase": "generation",
+                    "attempts": 0,
+                    "wall_seconds": 0.022
+                },
+                {
+                    "generation": 2,
+                    "phase": "generation",
+                    "attempts": 1024,
+                    "wall_seconds": 58.897
+                }
+            ],
+            "warm_candidates_per_second": 17.386284530621253,
+            "requested_batch": 1024,
+            "observed_peak_batch": 1024,
+            "actual_cpu_pools": [
+                12
+            ],
+            "completed": 2048,
+            "population_fitness_sha256": "85c13b78333c8a2a201bb1303f198f0c52224fd9a2a2a894a8d4b8d3dbd8f45f",
+            "sm_clock_mean_mhz": 1442.659574468085,
+            "temperature_mean_celsius": 35.46099290780142,
+            "streams": [],
+            "owner_streams_verified": true,
+            "record_transport": {
+                "compact_requested": true,
+                "envelopes": 2048,
+                "full_plans": 0,
+                "result_records": 2048,
+                "full_records_sha256": "cd8e3a553e8f1fbf5714b49700581dad7427ee653b122c6a569224585ac7bb9f"
+            },
+            "warm_cohort_verified": true,
+            "power_peak_watts": 106.47
+        }
+    ],
+    "qualification": {
+        "kind": "compact_records_and_parallel_windows_finite_aba",
+        "automatic_profile_qualified": false
+    },
+    "same_population_and_fitness": true,
+    "same_complete_result_records": true,
+    "finite_seconds_reduction_fraction": 0.178069647649999,
+    "performance_comparison_valid": true,
+    "probe_alive": false,
+    "schema": 1,
+    "runtime": "pb9",
+    "kind": "private_compact_records_plus_parallel_windows",
+    "qualified_for_production": false,
+    "production_worker_pin_changed": false,
+    "production_source_changed": false,
+    "rental": {
+        "rental_state": "deletion_verified",
+        "reported_usd": 0.033
+    },
+    "task_reported_usd_approx": 2.124,
+    "limitations": [
+        "Finite 2048-candidate runs and one warm1024-candidate cohort; not an automatic calibration profile.",
+        "Private parallel adapter admits four small single-coin windows only; not a generic production rollout.",
+        "Sustained maximal GPU utilization remains unmet.",
+        "Known original HlcvsBundlePy cross-thread shutdown warning remains."
+    ]
+}

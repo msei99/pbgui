@@ -1,0 +1,949 @@
+{
+    "image": "ghcr.io/msei99/pbgui-pb9-worker@sha256:02fad09cda6fc3aed05536df07092e4b2e4fdf6417845c37b47141a7b267120b",
+    "tag": "284f25d-cpu-prep-v1",
+    "config_digest": "sha256:5529b5c1e4b1b59f3801c5261502fe44c992a4a0fe87e9227261d5076be979cc",
+    "source_revision": "284f25d9610f5f5d6b07e9cb8f93cdf24b104a40",
+    "layers": {
+        "b4e4c0127190": 49584944,
+        "08457856946d": 24056247,
+        "8cab6ce149c2": 64413065,
+        "01a6a9ffe665": 211662335,
+        "9fc491314404": 6162299,
+        "cbbcd353f76c": 25718575,
+        "02a27392fe49": 250,
+        "7c456d8cbd68": 359769944,
+        "9c34216393e2": 541315125,
+        "f17f0cbe65a4": 201811276,
+        "3e0146d86ebc": 1082819,
+        "ba821429f110": 248,
+        "e643ea426d57": 825150784,
+        "187a155f6592": 375407643,
+        "f58c928460a7": 366946730,
+        "d807bf62351d": 206185750,
+        "18bae41f1cfe": 61014702,
+        "1b08118eed33": 170720627,
+        "a179ce661424": 90246321,
+        "60f2c55a3025": 825201,
+        "ce54c14a1344": 10459111,
+        "96ce6a972c02": 153520145,
+        "d2448e8572e4": 1269,
+        "ae40b4973d6d": 330,
+        "626c69421ed3": 2601,
+        "b861e1cf3ea5": 94,
+        "971246495db5": 13094,
+        "433fe9b1a981": 2832,
+        "1db4136c1b34": 400019,
+        "27370f70db28": 13523,
+        "a51d0584379b": 1943,
+        "8a93aea0cd28": 37827,
+        "c474e5b50025": 13663,
+        "30e8b8d13ce2": 2268,
+        "9eecd3d13482": 38309,
+        "c18163997116": 133,
+        "a767a2f08f9e": 72437980,
+        "c611c1d59fa4": 4511193,
+        "e464c576ad8f": 11198163,
+        "af7503b2bc87": 409,
+        "506a5df89d5f": 13664,
+        "ced5c717b13f": 6332,
+        "2c0b811843d6": 16006,
+        "7249ebf8fb5a": 2299679,
+        "01aa25242034": 131,
+        "39b386f4579c": 72416019,
+        "13d627372f3f": 4513793,
+        "81dc66e1c1b0": 9796924,
+        "a0e4c192526c": 407,
+        "8d4aceffdc26": 13665,
+        "4c039cea370b": 6337,
+        "e8de67c9faa1": 16011,
+        "004c418ea301": 1641948,
+        "e3100561efe5": 129,
+        "e52f8ff66f40": 72478716,
+        "c41da3118124": 4515355,
+        "109f2c55c558": 9799494,
+        "99089344e301": 408,
+        "04e5cfc4fc0c": 13660,
+        "517959440e52": 6332,
+        "22d579ebdfb2": 16005,
+        "04e0fcbfab29": 1642359,
+        "d840814a68ab": 129,
+        "3946405aa1d6": 72727622,
+        "c7bdbb5c3a6a": 4562834,
+        "23d0e92c0fed": 9918847,
+        "6e59d40a2e59": 409,
+        "2efb194bdfcb": 13662,
+        "95314cefa35d": 6335,
+        "cfd3450bf909": 16001,
+        "4f66462fd80f": 1661958,
+        "23e7c59b02ec": 130,
+        "08dd117f7682": 72715900,
+        "68a1b456621f": 4560694,
+        "75242bd91c17": 9913575,
+        "f354122d246c": 409,
+        "34dc78d29ba7": 13661,
+        "c852ffc3533f": 6334,
+        "151497678583": 16008,
+        "deedc34e5527": 1661988,
+        "2e590c63f233": 408,
+        "3efb97e73fe7": 14604,
+        "d5bc7a99894e": 11281,
+        "4f61d2ce70af": 49545,
+        "2c61423893d9": 130,
+        "5bbe1c20f59b": 74623290,
+        "5e002d1632a7": 4561036,
+        "807e7300dbfa": 9914389,
+        "6a1b36a92a88": 487,
+        "b857756c71c7": 14596,
+        "515dfc0bdf11": 11234,
+        "90da72412d54": 85573
+    },
+    "anonymous_manifest_verified": true,
+    "state": "published_candidate",
+    "production_pin_changed": false,
+    "physical_test": true,
+    "qualification": {
+        "status": "native_source_and_test_worker_published_full_warm_matrix_pending",
+        "small_warm_seconds": {
+            "baseline": 87.99,
+            "candidate": [
+                83.57,
+                83.22
+            ]
+        },
+        "four_window_1024_candidates": [
+            {
+                "label": "baseline",
+                "seconds": 271.06148091796786,
+                "exit": 0,
+                "completed": 1024,
+                "population_sha": "97bcd032b9b6126fb32cf5b7c8f1ff36ed4cc2f5864b6700a855c3530dbcaa7d",
+                "gpu_average_percent": 31.603053435114504,
+                "power_average_watts": 39.05942748091603,
+                "power_peak_watts": 66.13
+            },
+            {
+                "label": "binding",
+                "seconds": 217.4539199520368,
+                "exit": 0,
+                "completed": 1024,
+                "population_sha": "97bcd032b9b6126fb32cf5b7c8f1ff36ed4cc2f5864b6700a855c3530dbcaa7d",
+                "gpu_average_percent": 40.170616113744074,
+                "power_average_watts": 46.53142180094787,
+                "power_peak_watts": 66.7
+            },
+            {
+                "label": "wide",
+                "seconds": 164.02715616999194,
+                "exit": 0,
+                "completed": 1024,
+                "population_sha": "f9de0fdeb68d2cca61e663050ad13bc4be046a9aa181641e40d4a3a204da8acf",
+                "gpu_average_percent": 15.113924050632912,
+                "power_average_watts": 32.87917721518987,
+                "power_peak_watts": 69.82
+            }
+        ],
+        "limits": [
+            "The separate test image includes the committed source additions; production source/image pins and the installed checkout remain unchanged",
+            "No production source/image pin was changed",
+            "Average GPU utilization remains below the requested sustained-load target",
+            "These measurements cover one four-scenario workload, not a complete automatic hardware/workload calibration matrix",
+            "Earlier real worker stop test predates optional export offload; latest offload interruption/resume is covered by focused integration tests"
+        ],
+        "production_pin_changed": false,
+        "origin_projection_abba": [
+            {
+                "label": "binding",
+                "seconds": 200.24166526191402,
+                "exit": 0,
+                "completed": 1024,
+                "population_sha": "f9de0fdeb68d2cca61e663050ad13bc4be046a9aa181641e40d4a3a204da8acf",
+                "cohort_lines": [
+                    "2026-11-27T17:37:45Z INFO     GPU cohort | gen=0 phase=seeds status=complete | attempts=1024 prefilter=0 gpu_rows=4096 wall_s=171.367 attempts/s=5.9755 gpu_rows/s=23.9020",
+                    "2026-11-27T17:37:45Z INFO     GPU cohort | gen=1 phase=generation status=complete | attempts=0 prefilter=0 gpu_rows=0 wall_s=0.009 attempts/s=0.0000 gpu_rows/s=0.0000"
+                ],
+                "gpu_average_percent": 10.020725388601036,
+                "power_average_watts": 26.44559585492228,
+                "power_peak_watts": 72.96
+            },
+            {
+                "label": "origin",
+                "seconds": 152.7556641260162,
+                "exit": 0,
+                "completed": 1024,
+                "population_sha": "f9de0fdeb68d2cca61e663050ad13bc4be046a9aa181641e40d4a3a204da8acf",
+                "cohort_lines": [
+                    "2026-11-27T17:40:19Z INFO     GPU cohort | gen=0 phase=seeds status=complete | attempts=1024 prefilter=0 gpu_rows=4096 wall_s=124.687 attempts/s=8.2126 gpu_rows/s=32.8503",
+                    "2026-11-27T17:40:19Z INFO     GPU cohort | gen=1 phase=generation status=complete | attempts=0 prefilter=0 gpu_rows=0 wall_s=0.009 attempts/s=0.0000 gpu_rows/s=0.0000"
+                ],
+                "gpu_average_percent": 13.700680272108844,
+                "power_average_watts": 30.498027210884352,
+                "power_peak_watts": 73.82
+            },
+            {
+                "label": "origin",
+                "seconds": 151.4727031600196,
+                "exit": 0,
+                "completed": 1024,
+                "population_sha": "f9de0fdeb68d2cca61e663050ad13bc4be046a9aa181641e40d4a3a204da8acf",
+                "cohort_lines": [
+                    "2026-11-27T17:42:52Z INFO     GPU cohort | gen=0 phase=seeds status=complete | attempts=1024 prefilter=0 gpu_rows=4096 wall_s=124.993 attempts/s=8.1925 gpu_rows/s=32.7699",
+                    "2026-11-27T17:42:52Z INFO     GPU cohort | gen=1 phase=generation status=complete | attempts=0 prefilter=0 gpu_rows=0 wall_s=0.010 attempts/s=0.0000 gpu_rows/s=0.0000"
+                ],
+                "gpu_average_percent": 13.623287671232877,
+                "power_average_watts": 30.530342465753424,
+                "power_peak_watts": 72.38
+            },
+            {
+                "label": "binding",
+                "seconds": 159.99743588303681,
+                "exit": 0,
+                "completed": 1024,
+                "population_sha": "f9de0fdeb68d2cca61e663050ad13bc4be046a9aa181641e40d4a3a204da8acf",
+                "cohort_lines": [
+                    "2026-11-27T17:45:33Z INFO     GPU cohort | gen=0 phase=seeds status=complete | attempts=1024 prefilter=0 gpu_rows=4096 wall_s=129.985 attempts/s=7.8778 gpu_rows/s=31.5113",
+                    "2026-11-27T17:45:33Z INFO     GPU cohort | gen=1 phase=generation status=complete | attempts=0 prefilter=0 gpu_rows=0 wall_s=0.011 attempts/s=0.0000 gpu_rows/s=0.0000"
+                ],
+                "gpu_average_percent": 12.636363636363637,
+                "power_average_watts": 29.838766233766233,
+                "power_peak_watts": 73.75
+            }
+        ],
+        "operation_local_sources_abba": [
+            {
+                "label": "origin",
+                "seconds": 156.50326878589112,
+                "exit": 0,
+                "completed": 1024,
+                "population_sha": "f9de0fdeb68d2cca61e663050ad13bc4be046a9aa181641e40d4a3a204da8acf",
+                "cohort_lines": [
+                    "2026-11-27T17:48:21Z INFO     GPU cohort | gen=0 phase=seeds status=complete | attempts=1024 prefilter=0 gpu_rows=4096 wall_s=127.183 attempts/s=8.0514 gpu_rows/s=32.2056",
+                    "2026-11-27T17:48:21Z INFO     GPU cohort | gen=1 phase=generation status=complete | attempts=0 prefilter=0 gpu_rows=0 wall_s=0.009 attempts/s=0.0000 gpu_rows/s=0.0000"
+                ],
+                "gpu_average_percent": 12.880794701986755,
+                "power_average_watts": 29.982119205298012,
+                "power_peak_watts": 73.14
+            },
+            {
+                "label": "universe",
+                "seconds": 139.66160968295299,
+                "exit": 0,
+                "completed": 1024,
+                "population_sha": "f9de0fdeb68d2cca61e663050ad13bc4be046a9aa181641e40d4a3a204da8acf",
+                "cohort_lines": [
+                    "2026-11-27T17:50:42Z INFO     GPU cohort | gen=0 phase=seeds status=complete | attempts=1024 prefilter=0 gpu_rows=4096 wall_s=115.628 attempts/s=8.8560 gpu_rows/s=35.4240",
+                    "2026-11-27T17:50:42Z INFO     GPU cohort | gen=1 phase=generation status=complete | attempts=0 prefilter=0 gpu_rows=0 wall_s=0.010 attempts/s=0.0000 gpu_rows/s=0.0000"
+                ],
+                "gpu_average_percent": 14.222222222222221,
+                "power_average_watts": 31.782962962962962,
+                "power_peak_watts": 72.86
+            },
+            {
+                "label": "universe",
+                "seconds": 141.1268969279481,
+                "exit": 0,
+                "completed": 1024,
+                "population_sha": "f9de0fdeb68d2cca61e663050ad13bc4be046a9aa181641e40d4a3a204da8acf",
+                "cohort_lines": [
+                    "2026-11-27T17:53:05Z INFO     GPU cohort | gen=0 phase=seeds status=complete | attempts=1024 prefilter=0 gpu_rows=4096 wall_s=113.863 attempts/s=8.9933 gpu_rows/s=35.9732",
+                    "2026-11-27T17:53:05Z INFO     GPU cohort | gen=1 phase=generation status=complete | attempts=0 prefilter=0 gpu_rows=0 wall_s=0.009 attempts/s=0.0000 gpu_rows/s=0.0000"
+                ],
+                "gpu_average_percent": 15.051470588235293,
+                "power_average_watts": 31.45860294117647,
+                "power_peak_watts": 72.97
+            },
+            {
+                "label": "origin",
+                "seconds": 151.20160707703326,
+                "exit": 0,
+                "completed": 1024,
+                "population_sha": "f9de0fdeb68d2cca61e663050ad13bc4be046a9aa181641e40d4a3a204da8acf",
+                "cohort_lines": [
+                    "2026-11-27T17:55:37Z INFO     GPU cohort | gen=0 phase=seeds status=complete | attempts=1024 prefilter=0 gpu_rows=4096 wall_s=124.830 attempts/s=8.2031 gpu_rows/s=32.8125",
+                    "2026-11-27T17:55:38Z INFO     GPU cohort | gen=1 phase=generation status=complete | attempts=0 prefilter=0 gpu_rows=0 wall_s=0.011 attempts/s=0.0000 gpu_rows/s=0.0000"
+                ],
+                "gpu_average_percent": 13.89041095890411,
+                "power_average_watts": 30.35027397260274,
+                "power_peak_watts": 74.21
+            }
+        ],
+        "record_export_cpu": {
+            "before_seconds": 0.994719249,
+            "after_seconds": 0.5753529385,
+            "records": 30,
+            "complete_record_sha256": "1f763e7cbbd16c9b0e52746441e048165ff915533e9df1db87ee600264ef6f24",
+            "scope": "CPU-only public fixture; not an end-to-end GPU result"
+        },
+        "rejected_trials": [
+            "Planner lookahead",
+            "Candidate-parameter projection memoization",
+            "Ten versus eight preparation workers: no material warm gain",
+            "CUDA block packing: no material end-to-end gain"
+        ],
+        "sustained_load_target_met": false,
+        "native_patch": {
+            "base_revision": "284f25d9610f5f5d6b07e9cb8f93cdf24b104a40",
+            "sha256": "a94ffcb536f82c6f3478e49adb5c1ddf79e6230d30383279f279c92365e5a2e5",
+            "committed": true,
+            "installed": false,
+            "file": "setup/vast_gpu_benchmark/pb9_cpu_preparation.patch",
+            "revision": "f4c390ccaf91370d7112796756b7a121a3050c57",
+            "branch": "pbgui/cpu-pipeline-preparation"
+        },
+        "source_additions_in_published_image": true,
+        "worker_stop_fix_in_published_image": true,
+        "tests": {
+            "native_source_integration_passed": 317,
+            "source_projection_passed": 60,
+            "record_and_backend_passed": 59,
+            "run_cleaner_passed": 21,
+            "cleaner_tools_regression_passed": 252,
+            "checkpoint_compatible_passed": 18,
+            "native_resume_compatible_passed": 3,
+            "pbgui_worker_stop_and_related_passed": 163,
+            "capacity_backend_and_metal_passed": 46,
+            "capacity_boundary_final_passed": null
+        },
+        "test_environment_limit": "Five Pymoo checkpoint tests also fail on the unchanged native checkout with local pymoo 0.6.1.5; all 18 pass with isolated pymoo 0.6.1.6. The installed environment was not changed.",
+        "real_repository_worker_stop": {
+            "exit": 130,
+            "stop_seconds": 19.56612310395576,
+            "signals": [
+                2
+            ],
+            "checkpoint_count": 1,
+            "shutdown_complete": true,
+            "stop_function_sha256": "3519671b4b60e56b9ae20dfab7ed7ea5cf41280bcd7482ede93eb00a701a612f"
+        },
+        "full_source_before_export_abba": [
+            {
+                "label": "baseline",
+                "seconds": 155.77531588904094,
+                "exit": 0,
+                "completed": 2048,
+                "population_sha": "85c13b78333c8a2a201bb1303f198f0c52224fd9a2a2a894a8d4b8d3dbd8f45f",
+                "cohort_lines": [
+                    "2026-11-27T18:09:21Z INFO     GPU cohort | gen=0 phase=seeds status=complete | attempts=1024 prefilter=0 gpu_rows=4096 wall_s=80.825 attempts/s=12.6694 gpu_rows/s=50.6775",
+                    "2026-11-27T18:09:21Z INFO     GPU cohort | gen=1 phase=generation status=complete | attempts=0 prefilter=0 gpu_rows=0 wall_s=0.011 attempts/s=0.0000 gpu_rows/s=0.0000",
+                    "2026-11-27T18:10:25Z INFO     GPU cohort | gen=2 phase=generation status=complete | attempts=1024 prefilter=0 gpu_rows=4096 wall_s=63.595 attempts/s=16.1019 gpu_rows/s=64.4077"
+                ],
+                "gpu_average_percent": 22.337748344370862,
+                "power_average_watts": 96.3766225165563,
+                "power_peak_watts": 182.5
+            },
+            {
+                "label": "cleaner",
+                "seconds": 109.12082881096285,
+                "exit": 0,
+                "completed": 2048,
+                "population_sha": "85c13b78333c8a2a201bb1303f198f0c52224fd9a2a2a894a8d4b8d3dbd8f45f",
+                "cohort_lines": [
+                    "2026-11-27T18:11:26Z INFO     GPU cohort | gen=0 phase=seeds status=complete | attempts=1024 prefilter=0 gpu_rows=4096 wall_s=50.328 attempts/s=20.3464 gpu_rows/s=81.3856",
+                    "2026-11-27T18:11:26Z INFO     GPU cohort | gen=1 phase=generation status=complete | attempts=0 prefilter=0 gpu_rows=0 wall_s=0.009 attempts/s=0.0000 gpu_rows/s=0.0000",
+                    "2026-11-27T18:12:14Z INFO     GPU cohort | gen=2 phase=generation status=complete | attempts=1024 prefilter=0 gpu_rows=4096 wall_s=48.560 attempts/s=21.0872 gpu_rows/s=84.3487"
+                ],
+                "gpu_average_percent": 37.943396226415096,
+                "power_average_watts": 139.5911320754717,
+                "power_peak_watts": 195.66
+            },
+            {
+                "label": "cleaner",
+                "seconds": 109.7636770909885,
+                "exit": 0,
+                "completed": 2048,
+                "population_sha": "85c13b78333c8a2a201bb1303f198f0c52224fd9a2a2a894a8d4b8d3dbd8f45f",
+                "cohort_lines": [
+                    "2026-11-27T18:13:16Z INFO     GPU cohort | gen=0 phase=seeds status=complete | attempts=1024 prefilter=0 gpu_rows=4096 wall_s=50.645 attempts/s=20.2190 gpu_rows/s=80.8759",
+                    "2026-11-27T18:13:16Z INFO     GPU cohort | gen=1 phase=generation status=complete | attempts=0 prefilter=0 gpu_rows=0 wall_s=0.009 attempts/s=0.0000 gpu_rows/s=0.0000",
+                    "2026-11-27T18:14:05Z INFO     GPU cohort | gen=2 phase=generation status=complete | attempts=1024 prefilter=0 gpu_rows=4096 wall_s=48.893 attempts/s=20.9436 gpu_rows/s=83.7745"
+                ],
+                "gpu_average_percent": 36.205607476635514,
+                "power_average_watts": 143.51018691588786,
+                "power_peak_watts": 198.43
+            },
+            {
+                "label": "baseline",
+                "seconds": 138.49971709598321,
+                "exit": 0,
+                "completed": 2048,
+                "population_sha": "85c13b78333c8a2a201bb1303f198f0c52224fd9a2a2a894a8d4b8d3dbd8f45f",
+                "cohort_lines": [
+                    "2026-11-27T18:15:21Z INFO     GPU cohort | gen=0 phase=seeds status=complete | attempts=1024 prefilter=0 gpu_rows=4096 wall_s=64.686 attempts/s=15.8303 gpu_rows/s=63.3213",
+                    "2026-11-27T18:15:21Z INFO     GPU cohort | gen=1 phase=generation status=complete | attempts=0 prefilter=0 gpu_rows=0 wall_s=0.009 attempts/s=0.0000 gpu_rows/s=0.0000",
+                    "2026-11-27T18:16:24Z INFO     GPU cohort | gen=2 phase=generation status=complete | attempts=1024 prefilter=0 gpu_rows=4096 wall_s=62.754 attempts/s=16.3177 gpu_rows/s=65.2710"
+                ],
+                "gpu_average_percent": 29.20740740740741,
+                "power_average_watts": 130.65074074074073,
+                "power_peak_watts": 233.98
+            }
+        ],
+        "optional_worker_export_abba": [
+            {
+                "label": "serial",
+                "seconds": 126.640510453959,
+                "exit": 0,
+                "completed": 2048,
+                "population_sha": "85c13b78333c8a2a201bb1303f198f0c52224fd9a2a2a894a8d4b8d3dbd8f45f",
+                "cohort_lines": [
+                    "2026-11-27T18:30:27Z INFO     GPU cohort | gen=0 phase=seeds status=complete | attempts=1024 prefilter=0 gpu_rows=4096 wall_s=66.865 attempts/s=15.3144 gpu_rows/s=61.2577",
+                    "2026-11-27T18:30:27Z DEBUG    GPU cohort | gen=0 phase=seeds status=complete | full_attempts=1024 screened_attempts=0 main_thread_cpu_s=15.114576 prepare_wall_s=19.585182 prepare_cpu_s=4.123014 poll_wall_s=36.461861 poll_cpu_s=1.138466 consume_wall_s=9.618756",
+                    "2026-11-27T18:30:27Z DEBUG    GPU cohort | gen=0 phase=seeds status=complete | consume_cpu_s=9.619279 other_wall_s=1.199314 other_cpu_s=0.233818 admitted_attempts=1024 cache_attempts=0 alias_attempts=0 submitted_rows=4096 replay_rows=4096 reused_rows=0",
+                    "2026-11-27T18:30:27Z DEBUG    GPU cohort | gen=0 phase=seeds status=complete | delivered_attempts=1024 overlapping_owner_execution_seconds=35.024032 overlapping_owner_accumulation_seconds=19.822780 overlapping_owner_preparation_seconds=0.720382 owner_batches=4",
+                    "2026-11-27T18:30:27Z DEBUG    GPU cohort | gen=0 phase=seeds status=complete | owner_rows=4096",
+                    "2026-11-27T18:30:27Z INFO     GPU cohort | gen=1 phase=generation status=complete | attempts=0 prefilter=0 gpu_rows=0 wall_s=0.125 attempts/s=0.0000 gpu_rows/s=0.0000",
+                    "2026-11-27T18:30:27Z DEBUG    GPU cohort | gen=1 phase=generation status=complete | full_attempts=0 screened_attempts=0 main_thread_cpu_s=0.125067 prepare_wall_s=0.000000 prepare_cpu_s=0.000000 poll_wall_s=0.000004 poll_cpu_s=0.000003 consume_wall_s=0.000000",
+                    "2026-11-27T18:30:27Z DEBUG    GPU cohort | gen=1 phase=generation status=complete | consume_cpu_s=0.000000 other_wall_s=0.125064 other_cpu_s=0.125065 admitted_attempts=0 cache_attempts=0 alias_attempts=0 submitted_rows=0 replay_rows=0 reused_rows=0 delivered_attempts=0",
+                    "2026-11-27T18:30:27Z DEBUG    GPU cohort | gen=1 phase=generation status=complete | overlapping_owner_execution_seconds=0.000000 overlapping_owner_accumulation_seconds=0.000000 overlapping_owner_preparation_seconds=0.000000 owner_batches=0 owner_rows=0",
+                    "2026-11-27T18:31:17Z INFO     GPU cohort | gen=2 phase=generation status=complete | attempts=1024 prefilter=0 gpu_rows=4096 wall_s=49.432 attempts/s=20.7152 gpu_rows/s=82.8607",
+                    "2026-11-27T18:31:17Z DEBUG    GPU cohort | gen=2 phase=generation status=complete | full_attempts=1024 screened_attempts=0 main_thread_cpu_s=15.575389 prepare_wall_s=19.820314 prepare_cpu_s=4.258041 poll_wall_s=19.433668 poll_cpu_s=1.146847 consume_wall_s=9.949447",
+                    "2026-11-27T18:31:17Z DEBUG    GPU cohort | gen=2 phase=generation status=complete | consume_cpu_s=9.950056 other_wall_s=0.228919 other_cpu_s=0.220446 admitted_attempts=1024 cache_attempts=0 alias_attempts=0 submitted_rows=4096 replay_rows=4096 reused_rows=0",
+                    "2026-11-27T18:31:17Z DEBUG    GPU cohort | gen=2 phase=generation status=complete | delivered_attempts=1024 overlapping_owner_execution_seconds=18.459173 overlapping_owner_accumulation_seconds=20.383827 overlapping_owner_preparation_seconds=0.000000 owner_batches=4",
+                    "2026-11-27T18:31:17Z DEBUG    GPU cohort | gen=2 phase=generation status=complete | owner_rows=4096"
+                ],
+                "gpu_average_percent": 28.3739837398374,
+                "power_average_watts": 110.40569105691057,
+                "power_peak_watts": 189.34
+            },
+            {
+                "label": "candidate",
+                "seconds": 94.74615122296382,
+                "exit": 0,
+                "completed": 2048,
+                "population_sha": "85c13b78333c8a2a201bb1303f198f0c52224fd9a2a2a894a8d4b8d3dbd8f45f",
+                "cohort_lines": [
+                    "2026-11-27T18:32:11Z INFO     GPU cohort | gen=0 phase=seeds status=complete | attempts=1024 prefilter=0 gpu_rows=4096 wall_s=43.373 attempts/s=23.6092 gpu_rows/s=94.4368",
+                    "2026-11-27T18:32:11Z DEBUG    GPU cohort | gen=0 phase=seeds status=complete | full_attempts=1024 screened_attempts=0 main_thread_cpu_s=7.147714 prepare_wall_s=21.163308 prepare_cpu_s=4.479778 poll_wall_s=19.737795 poll_cpu_s=1.156223 consume_wall_s=1.277951",
+                    "2026-11-27T18:32:11Z DEBUG    GPU cohort | gen=0 phase=seeds status=complete | consume_cpu_s=1.278839 other_wall_s=1.193865 other_cpu_s=0.232874 admitted_attempts=1024 cache_attempts=0 alias_attempts=0 submitted_rows=4096 replay_rows=4096 reused_rows=0",
+                    "2026-11-27T18:32:11Z DEBUG    GPU cohort | gen=0 phase=seeds status=complete | delivered_attempts=1024 overlapping_owner_execution_seconds=18.248858 overlapping_owner_accumulation_seconds=21.461583 overlapping_owner_preparation_seconds=0.709788 owner_batches=4",
+                    "2026-11-27T18:32:11Z DEBUG    GPU cohort | gen=0 phase=seeds status=complete | owner_rows=4096",
+                    "2026-11-27T18:32:11Z INFO     GPU cohort | gen=1 phase=generation status=complete | attempts=0 prefilter=0 gpu_rows=0 wall_s=0.009 attempts/s=0.0000 gpu_rows/s=0.0000",
+                    "2026-11-27T18:32:11Z DEBUG    GPU cohort | gen=1 phase=generation status=complete | full_attempts=0 screened_attempts=0 main_thread_cpu_s=0.008532 prepare_wall_s=0.000000 prepare_cpu_s=0.000000 poll_wall_s=0.000002 poll_cpu_s=0.000002 consume_wall_s=0.000000",
+                    "2026-11-27T18:32:11Z DEBUG    GPU cohort | gen=1 phase=generation status=complete | consume_cpu_s=0.000000 other_wall_s=0.008530 other_cpu_s=0.008530 admitted_attempts=0 cache_attempts=0 alias_attempts=0 submitted_rows=0 replay_rows=0 reused_rows=0 delivered_attempts=0",
+                    "2026-11-27T18:32:11Z DEBUG    GPU cohort | gen=1 phase=generation status=complete | overlapping_owner_execution_seconds=0.000000 overlapping_owner_accumulation_seconds=0.000000 overlapping_owner_preparation_seconds=0.000000 owner_batches=0 owner_rows=0",
+                    "2026-11-27T18:32:52Z INFO     GPU cohort | gen=2 phase=generation status=complete | attempts=1024 prefilter=0 gpu_rows=4096 wall_s=41.145 attempts/s=24.8878 gpu_rows/s=99.5512",
+                    "2026-11-27T18:32:52Z DEBUG    GPU cohort | gen=2 phase=generation status=complete | full_attempts=1024 screened_attempts=0 main_thread_cpu_s=7.324201 prepare_wall_s=22.435114 prepare_cpu_s=4.644438 poll_wall_s=16.081505 poll_cpu_s=1.191719 consume_wall_s=2.431112",
+                    "2026-11-27T18:32:52Z DEBUG    GPU cohort | gen=2 phase=generation status=complete | consume_cpu_s=1.299029 other_wall_s=0.196934 other_cpu_s=0.189014 admitted_attempts=1024 cache_attempts=0 alias_attempts=0 submitted_rows=4096 replay_rows=4096 reused_rows=0",
+                    "2026-11-27T18:32:52Z DEBUG    GPU cohort | gen=2 phase=generation status=complete | delivered_attempts=1024 overlapping_owner_execution_seconds=26.037331 overlapping_owner_accumulation_seconds=14.484491 overlapping_owner_preparation_seconds=0.000000 owner_batches=6",
+                    "2026-11-27T18:32:52Z DEBUG    GPU cohort | gen=2 phase=generation status=complete | owner_rows=4096"
+                ],
+                "gpu_average_percent": 42.25,
+                "power_average_watts": 147.0238043478261,
+                "power_peak_watts": 196.43
+            },
+            {
+                "label": "candidate",
+                "seconds": 94.39824498910457,
+                "exit": 0,
+                "completed": 2048,
+                "population_sha": "85c13b78333c8a2a201bb1303f198f0c52224fd9a2a2a894a8d4b8d3dbd8f45f",
+                "cohort_lines": [
+                    "2026-11-27T18:33:46Z INFO     GPU cohort | gen=0 phase=seeds status=complete | attempts=1024 prefilter=0 gpu_rows=4096 wall_s=43.275 attempts/s=23.6624 gpu_rows/s=94.6495",
+                    "2026-11-27T18:33:46Z DEBUG    GPU cohort | gen=0 phase=seeds status=complete | full_attempts=1024 screened_attempts=0 main_thread_cpu_s=7.099728 prepare_wall_s=21.119692 prepare_cpu_s=4.446288 poll_wall_s=19.665860 poll_cpu_s=1.140719 consume_wall_s=1.276765",
+                    "2026-11-27T18:33:46Z DEBUG    GPU cohort | gen=0 phase=seeds status=complete | consume_cpu_s=1.277668 other_wall_s=1.213143 other_cpu_s=0.235053 admitted_attempts=1024 cache_attempts=0 alias_attempts=0 submitted_rows=4096 replay_rows=4096 reused_rows=0",
+                    "2026-11-27T18:33:46Z DEBUG    GPU cohort | gen=0 phase=seeds status=complete | delivered_attempts=1024 overlapping_owner_execution_seconds=18.198963 overlapping_owner_accumulation_seconds=21.390663 overlapping_owner_preparation_seconds=0.712327 owner_batches=4",
+                    "2026-11-27T18:33:46Z DEBUG    GPU cohort | gen=0 phase=seeds status=complete | owner_rows=4096",
+                    "2026-11-27T18:33:46Z INFO     GPU cohort | gen=1 phase=generation status=complete | attempts=0 prefilter=0 gpu_rows=0 wall_s=0.009 attempts/s=0.0000 gpu_rows/s=0.0000",
+                    "2026-11-27T18:33:46Z DEBUG    GPU cohort | gen=1 phase=generation status=complete | full_attempts=0 screened_attempts=0 main_thread_cpu_s=0.009177 prepare_wall_s=0.000000 prepare_cpu_s=0.000000 poll_wall_s=0.000002 poll_cpu_s=0.000002 consume_wall_s=0.000000",
+                    "2026-11-27T18:33:46Z DEBUG    GPU cohort | gen=1 phase=generation status=complete | consume_cpu_s=0.000000 other_wall_s=0.009174 other_cpu_s=0.009174 admitted_attempts=0 cache_attempts=0 alias_attempts=0 submitted_rows=0 replay_rows=0 reused_rows=0 delivered_attempts=0",
+                    "2026-11-27T18:33:46Z DEBUG    GPU cohort | gen=1 phase=generation status=complete | overlapping_owner_execution_seconds=0.000000 overlapping_owner_accumulation_seconds=0.000000 overlapping_owner_preparation_seconds=0.000000 owner_batches=0 owner_rows=0",
+                    "2026-11-27T18:34:27Z INFO     GPU cohort | gen=2 phase=generation status=complete | attempts=1024 prefilter=0 gpu_rows=4096 wall_s=40.874 attempts/s=25.0528 gpu_rows/s=100.2114",
+                    "2026-11-27T18:34:27Z DEBUG    GPU cohort | gen=2 phase=generation status=complete | full_attempts=1024 screened_attempts=0 main_thread_cpu_s=7.221655 prepare_wall_s=22.224616 prepare_cpu_s=4.547183 poll_wall_s=15.812226 poll_cpu_s=1.170017 consume_wall_s=2.636953",
+                    "2026-11-27T18:34:27Z DEBUG    GPU cohort | gen=2 phase=generation status=complete | consume_cpu_s=1.314830 other_wall_s=0.199809 other_cpu_s=0.189625 admitted_attempts=1024 cache_attempts=0 alias_attempts=0 submitted_rows=4096 replay_rows=4096 reused_rows=0",
+                    "2026-11-27T18:34:27Z DEBUG    GPU cohort | gen=2 phase=generation status=complete | delivered_attempts=1024 overlapping_owner_execution_seconds=25.980374 overlapping_owner_accumulation_seconds=14.281359 overlapping_owner_preparation_seconds=0.000000 owner_batches=6",
+                    "2026-11-27T18:34:27Z DEBUG    GPU cohort | gen=2 phase=generation status=complete | owner_rows=4096"
+                ],
+                "gpu_average_percent": 43.82608695652174,
+                "power_average_watts": 145.39597826086955,
+                "power_peak_watts": 194.63
+            },
+            {
+                "label": "serial",
+                "seconds": 108.86036621395033,
+                "exit": 0,
+                "completed": 2048,
+                "population_sha": "85c13b78333c8a2a201bb1303f198f0c52224fd9a2a2a894a8d4b8d3dbd8f45f",
+                "cohort_lines": [
+                    "2026-11-27T18:35:28Z INFO     GPU cohort | gen=0 phase=seeds status=complete | attempts=1024 prefilter=0 gpu_rows=4096 wall_s=50.161 attempts/s=20.4142 gpu_rows/s=81.6567",
+                    "2026-11-27T18:35:28Z DEBUG    GPU cohort | gen=0 phase=seeds status=complete | full_attempts=1024 screened_attempts=0 main_thread_cpu_s=14.905811 prepare_wall_s=19.897992 prepare_cpu_s=4.278302 poll_wall_s=19.783974 poll_cpu_s=1.121336 consume_wall_s=9.286713",
+                    "2026-11-27T18:35:28Z DEBUG    GPU cohort | gen=0 phase=seeds status=complete | consume_cpu_s=9.287239 other_wall_s=1.192537 other_cpu_s=0.218934 admitted_attempts=1024 cache_attempts=0 alias_attempts=0 submitted_rows=4096 replay_rows=4096 reused_rows=0",
+                    "2026-11-27T18:35:28Z DEBUG    GPU cohort | gen=0 phase=seeds status=complete | delivered_attempts=1024 overlapping_owner_execution_seconds=18.326233 overlapping_owner_accumulation_seconds=20.164837 overlapping_owner_preparation_seconds=0.703147 owner_batches=4",
+                    "2026-11-27T18:35:28Z DEBUG    GPU cohort | gen=0 phase=seeds status=complete | owner_rows=4096",
+                    "2026-11-27T18:35:28Z INFO     GPU cohort | gen=1 phase=generation status=complete | attempts=0 prefilter=0 gpu_rows=0 wall_s=0.009 attempts/s=0.0000 gpu_rows/s=0.0000",
+                    "2026-11-27T18:35:28Z DEBUG    GPU cohort | gen=1 phase=generation status=complete | full_attempts=0 screened_attempts=0 main_thread_cpu_s=0.009017 prepare_wall_s=0.000000 prepare_cpu_s=0.000000 poll_wall_s=0.000002 poll_cpu_s=0.000002 consume_wall_s=0.000000",
+                    "2026-11-27T18:35:28Z DEBUG    GPU cohort | gen=1 phase=generation status=complete | consume_cpu_s=0.000000 other_wall_s=0.009014 other_cpu_s=0.009014 admitted_attempts=0 cache_attempts=0 alias_attempts=0 submitted_rows=0 replay_rows=0 reused_rows=0 delivered_attempts=0",
+                    "2026-11-27T18:35:28Z DEBUG    GPU cohort | gen=1 phase=generation status=complete | overlapping_owner_execution_seconds=0.000000 overlapping_owner_accumulation_seconds=0.000000 overlapping_owner_preparation_seconds=0.000000 owner_batches=0 owner_rows=0",
+                    "2026-11-27T18:36:17Z INFO     GPU cohort | gen=2 phase=generation status=complete | attempts=1024 prefilter=0 gpu_rows=4096 wall_s=48.541 attempts/s=21.0957 gpu_rows/s=84.3828",
+                    "2026-11-27T18:36:17Z DEBUG    GPU cohort | gen=2 phase=generation status=complete | full_attempts=1024 screened_attempts=0 main_thread_cpu_s=14.584924 prepare_wall_s=20.706502 prepare_cpu_s=4.152876 poll_wall_s=18.464061 poll_cpu_s=1.124494 consume_wall_s=9.184650",
+                    "2026-11-27T18:36:17Z DEBUG    GPU cohort | gen=2 phase=generation status=complete | consume_cpu_s=9.128857 other_wall_s=0.185492 other_cpu_s=0.178697 admitted_attempts=1024 cache_attempts=0 alias_attempts=0 submitted_rows=4096 replay_rows=4096 reused_rows=0",
+                    "2026-11-27T18:36:17Z DEBUG    GPU cohort | gen=2 phase=generation status=complete | delivered_attempts=1024 overlapping_owner_execution_seconds=32.842049 overlapping_owner_accumulation_seconds=13.493747 overlapping_owner_preparation_seconds=0.000000 owner_batches=6",
+                    "2026-11-27T18:36:17Z DEBUG    GPU cohort | gen=2 phase=generation status=complete | owner_rows=4096"
+                ],
+                "gpu_average_percent": 38.764150943396224,
+                "power_average_watts": 143.49443396226414,
+                "power_peak_watts": 197.62
+            }
+        ],
+        "comparison_hardware": {
+            "gpu": "RTX 3080 Ti",
+            "cpu": "Ryzen 9 7900X3D",
+            "native_preparation_workers": 8,
+            "retained_population": 1024,
+            "search_cohort": 1024,
+            "candidate_batch_limit": 1024,
+            "scenarios": 4,
+            "completed_per_case": 2048
+        },
+        "latest_native_tests": {
+            "record_worker_and_resume_passed": 72,
+            "prefilter_and_pipeline_boundaries_passed": 37
+        },
+        "review": "Fable: no remaining concrete blockers after speculative serialization and bounded catalog identity fixes",
+        "comparison_policy": "Exclude first cold case from warm timing claims; compare complete final population and fitness hashes for every before/after case; do not add gains from different workloads.",
+        "cpu_pool_capacity_comparison": [
+            {
+                "label": "serial",
+                "seconds": 112.7762741909828,
+                "exit": 0,
+                "completed": 2048,
+                "population_sha": "85c13b78333c8a2a201bb1303f198f0c52224fd9a2a2a894a8d4b8d3dbd8f45f",
+                "worker_lines": [
+                    "2026-11-27T18:49:50Z INFO     CUDA max CPU preparation | workers=8"
+                ],
+                "cohort_lines": [
+                    "2026-11-27T18:50:49Z INFO     GPU cohort | gen=0 phase=seeds status=complete | attempts=1024 prefilter=0 gpu_rows=4096 wall_s=59.986 attempts/s=17.0708 gpu_rows/s=68.2831",
+                    "2026-11-27T18:50:49Z DEBUG    GPU cohort | gen=0 phase=seeds status=complete | full_attempts=1024 screened_attempts=0 main_thread_cpu_s=6.978637 prepare_wall_s=21.071071 prepare_cpu_s=4.320666 poll_wall_s=36.416848 poll_cpu_s=1.133113 consume_wall_s=1.280264",
+                    "2026-11-27T18:50:49Z DEBUG    GPU cohort | gen=0 phase=seeds status=complete | consume_cpu_s=1.281038 other_wall_s=1.217352 other_cpu_s=0.243820 admitted_attempts=1024 cache_attempts=0 alias_attempts=0 submitted_rows=4096 replay_rows=4096 reused_rows=0",
+                    "2026-11-27T18:50:49Z DEBUG    GPU cohort | gen=0 phase=seeds status=complete | delivered_attempts=1024 overlapping_owner_execution_seconds=34.991731 overlapping_owner_accumulation_seconds=21.292204 overlapping_owner_preparation_seconds=0.725431 owner_batches=4",
+                    "2026-11-27T18:50:49Z DEBUG    GPU cohort | gen=0 phase=seeds status=complete | owner_rows=4096",
+                    "2026-11-27T18:50:49Z INFO     GPU cohort | gen=1 phase=generation status=complete | attempts=0 prefilter=0 gpu_rows=0 wall_s=0.009 attempts/s=0.0000 gpu_rows/s=0.0000",
+                    "2026-11-27T18:50:49Z DEBUG    GPU cohort | gen=1 phase=generation status=complete | full_attempts=0 screened_attempts=0 main_thread_cpu_s=0.008740 prepare_wall_s=0.000000 prepare_cpu_s=0.000000 poll_wall_s=0.000003 poll_cpu_s=0.000003 consume_wall_s=0.000000",
+                    "2026-11-27T18:50:49Z DEBUG    GPU cohort | gen=1 phase=generation status=complete | consume_cpu_s=0.000000 other_wall_s=0.008737 other_cpu_s=0.008737 admitted_attempts=0 cache_attempts=0 alias_attempts=0 submitted_rows=0 replay_rows=0 reused_rows=0 delivered_attempts=0",
+                    "2026-11-27T18:50:49Z DEBUG    GPU cohort | gen=1 phase=generation status=complete | overlapping_owner_execution_seconds=0.000000 overlapping_owner_accumulation_seconds=0.000000 overlapping_owner_preparation_seconds=0.000000 owner_batches=0 owner_rows=0",
+                    "2026-11-27T18:51:32Z INFO     GPU cohort | gen=2 phase=generation status=complete | attempts=1024 prefilter=0 gpu_rows=4096 wall_s=42.490 attempts/s=24.0999 gpu_rows/s=96.3995",
+                    "2026-11-27T18:51:32Z DEBUG    GPU cohort | gen=2 phase=generation status=complete | full_attempts=1024 screened_attempts=0 main_thread_cpu_s=7.419223 prepare_wall_s=21.528230 prepare_cpu_s=4.792912 poll_wall_s=19.477844 poll_cpu_s=1.149921 consume_wall_s=1.240644",
+                    "2026-11-27T18:51:32Z DEBUG    GPU cohort | gen=2 phase=generation status=complete | consume_cpu_s=1.241699 other_wall_s=0.243113 other_cpu_s=0.234691 admitted_attempts=1024 cache_attempts=0 alias_attempts=0 submitted_rows=4096 replay_rows=4096 reused_rows=0",
+                    "2026-11-27T18:51:32Z DEBUG    GPU cohort | gen=2 phase=generation status=complete | delivered_attempts=1024 overlapping_owner_execution_seconds=18.497115 overlapping_owner_accumulation_seconds=22.114161 overlapping_owner_preparation_seconds=0.000000 owner_batches=4",
+                    "2026-11-27T18:51:32Z DEBUG    GPU cohort | gen=2 phase=generation status=complete | owner_rows=4096"
+                ],
+                "gpu_average_percent": 31.60909090909091,
+                "power_average_watts": 117.85927272727272,
+                "power_peak_watts": 198.29
+            },
+            {
+                "label": "candidate",
+                "seconds": 81.04366288904566,
+                "exit": 0,
+                "completed": 2048,
+                "population_sha": "85c13b78333c8a2a201bb1303f198f0c52224fd9a2a2a894a8d4b8d3dbd8f45f",
+                "worker_lines": [
+                    "2026-11-27T18:51:44Z INFO     CUDA max CPU preparation | workers=16"
+                ],
+                "cohort_lines": [
+                    "2026-11-27T18:52:19Z INFO     GPU cohort | gen=0 phase=seeds status=complete | attempts=1024 prefilter=0 gpu_rows=4096 wall_s=36.399 attempts/s=28.1324 gpu_rows/s=112.5295",
+                    "2026-11-27T18:52:19Z DEBUG    GPU cohort | gen=0 phase=seeds status=complete | full_attempts=1024 screened_attempts=0 main_thread_cpu_s=7.250980 prepare_wall_s=13.943494 prepare_cpu_s=4.642093 poll_wall_s=19.710580 poll_cpu_s=1.162035 consume_wall_s=1.279736",
+                    "2026-11-27T18:52:19Z DEBUG    GPU cohort | gen=0 phase=seeds status=complete | consume_cpu_s=1.280317 other_wall_s=1.465545 other_cpu_s=0.166535 admitted_attempts=1024 cache_attempts=0 alias_attempts=0 submitted_rows=4096 replay_rows=4096 reused_rows=0",
+                    "2026-11-27T18:52:19Z DEBUG    GPU cohort | gen=0 phase=seeds status=complete | delivered_attempts=1024 overlapping_owner_execution_seconds=18.223331 overlapping_owner_accumulation_seconds=14.018300 overlapping_owner_preparation_seconds=0.853197 owner_batches=4",
+                    "2026-11-27T18:52:19Z DEBUG    GPU cohort | gen=0 phase=seeds status=complete | owner_rows=4096",
+                    "2026-11-27T18:52:19Z INFO     GPU cohort | gen=1 phase=generation status=complete | attempts=0 prefilter=0 gpu_rows=0 wall_s=0.009 attempts/s=0.0000 gpu_rows/s=0.0000",
+                    "2026-11-27T18:52:19Z DEBUG    GPU cohort | gen=1 phase=generation status=complete | full_attempts=0 screened_attempts=0 main_thread_cpu_s=0.008621 prepare_wall_s=0.000000 prepare_cpu_s=0.000000 poll_wall_s=0.000002 poll_cpu_s=0.000002 consume_wall_s=0.000000",
+                    "2026-11-27T18:52:19Z DEBUG    GPU cohort | gen=1 phase=generation status=complete | consume_cpu_s=0.000000 other_wall_s=0.008618 other_cpu_s=0.008618 admitted_attempts=0 cache_attempts=0 alias_attempts=0 submitted_rows=0 replay_rows=0 reused_rows=0 delivered_attempts=0",
+                    "2026-11-27T18:52:19Z DEBUG    GPU cohort | gen=1 phase=generation status=complete | overlapping_owner_execution_seconds=0.000000 overlapping_owner_accumulation_seconds=0.000000 overlapping_owner_preparation_seconds=0.000000 owner_batches=0 owner_rows=0",
+                    "2026-11-27T18:52:53Z INFO     GPU cohort | gen=2 phase=generation status=complete | attempts=1024 prefilter=0 gpu_rows=4096 wall_s=34.212 attempts/s=29.9309 gpu_rows/s=119.7234",
+                    "2026-11-27T18:52:53Z DEBUG    GPU cohort | gen=2 phase=generation status=complete | full_attempts=1024 screened_attempts=0 main_thread_cpu_s=7.235013 prepare_wall_s=14.339327 prepare_cpu_s=4.639523 poll_wall_s=17.659761 poll_cpu_s=1.183194 consume_wall_s=2.062878",
+                    "2026-11-27T18:52:53Z DEBUG    GPU cohort | gen=2 phase=generation status=complete | consume_cpu_s=1.272996 other_wall_s=0.150214 other_cpu_s=0.139300 admitted_attempts=1024 cache_attempts=0 alias_attempts=0 submitted_rows=4096 replay_rows=4096 reused_rows=0",
+                    "2026-11-27T18:52:53Z DEBUG    GPU cohort | gen=2 phase=generation status=complete | delivered_attempts=1024 overlapping_owner_execution_seconds=22.529834 overlapping_owner_accumulation_seconds=10.574621 overlapping_owner_preparation_seconds=0.000000 owner_batches=5",
+                    "2026-11-27T18:52:53Z DEBUG    GPU cohort | gen=2 phase=generation status=complete | owner_rows=4096"
+                ],
+                "gpu_average_percent": 46.75949367088607,
+                "power_average_watts": 153.97278481012657,
+                "power_peak_watts": 230.93
+            },
+            {
+                "label": "candidate",
+                "seconds": 80.84384392399807,
+                "exit": 0,
+                "completed": 2048,
+                "population_sha": "85c13b78333c8a2a201bb1303f198f0c52224fd9a2a2a894a8d4b8d3dbd8f45f",
+                "worker_lines": [
+                    "2026-11-27T18:53:05Z INFO     CUDA max CPU preparation | workers=16"
+                ],
+                "cohort_lines": [
+                    "2026-11-27T18:53:41Z INFO     GPU cohort | gen=0 phase=seeds status=complete | attempts=1024 prefilter=0 gpu_rows=4096 wall_s=36.319 attempts/s=28.1943 gpu_rows/s=112.7772",
+                    "2026-11-27T18:53:41Z DEBUG    GPU cohort | gen=0 phase=seeds status=complete | full_attempts=1024 screened_attempts=0 main_thread_cpu_s=7.244959 prepare_wall_s=14.014170 prepare_cpu_s=4.677270 poll_wall_s=19.608305 poll_cpu_s=1.145768 consume_wall_s=1.258041",
+                    "2026-11-27T18:53:41Z DEBUG    GPU cohort | gen=0 phase=seeds status=complete | consume_cpu_s=1.258067 other_wall_s=1.438894 other_cpu_s=0.163854 admitted_attempts=1024 cache_attempts=0 alias_attempts=0 submitted_rows=4096 replay_rows=4096 reused_rows=0",
+                    "2026-11-27T18:53:41Z DEBUG    GPU cohort | gen=0 phase=seeds status=complete | delivered_attempts=1024 overlapping_owner_execution_seconds=18.120424 overlapping_owner_accumulation_seconds=13.712702 overlapping_owner_preparation_seconds=1.081299 owner_batches=4",
+                    "2026-11-27T18:53:41Z DEBUG    GPU cohort | gen=0 phase=seeds status=complete | owner_rows=4096",
+                    "2026-11-27T18:53:41Z INFO     GPU cohort | gen=1 phase=generation status=complete | attempts=0 prefilter=0 gpu_rows=0 wall_s=0.009 attempts/s=0.0000 gpu_rows/s=0.0000",
+                    "2026-11-27T18:53:41Z DEBUG    GPU cohort | gen=1 phase=generation status=complete | full_attempts=0 screened_attempts=0 main_thread_cpu_s=0.008556 prepare_wall_s=0.000000 prepare_cpu_s=0.000000 poll_wall_s=0.000003 poll_cpu_s=0.000002 consume_wall_s=0.000000",
+                    "2026-11-27T18:53:41Z DEBUG    GPU cohort | gen=1 phase=generation status=complete | consume_cpu_s=0.000000 other_wall_s=0.008553 other_cpu_s=0.008553 admitted_attempts=0 cache_attempts=0 alias_attempts=0 submitted_rows=0 replay_rows=0 reused_rows=0 delivered_attempts=0",
+                    "2026-11-27T18:53:41Z DEBUG    GPU cohort | gen=1 phase=generation status=complete | overlapping_owner_execution_seconds=0.000000 overlapping_owner_accumulation_seconds=0.000000 overlapping_owner_preparation_seconds=0.000000 owner_batches=0 owner_rows=0",
+                    "2026-11-27T18:54:15Z INFO     GPU cohort | gen=2 phase=generation status=complete | attempts=1024 prefilter=0 gpu_rows=4096 wall_s=34.140 attempts/s=29.9938 gpu_rows/s=119.9751",
+                    "2026-11-27T18:54:15Z DEBUG    GPU cohort | gen=2 phase=generation status=complete | full_attempts=1024 screened_attempts=0 main_thread_cpu_s=6.833146 prepare_wall_s=14.490651 prepare_cpu_s=4.252404 poll_wall_s=17.451780 poll_cpu_s=1.183178 consume_wall_s=2.047707",
+                    "2026-11-27T18:54:15Z DEBUG    GPU cohort | gen=2 phase=generation status=complete | consume_cpu_s=1.258585 other_wall_s=0.150291 other_cpu_s=0.138980 admitted_attempts=1024 cache_attempts=0 alias_attempts=0 submitted_rows=4096 replay_rows=4096 reused_rows=0",
+                    "2026-11-27T18:54:15Z DEBUG    GPU cohort | gen=2 phase=generation status=complete | delivered_attempts=1024 overlapping_owner_execution_seconds=22.315602 overlapping_owner_accumulation_seconds=10.614888 overlapping_owner_preparation_seconds=0.000000 owner_batches=5",
+                    "2026-11-27T18:54:15Z DEBUG    GPU cohort | gen=2 phase=generation status=complete | owner_rows=4096"
+                ],
+                "gpu_average_percent": 47.37179487179487,
+                "power_average_watts": 155.07397435897437,
+                "power_peak_watts": 231.18
+            },
+            {
+                "label": "serial",
+                "seconds": 94.29811645497102,
+                "exit": 0,
+                "completed": 2048,
+                "population_sha": "85c13b78333c8a2a201bb1303f198f0c52224fd9a2a2a894a8d4b8d3dbd8f45f",
+                "worker_lines": [
+                    "2026-11-27T18:54:27Z INFO     CUDA max CPU preparation | workers=8"
+                ],
+                "cohort_lines": [
+                    "2026-11-27T18:55:09Z INFO     GPU cohort | gen=0 phase=seeds status=complete | attempts=1024 prefilter=0 gpu_rows=4096 wall_s=43.289 attempts/s=23.6551 gpu_rows/s=94.6204",
+                    "2026-11-27T18:55:09Z DEBUG    GPU cohort | gen=0 phase=seeds status=complete | full_attempts=1024 screened_attempts=0 main_thread_cpu_s=7.021988 prepare_wall_s=21.166798 prepare_cpu_s=4.392416 poll_wall_s=19.642330 poll_cpu_s=1.122609 consume_wall_s=1.275409",
+                    "2026-11-27T18:55:09Z DEBUG    GPU cohort | gen=0 phase=seeds status=complete | consume_cpu_s=1.276217 other_wall_s=1.204242 other_cpu_s=0.230746 admitted_attempts=1024 cache_attempts=0 alias_attempts=0 submitted_rows=4096 replay_rows=4096 reused_rows=0",
+                    "2026-11-27T18:55:09Z DEBUG    GPU cohort | gen=0 phase=seeds status=complete | delivered_attempts=1024 overlapping_owner_execution_seconds=18.187038 overlapping_owner_accumulation_seconds=21.433840 overlapping_owner_preparation_seconds=0.711544 owner_batches=4",
+                    "2026-11-27T18:55:09Z DEBUG    GPU cohort | gen=0 phase=seeds status=complete | owner_rows=4096",
+                    "2026-11-27T18:55:09Z INFO     GPU cohort | gen=1 phase=generation status=complete | attempts=0 prefilter=0 gpu_rows=0 wall_s=0.009 attempts/s=0.0000 gpu_rows/s=0.0000",
+                    "2026-11-27T18:55:09Z DEBUG    GPU cohort | gen=1 phase=generation status=complete | full_attempts=0 screened_attempts=0 main_thread_cpu_s=0.009025 prepare_wall_s=0.000000 prepare_cpu_s=0.000000 poll_wall_s=0.000003 poll_cpu_s=0.000002 consume_wall_s=0.000000",
+                    "2026-11-27T18:55:09Z DEBUG    GPU cohort | gen=1 phase=generation status=complete | consume_cpu_s=0.000000 other_wall_s=0.009022 other_cpu_s=0.009022 admitted_attempts=0 cache_attempts=0 alias_attempts=0 submitted_rows=0 replay_rows=0 reused_rows=0 delivered_attempts=0",
+                    "2026-11-27T18:55:09Z DEBUG    GPU cohort | gen=1 phase=generation status=complete | overlapping_owner_execution_seconds=0.000000 overlapping_owner_accumulation_seconds=0.000000 overlapping_owner_preparation_seconds=0.000000 owner_batches=0 owner_rows=0",
+                    "2026-11-27T18:55:50Z INFO     GPU cohort | gen=2 phase=generation status=complete | attempts=1024 prefilter=0 gpu_rows=4096 wall_s=40.857 attempts/s=25.0631 gpu_rows/s=100.2524",
+                    "2026-11-27T18:55:50Z DEBUG    GPU cohort | gen=2 phase=generation status=complete | full_attempts=1024 screened_attempts=0 main_thread_cpu_s=7.113619 prepare_wall_s=22.194915 prepare_cpu_s=4.465539 poll_wall_s=15.928882 poll_cpu_s=1.144036 consume_wall_s=2.538484",
+                    "2026-11-27T18:55:50Z DEBUG    GPU cohort | gen=2 phase=generation status=complete | consume_cpu_s=1.316535 other_wall_s=0.194613 other_cpu_s=0.187508 admitted_attempts=1024 cache_attempts=0 alias_attempts=0 submitted_rows=4096 replay_rows=4096 reused_rows=0",
+                    "2026-11-27T18:55:50Z DEBUG    GPU cohort | gen=2 phase=generation status=complete | delivered_attempts=1024 overlapping_owner_execution_seconds=26.053882 overlapping_owner_accumulation_seconds=14.200131 overlapping_owner_preparation_seconds=0.000000 owner_batches=6",
+                    "2026-11-27T18:55:50Z DEBUG    GPU cohort | gen=2 phase=generation status=complete | owner_rows=4096"
+                ],
+                "gpu_average_percent": 44.141304347826086,
+                "power_average_watts": 146.2388043478261,
+                "power_peak_watts": 197.33
+            },
+            {
+                "label": "candidate512",
+                "seconds": 89.9590662260307,
+                "exit": 0,
+                "completed": 2048,
+                "population_sha": "85c13b78333c8a2a201bb1303f198f0c52224fd9a2a2a894a8d4b8d3dbd8f45f",
+                "worker_lines": [
+                    "2026-11-27T18:56:02Z INFO     CUDA max CPU preparation | workers=16"
+                ],
+                "cohort_lines": [
+                    "2026-11-27T18:56:40Z INFO     GPU cohort | gen=0 phase=seeds status=complete | attempts=1024 prefilter=0 gpu_rows=4096 wall_s=39.649 attempts/s=25.8265 gpu_rows/s=103.3062",
+                    "2026-11-27T18:56:40Z DEBUG    GPU cohort | gen=0 phase=seeds status=complete | full_attempts=1024 screened_attempts=0 main_thread_cpu_s=7.171955 prepare_wall_s=14.447412 prepare_cpu_s=4.513609 poll_wall_s=20.769867 poll_cpu_s=1.172688 consume_wall_s=3.006443",
+                    "2026-11-27T18:56:40Z DEBUG    GPU cohort | gen=0 phase=seeds status=complete | consume_cpu_s=1.354656 other_wall_s=1.425416 other_cpu_s=0.131002 admitted_attempts=1024 cache_attempts=0 alias_attempts=0 submitted_rows=4096 replay_rows=4096 reused_rows=0",
+                    "2026-11-27T18:56:40Z DEBUG    GPU cohort | gen=0 phase=seeds status=complete | delivered_attempts=1024 overlapping_owner_execution_seconds=29.776713 overlapping_owner_accumulation_seconds=6.328412 overlapping_owner_preparation_seconds=1.053602 owner_batches=8",
+                    "2026-11-27T18:56:40Z DEBUG    GPU cohort | gen=0 phase=seeds status=complete | owner_rows=4096",
+                    "2026-11-27T18:56:40Z INFO     GPU cohort | gen=1 phase=generation status=complete | attempts=0 prefilter=0 gpu_rows=0 wall_s=0.011 attempts/s=0.0000 gpu_rows/s=0.0000",
+                    "2026-11-27T18:56:40Z DEBUG    GPU cohort | gen=1 phase=generation status=complete | full_attempts=0 screened_attempts=0 main_thread_cpu_s=0.010505 prepare_wall_s=0.000000 prepare_cpu_s=0.000000 poll_wall_s=0.000003 poll_cpu_s=0.000003 consume_wall_s=0.000000",
+                    "2026-11-27T18:56:40Z DEBUG    GPU cohort | gen=1 phase=generation status=complete | consume_cpu_s=0.000000 other_wall_s=0.010502 other_cpu_s=0.010502 admitted_attempts=0 cache_attempts=0 alias_attempts=0 submitted_rows=0 replay_rows=0 reused_rows=0 delivered_attempts=0",
+                    "2026-11-27T18:56:40Z DEBUG    GPU cohort | gen=1 phase=generation status=complete | overlapping_owner_execution_seconds=0.000000 overlapping_owner_accumulation_seconds=0.000000 overlapping_owner_preparation_seconds=0.000000 owner_batches=0 owner_rows=0",
+                    "2026-11-27T18:57:20Z INFO     GPU cohort | gen=2 phase=generation status=complete | attempts=1024 prefilter=0 gpu_rows=4096 wall_s=39.999 attempts/s=25.6007 gpu_rows/s=102.4029",
+                    "2026-11-27T18:57:20Z DEBUG    GPU cohort | gen=2 phase=generation status=complete | full_attempts=1024 screened_attempts=0 main_thread_cpu_s=7.299088 prepare_wall_s=14.624924 prepare_cpu_s=4.597984 poll_wall_s=21.617682 poll_cpu_s=1.239261 consume_wall_s=3.615215",
+                    "2026-11-27T18:57:20Z DEBUG    GPU cohort | gen=2 phase=generation status=complete | consume_cpu_s=1.341862 other_wall_s=0.141033 other_cpu_s=0.119982 admitted_attempts=1024 cache_attempts=0 alias_attempts=0 submitted_rows=4096 replay_rows=4096 reused_rows=0",
+                    "2026-11-27T18:57:20Z DEBUG    GPU cohort | gen=2 phase=generation status=complete | delivered_attempts=1024 overlapping_owner_execution_seconds=33.350515 overlapping_owner_accumulation_seconds=6.350608 overlapping_owner_preparation_seconds=0.000000 owner_batches=9",
+                    "2026-11-27T18:57:20Z DEBUG    GPU cohort | gen=2 phase=generation status=complete | owner_rows=4096"
+                ],
+                "gpu_average_percent": 62.67816091954023,
+                "power_average_watts": 182.95080459770114,
+                "power_peak_watts": 226.64
+            },
+            {
+                "label": "twelve",
+                "seconds": 82.13024791399948,
+                "exit": 0,
+                "completed": 2048,
+                "population_sha": "85c13b78333c8a2a201bb1303f198f0c52224fd9a2a2a894a8d4b8d3dbd8f45f",
+                "worker_lines": [
+                    "2026-11-27T18:57:32Z INFO     CUDA max CPU preparation | workers=12"
+                ],
+                "cohort_lines": [
+                    "2026-11-27T18:58:08Z INFO     GPU cohort | gen=0 phase=seeds status=complete | attempts=1024 prefilter=0 gpu_rows=4096 wall_s=36.886 attempts/s=27.7615 gpu_rows/s=111.0459",
+                    "2026-11-27T18:58:08Z DEBUG    GPU cohort | gen=0 phase=seeds status=complete | full_attempts=1024 screened_attempts=0 main_thread_cpu_s=7.010143 prepare_wall_s=14.857213 prepare_cpu_s=4.418479 poll_wall_s=19.573135 poll_cpu_s=1.148665 consume_wall_s=1.269810",
+                    "2026-11-27T18:58:08Z DEBUG    GPU cohort | gen=0 phase=seeds status=complete | consume_cpu_s=1.270386 other_wall_s=1.185506 other_cpu_s=0.172612 admitted_attempts=1024 cache_attempts=0 alias_attempts=0 submitted_rows=4096 replay_rows=4096 reused_rows=0",
+                    "2026-11-27T18:58:08Z DEBUG    GPU cohort | gen=0 phase=seeds status=complete | delivered_attempts=1024 overlapping_owner_execution_seconds=18.095896 overlapping_owner_accumulation_seconds=15.029975 overlapping_owner_preparation_seconds=0.758143 owner_batches=4",
+                    "2026-11-27T18:58:08Z DEBUG    GPU cohort | gen=0 phase=seeds status=complete | owner_rows=4096",
+                    "2026-11-27T18:58:08Z INFO     GPU cohort | gen=1 phase=generation status=complete | attempts=0 prefilter=0 gpu_rows=0 wall_s=0.009 attempts/s=0.0000 gpu_rows/s=0.0000",
+                    "2026-11-27T18:58:08Z DEBUG    GPU cohort | gen=1 phase=generation status=complete | full_attempts=0 screened_attempts=0 main_thread_cpu_s=0.008784 prepare_wall_s=0.000000 prepare_cpu_s=0.000000 poll_wall_s=0.000003 poll_cpu_s=0.000003 consume_wall_s=0.000000",
+                    "2026-11-27T18:58:08Z DEBUG    GPU cohort | gen=1 phase=generation status=complete | consume_cpu_s=0.000000 other_wall_s=0.008782 other_cpu_s=0.008782 admitted_attempts=0 cache_attempts=0 alias_attempts=0 submitted_rows=0 replay_rows=0 reused_rows=0 delivered_attempts=0",
+                    "2026-11-27T18:58:08Z DEBUG    GPU cohort | gen=1 phase=generation status=complete | overlapping_owner_execution_seconds=0.000000 overlapping_owner_accumulation_seconds=0.000000 overlapping_owner_preparation_seconds=0.000000 owner_batches=0 owner_rows=0",
+                    "2026-11-27T18:58:43Z INFO     GPU cohort | gen=2 phase=generation status=complete | attempts=1024 prefilter=0 gpu_rows=4096 wall_s=34.913 attempts/s=29.3297 gpu_rows/s=117.3190",
+                    "2026-11-27T18:58:43Z DEBUG    GPU cohort | gen=2 phase=generation status=complete | full_attempts=1024 screened_attempts=0 main_thread_cpu_s=7.002267 prepare_wall_s=15.262864 prepare_cpu_s=4.417982 poll_wall_s=17.676669 poll_cpu_s=1.175334 consume_wall_s=1.818054",
+                    "2026-11-27T18:58:43Z DEBUG    GPU cohort | gen=2 phase=generation status=complete | consume_cpu_s=1.259121 other_wall_s=0.155777 other_cpu_s=0.149829 admitted_attempts=1024 cache_attempts=0 alias_attempts=0 submitted_rows=4096 replay_rows=4096 reused_rows=0",
+                    "2026-11-27T18:58:43Z DEBUG    GPU cohort | gen=2 phase=generation status=complete | delivered_attempts=1024 overlapping_owner_execution_seconds=21.997661 overlapping_owner_accumulation_seconds=11.779663 overlapping_owner_preparation_seconds=0.000000 owner_batches=5",
+                    "2026-11-27T18:58:43Z DEBUG    GPU cohort | gen=2 phase=generation status=complete | owner_rows=4096"
+                ],
+                "gpu_average_percent": 45.525,
+                "power_average_watts": 152.078625,
+                "power_peak_watts": 232.46
+            }
+        ],
+        "smaller_batch_comparison": [
+            {
+                "label": "candidate",
+                "seconds": 94.74667869205587,
+                "exit": 0,
+                "completed": 2048,
+                "population_sha": "85c13b78333c8a2a201bb1303f198f0c52224fd9a2a2a894a8d4b8d3dbd8f45f",
+                "cohort_lines": [
+                    "2026-11-27T18:37:11Z INFO     GPU cohort | gen=0 phase=seeds status=complete | attempts=1024 prefilter=0 gpu_rows=4096 wall_s=42.637 attempts/s=24.0168 gpu_rows/s=96.0673",
+                    "2026-11-27T18:37:11Z DEBUG    GPU cohort | gen=0 phase=seeds status=complete | full_attempts=1024 screened_attempts=0 main_thread_cpu_s=6.975595 prepare_wall_s=22.508900 prepare_cpu_s=4.334603 poll_wall_s=15.894093 poll_cpu_s=1.119515 consume_wall_s=3.082703",
+                    "2026-11-27T18:37:11Z DEBUG    GPU cohort | gen=0 phase=seeds status=complete | consume_cpu_s=1.351455 other_wall_s=1.151063 other_cpu_s=0.170021 admitted_attempts=1024 cache_attempts=0 alias_attempts=0 submitted_rows=4096 replay_rows=4096 reused_rows=0",
+                    "2026-11-27T18:37:11Z DEBUG    GPU cohort | gen=0 phase=seeds status=complete | delivered_attempts=1024 overlapping_owner_execution_seconds=29.478561 overlapping_owner_accumulation_seconds=10.322803 overlapping_owner_preparation_seconds=0.772791 owner_batches=8",
+                    "2026-11-27T18:37:11Z DEBUG    GPU cohort | gen=0 phase=seeds status=complete | owner_rows=4096",
+                    "2026-11-27T18:37:11Z INFO     GPU cohort | gen=1 phase=generation status=complete | attempts=0 prefilter=0 gpu_rows=0 wall_s=0.009 attempts/s=0.0000 gpu_rows/s=0.0000",
+                    "2026-11-27T18:37:11Z DEBUG    GPU cohort | gen=1 phase=generation status=complete | full_attempts=0 screened_attempts=0 main_thread_cpu_s=0.009258 prepare_wall_s=0.000000 prepare_cpu_s=0.000000 poll_wall_s=0.000003 poll_cpu_s=0.000003 consume_wall_s=0.000000",
+                    "2026-11-27T18:37:11Z DEBUG    GPU cohort | gen=1 phase=generation status=complete | consume_cpu_s=0.000000 other_wall_s=0.009255 other_cpu_s=0.009255 admitted_attempts=0 cache_attempts=0 alias_attempts=0 submitted_rows=0 replay_rows=0 reused_rows=0 delivered_attempts=0",
+                    "2026-11-27T18:37:11Z DEBUG    GPU cohort | gen=1 phase=generation status=complete | overlapping_owner_execution_seconds=0.000000 overlapping_owner_accumulation_seconds=0.000000 overlapping_owner_preparation_seconds=0.000000 owner_batches=0 owner_rows=0",
+                    "2026-11-27T18:37:53Z INFO     GPU cohort | gen=2 phase=generation status=complete | attempts=1024 prefilter=0 gpu_rows=4096 wall_s=41.878 attempts/s=24.4517 gpu_rows/s=97.8068",
+                    "2026-11-27T18:37:53Z DEBUG    GPU cohort | gen=2 phase=generation status=complete | full_attempts=1024 screened_attempts=0 main_thread_cpu_s=7.147725 prepare_wall_s=23.370148 prepare_cpu_s=4.570256 poll_wall_s=16.558711 poll_cpu_s=1.140756 consume_wall_s=1.790427",
+                    "2026-11-27T18:37:53Z DEBUG    GPU cohort | gen=2 phase=generation status=complete | consume_cpu_s=1.283448 other_wall_s=0.159184 other_cpu_s=0.153265 admitted_attempts=1024 cache_attempts=0 alias_attempts=0 submitted_rows=4096 replay_rows=4096 reused_rows=0",
+                    "2026-11-27T18:37:53Z DEBUG    GPU cohort | gen=2 phase=generation status=complete | delivered_attempts=1024 overlapping_owner_execution_seconds=33.696492 overlapping_owner_accumulation_seconds=7.620567 overlapping_owner_preparation_seconds=0.000000 owner_batches=9",
+                    "2026-11-27T18:37:53Z DEBUG    GPU cohort | gen=2 phase=generation status=complete | owner_rows=4096"
+                ],
+                "gpu_average_percent": 57.869565217391305,
+                "power_average_watts": 176.41717391304348,
+                "power_peak_watts": 222.82
+            },
+            {
+                "label": "candidate",
+                "seconds": 131.53924049099442,
+                "exit": 0,
+                "completed": 2048,
+                "population_sha": "85c13b78333c8a2a201bb1303f198f0c52224fd9a2a2a894a8d4b8d3dbd8f45f",
+                "cohort_lines": [
+                    "2026-11-27T18:39:03Z INFO     GPU cohort | gen=0 phase=seeds status=complete | attempts=1024 prefilter=0 gpu_rows=4096 wall_s=59.871 attempts/s=17.1034 gpu_rows/s=68.4134",
+                    "2026-11-27T18:39:03Z DEBUG    GPU cohort | gen=0 phase=seeds status=complete | full_attempts=1024 screened_attempts=0 main_thread_cpu_s=6.946046 prepare_wall_s=21.831062 prepare_cpu_s=4.176213 poll_wall_s=33.949083 poll_cpu_s=1.128708 consume_wall_s=2.974698",
+                    "2026-11-27T18:39:03Z DEBUG    GPU cohort | gen=0 phase=seeds status=complete | consume_cpu_s=1.497695 other_wall_s=1.116464 other_cpu_s=0.143429 admitted_attempts=1024 cache_attempts=0 alias_attempts=0 submitted_rows=4096 replay_rows=4096 reused_rows=0",
+                    "2026-11-27T18:39:03Z DEBUG    GPU cohort | gen=0 phase=seeds status=complete | delivered_attempts=1024 overlapping_owner_execution_seconds=52.534721 overlapping_owner_accumulation_seconds=4.969342 overlapping_owner_preparation_seconds=0.685438 owner_batches=16",
+                    "2026-11-27T18:39:03Z DEBUG    GPU cohort | gen=0 phase=seeds status=complete | owner_rows=4096",
+                    "2026-11-27T18:39:03Z INFO     GPU cohort | gen=1 phase=generation status=complete | attempts=0 prefilter=0 gpu_rows=0 wall_s=0.010 attempts/s=0.0000 gpu_rows/s=0.0000",
+                    "2026-11-27T18:39:03Z DEBUG    GPU cohort | gen=1 phase=generation status=complete | full_attempts=0 screened_attempts=0 main_thread_cpu_s=0.009623 prepare_wall_s=0.000000 prepare_cpu_s=0.000000 poll_wall_s=0.000003 poll_cpu_s=0.000003 consume_wall_s=0.000000",
+                    "2026-11-27T18:39:03Z DEBUG    GPU cohort | gen=1 phase=generation status=complete | consume_cpu_s=0.000000 other_wall_s=0.009620 other_cpu_s=0.009621 admitted_attempts=0 cache_attempts=0 alias_attempts=0 submitted_rows=0 replay_rows=0 reused_rows=0 delivered_attempts=0",
+                    "2026-11-27T18:39:03Z DEBUG    GPU cohort | gen=1 phase=generation status=complete | overlapping_owner_execution_seconds=0.000000 overlapping_owner_accumulation_seconds=0.000000 overlapping_owner_preparation_seconds=0.000000 owner_batches=0 owner_rows=0",
+                    "2026-11-27T18:40:05Z INFO     GPU cohort | gen=2 phase=generation status=complete | attempts=1024 prefilter=0 gpu_rows=4096 wall_s=61.460 attempts/s=16.6612 gpu_rows/s=66.6448",
+                    "2026-11-27T18:40:05Z DEBUG    GPU cohort | gen=2 phase=generation status=complete | full_attempts=1024 screened_attempts=0 main_thread_cpu_s=7.478950 prepare_wall_s=23.449243 prepare_cpu_s=4.758196 poll_wall_s=35.960414 poll_cpu_s=1.147968 consume_wall_s=1.893416",
+                    "2026-11-27T18:40:05Z DEBUG    GPU cohort | gen=2 phase=generation status=complete | consume_cpu_s=1.432736 other_wall_s=0.157072 other_cpu_s=0.140050 admitted_attempts=1024 cache_attempts=0 alias_attempts=0 submitted_rows=4096 replay_rows=4096 reused_rows=0",
+                    "2026-11-27T18:40:05Z DEBUG    GPU cohort | gen=2 phase=generation status=complete | delivered_attempts=1024 overlapping_owner_execution_seconds=56.121320 overlapping_owner_accumulation_seconds=5.127760 overlapping_owner_preparation_seconds=0.000000 owner_batches=17",
+                    "2026-11-27T18:40:05Z DEBUG    GPU cohort | gen=2 phase=generation status=complete | owner_rows=4096"
+                ],
+                "gpu_average_percent": 77.2421875,
+                "power_average_watts": 167.566796875,
+                "power_peak_watts": 185.04
+            }
+        ],
+        "cpu_pool_selection": {
+            "maximum_workers": 12,
+            "fallbacks": [
+                8,
+                4
+            ],
+            "cpu_reserve": 2,
+            "ram_and_candidate_guards_unchanged": true,
+            "reason": "Twelve was within 1.6% of sixteen on this host while reducing sampled memory; warm eight-worker comparison was slower",
+            "cold_twelve_worker_start_not_measured": true,
+            "established_admission_window_preserved": true
+        },
+        "cpu_pool_peak_sampled_rss_bytes": {
+            "twelve": 4123758592,
+            "sixteen": 4903702528
+        },
+        "capacity_fable_review": "Fable identified a missing constrained-memory window regression. Added the 9500-byte case; it fails under the old shrinking-window target and passes with the fix. All 46 final capacity/backend/Metal tests pass.",
+        "local_twelve_cpu_reference": {
+            "exit": 0,
+            "seconds": 1011.8744336040108,
+            "requested_cpus": 12,
+            "iterations_limit": 2048,
+            "population": 1024,
+            "scenarios": 4,
+            "offline": true,
+            "source": "isolated final native candidate; installed checkout unchanged",
+            "completed_evaluations": 2048,
+            "host_was_not_exclusively_reserved": true,
+            "cpu_and_gpu_search_trajectories_are_not_asserted_identical": true,
+            "comparison": "Same frozen input, four training windows, seed, population and candidate count. Different backend search trajectories; local host not exclusively reserved. Wall-time ratio is workload/host specific.",
+            "gpu_twelve_worker_seconds": 82.13024791399948,
+            "wall_time_ratio": 12.32036258631008
+        },
+        "local_cpu_reference": {
+            "exit": 0,
+            "seconds": 1011.8744336040108,
+            "requested_cpus": 12,
+            "iterations_limit": 2048,
+            "population": 1024,
+            "scenarios": 4,
+            "offline": true,
+            "completed_evaluations": 2048,
+            "host_was_not_exclusively_reserved": true,
+            "cpu_and_gpu_search_trajectories_are_not_asserted_identical": true,
+            "speed_ratio_to_warm_twelve_gpu": 12.32036258631008,
+            "comparison_limit": "The twelve-worker CPU reference shared the local host with PBGui and some focused tests; GPU and CPU search trajectories are not asserted identical."
+        },
+        "capacity_rentals_deleted": true,
+        "wide_cohort_comparison": {
+            "population_size": 1024,
+            "iterations": 8192,
+            "scenarios": 4,
+            "cases": [
+                {
+                    "label": "4096",
+                    "seconds": 239.0650222369004,
+                    "exit": 0,
+                    "completed": 8192,
+                    "population_sha": "238a92ce8aeec5a0e61df776f24a9650a7bf52ec464e68d815fd189d55e1d1f7",
+                    "worker_lines": [
+                        "2026-11-27T19:05:00Z INFO     CUDA max CPU preparation | workers=12"
+                    ],
+                    "cohort_lines": [
+                        "2026-11-27T19:07:06Z INFO     GPU cohort | gen=0 phase=seeds status=complete | attempts=4096 prefilter=0 gpu_rows=16384 wall_s=127.468 attempts/s=32.1336 gpu_rows/s=128.5344",
+                        "2026-11-27T19:07:06Z DEBUG    GPU cohort | gen=0 phase=seeds status=complete | full_attempts=4096 screened_attempts=0 main_thread_cpu_s=27.780737 prepare_wall_s=59.911457 prepare_cpu_s=17.472184 poll_wall_s=58.631167 poll_cpu_s=4.768381 consume_wall_s=7.231228",
+                        "2026-11-27T19:07:06Z DEBUG    GPU cohort | gen=0 phase=seeds status=complete | consume_cpu_s=4.893670 other_wall_s=1.693958 other_cpu_s=0.646502 admitted_attempts=4096 cache_attempts=0 alias_attempts=0 submitted_rows=16384 replay_rows=16384 reused_rows=0",
+                        "2026-11-27T19:07:06Z DEBUG    GPU cohort | gen=0 phase=seeds status=complete | delivered_attempts=4096 overlapping_owner_execution_seconds=59.224821 overlapping_owner_accumulation_seconds=59.630157 overlapping_owner_preparation_seconds=1.398057 owner_batches=5",
+                        "2026-11-27T19:07:06Z DEBUG    GPU cohort | gen=0 phase=seeds status=complete | owner_rows=16384",
+                        "2026-11-27T19:07:06Z INFO     GPU cohort | gen=1 phase=generation status=complete | attempts=0 prefilter=0 gpu_rows=0 wall_s=0.012 attempts/s=0.0000 gpu_rows/s=0.0000",
+                        "2026-11-27T19:07:06Z DEBUG    GPU cohort | gen=1 phase=generation status=complete | full_attempts=0 screened_attempts=0 main_thread_cpu_s=0.012170 prepare_wall_s=0.000000 prepare_cpu_s=0.000000 poll_wall_s=0.000003 poll_cpu_s=0.000002 consume_wall_s=0.000000",
+                        "2026-11-27T19:07:06Z DEBUG    GPU cohort | gen=1 phase=generation status=complete | consume_cpu_s=0.000000 other_wall_s=0.012167 other_cpu_s=0.012167 admitted_attempts=0 cache_attempts=0 alias_attempts=0 submitted_rows=0 replay_rows=0 reused_rows=0 delivered_attempts=0",
+                        "2026-11-27T19:07:06Z DEBUG    GPU cohort | gen=1 phase=generation status=complete | overlapping_owner_execution_seconds=0.000000 overlapping_owner_accumulation_seconds=0.000000 overlapping_owner_preparation_seconds=0.000000 owner_batches=0 owner_rows=0",
+                        "2026-11-27T19:08:47Z INFO     GPU cohort | gen=2 phase=generation status=complete | attempts=4096 prefilter=0 gpu_rows=16384 wall_s=100.338 attempts/s=40.8222 gpu_rows/s=163.2888",
+                        "2026-11-27T19:08:47Z DEBUG    GPU cohort | gen=2 phase=generation status=complete | full_attempts=4096 screened_attempts=0 main_thread_cpu_s=27.505500 prepare_wall_s=61.735662 prepare_cpu_s=16.840391 poll_wall_s=25.522748 poll_cpu_s=4.897246 consume_wall_s=12.453971",
+                        "2026-11-27T19:08:47Z DEBUG    GPU cohort | gen=2 phase=generation status=complete | consume_cpu_s=5.201740 other_wall_s=0.625164 other_cpu_s=0.566124 admitted_attempts=4096 cache_attempts=0 alias_attempts=0 submitted_rows=16384 replay_rows=16384 reused_rows=0",
+                        "2026-11-27T19:08:47Z DEBUG    GPU cohort | gen=2 phase=generation status=complete | delivered_attempts=4096 overlapping_owner_execution_seconds=49.785440 overlapping_owner_accumulation_seconds=48.742792 overlapping_owner_preparation_seconds=0.000000 owner_batches=6",
+                        "2026-11-27T19:08:47Z DEBUG    GPU cohort | gen=2 phase=generation status=complete | owner_rows=16384"
+                    ],
+                    "gpu_average_percent": 33.27155172413793,
+                    "power_average_watts": 118.57836206896552,
+                    "power_peak_watts": 231.1
+                },
+                {
+                    "label": "8192",
+                    "seconds": 216.70021584106144,
+                    "exit": 0,
+                    "completed": 8192,
+                    "population_sha": "db562639420dfc711d7a993b0f9c77e869f2add2b6786ac4ee37a976c79fe8a0",
+                    "worker_lines": [
+                        "2026-11-27T19:09:00Z INFO     CUDA max CPU preparation | workers=12"
+                    ],
+                    "cohort_lines": [
+                        "2026-11-27T19:12:24Z INFO     GPU cohort | gen=0 phase=seeds status=complete | attempts=8192 prefilter=0 gpu_rows=32768 wall_s=205.281 attempts/s=39.9064 gpu_rows/s=159.6254",
+                        "2026-11-27T19:12:24Z DEBUG    GPU cohort | gen=0 phase=seeds status=complete | full_attempts=8192 screened_attempts=0 main_thread_cpu_s=59.401176 prepare_wall_s=124.063874 prepare_cpu_s=38.614050 poll_wall_s=63.455994 poll_cpu_s=9.612387 consume_wall_s=15.510385",
+                        "2026-11-27T19:12:24Z DEBUG    GPU cohort | gen=0 phase=seeds status=complete | consume_cpu_s=10.000141 other_wall_s=2.250313 other_cpu_s=1.174598 admitted_attempts=8192 cache_attempts=0 alias_attempts=0 submitted_rows=32768 replay_rows=32768 reused_rows=0",
+                        "2026-11-27T19:12:24Z DEBUG    GPU cohort | gen=0 phase=seeds status=complete | delivered_attempts=8192 overlapping_owner_execution_seconds=77.417325 overlapping_owner_accumulation_seconds=117.176582 overlapping_owner_preparation_seconds=2.053545 owner_batches=5",
+                        "2026-11-27T19:12:24Z DEBUG    GPU cohort | gen=0 phase=seeds status=complete | owner_rows=32768",
+                        "2026-11-27T19:12:24Z INFO     GPU cohort | gen=1 phase=generation status=complete | attempts=0 prefilter=0 gpu_rows=0 wall_s=0.012 attempts/s=0.0000 gpu_rows/s=0.0000",
+                        "2026-11-27T19:12:24Z DEBUG    GPU cohort | gen=1 phase=generation status=complete | full_attempts=0 screened_attempts=0 main_thread_cpu_s=0.011734 prepare_wall_s=0.000000 prepare_cpu_s=0.000000 poll_wall_s=0.000003 poll_cpu_s=0.000002 consume_wall_s=0.000000",
+                        "2026-11-27T19:12:24Z DEBUG    GPU cohort | gen=1 phase=generation status=complete | consume_cpu_s=0.000000 other_wall_s=0.011731 other_cpu_s=0.011731 admitted_attempts=0 cache_attempts=0 alias_attempts=0 submitted_rows=0 replay_rows=0 reused_rows=0 delivered_attempts=0",
+                        "2026-11-27T19:12:24Z DEBUG    GPU cohort | gen=1 phase=generation status=complete | overlapping_owner_execution_seconds=0.000000 overlapping_owner_accumulation_seconds=0.000000 overlapping_owner_preparation_seconds=0.000000 owner_batches=0 owner_rows=0"
+                    ],
+                    "gpu_average_percent": 30.526066350710902,
+                    "power_average_watts": 114.56165876777251,
+                    "power_peak_watts": 225.47
+                }
+            ]
+        },
+        "large_population_small_batch_comparison": {
+            "population_size": 8192,
+            "batch_size": 1024,
+            "cohort_size": 8192,
+            "iterations": 8192,
+            "scenarios": 4,
+            "cases": [
+                {
+                    "label": "1024",
+                    "seconds": 220.55002530303318,
+                    "exit": 0,
+                    "completed": 8192,
+                    "population_sha": "2d42e717d43bb661d8fd600409b4e523515472d065e3a523ce403d00ce546eb2",
+                    "worker_lines": [
+                        "2026-11-27T19:12:44Z INFO     CUDA max CPU preparation | workers=12"
+                    ],
+                    "cohort_lines": [
+                        "2026-11-27T19:16:11Z INFO     GPU cohort | gen=0 phase=seeds status=complete | attempts=8192 prefilter=0 gpu_rows=32768 wall_s=208.531 attempts/s=39.2844 gpu_rows/s=157.1375",
+                        "2026-11-27T19:16:11Z DEBUG    GPU cohort | gen=0 phase=seeds status=complete | full_attempts=8192 screened_attempts=0 main_thread_cpu_s=58.609094 prepare_wall_s=120.493202 prepare_cpu_s=34.504574 poll_wall_s=56.135893 poll_cpu_s=10.047718 consume_wall_s=30.175060",
+                        "2026-11-27T19:16:11Z DEBUG    GPU cohort | gen=0 phase=seeds status=complete | consume_cpu_s=13.404471 other_wall_s=1.726535 other_cpu_s=0.652330 admitted_attempts=8192 cache_attempts=0 alias_attempts=0 submitted_rows=32768 replay_rows=32768 reused_rows=0",
+                        "2026-11-27T19:16:11Z DEBUG    GPU cohort | gen=0 phase=seeds status=complete | delivered_attempts=8192 overlapping_owner_execution_seconds=187.078393 overlapping_owner_accumulation_seconds=15.131274 overlapping_owner_preparation_seconds=2.098683 owner_batches=32",
+                        "2026-11-27T19:16:11Z DEBUG    GPU cohort | gen=0 phase=seeds status=complete | owner_rows=32768",
+                        "2026-11-27T19:16:12Z INFO     GPU cohort | gen=1 phase=generation status=complete | attempts=0 prefilter=0 gpu_rows=0 wall_s=0.080 attempts/s=0.0000 gpu_rows/s=0.0000",
+                        "2026-11-27T19:16:12Z DEBUG    GPU cohort | gen=1 phase=generation status=complete | full_attempts=0 screened_attempts=0 main_thread_cpu_s=0.079887 prepare_wall_s=0.000000 prepare_cpu_s=0.000000 poll_wall_s=0.000004 poll_cpu_s=0.000004 consume_wall_s=0.000000",
+                        "2026-11-27T19:16:12Z DEBUG    GPU cohort | gen=1 phase=generation status=complete | consume_cpu_s=0.000000 other_wall_s=0.079910 other_cpu_s=0.079883 admitted_attempts=0 cache_attempts=0 alias_attempts=0 submitted_rows=0 replay_rows=0 reused_rows=0 delivered_attempts=0",
+                        "2026-11-27T19:16:12Z DEBUG    GPU cohort | gen=1 phase=generation status=complete | overlapping_owner_execution_seconds=0.000000 overlapping_owner_accumulation_seconds=0.000000 overlapping_owner_preparation_seconds=0.000000 owner_batches=0 owner_rows=0"
+                    ],
+                    "gpu_average_percent": 63.24186046511628,
+                    "power_average_watts": 167.25372093023256,
+                    "power_peak_watts": 191.73
+                }
+            ],
+            "not_a_throughput_win_over_batch_8192": true
+        },
+        "calibration_limit": "Legacy protocol-6 calibration does not cover retained populations above 1024 or all large-population/small-batch pairings. A wider capability-gated protocol requires separate complete warm-matrix qualification; finite cold tests here are not promoted into automatic profiles.",
+        "rental_cleanup": {
+            "all_test_rentals_reported_deleted": true,
+            "last_rental_provider_absent": true,
+            "last_rental_state": "deletion_verified",
+            "last_rental_reported_usd": 0.05
+        },
+        "budget": {
+            "limit_usd": 3.0,
+            "provider_reported_usd": 0.57,
+            "earlier_matrix_reserve_usd": 0.23,
+            "conservative_reported_plus_reserve_usd": 0.8,
+            "provider_reporting_may_lag": true,
+            "new_rentals_planned": false,
+            "additional_budget_explicitly_authorized": true
+        },
+        "large_cohort_comparison": [
+            {
+                "population_size": 1024,
+                "requested_batch_size": 4096,
+                "requested_candidates": 8192,
+                "completed_candidates": 8192,
+                "seconds": 239.0650222369004,
+                "exit": 0,
+                "gpu_average_percent": 33.27155172413793,
+                "power_average_watts": 118.57836206896552,
+                "power_peak_watts": 231.1,
+                "scope": "Finite physical experiment, including cold startup; not a qualified warm calibration profile"
+            },
+            {
+                "population_size": 1024,
+                "requested_batch_size": 8192,
+                "requested_candidates": 8192,
+                "completed_candidates": 8192,
+                "seconds": 216.70021584106144,
+                "exit": 0,
+                "gpu_average_percent": 30.526066350710902,
+                "power_average_watts": 114.56165876777251,
+                "power_peak_watts": 225.47,
+                "scope": "Finite physical experiment, including cold startup; not a qualified warm calibration profile"
+            },
+            {
+                "population_size": 8192,
+                "requested_batch_size": 1024,
+                "requested_candidates": 8192,
+                "completed_candidates": 8192,
+                "seconds": 220.55002530303318,
+                "exit": 0,
+                "gpu_average_percent": 63.24186046511628,
+                "power_average_watts": 167.25372093023256,
+                "power_peak_watts": 191.73,
+                "scope": "Finite physical experiment, including cold startup; not a qualified warm calibration profile"
+            }
+        ],
+        "last_test_rental_deleted": true,
+        "remaining_calibration_gap": "The committed source and separate protocol-7 worker are published and verified offline. A complete physical warm matrix is still required before enabling automatic wide calibration. Finite earlier real source experiments are not promoted into profiles.",
+        "final_shared_backend_and_browser_regressions": {
+            "passed": 407,
+            "runtime": "PB7/PB8/PB9 shared calibration, jobs, stop and isolated browser dashboard",
+            "live_provider_calls": false
+        },
+        "final_controller_regressions": {
+            "passed": 230,
+            "scope": "Progress, stagnation, replacement, tuning, performance and telemetry; provider mocked"
+        },
+        "wide_contract_review": "Fable found a timeout/crash race; protocol 7 now continues a timed-out case only for a controller-stop exit status. A crash exiting with 1 remains invalid evidence. The legacy population fallback is explicitly excluded from pipeline modes.",
+        "wide_worker_published": true,
+        "earlier_wide_contract_regressions_passed": 192,
+        "native_progress_browser_regression": {
+            "passed": 1,
+            "scope": "Real headless Chromium with isolated PB9 HTTP responses; live completed/screened counters, hidden CPU-check queue, stagnation units and automatic updates"
+        },
+        "code_inventory_parse_errors": [],
+        "published_worker_image": "ghcr.io/msei99/pbgui-pb9-worker@sha256:9556e1001b29dfc930c23ab1df838e0fdf8c100a77fb3f5870fd39e4e1de2a90",
+        "published_worker_tag": "f4c390c-cpu-pipeline-v2"
+    }
+}
