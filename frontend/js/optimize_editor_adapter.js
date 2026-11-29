@@ -1,6 +1,16 @@
 ;(function () {
   'use strict';
 
+  function convergenceDefaults(version, overrides) {
+    var native = version === 'v9' || version === 'pb9';
+    var settings = {convergence_enabled:false, convergence_min_exact:native ? 32768 : 512,
+      convergence_patience:native ? 32768 : 512, convergence_tolerance_pct:native ? 0.2 : 0.25};
+    Object.keys(settings).forEach(function (key) {
+      if (overrides && overrides[key] != null) settings[key] = overrides[key];
+    });
+    return settings;
+  }
+
   function injected(value, fallback) {
     var text = String(value == null ? '' : value).trim();
     return !text || /^%%[A-Z0-9_]+%%$/.test(text) ? fallback : text;
@@ -533,5 +543,5 @@
     };
   }
 
-  window.PBGuiOptimizeEditorAdapter = { create: create };
+  window.PBGuiOptimizeEditorAdapter = { create: create, convergenceDefaults: convergenceDefaults };
 }());

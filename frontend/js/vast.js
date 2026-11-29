@@ -2,6 +2,7 @@
 (async function () {
   'use strict';
   if (!['v8','v9'].includes(window.OPTIMIZE_VERSION)) return;
+  const convergenceDefaults = runtime => window.PBGuiOptimizeEditorAdapter.convergenceDefaults(runtime);
   const nativeRuntime = window.OPTIMIZE_VERSION === 'v9';
   const apiBase = window.API_BASE.replace(/\/optimize-v[89]$/, window.OPTIMIZE_VERSION==='v9' ? '/vast-v9' : '/vast');
   const host = document.getElementById('vast-queue-host');
@@ -32,6 +33,10 @@
 
   const el = id => document.getElementById(id);
   if (nativeRuntime) {
+    const defaults = convergenceDefaults('v9');
+    el('convergence-min').value = defaults.convergence_min_exact;
+    el('convergence-patience').value = defaults.convergence_patience;
+    el('convergence-tolerance').value = defaults.convergence_tolerance_pct;
     for (const field of ['convergence-min', 'convergence-patience', 'convergence-enabled']) {
       const help = el(field)?.closest('label')?.querySelector('span');
       if (help) {
@@ -1342,7 +1347,7 @@
   el('worker-idle').addEventListener('change', syncIdleInput);
   ['input','change'].forEach(event => el('worker-idle-custom').addEventListener(event, () => { preferenceEdits.idle_seconds++; }));
   function applyPreferences(data, keys, editSnapshot) {
-    data = {max_rentals:1, auto_rent:false, min_tflops:0, convergence_enabled:false, convergence_min_exact:512, convergence_patience:512, convergence_tolerance_pct:0.25, ...data};
+    data = {max_rentals:1, auto_rent:false, min_tflops:0, ...convergenceDefaults(window.OPTIMIZE_VERSION), ...data};
     savedPreferences = {...data};
     el('saved-rental-policy').textContent = 'Saved rental limits: auto rent & start ' + (data.auto_rent ? 'on' : 'off') + ' · up to ' + data.max_rentals + ' concurrent GPUs · maximum simultaneous budget targets $' + fmt(data.max_rentals * data.budget, 2) + ' · per GPU: up to ' + data.hours + ' hours · budget target $' + fmt(data.budget, 2) + ' · ' + idlePolicyLabel(data.idle_seconds) + '. Change these in Rental & Automation.';
     (keys || Object.keys(preferenceFields)).forEach(key => {
@@ -2520,8 +2525,6 @@
       (sample.proxy_per_minute == null ? ' · waiting for at least 10 seconds between counters' : '');
   }
 
-  const jobConvergenceDefaults = {convergence_enabled:false, convergence_min_exact:512,
-    convergence_patience:512, convergence_tolerance_pct:0.25};
   let jobConvergenceDraft = null;
   const jobConvergenceFields = {convergence_enabled:'enabled', convergence_min_exact:'min',
     convergence_patience:'patience', convergence_tolerance_pct:'tolerance'};
@@ -2539,7 +2542,7 @@
       el('job-convergence-message').textContent = '';
     }
     if (!jobConvergenceDraft.dirty && !jobConvergenceDraft.busy) {
-      jobConvergenceDraft.expected = {...jobConvergenceDefaults, ...(job.convergence_config || {})};
+      jobConvergenceDraft.expected = {...convergenceDefaults(job.runtime === 'pb9' ? 'v9' : 'v8'), ...(job.convergence_config || {})};
       Object.entries(jobConvergenceFields).forEach(([key, field]) => {
         el('job-convergence-' + field).value = String(jobConvergenceDraft.expected[key]);
       });
@@ -2625,10 +2628,10 @@
     const terminal = ['completed', 'cancelled', 'failed'].includes(job.status);
     const finalChecked = !!history.final && convergence.phase !== 'waiting' && convergence.checked_exact != null;
     el('convergence-help').dataset.tip = (job.runtime === 'pb9' ? 'Finish the initial candidate cohort first. ' : '') +
-      'First collect at least ' + (config.convergence_min_exact || 512) +
-      ' ' + evaluationUnit + '. Then stop and collect after ' + (config.convergence_patience || 512) +
+      'First collect at least ' + (config.convergence_min_exact ?? convergenceDefaults(job.runtime === 'pb9' ? 'v9' : 'v8').convergence_min_exact) +
+      ' ' + evaluationUnit + '. Then stop and collect after ' + (config.convergence_patience ?? convergenceDefaults(job.runtime === 'pb9' ? 'v9' : 'v8').convergence_patience) +
       ' further ' + evaluationUnit + ' without a Pareto hypervolume improvement greater than ' +
-      (config.convergence_tolerance_pct ?? 0.25) +
+      (config.convergence_tolerance_pct ?? convergenceDefaults(job.runtime === 'pb9' ? 'v9' : 'v8').convergence_tolerance_pct) +
       '%. Hypervolume measures the feasible front across all configured objectives on a fixed scale, not just the number of results. Small gains accumulate against the last accepted baseline. Checked after verified snapshots (normally about a minute plus transfer time). Zero means a baseline or significant improvement was recorded. This is not overall run progress.';
     renderJobConvergenceEditor(job);
     el('cloud-convergence').hidden = false;

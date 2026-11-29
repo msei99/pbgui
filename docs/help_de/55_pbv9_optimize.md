@@ -1,5 +1,8 @@
 # PBv9 Optimize
 
+
+PB9 verwendet als Stagnationsvorgabe **32.768 vollständig ausgewertete Kandidaten mindestens**, **weitere 32.768 Kandidaten Geduld** und **0,2 % relative Hypervolumen-Verbesserung**. Dies gilt für neue lokale Starts und Vast-Starts einschließlich KI-Vorschlägen ohne ausdrückliche Job-Einstellungen. PB8 behält eigene Vorgaben. Mietbudget und Fristen gelten weiterhin. Bestehende Jobs und bestätigte Freigaben behalten ihre gespeicherten Einstellungen; gestoppte Läufe starten nicht automatisch neu.
+
 Die Exchange-Auswahl zeigt alle von den installierten PB9-Konnektoren und CCXT unterstützten Börsen für historische Daten. Das Template legt nur die Vorauswahl fest. Suite Mode und Coin Sources verwenden denselben Katalog.
 
 Coin-Auswahl und Apply Filters verwenden dieselbe Katalog- und Filterlogik wie

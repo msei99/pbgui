@@ -21,7 +21,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>PBGui - %%OPTIMIZE_LABEL%% Optimize</title>
 <link rel="stylesheet" href="/app/css/modals_shared.css?v=3">
-<script src="/app/js/optimize_editor_adapter.js?v=22"></script>
+<script src="/app/js/optimize_editor_adapter.js?v=23"></script>
 <script src="/app/js/optimize_v9_editor.js?v=19"></script>
 <link rel="stylesheet" href="/app/css/metadata_fields.css?v=2">
 <script src="/app/js/floating_window.js?v=1"></script>
@@ -5868,12 +5868,12 @@ function renderLocalConvergence(status) {
   var history = status && status.convergence;
   node.hidden = !optimizeEditorAdapter.isV8 || !history;
   if (node.hidden) return;
-  var config = status.convergence_config || {};
+  var config = window.PBGuiOptimizeEditorAdapter.convergenceDefaults(OPTIMIZE_VERSION, status.convergence_config);
   var phase = status.completion_reason === 'convergence' ? 'Stopped on stagnation' : history.phase || 'waiting';
   el('local-convergence-phase').textContent = phase;
   el('local-convergence-progress').textContent = phase === 'warming'
-    ? 'Warmup: ' + (history.checked_exact || 0) + ' / ' + (history.minimum || config.convergence_min_exact || 512)
-    : 'Stagnation: ' + (history.stalled_exact || 0) + ' / ' + (history.patience || config.convergence_patience || 512);
+    ? 'Warmup: ' + (history.checked_exact || 0) + ' / ' + (history.minimum || config.convergence_min_exact)
+    : 'Stagnation: ' + (history.stalled_exact || 0) + ' / ' + (history.patience || config.convergence_patience);
   el('local-convergence-improvement').textContent = history.last_improvement_exact == null ? '-' : String(history.last_improvement_exact);
   el('local-convergence-checked').textContent = history.checked_at ? new Date(history.checked_at * 1000).toLocaleString() : '-';
   el('local-convergence-reason').textContent = history.reason || (status.completion_reason === 'convergence' ? 'Stopped on stagnation' : '');
@@ -5882,12 +5882,12 @@ function renderLocalConvergence(status) {
 function renderLocalConvergenceControls(config) {
   if (!optimizeEditorAdapter.isV8) return '';
   var runtime = (config.pbgui || {}).optimize_runtime || {};
-  var settings = runtime.convergence_config || runtime;
+  var settings = window.PBGuiOptimizeEditorAdapter.convergenceDefaults(OPTIMIZE_VERSION, runtime.convergence_config || runtime);
   return '<div id="opted-local-convergence" class="form-row cols-8">'
     + fieldSelect2('opted-convergence-enabled', 'Stop on stagnation', [{value:'false',label:'Off'},{value:'true',label:'On'}], settings.convergence_enabled === true ? 'true' : 'false', false, 'Uses completed exact Pareto results for this job, locally or on Vast. Iteration, rental time and cost limits still apply.', 2)
-    + fieldNumber2('opted-convergence-min', 'Minimum exact evaluations', settings.convergence_min_exact == null ? 512 : settings.convergence_min_exact, 1, 'Warmup before fixing the Pareto comparison scale. Minimum 256.', 2)
-    + fieldNumber2('opted-convergence-patience', 'Patience (exact evaluations)', settings.convergence_patience == null ? 512 : settings.convergence_patience, 1, 'Additional exact evaluations without sufficient improvement. Minimum 128.', 2)
-    + fieldNumber2('opted-convergence-tolerance', 'Improvement tolerance (%)', settings.convergence_tolerance_pct == null ? 0.25 : settings.convergence_tolerance_pct, 0.001, 'Cumulative relative hypervolume improvement against the last accepted baseline. Above 0, at most 10%.', 2)
+    + fieldNumber2('opted-convergence-min', 'Minimum exact evaluations', settings.convergence_min_exact, 1, 'Warmup before fixing the Pareto comparison scale. Minimum 256.', 2)
+    + fieldNumber2('opted-convergence-patience', 'Patience (exact evaluations)', settings.convergence_patience, 1, 'Additional exact evaluations without sufficient improvement. Minimum 128.', 2)
+    + fieldNumber2('opted-convergence-tolerance', 'Improvement tolerance (%)', settings.convergence_tolerance_pct, 0.001, 'Cumulative relative hypervolume improvement against the last accepted baseline. Above 0, at most 10%.', 2)
     + '</div>';
 }
 
@@ -10042,8 +10042,9 @@ function buildOptimizeEditorHtml(config, name, sourceName) {
     var convergenceRuntime = pbgui.optimize_runtime || {};
     var convergenceSettings = convergenceRuntime.convergence_config || convergenceRuntime;
     el('opted-convergence-enabled').value = convergenceSettings.convergence_enabled === true ? 'true' : 'false';
-    [['min','convergence_min_exact',512],['patience','convergence_patience',512],['tolerance','convergence_tolerance_pct',0.25]].forEach(function(spec) {
-      el('opted-convergence-' + spec[0]).value = convergenceSettings[spec[1]] == null ? spec[2] : convergenceSettings[spec[1]];
+    var convergenceDefaults = window.PBGuiOptimizeEditorAdapter.convergenceDefaults(OPTIMIZE_VERSION);
+    [['min','convergence_min_exact'],['patience','convergence_patience'],['tolerance','convergence_tolerance_pct']].forEach(function(spec) {
+      el('opted-convergence-' + spec[0]).value = convergenceSettings[spec[1]] == null ? convergenceDefaults[spec[1]] : convergenceSettings[spec[1]];
     });
   }
   var logging = cfg.logging || {};
@@ -16845,6 +16846,6 @@ window.PBGUI_NAV_CONFIG = {
 <script src="/app/js/backtest_v9_migration.js?v=2" defer></script>
 <script src="/app/js/vast_performance.js?v=5"></script>
 <script src="/app/js/optimizer_log_layout.js?v=7"></script>
-<script src="/app/js/vast.js?v=199"></script>
+<script src="/app/js/vast.js?v=200"></script>
 </body>
 </html>

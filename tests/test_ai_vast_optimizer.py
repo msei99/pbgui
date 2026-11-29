@@ -154,6 +154,9 @@ def test_stagnation_launch_uses_reviewed_ceiling_instead_of_small_saved_limit(cl
         preview = created['preview']
         assert preview['iterations'] == expected
         assert preview['convergence']['convergence_enabled'] is stop
+        assert preview['convergence']['convergence_min_exact'] == (32768 if version == 'v9' else 512)
+        assert preview['convergence']['convergence_patience'] == (32768 if version == 'v9' else 512)
+        assert preview['convergence']['convergence_tolerance_pct'] == (0.2 if version == 'v9' else 0.25)
         assert ('safety ceiling' in preview['stopping_rule']) is stop
         assert calls == [] and queue.store.list() == []
         proposal = service.proposals[created['proposal_id']]

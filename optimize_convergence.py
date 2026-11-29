@@ -6,15 +6,40 @@ from bisect import bisect_left
 SERVICE = "OptimizeConvergence"
 DEFAULTS = {'convergence_enabled': False, 'convergence_min_exact': 512,
             'convergence_patience': 512, 'convergence_tolerance_pct': 0.25}
+PB9_DEFAULTS = {**DEFAULTS, 'convergence_min_exact': 32768,
+                'convergence_patience': 32768, 'convergence_tolerance_pct': 0.2}
 
 
-def validate_config(raw):
+def runtime_defaults(runtime='pb8'):
+    """Return independent full-candidate defaults without changing PB8 validation counts."""
+    if runtime not in {'pb8', 'pb9'}:
+        raise ValueError('Unsupported convergence runtime')
+    return dict(PB9_DEFAULTS if runtime == 'pb9' else DEFAULTS)
+
+
+def cloud_preferences(state, runtime='pb8'):
+    """Resolve version-owned stop settings while retaining shared GPU/rental limits."""
+    defaults = runtime_defaults(runtime)
+    if runtime == 'pb9' and state.get('pb9_convergence_preferences') is not None:
+        return validate_config(state['pb9_convergence_preferences'], runtime=runtime)
+    legacy = validate_config(state.get('gpu_preferences') or {})
+    if runtime == 'pb8':
+        return legacy
+    # Earlier pages persisted these PB8 defaults even for PB9. Custom legacy
+    # settings remain authoritative; explicitly saved PB9 settings always win.
+    if (legacy['convergence_min_exact'] == 512 and legacy['convergence_patience'] == 512
+            and legacy['convergence_tolerance_pct'] in (0.2, 0.25)):
+        return {**defaults, 'convergence_enabled': legacy['convergence_enabled']}
+    return legacy
+
+
+def validate_config(raw, *, runtime='pb8'):
     """Validate local controls using the cloud detector's bounds, without coercion."""
     if raw is None:
         raw = {}
     if not isinstance(raw, dict):
         raise ValueError('Convergence settings must be an object')
-    config = {key: raw.get(key, value) for key, value in DEFAULTS.items()}
+    config = {key: raw.get(key, value) for key, value in runtime_defaults(runtime).items()}
     if not isinstance(config['convergence_enabled'], bool):
         raise ValueError('convergence_enabled must be a boolean')
     for key, lower in [('convergence_min_exact', 256), ('convergence_patience', 128)]:

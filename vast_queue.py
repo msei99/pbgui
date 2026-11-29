@@ -57,10 +57,13 @@ def queue_pause_generation(state: dict) -> int:
 def check_job_rental_settings(queue, scope: dict) -> None:
     """Revalidate the exact account and limits at the native rental boundary."""
     from api.vast import RentalPreferences
+    from optimize_convergence import cloud_preferences
     from vast_credentials import VastCredentialStore
     state = queue.read()
     try:
-        settings = RentalPreferences.model_validate(state.get('gpu_preferences') or {}).model_dump()
+        runtime = queue.store.read(job_id(scope['job_id'])).get('runtime', 'pb8')
+        settings = RentalPreferences.model_validate({**(state.get('gpu_preferences') or {}),
+            **cloud_preferences(state, runtime)}).model_dump()
     except ValueError:
         raise VastError('Vast rental settings changed after approval', 409) from None
     if (settings != scope['settings'] or scope['hours'] != settings['hours'] or scope['budget'] != settings['budget']
@@ -1122,9 +1125,7 @@ def _worker_step_locked(queue: CloudQueue, identifier: str, *, now: float | None
                     else:
                         store.update(candidate['id'], error='Waiting: insufficient transfer reserve. Adjust Transfer reserve/Budget in the rental card; this worker cannot confirm an automatic adjustment.')
                     continue
-                from vast_convergence import DEFAULTS
-                preferences = state.get('gpu_preferences', {})
-                convergence_config = {key: preferences.get(key, value) for key, value in DEFAULTS.items()}
+                from optimize_convergence import cloud_preferences, validate_config
                 intent_path = store.directory(candidate['id']) / 'intent.json'
                 try:
                     intent_path.lstat()
@@ -1133,11 +1134,20 @@ def _worker_step_locked(queue: CloudQueue, identifier: str, *, now: float | None
                     job_convergence = None
                 else:
                     job_convergence = store.read(candidate['id'], 'intent.json').get('convergence_config')
-                if job_convergence is not None:
-                    from optimize_convergence import validate_config
-                    convergence_config = validate_config(job_convergence)
-                if worker.get('job_authorization') is not None:
-                    convergence_config = validated_job_authorization(worker['job_authorization'])['convergence']
+                try:
+                    if worker.get('job_authorization') is not None:
+                        convergence_config = validated_job_authorization(worker['job_authorization'])['convergence']
+                    elif job_convergence is not None:
+                        convergence_config = validate_config(job_convergence, runtime=candidate.get('runtime', 'pb8'))
+                    else:
+                        convergence_config = cloud_preferences(state, candidate.get('runtime', 'pb8'))
+                except ValueError as exc:
+                    from logging_helpers import human_log
+                    error = 'Waiting: invalid stagnation settings: ' + str(exc)
+                    if candidate.get('error') != error:
+                        human_log(SERVICE, error, level='WARNING')
+                    store.update(candidate['id'], error=error)
+                    continue
                 with ExitStack() as claim:
                     if verified is not None:
                         # Controls and provider observations use their own short

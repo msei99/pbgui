@@ -56,7 +56,8 @@ def _snapshot(service, name: str, version: str) -> dict:
     if not stored:
         raise AICapabilityError('Save GPU requirements and rental limits in Vast.ai Settings first')
     try:
-        settings = RentalPreferences.model_validate(stored).model_dump()
+        from optimize_convergence import cloud_preferences
+        settings = RentalPreferences.model_validate({**stored, **cloud_preferences(queue_state, 'pb9' if version == 'v9' else 'pb8')}).model_dump()
     except ValueError:
         raise AICapabilityError('Saved Vast rental limits are invalid') from None
     credentials = VastCredentialStore(queue.root).metadata()

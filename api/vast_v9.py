@@ -105,7 +105,8 @@ def _native_endpoint(route):
         if route.methods-{'GET','HEAD','OPTIONS'} and route.path not in account_paths:
             try:worker_profile('pb9').require_published()
             except VastError as exc:raise shared._error(exc) from None
-        native_helpers={'start_queue','calibration_status','start_calibration','start_configurable_calibration','start_calibration_watch'}
+        native_helpers={'start_queue','calibration_status','start_calibration','start_configurable_calibration','start_calibration_watch',
+                        'gpu_preferences','save_gpu_preferences','patch_gpu_preferences'}
         if endpoint.__name__ in native_helpers:
             return getattr(shared,'_'+endpoint.__name__)(**kwargs,runtime='pb9')
         return endpoint(**kwargs)

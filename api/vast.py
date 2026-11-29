@@ -434,9 +434,17 @@ class SingleJobStartRequest(BaseModel):
 @router.get("/gpu-preferences")
 def gpu_preferences(response: Response, session: SessionToken = Depends(require_auth)) -> dict:
     """Return durable GPU requirements without consulting the marketplace."""
+    return _gpu_preferences(response, session)
+
+
+def _gpu_preferences(response: Response, session=None, *, runtime='pb8') -> dict:
+    """Combine shared rental limits with generation-owned convergence preferences."""
+    from optimize_convergence import cloud_preferences
     response.headers["Cache-Control"] = "no-store"
     try:
-        return RentalPreferences.model_validate(CloudQueue().read().get("gpu_preferences", {}),
+        state = CloudQueue().read()
+        return RentalPreferences.model_validate({**state.get("gpu_preferences", {}),
+                                                **cloud_preferences(state, runtime)},
                                                context={'stored_preferences': True}).model_dump()
     except VastError as exc:
         raise _error(exc) from None
@@ -448,10 +456,17 @@ def gpu_preferences(response: Response, session: SessionToken = Depends(require_
 @router.post("/gpu-preferences")
 def save_gpu_preferences(body: RentalPreferences, session: SessionToken = Depends(require_auth)) -> dict:
     """Save requirements atomically under the existing cross-process queue lock."""
+    return _save_gpu_preferences(body, session)
+
+
+def _save_gpu_preferences(body: RentalPreferences, session=None, *, runtime='pb8') -> dict:
+    """Save full preferences using runtime defaults only for omitted stop fields."""
+    from optimize_convergence import runtime_defaults
     try:
-        values = body.model_dump()
+        values = {**body.model_dump(), **{key: value for key, value in runtime_defaults(runtime).items()
+                                         if key not in body.model_fields_set}}
         values['gpu_name'] = values['gpu_name'].strip()
-        _apply_gpu_preferences(CloudQueue(), values)
+        _apply_gpu_preferences(CloudQueue(), values, runtime=runtime)
         return values
     except VastError as exc:
         raise _error(exc) from None
@@ -460,14 +475,21 @@ def save_gpu_preferences(body: RentalPreferences, session: SessionToken = Depend
 @router.patch("/gpu-preferences")
 def patch_gpu_preferences(body: RentalPreferences, session: SessionToken = Depends(require_auth)) -> dict:
     """Merge only submitted preference fields under the reentrant queue lock."""
+    return _patch_gpu_preferences(body, session)
+
+
+def _patch_gpu_preferences(body: RentalPreferences, session=None, *, runtime='pb8') -> dict:
+    """Patch shared limits and only this generation's stop settings atomically."""
+    from optimize_convergence import cloud_preferences
     try:
         queue = CloudQueue()
         ensure_private_directory(queue.root)
         with advisory_file_lock(queue.root / '.queue-lock'):
-            stored = queue.read().get('gpu_preferences', {})
+            state = queue.read()
+            stored = {**state.get('gpu_preferences', {}), **cloud_preferences(state, runtime)}
             values = RentalPreferences.model_validate({**stored, **body.model_dump(exclude_unset=True)}).model_dump()
             values['gpu_name'] = values['gpu_name'].strip()
-            _apply_gpu_preferences(queue, values)
+            _apply_gpu_preferences(queue, values, runtime=runtime)
         return values
     except VastError as exc:
         raise _error(exc) from None
@@ -476,19 +498,24 @@ def patch_gpu_preferences(body: RentalPreferences, session: SessionToken = Depen
         raise HTTPException(status_code=422, detail="Stored GPU preferences are invalid; save valid settings before retrying.") from None
 
 
-def _apply_gpu_preferences(queue: CloudQueue, values: dict) -> None:
+def _apply_gpu_preferences(queue: CloudQueue, values: dict, *, runtime='pb8') -> None:
     """Persist settings and explicitly enable or disable automatic paid rentals."""
     ensure_private_directory(queue.root)
     with advisory_file_lock(queue.root / '.queue-lock'):
         state = queue.read()
         previous = state.get('gpu_preferences', {})
+        updates = {}
+        if runtime == 'pb9':
+            from optimize_convergence import DEFAULTS
+            updates['pb9_convergence_preferences'] = {key: values[key] for key in DEFAULTS}
+            values = {**values, **{key: previous.get(key, default) for key, default in DEFAULTS.items()}}
         was_automatic = previous.get('auto_rent') is True
         if values.get('auto_rent'):
             from vast_pool import authorize_pool
             authorize_pool(queue, values, resume=not was_automatic)
         elif was_automatic or state.get('pool_enabled') or state.get('pool_authorization'):
             queue.update(pool_enabled=False, paused=True, pool_authorization=None, pool_error=None)
-        queue.update(gpu_preferences=values)
+        queue.update(gpu_preferences=values, **updates)
 
 
 def _reconcile_pool_consent(queue: CloudQueue) -> None:

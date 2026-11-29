@@ -1,5 +1,8 @@
 # PBv9 Optimize
 
+
+PB9 stagnation defaults are **32,768 completed candidates minimum**, **32,768 further candidates of patience**, and **0.2% relative hypervolume improvement**. They apply to new local and Vast starts, including AI proposals, when no explicit job settings are supplied. PB8 keeps its separate defaults. Rental budgets and deadlines still apply. Existing jobs and accepted approvals retain their frozen settings; no stopped run restarts automatically.
+
 The exchange picker lists all historical-data venues supported by the installed PB9 connectors and CCXT. Template exchanges are the initial selection, not the available choices; Suite Mode and coin sources use the same catalog.
 
 Coin selection and Apply Filters share PB8's market-catalog and filter logic,

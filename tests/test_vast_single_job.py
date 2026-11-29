@@ -165,6 +165,23 @@ def test_single_replacement_handles_cleanup_and_cancellation(manual, monkeypatch
     assert queue.store.read(other)['status'] == 'ready'
 
 
+@pytest.mark.parametrize('explicit', [False, True])
+def test_manual_native_review_uses_versioned_patience_without_mutating_job(manual, explicit):
+    """A read-only manual PB9 review uses the native preset or explicit preferences."""
+    queue, target, other, calls, account = manual
+    queue.store.update(target, runtime='pb9')
+    if explicit:
+        queue.update(pb9_convergence_preferences=DEFAULTS)
+    before = copy.deepcopy(queue.store.read(target))
+    snapshot, _ = single._snapshot(queue, target)
+    expected = 512 if explicit else 32768
+    assert snapshot['settings']['convergence_min_exact'] == expected
+    assert snapshot['settings']['convergence_patience'] == expected
+    assert snapshot['settings']['budget'] == 5
+    assert queue.store.read(target) == before
+    assert not calls
+
+
 @pytest.mark.parametrize('ai_prepared', [False, True])
 def test_manual_review_and_start_preserve_queue_and_replay_once(manual, ai_prepared):
     """Ordinary and failed AI inputs use the same manual path, without any AI context."""

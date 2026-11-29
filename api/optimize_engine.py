@@ -1465,7 +1465,8 @@ class OptimizeEngine:
     def _validate_launch_options(self, raw: dict | None) -> dict:
         payload = self.copy.deepcopy(raw or {})
         try:
-            convergence_config = self.validate_convergence_config(payload.get('convergence_config', payload))
+            convergence_config = self.validate_convergence_config(payload.get('convergence_config', payload),
+                runtime='pb9' if self.profile.version == 'v9' else 'pb8')
         except ValueError as exc:
             raise self.HTTPException(status_code=422, detail=str(exc)) from exc
         mode = str(payload.get('mode') or 'fresh').strip().lower()

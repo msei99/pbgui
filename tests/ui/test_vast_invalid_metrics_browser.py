@@ -43,6 +43,7 @@ def test_invalid_metrics_do_not_abort_vast_renderers():
         window.state={}; const el=id=>document.getElementById(id);
       </script><script>''' + helpers + '''</script>
       <script src="/app/js/vast.js"></script>'''
+    shell = shell.replace('<script src="/app/js/vast.js">', '<script>' + (ROOT / 'frontend/js/optimize_editor_adapter.js').read_text() + '</script><script src="/app/js/vast.js">')
     requests = []
 
     def serve(route):

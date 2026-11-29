@@ -1555,7 +1555,7 @@ def test_v7_and_v8_use_one_optimize_template() -> None:
     assert "'%%OPTIMIZE_VERSION%%': self.profile.text('v8')" in shared
     assert "'%%OPTIMIZE_NAV_CURRENT%%': self.profile.text('v8_optimize')" in shared
     assert not (ROOT / "frontend" / "v8_optimize.html").exists()
-    assert '/app/js/optimize_editor_adapter.js?v=22' in page
+    assert '/app/js/optimize_editor_adapter.js?v=23' in page
     assert "PBGuiOptimizeEditorAdapter.create(OPTIMIZE_VERSION" in page
     assert 'backtestVersion: BACKTEST_VERSION' in page
     for panel in ("panel-configs", "panel-queue", "panel-results", "panel-paretos"):
@@ -4003,12 +4003,34 @@ def test_local_cpu_preference_survives_cloud_save_reopen_and_return() -> None:
     assert 'collectOptimizeCpuSettings(cfg,' in _page_function(page, 'collectEditorConfig')
 
 
+@pytest.mark.parametrize('version,count,tolerance', [('v8', 512, 0.25), ('v9', 32768, 0.2)])
+def test_local_convergence_native_defaults_and_explicit_override(version, count, tolerance):
+    """Actual shared controls show generation defaults and retain saved short windows."""
+    page = (ROOT / 'frontend/v7_optimize.html').read_text()
+    adapter = (ROOT / 'frontend/js/optimize_editor_adapter.js').read_text()
+    source = _page_function(page, 'renderLocalConvergenceControls')
+    _run_node('const window={};' + adapter + '\n' + f"const OPTIMIZE_VERSION={json.dumps(version)};" + """
+const optimizeEditorAdapter=window.PBGuiOptimizeEditorAdapter.create(OPTIMIZE_VERSION);
+const fieldSelect2=()=>'';
+const fieldNumber2=(id,label,value)=>`${id}:${value};`;
+""" + source + f"""
+const html=renderLocalConvergenceControls({{pbgui:{{optimize_runtime:{{convergence_min_exact:null,convergence_patience:null}}}}}});
+browserAssert.ok(html.includes('opted-convergence-min:{count};'));
+browserAssert.ok(html.includes('opted-convergence-patience:{count};'));
+browserAssert.ok(html.includes('opted-convergence-tolerance:{tolerance};'));
+const explicit=renderLocalConvergenceControls({{pbgui:{{optimize_runtime:{{convergence_config:{{convergence_patience:512}}}}}}}});
+browserAssert.ok(explicit.includes('opted-convergence-patience:512;'));
+""")
+
+
 def test_local_convergence_controls_round_trip_and_pb7_isolation():
     """Local detector fields survive collection without touching rental or PB7 settings."""
     page = (ROOT / 'frontend/v7_optimize.html').read_text()
     source = '\n'.join(_page_function(page, name) for name in (
         'renderLocalConvergenceControls', 'collectLocalConvergence', 'renderLocalConvergence'))
-    _run_node("""
+    adapter = (ROOT / 'frontend/js/optimize_editor_adapter.js').read_text()
+    _run_node('const window={};' + adapter + """
+const OPTIMIZE_VERSION='v8';
 const assert=browserAssert;
 const optimizeEditorAdapter={isV8:true};
 const ensureObjectSection=(obj,key)=>obj[key]||(obj[key]={});

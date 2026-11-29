@@ -900,6 +900,37 @@ def test_convergence_preferences_are_frozen_at_dispatch(queue):
     assert not queue.store.read(second)['convergence_config']['convergence_enabled']
 
 
+@pytest.mark.parametrize('explicit', [None, 512])
+def test_native_dispatch_uses_candidate_defaults_and_preserves_explicit_job_settings(queue, monkeypatch, explicit):
+    """Isolate dispatch from native dataset preparation while retaining real queue persistence."""
+    from optimize_convergence import DEFAULTS
+    queue, worker = queue
+    queue.store.update(worker, runtime='pb9')
+    for identifier in ['b' * 32, 'c' * 32]:
+        queue.store.update(identifier, runtime='pb9')
+    monkeypatch.setattr('vast_queue.preflight_gpu_snapshots', lambda store, candidates: candidates)
+    monkeypatch.setattr('vast_queue.worker_compatible_jobs', lambda store, candidates, **kwargs: candidates)
+    queue.update(gpu_preferences={**DEFAULTS, 'convergence_enabled': True})
+    if explicit is not None:
+        write_json(queue.store.directory('b' * 32) / 'intent.json', {
+            **queue.store.read('b' * 32, 'intent.json'), 'convergence_config': DEFAULTS})
+    first = worker_step(queue, worker, now=100)
+    assert first == 'b' * 32
+    assert queue.store.read(first)['convergence_config']['convergence_patience'] == (32768 if explicit is None else 512)
+    queue.update(pb9_convergence_preferences={**DEFAULTS, 'convergence_patience': 1024})
+    assert worker_step(queue, worker, now=150) == first
+    assert queue.store.read(first)['convergence_config']['convergence_patience'] == (32768 if explicit is None else 512)
+
+
+def test_invalid_default_stagnation_preferences_wait_without_crashing_dispatch(queue):
+    """Malformed saved controls cannot claim a job or crash the shared controller step."""
+    queue, worker = queue
+    queue.update(gpu_preferences={'convergence_patience': 0})
+    assert worker_step(queue, worker, now=100) is None
+    assert 'invalid stagnation settings' in queue.store.read('b' * 32)['error']
+    assert queue.store.read('b' * 32)['status'] == 'ready'
+
+
 def test_new_dispatch_resets_setup_timer_but_recovery_does_not(queue):
     """A fresh dispatch gets a setup window; polling never extends it or the lease."""
     queue, worker = queue

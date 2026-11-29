@@ -9,32 +9,33 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 
 
+@pytest.mark.parametrize('version', ['v8', 'v9'])
 @pytest.mark.parametrize('unconfirmed', [False, True, 'process_pending'])
-def test_vast_controls_from_real_menu_preserve_shell_and_guide(unconfirmed):
+def test_vast_controls_from_real_menu_preserve_shell_and_guide(unconfirmed, version):
     """Follow the real PBv8 menu into the full Optimize template with isolated API responses."""
     import mimetypes
     from urllib.parse import urlsplit
     browser_api = __import__('browser_driver')
     calls, errors = [], []
     job = dict(id='a'*32, config_name='isolated-test', status='running', has_log=True,
-               workers=4, iterations=100, rental_state='none', created_at=1, uploaded=True, collect_available=True)
+               runtime='pb9' if version == 'v9' else 'pb8', workers=4, iterations=100, rental_state='none', created_at=1, uploaded=True, collect_available=True)
     if unconfirmed:
         job.update(status='collecting', stop_requested=True, stop_unconfirmed=unconfirmed is True,
                    stop_process_pending=unconfirmed == 'process_pending',
                    error='Stop not confirmed. Use End rental.')
     template = (ROOT / 'frontend/v7_optimize.html').read_text()
     for key, value in {
-        'API_BASE':'/api/optimize-v8', 'BASE_PREFIX':'', 'LIMITS_META':'{}',
-        'VERSION':'test', 'SERIAL':'test', 'OPTIMIZE_VERSION':'v8',
-        'BACKTEST_VERSION':'v8', 'OPTIMIZE_NAV_TITLE':'PBv8 OPTIMIZE',
-        'OPTIMIZE_NAV_CURRENT':'v8_optimize', 'NAV_HASH':'test',
+        'API_BASE':'/api/optimize-' + version, 'BASE_PREFIX':'', 'LIMITS_META':'{}',
+        'VERSION':'test', 'SERIAL':'test', 'OPTIMIZE_VERSION':version,
+        'BACKTEST_VERSION':version, 'OPTIMIZE_NAV_TITLE':'PBv8 OPTIMIZE',
+        'OPTIMIZE_NAV_CURRENT':version + '_optimize', 'NAV_HASH':'test',
     }.items():
         template = template.replace('%%' + key + '%%', value)
 
     def route_request(route):
         """Serve actual local assets; provider requests and production state are inaccessible."""
         request = route.request
-        path = urlsplit(request.url).path
+        path = urlsplit(request.url).path.replace('/api/optimize-v9', '/api/optimize-v8').replace('/api/vast-v9', '/api/vast')
         calls.append((request.method, request.url))
         if path == '/':
             route.fulfill(content_type='text/html', body='''<nav id="topnav"></nav><script>
@@ -71,10 +72,13 @@ def test_vast_controls_from_real_menu_preserve_shell_and_guide(unconfirmed):
             page.route('**/*', route_request)
             page.route_web_socket('**/*', lambda socket: socket.on_message(lambda message: None))
             page.goto('http://vast.test/')
-            page.locator('.nav-group-btn[data-group="pbv8"]').click()
-            page.locator('.nav-item[data-page="v8_optimize"]').click()
-            page.wait_for_url('**/api/optimize-v8/main_page')
+            page.locator('.nav-group-btn[data-group="pb' + version + '"]').click()
+            page.locator('.nav-item[data-page="' + version + '_optimize"]').click()
+            page.wait_for_url('**/api/optimize-' + version + '/main_page')
             page.locator('.sb-section[data-panel="queue"]').click()
+            page.wait_for_function("document.getElementById('convergence-min') !== null")
+            assert page.locator('#convergence-min').input_value() == ('32768' if version == 'v9' else '512')
+            assert page.locator('#convergence-patience').input_value() == ('32768' if version == 'v9' else '512')
             page.locator('#queue-tbody [title="Open log"]').click()
             assert page.locator('#recover-job').is_disabled()
             if unconfirmed:
@@ -93,7 +97,7 @@ def test_vast_controls_from_real_menu_preserve_shell_and_guide(unconfirmed):
                 page.locator('#collect-job').click()
                 page.wait_for_function("document.getElementById('queue-message').textContent.includes('Pareto results collected')")
             assert sum(method == 'POST' and url.endswith('/collect') for method, url in calls) == int(not unconfirmed)
-            assert any('/app/js/vast.js?v=199' in url for _, url in calls)
+            assert any('/app/js/vast.js?v=200' in url for _, url in calls)
             location_before = page.url
             page.locator('#pbgui-guide-btn').click()
             page.wait_for_function("document.getElementById('pbgui-shared-help-ovl')?.getAttribute('aria-hidden')==='false'")
@@ -147,7 +151,7 @@ def test_cloud_setup_editor_selection_and_queue(tmp_path):
                 <div id="opted-scoring-panel"><table><tbody><tr><td>gain_strategy_eq</td></tr></tbody></table></div>
                 <div id="opted-vast-offers" class="vast-component" hidden></div></section>
                 <script>window.OPTIMIZE_VERSION='v8';window.API_BASE='/api/optimize-v8';window.WS_BASE='';window.state={editorLastConfig:{}};window.openLogPanel=(id,name,options)=>{PBGuiVast.closeLog();state.cloudLogId=id;document.getElementById('log-panel').hidden=false;};document.getElementById('mock-log-close').onclick=()=>{PBGuiVast.closeLog();document.getElementById('log-panel').hidden=true;};</script>
-                <script src="/app/js/vast.js"></script></body></html>'''
+                <script src="/app/js/optimize_editor_adapter.js"></script><script src="/app/js/vast.js"></script></body></html>'''
             elif route == '/api/vast/fragment':
                 content_type = 'text/html'; data = (ROOT/'frontend/vast.html').read_text()
             elif route.startswith('/app/'):
@@ -676,7 +680,9 @@ def test_convergence_dashboard_progress_and_completion():
             page = browser.new_page()
             page.route('**/*', lambda route: route.abort())
             page.set_content(shell + component)
+            page.add_script_tag(content=(ROOT / 'frontend/js/optimize_editor_adapter.js').read_text())
             page.add_script_tag(content='''
+                const convergenceDefaults = version => window.PBGuiOptimizeEditorAdapter.convergenceDefaults(version);
                 const el = id => document.getElementById(id);
                 const nativeRuntime = false;
                 window.state = {cloudLogId:'test'};
