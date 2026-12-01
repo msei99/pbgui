@@ -50,6 +50,89 @@ def native_optimizer(tmp_path, monkeypatch):
     return engine,metadata,runtime
 
 
+@pytest.mark.parametrize('statistic,expected', [('mean', 0.25), ('min', 0.1), ('max', 0.4),
+                                             ('median', 0.25), ('std', 0.11180339887498948)])
+def test_sparse_native_pareto_stats_show_selected_drawdown(native_optimizer, statistic, expected):
+    """The actual cached list projects missing display reducers from all saved windows."""
+    engine, _, _ = native_optimizer
+    root = engine._results_root() / 'sparse-stats'
+    directory = root / 'pareto'
+    directory.mkdir(parents=True)
+    metric = 'drawdown_max_fraction_strategy_equity'
+    record = {'optimize': {'scoring': [{'metric': 'cagr_fraction_strategy_equity', 'goal': 'max'}]},
+              'suite_metrics': {'scenario_labels': ['a', 'b', 'c', 'd'], 'metrics': {
+                  metric: {'stats': {'max': 0.4}, 'scenarios': dict(zip(['a', 'b', 'c', 'd'], [0.1, 0.3, 0.2, 0.4]))},
+                  'cagr_fraction_strategy_equity': {'stats': {'mean': 99}, 'scenarios': dict.fromkeys(['a', 'b', 'c', 'd'], 1)},
+                  'cagr_fraction_strategy_equity_ew': {'stats': {'min': 2}, 'scenarios': dict(zip(['a', 'b', 'c', 'd'], [8, 2, 4, 6]))}}}}
+    path = directory / 'candidate.json'
+    path.write_text(json.dumps(record))
+    before = path.read_bytes()
+    engine.list_paretos(str(root), 'Aggregated', 'mean', None)
+    for _ in range(2):
+        rows = engine.list_paretos(str(root), 'Aggregated', statistic, None,
+                                  metric + ',drawdown_max,cagr_fraction_strategy_equity_ew')
+        summary = rows['paretos'][0]['summary']
+        assert summary[metric] == pytest.approx(expected)
+        assert summary['drawdown_max'] == pytest.approx(expected)
+    assert engine.list_paretos(str(root), 'a', 'mean', None, metric)['paretos'][0]['summary'][metric] == 0.1
+    assert engine._pareto_summary(record, 'mean')['cagr_fraction_strategy_equity'] == 99
+    assert path.read_bytes() == before
+    assert 'mean' not in record['suite_metrics']['metrics'][metric]['stats']
+
+
+@pytest.mark.parametrize('invalid', [None, False, '0.3', float('inf'), 10 ** 400, 'missing'])
+def test_native_display_reducers_require_complete_finite_scenarios(native_optimizer, invalid):
+    """Incomplete or invalid windows cannot fabricate a valid aggregate or zero."""
+    engine, _, _ = native_optimizer
+    metric = {'stats': {'max': 0.4}, 'scenarios': {'a': 0.2, 'b': invalid}}
+    if invalid == 'missing':
+        metric['scenarios'].pop('b')
+    data = {'suite_metrics': {'scenario_labels': ['a', 'b'], 'metrics': {'risk': metric}}}
+    enriched, _ = engine._suite_metric_payload(data)
+    assert engine._metric_value(enriched['risk'], 'mean') is None
+    assert engine._metric_value(enriched['risk'], 'max') == 0.4
+
+
+def test_explicit_null_and_legacy_missing_statistics_remain_unavailable(native_optimizer):
+    """A native explicit null stays unknown, and PB8 data is not reinterpreted."""
+    engine, _, _ = native_optimizer
+    data = {'suite_metrics': {'scenario_labels': ['a'], 'metrics': {
+        'risk': {'stats': {'mean': None}, 'scenarios': {'a': 0.2}},
+        'zero': {'stats': {'max': 0.0}, 'scenarios': {'a': 0.0}}}}}
+    native, _ = engine._suite_metric_payload(data)
+    assert engine._metric_value(native['risk'], 'mean') is None
+    assert engine._metric_value(native['zero'], 'mean') == 0.0
+    legacy = OptimizeEngine()
+    original, _ = legacy._suite_metric_payload(data)
+    assert legacy._metric_value(original['zero'], 'mean') is None
+
+
+@pytest.mark.parametrize('fail', [False, True])
+def test_owned_optimizer_operation_releases_validation_scope(native_optimizer, monkeypatch, fail):
+    """The real request owner enables reuse and always drops it on success/error."""
+    from pb9_config import _VALIDATION_SCOPE
+    from pb9_optimize_adapter import REQUEST_CANCEL
+    engine, _, _ = native_optimizer
+    cancel = PB9CancelSignal()
+    def save(name, body, session=None):
+        """Observe the scope directly without persistence or native processes."""
+        assert _VALIDATION_SCOPE.get() == {}
+        assert REQUEST_CANCEL.get() is cancel
+        _VALIDATION_SCOPE.get()['temporary'] = 'fixture'
+        if fail:
+            raise ValueError('fixture failure')
+        return {'ok': True}
+    monkeypatch.setattr(engine, 'save_config', save)
+    payload = json.dumps({'args': {'name': 'fixture'}, 'body': {}}).encode()
+    if fail:
+        with pytest.raises(ValueError, match='fixture failure'):
+            optimize_v9._operation('opt9_save_config', cancel, payload)
+    else:
+        assert optimize_v9._operation('opt9_save_config', cancel, payload) == {'ok': True}
+    assert _VALIDATION_SCOPE.get() is None
+    assert REQUEST_CANCEL.get() is None
+
+
 def test_native_and_legacy_engines_share_implementation_without_runtime_state(native_optimizer):
     """Sharing code never shares mutable caches, workers, paths or native hooks."""
     native,_,_=native_optimizer
@@ -511,6 +594,40 @@ def test_native_results_list_retains_retired_and_wrapped_records_without_validat
     assert not engine._queue_dir().exists()
 
 
+@pytest.mark.parametrize('version,wrapped,artifact', [
+    ('v9', True, 'pareto'), ('v9', True, 'all_results'),
+    ('v9', False, 'pareto'), ('v8', False, 'pareto'),
+])
+def test_result_listing_uses_config_name_for_queue_results_filter(native_optimizer, monkeypatch, version, wrapped, artifact):
+    """Queue names match native envelopes and legacy records without helper execution."""
+    native, metadata, _ = native_optimizer
+    engine = native if version == 'v9' else OptimizeEngine(OptimizeProfile('v8'))
+    engine.PBGDIR = native.PBGDIR
+    root = native.PBGDIR / 'results'
+    monkeypatch.setattr(engine, '_results_root', lambda: root)
+    config = copy.deepcopy(metadata['template'])
+    config['backtest']['base_dir'] = '/installed/bot/backtests/pbgui/queue-config-name'
+    record = {'result_version': 1, 'config': config, 'metrics': {}} if wrapped else config
+    directory = root / '2026-11-30T12_30_57Z_HYPE_combined_run-fixture'
+    directory.mkdir(parents=True)
+    if artifact == 'pareto':
+        path = directory / 'pareto' / 'candidate.json'
+        path.parent.mkdir()
+        path.write_text(json.dumps(record))
+    else:
+        path = directory / 'all_results.bin'
+        path.write_bytes(engine.msgpack.packb(record, use_bin_type=True))
+    before = path.read_bytes()
+    monkeypatch.setattr(engine, '_checkpoint_resume_readiness', lambda *args, **kwargs:
+        {'ready': False, 'config': config, 'reasons': ['No checkpoint']})
+    rows = engine.list_results(session=None)['results']
+    assert len(rows) == 1
+    assert rows[0]['name'] == 'queue-config-name'
+    assert rows[0]['result'] == directory.name
+    assert rows[0]['pareto_count'] == int(artifact == 'pareto')
+    assert path.read_bytes() == before
+
+
 def test_native_queue_workload_shares_counting_without_loading_pb8(native_optimizer, monkeypatch):
     """Native training plans count once and cache independently of legacy source loaders."""
     import pb8_config
@@ -566,3 +683,69 @@ def test_dynamic_native_workload_is_unknown_without_requesting_a_concrete_plan(n
     monkeypatch.setattr(engine.native, 'load', lambda _: copy.deepcopy(source))
     monkeypatch.setattr(adapter, 'get_pb9_optimize_cloud_plan', lambda *_args, **_kwargs: pytest.fail('dynamic plan requested'))
     assert engine.estimate_snapshot(path, root) is None
+
+
+@pytest.mark.parametrize('rejected,stopping', [(False, False), (True, False), (False, True)])
+def test_native_combined_cloud_save_queues_frozen_source_without_reloading(native_optimizer, monkeypatch, tmp_path, rejected, stopping):
+    """Reuse the saved native snapshot and the owned export executor, never local execution."""
+    from concurrent.futures import Future
+    from types import SimpleNamespace
+    from api import vast
+    from vast_jobs import JobStore, digest
+    engine, metadata, _ = native_optimizer
+    store = JobStore(tmp_path / 'vast')
+    dispatched, validated = [], []
+
+    def submit(*args):
+        """Capture a background submission without running export or renting a GPU."""
+        dispatched.append(args)
+        future = Future()
+        future.set_result(None)
+        return future
+
+    def validate(config, iterations, workers, *, use_adg):
+        """Cloud admission receives the same authored TWE and job execution policy."""
+        validated.append((copy.deepcopy(config), iterations, workers, use_adg))
+        return [{'message':'Fixture worker mismatch','status':409}] if rejected else []
+
+    monkeypatch.setattr(vast, 'JobStore', lambda: store)
+    monkeypatch.setattr(vast, '_PREPARATION_EXECUTOR', SimpleNamespace(submit=submit))
+    monkeypatch.setattr(vast, '_PREPARATION_TASKS', {})
+    monkeypatch.setattr(vast, '_PREPARATION_STOPPING', stopping)
+    monkeypatch.setattr('vast_pb9.validate', validate)
+    original_load = engine.native.load
+
+    def staging_load(path, **kwargs):
+        """Keep bundle verification; reject a second read of the published named config."""
+        assert '.stage-' in Path(path).parent.name, 'Do not reload the published config to queue it'
+        return original_load(path, **kwargs)
+
+    monkeypatch.setattr(engine.native, 'load', staging_load)
+    source=copy.deepcopy(metadata['template'])
+    source['optimize'].update(iters=20_000_000, backend='gpu', n_cpus=21)
+    source['optimize'].setdefault('bounds', {}).setdefault('global', {}).setdefault('risk', {})['total_wallet_exposure_limit_ratio']=[.5,8,.01]
+    source['pbgui']={'execution':'vast','optimize_runtime':{'mode':'fresh','convergence_config':{
+        'convergence_enabled':True,'convergence_min_exact':32768,'convergence_patience':32768,'convergence_tolerance_pct':.2}}}
+    body={'name':'native-cloud','config':source,'override_configs':{}}
+    if rejected or stopping:
+        with pytest.raises(HTTPException) as caught:
+            engine.add_to_queue(body,session=None)
+        assert caught.value.status_code == 409
+        assert not dispatched
+        assert not list(store.root.glob('jobs/*/state.json'))
+        return
+    result=engine.add_to_queue(body,session=None)
+    assert result['execution']=='vast'
+    job=store.read(result['filename'])
+    assert job['runtime']=='pb9' and job['status']=='preparing'
+    assert job['iterations']==20_000_000
+    assert len(dispatched)==len(validated)==1
+    _, submitted_store, identifier, name, config, checksum, iterations, workers, use_adg=dispatched[0]
+    assert submitted_store is store and identifier==job['id'] and name=='native-cloud'
+    assert checksum==digest(engine._config_file(name))
+    assert iterations==20_000_000 and workers==21 and use_adg is False
+    assert config['optimize']['bounds']['global']['risk']['total_wallet_exposure_limit_ratio']==[.5,8,.01]
+    assert config['pbgui']==source['pbgui']
+    source['optimize']['iters']=2048
+    assert config['optimize']['iters']==20_000_000
+    assert not list(engine._queue_dir().glob('*.json'))

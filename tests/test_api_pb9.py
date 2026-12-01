@@ -738,3 +738,100 @@ def test_native_run_and_library_operations_share_two_helper_slots(monkeypatch, b
         assert owner.active == 0
 
     asyncio.run(exercise())
+
+
+@pytest.mark.parametrize('outcome', ['admit', 'cancel', 'stop', 'restart', 'timeout'])
+def test_cloud_validation_waits_without_starting_extra_native_workers(monkeypatch, outcome):
+    """Cloud admission waits asynchronously and remains cancellable and shutdown-aware."""
+    release = threading.Event()
+    entered = []
+    gate = {'pending': False}
+
+    def hold(operation, cancel_event=None):
+        """Model occupied native helpers without production config or process access."""
+        entered.append(operation)
+        assert release.wait(5)
+        return {'operation': operation}
+
+    monkeypatch.setattr(pb9, '_operation', hold)
+    if outcome == 'timeout':
+        monkeypatch.setattr(pb9, 'CLOUD_VALIDATION_WAIT_SECONDS', .05)
+
+    async def exercise():
+        """Never dispatch the waiting request before a real native slot is available."""
+        owner = pb9.PB9RequestOwner(lambda: gate['pending'])
+        requests = [asyncio.create_task(owner.run('template')) for _ in range(2)]
+        try:
+            await _until(lambda: len(entered) == 2)
+            waiting = asyncio.create_task(owner.run('opt9_cloud_validate'))
+            requests.append(waiting)
+            await _until(lambda: len(owner._waiting_cloud_validations) == 1)
+            assert owner.active == 2
+            assert len(entered) == 2
+            if outcome == 'admit':
+                release.set()
+                assert await waiting == {'operation': 'opt9_cloud_validate'}
+                assert entered.count('opt9_cloud_validate') == 1
+            elif outcome == 'cancel':
+                waiting.cancel()
+                with pytest.raises(asyncio.CancelledError):
+                    await waiting
+            else:
+                if outcome == 'stop':
+                    owner.request_stop()
+                elif outcome == 'restart':
+                    gate['pending'] = True
+                with pytest.raises(HTTPException) as caught:
+                    await asyncio.wait_for(waiting, 1)
+                expected = {'stop': 'pb9_stopping', 'restart': 'api_restart_pending', 'timeout': 'pb9_busy'}[outcome]
+                assert caught.value.headers['X-PBGUI-Error-Codes'] == expected
+            assert not owner._waiting_cloud_validations
+            if outcome != 'admit':
+                assert entered == ['template', 'template']
+        finally:
+            release.set()
+            await asyncio.gather(*requests, return_exceptions=True)
+            await owner.shutdown()
+        assert owner.active == 0
+
+    asyncio.run(exercise())
+
+
+def test_cloud_validation_waiting_queue_is_bounded(monkeypatch):
+    """Waiting validations consume neither worker threads nor unlimited queue slots."""
+    release = threading.Event()
+    entered = []
+
+    def hold(operation, cancel_event=None):
+        """Keep two native fixture workers occupied until admission assertions finish."""
+        entered.append(operation)
+        assert release.wait(5)
+        return {}
+
+    monkeypatch.setattr(pb9, '_operation', hold)
+    monkeypatch.setattr(pb9, 'MAX_WAITING_CLOUD_VALIDATIONS', 2)
+
+    async def exercise():
+        """Bound waiting callers and discard cancelled admissions without dispatch."""
+        owner = pb9.PB9RequestOwner()
+        requests = [asyncio.create_task(owner.run('template')) for _ in range(2)]
+        try:
+            await _until(lambda: len(entered) == 2)
+            waiting = [asyncio.create_task(owner.run('opt9_cloud_validate')) for _ in range(2)]
+            requests.extend(waiting)
+            await _until(lambda: len(owner._waiting_cloud_validations) == 2)
+            with pytest.raises(HTTPException) as caught:
+                await owner.run('opt9_cloud_validate')
+            assert caught.value.headers['X-PBGUI-Error-Codes'] == 'pb9_busy'
+            assert owner.active == 2
+            assert entered == ['template', 'template']
+            for task in waiting:
+                task.cancel()
+            await asyncio.gather(*waiting, return_exceptions=True)
+            assert not owner._waiting_cloud_validations
+        finally:
+            release.set()
+            await asyncio.gather(*requests, return_exceptions=True)
+            await owner.shutdown()
+
+    asyncio.run(exercise())

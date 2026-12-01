@@ -3,6 +3,8 @@ import copy
 import fcntl
 import os
 import time
+import json
+from pathlib import Path
 
 import pytest
 
@@ -45,6 +47,25 @@ def collected(loops, source, target):
     """Represent fully stopped native jobs and an authorized replacement start."""
     loops.update(OWNER, source['id'], lambda r: r.update(status='stopped', cleanup_done=True))
     return loops.update(OWNER, target['id'], lambda r: r.update(status='running', deadline=time.time() + 43200))
+
+
+@pytest.mark.parametrize('worker_runtime', ['pb9', 'pb8'])
+def test_native_handover_preserves_online_local_reference(environment, worker_runtime):
+    """Native cloud export owns offline freezing, while generation mismatch fails closed."""
+    loops, queue, source, target = environment
+    config = json.loads((Path(__file__).parent / 'fixtures/pb9_optimize_metadata.json').read_text())['template']
+    config['backtest']['offline'] = False
+    for record in (source, target):
+        loops.update(OWNER, record['id'], lambda r: r.update(initial_config=copy.deepcopy(config), runtime='v9'))
+    queue.store.update(WORKER, runtime=worker_runtime)
+    if worker_runtime == 'pb8':
+        with pytest.raises(VastError, match='runtimes differ'):
+            begin(loops, queue, OWNER, source['id'], target['id'])
+        assert queue.store.read(WORKER).get('loop_handover') is None
+        assert loops.read(OWNER, source['id'])['status'] == 'running'
+    else:
+        assert begin(loops, queue, OWNER, source['id'], target['id'])['status'] == 'collecting'
+        assert loops.read(OWNER, target['id'])['initial_config'] == config
 
 
 def test_unreadable_job_blocks_handover_without_changing_rental(environment):

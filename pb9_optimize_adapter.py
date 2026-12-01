@@ -207,11 +207,17 @@ class NativeOptimizeAdapter:
         return {'valid':True, 'backend':'gpu', 'runtime':runtime}
 
     def validate_start_date(self, config):
-        """Reject known inception/warmup conflicts without downloading candles."""
+        """Check offline inception locally; online acquisition belongs to native launch."""
         backtest = config.get('backtest') or {}
+        if self.stop_flag().is_set():
+            raise PB9ConfigError('helper_cancelled')
         if backtest.get('ohlcv_source_dir') or backtest.get('hlcvs_data_dir'):
             # This advisory check targets native downloads. Explicit sources
             # retain their existing native admission and path validation.
+            return {'start_date_validation': {'valid': None}}
+        if backtest.get('offline') is not True:
+            # Queueing an online job must not wait for an advisory exchange probe.
+            # Native execution obtains metadata/candles and enforces its own policy.
             return {'start_date_validation': {'valid': None}}
         from api.pb9_ohlcv_tools import preflight
         try:

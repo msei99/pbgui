@@ -64,15 +64,61 @@ def test_native_risk_bounds_inheritance_and_step(native_config):
 
 
 @pytest.mark.parametrize('mode', ['on', 'off', 'auto'])
-def test_native_hsl_does_not_invent_portfolio_enabled(native_config, mode):
-    """Only side controllers own activation; portfolio scope remains untouched."""
+@pytest.mark.parametrize('scope', ['coin', 'position_side', 'portfolio'])
+def test_native_hsl_does_not_invent_portfolio_enabled(native_config, mode, scope):
+    """Explicit HSL choices touch only controllers supported by the selected native scope."""
+    native_config['bot']['portfolio'].setdefault('risk', {})['hsl'] = {'scope': scope}
+    if scope == 'portfolio':
+        native_config['bot']['portfolio']['risk']['hsl'].update(copy.deepcopy(native_config['bot']['global']['risk']['hsl']))
     before = copy.deepcopy(native_config['bot']['portfolio'])
+    sides_before = copy.deepcopy({side: native_config['bot'][side] for side in ('global', 'long', 'short')})
     result = hsl_policy({'hsl_mode': mode}, native_config, apply=True)
     assert result['bot']['portfolio']['risk']['hsl']['scope'] == before['risk']['hsl']['scope']
     assert 'hsl' not in result['bot']['portfolio']
-    if mode != 'auto':
+    if scope != 'portfolio':
+        assert result['bot']['portfolio'] == before
+        assert 'bot.portfolio.risk.hsl.enabled' not in result['optimize'].get('fixed_runtime_overrides', {})
+    else:
+        assert {side: result['bot'][side] for side in sides_before} == sides_before
+    if mode != 'auto' and scope != 'portfolio':
         assert result['bot']['long']['risk']['hsl']['enabled'] is (mode == 'on')
+    elif mode != 'auto':
+        assert result['bot']['portfolio']['risk']['hsl']['enabled'] is (mode == 'on')
     hsl_policy({'hsl_mode': mode}, result)
+
+
+@pytest.mark.parametrize('scope', ['coin', 'position_side', 'portfolio'])
+@pytest.mark.parametrize('overlay', ['fixed', 'scenario', 'coin'])
+def test_native_hsl_selected_scope_remains_protected(native_config, scope, overlay):
+    """A later inline override cannot evade the reviewed HSL switch by selecting another scope."""
+    native_config['bot']['portfolio']['risk']['hsl'] = {'scope': scope}
+    patch = {'bot.portfolio.risk.hsl.scope': 'portfolio' if scope != 'portfolio' else 'coin'}
+    if overlay == 'fixed':
+        native_config['optimize']['fixed_runtime_overrides'] = patch
+    elif overlay == 'scenario':
+        native_config['backtest']['scenarios'] = [{'overrides': patch}]
+    else:
+        native_config['coin_overrides'] = {'HYPE': patch}
+    with pytest.raises(ValueError, match='changes the PB9 HSL scope'):
+        hsl_policy({'hsl_mode': 'off'}, native_config, apply=True)
+
+
+@pytest.mark.parametrize('selected', ['long', 'short'])
+def test_native_suite_mirrors_disabled_universe_without_enabling_trading(native_config, selected):
+    """Single-side Suite baselines share coin sets while inactive capacity stays zero."""
+    native_config['backtest']['suite_enabled'] = True
+    native_config['bot'][selected]['universe'] = {'ignored_coins': ['BTC']}
+    inactive = 'short' if selected == 'long' else 'long'
+    native_config['bot'][inactive]['universe'] = {'ignored_coins': ['ETH']}
+    settings = {'goals': {'direction': selected, 'positions': 1, 'coins': ['HYPE']}}
+    initial_goals(native_config, settings)
+    assert native_config['bot'][inactive]['universe'] == native_config['bot'][selected]['universe']
+    assert native_config['bot'][inactive]['enabled'] is False
+    assert upper(native_config, inactive, 'max_positions') == 0
+    assert upper(native_config, inactive, 'total_wallet_exposure_limit_ratio') == 0
+    assert direction(native_config) == selected
+    native_config['bot'][inactive]['universe']['approved_coins'].append('ETH')
+    assert native_config['bot'][selected]['universe']['approved_coins'] == ['HYPE']
 
 
 def test_native_goals_write_no_legacy_risk_or_live_fields(native_config):
@@ -87,6 +133,130 @@ def test_native_goals_write_no_legacy_risk_or_live_fields(native_config):
     assert 'n_positions' not in encoded
     assert '"total_wallet_exposure_limit"' not in encoded
     assert direction(native_config) == 'both'
+
+
+@pytest.mark.parametrize('execution', ['cpu', 'gpu', 'vast'])
+def test_native_loop_auto_resources_use_native_max(native_config, execution):
+    """Default GPU Loops enable native hardware sizing without inventing fixed numbers."""
+    from pb9_loop_policy import default_gpu_policy
+    optimize = native_config['optimize']
+    optimize['population_size'] = None
+    optimize['gpu'].update(tuning_mode='conservative', batch_size=None,
+                           search_cohort_size=None, max_dispatch_candidate_bars=None)
+    before = copy.deepcopy(native_config)
+    default_gpu_policy(native_config, {'execution': execution})
+    expected = copy.deepcopy(before)
+    if execution != 'cpu':
+        expected['optimize']['gpu']['tuning_mode'] = 'max'
+    assert native_config == expected
+
+
+@pytest.mark.parametrize('field', ['population_size', 'batch_size', 'search_cohort_size', 'max_dispatch_candidate_bars', 'off', 'refresh'])
+def test_native_loop_preserves_explicit_gpu_policy(native_config, field):
+    """The Loop default may not replace reviewed fixed sizing or explicit tuning modes."""
+    from pb9_loop_policy import default_gpu_policy
+    optimize = native_config['optimize'];optimize['population_size'] = None
+    optimize['gpu'].update(tuning_mode='conservative', batch_size=None,
+                           search_cohort_size=None, max_dispatch_candidate_bars=None)
+    if field in {'off', 'refresh'}:
+        optimize['gpu']['tuning_mode'] = field
+    elif field == 'population_size':
+        optimize[field] = 4096
+    else:
+        optimize['gpu'][field] = 4096
+    before = copy.deepcopy(native_config)
+    default_gpu_policy(native_config, {'execution': 'vast'})
+    assert native_config == before
+
+
+@pytest.mark.parametrize('original_dir', [None, 'backtests/pbgui/source'])
+def test_native_prepared_optimizer_only_accepts_owned_output_rewrite(native_config, monkeypatch, original_dir):
+    """Saving a private job may rewrite its output, never arbitrary data inputs."""
+    import pb9_loop_policy as policy
+    if original_dir is None:
+        native_config['backtest'].pop('base_dir', None)
+    else:
+        native_config['backtest']['base_dir'] = original_dir
+    job = {'name': 'loop_12345678_abcdef01', 'config': copy.deepcopy(native_config)}
+    prepared = copy.deepcopy(native_config)
+    prepared['backtest']['base_dir'] = 'backtests/pbgui/' + job['name']
+    captured = []
+    monkeypatch.setattr(policy, 'validate_change', lambda record, value, overrides: captured.append(value))
+    before = copy.deepcopy(prepared)
+    policy.validate_prepared_optimizer({}, job, prepared, {})
+    assert captured == [native_config]
+    assert prepared == before and job['config'] == native_config
+    prepared['backtest']['base_dir'] = '/unreviewed'
+    with pytest.raises(ValueError, match='not owned'):
+        policy.validate_prepared_optimizer({}, job, prepared, {})
+    assert len(captured) == 1
+
+
+def test_native_prepared_optimizer_still_rejects_changed_source(native_config, monkeypatch):
+    """The managed output exception never hides a changed source or nested path."""
+    from pb9_loop_policy import validate_prepared_optimizer
+    job = {'name': 'loop_12345678_abcdef01', 'config': copy.deepcopy(native_config)}
+    prepared = copy.deepcopy(native_config)
+    prepared['backtest'].update(base_dir='backtests/pbgui/' + job['name'], ohlcv_source_dir='/unreviewed')
+    monkeypatch.setattr(LoopRuntime, 'prepare', lambda *_: pytest.fail('unreviewed path reached native helper'))
+    with pytest.raises(ValueError, match='Unreviewed.*ohlcv_source_dir'):
+        validate_prepared_optimizer({'initial_config': native_config, 'settings': {}}, job, prepared, {})
+
+
+@pytest.mark.parametrize('code,correctable', [
+    ('native_config_rejected', True), ('gpu_policy_unsupported', True),
+    ('helper_failed', False), ('helper_cancelled', False),
+    ('runtime_identity_mismatch', False),
+])
+def test_native_decision_repair_distinguishes_values_from_runtime(native_config, monkeypatch, code, correctable):
+    """Claude can repair rejected PB9 values without retrying broken runtimes as bad proposals."""
+    from pb9_config import PB9ConfigError
+    from pb9_loop_policy import validate_change
+    failure = PB9ConfigError(code)
+    def reject(*_args):
+        """Model the actual native gateway's typed rejection without executing PB9."""
+        raise failure
+    monkeypatch.setattr(LoopRuntime, 'prepare', reject)
+    expected = ValueError if correctable else PB9ConfigError
+    with pytest.raises(expected, match=code if code != 'gpu_policy_unsupported' else 'GPU execution') as caught:
+        validate_change({'initial_config':copy.deepcopy(native_config)}, native_config, {})
+    if correctable:
+        assert caught.value.__cause__ is failure
+    else:
+        assert caught.value is failure
+
+
+@pytest.mark.parametrize('selected', ['long', 'short', 'both'])
+@pytest.mark.parametrize('exposure_source', ['inherited', 'authored', 'runtime'])
+def test_native_zero_capacity_side_has_no_positive_exposure(native_config, selected, exposure_source):
+    """Loop starts satisfy PB9's capacity/exposure invariant without touching active TWE."""
+    native_config['optimize']['bounds']['global']['risk']['total_wallet_exposure_limit_ratio'] = [.5, 8]
+    for side in ('long', 'short'):
+        if exposure_source == 'authored':
+            native_config['bot'][side]['risk'] = {'total_wallet_exposure_limit_ratio': 2.5}
+            native_config['optimize']['bounds'][side] = {'risk': {'total_wallet_exposure_limit_ratio': [.5, 4]}}
+        elif exposure_source == 'runtime':
+            native_config['optimize'].setdefault('fixed_runtime_overrides', {})[
+                f'bot.{side}.risk.total_wallet_exposure_limit_ratio'] = 3
+    before = copy.deepcopy(native_config)
+    settings = {'goals': {'direction': selected, 'positions': 2, 'coins': ['HYPE']}}
+    initial_goals(native_config, settings)
+    for side in ('long', 'short'):
+        if selected in {'both', side}:
+            assert upper(native_config, side, 'total_wallet_exposure_limit_ratio') == upper(
+                before, side, 'total_wallet_exposure_limit_ratio')
+            assert upper(native_config, side, 'max_positions') > 0
+        else:
+            assert native_config['bot'][side]['enabled'] is False
+            assert upper(native_config, side, 'max_positions') == 0
+            assert upper(native_config, side, 'total_wallet_exposure_limit_ratio') == 0
+            assert native_config['bot'][side]['risk']['total_wallet_exposure_limit_ratio'] == 0
+    assert native_config['bot']['global'] == before['bot']['global']
+    assert native_config['optimize']['bounds']['global'] == before['optimize']['bounds']['global']
+    assert direction(native_config) == selected
+    once = copy.deepcopy(native_config)
+    initial_goals(native_config, settings)
+    assert native_config == once
 
 
 @pytest.mark.parametrize('where', ['range', 'fixed', 'coin', 'scenario'])
@@ -306,18 +476,30 @@ def test_queue_identity_binds_retry_to_exact_owner():
             queue_identity(identity, 'v9', old)
 
 
-def test_cloud_preparation_has_first_write_ownership_and_exact_replay(tmp_path, monkeypatch):
+@pytest.mark.parametrize('runtime', ['pb8', 'pb9'])
+def test_cloud_preparation_has_first_write_ownership_and_exact_replay(tmp_path, monkeypatch, runtime):
     """Cloud snapshots retain Loop ownership even if preparation crashes immediately."""
     from vast_jobs import JobStore
     from vast_provider import VastError
+    from vast_queue import CloudQueue
     store = JobStore(tmp_path / 'vast')
     identity = {'loop_id': 'a'*32, 'loop_owner': 'b'*32}
-    kwargs = {'runtime': 'pb9', 'operation_id': 'c'*32, 'loop_identity': identity}
+    kwargs = {'runtime': runtime, 'operation_id': 'c'*32, 'loop_identity': identity}
     first = store.create_preparation('fixture', 256, 1, False, **kwargs)
-    assert store.read(first['id'])['loop_runtime'] == 'v9'
+    assert store.read(first['id'])['loop_runtime'] == ('v9' if runtime == 'pb9' else 'v8')
+    assert store.read(first['id']).get('rental_authorization_id') is None
     assert store.create_preparation('fixture', 256, 1, False, **kwargs)['id'] == first['id']
     with pytest.raises(VastError, match='another operation'):
         store.create_preparation('fixture', 256, 1, False, **{**kwargs, 'loop_identity': {**identity, 'loop_owner': 'd'*32}})
+    store.update(first['id'], status='ready')
+    queue = CloudQueue(store)
+    assert [row['id'] for row in queue.waiting(identity['loop_id'])] == [first['id']]
+    assert queue.waiting() == []
+    standalone = store.create_preparation('single', 256, 1, False, runtime=runtime, operation_id='e'*32)
+    store.update(standalone['id'], status='ready')
+    assert store.read(standalone['id'])['rental_authorization_id'] == 'e'*32
+    assert queue.waiting() == []
+    assert [row['id'] for row in queue.waiting(authorization_id='e'*32)] == [standalone['id']]
 
 
 def test_nested_unrelated_hsl_patch_preserves_reviewed_switch(native_config):

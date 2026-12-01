@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+from functools import partial
 import os
 from pathlib import Path
 import stat
@@ -526,8 +527,39 @@ class AILoopTools:
                                            definition['settings']['execution'])
                 binding = validate_request({**definition['settings'], 'source': definition['source']}, request,
                                            store.instruction_version(proposal.owner, 'default')['digest'], definition['bundle']['config'])
-                await self.caps._to_thread_uncancellable(claim_request, self.caps.root, proposal.owner,
-                                                        binding['binding_id'], proposal.id)
+
+                def retry_failed(previous_id):
+                    """Recover only a durable failed approval with no persisted run or result."""
+                    path = self.caps._owner_path(self.caps.proposal_root, proposal.owner, previous_id)
+                    if not path.exists():
+                        return False
+                    previous = self.caps._read_private_json(path, self.caps.proposal_root)
+                    old = previous.get('config') or {}
+                    if (previous.get('id') != previous_id or previous.get('owner') != proposal.owner
+                            or previous.get('action') != RUN_ACTION or previous.get('status') != 'failed'
+                            or previous.get('result') is not None
+                            or old.get('loop_runtime', 'v8') != self.profile.version
+                            or old.get('operation') not in {'queue', 'queue_and_start'}
+                            or payload['operation'] not in {'queue', 'queue_and_start'}
+                            or old.get('name') != payload['name'] or old.get('revision') != payload['revision']):
+                        return False
+                    # Read afresh inside the claim lock: a failed acknowledgement
+                    # after creation must recover its run, never create another.
+                    for saved_run in store.owner_dir(proposal.owner).glob('*.json'):
+                        if saved_run.stem == 'knowledge':
+                            continue
+                        try:
+                            item = store.read(proposal.owner, saved_run.stem)
+                        except (OSError, ValueError) as exc:
+                            raise ValueError('Cannot verify the previous Loop start: a saved run cannot be read') from exc
+                        if (item['settings'].get('ai_queue_proposal') == previous_id
+                                or (item['settings'].get('source') or {}).get('loop_request', {}).get('binding_id') == binding['binding_id']):
+                            return False
+                    return True
+
+                await self.caps._to_thread_uncancellable(partial(
+                    claim_request, self.caps.root, proposal.owner, binding['binding_id'], proposal.id,
+                    retry_failed=retry_failed))
                 body = runtime.LoopStart.model_validate(dict(definition['settings'], **payload['selection'], authorization=True))
                 response = await runtime._start_loop(body, definition=definition, owner=proposal.owner, queue_proposal=proposal.id)
                 created = json.loads(response.body)

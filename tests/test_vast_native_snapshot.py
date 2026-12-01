@@ -103,6 +103,48 @@ def test_native_prefix_handles_metric_diffs_infeasible_rows_and_partial_tail(tmp
     assert result == {'basis': 'native_records_v1', 'exact_completed': 3, 'points': [[.5, .5]]}
 
 
+@pytest.mark.parametrize('rejection', [
+    {'constraint_violation': 1e18, 'liquidated': True},
+    {'constraint_violation': 1, 'liquidated': False},
+    {'constraint_violation': 0, 'liquidated': True},
+])
+def test_rejected_native_records_without_objectives_count_and_do_not_block_later_results(tmp_path, rejection):
+    """Match the real liquidation envelope that stopped scans after record 1195."""
+    path = tmp_path / 'records.bin'
+    rejected = {'result_version': 1, 'metrics': rejection}
+    recovered = {'result_version': 1, **_record((.5, .5))}
+    _write(path, [_record()] * 1195 + [rejected, {}, recovered])
+    assert native_result_snapshot(path) == {
+        'basis':'native_records_v1', 'exact_completed':1198, 'points':[[.5, .5]]}
+
+
+def test_rejected_rows_never_become_feasible_through_inherited_objectives(tmp_path):
+    """A missing feasible objective must still fail after a rejected full record."""
+    path = tmp_path / 'records.bin'
+    _write(path, [_record(), {'result_version':1, 'metrics':{
+        'constraint_violation':1e18, 'liquidated':True}},
+        {'metrics':{'constraint_violation':0, 'liquidated':False}}])
+    with pytest.raises(ValueError, match='objectives'):
+        native_result_snapshot(path)
+
+
+def test_liquidation_without_objectives_allows_verified_stagnation_stop(tmp_path, monkeypatch):
+    """Rejected completed records advance patience without improving the feasible front."""
+    store, identifier, binary = _job(tmp_path, monkeypatch)
+    _write(binary, [_record()] * 1024)
+    assert not observe(store, identifier)
+    with binary.open('ab') as stream:
+        stream.write(msgpack.packb({'result_version':1, 'metrics':{
+            'constraint_violation':1e18, 'liquidated':True}}))
+        for _ in range(1024):
+            stream.write(msgpack.packb({}))
+    assert observe(store, identifier)
+    state=store.read(identifier)['convergence']
+    assert state['checked_exact']==2049
+    assert state['last_improvement_exact']==1024
+    assert store.read(identifier, 'control.json')['stop']
+
+
 def test_noop_diffs_and_explicit_false_values_are_preserved(tmp_path):
     """Duplicate records count; false and zero must undo earlier rejection state."""
     path = tmp_path / 'records.bin'

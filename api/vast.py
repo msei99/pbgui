@@ -1360,6 +1360,37 @@ def _jobs(response: Response, session: SessionToken, *, runtime: str | None = No
         raise _error(exc) from None
 
 
+@router.get('/jobs/{identifier}/config')
+def job_config(identifier: str, response: Response, session: SessionToken = Depends(require_auth)) -> dict:
+    """Open frozen cloud settings without contacting the provider or changing a job."""
+    return _job_config(identifier, response, session, runtime='pb8')
+
+
+def _job_config(identifier: str, response: Response, session=None, *, runtime='pb8') -> dict:
+    """Share snapshot projection while keeping each API bound to its own runtime."""
+    from api.optimize_v8 import engine as legacy_engine
+    from api.optimize_engine import OptimizeEngine
+    engine = legacy_engine
+    if runtime == 'pb9':
+        from api.optimize_v9 import engine
+    try:
+        store = JobStore()
+        data = store.editor_config(identifier, expected_runtime=runtime)
+        config = OptimizeEngine._result_record_config(engine, data['config'])
+        if data['legacy_snapshot'] and data['validation_plan'] is not None:
+            config = engine._restore_result_window_plan(
+                store.prepared_input_directory(identifier), config, template=data['validation_plan'])
+        response.headers['Cache-Control'] = 'no-store'
+        return {'name': data['name'], 'config': config, 'param_status': {}, 'override_configs': {}}
+    except HTTPException:
+        raise
+    except VastError as exc:
+        raise _error(exc) from None
+    except (OSError, RuntimeError, ValueError, TypeError, KeyError) as exc:
+        _log(SERVICE, 'Cannot open cloud job editor settings', level='ERROR', meta={'error_type': type(exc).__name__})
+        raise HTTPException(422, 'Cloud job settings are missing or invalid; no saved-config defaults were substituted.') from None
+
+
 @router.get('/jobs/{identifier}/charges')
 def job_charges(identifier: str, response: Response, session: SessionToken = Depends(require_auth)) -> dict:
     """Read provider billing separately so job polling never waits for it."""
@@ -1408,6 +1439,26 @@ def _queue_preparation_job(body: PrepareJobRequest, *, runtime="pb8") -> dict:
                 raise VastError("Optimizer config not found", 404)
             source_sha256 = digest(path)
             config = load_pb8_config(path)
+        return _queue_preparation_snapshot(body, config, source_sha256, runtime=runtime)
+    except HTTPException:
+        raise
+    except VastError as exc:
+        raise _error(exc) from None
+    except Exception as exc:
+        _log(SERVICE, "Could not queue cloud input preparation: " + type(exc).__name__, level="ERROR")
+        raise HTTPException(status_code=422, detail="Could not queue cloud input preparation. Check the saved config and local market data.") from None
+
+
+def _queue_preparation_snapshot(body: PrepareJobRequest, config: dict, source_sha256: str, *, runtime="pb8") -> dict:
+    """Queue an owned frozen source without rereading a later same-name saved config."""
+    global _PREPARATION_EXECUTOR
+    from copy import deepcopy
+    from vast_worker_profiles import config_runtime
+    try:
+        name = config_name(body.config_name)
+        config = deepcopy(config)
+        if runtime not in {'pb8', 'pb9'} or config_runtime(config) != runtime:
+            raise VastError('Cloud input runtime does not match the selected queue', 422)
         if runtime == 'pb9':
             from vast_pb9 import validate
             issues = validate(config, body.iterations, body.workers, use_adg=body.use_adg)

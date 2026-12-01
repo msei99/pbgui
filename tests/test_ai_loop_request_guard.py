@@ -239,3 +239,116 @@ def test_missing_or_oversized_original_request_is_not_replaced_by_ai_text(enviro
         assert store.definitions(OWNER) == [] and not service.proposals
 
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize('version', ['v8', 'v9'])
+def test_failed_uncreated_start_can_be_reviewed_again(native_runs, monkeypatch, version):
+    """Reproduce a legacy claim left by native preflight failure without duplicating a run."""
+    from api import loop_optimizer_v8 as runtime
+    service, store, _, calls, _ = native_runs
+    if version == 'v9':
+        monkeypatch.setattr(service.pb9_loop_tools, '_runtime', lambda: runtime)
+    tool = 'propose_pb9_ai_loop_run' if version == 'v9' else 'propose_ai_loop_run'
+    queue = runtime._start_loop
+
+    async def reject(*args, **kwargs):
+        """Fail before any queue persistence, matching native config rejection."""
+        raise ValueError('Synthetic native preflight rejected')
+
+    async def scenario():
+        """A fresh explicit review may replace only the failed claim, preserving the definition."""
+        definition = copy.deepcopy(store.definition(OWNER, 'native_loop'))
+        args = {'operation': 'queue_and_start', 'name': 'native_loop', 'revision': 1,
+                'reuse_existing': True}
+        first = await service.dispatch(OWNER, CHAT, tool, args)
+        monkeypatch.setattr(runtime, '_start_loop', reject)
+        with pytest.raises(AICapabilityError, match='Synthetic native preflight rejected'):
+            await approve(service, first)
+        assert service.proposals[first['proposal_id']].status == 'failed'
+        assert store.list(OWNER) == [] and calls == []
+        monkeypatch.setattr(runtime, '_start_loop', queue)
+        second = await service.dispatch(OWNER, CHAT, tool, args)
+        started = await approve(service, second)
+        assert started['run_status'] == 'running'
+        assert (await approve(service, second))['id'] == started['id']
+        assert len(store.list(OWNER)) == 1
+        assert len([call for call in calls if call[0] == 'queue']) == 1
+        assert len([call for call in calls if call[0] == 'start']) == 1
+        assert store.definition(OWNER, 'native_loop') == definition
+        with pytest.raises(AICapabilityError, match='already been used'):
+            await service.dispatch(OWNER, CHAT, tool, args)
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize('changed', ['executing', 'executed', 'cancelled', 'awaiting_approval',
+                                     'result', 'owner', 'runtime', 'revision', 'operation', 'missing', 'created', 'corrupt'])
+def test_failed_claim_recovery_requires_unambiguous_unused_approval(native_runs, monkeypatch, changed):
+    """Missing/uncertain proofs and a persisted run must never authorize a second execution."""
+    service, store, _, calls, _ = native_runs
+
+    async def scenario():
+        """Seed isolated durable approval state, then exercise the real approval gate."""
+        args = {'operation': 'queue_and_start', 'name': 'native_loop', 'revision': 1}
+        first = await service.dispatch(OWNER, CHAT, 'propose_ai_loop_run', args)
+        proposal = service.proposals[first['proposal_id']]
+        binding = store.definition(OWNER, 'native_loop')['source']['loop_request']['binding_id']
+        claim_request(service.root, OWNER, binding, proposal.id)
+        proposal.status = 'failed'
+        service._persist_proposal(proposal)
+        second = await service.dispatch(OWNER, CHAT, 'propose_ai_loop_run', args)
+        if changed == 'created':
+            definition = store.definition(OWNER, 'native_loop')
+            settings = copy.deepcopy(definition['settings'])
+            settings.update(ai_queue_proposal=proposal.id, source=definition['source'])
+            store.create(OWNER, settings, definition['bundle']['config'], {}, {}, [], {}, queued=True)
+        elif changed == 'corrupt':
+            (store.owner_dir(OWNER) / ('d' * 32 + '.json')).write_text('{invalid', encoding='utf-8')
+        elif changed == 'missing':
+            service._owner_path(service.proposal_root, OWNER, proposal.id).unlink()
+        else:
+            if changed in {'executing', 'executed', 'cancelled', 'awaiting_approval'}:
+                proposal.status = changed
+            elif changed == 'result':
+                proposal.result = {'id': 'c' * 32}
+            elif changed == 'owner':
+                # Write mismatched ownership into the original isolated file only.
+                import json
+                from secure_files import atomic_write_private_text
+                path = service._owner_path(service.proposal_root, OWNER, proposal.id)
+                value = json.loads(path.read_text())
+                value['owner'] = 'c' * 32
+                atomic_write_private_text(path, json.dumps(value))
+            elif changed == 'runtime':
+                proposal.config['loop_runtime'] = 'v9'
+            elif changed == 'revision':
+                proposal.config['revision'] = 2
+            elif changed == 'operation':
+                proposal.config['operation'] = 'replace'
+            if changed != 'owner':
+                service._persist_proposal(proposal)
+        with pytest.raises(AICapabilityError, match='saved run cannot be read' if changed == 'corrupt' else 'already been used'):
+            await approve(service, second)
+        assert calls == []
+        assert len(store.list(OWNER)) == (1 if changed == 'created' else 0)
+
+    asyncio.run(scenario())
+
+
+def test_failed_claim_takeover_is_cross_thread_exclusive(tmp_path):
+    """Two fresh reviews of one failed claim still produce only one winning identity."""
+    binding, previous = 'd' * 32, 'e' * 32
+    claim_request(tmp_path, OWNER, binding, previous)
+
+    def claim(proposal):
+        """Only the original failed proposal is eligible for replacement."""
+        try:
+            claim_request(tmp_path, OWNER, binding, proposal, retry_failed=lambda old: old == previous)
+            return proposal
+        except ValueError:
+            return None
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        winners = list(pool.map(claim, ['f' * 32, '1' * 32]))
+    assert len([item for item in winners if item]) == 1
+    claim_request(tmp_path, OWNER, binding, next(item for item in winners if item))

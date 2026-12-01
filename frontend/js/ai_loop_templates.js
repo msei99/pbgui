@@ -64,8 +64,10 @@
     field('positions', 'Maximum simultaneous coins', null, '', 'number', 1, 1000).required = false;
     fields.positions.placeholder = 'All selected coins';
     field('rounds', 'Rounds', null, 25, 'number', 1, 200).step = '1';
-    field('validations', 'CPU training validation budget', null, 100, 'number', 1, 1000).step = '1';
-    field('proxy', 'GPU proxy evaluations / round', null, 100000, 'number', 1, 1000000000).step = '1';
+    field('validations', version === 'v9' ? 'Independent training backtests (total)' : 'CPU training validation budget', null, 100, 'number', 1, 1000).step = '1';
+    fields.validations.title = 'Separate comparison backtests, including the baseline. Holdout and Full Time Range reports do not consume this budget.';
+    field('proxy', version === 'v9' ? 'Completed GPU candidates / round' : 'GPU proxy evaluations / round', null, version === 'v9' ? 16384 : 100000, 'number', 1, version === 'v9' ? 10000000 : 1000000000).step = '1';
+    fields.proxy.title = version === 'v9' ? 'Native PB9 optimize.iters budget per round, across the configured training scenarios. No PB8 proxy/CPU-validation stages.' : 'Completed GPU proxy evaluations per optimizer round.';
     field('execution', 'Execution', [['vast', 'Vast GPU'], ['gpu', 'Existing GPU worker']], 'vast');
     field('hours', 'Time limit (hours)', null, 12, 'number', .1, 168);
     field('budget', 'Rental budget (USD)', null, 5, 'number', .1, 100);
@@ -104,7 +106,11 @@
     var dateStatus = node('p'); dateStatus.className = 'pai-template-date-status'; dateStatus.setAttribute('role', 'status'); panel.appendChild(dateStatus);
     var windowPlan = null, windowSignature = '', previewError = '', previewEditor = null, sourceGeneration = 0, sourceSignature = '', windowContext = '', windowEdited = false;
     var dateBasis = null, restoredEdits = null;
-    function marketContext() { return JSON.stringify([exchanges().slice().sort(),coins().slice().sort(),fields.source.value]); }
+    function marketContext() {
+      var parts = [exchanges().slice().sort(),coins().slice().sort(),fields.source.value];
+      if (version === 'v9') parts.push(fields.direction.value);
+      return JSON.stringify(parts);
+    }
     function hasDateBasis() {
       return !!dateBasis && dateBasis.context === marketContext() &&
         dateBasis.start_date === fields.start.value && dateBasis.end_date === fields.end.value;
@@ -284,7 +290,11 @@
       generate.disabled = true;
     }
     function lastCompletedDay() { return new Date(Date.now() - 86400000).toISOString().slice(0,10); }
-    function dateKey() { return JSON.stringify([exchanges().slice().sort(),coins().slice().sort(),fields.source.value,lastCompletedDay()]); }
+    function dateKey() {
+      var parts = [exchanges().slice().sort(),coins().slice().sort(),fields.source.value,lastCompletedDay()];
+      if (version === 'v9') parts.push(fields.direction.value);
+      return JSON.stringify(parts);
+    }
     function invalidateDateContext() {
       if (fields.windows.value !== 'auto') return;
       var changed = (dateBasis && dateBasis.context !== marketContext()) ||
@@ -330,10 +340,19 @@
       try {
         var data = await dateRequest(fields.source.value ? 'configs/' + encodeURIComponent(fields.source.value) : 'configs/new-config', null, current);
         if (current !== dateGeneration) return;
-        if (!data.config || typeof data.config !== 'object') throw new Error('PB8 configuration defaults are unavailable.');
+        if (!data.config || typeof data.config !== 'object') throw new Error(label + ' configuration defaults are unavailable.');
         var config = data.config;
         config.backtest = Object.assign({}, config.backtest, {exchanges:exchanges(),start_date:'2010-01-01',end_date:lastCompletedDay(),suite_enabled:false,scenarios:[]});
-        config.live = Object.assign({}, config.live, {approved_coins:{long:coins(),short:[]},ignored_coins:{long:[],short:[]}});
+        if (version === 'v9') {
+          ['long','short'].forEach(function (side) {
+            var enabled = fields.direction.value === 'both' || fields.direction.value === side;
+            optimizeEditorAdapter.setPath(config, ['bot',side,'enabled'], enabled);
+            optimizeEditorAdapter.setPath(config, ['bot',side,'universe','approved_coins'], enabled ? coins().slice() : []);
+            optimizeEditorAdapter.setPath(config, ['bot',side,'universe','ignored_coins'], []);
+          });
+        } else {
+          config.live = Object.assign({}, config.live, {approved_coins:{long:coins(),short:[]},ignored_coins:{long:[],short:[]}});
+        }
         var job = await dateRequest('ohlcv-start-dates', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({config:config})}, current);
         if (current !== dateGeneration) { stopDateJob(job.job_id); return; }
         if (!/^[a-f0-9]{12}$/.test(job.job_id || '')) throw new Error('Date lookup returned no valid job ID.');
@@ -397,10 +416,11 @@
     function persist() {
       var values = {};
       Object.keys(fields).forEach(function (key) { if (!['notes', 'custom'].includes(key)) values[key] = fields[key].value; });
-      try { sessionStorage.setItem(storagePrefix, JSON.stringify({schema_version: 4, values: values, exchanges: exchanges(), coins: coins(), window_plan:windowPlan, window_signature:windowSignature, window_context:windowContext, window_edited:windowEdited,date_basis:dateBasis,restored_edits:restoredEdits})); } catch (_) {}
+      try { sessionStorage.setItem(storagePrefix, JSON.stringify({schema_version: 5, values: values, exchanges: exchanges(), coins: coins(), window_plan:windowPlan, window_signature:windowSignature, window_context:windowContext, window_edited:windowEdited,date_basis:dateBasis,restored_edits:restoredEdits})); } catch (_) {}
     }
     function sync() {
       var defaults = !fields.source.value;
+      if (version === 'v9') fields.proxy.min = fields.execution.value === 'vast' ? 256 : 1;
       fields.windows.querySelector('option[value="source"]').disabled = defaults;
       if (defaults && fields.windows.value === 'source') fields.windows.value = 'auto';
       var customDates = fields.windows.value !== 'source';
@@ -515,6 +535,12 @@
             controller.rebuild('pai-template-coins', saved.coins || [], saved.coins || [], {silent: true});
             if (saved.values.source) fields.source.add(new Option(saved.values.source, saved.values.source, true, true));
             if(windowPlan && fields.windows.value==='source' && windowSignature===signature())sourceSignature=fields.source.value;
+            // Retire the old PB9 template default once, without resetting other edits.
+            // A newly chosen 100000 in version 5 remains an explicit user budget.
+            if (version === 'v9' && Number(saved.schema_version || 0) < 5 && fields.proxy.value === '100000') {
+              fields.proxy.value = defaultValues.proxy;
+              persist();
+            }
           }
         } catch (_) {}
         loaded = true;
@@ -541,27 +567,29 @@
       var timeframeCount = reviewed.training_windows;
       var trainingWindows = reviewed.windows.filter(function(w){return w.role==='training';}).map(function(w){return w.start_date+' → '+w.end_date;});
       var source = fields.source.value;
-      var text = 'Create a new optimization loop ' + (source ? 'using optimizer configuration ' + JSON.stringify(source) : 'from PB8 defaults, creating a new optimizer configuration') + '.\n\n';
+      var comparison = version === 'v9' ? 'independent native training backtests' : 'independent CPU training validation';
+      var text = 'Create a new optimization loop ' + (source ? 'using optimizer configuration ' + JSON.stringify(source) : 'from ' + label + ' defaults, creating a new optimizer configuration') + '.\n\n';
       text += 'Optimize ' + selectedCoins.join(', ') + ' on ' + exchanges().join(', ') + ', direction ' + fields.direction.value + '. ';
       if (fields.direction.value !== 'both') text += 'Keep ' + (fields.direction.value === 'long' ? 'Short' : 'Long') + ' disabled. ';
       text += 'Maximum simultaneous coins: ' + positions + '. Maximum TWE per active side: ' + fields.twe.value + '.\n';
       text += fields.strategy.value === 'both' ? 'Allow EMA Anchor and Trailing Martingale; choose the strategy using measured training results.\n' : 'Use ' + (fields.strategy.value === 'ema_anchor' ? 'EMA Anchor' : 'Trailing Martingale') + '.\n';
       text += 'HSL: ' + (fields.hsl.value === 'source' ? 'preserve the starting configuration setting' : fields.hsl.value) + '.\n';
-      text += 'Use exactly ' + timeframeCount + ' independent, non-overlapping CPU training timeframes (inclusive UTC dates), equally weighted:\n' + trainingWindows.map(function (value, index) { return (index + 1) + '. ' + value; }).join('\n') + '\nKeep these training windows and comparison conditions fixed across all rounds.\n';
+      text += 'Use exactly ' + timeframeCount + ' independent, non-overlapping ' + (version === 'v9' ? '' : 'CPU ') + 'training timeframes (inclusive UTC dates), equally weighted:\n' + trainingWindows.map(function (value, index) { return (index + 1) + '. ' + value; }).join('\n') + '\nKeep these training windows and comparison conditions fixed across all rounds.\n';
       var holdoutWindow=reviewed.windows.find(function(w){return w.role==='holdout';});
       text += holdoutWindow ? 'Use holdout: enabled. Holdout: '+holdoutWindow.start_date+' → '+holdoutWindow.end_date+'. Always run Holdout and Full Time Range backtests as independent user-only background reports for validated training candidates. Start the next optimization round without waiting for these reports. Never expose their results to AI training, adaptive search, historical advice or incumbent selection. Prior use in another Loop must not block these reports.\n' : 'Use holdout: disabled. Create no holdout validation. Always run Full Time Range as an independent user-only background report; never expose its results to AI training, adaptive search or incumbent selection.\n';
-      text += 'For preview_pb8_scenario_template and the optimizer save proposal, pass scenario_template with template="ai_loop_windows" and the following exact reviewed parameters. Do not regenerate or change any window. Keep the full period in backtest.start_date/end_date; use only training scenarios and reducer={"default":"mean"}; set optimize.write_all_results=true.\nPBGUI_LOOP_WINDOWS_V1:'+JSON.stringify(reviewed)+'\n';
-      text += '\nComplete ' + rounds + ' sequential rounds with ' + fields.proxy.value + ' completed GPU proxy evaluations per round. Execution: ' + (fields.execution.value === 'vast' ? 'Vast GPU' : 'existing GPU worker') + '. Time limit: ' + fields.hours.value + ' hours.\n';
+      text += 'For ' + (version === 'v9' ? 'preview_optimizer_scenario_template' : 'preview_pb8_scenario_template') + ' and the optimizer save proposal, pass scenario_template with template="ai_loop_windows" and the following exact reviewed parameters. Do not regenerate or change any window. Keep the full period in backtest.start_date/end_date; use only training scenarios and reducer={"default":"mean"}; set optimize.write_all_results=true.\nPBGUI_LOOP_WINDOWS_V1:'+JSON.stringify(reviewed)+'\n';
+      text += '\nComplete ' + rounds + ' sequential rounds with ' + fields.proxy.value + (version === 'v9' ? ' completed native GPU candidates' : ' completed GPU proxy evaluations') + ' per round. Execution: ' + (fields.execution.value === 'vast' ? 'Vast GPU' : 'existing GPU worker') + '. Time limit: ' + fields.hours.value + ' hours.\n';
       if (fields.execution.value === 'vast') text += 'Rental budget: USD ' + fields.budget.value + '; maximum hourly price: USD ' + fields.hourly.value + '.\n';
-      text += 'Store these as technical Loop settings: max_rounds=' + rounds + ', max_runs=' + rounds + ', max_validations=' + fields.validations.value + ', parallel=1, run_limit_mode="proxy", run_proxy=' + fields.proxy.value + ', hours=' + fields.hours.value + ', execution="' + fields.execution.value + '".\n';
-      text += 'Maximum TWE is an upper ceiling, not a fixed search value. Store goals.max_twe=' + fields.twe.value + ' and choose the positive exposure search interval freely below or at that ceiling. Explain the interval and justify fixing TWE for a controlled experiment. Choose how many distinct Pareto candidates deserve independent CPU training validation in each round within the total budget of ' + fields.validations.value + ' validation jobs, including the baseline. There is no per-round candidate cap. Explain coverage, duplicate avoidance and allocation to future rounds. Holdout and Full Time Range reports do not consume this training budget.\n';
+      text += 'Store these as technical Loop settings: max_rounds=' + rounds + ', max_runs=' + rounds + ', max_validations=' + fields.validations.value + ', parallel=1, ' + (version === 'v9' ? 'run_limit_mode="iters", run_iters=' : 'run_limit_mode="proxy", run_proxy=') + fields.proxy.value + ', hours=' + fields.hours.value + ', execution="' + fields.execution.value + '".\n';
+      if (version === 'v9') text += 'Set optimize.iters to this native per-round candidate budget. Count completed PB9 candidates, not scenario replay rows or PB8 proxy evaluations. Independent training backtests compare selected candidates separately; they are not a CPU-validation stage of the GPU optimizer.\n';
+      text += 'Maximum TWE is an upper ceiling, not a fixed search value. Store goals.max_twe=' + fields.twe.value + ' and choose the positive exposure search interval freely below or at that ceiling. Explain the interval and justify fixing TWE for a controlled experiment. Choose how many distinct Pareto candidates deserve ' + comparison + ' in each round within the total budget of ' + fields.validations.value + ' validation jobs, including the baseline. There is no per-round candidate cap. Explain coverage, duplicate avoidance and allocation to future rounds. Holdout and Full Time Range reports do not consume this training budget.\n';
       var objectiveText = fields.objective.value === 'custom' ? fields.custom.value.trim() :
         fields.objective.value === 'ai' ? 'Find configurations with convincing return within the requested risk limits. Choose and explain suitable measurable evaluation criteria from the training evidence and user instructions; no fixed evaluation metric is prescribed.' :
         fields.objective.value === 'adg' ? (version === 'v9' ? 'Seek strong annualized growth using native CAGR. CAGR is not ADG.' : 'Seek strong daily growth. Choose and explain suitable evaluation metrics; no GPU scoring formula is prescribed.') :
         'Seek high total return within the requested risk limits. Choose and explain suitable evaluation metrics; no GPU scoring formula is prescribed.';
       text += '\n' + objectiveText + '\n';
       text += 'Every training report must be complete, liquidation-free and have drawdown ≤' + fields.drawdown.value + '%.\n';
-      text += 'Consult the original manual of the installed PB8 version before choosing evaluation metrics, scoring combinations, limits or bot changes. Investigate different GPU scorings over the experiment program, including simultaneous multi-objective combinations and justified single-objective comparisons. Choose metrics, combinations, objective count, directions, training reducers, scenario bases and experiment order freely from the complete supported GPU catalog. Multiple scoring entries define Pareto objectives, not a weighted sum. No scoring switch or optional-limit change is required in every round. Use controlled comparisons of changed settings; explain hypotheses, tradeoffs, measured CPU training outcomes and uncertainty. Every run must use exactly the user-configured work budget. Replicate, Confirm, shorter screening runs, longer confirmation runs and unchanged repetitions labelled Explore are forbidden. Change Bounds, Limits or Scoring; other changes require an explicitly open user setting, such as an open strategy choice. Never change GPU/performance settings, including population size. Every new trial receives a fresh random controller-owned seed. Never choose, tune or evaluate seeds. Never claim a robust improvement from a single small training increase. Never use exact-only metrics directly in GPU scoring or limits. Preserve explicit user goals and hard safety filters; report untested variants if budgets prevent coverage. Adapt optimizer and bot settings from training evidence. Retain the incumbent unless independent CPU evidence supports a better candidate under the explained criteria.\n';
+      text += 'Consult the original manual of the installed ' + label + ' version before choosing evaluation metrics, scoring combinations, limits or bot changes. Investigate different GPU scorings over the experiment program, including simultaneous multi-objective combinations and justified single-objective comparisons. Choose metrics, combinations, objective count, directions, training reducers, scenario bases and experiment order freely from the complete supported GPU catalog. Multiple scoring entries define Pareto objectives, not a weighted sum. No scoring switch or optional-limit change is required in every round. Use controlled comparisons of changed settings; explain hypotheses, tradeoffs, measured ' + (version === 'v9' ? 'native backtest' : 'CPU training') + ' outcomes and uncertainty. Every run must use exactly the user-configured work budget. Replicate, Confirm, shorter screening runs, longer confirmation runs and unchanged repetitions labelled Explore are forbidden. Change Bounds, Limits or Scoring; other changes require an explicitly open user setting, such as an open strategy choice. Never change GPU/performance settings, including population size. Every new trial receives a fresh random controller-owned seed. Never choose, tune or evaluate seeds. Never claim a robust improvement from a single small training increase. ' + (version === 'v9' ? 'Use only metrics supported by the installed PB9 GPU catalog and validate the native configuration. ' : 'Never use exact-only metrics directly in GPU scoring or limits. ') + 'Preserve explicit user goals and hard safety filters; report untested variants if budgets prevent coverage. Adapt optimizer and bot settings from training evidence. Retain the incumbent unless ' + (version === 'v9' ? 'independent native backtest' : 'independent CPU') + ' evidence supports a better candidate under the explained criteria.\n';
       text += 'Do not stop early because of stagnation. Report any hard limit that prevents completing all ' + rounds + ' rounds.';
       if (fields.notes.value.trim()) text += '\n\nAdditional instructions:\n' + fields.notes.value.trim();
       if (text.length > 8000) { error.textContent = 'Prompt exceeds 8000 characters; reduce timeframe count, additional instructions or the coin selection.'; return; }
@@ -572,7 +600,7 @@
         if (current !== generation || !root.classList.contains('is-open')) return;
         if (window.PBGuiAI.isBusy()) throw new Error('Wait for the current AI turn to finish.');
         persist(); hide();
-        if (version === 'v9') text = text.replace(/PB8/g, 'PB9').replace(/propose_ai_loop/g, 'propose_pb9_ai_loop').replace(/get_ai_loop/g, 'get_pb9_ai_loop').replace(/propose_pb8_optimizer_config/g, 'propose_pb9_optimizer_config') + '\nUse version v9 for optimizer read tools. PB9 uses native Global/Portfolio fields and native metrics; do not use PB8 aliases.';
+        if (version === 'v9') text += '\nUse version v9 for optimizer read tools and propose_pb9_ai_loop/get_pb9_ai_loop for Loop actions. PB9 uses native Global/Portfolio fields and native metrics; do not use PB8 aliases.';
         await window.PBGuiAI.sendLoopPrompt(text);
       } catch (e) {
         sendError = e.message; open(trigger); error.textContent = sendError;

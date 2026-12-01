@@ -185,6 +185,161 @@ def test_native_template_saves_without_suite_and_preserves_null_scenarios(native
     assert not errors
 
 
+@pytest.mark.parametrize('migration', [False, True])
+def test_native_local_save_and_queue_uses_one_request_and_blocks_double_click(native_page, migration):
+    """The local native save/queue endpoint receives current edits without a prior PUT."""
+    page, source, errors, calls, saved = native_page
+    source['pbgui']['execution'] = 'local'
+    queued = []
+    pending = []
+    def queue(route):
+        """Hold the actual queue request while testing duplicate button presses."""
+        if route.request.method == 'POST':
+            queued.append(route.request.post_data_json)
+            pending.append(route)
+        else:
+            route.fulfill(json={})
+    page.route('**/api/optimize-v9/queue', queue)
+    page.locator('#btn-new-config').click()
+    page.wait_for_function("document.getElementById('opted-starting-balance')?.value==='1000'")
+    if migration:
+        page.evaluate("state.editorMigrationReport={status:'fixture migration'}")
+    page.locator('#opted-name').fill('parity')
+    page.locator('#btn-cloud-save-queue').click()
+    page.wait_for_function("document.getElementById('btn-cloud-save-queue').disabled")
+    page.evaluate('saveAndQueue()')
+    assert len(queued) == 1
+    assert len(saved) == int(migration)
+    assert queued[0]['name'] == 'parity'
+    document=saved[0] if migration else queued[0]
+    assert document['config']['backtest']['starting_balance'] == 1000
+    assert document['config']['pbgui']['custom_fixture'] == {'preserve': True}
+    if migration:
+        assert saved[0]['migration_report'] == {'status':'fixture migration'}
+    pending[0].fulfill(json={'ok': True, 'filename': 'fixture-queue'})
+    page.wait_for_function("state.panel==='queue' && !state.editorSaving")
+    assert not errors
+
+
+@pytest.mark.parametrize('target', ['vast', 'local'])
+def test_cloud_queue_edit_preserves_vast_after_reload_and_can_explicitly_switch_local(native_page, target):
+    """Edit the actual cloud row, change TWE and route Save & Queue by the visible target."""
+    page, source, errors, calls, saved = native_page
+    frozen = copy.deepcopy(source)
+    frozen['optimize']['iters'] = 20_000_000
+    frozen['pbgui'].update(execution='vast', optimize_runtime={'convergence_config': {
+        'convergence_enabled':True, 'convergence_min_exact':32768,
+        'convergence_patience':32768, 'convergence_tolerance_pct':0.2}})
+    frozen['optimize']['backend'] = 'gpu'
+    source['pbgui']['execution'] = 'local'
+    source['optimize']['backend'] = 'pymoo'
+    source['optimize']['iters'] = 2048
+    source['pbgui']['optimize_runtime'] = {'convergence_config': {
+        'convergence_enabled':False, 'convergence_min_exact':512,
+        'convergence_patience':512, 'convergence_tolerance_pct':0.25}}
+    jobs=[{'id':'a'*32,'runtime':'pb9','config_name':'parity','status':'completed','kind':'optimize','can_delete':True}]
+    cloud, local = [], []
+    def configs(route):
+        """Keep the named fixture local until the user explicitly saves the edited copy."""
+        if route.request.method == 'GET':
+            route.fulfill(json={'config':copy.deepcopy(source)})
+        else:
+            saved.append(route.request.post_data_json)
+            route.fulfill(json={'ok':True})
+    def cloud_jobs(route):
+        """Expose cloud rows without a provider, rented worker or paid action."""
+        route.fulfill(json={'jobs':jobs,'workers':[],'worker':None,'queue':{},
+            'profile':{'runtime':'pb9','published':True,'revision':'a'*40}})
+    def prepare(route):
+        """Record only the cloud preparation request; no actual job is created."""
+        cloud.append(route.request.post_data_json)
+        job={'id':'b'*32,'runtime':'pb9','config_name':'parity','status':'ready','kind':'optimize'}
+        jobs.append(job)
+        route.fulfill(json=job)
+    def local_queue(route):
+        """Serve the combined native save/queue, preserving its explicit execution target."""
+        if route.request.method == 'POST':
+            payload = route.request.post_data_json
+            if payload.get('config', {}).get('pbgui', {}).get('execution') == 'vast':
+                saved.append(payload)
+                cloud.append({'iterations': payload['config']['optimize']['iters']})
+                job={'id':'b'*32,'runtime':'pb9','config_name':'parity','status':'preparing','kind':'optimize'}
+                jobs.append(job)
+                route.fulfill(json={'ok':True,'execution':'vast','filename':job['id'],'job':job})
+                return
+            local.append(payload)
+        route.fulfill(json={'ok':True,'filename':'fixture-local'})
+    page.route('**/api/optimize-v9/configs/parity', configs)
+    page.route('**/api/vast-v9/jobs', cloud_jobs)
+    page.route('**/api/vast-v9/jobs/' + 'a'*32 + '/config', lambda route:
+        route.fulfill(json={'name':'parity','config':copy.deepcopy(frozen)}))
+    page.route('**/api/vast-v9/jobs/prepare', prepare)
+    page.route('**/api/optimize-v9/queue', local_queue)
+    page.route('**/api/vast-v9/validate-config', lambda route:route.fulfill(json={'valid':True,'errors':[],
+        'metrics':['cagr_fraction_strategy_equity_ew','ulcer_index_fraction_strategy_equity','peak_recovery_max_days_strategy_equity']}))
+    page.locator('.sb-section[data-panel="queue"]').click()
+    page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+    page.wait_for_function("window.PBGuiVast?.queueItems().length===1")
+    page.locator('#queue-tbody [title="Edit config"]').click()
+    page.wait_for_function("document.getElementById('opted-execution')?.value==='vast'")
+    assert page.locator('#opted-opt-backend').input_value() == 'gpu'
+    assert page.locator('#opted-iters').input_value() == '20000000'
+    assert source['pbgui']['execution'] == 'local' and source['optimize']['backend'] == 'pymoo'
+    assert not saved
+    page.locator('[data-native-bound-section="global"] > summary').click()
+    row=page.locator('[id="opt-bound-global.risk.total_wallet_exposure_limit_ratio"]')
+    row.locator('.js-bound-high-chip').click()
+    row.locator('.optimize-bound-chip-input').fill('8')
+    row.locator('.optimize-bound-chip-input').press('Enter')
+    page.reload()
+    page.wait_for_function("document.getElementById('opted-execution')?.value==='vast'")
+    assert page.evaluate('state.editorReturnPanel') == 'queue'
+    assert page.evaluate('collectEditorConfig().config.optimize.bounds.global.risk.total_wallet_exposure_limit_ratio[1]') == 8
+    if target == 'local':
+        page.locator('#opted-execution').select_option('local')
+    page.locator('#btn-cloud-save-queue').click()
+    page.wait_for_function("state.panel==='queue' && !state.editorSaving")
+    assert len(cloud) == int(target == 'vast')
+    assert len(local) == int(target == 'local')
+    if target == 'vast':
+        assert cloud[0]['iterations'] == 20_000_000
+        assert '/api/vast-v9/jobs/prepare' not in calls
+    document=saved[0] if target == 'vast' else local[0]
+    assert document['config']['pbgui']['execution'] == target
+    assert document['config']['optimize']['bounds']['global']['risk']['total_wallet_exposure_limit_ratio'][1] == 8
+    assert document['config']['optimize']['iters'] == 20_000_000
+    assert document['config']['pbgui']['optimize_runtime']['convergence_config'] == frozen['pbgui']['optimize_runtime']['convergence_config']
+    for key in ('scoring','limits','gpu','population_size'):
+        assert document['config']['optimize'].get(key) == frozen['optimize'].get(key)
+    assert document['config']['backtest']['scenarios'] == frozen['backtest']['scenarios']
+    assert not errors
+
+
+def test_queue_show_results_matches_native_config_name_and_survives_reload(native_page):
+    """The real completed-row action finds an envelope-derived name in Results."""
+    page, _, errors, _, _ = native_page
+    name = 'HYPE_ema_anchor_long_bybit_hl_4t1h_nohsl_full'
+    directory = '2026-11-30T12_30_57Z_HYPE_combined_579days_run-fixture'
+    page.route('**/api/optimize-v9/queue', lambda route: route.fulfill(json={'items': [
+        {'filename':'fixture-local','name':name,'status':'complete','exchange':['bybit','hyperliquid']}]}))
+    page.route('**/api/optimize-v9/results', lambda route: route.fulfill(json={'results': [
+        {'path':'/fixture/results/'+directory,'result':directory,'name':name,
+         'pareto_count':3,'has_pareto':True,'mode':'suite','scenario_count':4,'strategy':'ema_anchor'}]}))
+    page.reload()
+    page.wait_for_function('!state.initialLoadPending')
+    page.locator('.sb-section[data-panel="queue"]').click()
+    page.locator('#queue-tbody [title="Show results"]').click()
+    page.wait_for_function("state.panel==='results' && !state.resultsLoading")
+    assert page.locator('#result-search').input_value() == name
+    assert directory in page.locator('#results-tbody').inner_text()
+    assert page.locator('#results-tbody tr[data-path]').count() == 1
+    page.reload()
+    page.wait_for_function("!state.initialLoadPending && state.panel==='results' && !state.resultsLoading")
+    assert page.locator('#result-search').input_value() == name
+    assert directory in page.locator('#results-tbody').inner_text()
+    assert not errors
+
+
 def test_native_launch_controls_import_and_save_without_raw_json(native_page):
     """All new CLI options are editable on the shared page, with exact report bytes."""
     page, source, errors, calls, saved = native_page
@@ -360,6 +515,44 @@ def _open_native_policy(page):
         section.locator('summary').click()
 
 
+def test_native_policy_numbers_reuse_pb8_input_styles_and_steppers(native_page):
+    """Policy number fields retain shared dark form styling and working step buttons."""
+    page, source, errors, calls, saved = native_page
+    page.locator('#btn-new-config').click()
+    page.wait_for_function("document.getElementById('opt9-policy-bot__portfolio__hedge_mode')")
+    page.locator('#opted-bounds-panel').evaluate("node => {const details=node.closest('details'); if(details)details.open=true; node.closest('.expander')?.classList.add('open')}")
+    _open_native_policy(page)
+    for width in (1440, 1000):
+        page.set_viewport_size({'width': width, 'height': 1000})
+        styles = page.evaluate('''() => {
+          const reference=document.getElementById('opted-starting-balance');
+          const style=getComputedStyle(reference);
+          return Array.from(document.querySelectorAll('#opted-runtime-overrides-panel input[data-meta-control="number"]')).map(input=>{
+            const actual=getComputedStyle(input), row=input.closest('.num-stepper');
+            return {background:actual.backgroundColor, referenceBackground:style.backgroundColor,
+              height:input.getBoundingClientRect().height, referenceHeight:reference.getBoundingClientRect().height,
+              buttonHeights:Array.from(row.querySelectorAll('button')).map(button=>button.getBoundingClientRect().height),
+              fits:input.getBoundingClientRect().right<=row.getBoundingClientRect().right,
+              formGroup:!!input.closest('.form-group')};
+          });
+        }''')
+        assert styles
+        for actual in styles:
+            assert actual['background'] == actual['referenceBackground'], actual
+            assert actual['height'] == actual['referenceHeight'], actual
+            assert actual['buttonHeights'] == [actual['height'], actual['height']], actual
+            assert actual['fits'] and actual['formGroup'], actual
+    field=page.locator('#opt9-policy-bot__global__forager__score_hysteresis_margin')
+    original=float(field.input_value())
+    step=float(field.get_attribute('step'))
+    field.locator('..').locator('button').nth(1).click()
+    assert float(field.input_value()) == pytest.approx(original+step)
+    assert page.evaluate('collectEditorConfig().config.bot.global.forager.score_hysteresis_margin') == pytest.approx(original+step)
+    field.locator('..').locator('button').nth(0).click()
+    assert float(field.input_value()) == pytest.approx(original)
+    assert not errors
+
+
 def test_native_policy_matches_pb8_checkbox_layout_and_label_help(native_page):
     """Compare real shared PB8 markup and native policy geometry at two widths."""
     page, source, errors, calls, saved = native_page
@@ -511,6 +704,51 @@ def test_native_can_add_and_remove_short_overrides_for_shared_ranges(native_page
 
 
 @pytest.mark.parametrize('scope', ['global', 'long', 'short'])
+def test_native_twe_mouse_drag_grows_past_current_range_and_saves(native_page, scope):
+    """Actual pointer dragging expands TWE above 2.0 without typing an endpoint."""
+    page, source, errors, calls, saved = native_page
+    source['optimize']['bounds']['global']['risk']['total_wallet_exposure_limit_ratio'] = [0.5, 2.0, 0.01]
+    page.locator('#btn-new-config').click()
+    page.wait_for_function("document.getElementById('opted-starting-balance')?.value==='1000'")
+    key=f'{scope}.risk.total_wallet_exposure_limit_ratio'
+    if scope != 'global':
+        page.get_by_role('combobox', name=f'{scope.title()} bound parameter').select_option(key)
+        page.get_by_role('button', name=f'Add {scope.title()} bound override').click()
+    else:
+        page.locator('[data-native-bound-section="global"] > summary').click()
+    row=page.locator('[id="opt-bound-' + key + '"]')
+    previous=2.0
+    for _ in range(2):
+        row.scroll_into_view_if_needed()
+        geometry=row.locator('.js-bound-range-high').evaluate('''input=>{
+          const rect=input.getBoundingClientRect();
+          return {start:rect.left+8+(Number(input.value)-Number(input.min))/(Number(input.max)-Number(input.min))*(rect.width-16),
+            end:rect.left+rect.width*0.98, y:rect.top+rect.height/2, max:Number(input.max)};
+        }''')
+        page.mouse.move(geometry['start'],geometry['y'])
+        page.mouse.down()
+        page.mouse.move(geometry['end'],geometry['y'],steps=8)
+        assert float(row.locator('.js-bound-range-high').get_attribute('max')) == geometry['max']
+        page.mouse.up()
+        current=page.evaluate(f"collectEditorConfig().config.optimize.bounds.{scope}.risk.total_wallet_exposure_limit_ratio")
+        assert current[0] == 0.5
+        assert current[1] > previous
+        previous=current[1]
+        assert float(row.locator('.js-bound-range-high').get_attribute('max')) > previous
+    page.wait_for_timeout(450)
+    page.reload()
+    page.wait_for_function("document.getElementById('opted-starting-balance')?.value==='1000'")
+    assert page.evaluate(f"collectEditorConfig().config.optimize.bounds.{scope}.risk.total_wallet_exposure_limit_ratio") == current
+    assert page.evaluate('optimizeBoundRangeIntentDrag') is None
+    page.locator('#opted-name').fill('parity')
+    page.locator('#btn-cloud-save').click()
+    page.wait_for_function("document.getElementById('btn-cloud-save')?.disabled===false")
+    assert len(saved) == 1
+    assert saved[0]['config']['optimize']['bounds'][scope]['risk']['total_wallet_exposure_limit_ratio'] == current
+    assert not errors
+
+
+@pytest.mark.parametrize('scope', ['global', 'long', 'short'])
 @pytest.mark.parametrize('step', [0, 0.01])
 def test_native_twe_typed_endpoints_expand_save_and_restore(native_page, scope, step):
     """Real TWE chip edits exceed 1.5 on every scope and retain the saved range."""
@@ -551,6 +789,36 @@ def test_native_twe_typed_endpoints_expand_save_and_restore(native_page, scope, 
     page.wait_for_function("document.getElementById('btn-cloud-save')?.disabled===false")
     assert len(saved) == 1
     assert saved[0]['config']['optimize']['bounds'][scope]['risk']['total_wallet_exposure_limit_ratio'] == expected
+    assert not errors
+
+
+def test_all_native_bound_pickers_use_shared_dark_control_styles(native_page):
+    """All four bound pickers match shared input colors, height and available width."""
+    page, source, errors, calls, saved = native_page
+    page.locator('#btn-new-config').click()
+    page.wait_for_function("document.getElementById('opted-starting-balance')?.value==='1000'")
+    page.locator('#opted-bounds-panel').evaluate("node => {const details=node.closest('details'); if(details)details.open=true; node.closest('.expander')?.classList.add('open'); node.querySelectorAll('details').forEach(item=>item.open=true);}")
+    for width in (1440, 1000):
+        page.set_viewport_size({'width': width, 'height': 1000})
+        styles=page.evaluate('''() => {
+          const reference=document.getElementById('opted-starting-balance');
+          const style=getComputedStyle(reference);
+          return Array.from(document.querySelectorAll('select[data-bound-override-source]')).map(select=>{
+            const actual=getComputedStyle(select), row=select.closest('.bounds-override-controls');
+            const button=row.querySelector('button'), rect=select.getBoundingClientRect();
+            return {scope:select.dataset.boundOverrideSource, background:actual.backgroundColor,
+              referenceBackground:style.backgroundColor, color:actual.color, referenceColor:style.color,
+              height:rect.height, referenceHeight:reference.getBoundingClientRect().height,
+              buttonHeight:button.getBoundingClientRect().height,
+              fits:rect.right<=button.getBoundingClientRect().left && button.getBoundingClientRect().right<=row.getBoundingClientRect().right+1};
+          });
+        }''')
+        assert {item['scope'] for item in styles} == {'global', 'portfolio', 'long', 'short'}
+        for actual in styles:
+            assert actual['background'] == actual['referenceBackground'], actual
+            assert actual['color'] == actual['referenceColor'], actual
+            assert actual['height'] == actual['referenceHeight'] == actual['buttonHeight'], actual
+            assert actual['fits'], actual
     assert not errors
 
 
@@ -1181,4 +1449,46 @@ def test_runtime_update_link_targets_local_master_and_preserves_mount(native_pag
     page.evaluate("BASE_PREFIX='/mounted'; optimizeEditorAdapter.configureUi();")
     assert link.get_attribute('href') == '/mounted/api/vps-manager/main_page#master'
     assert not saved
+    assert not errors
+
+
+def test_native_loop_ready_cloud_log_opens_before_rental(native_page):
+    """An owned prepared Loop job opens the shared log window before worker log creation."""
+    page, source, errors, calls, saved = native_page
+    loop_id, operation, cloud_id = 'a' * 32, 'b' * 32, 'c' * 32
+    job = dict(kind='optimizer', operation=operation, name='Prepared native job', round=0,
+               status='queued', log_available=True, execution='vast', created_at=1700000000)
+    run = dict(id=loop_id, name='Prepared Loop', status='running', phase='optimize', round=0,
+               ended=False, created_at=1700000000, started_at=1700000000, deadline=2000000000,
+               settings={'config_name':'fixture','execution':'vast','goals':{}},
+               jobs=[job], observer_jobs=[], history=[], cycles=[], observer_enabled=True)
+    def loop_route(route):
+        """Return only synthetic owner-bound Loop and cloud state."""
+        path = urlsplit(route.request.url).path
+        if path.endswith('/log-target'):
+            route.fulfill(json={'id':cloud_id,'cloud':True,'name':job['name'],'kind':'optimizer'})
+        elif path.endswith('/rental'):
+            route.fulfill(json={'rental':None})
+        elif path.endswith('/' + loop_id):
+            route.fulfill(json=run)
+        elif path.endswith('/loops'):
+            route.fulfill(json={'loops':[run]})
+        elif path.endswith('/configs'):
+            route.fulfill(json={'configs':[]})
+        elif path.endswith('/options'):
+            route.fulfill(json={'configs':['fixture'],'profiles':[],'providers':{},'presets':[]})
+        else:
+            route.fulfill(json={})
+    page.route('**/api/optimize-v9/loops**', loop_route)
+    page.route('**/api/vast-v9/jobs', lambda route: route.fulfill(json={
+        'jobs':[dict(id=cloud_id,config_name=job['name'],runtime='pb9',status='ready',
+                     loop_id=loop_id,has_log=False,has_provider_log=False,exact_completed=0)],
+        'workers':[], 'worker':None, 'queue':{}, 'supervision_available':True,
+        'profile':{'runtime':'pb9','published':True,'revision':'1'*40}}))
+    page.goto('http://native.test/api/optimize-v9/main_page?loop_id=' + loop_id + '#loops-queue')
+    action = page.locator('#loops-queue-table tr[data-key="' + loop_id + '"]').get_by_role('button',name='Log',exact=True)
+    action.click()
+    page.wait_for_function("document.querySelector('#log-panel').classList.contains('visible')")
+    assert page.locator('#log-panel').is_visible()
+    assert 'Prepared native job' in page.locator('#log-panel-title').inner_text()
     assert not errors

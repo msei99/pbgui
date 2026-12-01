@@ -99,8 +99,9 @@ class LoopBackend:
         config.setdefault('pbgui', {})['execution'] = 'vast' if settings['execution'] == 'vast' else 'local'
         config = fresh_optimizer_config(config)
         if self.profile.native:
-            from pb9_loop_policy import initial_goals
+            from pb9_loop_policy import initial_goals, default_gpu_policy
             initial_goals(config, settings)
+            default_gpu_policy(config, settings)
         else:
             goals = settings['goals']
             use_config = goals['direction'] == 'config'
@@ -171,10 +172,12 @@ class LoopBackend:
         try:
             if self.profile.native:
                 from pb9_config import get_pb9_optimize_cloud_plan
-                plans = get_pb9_optimize_cloud_plan(config, *opt.native.options(), cancel_event=opt.native.stop_flag())['data_plans']
+                plan_config = copy.deepcopy(config)
+                plan_config.pop('pbgui', None)
+                plans = get_pb9_optimize_cloud_plan(plan_config, *opt.native.options(), cancel_event=opt.native.stop_flag())['data_plans']
                 shards = []
                 for plan in plans:
-                    shards.extend(select_shards(plan, Path(get_market_data_root_dir()), self.root / 'data/coindata', warmup_minutes=plan['warmup_minutes']))
+                    shards.extend(select_shards(plan, Path(get_market_data_root_dir()), self.root / 'data/coindata', warmup_minutes=[plan['warmup_minutes']]))
                 shards = list({str(path): (path, relative) for path, relative in shards}.values())
             else:
                 shards = select_shards(config, Path(get_market_data_root_dir()), self.root / 'data/coindata')
@@ -288,7 +291,11 @@ class LoopBackend:
                 raise ValueError('AI Loop optimizers require a fresh random population')
             validate_change(record, config, overrides)
             prepared = opt._save_config_bundle(name, config, override_payloads=overrides, preserve_hsl_runtime_overrides=True)
-            validate_change(record, prepared, overrides)
+            if self.profile.native:
+                from pb9_loop_policy import validate_prepared_optimizer
+                validate_prepared_optimizer(record, job, prepared, overrides)
+            else:
+                validate_change(record, prepared, overrides)
             if job.get('research'):
                 from pb8_loop_research import execution_check
                 execution_check(config, prepared, overrides)
@@ -408,7 +415,7 @@ class LoopBackend:
             def waiting(self, loop_id=None):
                 return super().waiting(record['id'])
         scoped = ScopedQueue(queue.store)
-        offer = select_offer(scoped, settings)
+        offer = select_offer(scoped, settings, **({'runtime': 'pb9'} if self.profile.native else {}))
         self.authorized(record)
         scoped.start(offer, settings['hours'], settings['budget'], settings['idle_seconds'],
                      loop_id=record['id'], loop_owner=record['owner'], loop_limits=settings, **({'runtime': 'pb9'} if self.profile.native else {}))

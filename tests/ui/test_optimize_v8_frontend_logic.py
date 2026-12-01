@@ -2247,10 +2247,12 @@ def test_home_returns_queue_opened_editor_to_queue() -> None:
           editorLastConfig: {{}}
         }};
         let selectedPanel = '';
+        let dragStopped = false;
         const window = {{PBGuiEditorShared: {{clearFixedValidationStatus() {{}}}}}};
         const _optOhlcvPreflightController = null;
         function updateOptimizeEditorUrl() {{}}
         function editorVisible() {{ return true; }}
+        function stopOptimizeBoundRangeIntentDrag() {{ dragStopped = true; }}
         function el(id) {{ return nodes[id]; }}
         function resetOptimizeEditorUiState() {{}}
         function setOptBotParamStatus() {{}}
@@ -2259,6 +2261,7 @@ def test_home_returns_queue_opened_editor_to_queue() -> None:
         {close_source}
 
         closeEditor();
+        assert.equal(dragStopped, true);
         assert.equal(selectedPanel, 'queue');
         assert.equal(state.editorQueueFilename, '');
         assert.equal(state.editorReturnPanel, 'configs');
@@ -2534,6 +2537,8 @@ def test_pb9_catalog_bounds_use_native_limits_and_allow_wider_manual_ranges() ->
             assert.equal(getOptimizeBoundRequiredMax(key), Number.isFinite(domain.maximum) ? domain.maximum : null);
             const range=metadata.bound_catalog[key] || [1,2];
             const meta=getOptimizeBoundMeta(key,range[0],range[1],range[2]);
+            if (Number.isFinite(domain.minimum)) assert.ok(meta.min >= domain.minimum,key);
+            if (Number.isFinite(domain.maximum)) assert.ok(meta.max <= domain.maximum,key);
             const low=Number.isFinite(domain.minimum) ? Math.max(range[0],domain.minimum) : range[0];
             const high=Number.isFinite(domain.maximum) ? Math.min(range[1],domain.maximum) : range[1];
             const entry={{key,meta,lowValue:low,highValue:Math.max(low,high),stepValue:0}};
@@ -3235,6 +3240,7 @@ def test_pareto_metric_columns_are_configurable_and_never_empty() -> None:
         {functions}
         const rows = [{{summary: {{gain: 37, drawdown_worst: 0.12, sharpe_ratio: 0.14}}}}];
         assert.deepEqual(getParetoSummaryKeys(rows), ['gain', 'drawdown_worst']);
+        assert.deepEqual(getParetoSummaryKeys([{{summary: {{gain: 37}}}}]), ['gain', 'drawdown_worst']);
         setParetoMetricColumns(['sharpe_ratio'], false);
         assert.deepEqual(getParetoSummaryKeys(rows), ['sharpe_ratio']);
         assert.equal(state.paretoSortKey, 'name');
@@ -3243,6 +3249,43 @@ def test_pareto_metric_columns_are_configurable_and_never_empty() -> None:
         """
     )
     _run_node(script)
+
+
+def test_native_drawdown_column_renders_value_and_preserves_missing_selection() -> None:
+    """Render the shared table in Chromium with a native value and an unavailable value."""
+    page = (ROOT / 'frontend/v7_optimize.html').read_text()
+    functions = '\n'.join(_page_function(page, name) for name in (
+        'getParetoSummaryKeys', 'formatParetoMetricValue', 'paretoHeaderLabel',
+        'paretoSortIndicator', 'renderParetoTableHead', 'renderParetos'))
+    _run_node(textwrap.dedent(f"""
+        const assert = browserAssert;
+        document.body.innerHTML = '<table><thead id="paretos-thead"></thead><tbody id="paretos-tbody"></tbody></table><span id="pareto-result-chip"></span>';
+        const metric = 'drawdown_max_fraction_strategy_equity';
+        const PARETO_SUMMARY_ORDER = [];
+        const METRIC_PILL_LABELS = {{}};
+        const optimizeEditorAdapter = {{isV8: true, isV9: true}};
+        const state = {{paretos: [{{path: 'candidate', name: 'Candidate', summary: {{[metric]: 0.25}}}}],
+          selectedResultPath: 'suite', selectedResultName: 'Suite', selectedParetos: new Set(['candidate']),
+          paretoMetricColumns: [metric], paretoSortKey: 'name', paretoSortDir: 'asc'}};
+        function el(id) {{ return document.getElementById(id); }}
+        function escapeHtml(value) {{ const node = document.createElement('span'); node.textContent = String(value); return node.innerHTML; }}
+        function renderParetoToolbar() {{}}
+        function updateParetoSelectionUi() {{}}
+        function updateMetaCounts() {{}}
+        function sortParetos(items) {{ return items; }}
+        function formatIso(value) {{ return value || ''; }}
+        {functions}
+        renderParetos();
+        assert.equal(document.querySelector('[data-sort-key="summary:' + metric + '"]').textContent.startsWith(metric), true);
+        assert.equal(document.querySelector('.pareto-metric-cell').textContent, '0.2500');
+        state.paretos[0].summary = {{}};
+        renderParetos();
+        assert.equal(document.querySelectorAll('.pareto-metric-cell').length, 1);
+        assert.equal(document.querySelector('.pareto-metric-cell').textContent, '-');
+        assert.equal(document.querySelector('#paretos-tbody tr').classList.contains('selected'), true);
+        assert.equal(state.selectedParetos.has('candidate'), true);
+        document.body.innerHTML = '';
+    """))
 
 
 def test_pareto_metric_catalog_is_lazy_batched_and_dom_cached() -> None:

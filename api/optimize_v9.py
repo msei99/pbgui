@@ -22,6 +22,46 @@ SERVICE = 'OptimizeV9'
 class NativeOptimizeEngine(OptimizeEngine):
     """Change native schema/config hooks while sharing queue, results and controls."""
 
+    def _suite_metric_payload(self, data):
+        """Complete display statistics from all native scenario values without rewriting results."""
+        import math
+        import statistics
+        metrics, labels = super()._suite_metric_payload(data)
+        if not labels or len(set(labels)) != len(labels):
+            return metrics, labels
+        projected = dict(metrics)
+        reducers = {'mean': statistics.fmean, 'min': min, 'max': max,
+                    'std': statistics.pstdev, 'median': statistics.median}
+        for name, metric in metrics.items():
+            if not isinstance(metric, dict):
+                continue
+            scenarios = metric.get('scenarios')
+            stats = metric.get('stats', {})
+            if not isinstance(scenarios, dict) or set(scenarios) != set(labels) or not isinstance(stats, dict):
+                continue
+            values = [scenarios[label] for label in labels]
+            if any(type(value) not in (int, float) for value in values):
+                continue
+            try:
+                values = [float(value) for value in values]
+            except OverflowError:
+                continue
+            if not all(math.isfinite(value) for value in values):
+                continue
+            completed = dict(stats)
+            for key, reduce in reducers.items():
+                if key in stats or key in metric or (key == 'mean' and 'aggregated' in metric):
+                    continue
+                try:
+                    value = float(reduce(values))
+                except (ArithmeticError, ValueError):
+                    continue
+                if math.isfinite(value):
+                    completed[key] = value
+            if completed != stats:
+                projected[name] = {**metric, 'stats': completed}
+        return projected, labels
+
     def _config_compatibility_error(self, config):
         """Keep retired configs visible and deletable, without invoking native code."""
         from pb9_config_helper import incompatible_pb9_layout, INCOMPATIBLE_PB9_MESSAGE
@@ -157,6 +197,15 @@ class NativeOptimizeEngine(OptimizeEngine):
         metrics = [] if any(item.get('path') == 'worker' for item in errors) else self.native.metadata()['scoring']['metrics']
         return {'config_valid':config_valid,'valid':not errors,'errors':errors,'warnings':[],
                 'metrics':metrics,**profile}
+
+    def _prepare_cloud_queue(self, name, config, source_hash):
+        """Admit the just-saved snapshot once, then use the shared owned export executor."""
+        from api.vast import PrepareJobRequest, _queue_preparation_snapshot
+        opt = config.get('optimize') or {}
+        workers = (opt.get('gpu') or {}).get('exact_workers') or opt.get('n_cpus') or 4
+        body = PrepareJobRequest(config_name=name, iterations=opt.get('iters', 512), workers=workers,
+                                 use_adg=False)
+        return _queue_preparation_snapshot(body, config, source_hash, runtime='pb9')
 
     def _effective_optimize_value(self,config,key,default=None):
         """Use native metadata defaults only when an authored value is omitted."""
@@ -402,7 +451,9 @@ def _operation(operation, cancel, payload):
         args['body'] = envelope.get('body')
     token = REQUEST_CANCEL.set(cancel)
     try:
-        return getattr(engine, name)(**args)
+        from pb9_config import pb9_validation_scope
+        with pb9_validation_scope():
+            return getattr(engine, name)(**args)
     except PB9ConfigError as exc:
         raise _native_http_error(exc) from None
     finally:

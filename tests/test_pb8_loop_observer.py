@@ -497,6 +497,48 @@ def test_report_duration_uses_native_completion_not_delayed_collection(record, m
     assert job['ended_at'] == 130 if completed_at == 130 else job['ended_at'] >= before
 
 
+def test_completed_native_summaries_recover_without_launching_backtests(record, monkeypatch):
+    """Recollect saved native summaries once without preparing, starting or stopping simulations."""
+    store, row = record
+    row = reference(store, row)
+    backend = Backend()
+    observer = ObserverJobs(store, backend, owned_thread)
+    row = observer.plan(row)
+
+    def complete(current):
+        """Simulate older completed native reports whose GUI summaries predate native metrics."""
+        for job in current['observer_jobs']:
+            job.update(status='complete', started=True, report_done=True,
+                       backend={'execution': 'validation', 'id': job['operation']},
+                       config={**job['config'], 'config_version': 'v9.0.0'}, metrics={'drawdown': None})
+
+    row = store.update(OWNER, row['id'], complete)
+    monkeypatch.setattr(backend, 'poll', lambda *_: {'status': 'complete', 'started': True})
+    collected = []
+
+    def collect(current, job):
+        """Read retained native observations without provider access."""
+        collected.append(job['operation'])
+        return {'reports': 1, 'per_report': [{'cagr_fraction_strategy_equity': .8,
+                'drawdown_max_fraction_strategy_equity': .25}],
+                'assessment': {'simulation_complete': True, 'comparable': True, 'hard_targets_met': True}}
+
+    def forbidden(*args):
+        """Fail on any simulation lifecycle mutation during recovery."""
+        pytest.fail('Completed report recovery must not launch or stop a backtest')
+
+    monkeypatch.setattr(backend, 'observations', collect)
+    for name in ('prepare', 'start', 'stop', 'poll'):
+        monkeypatch.setattr(backend, name, forbidden)
+    asyncio.run(observer.tick(row, allow_launch=False))
+    result = store.read(OWNER, row['id'])
+    assert len(collected) == len(row['observer_jobs'])
+    assert all(job['metric_summary_version'] == 2 and job['metrics']['cagr'] == .8
+               and job['metrics']['drawdown'] == .25 for job in result['observer_jobs'])
+    asyncio.run(observer.tick(result, allow_launch=False))
+    assert len(collected) == len(row['observer_jobs'])
+
+
 def test_training_collection_has_own_bounded_cycle_amid_planned_report_backlog(record):
     """Completed native jobs need not wait for every newly planned report to launch."""
     store, row = record

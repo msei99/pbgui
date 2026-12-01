@@ -720,8 +720,8 @@ class WorkerConnection:
         state = self.store.read(self.identifier)
         if not state.get('loop_id') or state.get('kind') == 'calibration':
             return None
-        from pb8_loop_store import LoopStore
-        record = LoopStore(self.store.root.parent / 'loop_optimizer').read(
+        from loop_runtime import store_for_job
+        record = store_for_job(PROJECT, state).read(
             state['loop_owner'], state['loop_id'], fields={'settings', 'jobs'})
         settings = record['settings']
         if settings.get('run_limit_mode') != 'proxy':

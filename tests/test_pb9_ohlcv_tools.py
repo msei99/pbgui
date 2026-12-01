@@ -1,4 +1,5 @@
 """Offline PB9 OHLCV adapters and shared helper ownership, without user data."""
+import asyncio
 import copy
 import json
 import os
@@ -270,6 +271,103 @@ def test_online_probe_never_writes_through_published_metadata_links(tmp_path,mon
         assert probe.build(config,tmp_path/'repo',work=work)['runtime']=='pb9'
     assert calls==([True,False] if fallback and not offline else [True])
     assert public.read_text()=='published'
+
+
+@pytest.mark.parametrize('status', ['store_complete', 'missing_local', 'blocked_by_persistent_gap'])
+@pytest.mark.parametrize('start_dates', [False, True])
+def test_native_catalog_contract_in_shared_readiness_reader(tmp_path, status, start_dates):
+    """Read native catalogs through the real shared report, retaining status and date facts."""
+    from datetime import datetime, timezone
+    from functools import partial
+    from types import SimpleNamespace
+    from api.pb8_ohlcv_runtime_helper import _build
+    from pb9_ohlcv_probe import _plan_catalog_range
+
+    catalog_path = tmp_path / 'caches/ohlcvs/catalog.sqlite'
+    catalog_path.parent.mkdir(parents=True)
+    catalog_path.write_bytes(b'read-only catalog sentinel')
+    catalog = object()
+    calls, closed = [], []
+    first = 1735689600000  # 2025-01-01 UTC.
+
+    def planner(*, catalog, exchange, timeframe, symbol, start_ts, end_ts):
+        """Match PB9's strict native signature, which has no legacy_root argument."""
+        calls.append((catalog, exchange, timeframe, symbol, start_ts, end_ts))
+        gaps = (SimpleNamespace(start_ts=first, end_ts=first + 60000, reason='confirmed', retry_count=3),) if status == 'blocked_by_persistent_gap' else ()
+        return SimpleNamespace(status=status, bounds=(first, 1738368000000), persistent_gaps=gaps)
+
+    class Manager:
+        """Resolve synthetic cached markets without creating a client or writing a file."""
+        cc = None
+        markets = {'HYPE/USDT:USDT': {}}
+
+        def __init__(self, exchange, *args, **kwargs):
+            """Keep only the requested exchange for cleanup verification."""
+            self.exchange = exchange
+
+        async def load_markets(self):
+            """The synthetic metadata is already present."""
+
+        def has_coin(self, coin):
+            """Offer only the explicitly selected fixture coin."""
+            return coin == 'HYPE'
+
+        def get_symbol(self, coin):
+            """Return a canonical synthetic linear market."""
+            return 'HYPE/USDT:USDT'
+
+        def load_first_timestamp(self, coin):
+            """Resolve listing history locally, without a network request."""
+            return first
+
+        async def aclose(self):
+            """Record the reader closing every exchange manager."""
+            closed.append(self.exchange)
+
+    def require(config, path):
+        """Read only fields present in this isolated configuration."""
+        for key in path.split('.'):
+            config = config[key]
+        return config
+
+    async def format_coins(*args):
+        """Identifiers are already canonical in this fixture."""
+
+    modules = {
+        'prepare_config': lambda config, **kwargs: config,
+        'require_config_value': require, 'require_live_value': lambda *_: None,
+        'format_end_date': lambda value: value,
+        'date_to_ts': lambda value: int(datetime.fromisoformat(value).replace(tzinfo=timezone.utc).timestamp() * 1000),
+        'ts_to_date': lambda value: datetime.fromtimestamp(value / 1000, timezone.utc).isoformat(),
+        'compute_backtest_warmup_minutes': lambda _: 60,
+        'minimum_coin_age_days': lambda _: 0,
+        'approved_sources': lambda _: {'long': ['HYPE']},
+        'format_approved_ignored_coins': format_coins,
+        'to_ccxt_exchange_id': lambda value: value,
+        'to_standard_exchange_name': lambda value: value,
+        'HLCVManager': Manager, 'OhlcvCatalog': lambda path: catalog,
+        'plan_local_symbol_range': planner,
+    }
+    payload = {'pb8_dir': str(tmp_path), 'include_start_date_options': start_dates,
+               'config': {'backtest': {'start_date': '2025-01-03', 'end_date': '2025-02-01',
+                          'exchanges': ['bybit', 'hyperliquid'], 'gap_tolerance_ohlcvs_minutes': 0}}}
+    # The original direct binding reproduces the production failure.
+    with pytest.raises(TypeError, match='legacy_root'):
+        asyncio.run(_build(payload, modules=modules, cache_root=tmp_path / 'caches'))
+    calls.clear()
+    closed.clear()
+    modules['plan_local_symbol_range'] = partial(_plan_catalog_range, planner)
+    report = asyncio.run(_build(payload, modules=modules, cache_root=tmp_path / 'caches'))
+    assert len(calls) == 2 and all(call[0] is catalog for call in calls)
+    assert [call[1] for call in calls] == ['bybit', 'hyperliquid']
+    assert all(call[2:4] == ('1m', 'HYPE/USDT:USDT') for call in calls)
+    assert all(row['counts'][status] == 1 for row in report['exchanges'])
+    assert closed == ['bybit', 'hyperliquid']
+    assert catalog_path.read_bytes() == b'read-only catalog sentinel'
+    if start_dates:
+        assert report['start_date_options']['all_markets']['start_date'] == '2025-01-02'
+    else:
+        assert 'start_date_options' not in report
 
 
 def test_prepared_dataset_is_reported_as_native_validation_not_raw_candle_failure(tmp_path):

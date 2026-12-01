@@ -3264,7 +3264,7 @@
       var group = document.createElement('div');
       group.className = 'form-group meta-field' + (entry.kind === 'json' ? ' span-4' : '');
       if (opts.booleanLayout === 'label-above') {
-        group.classList.remove('form-group');
+        if (entry.kind === 'boolean') group.classList.remove('form-group');
         group.classList.add('runtime-override-field');
       }
       if (item.span) group.style.gridColumn = 'span ' + item.span;

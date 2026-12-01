@@ -86,7 +86,14 @@ def begin(loops, queue, owner, source_id, target_id, *, expected_worker=None, ex
             raise VastError('Replacement must be a queued Vast Loop', 409)
         if target['settings'].get('vast') != source['settings'].get('vast'):
             raise VastError('Replacement must preserve the reviewed Vast rental limits', 409)
-        if target['initial_config']['backtest'].get('offline') is not True:
+        from loop_runtime import for_record
+        profile = for_record(target)
+        if (for_record(source).version != profile.version
+                or worker.get('runtime', 'pb8') != profile.label.lower()):
+            raise VastError('Replacement Loop and worker runtimes differ', 409)
+        # PB9 cloud export freezes its private candle bundle offline. Its local
+        # baseline must retain the authored source/cache acquisition policy.
+        if not profile.native and target['initial_config']['backtest'].get('offline') is not True:
             raise VastError('Replacement requires offline inputs', 422)
         from vast_worker_compatibility import worker_compatibility_errors
         intent = queue.store.read(worker['id'], 'intent.json')

@@ -1372,15 +1372,16 @@ class OptimizeEngine:
             return {}
         return self._load_override_payloads(config, result_dir)
 
-    def _restore_result_window_plan(self, result_dir: Path, config: dict) -> dict:
+    def _restore_result_window_plan(self, result_dir: Path, config: dict, *, template: dict | None=None) -> dict:
         """Reattach result-owned holdouts only after matching the native training suite."""
         path = result_dir / self.VALIDATION_PLAN_FILENAME
-        if not path.exists() and (not path.is_symlink()):
+        if template is None and not path.exists() and (not path.is_symlink()):
             return config
         try:
-            if path.stat().st_size > 256 * 1024:
-                raise ValueError('Validation windows exceed the size limit')
-            template = self.json.loads(self.read_regular_file_nofollow(path, result_dir))
+            if template is None:
+                if path.stat().st_size > 256 * 1024:
+                    raise ValueError('Validation windows exceed the size limit')
+                template = self.json.loads(self.read_regular_file_nofollow(path, result_dir))
             restored = self.copy.deepcopy(config)
             backtest = restored.get('backtest') or {}
             if not backtest.get('suite_enabled'):
@@ -2425,7 +2426,8 @@ class OptimizeEngine:
             if data is None:
                 data = self._all_results_first(result_dir / 'all_results.bin')
         if isinstance(data, dict):
-            base_dir = str((data.get('backtest') or {}).get('base_dir') or '')
+            config = self._extract_result_config(data) or data
+            base_dir = str((config.get('backtest') or {}).get('base_dir') or '')
             if base_dir:
                 return self.PurePath(base_dir).name
         return result_dir.name
@@ -3756,13 +3758,13 @@ class OptimizeEngine:
                     self._validate_optimize_backend(prepared, base_config_path=str(self._config_file(name)))
                     overrides = self._load_override_payloads(prepared, self._config_dir(name))
             if cloud:
-                from vast_jobs import JobStore
                 from vast_provider import VastError
                 try:
-                    opt = prepared.get('optimize') or {}
-                    workers = (opt.get('gpu') or {}).get('exact_workers') or opt.get('n_cpus') or 4
-                    job = JobStore().prepare(name, prepared, source_hash, self.Path(self.PBGDIR) / 'data/ohlcv', self.Path(self.PBGDIR) / 'data/coindata', self._results_root(), opt.get('iters', 512), workers, False)
-                    return {'ok': True, 'filename': job['id'], 'execution': 'vast'}
+                    job = self._prepare_cloud_queue(name, prepared, source_hash)
+                    result = {'ok': True, 'filename': job['id'], 'execution': 'vast'}
+                    if self.version == 'v9':
+                        result['job'] = job
+                    return result
                 except VastError as exc:
                     self._log(self.SERVICE, str(exc), level='WARNING')
                     raise self.HTTPException(status_code=exc.status, detail=str(exc)) from None
@@ -3770,6 +3772,15 @@ class OptimizeEngine:
         except self.PB8ConfigurationError as exc:
             raise self._configuration_error(f'Queueing {self.label} optimize config {name}', exc) from exc
         return self._create_queue_record(name, prepared, options, overrides)
+
+    def _prepare_cloud_queue(self, name: str, config: dict, source_hash: str) -> dict:
+        """Retain the existing PB8 cloud preparation; native profiles can share async export."""
+        from vast_jobs import JobStore
+        opt = config.get('optimize') or {}
+        workers = (opt.get('gpu') or {}).get('exact_workers') or opt.get('n_cpus') or 4
+        return JobStore().prepare(name, config, source_hash, self.Path(self.PBGDIR) / 'data/ohlcv',
+                                 self.Path(self.PBGDIR) / 'data/coindata', self._results_root(),
+                                 opt.get('iters', 512), workers, False)
 
     def _queue_record_for_operation_unlocked(self, operation_id: str) -> dict | None:
         """Return an existing queue result for one persistent idempotency key."""

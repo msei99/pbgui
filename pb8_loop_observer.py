@@ -22,12 +22,13 @@ def display_metrics(observation):
     reports = observation.get('per_report') or [observation.get('metrics') or {}]
     definitions = {
         'gain': (('gain_strategy_eq', 'gain_usd', 'gain'), 'mean'),
-        'drawdown': (('drawdown_worst_strategy_eq', 'drawdown_worst'), 'max'),
-        'recovery_days': (('strategy_eq_recovery_days_max', 'equity_recovery_days_max'), 'max'),
+        'drawdown': (('drawdown_max_fraction_strategy_equity', 'drawdown_worst_strategy_eq', 'drawdown_worst'), 'max'),
+        'recovery_days': (('peak_recovery_max_days_strategy_equity', 'strategy_eq_recovery_days_max', 'equity_recovery_days_max'), 'max'),
         'adg': (('adg_strategy_eq', 'adg'), 'mean'),
-        'sharpe': (('sharpe_ratio_strategy_eq', 'sharpe_ratio'), 'mean'),
-        'sortino': (('sortino_ratio_strategy_eq', 'sortino_ratio'), 'mean'),
+        'sharpe': (('sharpe_ratio_strategy_equity', 'sharpe_ratio_strategy_eq', 'sharpe_ratio'), 'mean'),
+        'sortino': (('sortino_ratio_strategy_equity', 'sortino_ratio_strategy_eq', 'sortino_ratio'), 'mean'),
         'trades': (('n_fills',), 'sum'),
+        'cagr': (('cagr_fraction_strategy_equity',), 'mean'),
     }
     result = {}
     for name, (aliases, reducer) in definitions.items():
@@ -55,7 +56,9 @@ def needs_observer_report(job):
     """Recover old Holdout scores without retrying permanently unreadable reports."""
     return job['status'] in SUCCESS and (not job.get('report_done') or (
         job['kind'] == 'observer_holdout' and not job.get('assessment')
-        and job.get('report_errors', 0) < 3 and not job.get('selection_error')))
+        and job.get('report_errors', 0) < 3 and not job.get('selection_error')) or (
+        str((job.get('config') or {}).get('config_version', '')).startswith('v9.')
+        and job.get('metric_summary_version', 0) < 2 and job.get('report_errors', 0) < 3))
 
 
 def holdout_selection(record, number):
@@ -388,6 +391,16 @@ class ObserverJobs:
             starting = False
             try:
                 current = await self.thread(getattr(self.store, 'read_runtime', self.store.read), record['owner'], record['id'])
+                if job['status'] in SUCCESS and job.get('report_done'):
+                    # Recover display summaries solely from retained artifacts.
+                    # Backend state may already have been cleaned up; never
+                    # re-enter its preparation/start lifecycle for this work.
+                    observation = await self.thread(self.backend.observations, current, job)
+                    record = await self.thread(self.update, current, job, metrics=display_metrics(observation),
+                        metric_summary_version=2, reports=observation.get('reports'),
+                        assessment=copy.deepcopy(observation['assessment']),
+                        simulation_complete=observation['assessment'].get('simulation_complete', False), report_done=True)
+                    continue
                 launch = allow_launch and not poll_only and current['status'] in {'running', 'finishing', 'completed', 'unconfirmed', 'failed', 'stopping', 'stopped'}
                 from pb8_loop_gpu_replacement import open_replacement
                 if open_replacement(current):
@@ -432,6 +445,7 @@ class ObserverJobs:
                 if state['status'] in SUCCESS:
                     observation = await self.thread(self.backend.observations, current, job)
                     record = await self.thread(self.update, current, job, metrics=display_metrics(observation), reports=observation.get('reports'),
+                        metric_summary_version=2,
                         assessment=copy.deepcopy(observation['assessment']),
                         simulation_complete=observation['assessment'].get('simulation_complete', False), report_done=True)
                 elif state['status'] in FINISHED:

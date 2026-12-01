@@ -438,6 +438,7 @@ class LoopOptimizerEngine:
         self.router.get('/{loop_id}/optimizer-configs')(self.optimizer_configs)
         self.router.get('/{loop_id}/best-config')(self.best_config)
         self.router.post('/{loop_id}/deep-search-config')(self.deep_search_config)
+        self.router.post('/{loop_id}/backtest-config')(self.backtest_config)
         self.router.post('/{loop_id}/action')(self.loop_action)
         self.router.post('/{loop_id}/handover')(self.handover_loop)
         self.router.post('/{loop_id}/ai-preview')(self.ai_execution_preview)
@@ -1366,6 +1367,27 @@ class LoopOptimizerEngine:
                                  'assessment': row['best']['assessment'], 'final_validation': row.get('final_validation'),
                                  'status': row['status'], 'provisional': row['status'] != 'completed', 'baseline': row.get('baseline')},
                                 headers={'Cache-Control': 'no-store'})
+        except Exception as exc:
+            raise self._error(exc) from exc
+
+    def _backtest_bundle(self, row, operation):
+        """Copy one owned completed backtest, retaining its exact evaluation period."""
+        job = next((item for item in row.get('jobs', []) + row.get('observer_jobs', [])
+                    if item['operation'] == operation and item.get('kind') in
+                    {'baseline', 'validation', 'holdout', 'observer_holdout', 'observer_full_range'}), None)
+        if not job or job.get('status') not in {'complete', 'completed'} or not isinstance(job.get('config'), dict):
+            raise self.HTTPException(409, 'Select a completed backtest from this Loop')
+        return {'config': self.copy.deepcopy(job['config']),
+                'override_configs': self.copy.deepcopy(job.get('overrides') or {}),
+                'name': 'loop_' + str(job.get('round', -1) + 1) + '_' + job['kind'],
+                'source_operation': operation}
+
+    async def backtest_config(self, loop_id: str, body: LoopDeepSearch, session: SessionToken = Depends(require_auth)):
+        """Export an owner-scoped editor draft; never queue jobs or expose it to AI training."""
+        try:
+            row = await self.asyncio.to_thread(self._controller.store.read, self._owner(session), loop_id,
+                                              fields={'jobs', 'observer_jobs'})
+            return self.JSONResponse(self._backtest_bundle(row, body.operation), headers={'Cache-Control': 'no-store'})
         except Exception as exc:
             raise self._error(exc) from exc
 

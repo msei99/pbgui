@@ -83,3 +83,69 @@ def test_changed_legacy_metadata_is_not_blindly_rebased(snapshot):
     os.utime(source, ns=(stamp + 1000000, stamp + 1000000))
     with pytest.raises(ValueError, match='input data changed'):
         backend._start_locked(row, {})
+
+
+@pytest.mark.parametrize('invalid_native_key', [False, True])
+def test_native_fingerprint_excludes_only_gui_metadata(tmp_path, monkeypatch, invalid_native_key):
+    """PB9 data planning accepts a managed document without weakening its native guard."""
+    import copy
+    import hashlib
+    import json
+    from types import SimpleNamespace
+    import market_data
+    import pb9_config
+    from pb9_config_helper import _HelperError, check_inline_config
+    from loop_runtime import LoopRuntime
+    from pb8_loop_store import digest
+    from setup.vast_gpu_benchmark import prepare
+
+    source = tmp_path / 'market' / '2026-09-01.npz'
+    source.parent.mkdir()
+    source.write_bytes(b'native-candles')
+    config = json.loads((Path(__file__).parent / 'fixtures/pb9_optimize_metadata.json').read_text())['template']
+    config['pbgui'] = {'execution': 'vast', '_private_metadata': 'GUI-only provenance'}
+    if invalid_native_key:
+        config['backtest']['_invalid_native_key'] = True
+    original = copy.deepcopy(config)
+    cancel = object()
+    api = SimpleNamespace(pb8_runtime_status=lambda: {'ready': True, 'pb9dir': str(tmp_path / 'pb9')},
+                          _runtime_commit=lambda path: 'reviewed-pb9',
+                          native=SimpleNamespace(options=lambda: ('pb9', 'venv'), stop_flag=lambda: cancel))
+    monkeypatch.setattr(LoopRuntime, 'api', lambda self: api)
+    monkeypatch.setattr(market_data, 'get_market_data_root_dir', lambda: source.parent)
+    calls = []
+
+    def plan(candidate, *options, cancel_event):
+        """Use the production inline guard; report the helper's real boundary error."""
+        assert 'pbgui' not in candidate
+        assert options == ('pb9', 'venv') and cancel_event is cancel
+        try:
+            check_inline_config(candidate, allow_inline_overrides=True)
+        except _HelperError as exc:
+            raise pb9_config.PB9ConfigError('invalid_config') from exc
+        candidate['backtest']['end_date'] = '2026-09-30'
+        return {'data_plans': [
+            {'backtest': {'start_date': '2026-09-02', 'end_date': '2026-09-03'}, 'warmup_minutes': minutes}
+            for minutes in (60, 120)]}
+
+    def select(plan, root, coindata, *, warmup_minutes):
+        """Both scenario plans share one shard, which must be fingerprinted only once."""
+        from vast_history import history_window
+        assert history_window(plan, [], warmup_minutes=warmup_minutes) == ('2026-09-01', '2026-09-03')
+        calls.append(warmup_minutes)
+        return [(source, Path(source.name))]
+
+    monkeypatch.setattr(pb9_config, 'get_pb9_optimize_cloud_plan', plan)
+    monkeypatch.setattr(prepare, 'select_shards', select)
+    backend = LoopBackend(tmp_path, LoopStore(tmp_path / 'loops'), runtime='v9')
+    if invalid_native_key:
+        with pytest.raises(pb9_config.PB9ConfigError, match='invalid_config'):
+            backend.fingerprint(config)
+        assert calls == []
+    else:
+        result = backend.fingerprint(config)
+        assert result['runtime'] == 'v9' and result['pb8'] == 'reviewed-pb9'
+        assert result['data_status'] == 'verified_files'
+        assert result['data'] == digest([(source.name, hashlib.sha256(source.read_bytes()).hexdigest())])
+        assert calls == [[60], [120]]
+    assert config == original

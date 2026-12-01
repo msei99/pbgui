@@ -94,7 +94,8 @@ def rental_needed(queue: CloudQueue, authorization_id: str) -> bool:
     return len(claims) < len(waiting)
 
 
-def select_offer(queue: CloudQueue, settings: dict, *, job_authorization: dict | None = None) -> dict:
+def select_offer(queue: CloudQueue, settings: dict, *, job_authorization: dict | None = None,
+                 runtime: str | None = None) -> dict:
     """Recheck fresh provider offers against saved requirements and active exclusions."""
     keys = ('gpu_name', 'max_price', 'min_vram', 'min_ram', 'min_cpu', 'min_tflops',
             'min_power_watts', 'min_reliability_pct', 'disk_gb', 'verified_only')
@@ -106,9 +107,11 @@ def select_offer(queue: CloudQueue, settings: dict, *, job_authorization: dict |
     else:
         rows = queue.waiting()
     from vast_worker_profiles import worker_profile
-    runtime=(queue.store.read(job_authorization['job_id']).get('runtime','pb8') if job_authorization
+    authorized_runtime=(queue.store.read(job_authorization['job_id']).get('runtime','pb8') if job_authorization
         else (queue.read().get('pool_authorization') or {}).get('runtime','pb8'))
-    profile=worker_profile(runtime).require_published()
+    if job_authorization and runtime is not None and runtime != authorized_runtime:
+        raise VastError('Worker runtime differs from the approved job', 409)
+    profile=worker_profile(runtime if runtime is not None else authorized_runtime).require_published()
     waiting=worker_compatible_jobs(queue.store,rows,**({'image':profile.image,'revision':profile.revision} if profile.runtime=='pb9' else {}))
     if not waiting:
         raise VastError('No prepared jobs match the current worker image; prepare compatible input first', 409)

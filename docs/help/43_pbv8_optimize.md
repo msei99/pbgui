@@ -1,5 +1,8 @@
 # PBv8 Optimize
 
+Cloud editor validation runs one request at a time. Intermediate edits are superseded; **Save & Queue** shares an in-flight check of the same captured config or waits to check its latest captured config. PB9 cloud validation can wait up to 20 seconds for a native slot, with a bounded waiting queue and unchanged worker limits. Cancellation and a pending API restart stop waiting admission; dispatched save/queue operations are never retried automatically.
+
+
 Coin search matches visible coin names and native contracts, excluding exchange
 prefixes and display qualifiers. For example, `hype` finds HYPE/HYPER, not STX
 on Hyperliquid. Full identifiers such as `hyperliquid::19` remain searchable;
@@ -111,6 +114,8 @@ The visual Scenario Editor offers supported reference exchanges independently of
 For cloud CPU capacity, set **Min CPU cores** in Vast Settings; Cloud Auto uses the rented allocation. Manual Rent takes its specifications from the selected offer. Later queued jobs may trigger a confirmed transfer-reserve adjustment that shortens rental time within the same budget. Optimizer log retrieval errors no longer prevent stop or final collection.
 
 When **Run on** is set to **Vast.ai**, the optimizer's **n_cpus** and **exact_workers** fields are greyed out. Their dotted help labels explain that **Min CPU cores** in Vast GPU settings controls the rental minimum; the actual run uses the effective container CPU allocation, capped by the rented CPU quota. Switching back to **Local** restores editing and the previous values.
+
+Editing a Vast queue row opens that job's frozen settings, including its iteration limit and per-job stagnation controls, with **Run on: Vast.ai** and the GPU backend. It does not substitute a later same-name saved config. Save & Queue retains these settings unless you edit them. Browser reload preserves the selected cloud job, unsaved edits and the return to Queue. Missing or invalid snapshots produce an error rather than default settings.
 
 **Save & Queue** reports cloud compatibility checking, config saving and job creation in the editor. The save buttons stay disabled throughout this operation, with a steady **Saving & queueing…** label until completion or an error. Failures open a centered **Cannot queue configuration** dialog with **OK**; cloud compatibility failures include the validation details. The dialog stays open until explicitly dismissed and preserves the editor draft. Once the server confirms the new job, PBGui opens Queue with **Preparing** while the full queue refresh continues in the background.
 
@@ -906,3 +911,12 @@ After a temporary PB8 update lock, the visible Optimize page retries runtime met
 For a standalone Vast optimizer, open **Queue → Open log → Convergence & Stagnation**. The section remains visible when stopping is Off. Set **Stop on stagnation**, **Minimum exact**, **Patience** and **Improvement %**, then choose **Apply to this job**. This changes the running job's controller policy without restarting the optimizer or changing its frozen search inputs, source config, GPU settings or rental limits.
 
 Saving a changed policy starts a fresh observation window from the next verified exact Pareto snapshot; earlier work does not immediately consume the new patience. Settings survive API/supervisor restarts. Unsaved inputs survive automatic updates; **Discard changes** restores the current job values. Conflicting edits are rejected. Controls are available while uploading/running, before stopping begins; research Loop trials retain their fixed-budget policy. Changes made through Queue **Edit config** still affect only the saved source config, not an already frozen Vast job.
+
+### Loop detail navigation
+
+Loop details include **Changes** and **Backtests** directly. Select a round in
+Changes to compare Bounds, Limits and Scoring against the previous optimizer
+or the initial config. Backtests lists training comparisons and links to
+**User evaluation**, with Holdout/Full Time Range result comparisons.
+**Open as backtest** opens an unsaved draft of the exact selected candidate and
+period; start it explicitly in Backtest. Opening a draft starts no job.

@@ -50,17 +50,23 @@ def native_result_snapshot(path):
                         else:
                             metrics[key] = value
                 violation = metrics.get('constraint_violation')
-                values = metrics.get('unpenalized_objectives')
+                liquidated = metrics.get('liquidated', False)
                 if (type(violation) not in (int, float) or not math.isfinite(violation)
-                        or not isinstance(values, list) or not 1 <= len(values) <= 3
+                        or type(liquidated) is not bool):
+                    raise ValueError('Invalid native convergence constraints')
+                # Native liquidation/failure records can deliberately omit objectives.
+                # They still complete an evaluation, but cannot establish front quality.
+                if violation > 0 or liquidated:
+                    count += 1
+                    continue
+                values = metrics.get('unpenalized_objectives')
+                if (not isinstance(values, list) or not 1 <= len(values) <= 3
                         or any(type(value) not in (int, float) or not math.isfinite(value) for value in values)):
                     raise ValueError('Invalid native convergence objectives')
                 if dimensions is not None and dimensions != len(values):
                     raise ValueError('Native objective dimensions changed')
                 dimensions = len(values)
                 count += 1
-                if violation > 0 or metrics.get('liquidated'):
-                    continue
                 point = list(values)
                 if any(all(a <= b for a, b in zip(old, point)) for old in front):
                     continue

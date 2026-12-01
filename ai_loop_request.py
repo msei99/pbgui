@@ -93,8 +93,8 @@ def validate_request(settings, request, instruction_digest=None, config=None):
     return binding
 
 
-def claim_request(root, owner, binding_id, proposal_id):
-    """Claim a definition once across concurrent approvals, retaining same-proposal replay."""
+def claim_request(root, owner, binding_id, proposal_id, *, retry_failed=None):
+    """Claim once; recheck an explicitly verified failed start under the same file lock."""
     root = Path(root)
     directory = ensure_private_directory(root / 'loop_request_claims')
     directory = ensure_private_directory(directory / identifier(owner))
@@ -103,7 +103,9 @@ def claim_request(root, owner, binding_id, proposal_id):
     with advisory_file_lock(path):
         if path.exists() or path.is_symlink():
             saved = json.loads(read_regular_file_nofollow(path, root))
-            if saved.get('proposal_id') != proposal_id:
+            previous = identifier(saved.get('proposal_id'))
+            if previous == proposal_id:
+                return
+            if retry_failed is None or not retry_failed(previous):
                 raise ValueError('This reviewed Loop definition has already been used. Create a fresh definition')
-            return
         atomic_write_private_text(path, json.dumps({'proposal_id': proposal_id}, indent=4) + '\n')

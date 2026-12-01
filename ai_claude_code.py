@@ -22,6 +22,8 @@ RUNTIME = Path(__file__).resolve().parent / "runtime" / "claude_agent"
 SDK_VERSION = "0.2.175"
 CLAUDE_UNAVAILABLE = "Claude subscription is not connected"
 MAX_LINE = 2 * 1024 * 1024
+CHAT_IDLE_TIMEOUT = 180
+CHAT_TOTAL_TIMEOUT = 1800
 # uvloop rejects subprocess.Popen's umask option. Set it in an isolated child,
 # before exec, without changing the threaded API server's process-wide umask.
 _PRIVATE_EXEC = "import os,sys; os.umask(0o077); os.execvpe(sys.argv[1], sys.argv[1:], os.environ)"
@@ -302,6 +304,9 @@ class ClaudeRuntime:
     async def _request(self, owner, payload, handler=None, on_text=None, *, on_event=None, handler_with_id=False, timeout_seconds=None):
         """Exchange bounded JSON messages with an ephemeral SDK host."""
         timeout = 15 if payload['mode'] in {'models', 'context'} else 180 if timeout_seconds is None else timeout_seconds
+        active_chat = payload['mode'] == 'chat' and timeout_seconds is None
+        if active_chat:
+            timeout = CHAT_IDLE_TIMEOUT
         if type(timeout) not in (int, float) or not 0 < timeout <= 604800:
             raise ClaudeCodeError('Invalid Claude request timeout')
         process = await self._spawn(owner, sys.executable, "-I", RUNTIME / "worker.py")
@@ -316,12 +321,16 @@ class ClaudeRuntime:
                 raise ClaudeCodeError("Claude conversation images exceed the supported request size. Start a new chat.")
             process.stdin.write(request)
             await process.stdin.drain()
-            async with asyncio.timeout(timeout):
+            loop = asyncio.get_running_loop()
+            hard_deadline = loop.time() + (CHAT_TOTAL_TIMEOUT if active_chat else timeout)
+            async with asyncio.timeout(timeout) as deadline:
                 while line := await process.stdout.readline():
                     event = json.loads(line)
                     if not isinstance(event, dict):
                         raise ClaudeCodeError("Claude returned an invalid protocol message")
                     kind = event.get("type")
+                    if active_chat:
+                        deadline.reschedule(min(loop.time() + CHAT_IDLE_TIMEOUT, hard_deadline))
                     if kind == "tool":
                         tool_count += 1
                         if tool_count > 64 or not handler or not isinstance(event.get("id"), str):
@@ -340,6 +349,10 @@ class ClaudeRuntime:
                         raise ClaudeCodeError(str(event.get("message") or "Claude request failed")[:300])
                     else:
                         raise ClaudeCodeError("Claude returned an invalid protocol message")
+                    # Successful tool completion is activity too. A hung handler
+                    # remains bounded by the same inactivity/absolute deadline.
+                    if active_chat:
+                        deadline.reschedule(min(loop.time() + CHAT_IDLE_TIMEOUT, hard_deadline))
                 await process.wait()
             if process.returncode or result is None:
                 raise ClaudeCodeError("Claude request ended without a completed result")

@@ -141,6 +141,30 @@ def test_budget_is_user_owned_not_ai_or_worker_config(connection):
     assert conn.proxy_budget_limit() == 100000
 
 
+def test_native_completed_budget_reads_pb9_loop_namespace(connection, monkeypatch):
+    """PB9's native candidate limit must not look for a PB8 proxy Loop record."""
+    import pb8_loop_store
+    conn, state, record = connection
+    state.update(runtime='pb9', loop_runtime='v9')
+    record['settings'] = {'run_limit_mode': 'iters', 'run_iters': 16384}
+    roots = []
+    def store(root):
+        """Record the selected generation without reading real Loop data."""
+        roots.append(root.name)
+        return SimpleNamespace(read=lambda *args, **kwargs: record)
+    monkeypatch.setattr(pb8_loop_store, 'LoopStore', store)
+    assert conn.proxy_budget_limit() is None
+    assert roots == ['loop_optimizer_v9']
+
+
+def test_native_proxy_guard_rejects_cross_generation_identity(connection):
+    """A mismatched job cannot borrow authorization from another Loop generation."""
+    conn, state, _ = connection
+    state.update(runtime='pb9', loop_runtime='v8')
+    with pytest.raises(ValueError, match='runtime mismatch'):
+        conn.proxy_budget_limit()
+
+
 @pytest.mark.parametrize('change', ['backend', 'operation', 'research_budget', 'invalid_limit'])
 def test_wrong_binding_or_changed_budget_refused(connection, change):
     """No job may borrow another operation's budget or an AI fraction."""

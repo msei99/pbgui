@@ -1,5 +1,24 @@
 # PBv9 Optimize
 
+Neue GPU-/Vast-AI-Loops mit vollständig automatischer Population, Batchgröße,
+Suchkohorte und Dispatch-Grenze verwenden PB9s nativen **Max**-Modus statt des
+konservativen Template-Standards. Die Hardware-Abstimmung bestimmt die Werte;
+explizite Zahlenwerte sowie Off/Refresh bleiben erhalten. Die KI darf diese
+Ausführungseinstellungen zwischen Runden nicht ändern. Gespeicherte
+Quellkonfigurationen werden nicht umgeschrieben.
+Lokale Referenz-Backtests behalten ihren eingestellten Datenzugriff. Der PB9-Cloud-
+Export fixiert nur das private Candle-Paket des Workers als offline; eine GPU-
+Übergabe erfordert keine Änderung der lokalen Referenz auf offline.
+
+Native Konfigurationsablehnungen bei AI-Loop-Vorschlägen verwenden den gemeinsamen
+KI-Korrekturdialog. Die vorgeschlagenen Werte müssen weiterhin die PB9-Prüfung
+bestehen; Laufzeit-, Übertragungs- und Quellidentitätsfehler bleiben Betriebsfehler.
+
+Bei einseitigen AI-Loop-Suite-Läufen verwendet die private Ausführungskonfiguration
+auf beiden Seiten dieselben freigegebenen und ignorierten Coins, wie PB9 verlangt.
+Die inaktive Seite bleibt deaktiviert und hat keine Positionskapazität oder
+Exposure. Die gespeicherte Konfiguration bleibt unverändert.
+
 
 PB9 verwendet als Stagnationsvorgabe **32.768 vollständig ausgewertete Kandidaten mindestens**, **weitere 32.768 Kandidaten Geduld** und **0,2 % relative Hypervolumen-Verbesserung**. Dies gilt für neue lokale Starts und Vast-Starts einschließlich KI-Vorschlägen ohne ausdrückliche Job-Einstellungen. PB8 behält eigene Vorgaben. Mietbudget und Fristen gelten weiterhin. Bestehende Jobs und bestätigte Freigaben behalten ihre gespeicherten Einstellungen; gestoppte Läufe starten nicht automatisch neu.
 
@@ -45,7 +64,10 @@ für Long und Short zeigen ausdrücklich eingetragene Seitenbereiche und können
 daher unterschiedlich sein. Unter **Policy settings** findest du die Regeln.
 **Global bounds** und **Portfolio bounds** öffnen die jeweiligen Suchbereiche.
 Mit **Search global bounds** findest du einen Regler anhand seines Parameternamens.
-Die Suche ändert nur die Anzeige. Klicke auf einen Zahlenwert über dem Regler,
+Die Suche ändert nur die Anzeige. PB9-Regler lassen Platz außerhalb des aktuellen
+Bereichs und erweitern ihre Skala nach jedem Ziehen. Damit kannst du TWE und andere
+Bereiche mit der Maus vergrößern. Während des Ziehens bleibt die Skala stabil;
+native Feldgrenzen gelten weiterhin. Klicke alternativ auf einen Zahlenwert über dem Regler,
 um auch Werte außerhalb des angezeigten Bereichs einzugeben. Der Regler erweitert
 sich für gültige Eingaben; maßgeblich sind die nativen Feldgrenzen. Der feste
 TWE-Vorlagenbereich `[1.5, 1.5]` ist insbesondere keine Obergrenze von 1,5.
@@ -266,6 +288,25 @@ aktuellen gültigen Editorwerte. Coin-Auswahl und Seiten-JSON bleiben synchron.
 Änderst du die Konfiguration während einer Suche, wird deren älteres Ergebnis
 nicht übernommen.
 
+Die Cloud-Prüfung im Editor läuft mit höchstens einer Anfrage gleichzeitig. Überholte Zwischenstände werden übersprungen; **Save & Queue** nutzt eine laufende Prüfung derselben erfassten Config mit oder wartet, um seinen aktuellen erfassten Stand zu prüfen. PB9-Cloud-Prüfungen warten bis zu 20 Sekunden auf einen freien nativen Prüfplatz, mit begrenzter Warteschlange und unveränderten Worker-Grenzen. Abbruch und ein angeforderter API-Neustart beenden die wartende Zulassung; bereits gestartete Speicher-/Queue-Aktionen werden nicht automatisch wiederholt.
+
+Save & Queue prüft die native Config und speichert einen unveränderlichen
+Queue-Snapshot. PB9 nutzt auch für die Cloud dieselbe kombinierte Anfrage: Identische native Prüfungen werden nur innerhalb dieser Anfrage wiederverwendet. Der gerade gespeicherte Snapshot geht direkt an die gemeinsame registrierte Cloud-Vorbereitung, ohne erneutes Laden der gleichnamigen Config oder getrennte Browser-Aufrufe für Prüfung, Speichern und Vorbereitung. Nach der Zulassung erscheint der Job als **preparing**; Candle-Prüfungen, Paket-Erstellung und abschließende Worker-Kompatibilität bleiben vor jeder Miete erforderlich. Beim Bearbeiten einer Vast.ai-Queue-Zeile werden die eingefrorene
+Config, das Iterationslimit, die Startoptionen und die Stagnationseinstellungen
+dieses Jobs mit **Run on: Vast.ai** und GPU-Backend geöffnet. Eine später
+gespeicherte gleichnamige Config ersetzt sie nicht. Gespeicherte Trainings- und
+Holdout-Fenster bleiben erhalten. Neue Jobs behalten ihre ursprünglichen
+GUI-Metadaten zusätzlich lokal; dieser Editor-Datensatz wird nicht zum Worker
+hochgeladen. Ältere Jobs nutzen ihre geprüften Worker-Eingaben und gespeicherten
+Fenster-/Startmetadaten. Fehlende oder ungültige Snapshots führen zu einem Fehler
+statt zu Defaults. Der gewählte Cloud-Job, ungespeicherte Änderungen und die
+Rückkehr zur Queue bleiben beim Neuladen erhalten.
+Bei Online-Jobs erfolgen Metadaten- und Kursdatenabrufe erst
+beim nativen Start, nicht in einer zusätzlichen Exchange-Abfrage beim Einreihen.
+Offline-Jobs behalten ihre lokalen Startdatum-Prüfungen. Identische
+Optimizer-Prüfungen werden nur innerhalb derselben Anfrage wiederverwendet,
+solange der saubere Quellstand und die Umgebung unverändert bleiben.
+
 Save, Save & Queue, Autostart, CPU-Overrides, Pareto-Seeds und Checkpoint-Resume
 verwenden denselben Ablauf. PB9 prüft Quell-Commit, Schema und unveränderliche
 Eingaben vor dem Start. Einreihen, Starten und Fortsetzen erfordern einen
@@ -309,6 +350,10 @@ den Ergebnis-Metadaten; Seed-Filter und Komprimierung gelten dabei nicht.
 Alte Jobs ohne diese Optionen behalten ihr bisheriges Verhalten.
 
 ## Ergebnisse und Archive
+
+**Queue → Show results** filtert die Ergebnisse nach dem gespeicherten Config-Namen, auch bei nativen PB9-Ergebnisdateien. Der Filter bleibt bei Browserreload erhalten. Die Ergebnisordner behalten ihre Zeitstempel-Namen; eine Konvertierung der Ergebnisse ist nicht nötig.
+
+Die Pareto-Auswahl **Statistic** bezieht sich auf die gespeicherten Trainingsfenster. PB9 speichert gegebenenfalls nur die für Ziele oder Limits benötigten Auswertungen. Sind alle Fensterwerte vollständig und endlich, ergänzt PBGui fehlende Mittelwerte, Minima, Maxima, Mediane und Populations-Standardabweichungen nur für die Anzeige. Gespeicherte Statistiken bleiben maßgeblich. Ausdrücklich nicht verfügbare oder unvollständige Werte bleiben unbekannt; ausgewählte Spalten zeigen dann einen Strich. Beim Drawdown ist **mean** der Durchschnitt über die Fenster; **max** zeigt das schlechteste Fenster. Optimierungsziele und Grenzen werden dadurch nicht verändert.
 
 Results/Paretos verwenden die gemeinsamen Metrik-, Kandidaten-, Seed-, 3D-,
 Pareto-Dash- und Pareto-Explorer-Ansichten sowie native PB9-Backtest-Entwürfe.
@@ -410,6 +455,46 @@ Metrikkatalog. Global-/Portfolio-Regeln und sparsame Long-/Short-Overrides bleib
 im nativen Format. Vorschläge werden erst nach ausdrücklicher Prüfung gespeichert;
 dabei startet kein Job und es wird keine GPU gemietet.
 
+Die Loop-Startvorbereitung setzt bei Seiten ohne Positionskapazität auch die TWE
+in der privaten Startkonfiguration auf null. Exposure-Bereiche aktiver Seiten
+bleiben erhalten. HSL On/Off wird nur für die zum gespeicherten HSL-Scope passenden
+Controller gesetzt: Portfolio beim Portfolio-Scope, Global/Long/Short bei Coin-
+oder Positionsseiten-Scope. Die gespeicherte Quellkonfiguration bleibt erhalten.
+
+Eine fehlgeschlagene Einreihungs-/Startfreigabe, bei der kein Loop angelegt wurde,
+kann mit derselben gespeicherten Definitionsrevision erneut geprüft werden.
+PBGui prüft die alte fehlgeschlagene Freigabe und gespeicherte Läufe, bevor die
+einmalige Startsperre übernommen wird. Vorhandene Läufe, ein unklarer
+Freigabestatus oder unlesbare Laufdaten verhindern einen zweiten Start.
+Eine neue Nutzerfreigabe bleibt erforderlich; es gibt keinen automatischen Startversuch.
+
+Die Daten-Fingerprints der Loops verwenden native PB9-Datenpläne ohne reine
+PBGui-Metadaten. Der native Warmup jedes Plans wird im erwarteten Listenformat
+an den gemeinsamen Tagesdatei-Leser übergeben; mehrfach verwendete
+Szenario-Dateien werden nur einmal im Fingerprint berücksichtigt.
+
+Die automatische Datumssuche übergibt ausgewählte Coins als native Inline-Listen
+unter `bot.long/short.universe` und aktiviert die in Direction gewählten Seiten.
+Ein Richtungswechsel verwirft den bisherigen automatischen Datumsnachweis.
+Die PB8-Struktur `live.approved_coins` wird nicht an den PB9-Helper gesendet.
+Bei nativen PB9-Daten verwendet der Adapter den installierten Katalogplaner
+ohne das alte PB8-Quellordnerargument. Katalogzugriffe bleiben lesend;
+bestätigte Lücken behalten ihren nativen Sperrstatus.
+
+**AI Loop Template** verwendet **Completed GPU candidates / round** und
+übergibt `run_limit_mode="iters"`, `run_iters` und natives `optimize.iters`.
+Neue/zurückgesetzte Vorlagen starten mit **16.384 Kandidaten pro Runde**;
+ältere Browserentwürfe mit dem bisherigen Standard 100.000 übernehmen einmalig
+16.384, ohne andere Einstellungen zurückzusetzen. Andere Budgets und anschließend
+ausdrücklich eingegebene 100.000 bleiben erhalten. Das ist ein Startwert, kein
+gemessenes Optimum.
+Ein Kandidat wird über die gewählten Trainingsszenarien ausgewertet; einzelne
+Szenario-Replays zählen nicht als weitere Kandidaten. Die PB8-Proxy-/CPU-
+Validierungspipeline wird nicht verwendet. **Independent training backtests
+(total)** ist ein separates Vergleichsbudget einschließlich Baseline; Holdout-
+und Full-Time-Range-Berichte verbrauchen es nicht. Die Vorlage nutzt den
+installierten nativen GPU-Metrikkatalog statt PB8-Exact-only-Regeln.
+
 Loops verlangen feste Modell-, Runden-, Versuchs-, Zeit-, Validierungs- und bei
 Vast Mietbudgets. Definitionen, Verlauf und Freigaben bleiben nach Version getrennt;
 CPU-/GPU-Kapazität und Mietgrenzen werden gemeinsam geprüft. Native PB9-Backtests
@@ -481,7 +566,7 @@ Auch ein normaler KI-Vorschlag für Vast verwendet die PB9-Config, den nativen W
 
 PB9-KI-Vorschläge unterstützen dieselben Training-/Holdout-Fenster wie PB8. Die Freigabe zeigt die native Validierung und die Fensteranzahl. Holdout-Zeiten bleiben vom Training ausgeschlossen und werden für spätere Kandidatenprüfungen gespeichert. Speichern und Freigabe eines kostenpflichtigen Vast-Laufs sind getrennte Schritte.
 
-Der Vast-Fortschritt zählt abgeschlossene PB9-Kandidaten. Diese Zähler steuern auch Zwischenresultate und Stagnationsprüfungen. Eine nachgelagerte CPU-Validierung ist für diese GPU-Ergebnisse nicht erforderlich; die entsprechende PB8-Warteschlangenkarte wird ausgeblendet. Die Stagnation wird anhand geprüfter zulässiger Pareto-Snapshots ausgewertet und fordert nach der eingestellten Geduld ohne ausreichende Verbesserung einen geordneten Stop mit Ergebnissammlung an. Fehlende oder ungültige Snapshots setzen das automatische Stoppen aus.
+Der Vast-Fortschritt zählt abgeschlossene PB9-Kandidaten. Diese Zähler steuern auch Zwischenresultate und Stagnationsprüfungen. Eine nachgelagerte CPU-Validierung ist für diese GPU-Ergebnisse nicht erforderlich; die entsprechende PB8-Warteschlangenkarte wird ausgeblendet. Die Stagnation wird anhand geprüfter zulässiger Pareto-Snapshots ausgewertet und fordert nach der eingestellten Geduld ohne ausreichende Verbesserung einen geordneten Stop mit Ergebnissammlung an. Fehlende oder ungültige Snapshots setzen das automatische Stoppen aus. Abgeschlossene verworfene oder liquidierte native Ergebnisse zählen auch dann als abgeschlossene Kandidaten, wenn PB9 ihre Zielfunktionswerte weglässt. Nur zulässige, nicht liquidierte Ergebnisse bestimmen die Pareto-Qualität. Fehlende Zielfunktionswerte bei einem zulässigen Ergebnis bleiben ein Fehler; ein fehlender Snapshot belegt keine Stagnation.
 
 Für einen einzeln freigegebenen, noch nicht gestarteten Optimizer hält **Replace GPU** Eingabe und Stop-Einstellungen fest, prüft die Löschung der alten Miete und startet genau einen Ersatz automatisch. Jede Ersatzmiete hat dieselben geprüften Budget- und Zeitgrenzen je Miete; Kosten der vorherigen Miete bleiben bestehen. Pause, End oder geänderte Anforderungen verhindern den neuen Start. Bereits gestartete Arbeit bleibt erhalten und muss ausdrücklich neu eingereiht werden.
 
@@ -496,3 +581,25 @@ Stagnationsentscheidung.
 Readiness prüft zusätzlich **BTC reference** auf jeder ausgewählten Börse für den Cloud-Export, einschließlich Warmup. BTC wird nicht in die Trading-Auswahl aufgenommen. **Use Market Data** öffnet den vorhandenen Builder in einem separaten Tab mit den benötigten Coins, Börsen und Daten; der Optimizer-Entwurf bleibt offen. Wähle die Börsen in der Anforderungskarte und prüfe/starte ihre Historienaufträge. Das Öffnen startet weder Download noch GPU-Miete. Market Data schreibt in seinen konfigurierten PBGui-Datenspeicher; eigene externe Editor-Quellen müssen separat versorgt werden. Offline auszuschalten lädt beim Vast-Export keine fehlenden Kerzen nach.
 
 Warte, bis PB9 installiert ist und Coin Data die Märkte geladen hat. Marktmetadaten und Kerzenhistorie sind getrennte Voraussetzungen. Resolverfehler unterscheiden fehlende Metadaten, eine nicht verfügbare Runtime und native Resolverfehler; Stufen-/Kategorieangaben im Log geben keine Config-Inhalte preis.
+
+## Loop-Berichte und Backtest-Vergleich
+
+Im **Open**-Fenster eines Loops ist **Changes** auch für den gesamten Loop
+verfügbar. Runde auswählen und die Optimizer-Variante mit der vorherigen Runde
+oder der Ausgangskonfiguration vergleichen. Die Tabelle umfasst Bounds, Limits
+und Scoring; die Auswahl bleibt beim Neuladen erhalten.
+
+**Backtests** zeigt die unabhängigen Trainingsvergleiche. **User evaluation**
+enthält die automatisch gestarteten Holdout- und Full-Time-Range-Berichte,
+ihre Resultate und den Vergleich ausgewählter oder aller Berichte. Einzelne
+Jobs erscheinen auch beim Aufklappen einer Runde in der Haupttabelle.
+**Open as backtest** öffnet den gewählten Kandidaten mit seinem exakten Zeitraum
+als ungespeicherten Backtest-Entwurf. Dort prüfen und starten; die Aktion selbst
+startet keinen Backtest und mietet keine GPU.
+
+PB9 zeigt natives CAGR als Prozentwert und den höchsten Drawdown.
+Nicht verfügbare Metriken bleiben leer; CAGR wird nicht als ADG oder Gain
+interpretiert. Ältere fertige PB9-Zusammenfassungen werden aus vorhandenen
+Ergebnissen erneut eingelesen, ohne Backtests zu wiederholen; nach drei
+fehlgeschlagenen Leseversuchen endet die Wiederholung. Holdout und Full Time
+Range bleiben von KI-Trainingsentscheidungen ausgeschlossen.

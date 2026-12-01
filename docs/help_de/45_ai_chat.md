@@ -86,6 +86,8 @@ Die Modelllisten zeigen die konkreten Namen und Versionen aus dem SDK, einschlie
 
 Unter **Test model → Test connection** wird eine feste synthetische Anfrage ohne Gesprächsdaten oder PBGui-Werkzeuge gesendet. Wähle anschließend Claude Agent und ein Modell unter **Models and tests** sowie **Use for new chats**. Der Drawer bietet dieselben PBGui-Funktionen und geprüften Aktionsvorschläge wie die anderen Anbieter. Bilder lassen sich einfügen oder anhängen und ins Gespräch aufnehmen. Streaming, Stop, gespeicherter Verlauf und die Wiederherstellung von Anbieter und Modell verwenden den gemeinsamen Chatablauf. Abonnement-Limits sind nicht verfügbar; PBGui schätzt keine verbleibenden Kontingente.
 
+Normale Claude-Chats brechen nach drei Minuten ohne Text, Werkzeuganfragen oder abgeschlossene Werkzeugantworten ab; insgesamt darf ein Turn höchstens 30 Minuten dauern. Aktive mehrstufige Config-Arbeit kann dadurch länger als drei Minuten weiterlaufen. **Stop** bleibt verfügbar. Ausdrückliche Zeitlimits für AI-Loop-Entscheidungen und die Grenze von 64 Werkzeugaufrufen bleiben unverändert.
+
 **Disconnect** beendet Claude-Anfragen deines Kontos und meldet das native Profil ab. Gespeicherte Gespräche bleiben lesbar. Für Kontoberechtigung, Anbieterbedingungen und Nutzungseinstellungen einschließlich aktivierter Zusatzabrechnung bei Anthropic bist du selbst verantwortlich. Eine erfolgreiche Verbindung bedeutet keine unbegrenzte oder kostenlose Nutzung.
 
 ### Weitere Verbindungen und gemeinsame Bedienelemente

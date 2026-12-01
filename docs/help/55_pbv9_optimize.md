@@ -23,6 +23,25 @@ Backtest counts update separately without delaying the config rows.
 
 ## Editor and native policy
 
+New GPU/Vast AI Loops with wholly automatic population, batch, search cohort and
+dispatch budget use PB9's native **Max** tuning rather than the conservative
+template fallback. Native hardware sizing and matching calibration profiles
+remain responsible for the actual values. Explicit numeric resource settings
+and Off/Refresh choices are retained; the AI cannot change the resolved policy
+between rounds. Saved source configurations are not rewritten.
+Local reference backtests retain their authored data-access policy. PB9 cloud
+export freezes only the worker's private candle bundle offline; GPU handover
+does not require changing the local reference to offline.
+
+Native config rejections in AI Loop proposals use the shared decision-correction
+dialog. The proposed values must still pass PB9 validation; runtime, transport
+and source-identity failures remain operational errors.
+
+For single-direction AI Loop Suite runs, the private execution config uses the
+same approved and ignored coin lists on both sides, as required by native PB9.
+The inactive side remains disabled with zero position capacity and exposure;
+this does not enable opposite-direction trading or change the saved config.
+
 Policy labels and checkboxes follow the PB8 layout. Dotted-underlined labels open
 field help on hover or keyboard focus, including the installed PB9 documentation
 source and the field's canonical path. Directional overrides identify their shared
@@ -41,7 +60,10 @@ and Short lists show explicit ranges for each side, so the lists can differ.
 Open **Policy settings** to edit policy or open **Global bounds** and **Portfolio
 bounds** to edit the corresponding ranges. Use **Search global bounds** to find
 a slider by its parameter name. Filtering only changes which sliders are shown.
-Click a numeric endpoint above a slider to type a value outside its displayed
+PB9 sliders leave room beyond the current range and expand their scale after
+each drag, so you can increase TWE and other ranges with the mouse. The scale
+stays stable while dragging and respects native field limits.
+You can also click a numeric endpoint above a slider to type a value outside its displayed
 range. The slider expands to include valid entries; only the native field's
 limits apply. In particular, the template's fixed TWE range `[1.5, 1.5]` is not
 a maximum of 1.5. Negative TWE values are invalid.
@@ -246,6 +268,22 @@ Offline mode requires complete local candles and public market metadata.
 Coin pickers and side JSON stay synchronized; if you change the configuration
 while a lookup is running, its older result is not applied.
 
+Cloud editor validation runs one request at a time. Intermediate edits are superseded; **Save & Queue** shares an in-flight check of the same captured config or waits to check its latest captured config. PB9 cloud validation can wait up to 20 seconds for a native slot, with a bounded waiting queue and unchanged worker limits. Cancellation and a pending API restart stop waiting admission; dispatched save/queue operations are never retried automatically.
+
+Save & Queue validates the native config and stores an immutable queue snapshot. PB9 Cloud Save & Queue uses this same combined request: identical native checks are reused only within that request, and the just-saved snapshot goes directly to the shared registered cloud preparation executor. It does not reload the named config or repeat separate browser validation/save/prepare calls. The queue shows **preparing** immediately after admission; candle checks, packaging and final worker compatibility still complete before any rental.
+Editing a Vast.ai queue row opens the selected job's frozen config, iteration
+limit, launch options and per-job stagnation settings with **Run on: Vast.ai**
+and the GPU backend. A later same-name saved config is not substituted. Saved
+Training/Holdout windows are retained. New jobs also retain their original GUI
+metadata locally; that editor record is not uploaded to the worker. Older jobs
+use their verified worker input and saved window/launch metadata. Missing or
+invalid snapshots produce an error rather than defaults. The selected cloud job,
+unsaved edits and the Queue return context survive browser reload.
+For online jobs, metadata and candle acquisition happen at native launch, not
+during an advisory exchange lookup while queueing. Offline jobs retain local
+inception checks. Identical optimizer validation is reused only inside the
+current request and only while its clean source and environment remain unchanged.
+
 Save, Save & Queue, Autostart, CPU overrides, Pareto seeds and checkpoint resume
 use the shared workflow. PB9 verifies source commit, schema and immutable inputs
 before starting. Queueing, starting and resuming require a PB9 checkout without
@@ -288,6 +326,10 @@ manifest from result-owned metadata; seed filtering/compression do not apply to
 checkpoint continuation. Old jobs without these options retain their defaults.
 
 ## Results and archives
+
+**Queue → Show results** filters Results by the saved config name, including native PB9 result envelopes. The filter survives browser reload. Timestamped result folders retain their original names; no result conversion is required.
+
+The Pareto **Statistic** selector applies to the saved training-scenario values. PB9 may store only reducers used by its objectives or limits. When every scenario has a finite value, PBGui derives missing mean, minimum, maximum, median and population standard deviation for display, preserving stored statistics. Explicitly unavailable or incomplete values remain unknown; selected columns stay visible with a dash. For Drawdown, **mean** is the average across windows; select **max** to see the worst window. This does not change optimizer goals or constraints.
 
 Use the shared Results/Paretos views for metrics, candidate JSON, seed selection,
 3D plots, Pareto Dash, Pareto Explorer and native PB9 backtest drafts. The Results
@@ -384,6 +426,41 @@ Portfolio policy and sparse Long/Short overrides remain native PB9 configuration
 Suggestions require an explicit, current user review before saving. Saving a
 suggestion does not start a job or rent a GPU.
 
+Loop start preparation keeps zero-capacity sides valid by pinning their TWE to
+zero in the private launch configuration. Active-side exposure ranges remain
+unchanged. An explicit HSL On/Off choice is applied only to controllers supported
+by the saved HSL scope: Portfolio for portfolio scope, Global/Long/Short for coin
+or position-side scope. The saved source configuration is preserved.
+
+A failed queue/start approval that created no Loop can be reviewed again using
+the same saved definition revision. PBGui rechecks the previous failed approval
+and saved runs before transferring its single-use claim. Existing runs, uncertain
+approval state or unreadable run records prevent a second start. A fresh user
+approval is still required; a failed start is never retried automatically.
+
+Loop dataset fingerprints use native PB9 data plans without PBGui-only metadata.
+Each plan's native warmup is passed to the shared daily-shard reader in its
+expected list format; shared scenario shards are fingerprinted only once.
+
+Automatic training-date lookup passes the selected coins as inline native
+`bot.long/short.universe` lists and enables the sides selected by Direction.
+Changing Direction invalidates the previous automatic date lookup. PB8's
+`live.approved_coins` structure is not sent to the PB9 helper. With native PB9
+data, the adapter uses the installed catalog-only planner contract; the legacy
+PB8 source argument is not forwarded. Catalog reads remain read-only and
+persistent gaps retain their native blocking status.
+
+**AI Loop Template** specifies **Completed GPU candidates / round**, passed as
+`run_limit_mode="iters"`, `run_iters` and native `optimize.iters`. The budget
+defaults to **16,384 per round** for new/reset templates. Older browser drafts
+with the previous 100,000 default adopt 16,384 once, preserving other settings.
+Other budgets and subsequently entered 100,000 values remain unchanged. This is a starting budget, not a measured optimum.
+Each candidate is evaluated across the configured training scenarios; scenario replays are not
+extra candidates. There is no PB8 proxy/CPU-validation pipeline. **Independent
+training backtests (total)** is a separate comparison budget including the
+baseline; Holdout and Full Time Range reports do not consume it. The template
+uses the installed native GPU metric catalog rather than PB8 exact-only rules.
+
 Loops require explicit model, round, attempt, duration, validation and optional
 rental budgets. They use separate PB9 definitions, history and authorization;
 CPU/GPU capacity and Vast rental limits are shared. Native PB9 backtests supply
@@ -451,7 +528,7 @@ A normal AI-proposed Vast run also uses the PB9 config, native worker and PB9 cl
 
 PB9 AI config proposals support the same typed Training/Holdout windows as PB8. The review shows native validation and the window counts. Holdout dates are excluded from optimizer training and saved with the config for later candidate validation. Saving is separate from approving a paid Vast run.
 
-Native Vast progress counts completed PB9 candidates, including intermediate Pareto imports and stagnation observations. CPU validation is not a required second stage for these GPU results; its PB8 queue card is hidden. Stagnation advances from verified feasible Pareto snapshots and requests graceful stop/collection after the configured patience without significant improvement. Missing or invalid snapshots suspend automatic stopping.
+Native Vast progress counts completed PB9 candidates, including intermediate Pareto imports and stagnation observations. CPU validation is not a required second stage for these GPU results; its PB8 queue card is hidden. Stagnation advances from verified feasible Pareto snapshots and requests graceful stop/collection after the configured patience without significant improvement. Missing or invalid snapshots suspend automatic stopping. Completed rejected or liquidated native results still advance the completed-candidate count even when PB9 omits their objective values. Only feasible, non-liquidated results contribute to Pareto quality. Missing objectives on a feasible result remain an error; an unavailable snapshot never establishes stagnation.
 The shared exact hypervolume detector currently supports one to three objectives;
 larger objective sets do not provide an automatic stagnation decision.
 
@@ -464,3 +541,23 @@ During the initial Max seed cohort, the log dashboard shows **Preparing initial 
 Readiness checks **BTC reference** candles on every selected exchange for cloud export, including warmup. BTC is not added to the trading selection. **Use Market Data** opens the existing builder in a separate tab with the required coins, exchanges and dates; the optimizer draft stays open. Select each exchange in the request card and review/queue its history. Opening this page starts no download or GPU rental. Market Data writes to its configured PBGui store; custom external editor sources must be supplied separately. Turning Offline off does not make Vast preparation download missing candles.
 
 Wait for PB9 installation and Coin Data market discovery to finish. Market metadata and candle history are separate prerequisites. Resolver failures distinguish missing metadata, unavailable runtime and native resolver failures; stage/category diagnostics do not expose configuration contents.
+
+## Loop reports and backtest comparison
+
+Open a Loop's **Open** window. **Changes** is available for the whole Loop as
+well as individual rounds. Select a round and compare its optimizer variant
+with the previous round or the starting config; the table includes Bounds,
+Limits and Scoring and retains its selection on browser reload.
+
+**Backtests** lists the independent training comparisons. **User evaluation**
+contains the automatically started Holdout and Full Time Range reports, their
+results and the existing selected/all-report comparison actions. Expand a round
+in the main table to see individual jobs. **Open as backtest** copies the selected
+candidate and its exact period into an unsaved Backtest editor draft; review and
+start it there. It does not start a simulation or rent a GPU.
+
+PB9 report summaries show native CAGR (as a percentage) and worst drawdown.
+Unavailable metrics stay unavailable; CAGR is not ADG or a gain factor.
+Older completed PB9 summaries are re-read from their existing result artifacts,
+without rerunning simulations. This is bounded to three failed read attempts.
+Holdout/Full Time Range results remain excluded from AI training decisions.

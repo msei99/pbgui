@@ -373,6 +373,28 @@ def test_stale_authorization_cannot_create_rental(queue):
     assert not queue.workers()
 
 
+def test_loop_offer_selection_uses_explicit_pb9_profile_without_changing_pool(queue, monkeypatch):
+    """A native Loop selects its own image even while ordinary pool defaults are PB8."""
+    from vast_worker_profiles import worker_profile
+    identifier = add_row(queue, 10)
+    before = queue.read()
+    seen = []
+    def compatible(store, rows, **kwargs):
+        """Capture which frozen profile is used before any provider call."""
+        seen.append(kwargs)
+        return rows
+    monkeypatch.setattr(pool, 'worker_compatible_jobs', compatible)
+    monkeypatch.setattr(pool, 'VastCredentialStore', lambda *args: SimpleNamespace(secrets=lambda: {'api_key': 'fake'}))
+    monkeypatch.setattr(pool, 'VastClient', lambda *args: object())
+    monkeypatch.setattr(pool, 'search_host_offers', lambda *args, **kwargs: [])
+    with pytest.raises(VastError, match='No available GPU'):
+        pool.select_offer(queue, RentalPreferences().model_dump(), runtime='pb9')
+    profile = worker_profile('pb9')
+    assert seen == [{'image': profile.image, 'revision': profile.revision}]
+    assert queue.read() == before
+    assert queue.store.read(identifier)['status'] == 'ready'
+
+
 def test_fresh_offer_selection_respects_exclusions(queue, monkeypatch):
     """The pool never relaxes hardware requirements or reuses an allocated offer."""
     add_row(queue, 10)

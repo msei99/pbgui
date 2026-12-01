@@ -29,6 +29,8 @@ from pb9_config_storage import inspect_pb9_config_revision, reconcile_pb9_config
 SERVICE = "PB9Config"
 MAX_ACTIVE_REQUESTS = 2
 MAX_ACTIVE_RUN_REQUESTS = 8
+MAX_WAITING_CLOUD_VALIDATIONS = 8
+CLOUD_VALIDATION_WAIT_SECONDS = 20.0
 _NATIVE_OPERATIONS = frozenset({
     "bt9_result_optimize_preset",
     "bt9_migrate_preview", "bt9_migrate_accept", "bt9_metadata", "bt9_new_config", "bt9_load", "bt9_prepare", "bt9_draft_create", "bt9_save", "bt9_enqueue", "bt9_archive_requeue", "bt9_archive_retest", "bt9_archive_schedule_run", "bt9_start",
@@ -312,6 +314,7 @@ class PB9RequestOwner:
         self._restart_pending = restart_pending
         self._lock = threading.RLock()
         self._jobs: dict[int, _Job] = {}
+        self._waiting_cloud_validations: set[object] = set()
         self._accepting = True
         self.cancel_signal = PB9CancelSignal()
         self._signal_handlers = {}
@@ -331,32 +334,38 @@ class PB9RequestOwner:
     async def run(self, operation: str, payload: bytes | None = None) -> dict:
         """Bound UI reads separately while retaining at most two native operations."""
         start_failure = None
-        with self._lock:
-            if not self._accepting or self.cancel_signal.is_set():
-                raise _error(503, "pb9_stopping", "PB9 inspection is stopping")
-            if self._restart_pending():
-                raise _error(409, "api_restart_pending", "API restart is pending")
-            run_request = operation.startswith(("run_", "market_", "bt9_", "opt9_"))
-            run_count = sum(job.operation.startswith(("run_", "market_", "bt9_", "opt9_")) for job in self._jobs.values())
-            native_count = sum(job.operation in _NATIVE_OPERATIONS for job in self._jobs.values())
-            group_full = (run_count >= MAX_ACTIVE_RUN_REQUESTS if run_request
-                          else len(self._jobs) - run_count >= MAX_ACTIVE_REQUESTS)
-            if group_full or operation in _NATIVE_OPERATIONS and native_count >= MAX_ACTIVE_REQUESTS:
-                raise _error(503, "pb9_busy", "PB9 inspection capacity is busy", busy=True)
-            job = _Job(Future(), self.cancel_signal, operation=operation)
-            arguments = (operation, job.future, job.cancel_event)
-            if payload is not None:
-                arguments += (payload,)
-            job.thread = threading.Thread(target=_worker, args=arguments,
-                                          name=f"pb9-api-{operation}")
-            self._jobs[id(job)] = job
-            try:
-                job.thread.start()
-            except BaseException as exc:
-                start_failure = exc
-                if job.thread.ident is None:
-                    self._jobs.pop(id(job), None)
-                    job.future.cancel()
+        waiting = None
+        deadline = asyncio.get_running_loop().time() + CLOUD_VALIDATION_WAIT_SECONDS
+        try:
+            while True:
+                with self._lock:
+                    if not self._accepting or self.cancel_signal.is_set():
+                        raise _error(503, "pb9_stopping", "PB9 inspection is stopping")
+                    if self._restart_pending():
+                        raise _error(409, "api_restart_pending", "API restart is pending")
+                    run_request = operation.startswith(("run_", "market_", "bt9_", "opt9_"))
+                    run_count = sum(job.operation.startswith(("run_", "market_", "bt9_", "opt9_")) for job in self._jobs.values())
+                    native_count = sum(job.operation in _NATIVE_OPERATIONS for job in self._jobs.values())
+                    group_full = (run_count >= MAX_ACTIVE_RUN_REQUESTS if run_request
+                                  else len(self._jobs) - run_count >= MAX_ACTIVE_REQUESTS)
+                    full = group_full or operation in _NATIVE_OPERATIONS and native_count >= MAX_ACTIVE_REQUESTS
+                    if not full:
+                        job, start_failure = self._start_job(operation, payload)
+                        break
+                    # Cloud editor checks may briefly wait behind earlier native checks.
+                    # Do not retry a dispatched operation or create more worker threads.
+                    if (operation != "opt9_cloud_validate"
+                            or asyncio.get_running_loop().time() >= deadline
+                            or waiting is None and len(self._waiting_cloud_validations) >= MAX_WAITING_CLOUD_VALIDATIONS):
+                        raise _error(503, "pb9_busy", "PB9 inspection capacity is busy", busy=True)
+                    if waiting is None:
+                        waiting = object()
+                        self._waiting_cloud_validations.add(waiting)
+                await asyncio.sleep(0.05)
+        finally:
+            if waiting is not None:
+                with self._lock:
+                    self._waiting_cloud_validations.discard(waiting)
         if start_failure is not None:
             _log(SERVICE, "PB9 API worker could not start", level="ERROR",
                  meta={"error_codes": ["api_worker_start_failed"]})
@@ -375,6 +384,26 @@ class PB9RequestOwner:
         finally:
             with self._lock:
                 self._jobs.pop(id(job), None)
+
+    def _start_job(self, operation: str, payload: bytes | None) -> tuple[_Job, BaseException | None]:
+        """Register and start one admitted worker while the owner lock is held."""
+        start_failure = None
+        with self._lock:
+            job = _Job(Future(), self.cancel_signal, operation=operation)
+            arguments = (operation, job.future, job.cancel_event)
+            if payload is not None:
+                arguments += (payload,)
+            job.thread = threading.Thread(target=_worker, args=arguments,
+                                          name=f"pb9-api-{operation}")
+            self._jobs[id(job)] = job
+            try:
+                job.thread.start()
+            except BaseException as exc:
+                start_failure = exc
+                if job.thread.ident is None:
+                    self._jobs.pop(id(job), None)
+                    job.future.cancel()
+        return job, start_failure
 
     def request_stop(self) -> None:
         """Close admission and interrupt native helpers before server request draining."""

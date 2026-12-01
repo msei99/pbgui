@@ -79,6 +79,16 @@ def test_gpu_replacement_review_wait_reload_and_guide(viewport_width, sidebar_wi
             page.locator('.nav-group-btn[data-group="pbv8"]'.replace('v8', runtime).replace('PB8', 'PB' + runtime[1:]).replace('43_pbv', '55_pbv' if runtime == 'v9' else '43_pbv')).click()
             page.locator('.nav-item[data-page="v8_optimize"]'.replace('v8', runtime).replace('PB8', 'PB' + runtime[1:]).replace('43_pbv', '55_pbv' if runtime == 'v9' else '43_pbv')).click()
             page.wait_for_url('**/api/optimize-v8/main_page'.replace('v8', runtime).replace('PB8', 'PB' + runtime[1:]).replace('43_pbv', '55_pbv' if runtime == 'v9' else '43_pbv'))
+            page.locator('.sb-section[data-panel="loops-config"]').click()
+            page.locator('#loop-new-config').click()
+            page.wait_for_function('!document.querySelector("#loop-form").hidden')
+            browser_api.expect(page.locator('label[for="loop-validations"]')).to_have_text(
+                'Independent training backtests (total)' if runtime == 'v9' else 'CPU training validation budget')
+            browser_api.expect(page.locator('#loop-run-mode option[value="iters"]')).to_have_text(
+                'Native completed candidates (iters)' if runtime == 'v9' else 'Iterations (iters)')
+            browser_api.expect(page.locator('label[for="loop-run-proxy"]')).to_have_text(
+                'Completed GPU candidates per run' if runtime == 'v9' else 'Proxy evaluations per run')
+            page.locator('#loop-form').get_by_role('button', name='Cancel', exact=True).click()
             page.locator('.sb-section[data-panel="loops-queue"]').click()
             page.get_by_role('textbox', name='Search AI Loops queue').fill('Isolated')
             main = '#loops-queue-table tr[data-key="'+loop_id+'"]'
@@ -1182,7 +1192,8 @@ def test_pb8_loop_navigation_setup_polling_and_restore(viewport_width=1200, capa
         page.locator('#loop-report-body').evaluate("node=>{const p=document.createElement('p');p.textContent='Long report '.repeat(3000);node.appendChild(p);}")
         assert page.locator('#loop-report-body').evaluate('(node)=>node.scrollHeight>node.clientHeight')
         assert page.locator('#loop-report-close').is_visible()
-        assert page.locator('#loop-report-dialog').evaluate('(node)=>{let r=node.getBoundingClientRect();return r.top>=15&&r.bottom<=innerHeight-15;}')
+        # Chromium delivers the resize event asynchronously after changing the viewport.
+        page.wait_for_function("(()=>{let r=document.querySelector('#loop-report-dialog').getBoundingClientRect();return r.top>=15&&r.bottom<=innerHeight-15;})()")
         page.set_viewport_size({'width':viewport_width,'height':1000})
 
         loops[0]['ai_calls']=2

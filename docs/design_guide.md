@@ -72,9 +72,13 @@ Native metadata editors share `frontend/css/metadata_fields.css` after their for
 
 Native Optimize policy fields use the shared metadata renderer's `booleanLayout: 'label-above'` variant and the existing PB8 `runtime-override-field`/`runtime-override-check` classes. Keep the help-bearing label above the checkbox, align all control rows, and hide empty validation rows. Reuse bounded original-document loading for PB9 descriptions, with canonical paths and explicit inheritance context; do not guess help by an ambiguous leaf name.
 
+The label-above variant changes checkbox layout only. Number, text and JSON fields retain `form-group` so the shared form styles also cover their inputs and steppers.
+
 Stack PB9's account-wide portfolio policy and shared directional defaults as full-width rows. Reserve paired cards for Long and Short. Keep both directional bound cards available even on an inherited profile. Adding a bound copies the selected global range to that side, and removing it discards the side range and its exact fixed selector. Opening the editor or the picker never authors a range.
 
 Group the policy controls under **Policy settings**, and place separate disclosures for Global and Portfolio bounds after the paired side overrides. Show counts in the scope headings. Global range search filters the displayed sliders only. Retain the disclosure and filter state across renderer updates and browser reload. The side pickers distinguish inherited ranges from explicitly pinned side values.
+
+Native bound sliders leave visible headroom outside authored endpoints, constrained by the native field domain. Keep the scale fixed throughout a pointer drag, then restore headroom on release. Suggested ranges must not become input limits; pointer cancellation and editor teardown release drag listeners.
 
 PB9 Optimize exposes Configuration prefilter in its normal editor flow. Use the shared metadata renderer for numeric assumptions and each check's typed fields, with Long/Short checkbox controls and add/remove actions for checks and exposure fractions. Opening this section preserves sparse inherited defaults. Current prefilter settings have dedicated controls. Additional Parameters retains future unmapped optimizer keys.
 

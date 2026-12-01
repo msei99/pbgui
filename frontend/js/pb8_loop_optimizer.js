@@ -425,7 +425,7 @@
     cancelResultTarget();
     var url=new URL(location.href);
     ['loop_view','loop_cycle','loop_tab','loop_variant','loop_compare'].forEach(function (key) { url.searchParams.delete(key); });
-    if (reportView) { url.searchParams.set('loop_view',reportView); url.searchParams.set('loop_tab',reportTab); if(reportView==='cycle')url.searchParams.set('loop_cycle',String(reportRound)); if(reportTab==='changes'){if(diffOperation)url.searchParams.set('loop_variant',diffOperation);if(diffBaseline)url.searchParams.set('loop_compare',diffBaseline);} }
+    if (reportView) { url.searchParams.set('loop_view',reportView); url.searchParams.set('loop_tab',reportTab); if(reportView==='cycle'||reportTab==='changes')url.searchParams.set('loop_cycle',String(reportRound)); if(reportTab==='changes'){if(diffOperation)url.searchParams.set('loop_variant',diffOperation);if(diffBaseline)url.searchParams.set('loop_compare',diffBaseline);} }
     history.replaceState(null,'',url);
   }
   function closeReport(clearNavigation) {
@@ -564,14 +564,14 @@
   function observerValue(value,metric) {
     if(value==null)return '—';
     if(metric==='gain')return numeric(value)+' ×';
-    if(['drawdown','adg'].includes(metric))return numeric(value*100)+' %';
+    if(['drawdown','adg','cagr'].includes(metric))return numeric(value*100)+' %';
     if(metric==='recovery_days')return numeric(value*24)+' h';
     return numeric(value);
   }
   function observerSummary(run,round,kind) {
     var job=selectedObserver(run,round,kind),summary=observerProgress(run,round,kind),name=kind==='observer_holdout'?'Holdouts':'Full Time Range';
     if(summary.status==='disabled')return 'Holdout disabled';
-    if(job&&['complete','completed'].includes(job.status)&&job.simulation_complete&&job.report_done!==false)return observerValue((job.metrics||{}).gain,'gain')+' / '+observerValue((job.metrics||{}).drawdown,'drawdown');
+    if(job&&['complete','completed'].includes(job.status)&&job.simulation_complete&&job.report_done!==false)return observerValue((job.metrics||{})[optimizeEditorAdapter.isV9?'cagr':'gain'],optimizeEditorAdapter.isV9?'cagr':'gain')+' / '+observerValue((job.metrics||{}).drawdown,'drawdown');
     var counts=summary.terminal+'/'+summary.expected+(summary.recorded?' recorded':'')+' terminal · '+summary.successful+' complete';
     if(summary.report_pending)counts+=' · '+summary.report_pending+' reports pending';
     if(summary.report_failed)counts+=' · '+summary.report_failed+' report errors';
@@ -581,7 +581,7 @@
   function overviewValue(value,metric,delta) {
     if(value==null)return '—';
     if(/gain/.test(metric))return numeric(value)+' ×';
-    if(/drawdown|underwater_pct|^adg/.test(metric))return numeric(value*100)+(delta?' pp':' %');
+    if(/drawdown|underwater_pct|^adg|^cagr/.test(metric))return numeric(value*100)+(delta?' pp':' %');
     if(/days/.test(metric))return numeric(value*24)+' h';
     return numeric(value);
   }
@@ -621,7 +621,7 @@
     cell.replaceChildren();cell.classList.add('loop-metric-cell');
     if(!job||!['complete','completed'].includes(job.status)||!job.simulation_complete||job.report_done===false){cell.textContent=specificJob?(specificJob.display_status||specificJob.status):observerSummary(run,round,kind);return;}
     if(job.comparison_label)cell.title=job.comparison_label+(job.selected_for_full_range?' · Selected candidate':'');
-    ['gain','drawdown'].forEach(function(metric){var item=element('div',undefined,'loop-metric-line');item.appendChild(element('span',(metric==='gain'?'Gain ':'DD ')+overviewValue((job.metrics||{})[metric],metric,false)));overviewChange(item,(job.delta_previous||{})[metric],metric==='gain'?'max':'min',metric,round===0?'vs unchanged start':'vs Loop '+round);cell.appendChild(item);});
+    [optimizeEditorAdapter.isV9?'cagr':'gain','drawdown'].forEach(function(metric){var item=element('div',undefined,'loop-metric-line');item.appendChild(element('span',(metric==='cagr'?'CAGR ':metric==='gain'?'Gain ':'DD ')+overviewValue((job.metrics||{})[metric],metric,false)));overviewChange(item,(job.delta_previous||{})[metric],metric==='drawdown'?'min':'max',metric,round===0?'vs unchanged start':'vs Loop '+round);cell.appendChild(item);});
   }
   function userEvaluation(parent,run,round) {
     var compareActions=element('div',undefined,'panel-toolbar');parent.appendChild(compareActions);
@@ -652,15 +652,17 @@
     selectedChanged();parent.appendChild(tools);
     if(saved.hide_duplicates){var seen=new Set();jobs=jobs.filter(function(job,index){var key=job.kind+':'+(job.operation||job.name||String(index));if(seen.has(key))return false;seen.add(key);return true;});}
     if(!jobs.length){parent.appendChild(element('p',run.observer_enabled?'User evaluations are queued after the start comparison and each round’s exact comparison.':'No automatic user evaluations were recorded for this older run.','muted-line'));return;}
-    var table=reportTable(parent,['Round / period','Status','Legacy score','Duration','Gain','Drawdown','Recovery','ADG','Sharpe','Sortino','Fills'],jobs.map(function(job){var metrics=job.metrics||{};return [job.round<0?'Unchanged start · '+observerName(job):'Loop '+(job.round+1)+' · '+observerName(job),job.display_status||job.status,numeric(job.holdout_score),duration(job.run_started_at&&job.ended_at?job.ended_at-job.run_started_at:null)].concat(['gain','drawdown','recovery_days','adg','sharpe','sortino','trades'].map(function(metric){return observerValue(metrics[metric],metric);}));}),jobs.map(function(job){var metrics=job.metrics||{};return [[job.round,observerName(job)],sortText(job.display_status||job.status),sortNumber(job.holdout_score),job.run_started_at&&job.ended_at?sortNumber(job.ended_at-job.run_started_at):null].concat(['gain','drawdown','recovery_days','adg','sharpe','sortino','trades'].map(function(metric){return sortNumber(metrics[metric]);}));}));
-    Array.from(table.tBodies[0].rows).forEach(function(line){var job=jobs[Number(line.dataset.reportIndex)];backtestButton(line.cells[0],run,job);nativeLogButton(line.cells[0],run,[job]);if(evaluationComparable(job))tableSelection(line,job.operation,function(){return chosen;},function(){},selectedChanged,true);});
+    var metricColumns=optimizeEditorAdapter.isV9?['cagr','drawdown','recovery_days','sharpe','sortino']:['gain','drawdown','recovery_days','adg','sharpe','sortino','trades'];
+    var metricLabels={cagr:'CAGR',gain:'Gain',drawdown:'Drawdown',recovery_days:'Recovery',adg:'ADG',sharpe:'Sharpe',sortino:'Sortino',trades:'Fills'};
+    var table=reportTable(parent,['Round / period','Status',optimizeEditorAdapter.isV9?'Training winner':'Legacy score','Duration'].concat(metricColumns.map(function(metric){return metricLabels[metric];})),jobs.map(function(job){var metrics=job.metrics||{};return [job.round<0?'Unchanged start · '+observerName(job):'Loop '+(job.round+1)+' · '+observerName(job),job.display_status||job.status,optimizeEditorAdapter.isV9?(job.ai_selected?'Selected':'—'):numeric(job.holdout_score),duration(job.run_started_at&&job.ended_at?job.ended_at-job.run_started_at:null)].concat(metricColumns.map(function(metric){return observerValue(metrics[metric],metric);}));}),jobs.map(function(job){var metrics=job.metrics||{};return [[job.round,observerName(job)],sortText(job.display_status||job.status),optimizeEditorAdapter.isV9?(job.ai_selected?1:0):sortNumber(job.holdout_score),job.run_started_at&&job.ended_at?sortNumber(job.ended_at-job.run_started_at):null].concat(metricColumns.map(function(metric){return sortNumber(metrics[metric]);}));}));
+    Array.from(table.tBodies[0].rows).forEach(function(line){var job=jobs[Number(line.dataset.reportIndex)];backtestButton(line.cells[0],run,job);nativeLogButton(line.cells[0],run,[job]);editBacktestButton(line.cells[0],run,job);if(evaluationComparable(job))tableSelection(line,job.operation,function(){return chosen;},selectedChanged);});
     jobs.forEach(function(job){
       parent.appendChild(element('h4',(job.round<0?'Unchanged start':'Loop '+(job.round+1))+' · '+observerName(job)));
       if((job.windows||[]).length)reportTable(parent,['Window','Start','End','Exchanges'],job.windows.map(function(window){return [window.label||observerName(job),window.start_date,window.end_date,(window.exchanges||[]).join(', ')];}));
       if(job.error)parent.appendChild(element('p',job.error,'loop-error'));
       if(!job.simulation_complete){parent.appendChild(element('p',job.report_done?'No complete simulation available; deltas are unavailable.':'Waiting for complete simulation results.','muted-line'));return;}
       if(job.round<0)return;
-      reportTable(parent,['Metric','Current','Change vs start','Change vs previous round'],['gain','drawdown','recovery_days','adg','sharpe','sortino','trades'].map(function(metric){return [{gain:'Gain',drawdown:'Drawdown',recovery_days:'Recovery time',adg:'ADG',sharpe:'Sharpe',sortino:'Sortino',trades:'Fills'}[metric],observerValue((job.metrics||{})[metric],metric),observerValue((job.delta_start||{})[metric],metric),observerValue((job.delta_previous||{})[metric],metric)];}));
+      reportTable(parent,['Metric','Current','Change vs start','Change vs previous round'],metricColumns.map(function(metric){return [{cagr:'CAGR',gain:'Gain',drawdown:'Drawdown',recovery_days:'Recovery time',adg:'ADG',sharpe:'Sharpe',sortino:'Sortino',trades:'Fills'}[metric],observerValue((job.metrics||{})[metric],metric),observerValue((job.delta_start||{})[metric],metric),observerValue((job.delta_previous||{})[metric],metric)];}));
     });
   }
   function resetDiff() {
@@ -697,6 +699,7 @@
       if(input.dataset.options!==signature){input.replaceChildren();values.forEach(function(value){var option=element('option',value.label);option.value=value.value;input.appendChild(option);});input.dataset.options=signature;}
       if(input.value!==selectedValue)input.value=selectedValue;
     }
+    if(reportView==='run')selector('Round','loop-diff-round',cycleRows(row).filter(function(item){return row.jobs.some(function(job){return job.kind==='optimizer'&&job.round===item.round;});}).map(function(item){return {value:String(item.round),label:'Loop '+(item.round+1)};}),String(reportRound),function(){reportRound=Number(this.value);diffOperation='';diffBaseline='';reportSignature='';reportNavigation();updateReport();});
     selector('Optimizer variant','loop-diff-operation',comparison.variants.map(function(job){return {value:job.operation,label:job.name};}),diffOperation,function(){diffOperation=this.value;reportSignature='';reportNavigation();updateReport();});
     selector('Compare with','loop-diff-baseline',[{value:'initial',label:'Starting config'}].concat(comparison.jobs.filter(function(job){return job.operation!==diffOperation;}).map(function(job){return {value:job.operation,label:'Round '+(job.round+1)+' · '+job.name};})),diffBaseline,function(){diffBaseline=this.value;reportSignature='';reportNavigation();updateReport();});
     reportNavigation();
@@ -708,6 +711,8 @@
       if(token!==diffGeneration)return;
       if(!reportOverlay.classList.contains('is-open')){held.status='failed';return;}
       held.status='complete';output.replaceChildren();
+      var variant=comparison.variants.find(function(job){return job.operation===diffOperation;});
+      if(variant&&variant.reason)output.appendChild(element('p',variant.reason,'loop-analysis'));
       if(!data.fields.length)output.appendChild(element('p','No parameter changes.'));
       else reportTable(output,['Parameter','Before','After'],data.fields.map(function(field){return [field.path,JSON.stringify(field.before),JSON.stringify(field.after)];}));
       if(data.truncated)output.appendChild(element('p','Diff exceeds 4096 fields.','loop-error'));
@@ -726,7 +731,6 @@
       return;
     }
     var cycles=cycleRows(row),cycle=cycles.find(function(item){return item.round===reportRound;});
-    if(reportView==='run'&&['backtests','changes'].includes(reportTab)){reportTab='overview';reportNavigation();}
     if(reportView==='cycle'&&!cycle){
       if(row._detail_revision!==row.view_revision){
         reportTitle.textContent='Round '+(reportRound+1)+' · Loading…';reportBody.textContent='Loading Loop report…';
@@ -735,7 +739,8 @@
       }
       closeReport();uiErrorPanel=state.panel;uiError='The selected round is no longer available.';showMessages();return;
     }
-    var diffCycle=reportTab==='changes'?(reportView==='cycle'?cycle:reportView==='initial'?cycles[0]:null):null;
+    if(reportView==='run'&&reportTab==='changes'&&!cycles.some(function(item){return item.round===reportRound;}))reportRound=cycles.length?cycles[cycles.length-1].round:0;
+    var diffCycle=reportTab==='changes'?(reportView==='cycle'?cycle:reportView==='initial'?cycles[0]:cycles.find(function(item){return item.round===reportRound;})):null;
     var comparison=diffCycle?normalizeDiff(row,diffCycle):null;
     if(!diffCycle||!comparison)resetDiff();
     var signature=JSON.stringify([reportView,reportRound,reportTab,diffOperation,diffBaseline,row],reportReplacer);
@@ -752,9 +757,11 @@
     if(reportTab==='analysis')button(reportBody,'View instructions',function(){closeReport();PBGuiLoopInstructions.openRun(row.id);});
     if(reportView==='run'&&reportTab==='overview')resultSummary(reportBody,row);
     reportTitle.textContent=reportView==='cycle'?'Round '+(reportRound+1)+' · '+cycle.status:reportView==='initial'?'Initial result evaluation':'Loop details';
-    reportTabs.querySelectorAll('button').forEach(function(item){item.hidden=reportView==='run'&&['backtests','changes'].includes(item.dataset.tab);var selectedTab=item.dataset.tab===reportTab;item.classList.toggle('selected',selectedTab);item.setAttribute('aria-selected',String(selectedTab));item.tabIndex=selectedTab?0:-1;});
+    reportTabs.querySelectorAll('button').forEach(function(item){item.hidden=false;var selectedTab=item.dataset.tab===reportTab;item.classList.toggle('selected',selectedTab);item.setAttribute('aria-selected',String(selectedTab));item.tabIndex=selectedTab?0:-1;});
     reportBody.setAttribute('aria-labelledby','loop-report-tab-'+reportTab);
     if(reportTab==='performance')userEvaluation(reportBody,row,reportView==='cycle'?reportRound:reportView==='initial'?-1:null);
+    else if(reportView==='run'&&reportTab==='changes')renderDiff(row,diffCycle,comparison);
+    else if(reportView==='run'&&reportTab==='backtests')trainingBacktests(reportBody,row,null);
     else if(reportView==='cycle'){
       var jobs=row.jobs.filter(function(job){return job.round===reportRound;});
       if(reportTab==='overview'){
@@ -765,11 +772,7 @@
       } else if(reportTab==='goals')goalTable(reportBody,cycle.goals||[]);
       else if(reportTab==='changes')renderDiff(row,cycle,comparison);
       else if(reportTab==='backtests'){
-        var checks=jobs.filter(function(job){return ['validation','holdout'].includes(job.kind);});
-        var comparison=row.comparison||{};reportTable(reportBody,['Comparison period','Exchanges'],[[[comparison.start_date,comparison.end_date].filter(Boolean).join(' → ')||'Not recorded',(comparison.exchanges||[]).join(', ')||'Not recorded']]);
-        if(!checks.length)reportBody.appendChild(element('p','No comparison backtests. This round cannot authorize the next optimizer round.','loop-error'));
-        else {checks.forEach(function(job){var actions=element('div',undefined,'panel-toolbar');actions.appendChild(element('span',job.name));nativeLogButton(actions,row,[job]);backtestButton(actions,row,job);reportBody.appendChild(actions);});reportTable(reportBody,['Backtest','Type','Status','Started','Finished','Score'],checks.map(function(job){var obs=(cycle.observations||[]).find(function(item){return item.operation===job.operation;});return [job.name,job.kind,job.status,dateText(job.run_started_at),dateText(job.ended_at),numeric(obs&&obs.assessment?obs.assessment.score:null)];}),checks.map(function(job){var obs=(cycle.observations||[]).find(function(item){return item.operation===job.operation;});return [sortText(job.name),sortText(job.kind),sortText(job.status),sortNumber(job.run_started_at),sortNumber(job.ended_at),sortNumber(obs&&obs.assessment?obs.assessment.score:null)];}));}
-        (cycle.observations||[]).forEach(function(obs){reportBody.appendChild(element('h4',obs.candidate_id));goalTable(reportBody,(obs.assessment.goals||[]).map(function(goal){return Object.assign({},goal,{metrics:goal.metric?[goal.metric]:[]});}));});
+        trainingBacktests(reportBody,row,reportRound);
       } else {
         if(cycle.reason){reportBody.appendChild(element('h4','Cycle evaluation'));reportBody.appendChild(element('p',cycle.reason,'loop-analysis'));}
         if(cycle.knowledge){reportBody.appendChild(element('h4','Findings'));reportBody.appendChild(element('p',cycle.knowledge,'loop-analysis'));}
@@ -831,6 +834,45 @@
     }
     var back=new URL(origin);back.search='';['loop_id','loop_view','loop_cycle','loop_tab','loop_variant','loop_compare','loop_log_run','loop_log'].forEach(function(key){if(origin.searchParams.has(key))back.searchParams.set(key,origin.searchParams.get(key));});back.hash=state.panel;
     url.searchParams.set('loop_return',back.pathname+back.search+back.hash);leaveForBacktest(url,back);
+  }
+  function editBacktestButton(parent,run,job){
+    if(!['complete','completed'].includes(job.status))return;
+    var control=button(parent,'Open as backtest',async function(){
+      control.disabled=true;
+      var navigation=state.navigationSeq,reportLocation=[reportView,reportRound,reportTab].join(':');
+      function current(){return navigation===state.navigationSeq&&selected===run.id&&reportLocation===[reportView,reportRound,reportTab].join(':');}
+      try{
+        var bundle=await request('/'+run.id+'/backtest-config',{operation:job.operation});
+        if(!current())return;
+        var root=String(API_BASE).replace(/\/$/,'').replace(/\/api\/optimize-v[89]$/,'');
+        var response=await fetch(root+'/api/backtest-'+optimizeEditorAdapter.version+'/optimize-draft',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({config:bundle.config,override_configs:bundle.override_configs})});
+        var draft=await response.json();if(!response.ok)throw new Error(typeof draft.detail==='string'?draft.detail:'Could not prepare backtest');
+        if(!current())return;
+        var back=new URL(location.href),url=new URL(back);url.pathname=url.pathname.replace(/\/optimize-(v[89])\/main_page$/, '/backtest-$1/main_page');url.search='';url.hash='configs';
+        url.searchParams.set('opt_draft_id',draft.draft_id);url.searchParams.set('draft_name',bundle.name);
+        url.searchParams.set('loop_return',back.pathname+back.search+back.hash);leaveForBacktest(url,back);
+      }catch(exc){error(exc);}finally{control.disabled=false;}
+    });
+    control.title='Open the exact candidate and period in Backtest. Review and start it there; this action starts nothing.';
+  }
+  function trainingBacktests(parent,run,round){
+    var jobs=run.jobs.filter(function(job){return ['baseline','validation','holdout'].includes(job.kind)&&(round==null||job.round===round);});
+    var tools=element('div',undefined,'panel-toolbar');
+    button(tools,'Holdout and Full Time Range results',function(){reportTab='performance';reportSignature='';reportNavigation();updateReport();});parent.appendChild(tools);
+    var comparison=run.comparison||{};reportTable(parent,['Comparison period','Exchanges'],[[[comparison.start_date,comparison.end_date].filter(Boolean).join(' → ')||'Not recorded',(comparison.exchanges||[]).join(', ')||'Not recorded']]);
+    if(!jobs.length){parent.appendChild(element('p','No training comparison backtests yet.','muted-line'));return;}
+    var cycles=cycleRows(run);
+    function assessment(job){
+      var cycle=cycles.find(function(item){return item.round===job.round;}),obs=cycle&&(cycle.observations||[]).find(function(item){return item.operation===job.operation;});
+      return obs&&obs.assessment||job.kind==='baseline'&&run.baseline&&run.baseline.assessment||{};
+    }
+    var table=reportTable(parent,['Round / candidate','Type','Status','Started','Finished','Score',optimizeEditorAdapter.isV9?'CAGR':'ADG','Drawdown','Actions'],jobs.map(function(job){
+      var measured=assessment(job),goals=measured.goals||[];
+      function value(pattern){var goal=goals.find(function(item){return pattern.test(item.metric||(item.metrics||[])[0]||'');});return goal?goal.value:null;}
+      return [(job.round<0?'Unchanged start':'Loop '+(job.round+1))+' · '+(job.candidate_id||job.name),job.kind,job.display_status||job.status,dateText(job.run_started_at),dateText(job.ended_at),numeric(measured.score),observerValue(value(optimizeEditorAdapter.isV9?/^cagr_fraction_strategy_equity$/:/^adg/),optimizeEditorAdapter.isV9?'cagr':'adg'),observerValue(value(/drawdown/),'drawdown'),''];
+    }));
+    Array.from(table.tBodies[0].rows).forEach(function(line){var job=jobs[Number(line.dataset.reportIndex)];nativeLogButton(line.cells[8],run,[job]);backtestButton(line.cells[8],run,job);editBacktestButton(line.cells[8],run,job);});
+    if(round!=null)jobs.forEach(function(job){var measured=assessment(job);if(measured.goals){parent.appendChild(element('h4',job.candidate_id||job.name));goalTable(parent,measured.goals.map(function(goal){return Object.assign({},goal,{metrics:goal.metric?[goal.metric]:goal.metrics||[]});}));}});
   }
   function backtestButton(parent,run,job){
     if(!job.log_available)return;
@@ -1521,6 +1563,7 @@
   }
   function mount() {
     if (!window.optimizeEditorAdapter || !optimizeEditorAdapter.isV8 || root) return;
+    runColumns.forEach(function(column){if(column[0]==='holdout')column[1]=optimizeEditorAdapter.isV9?'Holdout CAGR / DD':'Holdout gain / DD';if(column[0]==='full_range')column[1]=optimizeEditorAdapter.isV9?'Full range CAGR / DD':'Full range gain / DD';});
     base = String(API_BASE).replace(/\/$/, '') + '/loops';
     PBGuiLoopInstructions.mount(base);
     var template = element('button', 'AI Loop Template', 'sb-btn accent'); template.id = 'btn-ai-loop-template'; template.type = 'button';
@@ -1611,9 +1654,9 @@
 
     var limits = section(form, 'Run limits'); row = grid(limits);
     var runMode = field(row, 'run-mode', 'Limit per optimizer run', 'select', undefined, undefined, 4);
-    choices(runMode, [{id:'config', label:'Use config'}, {id:'iters', label:'Iterations (iters)'}, {id:'proxy', label:optimizeEditorAdapter.isV9 ? 'GPU evaluations' : 'GPU proxy evaluations'}, {id:'hours', label:'Hours'}]);
-    field(row, 'run-iters', 'Iterations per run', 'number', 100000, {min:1, max:10000000, step:1}, 4);
-    field(row, 'run-proxy', optimizeEditorAdapter.isV9 ? 'GPU evaluations per run' : 'Proxy evaluations per run', 'number', 100000, {min:1, max:1000000000, step:1}, 4);
+    choices(runMode, [{id:'config', label:'Use config'}, {id:'iters', label:optimizeEditorAdapter.isV9 ? 'Native completed candidates (iters)' : 'Iterations (iters)'}, {id:'proxy', label:optimizeEditorAdapter.isV9 ? 'Completed GPU candidates (controller quota)' : 'GPU proxy evaluations'}, {id:'hours', label:'Hours'}]);
+    field(row, 'run-iters', optimizeEditorAdapter.isV9 ? 'Native candidates per run' : 'Iterations per run', 'number', 100000, {min:1, max:10000000, step:1}, 4);
+    field(row, 'run-proxy', optimizeEditorAdapter.isV9 ? 'Completed GPU candidates per run' : 'Proxy evaluations per run', 'number', 100000, {min:1, max:1000000000, step:1}, 4);
     field(row, 'run-hours', 'Hours per run', 'number', 1, {min:.001, max:168, step:'any'}, 4);
     row = grid(limits);
     field(row, 'rounds', 'Maximum completed rounds', 'number', '', {min:1, max:200, step:1, required:true});
@@ -1622,7 +1665,7 @@
     field(row, 'parallel', 'Parallel variants', 'number', 1, {min:1, max:16});
     field(row, 'patience', 'Cycles without improvement', 'number', 3, {min:1, max:100});
     row = grid(limits);
-    field(row, 'validations', 'CPU training validation budget', 'number', 30, {min:1, max:1000}, 4);
+    field(row, 'validations', optimizeEditorAdapter.isV9 ? 'Independent training backtests (total)' : 'CPU training validation budget', 'number', 30, {min:1, max:1000}, 4);
 
     var aiEvidence=section(form,'AI evidence and limits');row=grid(aiEvidence);
     field(row,'historical-advice','Use historical optimizer advice','checkbox',undefined,undefined,4).checked=true;

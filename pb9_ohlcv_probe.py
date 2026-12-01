@@ -27,6 +27,16 @@ class ProbeError(ValueError):
         super().__init__(PROBE_ERROR_MESSAGES[code])
 
 
+def _plan_catalog_range(planner, *, legacy_root, **request):
+    """Adapt the shared PB8 call to PB9's catalog-only planner contract.
+
+    PB9 no longer accepts legacy_root here. Explicit source folders and absent
+    catalogs are handled separately by the shared reader, before this call.
+    Keep the selected read-only catalog and all range/gap checks unchanged.
+    """
+    return planner(**request)
+
+
 async def check_source_window(manager, coin, start_ts, end_ts, *, offline_error,
                               repo=None, offline_policy=None):
     """Ask the native loader to admit the first source day, without copying/importing it."""
@@ -65,12 +75,13 @@ def _native_modules(repo: Path) -> dict:
     from hlcv_preparation import HLCVManager
     from ohlcv_catalog import OhlcvCatalog as NativeOhlcvCatalog
     from ohlcv_legacy_import import inspect_legacy_range
-    from ohlcv_planner import plan_local_symbol_range
+    from ohlcv_planner import plan_local_symbol_range as native_plan_local_symbol_range
     from utils import (date_to_ts, ts_to_date, format_approved_ignored_coins,
                        format_end_date, to_ccxt_exchange_id, to_standard_exchange_name)
     from warmup_utils import compute_backtest_warmup_minutes
     from simulation_data import OfflineDataError, simulation_data_policy
     from functools import partial
+    plan_local_symbol_range = partial(_plan_catalog_range, native_plan_local_symbol_range)
     source_window_check = partial(check_source_window, offline_error=OfflineDataError,
                                   repo=repo, offline_policy=simulation_data_policy)
     age_gate_limits_acquisition = False

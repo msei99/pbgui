@@ -29,6 +29,21 @@ def test_rental_form_uses_server_duration_limit(cloud_page, maximum):
         assert len([1 for method, url in calls if method == 'PATCH' and url.endswith('/gpu-preferences')]) == before
 
 
+@pytest.mark.parametrize('cloud_page', ['v8', 'v9'], indirect=True)
+def test_cloud_queue_edit_passes_cloud_destination_and_queue_context(cloud_page):
+    """Both runtimes hand the actual cloud Edit action to the shared editor."""
+    page, data, _, _, _ = cloud_page
+    page.evaluate("""() => {
+        window.openConfigEditor = async (name, options) => {window.editCall = {name, options};};
+        renderQueueMaybeDeferred();
+    }""")
+    page.locator('#rows [title="Edit config"]').click()
+    assert page.evaluate('window.editCall') == {
+        'name': data['jobs'][0]['config_name'],
+        'options': {'cloudJobId': data['jobs'][0]['id'], 'execution': 'vast', 'returnPanel': 'queue'},
+    }
+
+
 def poll_cloud(page):
     """Trigger the production return-to-view GET, without a manual refresh control."""
     endpoint = '/api/vast-v9/jobs' if page.evaluate('window.OPTIMIZE_VERSION') == 'v9' else '/api/vast/jobs'
@@ -977,6 +992,7 @@ def cloud_page(request):
                        disk_gb=40, verified_only=True, hours=1, budget=1,
                        idle_seconds=300)
     job = dict(id='a'*32, config_name='test-run', status='failed', can_delete=True,
+               runtime='pb9' if getattr(request, 'param', 'v8') == 'v9' else 'pb8',
                has_log=True, iterations=1000, exact_completed=120, workers=4,
                lease_id='lease-a', rental=dict(offer=dict(gpu_name='RTX 3090'), budget_usd=1))
     data = dict(jobs=[job], worker=dict(rental_state='active', gpu_name='RTX 3090',
@@ -1009,7 +1025,8 @@ def cloud_page(request):
     };
     window.ensureLogViewer=()=>({open(){},setHost(){},setFile(file){document.getElementById('log-viewer-target').textContent=file;}});
     window.PBGuiDialogs={confirm:async()=>true};
-    </script><script src="/app/js/vast.js"></script></body></html>'''
+    </script><script src="/app/js/optimize_editor_adapter.js"></script>
+    <script src="/app/js/vast.js"></script></body></html>'''
 
     html = html.replace("'/api/optimize-v8'", "'/api/optimize-" + getattr(request, 'param', 'v8') + "'")
     html = html.replace("OPTIMIZE_VERSION='v8'", "OPTIMIZE_VERSION='" + getattr(request, 'param', 'v8') + "'")
@@ -1031,8 +1048,8 @@ def cloud_page(request):
         if path == '/':
             route.fulfill(body=html, content_type='text/html')
             return
-        if path in ['/app/js/vast.js', '/api/vast/fragment']:
-            filename = 'frontend/js/vast.js' if path.endswith('.js') else 'frontend/vast.html'
+        if path in ['/app/js/vast.js', '/app/js/optimize_editor_adapter.js', '/api/vast/fragment']:
+            filename = 'frontend/js/' + path.rsplit('/', 1)[1] if path.endswith('.js') else 'frontend/vast.html'
             route.fulfill(body=(ROOT/filename).read_text(), content_type='text/javascript' if path.endswith('.js') else 'text/html')
             return
         if path == '/api/vast/jobs' and request.method == 'GET':
@@ -2147,3 +2164,57 @@ def test_forced_result_refresh_is_replayed_after_inflight_request(completion_vis
             page.evaluate("testVisibility='visible';refreshLiveResultsDuringRun();")
         page.wait_for_function('reads===2 && !state.livePanelRefreshInFlight')
         browser.close()
+
+
+@pytest.mark.parametrize('cloud_page', ['v8', 'v9'], indirect=True)
+@pytest.mark.parametrize('edited,first_fails', [(False, False), (True, False), (True, True)])
+def test_editor_validation_coalesces_drafts_and_queue_uses_current_payload(cloud_page, edited, first_fails):
+    """A delayed background check cannot flood helpers or reject the latest queue click."""
+    page, _, calls, overrides, held = cloud_page
+    page.wait_for_function("document.getElementById('opted-vast-validation').getAttribute('aria-busy') === 'false'")
+    baseline = len([url for method, url in calls if method == 'POST' and '/validate-config' in url])
+    overrides['/api/vast/validate-config'] = 'hold'
+    overrides['/api/vast/jobs/prepare'] = (200, json.dumps(dict(
+        id='c'*32, config_name='edited-cloud', status='queued')), {})
+    with page.expect_request('**/validate-config'):
+        page.evaluate("""() => {
+        window.validationConfig={optimize:{backend:'gpu',iters:20000000},pbgui:{execution:'vast'},twe:2};
+        window.validationChecks=[PBGuiVast.validateConfig(validationConfig)];
+        document.getElementById('btn-editor-save-queue').onclick=async()=>{
+            try {
+                if(await PBGuiVast.validateConfig(validationConfig,{forQueue:true})){
+                    await PBGuiVast.queue('edited-cloud',validationConfig);
+                    window.queueResult='queued';
+                } else window.queueResult='invalid';
+            } catch(error){window.queueResult=error.message;}
+        };
+    }""")
+    assert len(held) == 1
+    if edited:
+        page.evaluate("""() => {
+            for(let twe=3;twe<=8;twe++){
+                validationConfig={...validationConfig,twe};
+                validationChecks.push(PBGuiVast.validateConfig(validationConfig));
+            }
+        }""")
+    page.locator('#btn-editor-save-queue').click()
+    assert len(held) == 1
+    assert not any(method == 'POST' and '/jobs/prepare' in url for method, url in calls)
+    def finish_first():
+        """Release the held response; the real component selects the next draft."""
+        held[0].fulfill(status=503 if first_fails else 200, json=(
+            dict(detail='PB9 inspection capacity is busy') if first_fails else dict(valid=True,errors=[],metrics=[])))
+
+    if edited:
+        with page.expect_request('**/validate-config'):
+            finish_first()
+        assert len(held) == 2
+        assert held[1].request.post_data_json['config']['twe'] == 8
+        held[1].fulfill(json=dict(valid=True,errors=[],metrics=[]))
+    else:
+        finish_first()
+    page.wait_for_function("window.queueResult === 'queued'")
+    assert page.evaluate('Promise.all(validationChecks).then(values=>values.length)') == (7 if edited else 1)
+    validation_calls = [url for method, url in calls if method == 'POST' and '/validate-config' in url]
+    assert len(validation_calls) == (2 if edited else 1) + baseline
+    assert len([url for method, url in calls if method == 'POST' and '/jobs/prepare' in url]) == 1

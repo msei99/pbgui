@@ -291,7 +291,7 @@ class JobStore:
 
     def read(self, identifier: str, filename: str = "state.json") -> dict:
         """Read a bounded structured job record."""
-        if filename not in {"state.json", "intent.json", "control.json", "attempt.json", "input/manifest.json", "input/optimize.json"}:
+        if filename not in {"state.json", "intent.json", "control.json", "attempt.json", "editor.json", "input/manifest.json", "input/optimize.json"}:
             raise VastError("Invalid job record", 422)
         path = self.directory(identifier) / filename
         try:
@@ -434,6 +434,83 @@ class JobStore:
             current = job_id(source)
         raise VastError("Prepared input snapshot reference is too deep", 422)
 
+    def editor_config(self, identifier: str, *, expected_runtime: str | None = None) -> dict:
+        """Read the selected job's settings, never a later same-name saved config."""
+        from optimize_convergence import validate_config
+        from vast_worker_profiles import config_runtime
+        identifier = job_id(identifier)
+        with advisory_file_lock(self.directory(identifier) / '.state-lock'):
+            state = self.read(identifier)
+            if expected_runtime is not None and state.get('runtime', 'pb8') != expected_runtime:
+                raise VastError('Cloud optimizer job not found', 404)
+            if state.get('kind') in {'worker', 'calibration'} or state.get('deleted_at'):
+                raise VastError('Optimizer job not found', 404)
+            folder = self.prepared_input_directory(identifier)
+            owner = folder.parent.name
+            intent = self.read(owner, 'intent.json')
+            filename = 'editor.json' if intent.get('editor_sha256') else 'input/optimize.json'
+            manifest = {}
+            if filename != 'editor.json':
+                manifest_path = folder / 'manifest.json'
+                if manifest_path.stat().st_size > MAX_INPUT_MANIFEST_BYTES:
+                    raise VastError('Cloud input manifest exceeds the size limit', 422)
+                manifest_bytes = read_regular_file_nofollow(manifest_path, self.root)
+                if hashlib.sha256(manifest_bytes).hexdigest() != intent.get('manifest_sha256'):
+                    raise VastError('Cloud input manifest no longer matches the saved job', 409)
+                manifest = json.loads(manifest_bytes)
+                if not isinstance(manifest, dict):
+                    raise VastError('Invalid cloud input manifest', 422)
+            path = self.directory(owner) / filename
+            if path.stat().st_size > MAX_JOB_RECORD_BYTES:
+                raise VastError('Cloud editor settings exceed the size limit', 422)
+            content = read_regular_file_nofollow(path, self.root)
+            expected = intent.get('editor_sha256') if filename == 'editor.json' else manifest.get('config_sha256')
+            if not expected or hashlib.sha256(content).hexdigest() != expected:
+                raise VastError('Cloud editor settings no longer match the saved job', 409)
+            document = json.loads(content)
+            if not isinstance(document, dict):
+                raise VastError('Invalid cloud editor settings', 422)
+            config = document.get('config') if filename == 'editor.json' else document
+            runtime = state.get('runtime', 'pb8')
+            if not isinstance(config, dict) or config_runtime(config) != runtime:
+                raise VastError('Cloud editor settings have an invalid runtime', 422)
+            config = copy.deepcopy(config)
+            iterations = state.get('iterations')
+            if type(iterations) is not int or iterations < 1:
+                raise VastError('Cloud job iteration limit is unavailable', 422)
+            config.setdefault('optimize', {}).update(backend='gpu', iters=iterations)
+            gui = config.setdefault('pbgui', {})
+            if not isinstance(gui, dict):
+                raise VastError('Invalid cloud GUI settings', 422)
+            gui['execution'] = 'vast'
+            options = gui.setdefault('optimize_runtime', {})
+            if not isinstance(options, dict):
+                raise VastError('Invalid cloud runtime settings', 422)
+            launch_path = folder / 'launch_options.json'
+            if filename != 'editor.json' and (launch_path.exists() or launch_path.is_symlink()):
+                if launch_path.stat().st_size > MAX_JOB_RECORD_BYTES:
+                    raise VastError('Cloud launch settings exceed the size limit', 422)
+                launch_bytes = read_regular_file_nofollow(launch_path, self.root)
+                proof = next((item.get('sha256') for item in manifest.get('files', [])
+                              if isinstance(item, dict) and item.get('path') == 'launch_options.json'), None)
+                if not proof or hashlib.sha256(launch_bytes).hexdigest() != proof:
+                    raise VastError('Cloud launch settings no longer match the saved job', 409)
+                launch = json.loads(launch_bytes)
+                if not isinstance(launch, dict):
+                    raise VastError('Invalid cloud launch settings', 422)
+                seed = launch.get('source')
+                if seed and seed != '__self__' and not Path(seed).is_absolute():
+                    seed_path = (folder / seed).resolve()
+                    if not seed_path.is_relative_to(folder.resolve()):
+                        raise VastError('Invalid cloud seed path', 422)
+                    launch['source'] = str(seed_path)
+                options.update(launch)
+            options['convergence_config'] = validate_config(
+                state.get('convergence_config') or intent.get('convergence_config'), runtime=runtime)
+            return {'name': state['config_name'], 'config': config,
+                    'validation_plan': manifest.get('validation_plan'),
+                    'legacy_snapshot': filename != 'editor.json'}
+
     def control(self, identifier: str, action: str) -> dict:
         """Request stop or cleanup without directly signalling unrelated processes."""
         if action not in ("stop", "cleanup"):
@@ -524,7 +601,10 @@ class JobStore:
             state['requeue_from'] = job_id(requeue_from)
         if operation_id is not None:
             state['operation_id'] = operation_id
-            state['rental_authorization_id'] = operation_id
+            # Loop ownership authorizes its own queue. The operation ID only
+            # makes preparation idempotent; it is not a single-job approval.
+            if loop_identity is None:
+                state['rental_authorization_id'] = operation_id
             with advisory_file_lock(self.root / '.lock'):
                 if (self.root / 'jobs' / identifier).exists():
                     existing = self.read(identifier)
@@ -612,6 +692,8 @@ class JobStore:
             checked = validate_export(shards, requirements, markets, inception, market_root / 'checksums.sqlite',
                                       **({'runtime': 'pb9'} if native else {}))
             folder = ensure_private_directory(directory / "input")
+            # Local editor provenance is excluded from the uploaded worker archive.
+            write_json(directory / 'editor.json', {'config': source})
             if native:
                 save_native(config,folder/'optimize.json')
             else:
@@ -666,6 +748,7 @@ class JobStore:
                        "results_root": str(results_root.resolve()), "bundle_sha256": digest(directory / "input.tar.gz"),
                        "bundle_bytes": (directory / "input.tar.gz").stat().st_size,
                        "manifest_sha256": digest(folder / 'manifest.json'), "source_config_sha256": source_sha256,
+                       "editor_sha256": digest(directory / 'editor.json'),
                        "convergence_config": job_convergence})
             estimate = {}
             if native:

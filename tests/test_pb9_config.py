@@ -57,6 +57,86 @@ def runtime(tmp_path):
     return SimpleNamespace(root=root, python=python, schema=schema, env=env_dir)
 
 
+def test_optimizer_validation_scope_is_bounded_isolated_and_source_bound(runtime, monkeypatch):
+    """Reuse only identical successful checks; every request still inspects its runtime."""
+    import pb9_backtest_runtime
+    identity = {'commit': 'a' * 40}
+    calls = []
+    def source(_path):
+        """Model a verified source identity independently of user Git configuration."""
+        return dict(identity)
+    def helper(status, timeout, **kwargs):
+        """Record the isolated native boundary without executing Rust or bot code."""
+        calls.append(kwargs['operation'])
+        return b'{}'
+    monkeypatch.setattr(pb9_backtest_runtime, 'source_identity', source)
+    monkeypatch.setattr(pb9_config, '_run_helper', helper)
+    monkeypatch.setattr(pb9_config, '_checked_response', lambda *a, **kw: {'valid': True, 'source': {'commit': identity['commit']}})
+    document = {'config_version': 'v9.0.0', 'bot': {'long': {}, 'short': {}}, 'optimize': {'bounds': {}}}
+    cancel = pb9_config.PB9CancelSignal()
+    def validate(target='optimize'):
+        """Exercise the real document/runtime boundary under the active scope."""
+        return pb9_config.validate_pb9_document(document, runtime.root, runtime.python,
+                                                validation_target=target, cancel_event=cancel)
+    with pb9_config.pb9_validation_scope():
+        first = validate()
+        first['source']['commit'] = 'caller edit'
+        assert validate()['source']['commit'] == 'a' * 40
+        assert calls == ['validate_optimize']
+        document['optimize']['iters'] = 100
+        validate()
+        identity['commit'] = 'b' * 40
+        validate()
+        rust = next(runtime.env.rglob('passivbot_rust.abi3.so'))
+        rust.write_bytes(b'changed inert extension')
+        validate()
+        assert len(calls) == 4
+        validate('config'); validate('config')
+        assert calls[-2:] == ['validate', 'validate']
+        cancel.set()
+        with pytest.raises(pb9_config.PB9ConfigError, match='helper_cancelled'):
+            validate()
+        assert len(calls) == 6
+    cancel = pb9_config.PB9CancelSignal()
+    validate()
+    assert len(calls) == 7
+    with pb9_config.pb9_validation_scope():
+        for index in range(10):
+            document['optimize']['iters'] = index
+            validate()
+            assert len(pb9_config._VALIDATION_SCOPE.get()) <= 8
+        document['optimize']['iters'] = 0
+        validate()
+        assert len(calls) == 18
+    assert pb9_config._VALIDATION_SCOPE.get() is None
+
+
+def test_optimizer_validation_scope_never_caches_failures_or_unverified_sources(runtime, monkeypatch):
+    """A failed native check or a dirty checkout always reaches native validation again."""
+    import pb9_backtest_runtime
+    calls = []
+    def unverified(_path):
+        """Dirty/unverifiable source keeps ordinary validation but disables reuse."""
+        raise RuntimeError('unverified fixture')
+    def helper(*args, **kwargs):
+        """Fail the first native call and count every subsequent attempt."""
+        calls.append(True)
+        if len(calls) == 1:
+            raise pb9_config.PB9ConfigError('native_config_rejected')
+        return b'{}'
+    monkeypatch.setattr(pb9_backtest_runtime, 'source_identity', unverified)
+    monkeypatch.setattr(pb9_config, '_run_helper', helper)
+    monkeypatch.setattr(pb9_config, '_checked_response', lambda *a, **kw: {'valid': True, 'source': {}})
+    config = {'config_version': 'v9.0.0', 'bot': {}, 'optimize': {'bounds': {}}}
+    with pb9_config.pb9_validation_scope():
+        with pytest.raises(pb9_config.PB9ConfigError):
+            pb9_config.validate_pb9_document(config, runtime.root, runtime.python, validation_target='optimize')
+        for _ in range(2):
+            pb9_config.validate_pb9_document(config, runtime.root, runtime.python, validation_target='optimize')
+        assert not pb9_config._VALIDATION_SCOPE.get()
+    assert len(calls) == 3
+
+
 def test_template_is_loaded_in_own_process_and_preserves_authored_shape(runtime):
     """Native defaults survive unchanged, including sparse sides and bounds."""
     previous = sys.modules.get("config.schema")

@@ -5,7 +5,7 @@
 <script>
 (function () {
   var params = new URLSearchParams(window.location.search);
-  if (params.has('open_config') || params.has('open_queue_config') || params.has('open_draft')) {
+  if (params.has('open_config') || params.has('open_queue_config') || params.has('open_cloud_job') || params.has('open_draft')) {
     document.documentElement.classList.add('restoring-optimize-editor');
   }
 }());
@@ -27,10 +27,10 @@
 <script src="/app/js/floating_window.js?v=1"></script>
 <link rel="stylesheet" href="/app/css/ai_loop_templates.css?v=6">
 <script src="/app/js/ai_loop_windows.js?v=1"></script>
-<script src="/app/js/ai_loop_templates.js?v=21"></script>
+<script src="/app/js/ai_loop_templates.js?v=25"></script>
 <script src="/app/js/pb8_loop_instructions.js?v=2"></script>
 <script src="/app/js/loop_gpu_replacement.js?v=1"></script>
-<script src="/app/js/pb8_loop_optimizer.js?v=102"></script>
+<script src="/app/js/pb8_loop_optimizer.js?v=104"></script>
 <link rel="stylesheet" href="/app/css/pb8_loop_optimizer.css?v=18">
 <style>
 :root {
@@ -2894,7 +2894,7 @@ input.cloud-invalid, select.cloud-invalid { border-color:#ef4444 !important; out
 <div id="toast-stack"></div>
 <div id="data-tip-tooltip"></div>
 
-<script src="/app/js/editor_shared.js?v=33"></script>
+<script src="/app/js/editor_shared.js?v=34"></script>
 <script src="/app/js/date_overwrite.js?v=2"></script>
 <link rel="stylesheet" href="/app/css/scenario_visual_editor.css?v=9">
 <script src="/app/js/scenario_visual_editor.js?v=24"></script>
@@ -3010,6 +3010,7 @@ var state = {
   editingConfig: '',
   editorSourceName: '',
   editorQueueFilename: '',
+  editorCloudJobId: '',
   editorReturnPanel: 'configs',
   editorDraftName: '',
   editorBackendHint: '',
@@ -5628,11 +5629,11 @@ function buildHttpError(response, text) {
   return result;
 }
 
-async function apiFetch(path, opts) {
+async function apiFetch(path, opts, base) {
   var init = opts || {};
   var headers = authenticatedHeaders(init.headers);
   if (!headers['Content-Type'] && init.body) headers['Content-Type'] = 'application/json';
-  var response = await fetch(API_BASE + path, Object.assign({}, init, { headers: headers, credentials: 'same-origin' }));
+  var response = await fetch((base || API_BASE) + path, Object.assign({}, init, { headers: headers, credentials: 'same-origin' }));
   var text = await response.text();
   if (!response.ok) {
     throw buildHttpError(response, text);
@@ -6076,6 +6077,7 @@ function findLogPanelResult() {
 function showLogPanelResultsFallback(query) {
   state.resultSearch = query;
   el('result-search').value = query;
+  persistConfigNavigation();
   setPanel('results');
   renderResults();
 }
@@ -6436,7 +6438,8 @@ function getOptimizeBoundRequiredMax(key) {
 
 function constrainOptimizeBoundEntry(entry) {
   if (!entry) return entry;
-  entry.meta = getOptimizeBoundMeta(entry.key, entry.lowValue, entry.highValue, entry.stepValue);
+  entry.meta = optimizeEditorAdapter.isV9 && entry.dragMeta
+    ? entry.dragMeta : getOptimizeBoundMeta(entry.key, entry.lowValue, entry.highValue, entry.stepValue);
   if (!entry.meta) return entry;
   var min = Number(entry.meta.min);
   var max = Number(entry.meta.max);
@@ -6536,6 +6539,14 @@ function getOptimizeBoundMeta(key, low, high, step) {
   if (max <= min) {
     if (Number.isFinite(requiredMax)) min = Math.min(min, requiredMax - 0.001);
     max = Math.max(max, min + (Number.isFinite(requiredMax) ? 0.001 : 1));
+  }
+  if (optimizeEditorAdapter.isV9) {
+    // Recommendations are a viewport, not a ceiling: leave room to drag outward.
+    // Rebuild this room after release, never while mapping an active pointer.
+    var padding = Math.max(max - min, Math.abs(max) * 0.5, Number.isFinite(step) && step > 0 ? step : 0.001) * 0.5;
+    var widerMin = min - padding, widerMax = max + padding;
+    if (Number.isFinite(widerMin)) min = Number.isFinite(requiredMin) ? Math.max(requiredMin, widerMin) : widerMin;
+    if (Number.isFinite(widerMax)) max = Number.isFinite(requiredMax) ? Math.min(requiredMax, widerMax) : widerMax;
   }
   var boundStep = Number.isFinite(step) && step > 0 ? step : null;
   var rawSliderStep = boundStep != null ? boundStep : (rawMeta ? Number(rawMeta[2]) : 0.001);
@@ -6776,10 +6787,19 @@ function shouldUseOptimizeBoundIntentDrag(entry, shell) {
 }
 
 function stopOptimizeBoundRangeIntentDrag() {
+  var drag = optimizeBoundRangeIntentDrag;
   optimizeBoundRangeIntentDrag = null;
   document.removeEventListener('pointermove', onOptimizeBoundRangeIntentDragMove, true);
   document.removeEventListener('pointerup', onOptimizeBoundRangeIntentDragEnd, true);
   document.removeEventListener('pointercancel', onOptimizeBoundRangeIntentDragEnd, true);
+  if (drag && optimizeEditorAdapter.isV9) {
+    var entry = (state.optimizeBounds || []).find(function(item) { return item.key === drag.key; });
+    if (entry) {
+      delete entry.dragMeta;
+      constrainOptimizeBoundEntry(entry);
+      refreshOptimizeBoundRow(entry.key);
+    }
+  }
 }
 
 function startOptimizeBoundRangeIntentDrag(event, key) {
@@ -6791,7 +6811,7 @@ function startOptimizeBoundRangeIntentDrag(event, key) {
   if (!row) return;
   var shell = row.querySelector('.optimize-bound-range-shell');
   var metrics = getOptimizeBoundIntentMetrics(entry, shell);
-  if (!(metrics && metrics.gapPx <= 14)) return;
+  if (!metrics || (!optimizeEditorAdapter.isV9 && metrics.gapPx > 14)) return;
   event.preventDefault();
   event.stopPropagation();
   stopOptimizeBoundRangeIntentDrag();
@@ -6807,6 +6827,7 @@ function startOptimizeBoundRangeIntentDrag(event, key) {
     shell: shell,
     field: initialField
   };
+  if (optimizeEditorAdapter.isV9) entry.dragMeta = Object.assign({}, entry.meta);
   document.addEventListener('pointermove', onOptimizeBoundRangeIntentDragMove, true);
   document.addEventListener('pointerup', onOptimizeBoundRangeIntentDragEnd, true);
   document.addEventListener('pointercancel', onOptimizeBoundRangeIntentDragEnd, true);
@@ -7216,7 +7237,7 @@ function renderOptimizeNativeBoundPicker(scope, label, globalEntries) {
     else available.push(option);
   });
   return '<div class="bounds-override-controls">'
-    + '<select data-bound-override-source="' + scope + '" aria-label="' + label + ' parameter"' + (options.length ? '' : ' disabled') + '>'
+    + '<select class="panel-input" data-bound-override-source="' + scope + '" aria-label="' + label + ' parameter"' + (options.length ? '' : ' disabled') + '>'
     + '<option value="">' + (options.length ? 'Choose a parameter' : 'No additional bounds available') + '</option>'
     + (inherited.length ? '<optgroup label="Inherited global ranges">' + inherited.join('') + '</optgroup>' : '')
     + (pinned.length ? '<optgroup label="Pinned side values">' + pinned.join('') + '</optgroup>' : '')
@@ -7269,6 +7290,7 @@ function handleOptimizeSideBoundClick(event) {
 }
 
 function renderOptimizeBoundsEditor() {
+  if (typeof optimizeBoundRangeIntentDrag !== 'undefined' && optimizeBoundRangeIntentDrag) stopOptimizeBoundRangeIntentDrag();
   var panel = el('opted-bounds-panel');
   if (!panel) return;
   var groups = { long: [], short: [], other: [] };
@@ -11969,6 +11991,7 @@ function showStructuredEditor(config, name, sourceName, paramStatusOverride, bac
   resetOptimizeEditorUiState();
   state.editorSourceName = sourceName || '';
   state.editorQueueFilename = '';
+  state.editorCloudJobId = '';
   state.editorReturnPanel = 'configs';
   state.editorDraftName = name || '';
   state.editingConfig = name || '';
@@ -11992,6 +12015,7 @@ function showStructuredEditor(config, name, sourceName, paramStatusOverride, bac
 
 function closeEditor() {
   if (!editorVisible()) return;
+  stopOptimizeBoundRangeIntentDrag();
   updateOptimizeEditorUrl(null, null);
   try { window.sessionStorage.removeItem(optimizeDraftStorageKey()); } catch (storageError) {}
   if (window.PBGuiVast) window.PBGuiVast.closeEditor();
@@ -12007,6 +12031,7 @@ function closeEditor() {
   state.editingConfig = '';
   state.editorSourceName = '';
   state.editorQueueFilename = '';
+  state.editorCloudJobId = '';
   state.editorReturnPanel = 'configs';
   state.editorDraftName = '';
   state.editorBackendHint = '';
@@ -12940,6 +12965,9 @@ function getParetoSummaryKeys(items) {
       seen[key] = true;
     });
   });
+  (state.paretoMetricColumns || []).forEach(function(key) {
+    seen[key] = true;
+  });
   var keys = PARETO_SUMMARY_ORDER.filter(function(key) {
     return !!seen[key];
   });
@@ -13401,6 +13429,8 @@ function captureOptimizeDraftForRefresh() {
     var collected = collectEditorConfig(null, {strict: false});
     storeOptimizeDraft({config: collected.config, name: collected.name,
       source_name: state.editorSourceName || '',
+      cloud_job_id: state.editorCloudJobId || '',
+      return_panel: state.editorReturnPanel || 'configs',
       param_status: typeof _optBotParamStatus !== 'undefined' ? _optBotParamStatus : {},
       migration_report: state.editorMigrationReport || null,
       override_configs: state.editorOverrideConfigs || {}});
@@ -13415,12 +13445,14 @@ function captureOptimizeDraftForRefresh() {
 window.addEventListener('beforeunload', captureOptimizeDraftForRefresh);
 window.addEventListener('pagehide', captureOptimizeDraftForRefresh);
 
-function updateOptimizeEditorUrl(configName, queueFilename) {
+function updateOptimizeEditorUrl(configName, queueFilename, cloudJobId) {
   var url = new URL(window.location.href);
   url.searchParams.delete('open_config');
   url.searchParams.delete('open_queue_config');
   url.searchParams.delete('open_draft');
-  if (queueFilename) url.searchParams.set('open_queue_config', queueFilename);
+  url.searchParams.delete('open_cloud_job');
+  if (cloudJobId) url.searchParams.set('open_cloud_job', cloudJobId);
+  else if (queueFilename) url.searchParams.set('open_queue_config', queueFilename);
   else if (configName) url.searchParams.set('open_config', configName);
   history.replaceState({}, '', url.pathname + url.search + url.hash);
 }
@@ -13452,15 +13484,30 @@ async function openNewConfig() {
   }
 }
 
-async function openConfigEditor(name) {
+async function openConfigEditor(name, options) {
   var generation = (openConfigEditor.loadGeneration || 0) + 1;
   openConfigEditor.loadGeneration = generation;
-  var data = await apiFetch('/configs/' + encodeURIComponent(name));
+  var cloudJobId = options && options.cloudJobId || '';
+  if (cloudJobId && !/^[0-9a-f]{32}$/.test(cloudJobId)) throw new Error('Invalid cloud optimizer job');
+  var data = cloudJobId
+    ? await apiFetch('/jobs/' + cloudJobId + '/config', null,
+        API_BASE.replace(/\/optimize-v[89]$/, optimizeEditorAdapter.isV9 ? '/vast-v9' : '/vast'))
+    : await apiFetch('/configs/' + encodeURIComponent(name));
   if (generation !== openConfigEditor.loadGeneration) return;
-
-  if (generation !== openConfigEditor.loadGeneration) return;
+  if (options && options.execution === 'vast') {
+    data = deepClone(data);
+    var config = data.config && typeof data.config === 'object' ? data.config : data;
+    config.pbgui = Object.assign({}, config.pbgui || {}, {execution:'vast'});
+    config.optimize = Object.assign({}, config.optimize || {}, {backend:'gpu'});
+  }
   state.editorMigrationReport = null;
+  if (cloudJobId) name = data.name;
   openEditorWithConfig(data, name, name);
+  if (cloudJobId) {
+    state.editorCloudJobId = cloudJobId;
+    updateOptimizeEditorUrl(null, null, cloudJobId);
+  }
+  if (options && options.returnPanel === 'queue') state.editorReturnPanel = 'queue';
 }
 
 var aiConfigRefreshGeneration = 0;
@@ -14347,7 +14394,10 @@ async function saveEditor(andQueue) {
     }
     configPayload = parsed.value;
   }
-  if (queueAfterSave && optimizeEditorAdapter.isV8 && configPayload.pbgui && configPayload.pbgui.execution === 'vast') {
+  var cloudQueue = queueAfterSave && optimizeEditorAdapter.isV8 && configPayload.pbgui && configPayload.pbgui.execution === 'vast';
+  var queuedWithSave = queueAfterSave && optimizeEditorAdapter.isV9 && !queueFilename && !state.editorMigrationReport;
+  if (cloudQueue && !window.PBGuiVast) throw new Error('Cloud controls are still loading. Please try again.');
+  if (cloudQueue && !queuedWithSave) {
     setPageEditorStatus('Checking cloud compatibility…', '');
     if (!window.PBGuiVast || !(await window.PBGuiVast.validateConfig(configPayload, {forQueue: true}))) {
       throw new Error('Resolve the GPU compatibility errors before queueing.');
@@ -14362,18 +14412,26 @@ async function saveEditor(andQueue) {
       }
     : configPayload;
   setPageEditorStatus('Saving and validating config…', '');
-  await apiFetch('/configs/' + encodeURIComponent(name), {
-    method: 'PUT',
-    body: JSON.stringify(savePayload)
-  });
+  if (queuedWithSave) {
+    var queueResult = await apiFetch('/queue', {
+      method: 'POST',
+      body: JSON.stringify(Object.assign({name: name}, savePayload))
+    });
+    if (cloudQueue) window.PBGuiVast.acceptQueuedJob(queueResult.job);
+  } else {
+    await apiFetch('/configs/' + encodeURIComponent(name), {
+      method: 'PUT',
+      body: JSON.stringify(savePayload)
+    });
+  }
   if (!(optimizeEditorAdapter.isV8 && isNewName)) {
     await refreshOpenedQueueSnapshot(queueFilename, name);
   }
-  if (queueAfterSave && optimizeEditorAdapter.isV8 && configPayload.pbgui && configPayload.pbgui.execution === 'vast') {
+  if (cloudQueue && !queuedWithSave) {
     if (!window.PBGuiVast) throw new Error('Cloud controls are still loading. Please try again.');
     setPageEditorStatus('Adding cloud job to queue…', '');
     await window.PBGuiVast.queue(name, configPayload);
-  } else if (queueAfterSave) {
+  } else if (queueAfterSave && !queuedWithSave) {
     await apiFetch('/queue', {
       method: 'POST',
       body: JSON.stringify({ name: name })
@@ -14803,6 +14861,7 @@ function persistConfigNavigation() {
   try {
     window.sessionStorage.setItem(configNavigationKey(), JSON.stringify({
       search: state.configSearch, sortKey: state.configSortKey, sortDir: state.configSortDir,
+      resultSearch: state.resultSearch,
       selected: Array.from(state.selectedConfigs)
     }));
   } catch (error) { /* Storage can be disabled; in-memory navigation still works. */ }
@@ -14813,6 +14872,7 @@ function restoreConfigNavigation() {
     var saved = JSON.parse(window.sessionStorage.getItem(configNavigationKey()) || 'null');
     if (!saved || typeof saved !== 'object') return;
     if (typeof saved.search === 'string') state.configSearch = saved.search;
+    if (typeof saved.resultSearch === 'string') state.resultSearch = saved.resultSearch;
     if (['name','exchange','strategy','backtest_count','start_date','end_date','modified'].includes(saved.sortKey)) state.configSortKey = saved.sortKey;
     if (saved.sortDir === 'asc' || saved.sortDir === 'desc') state.configSortDir = saved.sortDir;
     if (Array.isArray(saved.selected)) {
@@ -14820,6 +14880,7 @@ function restoreConfigNavigation() {
       state.configSelectionRestorePending = true;
     }
     el('config-search').value = state.configSearch;
+    el('result-search').value = state.resultSearch;
   } catch (error) { /* Ignore invalid or unavailable non-secret navigation storage. */ }
 }
 
@@ -15633,6 +15694,7 @@ function attachEventHandlers() {
   scheduleOptimizeConfigs(false);
   scheduleOptimizeLiveResults();
   window.addEventListener('pagehide', function() {
+    stopOptimizeBoundRangeIntentDrag();
     state.configsDisposed = true;
     cancelConfigRequests();
     if (state.configPollTimer) window.clearInterval(state.configPollTimer);
@@ -15720,6 +15782,7 @@ function attachEventHandlers() {
   });
   el('result-search').addEventListener('input', function(event) {
     state.resultSearch = event.target.value || '';
+    persistConfigNavigation();
     renderResults();
   });
   el('pareto-scenario-select').addEventListener('change', function(event) {
@@ -15844,6 +15907,7 @@ function attachEventHandlers() {
     if (target.classList.contains('queue-results')) {
       state.resultSearch = target.dataset.name || '';
       el('result-search').value = state.resultSearch;
+      persistConfigNavigation();
       setPanel('results');
       return renderResults();
     }
@@ -16223,17 +16287,18 @@ async function handleOpenConfigParam() {
   var url = new URL(window.location.href);
   var configName = (url.searchParams.get('open_config') || '').trim();
   var queueFilename = (url.searchParams.get('open_queue_config') || '').trim();
+  var cloudJobId = (url.searchParams.get('open_cloud_job') || '').trim();
   var draftRequested = url.searchParams.has('open_draft');
-  if (!configName && !queueFilename && !draftRequested) return;
+  if (!configName && !queueFilename && !cloudJobId && !draftRequested) return;
   try {
-    if (draftRequested && !configName && !queueFilename) {
+    if (draftRequested && !configName && !queueFilename && !cloudJobId) {
       var draft = JSON.parse(window.sessionStorage.getItem(optimizeDraftStorageKey()) || 'null');
       if (!draft || !draft.config) throw new Error('This unsaved draft is no longer available in this browser tab.');
       openEditorWithConfig(draft, draft.name || '', '');
       return;
     }
     var recovery = null;
-    if (optimizeEditorAdapter.isV8 && configName && !queueFilename) {
+    if (optimizeEditorAdapter.isV8 && (configName || cloudJobId) && !queueFilename) {
       try { recovery = JSON.parse(window.sessionStorage.getItem(optimizeDraftStorageKey()) || 'null'); }
       catch (error) { console.warn('Optimize draft recovery could not be read.'); }
     }
@@ -16241,12 +16306,20 @@ async function handleOpenConfigParam() {
     else {
       // Always check current existence/access on the server before restoring a
       // named draft. The existing tab-local store still rejects secret fields.
-      await openConfigEditor(configName);
+      await openConfigEditor(configName, cloudJobId ? {cloudJobId:cloudJobId, execution:'vast', returnPanel:'queue'} : null);
+      if (cloudJobId) configName = state.editorSourceName;
       if (recovery && recovery.source_name === configName && recovery.config
+          && (recovery.cloud_job_id || '') === cloudJobId
           && state.editorSourceName === configName
-          && new URL(window.location.href).searchParams.get('open_config') === configName) {
+          && (cloudJobId ? new URL(window.location.href).searchParams.get('open_cloud_job') === cloudJobId
+              : new URL(window.location.href).searchParams.get('open_config') === configName)) {
         state.editorMigrationReport = recovery.migration_report || null;
         openEditorWithConfig(recovery, recovery.name || configName, configName);
+        if (cloudJobId) {
+          state.editorCloudJobId = cloudJobId;
+          updateOptimizeEditorUrl(null, null, cloudJobId);
+        }
+        if (recovery.return_panel === 'queue') state.editorReturnPanel = 'queue';
         setPageEditorStatus('Recovered unsaved edits from this browser tab.', 'info');
       }
     }
@@ -16334,7 +16407,7 @@ async function init() {
     if (/^vast-(offers|rental|hosts|performance|account)$/.test(initialPanel)) setPanel('vast', initialPanel.slice(5));
     if (PANEL_META[initialPanel]) setPanel(initialPanel);
     var initialUrl = new URL(window.location.href);
-    var restoreEditor = initialUrl.searchParams.has('open_config') || initialUrl.searchParams.has('open_queue_config') || initialUrl.searchParams.has('open_draft');
+    var restoreEditor = initialUrl.searchParams.has('open_config') || initialUrl.searchParams.has('open_queue_config') || initialUrl.searchParams.has('open_cloud_job') || initialUrl.searchParams.has('open_draft');
     var migrationDraftId = initialUrl.searchParams.get('migration_draft_id');
     var migrationDraftPromise = null;
     if (migrationDraftId) {
@@ -16846,6 +16919,6 @@ window.PBGUI_NAV_CONFIG = {
 <script src="/app/js/backtest_v9_migration.js?v=2" defer></script>
 <script src="/app/js/vast_performance.js?v=5"></script>
 <script src="/app/js/optimizer_log_layout.js?v=7"></script>
-<script src="/app/js/vast.js?v=200"></script>
+<script src="/app/js/vast.js?v=204"></script>
 </body>
 </html>

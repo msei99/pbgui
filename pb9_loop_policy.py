@@ -53,6 +53,21 @@ def upper(config, side, key):
     return risk_range(config, side, key)[1]
 
 
+def default_gpu_policy(config, settings):
+    """Freeze native Max Auto without changing local reference data access."""
+    if settings.get('execution') not in {'gpu', 'vast'}:
+        return config
+    optimize = config.setdefault('optimize', {})
+    gpu = optimize.setdefault('gpu', {})
+    automatic = lambda value: value is None or type(value) is int and value == 0
+    if (gpu.get('tuning_mode', 'conservative') == 'conservative'
+            and all(automatic(value) for value in (optimize.get('population_size'),
+                    gpu.get('batch_size'), gpu.get('search_cohort_size'),
+                    gpu.get('max_dispatch_candidate_bars')))):
+        gpu['tuning_mode'] = 'max'
+    return config
+
+
 def initial_goals(config, settings):
     """Pin requested native direction/counts without writing legacy live or risk keys."""
     goals = settings['goals']
@@ -73,9 +88,39 @@ def initial_goals(config, settings):
             policy.setdefault('risk', {})[POSITION] = count
             config['optimize'].setdefault('bounds', {}).setdefault(side, {}).setdefault('risk', {})[POSITION] = [count, count]
             config['optimize'].setdefault('fixed_runtime_overrides', {}).pop(f'bot.{side}.risk.{POSITION}', None)
+            if count == 0:
+                # Native PB9 requires positive capacity whenever TWE is positive,
+                # even for disabled sides. Keep the private zero-capacity side
+                # internally valid and prevent inherited/search values reviving it.
+                policy['risk'][EXPOSURE] = 0
+                config['optimize']['bounds'][side]['risk'][EXPOSURE] = [0, 0]
+                config['optimize']['fixed_runtime_overrides'].pop(f'bot.{side}.risk.{EXPOSURE}', None)
         if goals.get('coins'):
             policy.setdefault('universe', {})['approved_coins'] = copy.deepcopy(goals['coins']) if active else []
+    if config.get('backtest', {}).get('suite_enabled') and selected in {'long', 'short'}:
+        # Native Suite compares both universes even when one side cannot trade.
+        # Match PB8's disabled-side mirroring; activation/capacity stay unchanged.
+        inactive = 'short' if selected == 'long' else 'long'
+        universe = side_policy(config, selected).get('universe') or {}
+        target = config['bot'][inactive].setdefault('universe', {})
+        for field in ('approved_coins', 'ignored_coins'):
+            if field in universe:
+                target[field] = copy.deepcopy(universe[field])
     return config
+
+
+def validate_prepared_optimizer(record, job, prepared, overrides):
+    """Accept only the managed output rewrite after validating the authored input."""
+    candidate = copy.deepcopy(prepared)
+    backtest = candidate.setdefault('backtest', {})
+    if backtest.get('base_dir') != f"backtests/pbgui/{job['name']}":
+        raise ValueError('Prepared PB9 optimizer output directory is not owned by this job')
+    original = job['config'].get('backtest') or {}
+    if 'base_dir' in original:
+        backtest['base_dir'] = copy.deepcopy(original['base_dir'])
+    else:
+        backtest.pop('base_dir', None)
+    validate_change(record, candidate, overrides)
 
 
 def hsl_policy(settings, config, *, apply=False):
@@ -86,7 +131,9 @@ def hsl_policy(settings, config, *, apply=False):
     enabled = mode == 'on'
     if mode not in {'on', 'off'}:
         raise ValueError('Unsupported HSL policy')
-    for scope in ('portfolio', 'global', 'long', 'short'):
+    selected_scope = (((config['bot'].get('portfolio') or {}).get('risk') or {}).get('hsl') or {}).get('scope', 'coin')
+    scopes = ('portfolio',) if selected_scope == 'portfolio' else ('global', 'long', 'short')
+    for scope in scopes:
         policy = config['bot'].setdefault(scope, {}).setdefault('risk', {}).setdefault('hsl', {})
         active = enabled and (scope in {'global', 'portfolio'} or direction(config) in {'both', scope})
         selector = f'bot.{scope}.risk.hsl.enabled'
@@ -108,7 +155,10 @@ def hsl_policy(settings, config, *, apply=False):
                         target = target.setdefault(part, {})
                     target[path[-1]] = copy.deepcopy(value)
         apply(patch)
-        for scope in ('portfolio', 'global', 'long', 'short'):
+        candidate_scope = (((candidate['bot'].get('portfolio') or {}).get('risk') or {}).get('hsl') or {}).get('scope', 'coin')
+        if candidate_scope != selected_scope:
+            raise ValueError('Scenario or coin override changes the PB9 HSL scope')
+        for scope in scopes:
             resolved = side_policy(candidate, scope) if scope in {'long', 'short'} else candidate['bot'].get(scope, {})
             actual = ((resolved.get('risk') or {}).get('hsl') or {}).get('enabled')
             expected = enabled and (scope in {'global', 'portfolio'} or direction(config) in {'both', scope})
@@ -167,7 +217,15 @@ def validate_change(record, config, overrides):
                     if isinstance(before, dict) or isinstance(after, dict):
                         protected(before if isinstance(before, dict) else {}, after if isinstance(after, dict) else {}, path + '.' + str(index))
     protected(initial, config)
-    LoopRuntime('v9').prepare(config)
+    from pb9_config import PB9ConfigError
+    try:
+        LoopRuntime('v9').prepare(config)
+    except PB9ConfigError as exc:
+        # Rejected model-authored values belong to the shared decision repair
+        # dialog. Runtime/transport failures must keep their operational type.
+        if set(exc.error_codes) <= {'native_config_rejected', 'gpu_policy_unsupported'}:
+            raise ValueError(str(exc)) from exc
+        raise
     validate_worker_settings(record, config)
     if not record['settings']['scenario_enabled'] and scenario_state(config) != scenario_state(initial):
         raise ValueError('Scenario Editor is disabled; its effective settings must remain unchanged')

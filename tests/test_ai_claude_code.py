@@ -342,3 +342,79 @@ assert sys.stdin.readline().strip()=='synthetic-one-time-code'
             assert not runtime.processes and not runtime.logins
         finally: await runtime.close()
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize('case', ['active', 'tool', 'hung_tool', 'idle', 'total', 'explicit', 'models', 'cancel'])
+def test_claude_chat_activity_deadlines_and_cleanup(tmp_path, monkeypatch, case):
+    """Active chats survive the idle interval; silence, caps and Stop reap their worker."""
+    from types import SimpleNamespace
+
+    async def scenario():
+        """Drive the real bridge with synthetic protocol events and no provider access."""
+        runtime = ClaudeRuntime(tmp_path / 'claude')
+        monkeypatch.setattr('ai_claude_code.CHAT_IDLE_TIMEOUT', .2)
+        monkeypatch.setattr('ai_claude_code.CHAT_TOTAL_TIMEOUT', .65 if case != 'total' else .25)
+        reader = asyncio.StreamReader()
+        stderr = asyncio.StreamReader()
+        stderr.feed_eof()
+        process = SimpleNamespace(stdout=reader, stderr=stderr,
+                                  stdin=Mock(drain=AsyncMock()), returncode=0,
+                                  wait=AsyncMock(return_value=0))
+        monkeypatch.setattr(runtime, '_spawn', AsyncMock(return_value=process))
+        monkeypatch.setattr(runtime, 'executable', lambda: Path('/synthetic/claude'))
+        stop = AsyncMock()
+        monkeypatch.setattr(runtime, '_stop', stop)
+        observed = []
+        original_timeout = asyncio.timeout
+
+        def bounded_timeout(delay):
+            """Record the bridge deadline and accelerate fixed metadata deadlines."""
+            observed.append(delay)
+            return original_timeout(.2 if delay == 15 else delay)
+
+        monkeypatch.setattr(asyncio, 'timeout', bounded_timeout)
+
+        async def feed():
+            """Supply useful work for longer than one idle interval or remain silent."""
+            if case == 'idle':
+                return
+            for index in range(4 if case in {'active', 'tool'} else 10):
+                await asyncio.sleep(.08)
+                event = ({'type': 'tool', 'id': str(index), 'name': 'fixture', 'arguments': {}}
+                         if case in {'tool', 'hung_tool'} else {'type': 'text', 'text': 'Synthetic progress'})
+                reader.feed_data((json.dumps(event) + '\n').encode())
+            reader.feed_data(b'{"type":"result","result":"Synthetic result"}\n')
+            reader.feed_eof()
+
+        handler = AsyncMock(return_value={'ok': True})
+        if case == 'hung_tool':
+            async def blocked_tool(*args):
+                """A stalled PBGui capability must not keep a worker alive forever."""
+                await asyncio.Event().wait()
+            handler.side_effect = blocked_tool
+        feeding = asyncio.create_task(feed())
+        kwargs = {'timeout_seconds': .2} if case == 'explicit' else {}
+        request = asyncio.create_task(runtime._request('a' * 32,
+            {'mode': 'models' if case == 'models' else 'chat'}, handler=handler, **kwargs))
+        try:
+            if case in {'active', 'tool'}:
+                assert await asyncio.wait_for(request, 1.5) == 'Synthetic result'
+                assert observed == [.2]
+                assert handler.await_count == (4 if case == 'tool' else 0)
+            elif case == 'cancel':
+                await asyncio.sleep(.1)
+                request.cancel()
+                with pytest.raises(asyncio.CancelledError):
+                    await request
+            else:
+                with pytest.raises(ClaudeCodeError, match='Claude request timed out'):
+                    await asyncio.wait_for(request, 1.5)
+            stop.assert_awaited_once_with(process)
+            assert not runtime.operations
+        finally:
+            feeding.cancel()
+            request.cancel()
+            await asyncio.gather(feeding, request, return_exceptions=True)
+            await runtime.close()
+
+    asyncio.run(scenario())

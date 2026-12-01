@@ -202,6 +202,7 @@ def test_native_queue_blocks_known_inception_before_any_launch(native_optimizer,
     from api import pb9_ohlcv_tools
     engine, metadata, _ = native_optimizer
     config = copy.deepcopy(metadata['template'])
+    config['backtest']['offline'] = True
     config['optimize']['backend'] = backend
     config.setdefault('pbgui', {})['execution'] = execution
     monkeypatch.setattr(engine, 'load_ini_section', lambda section: {'use_pbgui_market_data': 'False'})
@@ -211,6 +212,23 @@ def test_native_queue_blocks_known_inception_before_any_launch(native_optimizer,
         engine.add_to_queue({'name': 'too-early', 'config': config}, session=None)
     assert error.value.status_code == 422 and '2025-01-17' in error.value.detail
     assert not list(engine._queue_dir().glob('*.json'))
+
+
+@pytest.mark.parametrize('use_pbgui', [True, False])
+def test_online_queue_admission_does_not_probe_exchanges(native_optimizer, monkeypatch, use_pbgui):
+    """Online acquisition is deferred to launch; queue admission does no OHLCV work."""
+    from api import pb9_ohlcv_tools
+    engine, metadata, _ = native_optimizer
+    config = copy.deepcopy(metadata['template'])
+    config['backtest']['offline'] = False
+    original = copy.deepcopy(config)
+    monkeypatch.setattr(engine, 'load_ini_section', lambda section: {'use_pbgui_market_data': str(use_pbgui)})
+    monkeypatch.setattr(pb9_ohlcv_tools, 'preflight', lambda *a: pytest.fail('Online queue admission started an exchange probe'))
+    engine._validate_queue_config(config)
+    assert config == original
+    engine.native.cancel.set()
+    with pytest.raises(PB9ConfigError, match='helper_cancelled'):
+        engine.native.validate_start_date(config)
 
 
 @pytest.mark.parametrize('use_pbgui', [True, False])
@@ -237,6 +255,7 @@ def test_inconclusive_inception_probe_does_not_reject_queue(native_optimizer, mo
         raise error
     monkeypatch.setattr(pb9_ohlcv_tools, 'preflight', unavailable)
     engine, metadata, _ = native_optimizer
+    metadata['template']['backtest']['offline'] = True
     assert engine.native.validate_start_date(metadata['template'])['start_date_validation']['valid'] is None
 
 
@@ -249,6 +268,7 @@ def test_inception_probe_preserves_cancellation_and_source_rejection(native_opti
         raise error
     monkeypatch.setattr(pb9_ohlcv_tools, 'preflight', rejected)
     engine, metadata, _ = native_optimizer
+    metadata['template']['backtest']['offline'] = True
     with pytest.raises(type(error)):
         engine.native.validate_start_date(metadata['template'])
 

@@ -1992,6 +1992,26 @@
   }
 
   let validationGeneration = 0, validationTimer = null, cloudMetrics = null;
+  let validationFlight = null;
+
+  async function editorValidationResult(config, current, forQueue) {
+    const body = JSON.stringify({config});
+    while (validationFlight) {
+      const flight = validationFlight;
+      if (flight.body === body) return await flight.promise;
+      // One in-flight native validation per editor. Superseded drafts wait here
+      // and are discarded; Save & Queue retains its captured config instead.
+      try { await flight.promise; } catch (error) { /* Its caller reports the failure. */ }
+      if (disposed || (!forQueue && current !== validationGeneration)) return null;
+    }
+    if (disposed || (!forQueue && current !== validationGeneration)) return null;
+    const flight = {body, promise:null};
+    flight.promise = request('/validate-config', {method:'POST', body}).finally(() => {
+      if (validationFlight === flight) validationFlight = null;
+    });
+    validationFlight = flight;
+    return await flight.promise;
+  }
   function setQueueBlocked(blocked) {
     ['btn-cloud-save-queue', 'btn-editor-save-queue'].forEach(id => {
       const button = el(id);
@@ -2230,8 +2250,8 @@
       return false;
     }
     try {
-      const result = await request('/validate-config', {method:'POST', body:JSON.stringify({config})});
-      if (disposed) return false;
+      const result = await editorValidationResult(config, current, !!options?.forQueue);
+      if (disposed || !result) return false;
       // Background checks own current UI state; a queue check validates its captured payload.
       if (current !== validationGeneration) return !!(options && options.forQueue && result.valid);
       cloudMetrics = result.metrics; showValidation(result.errors, false, result); setQueueBlocked(!result.valid);
@@ -2927,7 +2947,7 @@
     });
     if (job.has_log || job.has_provider_log || job.error || job.collection_error || job.creation_error || job.cleanup_error || (worker && !['none','deletion_verified'].includes(worker.rental_state)) || ['provisioning','running','failed','error','completed'].includes(job.status)) button('📋', 'Open log', () => openCloudLog(job));
     if (typeof openConfigEditor === 'function') button('✏️', 'Edit config', () => {
-      openConfigEditor(job.config_name).catch(handleError);
+      openConfigEditor(job.config_name, {cloudJobId:job.id, execution:'vast', returnPanel:'queue'}).catch(handleError);
     });
     if (job.can_delete) button('🗑', 'Delete queue item', () => deleteCloudJob(job));
     if (job.can_delete) actions.lastElementChild.classList.add('danger');
@@ -3043,20 +3063,24 @@
       scheduleValidation();
     },
     closeEditor: function () { validationGeneration++; gpuRecommendationGeneration++; gpuRecommendation = null; clearTimeout(validationTimer); setQueueBlocked(false); },
+    acceptQueuedJob: acceptQueuedJob,
     queue: async function (name, config) {
       const job = await request('/jobs/prepare', {method:'POST', body:JSON.stringify({config_name:name,
         iterations:Number(config.optimize.iters), workers:Number(config.optimize.gpu && config.optimize.gpu.exact_workers || config.optimize.n_cpus || 4), use_adg:false})});
-      if (!disposed) {
-        // Publish the confirmed job immediately; a full refresh must not delay navigation.
-        ++jobGeneration;
-        jobRows = [job, ...jobRows.filter(row => row.id !== job.id)];
-        selectedJobId = job.id;
-        renderQueueOverview();
-        void refreshJobs(job.id);
-      }
+      acceptQueuedJob(job);
       return job;
     }
   };
+  function acceptQueuedJob(job) {
+    if (disposed) return;
+    if (!job || typeof job.id !== 'string') throw new Error('PBGui did not return the queued cloud job. Check the queue before retrying.');
+    // The combined native Save & Queue and the PB8 flow publish through one path.
+    ++jobGeneration;
+    jobRows = [job, ...jobRows.filter(row => row.id !== job.id)];
+    selectedJobId = job.id;
+    renderQueueOverview();
+    void refreshJobs(job.id);
+  }
   if (el('opted-execution')) window.PBGuiVast.openEditor(window.state.editorLastConfig);
   function closeLog() {
     el('optlog-progress-fill')?.classList.remove('is-indeterminate');

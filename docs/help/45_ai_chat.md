@@ -85,6 +85,8 @@ The model lists show the concrete names and versions reported by the SDK, includ
 
 Choose **Test model → Test connection** for a fixed synthetic request without conversation data or PBGui tools. Then choose Claude Agent and a model in **Models and tests** and select **Use for new chats**. The drawer offers the same PBGui capabilities and reviewed action proposals as other providers. Paste or attach images to include them in the conversation. Streaming, Stop, saved history and provider/model restoration use the shared chat workflow. Subscription usage limits are unavailable; PBGui does not estimate remaining allowances.
 
+Normal Claude chats time out after three minutes without text, tool requests or completed tool responses, with a maximum duration of 30 minutes per turn. Active multi-step configuration work can therefore continue beyond three minutes. **Stop** remains available. Explicit AI Loop decision time limits and the 64-tool limit remain unchanged.
+
 **Disconnect** stops Claude turns for your account and signs out through the native client. Saved conversations remain readable. You are responsible for account eligibility, provider terms and usage settings, including any extra-usage billing enabled with Anthropic. A successful connection does not guarantee unlimited or free usage.
 
 ### Other connections and shared controls

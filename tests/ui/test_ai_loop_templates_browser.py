@@ -1,6 +1,7 @@
 """Real Optimize sidebar template window and chat handoff with isolated APIs."""
 from pathlib import Path
 from datetime import datetime, timezone
+import copy
 import re
 import json
 from urllib.parse import urlparse
@@ -22,7 +23,8 @@ def test_loop_template_sidebar_window_and_send(width, prefix, runtime):
     delayed_dates = {'enabled':False, 'routes':[]}
     date_requests = []
     choices = {'configs': [{'name': 'Saved HYPE', 'start_date': '2025-01-01', 'end_date': '2025-12-31'}],
-               'markets': {'binance': ['BTC', 'ETH'], 'hyperliquid': ['BTC', 'HYPE', 'xyz:TSLA']} }
+               'markets': {'binance': ['BTC', 'ETH'], 'bybit': ['BTC', 'HYPE'], 'hyperliquid': ['BTC', 'HYPE', 'xyz:TSLA']} }
+    native_template = json.loads((ROOT / 'tests/fixtures/pb9_optimize_metadata.json').read_text())['template']
     source = (ROOT / 'frontend/v7_optimize.html').read_text()
     values = {'API_BASE': prefix + '/api/optimize-v8'.replace('v8', runtime).replace('PB8', 'PB' + runtime[1:]).replace('propose_ai_loop', 'propose_pb9_ai_loop' if runtime == 'v9' else 'propose_ai_loop').replace('get_ai_loop', 'get_pb9_ai_loop' if runtime == 'v9' else 'get_ai_loop'), 'OPTIMIZE_VERSION': 'v8'.replace('v8', runtime).replace('PB8', 'PB' + runtime[1:]).replace('propose_ai_loop', 'propose_pb9_ai_loop' if runtime == 'v9' else 'propose_ai_loop').replace('get_ai_loop', 'get_pb9_ai_loop' if runtime == 'v9' else 'get_ai_loop'),
               'VERSION': 'test', 'SERIAL': '1', 'NAV_HASH': 'test', 'BASE_PREFIX': prefix,
@@ -57,15 +59,29 @@ def test_loop_template_sidebar_window_and_send(width, prefix, runtime):
                 assert raw.startswith(prefix + '/api/')
                 route.fulfill(json=choices)
             elif path == '/api/optimize-v8/configs/new-config'.replace('v8', runtime).replace('PB8', 'PB' + runtime[1:]).replace('propose_ai_loop', 'propose_pb9_ai_loop' if runtime == 'v9' else 'propose_ai_loop').replace('get_ai_loop', 'get_pb9_ai_loop' if runtime == 'v9' else 'get_ai_loop'):
-                route.fulfill(json={'config':{'live':{},'backtest':{},'optimize':{}}})
+                route.fulfill(json={'config':copy.deepcopy(native_template) if runtime == 'v9' else {'live':{},'backtest':{},'optimize':{}}})
             elif path.startswith('/api/optimize-v8/configs/'.replace('v8', runtime).replace('PB8', 'PB' + runtime[1:]).replace('propose_ai_loop', 'propose_pb9_ai_loop' if runtime == 'v9' else 'propose_ai_loop').replace('get_ai_loop', 'get_pb9_ai_loop' if runtime == 'v9' else 'get_ai_loop')):
-                route.fulfill(json={'config':{'backtest':{'start_date':'2025-01-01','end_date':'2025-12-31','suite_enabled':True,
+                saved_config = {'backtest':{'start_date':'2025-01-01','end_date':'2025-12-31','suite_enabled':True,
                     'scenarios':[{'label':'train_1','start_date':'2025-01-01','end_date':'2025-04-30'},
                                  {'label':'train_2','start_date':'2025-05-01','end_date':'2025-08-31'}]},
-                    'pbgui':{'scenario_template':{'holdout_scenarios':[{'label':'holdout_1','start_date':'2025-09-01','end_date':'2025-12-31'}]}}}})
+                    'pbgui':{'scenario_template':{'holdout_scenarios':[{'label':'holdout_1','start_date':'2025-09-01','end_date':'2025-12-31'}]}}}
+                if runtime == 'v9':
+                    native_saved = copy.deepcopy(native_template)
+                    native_saved['backtest'].update(saved_config['backtest'])
+                    native_saved['pbgui'] = saved_config['pbgui']
+                    saved_config = native_saved
+                route.fulfill(json={'config':saved_config})
             elif path == '/api/optimize-v8/ohlcv-start-dates'.replace('v8', runtime).replace('PB8', 'PB' + runtime[1:]).replace('propose_ai_loop', 'propose_pb9_ai_loop' if runtime == 'v9' else 'propose_ai_loop').replace('get_ai_loop', 'get_pb9_ai_loop' if runtime == 'v9' else 'get_ai_loop'):
                 assert raw == prefix + path
                 date_requests.append(route.request.post_data_json)
+                if runtime == 'v9':
+                    from pb9_config_helper import check_inline_config
+                    native_request = copy.deepcopy(date_requests[-1]['config'])
+                    native_request.pop('pbgui', None)
+                    # The real pre-import guard must accept the posted native tree.
+                    check_inline_config(native_request, allow_inline_overrides=True)
+                    assert 'approved_coins' not in native_request.get('live', {})
+                    assert 'ignored_coins' not in native_request.get('live', {})
                 route.fulfill(json={'job_id':format(len(date_requests),'012x'),'status':'queued'})
             elif path.startswith('/api/optimize-v8/ohlcv-start-dates/'.replace('v8', runtime).replace('PB8', 'PB' + runtime[1:]).replace('propose_ai_loop', 'propose_pb9_ai_loop' if runtime == 'v9' else 'propose_ai_loop').replace('get_ai_loop', 'get_pb9_ai_loop' if runtime == 'v9' else 'get_ai_loop')):
                 if route.request.method=='DELETE':
@@ -147,12 +163,36 @@ def test_loop_template_sidebar_window_and_send(width, prefix, runtime):
                 assert page.locator('#btn-ai-loop-template').evaluate('(n)=>n.scrollWidth<=n.clientWidth')
         button = page.locator('#sidebar #btn-ai-loop-template')
         expect(button).to_be_visible()
+        # Reproduce the reported session: the old default is stored in a draft.
+        storage_key = 'pbgui.ai.v9.loop-template' if runtime == 'v9' else 'pbgui.ai.loop-template'
+        page.evaluate('''args => sessionStorage.setItem(args.key, JSON.stringify({
+            schema_version:4, values:{source:'', proxy:'100000', hourly:'0.25'},
+            exchanges:args.native ? ['bybit','hyperliquid'] : ['binance'], coins:args.native ? ['HYPE'] : []
+        }))''', {'key':storage_key, 'native':runtime == 'v9'})
         # Opening the real sidebar action does not open or load the chat drawer.
         button.click()
         dialog = page.get_by_role('dialog', name='AI Loop Template', exact=True)
         expect(dialog).to_be_visible()
         assert page.locator('#pbgui-ai-drawer').count() == 0
         assert not turns and not conversations
+        if runtime == 'v9':
+            expect(dialog.locator('label[for="pai-template-proxy"]')).to_have_text('Completed GPU candidates / round')
+            expect(page.locator('#pai-template-proxy')).to_have_value('16384')
+            expect(dialog.locator('label[for="pai-template-validations"]')).to_have_text('Independent training backtests (total)')
+            expect(page.locator('#pai-template-validations')).to_have_value('100')
+            expect(dialog).not_to_contain_text('GPU proxy')
+            expect(dialog).not_to_contain_text('CPU training validation')
+        else:
+            expect(dialog.locator('label[for="pai-template-proxy"]')).to_have_text('GPU proxy evaluations / round')
+            expect(page.locator('#pai-template-proxy')).to_have_value('100000')
+            expect(dialog.locator('label[for="pai-template-validations"]')).to_have_text('CPU training validation budget')
+            expect(page.locator('#pai-template-validations')).to_have_value('100')
+        expect(page.locator('#pai-template-proxy')).to_have_attribute('max', '10000000' if runtime == 'v9' else '1000000000')
+        expect(page.locator('#pai-template-hourly')).to_have_value('0.25')
+        expect(page.locator('#pai-template-proxy')).to_have_attribute('min', '256' if runtime == 'v9' else '1')
+        page.locator('#pai-template-execution').select_option('gpu')
+        expect(page.locator('#pai-template-proxy')).to_have_attribute('min', '1')
+        page.locator('#pai-template-execution').select_option('vast')
         bounds = dialog.bounding_box()
         assert abs(bounds['x'] + bounds['width'] / 2 - width / 2) < 2
         assert bounds['x'] >= 15 and bounds['y'] >= 15
@@ -179,6 +219,20 @@ def test_loop_template_sidebar_window_and_send(width, prefix, runtime):
             page.mouse.move(handle['x'] + 2, handle['y'] + 2)
             page.mouse.down(); page.mouse.move(handle['x'] + 42, handle['y'] + 12); page.mouse.up()
             assert dialog.bounding_box()['width'] > moved['width'] + 20
+        if runtime == 'v9':
+            # The reported Bybit + Hyperliquid HYPE selection uses native side policy.
+            for direction in ('long', 'short', 'both', 'long'):
+                page.locator('#pai-template-direction').select_option(direction)
+                expect(page.locator('#pai-template-start')).to_have_value('2024-01-01')
+                expect(page.locator('#pai-template-end')).to_have_value('2026-10-15')
+                posted = date_requests[-1]['config']
+                assert posted['backtest']['exchanges'] == ['bybit','hyperliquid']
+                for side in ('long', 'short'):
+                    enabled = direction in (side, 'both')
+                    assert posted['bot'][side]['enabled'] is enabled
+                    assert posted['bot'][side]['universe']['approved_coins'] == (['HYPE'] if enabled else [])
+                    assert posted['bot'][side]['universe']['ignored_coins'] == []
+            dialog.get_by_role('button', name='Reset to defaults', exact=True).click()
         # Defaults resolve dates through the existing native lookup, without user input.
         expect(page.locator('#pai-template-windows')).to_have_value('auto')
         initial_coins=page.locator('#pai-template-coins .ms-input')
@@ -188,7 +242,10 @@ def test_loop_template_sidebar_window_and_send(width, prefix, runtime):
         expect(page.locator('#pai-template-end')).to_have_value('2026-10-15')
         expect(page.locator('.pai-template-error')).to_have_text('')
         expect(page.locator('#pai-template-window-preview input[type="date"]')).to_have_count(18)
-        assert date_requests[-1]['config']['live']['approved_coins']=={'long':['ETH'],'short':[]}
+        if runtime == 'v9':
+            assert date_requests[-1]['config']['bot']['long']['universe']['approved_coins'] == ['ETH']
+        else:
+            assert date_requests[-1]['config']['live']['approved_coins']=={'long':['ETH'],'short':[]}
         assert date_requests[-1]['config']['backtest']['exchanges']==['binance']
         expect(page.locator('#pai-template-timeframes')).to_have_value('8')
         page.locator('#pai-template-timeframes').fill('4')
@@ -262,7 +319,12 @@ def test_loop_template_sidebar_window_and_send(width, prefix, runtime):
         expect(dialog).to_be_visible()
         expect(source_holdout).to_have_value('2025-09-02')
         page.locator('#pai-template-validations').fill('137')
+        page.locator('#pai-template-proxy').fill('123456')
         page.locator('#pai-template-objective').select_option('balanced')
+        page.reload()
+        expect(dialog).to_be_visible()
+        expect(page.locator('#pai-template-proxy')).to_have_value('123456')
+        expect(page.locator('#pai-template-validations')).to_have_value('137')
         expect(page.locator('#pai-template-drawdown')).to_have_value('25')
         page.get_by_role('button', name='Send to AI Chat', exact=True).click()
         expect(dialog).not_to_be_visible()
@@ -273,6 +335,23 @@ def test_loop_template_sidebar_window_and_send(width, prefix, runtime):
         assert 'using optimizer configuration "Saved HYPE"' in text
         assert 'BTC, HYPE on binance, hyperliquid' in text and 'Allow EMA Anchor and Trailing Martingale' in text
         assert 'max_rounds=25, max_runs=25, max_validations=137' in text
+        if runtime == 'v9':
+            assert '123456 completed native GPU candidates per round' in text
+            assert 'run_limit_mode="iters", run_iters=123456' in text
+            assert 'Set optimize.iters to this native per-round candidate budget' in text
+            assert 'preview_optimizer_scenario_template' in text
+            assert 'independent native training backtests' in text
+            assert 'installed PB9 GPU catalog' in text
+            assert 'run_proxy=' not in text and 'run_limit_mode="proxy"' not in text
+            assert 'completed GPU proxy evaluations per round' not in text
+            assert 'Never use exact-only metrics' not in text
+            assert 'preview_pb8_scenario_template' not in text
+            assert 'independent CPU evidence' not in text
+        else:
+            assert '123456 completed GPU proxy evaluations per round' in text
+            assert 'run_limit_mode="proxy", run_proxy=123456' in text
+            assert 'preview_pb8_scenario_template' in text
+            assert 'Never use exact-only metrics' in text
         assert 'Use holdout: enabled.' in text and 'PBGUI_LOOP_WINDOWS_V1:' in text
         assert 'Holdout: 2025-09-02 → 2025-12-31' in text
         assert 'drawdown ≤25%' in text
@@ -352,6 +431,7 @@ def test_loop_template_sidebar_window_and_send(width, prefix, runtime):
         expect(page.locator('#pai-template-windows')).to_have_value('auto')
         expect(page.locator('#pai-template-strategy')).to_have_value('both')
         expect(page.locator('#pai-template-rounds')).to_have_value('25')
+        expect(page.locator('#pai-template-proxy')).to_have_value('16384' if runtime == 'v9' else '100000')
         expect(page.locator('#pai-template-timeframes')).to_have_value('8')
         expect(page.locator('#pai-template-notes')).to_have_value('')
         expect(page.locator('.pai-template-count')).to_have_text('0 selected')
@@ -388,5 +468,11 @@ def test_loop_template_sidebar_window_and_send(width, prefix, runtime):
         expect(page.locator('#pai-template-windows')).to_have_value('custom')
         expect(page.locator('#pai-template-start')).to_have_value('2025-02-01')
         expect(page.locator('#pai-template-end')).to_have_value('')
+        # A deliberate 100000 after upgrading remains a user choice on reload.
+        page.locator('#pai-template-proxy').fill('100000')
+        page.locator('#pai-template-objective').select_option('balanced')
+        page.reload()
+        expect(dialog).to_be_visible()
+        expect(page.locator('#pai-template-proxy')).to_have_value('100000')
         assert not errors, errors
         browser.close()

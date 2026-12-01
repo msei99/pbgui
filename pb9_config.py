@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import json
+import hashlib
+from contextlib import contextmanager
+from contextvars import ContextVar
 import math
 import os
 from pathlib import Path
@@ -20,6 +23,40 @@ from pb9_config_helper import DIAGNOSTIC_KINDS, DIAGNOSTIC_STAGES, MAX_VALIDATIO
 
 
 SERVICE = "PB9Config"
+_VALIDATION_SCOPE = ContextVar('pb9_validation_scope', default=None)
+
+
+@contextmanager
+def pb9_validation_scope():
+    """Reuse at most eight successful optimizer validations in one owned request."""
+    cache = {}
+    token = _VALIDATION_SCOPE.set(cache)
+    try:
+        yield
+    finally:
+        cache.clear()
+        _VALIDATION_SCOPE.reset(token)
+
+
+def _validation_cache_key(status, config):
+    """Bind reuse to clean source, inspected runtime and actual environment files."""
+    from pb9_backtest_runtime import source_identity
+    try:
+        identity = source_identity(Path(status['pb9dir']))
+        files = []
+        for key in ('pb9venv', 'cli_file', 'rust_file', 'rust_stamp_file'):
+            if status.get(key):
+                try:
+                    stat = Path(status[key]).stat()
+                except FileNotFoundError:
+                    files.append((key, None))
+                else:
+                    files.append((key, stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns))
+        payload = json.dumps((identity, status, files, config), sort_keys=True, allow_nan=False)
+        return hashlib.sha256(payload.encode()).hexdigest()
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+        return None
+
 MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 MAX_DOCUMENT_BYTES = 1024 * 1024
 _HELPER_PATH = Path(__file__).with_name("pb9_config_helper.py")
@@ -476,6 +513,12 @@ def _config_operation(operation: str, pb9dir, pb9venv, other_slots, *, timeout: 
             raise PB9ConfigError("helper_cancelled")
         if not status["detected"]:
             raise PB9ConfigError("runtime_not_detected")
+        cache = _VALIDATION_SCOPE.get() if operation == 'validate_optimize' else None
+        cache_key = _validation_cache_key(status, config) if cache is not None else None
+        if cancel_event is not None and cancel_event.is_set():
+            raise PB9ConfigError('helper_cancelled')
+        if cache_key is not None and cache_key in cache:
+            return json.loads(cache[cache_key])
         if operation == 'market_identifiers':
             raw = _run_helper(status, timeout, operation=operation, cancel_event=cancel_event, probe_context=probe_context)
         elif probing:
@@ -495,7 +538,12 @@ def _config_operation(operation: str, pb9dir, pb9venv, other_slots, *, timeout: 
             raw = _run_helper(status, timeout, cancel_event=cancel_event)
         else:
             raw = _run_helper(status, timeout)
-        return _checked_response(raw, status, operation=operation)
+        result = _checked_response(raw, status, operation=operation)
+        if cache_key is not None and _validation_cache_key(status, config) == cache_key:
+            if len(cache) >= 8:
+                cache.pop(next(iter(cache)))
+            cache[cache_key] = json.dumps(result, allow_nan=False)
+        return result
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
         error = (exc if isinstance(exc, PB9ConfigError) else
                  PB9ConfigError(str(exc) if isinstance(exc, _HelperError) and str(exc) in _HELPER_CODES else "helper_failed"))

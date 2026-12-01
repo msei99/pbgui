@@ -878,3 +878,8 @@ def test_preparation_freezes_per_job_convergence(preparation):
     p.config['pbgui'] = {'optimize_runtime':{'convergence_config':config}}
     row = p.run()
     assert p.store.read(row['id'],'intent.json')['convergence_config'] == config
+    intent = p.store.read(row['id'], 'intent.json')
+    assert intent['editor_sha256'] == digest(p.store.directory(row['id']) / 'editor.json')
+    assert p.store.read(row['id'], 'editor.json')['config'] == p.config
+    with __import__('tarfile').open(p.store.directory(row['id']) / 'input.tar.gz') as archive:
+        assert not any(name.endswith('editor.json') for name in archive.getnames())

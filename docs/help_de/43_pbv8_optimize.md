@@ -1,5 +1,8 @@
 # PBv8 Optimize
 
+Die Cloud-Prüfung im Editor läuft mit höchstens einer Anfrage gleichzeitig. Überholte Zwischenstände werden übersprungen; **Save & Queue** nutzt eine laufende Prüfung derselben erfassten Config mit oder wartet, um seinen aktuellen erfassten Stand zu prüfen. PB9-Cloud-Prüfungen warten bis zu 20 Sekunden auf einen freien nativen Prüfplatz, mit begrenzter Warteschlange und unveränderten Worker-Grenzen. Abbruch und ein angeforderter API-Neustart beenden die wartende Zulassung; bereits gestartete Speicher-/Queue-Aktionen werden nicht automatisch wiederholt.
+
+
 Die Coin-Suche berücksichtigt sichtbare Coinnamen und native Kontrakte, ohne
 Börsenpräfixe und Anzeigezusätze. `hype` findet beispielsweise HYPE/HYPER,
 jedoch nicht STX auf Hyperliquid. Vollständige Kennungen wie `hyperliquid::19`
@@ -111,6 +114,8 @@ Im visuellen Szenarioeditor sind unterstuetzte Reference Exchanges unabhaengig v
 Die Cloud-CPU-Mindestleistung stellst du unter **Min CPU cores** in den Vast Settings ein; Cloud Auto nutzt die gemietete Zuteilung. Manuelles Rent übernimmt die Eigenschaften des ausgewählten Angebots. Später hinzugefügte Jobs können eine bestätigte Umschichtung von Mietzeit in Transferreserve innerhalb desselben Budgets auslösen. Fehler beim Abruf des Optimizer-Logs verhindern Stop und Ergebnissicherung nicht mehr.
 
 Wenn **Run on** auf **Vast.ai** steht, sind **n_cpus** und **exact_workers** im Optimizer ausgegraut. Die gepunkteten Hilfetexte erklären: **Min CPU cores** in den Vast GPU Settings bestimmt die Mindestanforderung für die Miete; der tatsächliche Lauf nutzt die effektive CPU-Zuteilung des Containers, begrenzt auf die gemietete CPU-Quote. Beim Wechsel zurück auf **Local** lassen sich die bisherigen Werte wieder bearbeiten.
+
+Beim Bearbeiten einer Vast-Queue-Zeile öffnen sich die eingefrorenen Einstellungen dieses Jobs, einschließlich Iterationslimit und Stagnationssteuerung, mit **Run on: Vast.ai** und GPU-Backend. Eine später gespeicherte gleichnamige Config ersetzt sie nicht. Save & Queue übernimmt die Einstellungen, solange du sie nicht änderst. Browserreload erhält den gewählten Cloud-Job, ungespeicherte Änderungen und die Rückkehr zur Queue. Fehlende oder ungültige Snapshots führen zu einer Fehlermeldung statt zu Default-Werten.
 
 **Save & Queue** zeigt die Schritte Cloud-Kompatibilitätsprüfung, Speichern der Config und Anlegen des Jobs im Editor an. Die Speicherbuttons bleiben dabei durchgehend deaktiviert; **Saving & queueing…** bleibt bis zum Abschluss oder einem Fehler sichtbar. Bei Fehlern erscheint mittig der Dialog **Cannot queue configuration** mit **OK**; Cloud-Kompatibilitätsfehler enthalten die Validierungsdetails. Der Dialog bleibt bis zum ausdrücklichen Schließen geöffnet; der Editor-Entwurf bleibt erhalten. Sobald der Server den neuen Job bestätigt, öffnet PBGui die Queue mit **Preparing**; die vollständige Queue-Aktualisierung läuft im Hintergrund weiter.
 
@@ -908,3 +913,12 @@ Nach einer vorübergehenden PB8-Updatesperre lädt die sichtbare Optimize-Seite 
 Für einen eigenständigen Vast-Optimizer öffne **Queue → Open log → Convergence & Stagnation**. Der Bereich bleibt auch bei Off sichtbar. Ändere **Stop on stagnation**, **Minimum exact**, **Patience** und **Improvement %** und wähle **Apply to this job**. Damit ändert sich die Stopppolicy des laufenden Jobs, ohne Optimizer-Neustart oder Änderungen an eingefrorenen Suchdaten, Quell-Config, GPU-Einstellungen oder Mietlimits.
 
 Eine geänderte Policy beginnt ein neues Beobachtungsfenster ab dem nächsten geprüften exakten Pareto-Snapshot; frühere Arbeit verbraucht die neue Geduld nicht sofort. Die Einstellung überlebt API-/Supervisor-Neustarts. Automatische Updates erhalten ungespeicherte Eingaben; **Discard changes** stellt die aktuellen Job-Werte wieder her. Konflikte mit anderen Änderungen werden abgelehnt. Die Steuerung ist während Upload/Run verfügbar, solange der Stopp noch nicht begonnen hat; Research-Loop-Trials behalten ihr fixes Budget. Queue **Edit config** ändert weiterhin nur die gespeicherte Quell-Config, nicht den bereits eingefrorenen Vast-Job.
+
+### Navigation in den Loop-Details
+
+Die Loop-Details enthalten direkt **Changes** und **Backtests**. Unter Changes
+Runde auswählen und Bounds, Limits sowie Scoring mit dem vorherigen Optimizer
+oder der Ausgangskonfiguration vergleichen. Backtests listet Trainingsvergleiche
+und verlinkt **User evaluation** zum Vergleich der Holdout-/Full-Time-Range-
+Ergebnisse. **Open as backtest** öffnet den exakten Kandidaten und Zeitraum als
+ungespeicherten Entwurf. Erst der Start im Backtest-Editor führt ihn aus.
