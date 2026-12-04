@@ -271,6 +271,7 @@ class OptimizeWorker:
                 self.engine._state_file(filename).unlink(missing_ok=True)
                 self.engine._state_file(filename).with_suffix('.convergence.json').unlink(missing_ok=True)
                 self.engine._state_file(filename).with_suffix('.convergence.forced.json').unlink(missing_ok=True)
+                self.engine._state_file(filename).with_suffix('.identity.json').unlink(missing_ok=True)
                 self.engine._ready_file(filename).unlink(missing_ok=True)
                 data.update({'started_at': self.engine.time.time(), 'launch_options': options, 'launch_message': {'fresh': 'Fresh optimizer run', 'pareto_seed': 'Continue from managed Pareto seed', 'checkpoint_resume': 'Resume exact managed checkpoint'}[options['mode']], 'automatic': bool(automatic), self.engine.profile.text('pb8_version'): runtime.get('version') or '', self.engine.profile.text('pb8_commit'): self.engine._runtime_commit(self.engine.Path(runtime[self.engine.profile.text('pb8dir')]))})
                 for key in ('status_override', 'error_code', 'error_reason'):
@@ -1100,19 +1101,22 @@ class OptimizeEngine:
             log_file.close()
 
     def _process_matches(self, filename: str, record: dict) -> bool:
-        try:
-            process = self.psutil.Process(int(record['pid']))
-            if abs(process.create_time() - float(record['create_time'])) > 0.01:
-                return False
-            command = [str(part) for part in process.cmdline()]
-            flags = self._runner_python_flags()
-            if flags:
-                if command[1:1 + len(flags)] != flags:
-                    return False
-                command = [command[0], *command[1 + len(flags):]]
-            return len(command) == 10 and command[1] == str(self.Path(self.PBGDIR) / self.profile.text('pb8_optimize_runner.py')) and (command[2] == 'optimize') and (command[3] == str(self._state_file(filename))) and (command[4] == str(self._pid_file(filename))) and (command[5] == str(self._ready_file(filename))) and (command[8] == str(self._launch_config_file(filename).resolve())) and (command[9] == str(self._launch_options_file(filename).resolve()))
-        except (self.psutil.NoSuchProcess, self.psutil.ZombieProcess, self.psutil.AccessDenied, OSError, ValueError, TypeError):
-            return False
+        """Use the same strict ownership predicate exposed by support diagnostics."""
+        return self._process_identity_evidence(filename, record)['status'] == 'verified'
+
+    def _process_identity_evidence(self, filename: str, record: dict) -> dict:
+        """Inspect exact runner markers without returning command-line values."""
+        from optimizer_process_identity import inspect_optimizer_process
+        markers = {
+            'runner_script': (1, self.Path(self.PBGDIR) / self.profile.text('pb8_optimize_runner.py')),
+            'operation': (2, 'optimize'),
+            'state_file': (3, self._state_file(filename)),
+            'ownership_file': (4, self._pid_file(filename)),
+            'ready_file': (5, self._ready_file(filename)),
+            'config_file': (8, self._launch_config_file(filename).resolve()),
+            'options_file': (9, self._launch_options_file(filename).resolve()),
+        }
+        return inspect_optimizer_process(record, markers, self._runner_python_flags(), process_api=self.psutil)
 
     def _read_runner_state(self, filename: str) -> dict | None:
         try:
@@ -1159,6 +1163,15 @@ class OptimizeEngine:
     def _clear_stale_process_record(self, filename: str, record: dict | None=None) -> None:
         path = self._pid_file(filename)
         if path.exists():
+            # Retain bounded evidence before ownership is removed. A later support
+            # read must not mistake the missing PID file for the original cause.
+            try:
+                evidence = self._process_identity_evidence(filename, record or {})
+                evidence['observed_at'] = self.time.time()
+                self._write_json(self._state_file(filename).with_suffix('.identity.json'), evidence)
+            except (RuntimeError, OSError, ValueError, TypeError) as exc:
+                self._log(self.SERVICE, 'Could not retain optimizer process identity evidence',
+                          level='WARNING', meta={'error_type': type(exc).__name__})
             path.unlink(missing_ok=True)
             pid = int((record or {}).get('pid') or 0)
             self._log(self.SERVICE, f'Cleared unverified PB8 optimize ownership for {filename} (PID {pid or 'unknown'})', level='WARNING')
@@ -2069,7 +2082,7 @@ class OptimizeEngine:
                 artifact_ids.add(path.name.removesuffix('.pid'))
             for path in (self._queue_dir() / 'state').glob('*.json'):
                 if path != self._reorder_file():
-                    suffix = next((suffix for suffix in ('.convergence.forced.json', '.convergence.json') if path.name.endswith(suffix)), '.json')
+                    suffix = next((suffix for suffix in ('.convergence.forced.json', '.convergence.json', '.identity.json') if path.name.endswith(suffix)), '.json')
                     artifact_ids.add(path.name.removesuffix(suffix))
             for path in (self._queue_dir() / 'state').glob('*.launch-ready'):
                 artifact_ids.add(path.name.removesuffix('.launch-ready'))
@@ -2082,7 +2095,7 @@ class OptimizeEngine:
                 if record and self._process_matches(filename, record):
                     self._log(self.SERVICE, f'Preserved live orphan PB8 optimizer artifacts for {filename}', level='WARNING')
                     continue
-                for artifact in (self._pid_file(filename), self._state_file(filename), self._ready_file(filename), self._state_file(filename).with_suffix('.convergence.json'), self._state_file(filename).with_suffix('.convergence.forced.json')):
+                for artifact in (self._pid_file(filename), self._state_file(filename), self._ready_file(filename), self._state_file(filename).with_suffix('.convergence.json'), self._state_file(filename).with_suffix('.convergence.forced.json'), self._state_file(filename).with_suffix('.identity.json')):
                     artifact.unlink(missing_ok=True)
                 self.rmtree(self._snapshot_dir(filename), ignore_errors=True)
                 self.rmtree(self._launch_dir(filename), ignore_errors=True)
@@ -3912,7 +3925,7 @@ class OptimizeEngine:
                 self._preflight_checkpoint_resume(self._read_json(snapshot), self.Path(validated_options['source']))
             self._terminate_verified(filename)
             data['launch_options'] = validated_options
-            for artifact in (self._pid_file(filename), self._state_file(filename), self._ready_file(filename), self._state_file(filename).with_suffix('.convergence.json'), self._state_file(filename).with_suffix('.convergence.forced.json')):
+            for artifact in (self._pid_file(filename), self._state_file(filename), self._ready_file(filename), self._state_file(filename).with_suffix('.convergence.json'), self._state_file(filename).with_suffix('.convergence.forced.json'), self._state_file(filename).with_suffix('.identity.json')):
                 artifact.unlink(missing_ok=True)
             self.rmtree(self._launch_dir(filename), ignore_errors=True)
             data.pop('started_at', None)
@@ -4026,6 +4039,7 @@ class OptimizeEngine:
         self._state_file(filename).unlink(missing_ok=True)
         self._state_file(filename).with_suffix('.convergence.json').unlink(missing_ok=True)
         self._state_file(filename).with_suffix('.convergence.forced.json').unlink(missing_ok=True)
+        self._state_file(filename).with_suffix('.identity.json').unlink(missing_ok=True)
         self._ready_file(filename).unlink(missing_ok=True)
         (self._log_dir() / f'{filename}.log').unlink(missing_ok=True)
         self.rmtree(self._snapshot_dir(filename), ignore_errors=True)

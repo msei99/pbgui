@@ -224,7 +224,11 @@ def validate_change(record, config, overrides):
         # Rejected model-authored values belong to the shared decision repair
         # dialog. Runtime/transport failures must keep their operational type.
         if set(exc.error_codes) <= {'native_config_rejected', 'gpu_policy_unsupported'}:
-            raise ValueError(str(exc)) from exc
+            from pb9_config_helper import checked_validation_issue, VALIDATION_RULES
+            issue = checked_validation_issue(exc.validation_issue)
+            hint = ('. Native fields: ' + ', '.join(issue['fields']) + '. '
+                    + VALIDATION_RULES[issue['rule']] if issue else '')
+            raise ValueError(str(exc) + hint) from exc
         raise
     validate_worker_settings(record, config)
     if not record['settings']['scenario_enabled'] and scenario_state(config) != scenario_state(initial):

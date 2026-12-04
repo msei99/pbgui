@@ -19,7 +19,7 @@ import time
 
 from logging_helpers import human_log as _log
 from pb9_runtime import inspect_pb9_runtime
-from pb9_config_helper import DIAGNOSTIC_KINDS, DIAGNOSTIC_STAGES, MAX_VALIDATION_BYTES, INCOMPATIBLE_PB9_MESSAGE, _HelperError, _require_json_value, check_inline_config, check_migration_input
+from pb9_config_helper import DIAGNOSTIC_KINDS, DIAGNOSTIC_STAGES, MAX_VALIDATION_BYTES, INCOMPATIBLE_PB9_MESSAGE, _HelperError, _require_json_value, check_inline_config, check_migration_input, checked_validation_issue
 
 
 SERVICE = "PB9Config"
@@ -77,6 +77,7 @@ class PB9ConfigError(RuntimeError):
         """Keep codes available for later authenticated API error mapping."""
         self.error_codes = (code,)
         self.diagnostic = {}
+        self.validation_issue = {}
         message = (INCOMPATIBLE_PB9_MESSAGE if code == 'incompatible_pb9_config' else
                    'Update the separate PB9 runtime: PBGui requires the current post-PR #2318 risk layout.'
                    if code == 'runtime_upgrade_required' else
@@ -240,6 +241,8 @@ def _checked_response(raw: bytes, status: dict, *, operation: str = "template") 
     if not response["ok"]:
         code = response.get("error_code")
         error = PB9ConfigError(code if isinstance(code, str) and code in _HELPER_CODES else "helper_failed")
+        if code == 'native_config_rejected':
+            error.validation_issue = checked_validation_issue(response.get('validation_issue'))
         diagnostic = response.get('diagnostic')
         if isinstance(diagnostic, dict):
             stage, kind = diagnostic.get('stage'), diagnostic.get('kind')

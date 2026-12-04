@@ -3013,13 +3013,15 @@ async function openLoopResultComparison(configName, loadGeneration) {
 }
 
 function getBacktestLoopReturnUrl() {
-  if (!backtestEditorAdapter.isV8) return null;
+  var version = backtestEditorAdapter.isV8 ? 'v8' : backtestEditorAdapter.version === 'v9' ? 'v9' : null;
+  if (!version) return null;
   var origin = new URL(window.location.href);
   var value = origin.searchParams.get('loop_return');
   if (!value) return null;
   try {
     var target = new URL(value, origin);
-    var expectedPath=origin.pathname.replace(/\/backtest-v8\/main_page$/, '/optimize-v8/main_page');
+    var expectedPath=origin.pathname.replace(new RegExp('/backtest-' + version + '/main_page$'), '/optimize-' + version + '/main_page');
+    if (expectedPath === origin.pathname) return null;
     if (target.origin !== origin.origin || target.username || target.password || target.pathname !== expectedPath) return null;
     if (!/^[0-9a-f]{32}$/.test(target.searchParams.get('loop_id') || '') || !['#loops-results','#loops-queue'].includes(target.hash)) return null;
     var validators = {loop_id:/^[0-9a-f]{32}$/,loop_view:/^(run|cycle|initial)$/,loop_cycle:/^\d{1,4}$/,loop_tab:/^(overview|goals|backtests|performance|changes|analysis)$/,loop_variant:/^[0-9a-f]{32}$/,loop_compare:/^(initial|[0-9a-f]{32})$/,loop_log_run:/^[0-9a-f]{32}$/,loop_log:/^[0-9a-f]{32}$/};

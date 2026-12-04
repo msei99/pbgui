@@ -13,6 +13,8 @@ Die Exchange-Auswahl zeigt alle von den installierten PB9-Konnektoren und CCXT u
 
 ## Konfigurieren und einreihen
 
+Beim Öffnen aus **AI Loops Results** führt **Back to AI Loop** zum ursprünglichen Loop, zur gewählten Runde und zum Berichtstab zurück. Der Rückweg bleibt beim Wechsel zwischen Backtest-Ansichten und nach Neuladen des Browsers erhalten. Bei gewöhnlichen Backtest-Aufrufen erscheint der Knopf nicht.
+
 Der Editor folgt dem PB8-Aufbau: Börsen/Name/Zeitraum, Zeilen für Guthaben und Gebühren, OHLCV-Einstellungen, Quellen-Zuordnungen, **Coins & Filters**, **Coin Overrides**, **Suite Mode** und anschließend **Long** und **Short** nebeneinander. Die üblichen Zahlenfelder verwenden die gemeinsamen Plus-/Minus-Schaltflächen. Die Felder behalten ihre nativen PB9-Namen. Zusätzliche native Einstellungen stehen unter **Advanced Settings**.
 
 Coin-Auswahl, Filter, Quellen-Chips, Market-Settings-Overrides und Suite-Editor verwenden die bestehenden Backtest-Komponenten. Apply Filters schreibt die eigenen Approved-/Ignored-Listen jeder PB9-Seite. Suite Mode verwendet native PB9-Parameterpfade und speichert die Aggregation als `backtest.reducer`. Die Börsenauswahl stammt aus der installierten nativen Vorlage und dem aktuellen Dokument.

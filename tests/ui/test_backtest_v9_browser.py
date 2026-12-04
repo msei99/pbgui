@@ -3,7 +3,7 @@ import copy
 import json
 import mimetypes
 from pathlib import Path
-from urllib.parse import urlparse, parse_qs
+from urllib.parse import urlparse, parse_qs, urlencode
 from types import SimpleNamespace
 
 import pytest
@@ -169,6 +169,35 @@ def backtest():
         page.goto('http://backtest9.test/api/backtest-v9/main_page?opt_draft_id=fixture-draft&draft_name=fixture')
         yield state
         browser.close()
+
+
+@pytest.mark.parametrize('panel', ['configs', 'results'])
+def test_native_loop_back_button_returns_to_exact_round_after_reload(backtest, panel):
+    """The real shared PB9 page retains its Loop return control across reloads."""
+    page = backtest.page
+    origin = 'http://backtest9.test'
+    context = '/api/optimize-v9/main_page?' + urlencode({
+        'loop_id': 'a' * 32, 'loop_view': 'cycle', 'loop_cycle': '3',
+        'loop_tab': 'backtests', 'loop_variant': 'b' * 32,
+    }) + '#loops-results'
+    page.route(origin + '/api/optimize-v9/main_page**', lambda route: route.fulfill(
+        content_type='text/html', body='<title>Originating Loop fixture</title>'))
+    page.goto(origin + '/api/backtest-v9/main_page?' + urlencode({
+        'opt_draft_id': 'fixture-draft', 'draft_name': 'fixture',
+        'panel': panel, 'loop_return': context,
+    }))
+    button = page.get_by_role('button', name='← Back to AI Loop', exact=True)
+    expect(button).to_be_visible()
+    page.reload()
+    expect(button).to_be_visible()
+    page.evaluate("selectPanel('queue')")
+    expect(button).to_be_visible()
+    button.click()
+    page.wait_for_url(origin + context)
+    assert page.url == origin + context
+    assert backtest.errors == backtest.unexpected == []
+    page.goto(origin + '/api/backtest-v9/main_page')
+    expect(page.locator('#loop-return-toolbar')).to_be_hidden()
 
 
 def test_native_exchange_options_include_unselected_supported_venues(backtest):

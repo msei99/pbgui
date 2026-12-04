@@ -47,7 +47,8 @@ FIELDS = set('id name kind type status phase round reason error last_error repai
              'retryable retry_count attempts stage steps active pending running stopped settings goals '
              'presets targets traceback exception error_type error_message detail details diagnostics '
              'result counters statistics queue idle enabled mode service instances processes '
-             'ai_tokens_reserved input_tokens output_tokens context_tokens ai_decision_token_limit'.split())
+             'ai_tokens_reserved input_tokens output_tokens context_tokens ai_decision_token_limit '
+             'status_override error_code error_reason'.split())
 
 
 def text(value):
@@ -323,7 +324,7 @@ def collect(root, owner, routes, *, loop_id=None, runtime_roots=None):
                 if ID.fullmatch(path.stem):
                     collector.state(path, f'{namespace}/{path.stem}', owned=True)
     # Queue records and runner states are shared operational data, not config snapshots.
-    for namespace in ('bt_v7_queue', 'bt_v8_queue', 'opt_v7_queue', 'opt_v8_queue',
+    for namespace in ('bt_v7_queue', 'bt_v8_queue', 'bt_v9_queue', 'opt_v7_queue', 'opt_v8_queue', 'opt_v9_queue',
                       'tasks', 'task_queue', 'vps_monitor', 'monitor', 'cluster'):
         folder = data / namespace
         for path in collector.walk(folder):

@@ -226,6 +226,25 @@ def test_native_decision_repair_distinguishes_values_from_runtime(native_config,
         assert caught.value is failure
 
 
+def test_native_decision_repair_includes_safe_field_constraint(native_config, monkeypatch):
+    """The existing bounded Claude repair dialog receives actionable native field feedback."""
+    from pb9_config import PB9ConfigError
+    from pb9_loop_policy import validate_change
+    failure = PB9ConfigError('native_config_rejected')
+    failure.validation_issue = {'fields': ['bot.long.entry_cooldown.max_duration_minutes'],
+                                'rule': 'finite_search_ceiling', 'message': 'fixture-secret'}
+    def reject(*args):
+        """Model a rejected optimizer proposal; no bot or runtime data is executed."""
+        raise failure
+    monkeypatch.setattr(LoopRuntime, 'prepare', reject)
+    with pytest.raises(ValueError) as caught:
+        validate_change({'initial_config': copy.deepcopy(native_config)}, native_config, {})
+    assert 'bot.long.entry_cooldown.max_duration_minutes' in str(caught.value)
+    assert 'finite ceiling' in str(caught.value)
+    assert 'fixture-secret' not in str(caught.value)
+    assert caught.value.__cause__ is failure
+
+
 @pytest.mark.parametrize('selected', ['long', 'short', 'both'])
 @pytest.mark.parametrize('exposure_source', ['inherited', 'authored', 'runtime'])
 def test_native_zero_capacity_side_has_no_positive_exposure(native_config, selected, exposure_source):

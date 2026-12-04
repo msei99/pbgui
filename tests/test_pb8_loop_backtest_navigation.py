@@ -2,6 +2,7 @@
 
 from javascript_checks import run_javascript
 from pathlib import Path
+import json
 
 import pytest
 
@@ -67,27 +68,29 @@ function editConfig(){}
     assert completed.returncode == 0, completed.stderr
 
 
-def test_backtest_return_button_restores_loop_context_and_rejects_untrusted_destinations():
+@pytest.mark.parametrize('version', ['v8', 'v9'])
+@pytest.mark.parametrize('prefix', ['', '/nested'])
+def test_backtest_return_button_restores_loop_context_and_rejects_untrusted_destinations(version, prefix):
     """Only a same-origin Loop context is offered, including the selected report tab."""
     source = (Path(__file__).resolve().parents[1] / 'frontend/v7_backtest.html').read_text()
     start = source.index('function getBacktestLoopReturnUrl()')
     end = source.index('async function initializeBacktestPageFromUrl(', start)
-    script = r'''
+    script = 'const version=' + json.dumps(version) + ',prefix=' + json.dumps(prefix) + ';' + r'''
 const assert=browserAssert;let assigned='';
 let toolbar={hidden:true,style:{}},button={onclick:null};
 let document={getElementById:id=>id==='loop-return-toolbar'?toolbar:button};
-let window={location:{href:'',assign:value=>assigned=value}},backtestEditorAdapter={isV8:true};
+let window={location:{href:'',assign:value=>assigned=value}},backtestEditorAdapter={isV8:version==='v8',version:version};
 ''' + source[start:end] + r'''
-const context='/api/optimize-v8/main_page?loop_id='+ 'a'.repeat(32)+'&loop_view=cycle&loop_cycle=3&loop_tab=changes&loop_compare=initial#loops-results';
-function arrive(value){window.location.href='http://pbgui.test/api/backtest-v8/main_page?panel=results&loop_return='+encodeURIComponent(value);initializeBacktestLoopReturn();}
+const context=prefix+'/api/optimize-'+version+'/main_page?loop_id='+ 'a'.repeat(32)+'&loop_view=cycle&loop_cycle=3&loop_tab=changes&loop_compare=initial#loops-results';
+function arrive(value){window.location.href='http://pbgui.test'+prefix+'/api/backtest-'+version+'/main_page?panel=results&loop_return='+encodeURIComponent(value);initializeBacktestLoopReturn();}
 arrive(context);assert.equal(toolbar.hidden,false);button.onclick();
 assert.equal(assigned,'http://pbgui.test'+context);
 // Reload and navigation inside Backtest preserve the originating context.
 window.location.href+='&result_filter=changed#results';initializeBacktestLoopReturn();button.onclick();assert.equal(assigned,'http://pbgui.test'+context);
-for(const bad of ['https://evil.test'+context,'//evil.test'+context,context.replace('/optimize-v8/','/backtest-v8/'),context.replace('loop_id='+ 'a'.repeat(32),'loop_id=../secret'),context.replace('#loops-results','&token=secret#loops-results')]){
+for(const bad of ['https://evil.test'+context,'//evil.test'+context,context.replace('/optimize-'+version+'/','/backtest-'+version+'/'),context.replace('/optimize-'+version+'/','/optimize-'+(version==='v8'?'v9':'v8')+'/'),context.replace('loop_id='+ 'a'.repeat(32),'loop_id=../secret'),context.replace('#loops-results','&token=secret#loops-results')]){
  arrive(bad);assert.equal(toolbar.hidden,true);assert.equal(button.onclick,null);
 }
-backtestEditorAdapter.isV8=false;arrive(context);assert.equal(toolbar.hidden,true);
+backtestEditorAdapter.isV8=false;backtestEditorAdapter.version='v7';arrive(context);assert.equal(toolbar.hidden,true);
 '''
     completed = run_javascript(['-e', script], capture_output=True, text=True, check=False)
     assert completed.returncode == 0, completed.stderr
@@ -194,15 +197,16 @@ function cancelLoopReads(){readRequests.forEach((path,controller)=>controller.ab
     assert completed.returncode == 0, completed.stderr
 
 
-def test_loop_history_return_requires_a_verified_adjacent_entry():
+@pytest.mark.parametrize('version', ['v8', 'v9'])
+def test_loop_history_return_requires_a_verified_adjacent_entry(version):
     """Use history only for the exact recent handoff and retain mounted fallback validation."""
     source = (Path(__file__).resolve().parents[1] / 'frontend/v7_backtest.html').read_text()
     function = source[source.index('function getBacktestLoopReturnUrl()'):source.index('async function initializeBacktestPageFromUrl(')]
-    script = r"""
+    script = 'const version=' + json.dumps(version) + ';' + r"""
 const assert=browserAssert;let backCalls=0,assigned='',stored;
-const from='http://pbgui.test/nested/api/optimize-v8/main_page?loop_id='+'a'.repeat(32)+'&loop_view=cycle&loop_cycle=3&loop_tab=performance#loops-queue';
-const target=new URL('http://pbgui.test/nested/api/backtest-v8/main_page?panel=results&result_filter=fixture');target.searchParams.set('loop_return',from);
-let button={},toolbar={style:{}},backtestEditorAdapter={isV8:true};
+const from='http://pbgui.test/nested/api/optimize-'+version+'/main_page?loop_id='+'a'.repeat(32)+'&loop_view=cycle&loop_cycle=3&loop_tab=performance#loops-queue';
+const target=new URL('http://pbgui.test/nested/api/backtest-'+version+'/main_page?panel=results&result_filter=fixture');target.searchParams.set('loop_return',from);
+let button={},toolbar={style:{}},backtestEditorAdapter={isV8:version==='v8',version:version};
 let document={referrer:from.split('#')[0],getElementById:id=>id==='loop-return-toolbar'?toolbar:button};
 let window={location:{href:target.href,assign:url=>assigned=url}},history={length:6,state:null,replaceState(value){this.state=value;},back(){backCalls++;}};
 let performance={getEntriesByType:()=>[{type:'navigate'}]},sessionStorage={getItem:()=>stored};

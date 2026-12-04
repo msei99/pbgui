@@ -3052,7 +3052,7 @@ def test_page_action_timeout_retains_unconfirmed_action(tmp_path, monkeypatch):
     asyncio.run(scenario())
 
 
-@pytest.mark.parametrize('version', ['v7', 'v8'])
+@pytest.mark.parametrize('version', ['v7', 'v8', 'v9'])
 def test_page_context_retains_exact_selected_backtest_resource(version):
     """Selected results keep a validated opaque identity through every provider's context boundary."""
     entity = {'kind': 'backtest_result', 'version': version, 'name': 'Same display name',

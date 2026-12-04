@@ -3252,7 +3252,7 @@ class AIChatService:
                 projected["result_id"] = result_id
             if 'resource' in item:
                 resource = item['resource']
-                if (projected['kind'] != 'backtest_result' or projected['version'] not in {'v7', 'v8'}
+                if (projected['kind'] != 'backtest_result' or projected['version'] not in {'v7', 'v8', 'v9'}
                         or not isinstance(resource, str)
                         or not re.fullmatch(r'pbgui://backtest/' + projected['version'] + r'/[0-9a-f]{32}', resource)):
                     raise AIChatError("Invalid page context")

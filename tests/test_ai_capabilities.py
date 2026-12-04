@@ -656,7 +656,7 @@ def test_passivbot_installations_return_exact_commits_without_local_paths(
         service,
         "_passivbot_git_info",
         lambda root: (
-            ("7" if root.name == "v7" else "8") * 40,
+            root.name[-1] * 40,
             "https://github.com/enarjord/passivbot",
         ),
     )
@@ -665,7 +665,7 @@ def test_passivbot_installations_return_exact_commits_without_local_paths(
         "_runtime_fingerprint",
         lambda version: {
             "installed": True,
-            "commit": ("7" if version == "v7" else "8") * 40,
+            "commit": version[-1] * 40,
             "dirty": False,
             "state_digest": "",
         },
@@ -682,6 +682,8 @@ def test_passivbot_installations_return_exact_commits_without_local_paths(
         "official_source_url": "https://github.com/enarjord/passivbot/tree/" + "7" * 40,
     }
     assert result["installations"][1]["commit"] == "8" * 40
+    assert result["installations"][2]["version"] == "v9"
+    assert result["installations"][2]["commit"] == "9" * 40
     assert str(tmp_path) not in str(result)
 
 

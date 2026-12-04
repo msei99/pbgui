@@ -53,14 +53,69 @@ def incompatible_pb9_layout(document) -> bool:
 class _HelperError(RuntimeError):
     """Carry a fixed protocol error code without native exception contents."""
 
-    def __init__(self, code, *, stage=None):
+    def __init__(self, code, *, stage=None, validation_issue=None):
         """Keep only a fixed local stage alongside the existing error code."""
         super().__init__(code)
         self.stage = stage
+        self.validation_issue = validation_issue
 
 
 DIAGNOSTIC_STAGES = frozenset({'native_import', 'metadata', 'config_prepare', 'operation'})
 DIAGNOSTIC_KINDS = frozenset({'import_error', 'os_error', 'runtime_error', 'unexpected_error'})
+
+# Fixed vocabulary only: native exceptions may contain private authored values.
+VALIDATION_RULES = {
+    'finite_search_ceiling': 'A finite ceiling is required when searching modifier weights',
+    'finite': 'The native field must be finite',
+    'range': 'The value or bound is outside the native permitted range',
+    'type': 'The value has the wrong native type',
+    'unknown': 'The native parameter or selector is unknown',
+    'required': 'A required native field or value is missing',
+    'invalid': 'The native field combination is invalid',
+}
+
+
+def _validation_issue(exc, prototype):
+    """Return schema-owned field names and a fixed rule, never exception text/values."""
+    paths = set()
+    def collect(value, prefix=()):
+        if not isinstance(value, dict) or len(prefix) > 24:
+            return
+        for key, child in value.items():
+            if not isinstance(key, str) or not re.fullmatch(r'[a-z][a-z0-9_]*', key):
+                continue
+            path = prefix + (key,)
+            if len(path) > 1:
+                paths.add('.'.join(path))
+            collect(child, path)
+    collect(prototype)
+    message = str(exc)[:8192]
+    found = [path for path in sorted(paths) if any(re.search(
+        r'(?<![a-zA-Z0-9_])' + re.escape(alias) + r'(?![a-zA-Z0-9_])', message)
+        for alias in (path, path.removeprefix('bot.').replace('.', '_')))]
+    # Prefer the precise leaf over each of its matching containers.
+    found = [path for path in found if not any(other.startswith(path + '.') for other in found)]
+    rule = ('finite_search_ceiling' if 'must be finite when searching modifier weights' in message else
+            'finite' if 'must be finite' in message else
+            'range' if any(token in message for token in ('must be between', 'must be >=', 'must be <=', 'must be in', 'must be >', 'must be <')) else
+            'type' if any(token in message for token in ('must be a ', 'must be an ', 'must be numeric')) else
+            'unknown' if any(token in message for token in ('unknown', 'known bot parameter')) else
+            'required' if any(token in message for token in ('must define', 'required', 'missing')) else 'invalid')
+    return {'fields': found[:8], 'rule': rule} if found else None
+
+
+def checked_validation_issue(value):
+    """Bound protocol hints independently and reject private/path-like field identifiers."""
+    if not isinstance(value, dict) or not isinstance(value.get('rule'), str) or value['rule'] not in VALIDATION_RULES:
+        return {}
+    fields = value.get('fields')
+    if not isinstance(fields, list) or not 1 <= len(fields) <= 8:
+        return {}
+    if any(not isinstance(path, str) or len(path) > 192 or not re.fullmatch(
+            r'(?:bot|backtest|optimize|live|logging|monitoring)(?:\.[a-z][a-z0-9_]*)+', path)
+           or re.search(r'password|secret|token|credential|private_key|api_key', path) for path in fields):
+        return {}
+    return {'fields': fields, 'rule': value['rule']}
 
 
 def _failure_diagnostic(exc, stage):
@@ -665,7 +720,12 @@ def handle(request: dict) -> dict:
             except _HelperError:
                 raise
             except (ValueError, TypeError, KeyError) as exc:
-                raise _HelperError("native_config_rejected") from exc
+                try:
+                    issue = _validation_issue(exc, schema.get_expanded_config_prototype())
+                except Exception:
+                    # Diagnostics cannot replace or weaken the native rejection.
+                    issue = None
+                raise _HelperError("native_config_rejected", validation_issue=issue) from exc
             except Exception as exc:
                 raise _HelperError("native_validation_failed", stage='config_prepare') from exc
             return {**({**_cloud_export_plan(prepared),'config':request['config']} if request["operation"] == "optimize_cloud_plan" else
@@ -700,6 +760,9 @@ def main() -> int:
         response = {"ok": True, "result": handle(request)}
     except _HelperError as exc:
         response = {"ok": False, "error_code": str(exc)}
+        issue = checked_validation_issue(exc.validation_issue)
+        if issue:
+            response['validation_issue'] = issue
         diagnostic = _failure_diagnostic(exc, exc.stage)
         if diagnostic is not None:
             response['diagnostic'] = diagnostic

@@ -8,7 +8,7 @@ import ctypes
 import ctypes.util
 import csv
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime, timezone
 import gzip
 import hashlib
 import hmac
@@ -1144,11 +1144,13 @@ class AICapabilityService:
 
     def _list_backtests(self, args: dict[str, Any]) -> dict[str, Any]:
         """List compact completed backtest summaries without filesystem paths."""
-        version = self._version(args)
+        version = self._backtest_version(args)
         limit = self._bounded_int(args.get("limit"), default=20, maximum=100)
         offset = self._bounded_int(args.get("offset"), default=0, maximum=5000)
         name = self._name(args.get("name")) if args.get("name") else None
-        if version == "v8":
+        if version == 'v9':
+            payload = self._native_backtest_results(name=name, offset=offset, limit=limit)
+        elif version == "v8":
             from api import backtest_v8
 
             payload = backtest_v8.get_results(name=name, offset=offset, limit=limit, session=object())
@@ -1604,7 +1606,7 @@ class AICapabilityService:
 
     def _get_backtest_projection(self, args: dict[str, Any]) -> dict[str, Any]:
         """Return bounded metrics, downsampled equity, and redacted fill rows."""
-        version = self._version(args)
+        version = self._backtest_version(args)
         resource = self._resource_uri(args.get("resource"), "backtest", version)
         raw = self._resolve_listed_resource("backtest", version, resource)
         result_path = str(raw.get("path") or "")
@@ -1612,23 +1614,28 @@ class AICapabilityService:
             raise AICapabilityError("Backtest result is unavailable")
         max_points = self._bounded_int(args.get("max_points"), default=200, maximum=1000)
         max_fills = self._bounded_int(args.get("max_fills"), default=50, maximum=200)
-        if version == "v8":
+        if version == 'v9':
+            from api import backtest_v9 as module
+            result_dir = module._read_result(result_path)
+            analysis = self._strip_paths(module._read(module._safe(result_dir, 'analysis.json'), 8 * 1024 * 1024))
+            equity = self._native_backtest_equity(result_dir, max_points)
+        elif version == "v8":
             from api import backtest_v8 as module
         else:
             from api import backtest_v7 as module
-        result_dir = module._resolve_result_dir(result_path)
-        analysis = module.get_result_analysis(result_path, session=object())
+        if version != 'v9':
+            result_dir = module._resolve_result_dir(result_path)
+            analysis = module.get_result_analysis(result_path, session=object())
+            equity = self._csv_projection(
+                result_dir, 'balance_and_equity.csv', max_rows=max_points,
+                preferred=('minute', 'timestamp', 'time', 'usd_total_balance', 'usd_total_equity', 'balance', 'equity'),
+            )
         return {
             "version": version,
             "resource": resource,
             "summary": self._compact_result(raw),
             "metrics": self._metric_projection(analysis),
-            "equity": self._csv_projection(
-                result_dir,
-                "balance_and_equity.csv",
-                max_rows=max_points,
-                preferred=("minute", "timestamp", "time", "usd_total_balance", "usd_total_equity", "balance", "equity"),
-            ),
+            "equity": equity,
             "fills": self._csv_projection(
                 result_dir,
                 "fills.csv",
@@ -1636,6 +1643,60 @@ class AICapabilityService:
                 preferred=("minute", "timestamp", "time", "symbol", "coin", "side", "type", "price", "qty", "pnl", "fee_paid"),
             ),
         }
+
+    @staticmethod
+    def _backtest_version(args: dict[str, Any]) -> str:
+        """Allow PB9 only at generation-aware Backtest read boundaries."""
+        version = str(args.get('version') or '').lower()
+        if version not in {'v7', 'v8', 'v9'}:
+            raise AICapabilityError('Backtest version must be v7, v8 or v9')
+        return version
+
+    @staticmethod
+    def _native_backtest_results(*, name=None, offset=0, limit=100) -> dict[str, Any]:
+        """Reuse native indexed result pages with a bounded all-results scan."""
+        from api import backtest_v9
+        from pb9_config import PB9CancelSignal
+        items = []
+        cursor = offset
+        while True:
+            page_size = limit or min(100, 5000 - (cursor - offset))
+            page = backtest_v9._operation('bt9_results', PB9CancelSignal(), json.dumps({
+                'args': {'name': name, 'offset': cursor, 'limit': page_size},
+                'body': {},
+            }).encode('utf-8'))
+            rows = page.get('results') or []
+            items.extend(rows)
+            pagination = page.get('pagination') or {}
+            next_cursor = int(pagination.get('next_offset', cursor + len(rows)))
+            if next_cursor <= cursor:
+                break
+            cursor = next_cursor
+            if limit or not pagination.get('has_more') or cursor - offset >= 5000:
+                break
+        return {'results': items, 'pagination': {**pagination, 'offset': offset,
+                'limit': limit, 'returned': len(items), 'next_offset': cursor}}
+
+    @classmethod
+    def _native_backtest_equity(cls, result_dir: Path, max_points: int) -> dict[str, Any]:
+        """Downsample native NPZ equity using the existing safe PB9 chart reader."""
+        if max_points == 0:
+            return {'rows': [], 'scanned': 0, 'truncated': False}
+        from pb9_result_helpers import load_equity_arrays
+        try:
+            times, balance, equity = load_equity_arrays(result_dir / 'balance_and_equity.npz')
+        except HTTPException as exc:
+            if exc.status_code != 404:
+                raise
+            return {'rows': [], 'scanned': 0, 'truncated': False, 'status': 'unavailable'}
+        count = len(times)
+        selected = min(count, max_points)
+        indices = ([count - 1] if selected == 1 else
+                   [index * (count - 1) // (selected - 1) for index in range(selected)])
+        rows = [{'timestamp': datetime.fromtimestamp(int(times[index]) / 1000, tz=timezone.utc).isoformat(),
+                 'usd_total_balance': cls._safe_csv_scalar(str(balance[index])),
+                 'usd_total_equity': cls._safe_csv_scalar(str(equity[index]))} for index in indices]
+        return {'rows': rows, 'scanned': count, 'truncated': count > len(rows), 'scan_limit_reached': False}
 
     def _list_config_drafts(self, owner: str, args: dict[str, Any]) -> dict[str, Any]:
         """List owner-bound persistent draft summaries without production paths."""
@@ -1702,10 +1763,10 @@ class AICapabilityService:
         return self._search_passivbot_tree(args, docs_only=True)
 
     def _get_passivbot_installations(self, args: dict[str, Any]) -> dict[str, Any]:
-        """Return path-free commit identities for configured PB7/PB8 checkouts."""
+        """Return path-free commit identities for configured PB7/PB8/PB9 checkouts."""
         del args
         installations = []
-        for version in ("v7", "v8"):
+        for version in ("v7", "v8", "v9"):
             try:
                 root = self._passivbot_root(version)
                 commit, repository = self._passivbot_git_info(root)
@@ -2062,7 +2123,9 @@ class AICapabilityService:
                 from api import optimize_v7 as module
             items = module.list_results(session=object()).get("results", [])
         elif kind == "backtest":
-            if version in {"v8", "v9"}:
+            if version == 'v9':
+                items = self._native_backtest_results(limit=0).get('results', [])
+            elif version == 'v8':
                 from api import backtest_v8 as module
 
                 items = module.get_results(limit=0, session=object()).get("results", [])
@@ -5082,6 +5145,10 @@ class AICapabilityService:
             versions = set(item.get("versions") or ())
             if not versions and "version" in (item.get("schema", {}).get("properties") or {}):
                 versions = set(item["schema"]["properties"]["version"].get("enum") or ("v7", "v8"))
+            if item.get('available_without_runtime'):
+                # Support's optional version selects a queue, not a requirement
+                # for a healthy bot installation. Installation failures need it too.
+                versions = set()
             if versions and not any(fingerprints.get(version, {}).get("installed") for version in versions):
                 continue
             descriptors.append(
@@ -5097,8 +5164,9 @@ class AICapabilityService:
 
     @staticmethod
     def _native_optimizer_specs(specs):
-        """Advertise v9 only for tools with an explicit native optimizer/source boundary."""
+        """Advertise v9 only for tools with an explicit native runtime boundary."""
         allowed = {'list_optimizer_configs', 'get_optimizer_config', 'get_optimizer_metadata',
+                   'list_backtests', 'get_backtest_projection',
                    'list_optimizer_runs', 'get_optimizer_run_analysis', 'rank_optimizer_run_candidates',
                    'get_pareto_candidate', 'select_pareto_candidates', 'propose_reviewed_config_change',
                    'search_passivbot_docs', 'search_passivbot_source', 'read_passivbot_source'}
@@ -5459,7 +5527,7 @@ class AICapabilityService:
             },
             {
                 "name": "get_backtest_projection",
-                "description": "Read bounded scalar metrics, downsampled equity, and redacted fills from a backtest virtual resource.",
+                "description": "Read bounded scalar metrics, downsampled equity, and redacted fills from a PB7/PB8/PB9 backtest virtual resource. PB9 reads native NPZ equity; use this tool to inspect the actual curve rather than infer its shape from summary metrics.",
                 "schema": self._object_schema(
                     {
                         "version": version_schema,
@@ -5799,7 +5867,7 @@ class AICapabilityService:
             },
             {
                 "name": "get_passivbot_installations",
-                "description": "Return exact installed PB7/PB8 commit identities and official commit-pinned source roots without local filesystem paths.",
+                "description": "Return exact installed PB7/PB8/PB9 commit identities and official commit-pinned source roots without local filesystem paths.",
                 "schema": AICapabilityService._object_schema({}, []),
             },
             {

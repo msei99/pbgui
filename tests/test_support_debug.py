@@ -39,7 +39,7 @@ def fixture_root(tmp_path, monkeypatch):
             'per_report': [{'backtest_completion_ratio': .1, 'gain_strategy_eq': 2}]}]})
     put(tmp_path, f'data/loop_optimizer/{OTHER}/{LOOP}.json', {'owner': OTHER, 'reason': 'OTHER_PRIVATE'})
     put(tmp_path, f'data/ai/conversations/{OWNER}/{LOOP}.json', {'status': 'failed', 'messages': [{'content': 'CHAT_SECRET'}]})
-    for name in ['bt_v7_queue', 'bt_v8_queue', 'opt_v7_queue', 'opt_v8_queue', 'tasks', 'cluster', 'monitor']:
+    for name in ['bt_v7_queue', 'bt_v8_queue', 'bt_v9_queue', 'opt_v7_queue', 'opt_v8_queue', 'opt_v9_queue', 'tasks', 'cluster', 'monitor']:
         put(tmp_path, f'data/{name}/job.json', {'status': 'failed', 'error': 'sample error', 'config': {'secret': 'CONFIG_SECRET'}})
     for name in ['vps', 'dashboards', 'transfers', 'profit_sweep', 'custom_new_feature']:
         put(tmp_path, f'data/{name}/status.json', {'status': 'error', 'counter': 7, 'diagnostics': {'error': 'source failure'}})
@@ -66,7 +66,7 @@ def test_universal_collection_and_loop_validation(fixture_root):
     for secret in ['CONFIG_SECRET', 'CHAT_SECRET', 'INI_SECRET', 'AUTH_SECRET', 'LOG_SECRET',
                    'QUERY_SECRET', 'AUTH_LOG_SECRET', 'VAST_SECRET', 'ROW_SECRET', 'PRIVATE_CHAT', 'OTHER_PRIVATE']:
         assert secret not in encoded
-    for family in ['bt_v7_queue', 'bt_v8_queue', 'opt_v7_queue', 'opt_v8_queue', 'market_tasks',
+    for family in ['bt_v7_queue', 'bt_v8_queue', 'bt_v9_queue', 'opt_v7_queue', 'opt_v8_queue', 'opt_v9_queue', 'market_tasks',
                    'custom_new_feature', 'monitor_agent', 'vast', 'cluster']:
         assert any(family in key for key in result['records'])
     selected = result['records']['selected_loop']

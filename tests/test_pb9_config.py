@@ -681,6 +681,47 @@ def test_helper_diagnostics_are_allowlisted(diagnostic):
         assert caught.value.diagnostic == {}
 
 
+def test_native_rejection_returns_schema_field_and_fixed_rule_only(validation_runtime):
+    """The isolated validator can explain a repair without returning private authored values."""
+    field = 'bot.long.entry_cooldown.max_duration_minutes'
+    secret = 'fixture-private-value-not-for-model-or-log'
+    with validation_runtime.schema.open('a') as stream:
+        stream.write('\ndef get_expanded_config_prototype():\n'
+                     '    return {"bot": {"long": {"entry_cooldown": {"max_duration_minutes": None}}}}\n')
+    validation_runtime.loader.write_text(
+        'def prepare_config(config, **kwargs):\n'
+        f'    raise ValueError({(field + " must be finite when searching modifier weights " + secret)!r})\n')
+    with pytest.raises(pb9_config.PB9ConfigError) as caught:
+        pb9_config.validate_pb9_config({'config_version': 'v9.0.0'}, validation_runtime.root, validation_runtime.python)
+    assert caught.value.error_codes == ('native_config_rejected',)
+    assert caught.value.validation_issue == {'fields': [field], 'rule': 'finite_search_ceiling'}
+    assert secret not in repr(caught.value.__dict__) and secret not in str(caught.value)
+
+
+@pytest.mark.parametrize('issue', [
+    {'fields': ['bot.long.secret'], 'rule': 'finite'},
+    {'fields': ['bot.long./private/path'], 'rule': 'finite'},
+    {'fields': ['bot.long.risk.max_positions'], 'rule': ['private-value']},
+    {'fields': 'private-value', 'rule': 'finite'},
+    {'fields': ['bot.long.risk.max_positions'], 'rule': 'private-value'},
+])
+def test_validation_issue_protocol_rejects_untrusted_hints(issue):
+    """Malformed helper hints never expose arbitrary values or break failure decoding."""
+    payload = {'ok': False, 'error_code': 'native_config_rejected', 'validation_issue': issue}
+    with pytest.raises(pb9_config.PB9ConfigError) as caught:
+        pb9_config._checked_response(json.dumps(payload).encode(), {})
+    assert caught.value.validation_issue == {}
+
+
+def test_validation_issue_ignores_authored_unknown_paths():
+    """Only installed schema paths can be named, even if a rejection quotes an authored key."""
+    from pb9_config_helper import _validation_issue
+    prototype = {'bot': {'long': {'risk': {'max_positions': 1}}}}
+    issue = _validation_issue(ValueError('bot.long.private_unknown must be finite: private-value'), prototype)
+    assert issue == {'fields': ['bot.long'], 'rule': 'finite'}
+    assert 'private' not in repr(issue)
+
+
 def test_validation_protocol_accepts_more_than_template_input_budget(validation_runtime):
     """A large request exercises partial pipe writes beyond the Linux pipe buffer."""
     config = {"config_version": "v9.0.0", "bot": {"global": {"universe": {"approved_coins": ["BTC"] * 50000}}}}

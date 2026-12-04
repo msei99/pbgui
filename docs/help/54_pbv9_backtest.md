@@ -13,6 +13,8 @@ Open **PBv9 → Backtest**, or choose **Backtest** in the PB9 Run editor to carr
 
 ## Configure and queue
 
+When opened from **AI Loops Results**, **Back to AI Loop** returns to the originating Loop, round and report tab. The return control remains available after switching Backtest panels or reloading the browser. Ordinary Backtest visits do not show it.
+
 The editor follows the PB8 layout: exchanges/name/dates, balance and fee rows, OHLCV controls, source maps, **Coins & Filters**, **Coin Overrides**, **Suite Mode**, then side-by-side **Long** and **Short** configuration. The usual numeric controls have the shared plus/minus buttons. Fields retain their native PB9 names. Additional native settings are grouped under **Advanced Settings**.
 
 Coin selectors, filters, source chips, market-setting overrides and the suite editor reuse the existing Backtest components. Apply Filters writes PB9's side-owned approved/ignored lists. Suite Mode uses native PB9 parameter paths and saves its aggregation as `backtest.reducer`. Exchange choices come from the installed native template and current document.
