@@ -342,7 +342,7 @@ the existing archive transaction and collision dialog, selecting the PB9 slot.
 Native source policies and unknown authored fields remain intact.
 
 **Queue Backtest** and **Queue Validation** add PB9 candidates to the PB9
-Backtest queue. **Open Queue** opens that same PB9 queue; its status and
+Backtest queue. **Open Queue** opens that same PB9 queue in the current browser tab, including during preparation; its status and
 Autostart information belong to PB9. Submitting candidates keeps the current
 Optimize view and selection in place.
 

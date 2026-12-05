@@ -366,7 +366,7 @@ nutzen vorhandene Transaktionen und Kollisionsdialoge mit dem PB9-Slot.
 Native Regeln und unbekannte gespeicherte Felder bleiben erhalten.
 
 **Queue Backtest** und **Queue Validation** reihen PB9-Kandidaten in die
-PB9-Backtest-Queue ein. **Open Queue** öffnet dieselbe PB9-Queue; Status und
+PB9-Backtest-Queue ein. **Open Queue** öffnet dieselbe PB9-Queue im aktuellen Browser-Tab, auch während der Vorbereitung; Status und
 Autostart-Anzeige gehören zu PB9. Beim Einreihen bleiben die aktuelle
 Optimize-Ansicht und die Auswahl erhalten.
 

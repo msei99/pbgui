@@ -356,6 +356,40 @@ def test_gui_preferences_survive_every_handoff_without_native_pollution(native):
     assert operation('result_config', path=str(result))['pbgui'] == prefs
 
 
+@pytest.mark.parametrize('filters', [
+    {'market_cap': None, 'vol_mcap': None},
+    {'market_cap': None, 'vol_mcap': 5.5},
+    {'market_cap': 0, 'vol_mcap': None},
+])
+def test_loop_baseline_enqueues_with_blank_optimizer_filters(native, filters):
+    """Saved editor blanks reach the real native baseline queue without a 422."""
+    from pb8_loop_backend import LoopBackend
+
+    source, _, root = native
+    source['pbgui'] = {**filters, 'execution': 'vast', 'only_cpt': False,
+                       'notices_ignore': True, 'tags': ['defi'], 'note': 'baseline'}
+    original = copy.deepcopy(source)
+    record = {'initial_config': source, 'comparison': copy.deepcopy(source['backtest'])}
+    backend = LoopBackend(root, None, runtime='v9')
+    baseline = backend.validation_config(record, {'config': source})
+    identity = {'loop_id': 'a' * 32, 'loop_owner': 'b' * 32}
+    body = {'name': 'baseline', 'config': baseline, 'operation_id': 'c' * 32,
+            'loop_identity': identity}
+    bridge = backend.profile.api('backtest')
+    job = bridge.add_to_queue(body)['filename']
+    queued = bt._read(bt._job_path(job))
+    expected = {key: value for key, value in filters.items() if value is not None}
+    expected.update(execution='local', only_cpt=False, notices_ignore=True,
+                    tags=['defi'], note='baseline')
+    assert queued['gui_preferences'] == expected
+    assert queued['loop_id'] == identity['loop_id']
+    assert queued['loop_owner'] == identity['loop_owner']
+    assert queued['runtime'] == 'pb9'
+    assert 'pbgui' not in bt._read(bt._job_path(job, '.config.json'))
+    assert bridge.add_to_queue(body)['filename'] == job
+    assert source == original
+
+
 @pytest.mark.parametrize('prefs', [{'market_cap': -1}, {'tags': ['bad\n']}, {'only_cpt': 1}, {'note': []}])
 def test_invalid_gui_preferences_fail_before_saving_or_enqueue(native, prefs):
     """Malformed sidecar values never become native or persisted GUI inputs."""

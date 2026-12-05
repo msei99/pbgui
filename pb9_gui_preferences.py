@@ -8,13 +8,16 @@ SERVICE = "PB9Config"
 
 
 def filter_preferences(raw: dict) -> dict:
-    """Validate the same filter values for Run, Backtest and their drafts."""
+    """Validate shared filters; null numeric editor inputs mean no constraint."""
     result = {}
     for key in ("market_cap", "vol_mcap"):
         if key not in raw:
             continue
         value = raw[key]
-        if type(value) not in (int, float) or not math.isfinite(value) or not 0 <= value <= 10**12:
+        # Optimize serializes blank numeric fields as null, including saved Loop inputs.
+        if value is None:
+            continue
+        if type(value) not in (int, float) or not 0 <= value <= 10**12 or not math.isfinite(value):
             raise ValueError("Invalid PB9 editor filter value")
         result[key] = value
     for key in ("only_cpt", "notices_ignore"):

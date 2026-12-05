@@ -53,6 +53,43 @@ async function fetch(url,options) {
     run_javascript(['-e', script], check=True, text=True, capture_output=True)
 
 
+@pytest.mark.parametrize('version', ['v7', 'v8', 'v9'])
+@pytest.mark.parametrize('prefix', ['', '/mounted'])
+@pytest.mark.parametrize('pending_submission', [False, True])
+def test_open_queue_uses_current_tab_during_preparation(version, prefix, pending_submission):
+    """Pending preparation or queue POSTs never turn navigation into a popup."""
+    source = Path('frontend/js/backtest_queue_actions.js').read_text()
+    script = r'''
+const assert=browserAssert, crypto=browserCrypto.webcrypto;
+const open={addEventListener:(_event,fn)=>open.click=fn};
+const document={readyState:'complete',querySelectorAll:s=>s==='[data-backtest-open-queue]'?[open]:[]};
+const selected=__VERSION__, prefix=__PREFIX__, pendingSubmission=__PENDING__;
+const window={OPTIMIZE_VERSION:selected,API_BASE:prefix+'/api/optimize-'+selected,
+  location:{href:'explorer'},open:()=>assert.fail('Open Queue opened a new tab')};
+let release, started;
+const gate=new Promise(resolve=>release=resolve), posting=new Promise(resolve=>started=resolve);
+async function fetch(url,opts) {
+  if(opts && opts.method==='POST') {
+    started(); await gate;
+    return {ok:true,json:async()=>selected==='v8'
+      ? {batch_id:'fixture',status:'queued',confirmed:0,total:1} : {filename:'fixture'}};
+  }
+  return {ok:true,json:async()=>url.endsWith('/settings')?{autostart:false}:{items:[],batches:[]}};
+}
+'''.replace('__VERSION__', json.dumps(version)).replace('__PREFIX__', json.dumps(prefix)).replace('__PENDING__', json.dumps(pending_submission)) + source + r'''
+(async()=>{
+  const client=window.PBGuiBacktestQueue;
+  const task=client.perform({},()=>pendingSubmission
+    ? client.submit([{name:'candidate',config:{bot:{}}}]) : gate);
+  if(pendingSubmission) await posting;
+  open.click();
+  assert.equal(window.location.href,prefix+'/api/backtest-'+selected+'/main_page?panel=queue');
+  release(); await task;
+})().catch(error=>{console.error(error);finishTest(1);});
+'''
+    run_javascript(['-e', script], check=True, text=True, capture_output=True)
+
+
 def test_unknown_queue_runtime_does_not_fall_back_to_pb7():
     """An explicit unsupported generation cannot issue legacy requests or writes."""
     source = Path('frontend/js/backtest_queue_actions.js').read_text()
@@ -163,8 +200,8 @@ async function fetch(url,opts) {
  assert.match(status.textContent,/4 more batch/);
  assert.equal(posts.length,1);
  open.click();
- assert.deepEqual(tabs,[['/api/backtest-v7/main_page?panel=queue','_blank','noopener']]);
- assert.equal(window.location.href,'explorer');
+ assert.deepEqual(tabs,[]);
+ assert.equal(window.location.href,'/api/backtest-v7/main_page?panel=queue');
  release();
  await Promise.all([first,second,duplicate,expectedFailure,last]);
  assert.deepEqual(posts.map(p=>p.name),['first','second','fails','last']);

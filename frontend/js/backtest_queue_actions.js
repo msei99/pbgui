@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   const completed = new Map(), operations = new Map();
-  let refreshGeneration = 0, pendingBatches = 0, pendingJobs = 0, activeActions = 0;
+  let refreshGeneration = 0, pendingBatches = 0, pendingJobs = 0;
   let queueTail = Promise.resolve(), progressMessage = '';
   const version = () => {
     const selected = window.BACKTEST_VERSION || window.OPTIMIZE_VERSION || 'v7';
@@ -124,18 +124,15 @@
     });
   }
   async function perform(button, action) {
-    activeActions++;
     if (!pendingBatches) message('Preparing queue jobs…');
     try { return await action(); }
     catch (error) { message('Queue failed: ' + error.message); throw error; }
-    finally { activeActions--; }
   }
   window.PBGuiBacktestQueue = {submit, perform, refresh};
   function init() {
     nodes('[data-backtest-open-queue]').forEach(button => button.addEventListener('click', () => {
       const target = base() + '/main_page?panel=queue';
-      if (pendingBatches || activeActions) window.open(target, '_blank', 'noopener');
-      else window.location.href = target;
+      window.location.href = target;
     }));
     refresh();
     if (typeof window.setInterval === 'function') window.setInterval(refresh, 5000);
