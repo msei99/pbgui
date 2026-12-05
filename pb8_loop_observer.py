@@ -13,6 +13,7 @@ from pb8_loop_store import completed_round_observations
 FINISHED = {'completed', 'complete', 'failed', 'error', 'cancelled', 'stopped', 'skipped'}
 SUCCESS = {'completed', 'complete'}
 KINDS = ('observer_holdout', 'observer_full_range')
+OBSERVER_SUMMARY_VERSION = 3
 REPLACEMENT_CURSOR_LIMIT = 128
 REPLACEMENT_CURSOR_TTL = 600
 
@@ -36,6 +37,9 @@ def display_metrics(observation):
                         and not isinstance(report[key], bool) and math.isfinite(report[key])), None) for report in reports]
         result[name] = None if not values or any(value is None for value in values) else (
             max(values) if reducer == 'max' else sum(values) if reducer == 'sum' else sum(values) / len(values))
+    if 'gain' in observation.get('user_only_metrics', {}):
+        gain = observation['user_only_metrics']['gain']
+        result['gain'] = gain if type(gain) in (int, float) and math.isfinite(gain) else None
     return result
 
 
@@ -58,7 +62,7 @@ def needs_observer_report(job):
         job['kind'] == 'observer_holdout' and not job.get('assessment')
         and job.get('report_errors', 0) < 3 and not job.get('selection_error')) or (
         str((job.get('config') or {}).get('config_version', '')).startswith('v9.')
-        and job.get('metric_summary_version', 0) < 2 and job.get('report_errors', 0) < 3))
+        and job.get('metric_summary_version', 0) < OBSERVER_SUMMARY_VERSION and job.get('report_errors', 0) < 3))
 
 
 def holdout_selection(record, number):
@@ -375,8 +379,41 @@ class ObserverJobs:
             cursors.popitem(last=False)
         return [job]
 
+    async def _recover_completed_reports(self, record, jobs):
+        """Collect retained PB9 reports with one atomic status write per bounded batch."""
+        updates = {}
+        for job in jobs:
+            try:
+                observation = await self.thread(self.backend.observations, record, job)
+                updates[job['operation']] = {
+                    'metrics': display_metrics(observation), 'metric_summary_version': OBSERVER_SUMMARY_VERSION,
+                    'reports': observation.get('reports'), 'assessment': copy.deepcopy(observation['assessment']),
+                    'simulation_complete': observation['assessment'].get('simulation_complete', False),
+                    'report_done': True}
+            except Exception as exc:
+                _log('PB9Loop', f'User-only report recovery {job["operation"]}: {type(exc).__name__}: {exc}',
+                     level='WARNING')
+                updates[job['operation']] = {'error': str(exc)[:1000],
+                    'report_errors': job.get('report_errors', 0) + 1}
+
+        def apply(current):
+            """Merge into current jobs; never overwrite newer summaries or control state."""
+            for job in current.get('observer_jobs', []):
+                if (job['operation'] in updates and job['status'] in SUCCESS
+                        and job.get('report_done') and job.get('metric_summary_version', 0) < OBSERVER_SUMMARY_VERSION):
+                    job.update(updates[job['operation']])
+        return await self.thread(self._update_status, record, apply)
+
     async def tick(self, record, *, allow_launch=True):
         """Reconcile a bounded number of jobs without waiting for their simulations."""
+        if record.get('cleanup_done') and record['status'] in {'completed', 'unconfirmed', 'failed', 'stopped'}:
+            stale = [job for job in record.get('observer_jobs', [])
+                     if job['status'] in SUCCESS and job.get('report_done') and needs_observer_report(job)
+                     and str((job.get('config') or {}).get('config_version', '')).startswith('v9.')
+                     and job.get('metric_summary_version', 0) < OBSERVER_SUMMARY_VERSION
+                     and job.get('report_errors', 0) < 3]
+            if stale:
+                return await self._recover_completed_reports(record, stale[:20])
         if allow_launch:
             record = await self.thread(self.plan, record)
         pending = [job for job in record.get('observer_jobs', [])
@@ -397,7 +434,7 @@ class ObserverJobs:
                     # re-enter its preparation/start lifecycle for this work.
                     observation = await self.thread(self.backend.observations, current, job)
                     record = await self.thread(self.update, current, job, metrics=display_metrics(observation),
-                        metric_summary_version=2, reports=observation.get('reports'),
+                        metric_summary_version=OBSERVER_SUMMARY_VERSION, reports=observation.get('reports'),
                         assessment=copy.deepcopy(observation['assessment']),
                         simulation_complete=observation['assessment'].get('simulation_complete', False), report_done=True)
                     continue
@@ -445,7 +482,7 @@ class ObserverJobs:
                 if state['status'] in SUCCESS:
                     observation = await self.thread(self.backend.observations, current, job)
                     record = await self.thread(self.update, current, job, metrics=display_metrics(observation), reports=observation.get('reports'),
-                        metric_summary_version=2,
+                        metric_summary_version=OBSERVER_SUMMARY_VERSION,
                         assessment=copy.deepcopy(observation['assessment']),
                         simulation_complete=observation['assessment'].get('simulation_complete', False), report_done=True)
                 elif state['status'] in FINISHED:

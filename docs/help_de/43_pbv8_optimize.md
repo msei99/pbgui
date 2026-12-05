@@ -851,7 +851,9 @@ Beobachtete Ladezeiten und Fehler getrennt protokollieren. Isolierte Browsertest
 
 Oberhalb der Tabelle User evaluation blendet **Filter out duplicates** wiederholte Verweise auf denselben nativen Backtest aus. Gleiche Kennzahlen verschiedener Backtests bleiben sichtbar. Ein Zeilenklick schaltet die Auswahl um, Ziehen wählt einen Bereich. Weitere Klicks und Ziehbereiche erhalten die bisherige Auswahl auch ohne Strg/Cmd. Beginnt das Ziehen auf einer ausgewählten Zeile, wird der Bereich abgewählt. Die Leertaste schaltet die fokussierte Zeile um. **Compare selected** öffnet die ausgewählten abgeschlossenen Auswertungen direkt im Backtest-Vergleich, auch Holdout und Full Time Range gemeinsam. Filter und Auswahl bleiben bei Aktualisierungen, Reload und Rückkehr zum Loop erhalten. Der Auswahlvergleich nutzt die Navigationsablage dieses Browser-Tabs; fehlt sie, führt der Weg zurück zum Loop und zu einer erneuten Auswahl.
 
-In den Loop-Details sortiert ein Klick auf eine Spaltenüberschrift aufsteigend, ein weiterer absteigend. Fehlende Werte bleiben am Ende. Kennzahlen und Laufzeiten der User evaluation werden numerisch sortiert. Die Sortierung jeder Tabelle bleibt bei automatischen Aktualisierungen, Tab-Wechseln und Browser-Reload erhalten; Results und Log bleiben dem ursprünglichen Job zugeordnet.
+In den Loop-Details sortiert ein Klick auf eine Spaltenüberschrift aufsteigend, ein weiterer absteigend. Fehlende Werte bleiben am Ende. Backtests verwendet ursprüngliche Messwerte und Zeitstempel unabhängig von Rundung und Sprache; Kennzahlen und Laufzeiten der User evaluation werden ebenfalls numerisch sortiert. Die Sortierung jeder Tabelle bleibt bei automatischen Aktualisierungen, Tab-Wechseln und Browser-Reload erhalten; Results und Log bleiben dem ursprünglichen Job zugeordnet.
+
+Zahlen unter Backtests verwenden die Browsereinstellung für Tausender- und Dezimaltrennzeichen.
 
 ### Optimizer-Experimente und Empfehlungen für die tiefe Suche
 
@@ -902,7 +904,7 @@ Die native Research-Auswertung ergänzt beschreibende Parameterbereiche: Gleich 
 
 ### Deep Search aus einer Loop-Auswertung
 
-Unter Loop details → User evaluation genau eine abgeschlossene Zeile markieren und **Deep search** wählen. Der normale Optimize-Editor öffnet sich mit dem gewählten Bot/Overrides, Bounds, Limits, Scoring und Workern des ursprünglichen Optimizer-Versuchs sowie den ursprünglichen Trainingsfenstern. Holdout-/Full-Time-Range-Metriken werden nicht zum Suchziel; deren Berichtszeiträume ersetzen nicht das Training. Im normalen Optimize-Ablauf prüfen, speichern und queuen/starten. Das Öffnen startet keine kostenpflichtige Arbeit.
+Unter Loop details → User evaluation genau eine abgeschlossene Zeile markieren und **Optimize until stagnation** wählen. Der normale Optimize-Editor öffnet sich mit dem gewählten Bot/Overrides, Bounds, Limits, Scoring und Workern des ursprünglichen Optimizer-Versuchs sowie den ursprünglichen Trainingsfenstern. Holdout-/Full-Time-Range-Metriken werden nicht zum Suchziel; deren Berichtszeiträume ersetzen nicht das Training. Im normalen Optimize-Ablauf prüfen, speichern und queuen/starten. Das Öffnen startet keine kostenpflichtige Arbeit.
 
 **Stop on stagnation** ist aktiviert: zunächst 512 abgeschlossene exakte Auswertungen, danach 512 Patience und 0,25 % kumulierte Pareto-Hypervolumen-Verbesserungstoleranz. Das erkennt gemessene Stagnation und beweist kein globales Optimum. Native Iterationsgrenzen und Mietzeit-/Kostenlimits bleiben erhalten und können früher stoppen. Einzelne Vast-Jobs übernehmen die geprüften Stopp-Einstellungen, ohne die gemeinsamen Rental-&-Automation-Vorgaben zu ändern. Eine explizite Einzeljob-Mietfreigabe hat weiterhin Vorrang.
 

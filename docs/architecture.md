@@ -33,6 +33,14 @@
   60 idle seconds and retain fixed entry/path limits. Large tables update in
   batches and preserve unchanged result panels instead of redrawing them for
   every network page; only transient read failures receive bounded retries.
+- PB9 Backtest lists reuse the same contained, symlink-skipping directory scan
+  and build at most 20 cold summaries / 32 MiB of compressed equity artifacts per
+  page (one larger artifact may occupy a page alone). Warm pages retain their
+  normal size. Existing cursor readers
+  automatically load the remaining pages. Native summary cache validity uses
+  source fingerprints and explicit summary/envelope revisions, independent of
+  the PBGui release number. Bump the projection revision whenever its meaning
+  changes; curve validation and summary formulas remain shared with archives.
 - Concurrent PB8 backtest queue readers share only the same in-flight validated scan per root. Each caller receives its own result objects; subsequent scans immediately revalidate files, PID identity and status. The producer removes its bounded registry entry on success or failure, and waiters create no separate background jobs or persistent snapshot cache.
 - Local Passivbot source checkouts and their Python environments live outside the PBGui repository, alongside the existing PB7/PB8 installations. The local PB9 installation uses `/home/mani/software/pb9` and `/home/mani/software/venv_pb9`; PBGui selects them through `main.pb9dir` and `main.pb9venv`. PBGui-managed configurations and job workspaces remain in its own data roots.
 - PB7/PB8/PB9 bot code and external provider implementations remain separate from PBGui. Do not modify their implementation or deploy changes to remote hosts without the required authorization.
@@ -40,6 +48,10 @@
 - AI Loop strategy experiments cannot change worker execution settings. The reviewed `optimize.gpu` block, CPU allocation and legacy population alias are immutable provider-independent inputs, including Auto/null values. Only PBGui/worker hardware selection and explicitly reviewed user changes own runtime tuning; continuations inherit these settings from the source run, not its AI-generated optimizer variants.
 - Normal AI-requested Vast optimizers use the native shared-worker preparation, GPU sizing, rental and cleanup path with a durable single-job authorization. Review binds the source config, credential generation, saved rental limits and per-job convergence settings. Prepared jobs and workers cannot claim work outside that authorization; replay recovers the same input/worker identities. An explicit single-job approval is independent of an already paused shared queue and does not resume unrelated jobs. A persisted pause generation binds review, rental preflight and dispatch; later Pause/End commands retain precedence, including when the queue was already paused. Legacy authorizations retain their original pause behavior. This does not create an AI Loop or change global Auto rent/convergence settings. Local optimizer queue tools require an explicit local target. Manual row/detail Start uses the same native single-job authorization without an AI conversation: private bounded user-bound reviews freeze the existing input and cost/control snapshot, and deterministic worker identities make confirmation retries idempotent. An unpaid reservation must still own its exact input before it can resume.
 - Loop display snapshots and configuration comparisons use at most two API-owned spawned Python workers, admitting at most eight concurrent requests. Owner checks, archive integrity and the existing display projection remain mandatory; these readers do not start controllers, call AI providers or modify runs. The API coalesces overlapping reads, bounds admission/cache state and joins its report workers at shutdown without stopping independent native jobs.
+- PB9 training comparison Gain uses those same owned reader processes in batches
+  of at most four completed jobs. The browser loads these display-only equity
+  factors automatically, rejects stale navigation responses and keeps sorting
+  intact. The endpoint never augments stored training observations or AI inputs.
 
 - Versioned Vast research Loops consume owned native exact CPU training artifacts after condition, window, completion/liquidation and hard-limit checks. Five distinct qualified configs become durable completed evidence checkpoints without a local native process or training-budget charge. The next optimizer takes priority over user-only Holdout/Full Time Range reports. Missing or unverifiable proof gets three import attempts, with waits of 10 and 20 seconds, then a round-local fallback to at most five independent CPU checks within the original allowance. Without candidate configs, the existing local diagnostic recovery applies. The next round attempts native reuse again; local GPU/CPU and legacy paths retain independent validation. This creates no new background task ownership and does not modify PB8 workers.
 

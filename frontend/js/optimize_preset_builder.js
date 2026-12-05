@@ -150,9 +150,11 @@
 
   function openOptimizeSeedDraft(config, draftName, version, isCurrent) {
     var runtime = runtimeVersion(version);
+    var body = { config: extractConfigSections(config) };
+    if (runtime === 'v9') body.validation_target = 'optimize';
     return apiJson(backtestApiBase(runtime) + '/optimize-draft', {
       method: 'POST',
-      body: JSON.stringify({ config: extractConfigSections(config) })
+      body: JSON.stringify(body)
     }).then(function (draft) {
       if (typeof isCurrent === 'function' && !isCurrent()) return;
       var params = new URLSearchParams();
@@ -213,6 +215,7 @@
   function closeActive(silent) {
     var previous = active;
     if (previous) previous.seq++;
+    if (previous && previous.retryWait) previous.retryWait.cancel();
     if (active && active.timer) window.clearTimeout(active.timer);
     if (active && active.root && active.root.parentNode) active.root.parentNode.removeChild(active.root);
     if (!active) {
@@ -265,7 +268,8 @@
       document.body.appendChild(root);
     }
 
-    var state = active = { root: root, seq: 0, timer: null, retries: 0, options: options };
+    var state = active = { root: root, seq: 0, timer: null, retries: 0, options: options,
+      buildTail: Promise.resolve(), retryWait: null };
     function q(name) { return root.querySelector('[data-opb="' + name + '"]'); }
     root.querySelector('.opb-title').textContent = 'Create PB' + runtimeVersion(options.version).slice(1) + ' Optimize Preset';
     var initial = options.initialParams || {};
@@ -364,10 +368,47 @@
       root.querySelectorAll('input,select').forEach(function(input) { input.disabled = !!working; });
     }
 
+    function isCapacityError(err) {
+      return err.status === 429 || (err.status === 503 &&
+        String(err.code || '').split(',').indexOf('pb9_busy') >= 0);
+    }
+
+    function waitForCapacity(delay) {
+      return new Promise(function(resolve) {
+        var timer = window.setTimeout(finish, delay);
+        function finish() {
+          window.clearTimeout(timer);
+          state.retryWait = null;
+          resolve();
+        }
+        state.retryWait = { cancel: finish };
+      });
+    }
+
+    function buildInOrder(body, seq, includeConfig) {
+      // A stale preview may still own native work. Drain it before sending the
+      // latest request; intermediate edits never need their own native request.
+      var request = state.buildTail.then(function() {
+        var deadline = Date.now() + 20000;
+        function attempt() {
+          if (active !== state || seq !== state.seq) throw new Error('Preset inputs changed; try again.');
+          return Promise.resolve().then(function() { return options.buildPreset(body); }).catch(function(err) {
+            if (!includeConfig || !isCapacityError(err) || Date.now() >= deadline ||
+                active !== state || seq !== state.seq) throw err;
+            q('status').textContent = 'Waiting for PB9 inspection capacity...';
+            return waitForCapacity(Math.min(1000, deadline - Date.now())).then(attempt);
+          });
+        }
+        return attempt();
+      });
+      state.buildTail = request.catch(function() {});
+      return request;
+    }
+
     function loadPreview(includeConfig) {
       var seq = ++state.seq;
       q('status').textContent = includeConfig ? 'Building preset config...' : 'Building preset preview...';
-      return options.buildPreset(buildBody(!!includeConfig)).then(function (payload) {
+      return buildInOrder(buildBody(!!includeConfig), seq, includeConfig).then(function (payload) {
         if (active === state && seq === state.seq) {
           state.retries = 0;
           renderPreview(payload);
@@ -378,8 +419,7 @@
       }).catch(function (err) {
         if (active === state && seq === state.seq) {
           q('status').textContent = 'Preset preview failed: ' + err.message;
-          var busy = err.status === 503 && String(err.code || '').split(',').indexOf('pb9_busy') >= 0;
-          if (!includeConfig && (busy || [429, 504].indexOf(err.status) >= 0)) {
+          if (!includeConfig && (isCapacityError(err) || err.status === 504)) {
             state.retries = Math.min(6, state.retries + 1);
             q('status').textContent = 'Waiting for preset preview: ' + err.message;
             state.timer = window.setTimeout(function() {
@@ -393,6 +433,7 @@
     }
 
     function schedulePreview(delay) {
+      if (state.working || active !== state) return;
       state.seq++;
       state.retries = 0;
       if (state.timer) window.clearTimeout(state.timer);

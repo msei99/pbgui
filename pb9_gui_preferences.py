@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+import re
 
 SERVICE = "PB9Config"
 
@@ -32,7 +33,7 @@ def filter_preferences(raw: dict) -> dict:
 
 
 def backtest_preferences(document: dict) -> dict:
-    """Extract only safe GUI preferences, excluding scheduling and credentials."""
+    """Keep safe preferences for reuse; native Backtest input never receives these."""
     gui = document.get("pbgui", {})
     if not isinstance(gui, dict):
         raise ValueError("PB9 GUI metadata must be an object")
@@ -42,4 +43,29 @@ def backtest_preferences(document: dict) -> dict:
         if not isinstance(note, str) or len(note) > 4096 or "\x00" in note:
             raise ValueError("Invalid PB9 editor note")
         result["note"] = note
+    result.update(optimizer_preferences(gui))
+    return result
+
+
+def optimizer_preferences(gui: dict) -> dict:
+    """Carry only execution choice and validated stopping controls, never credentials/paths."""
+    result = {}
+    if 'execution' in gui:
+        if gui['execution'] not in ('local', 'vast'):
+            raise ValueError('Invalid PB9 optimizer execution target')
+        result['execution'] = gui['execution']
+    runtime = gui.get('optimize_runtime')
+    if isinstance(runtime, dict) and 'convergence_config' in runtime:
+        from optimize_convergence import validate_config
+        result['optimize_runtime'] = {
+            'convergence_config': validate_config(runtime['convergence_config'], runtime='pb9')}
+    if 'optimizer_origin' in gui:
+        origin = gui['optimizer_origin']
+        if (not isinstance(origin, dict) or set(origin) != {'job_id', 'source_config_sha256'}
+                or not isinstance(origin.get('job_id'), str)
+                or not re.fullmatch('[0-9a-f]{32}', origin['job_id'])
+                or not isinstance(origin.get('source_config_sha256'), str)
+                or not re.fullmatch('[0-9a-f]{64}', origin['source_config_sha256'])):
+            raise ValueError('Invalid PB9 optimizer origin')
+        result['optimizer_origin'] = dict(origin)
     return result

@@ -313,6 +313,12 @@ class LoopDeepSearch(BaseModel):
     operation: str = Field(pattern=r'^[a-f0-9]{32}$')
 
 
+class LoopTrainingGains(BaseModel):
+    """Bound native display reads to four owned backtests at a time."""
+    model_config = ConfigDict(extra='forbid')
+    operations: list[str] = Field(min_length=1, max_length=4)
+
+
 class LoopContinue(BaseModel):
     """Continue an exact checkpoint with a new bounded authorization and provenance."""
     model_config = ConfigDict(extra='forbid')
@@ -434,6 +440,7 @@ class LoopOptimizerEngine:
         self.router.get('/{loop_id}/archive/{collection}')(self.loop_archive_page)
         self.router.delete('/{loop_id}')(self.delete_loop)
         self.router.get('/{loop_id}/diff')(self.config_diff)
+        self.router.post('/{loop_id}/training-gains')(self.training_gains)
         self.router.get('/{loop_id}/log-target')(self.log_target)
         self.router.get('/{loop_id}/optimizer-configs')(self.optimizer_configs)
         self.router.get('/{loop_id}/best-config')(self.best_config)
@@ -1323,6 +1330,27 @@ class LoopOptimizerEngine:
         except Exception as exc:
             raise self._error(exc) from exc
 
+    async def training_gains(self, loop_id: str, body: LoopTrainingGains,
+                             session: SessionToken = Depends(require_auth)):
+        """Return native equity factors separately from training/AI projections."""
+        if self.profile.version != 'v9' or any(not re.fullmatch(r'[0-9a-f]{32}', operation)
+                                              for operation in body.operations):
+            raise self.HTTPException(422, 'Invalid native training Gain request')
+        try:
+            worker = self._report_worker
+            if worker is None:
+                raise self.LoopReportUnavailable('Loop report workers are starting')
+            value = await self.asyncio.to_thread(worker.training_gains, self._controller.store.root,
+                                                 self._owner(session), loop_id, body.operations)
+            return self.JSONResponse(value, headers={'Cache-Control': 'no-store'})
+        except self.LoopSnapshotMissing as exc:
+            raise self.HTTPException(404, str(exc)) from exc
+        except self.LoopReportUnavailable as exc:
+            self._log(self.SERVICE, 'Training Gain worker unavailable', level='WARNING')
+            raise self.HTTPException(503, 'Loop reports are busy. Retrying automatically.') from exc
+        except Exception as exc:
+            raise self._error(exc) from exc
+
     def _snapshot_diff(self, row, operation, baseline):
         """Apply the same bounded comparison to verified local or isolated worker inputs."""
         job = next((item for item in row['jobs'] if item['operation']==operation and item['kind']=='optimizer'), None)
@@ -1393,7 +1421,9 @@ class LoopOptimizerEngine:
 
     def _deep_search_bundle(self, row, operation):
         """Export a selected bot with its original search domain and training-only windows."""
-        from optimize_convergence import DEFAULTS
+        from optimize_convergence import runtime_defaults
+        from scenario_windows import build_validation_plan
+        from vast_config_validation import MAX_ITERATIONS
         report = next((job for job in row.get('observer_jobs', []) if job['operation'] == operation), None)
         if (not report or report.get('kind') not in {'observer_holdout', 'observer_full_range'}
                 or report.get('status') not in {'complete', 'completed'}
@@ -1413,12 +1443,34 @@ class LoopOptimizerEngine:
         for section in ('bot', 'live'):
             config[section] = self.copy.deepcopy(report['config'][section])
         # A human may choose a Holdout/Full Range row; it never becomes a training window.
-        config['backtest'] = self.copy.deepcopy(row['comparison'])
-        convergence = {**DEFAULTS, 'convergence_enabled': True}
-        config['pbgui'] = {'execution': row['settings']['execution'], 'optimize_seed_mode': 'self',
-                          'starting_config': True,
-                          'optimize_runtime': {'mode': 'pareto_seed', 'source': '__self__',
-                                               'convergence_config': convergence}}
+        config['backtest'] = self.copy.deepcopy(
+            config.get('backtest', row['comparison']) if self.profile.native else row['comparison'])
+        pbgui = config.setdefault('pbgui', {})
+        # Native job snapshots retain the training suite, while observer configs
+        # deliberately contain another period. Recover only verified provenance.
+        if self.profile.native:
+            template = pbgui.get('scenario_template') or (row['initial_config'].get('pbgui') or {}).get('scenario_template')
+            if template:
+                pbgui['scenario_template'] = self.copy.deepcopy(template)
+                try:
+                    plan = build_validation_plan(config)
+                    if plan is None:
+                        raise ValueError('Training suite is unavailable')
+                except (ValueError, TypeError, KeyError) as exc:
+                    raise self.HTTPException(409, 'Cannot restore the original Training/Holdout windows') from exc
+                pbgui['scenario_template'] = plan
+            elif row.get('observer_holdouts') or row.get('holdouts'):
+                raise self.HTTPException(409, 'The original Training/Holdout window metadata is unavailable')
+            # A short AI trial budget must not terminate the normal search before
+            # its stagnation detector can establish and observe a baseline.
+            config.setdefault('optimize', {})['iters'] = MAX_ITERATIONS
+        convergence = {**runtime_defaults('pb9' if self.profile.native else 'pb8'), 'convergence_enabled': True}
+        pbgui.update(execution=row['settings']['execution'], optimize_seed_mode='self', starting_config=True,
+                     optimize_runtime={'mode': 'pareto_seed', 'source': '__self__',
+                                       'convergence_config': convergence})
+        pbgui.pop('optimize_seed_path', None)
+        for key in ('starting_configs', 'starting_config', 'checkpoint'):
+            config.setdefault('optimize', {}).pop(key, None)
         config.setdefault('optimize', {})['seed'] = None
         return {'config': config, 'override_configs': self.copy.deepcopy(report.get('overrides') or {}),
                 'name': (row['settings'].get('config_name') or 'loop')[:80] + '_deep_search',
@@ -1428,7 +1480,16 @@ class LoopOptimizerEngine:
         """Prepare an owner-scoped deep-search editor handoff; never queue or rent here."""
         try:
             row = await self.asyncio.to_thread(self._controller.store.read_runtime, self._owner(session), loop_id)
-            return self.JSONResponse(self._deep_search_bundle(row, body.operation), headers={'Cache-Control': 'no-store'})
+            bundle = self._deep_search_bundle(row, body.operation)
+            if self.profile.native:
+                # Backtest validation intentionally removes GUI metadata. An
+                # Optimize handoff must retain it until native Optimize prepare.
+                from api.backtest_v9 import store_draft
+                # The draft reader uses the authenticated session ID; the hashed
+                # Loop storage owner is a different identity namespace.
+                bundle['draft_id'] = store_draft(session.user_id, bundle['config'],
+                                                 override_configs=bundle['override_configs'])
+            return self.JSONResponse(bundle, headers={'Cache-Control': 'no-store'})
         except Exception as exc:
             raise self._error(exc) from exc
 

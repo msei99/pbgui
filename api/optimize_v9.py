@@ -169,6 +169,21 @@ class NativeOptimizeEngine(OptimizeEngine):
         """Decode native result envelopes before checking their saved window plan."""
         return super()._result_record_config(self.native.result_config(record))
 
+    def _restore_result_window_plan(self, result_dir, config, *, template=None):
+        """Restore native windows and exact cloud execution provenance for editable handoffs."""
+        from pb9_optimizer_origin import cloud_preferences
+        restored = super()._restore_result_window_plan(result_dir, config, template=template)
+        try:
+            preferences = cloud_preferences(Path(result_dir), Path(self.PBGDIR) / 'data/vast')
+        except (ValueError, RuntimeError, OSError) as exc:
+            self._log(SERVICE, 'Cannot restore PB9 cloud optimizer settings', level='WARNING',
+                      meta={'error_type': type(exc).__name__})
+            raise HTTPException(422, 'Cannot restore this result\'s original Vast settings. Open its source job instead.') from exc
+        if preferences:
+            restored = copy.deepcopy(restored)
+            restored.setdefault('pbgui', {}).update(preferences)
+        return restored
+
     def _extract_result_config(self, data):
         """Project result metadata for listings without invoking the native runtime."""
         if isinstance(data, dict) and isinstance(data.get('config'), dict):

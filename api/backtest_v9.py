@@ -30,7 +30,8 @@ from api.pb9_migration import (carry_comparison_reference, config_comparison_ref
                                validate_comparison_reference, resolve_comparison_reference)
 from api.page_templates import render_page_urls, script_json
 from api.v9_instances import _NoStoreRoute, _run, _paths, _native_http_error
-from backtest_result_index import load_indexed_results, invalidate_result
+from backtest_result_index import load_indexed_results, invalidate_result, bounded_result_page
+from backtest_result_discovery import discover_result_paths, ResultDiscoveryUnavailable
 from backtest_autostart import BacktestQueueWorker, claim_backtest_slot, publish_backtest_process, release_backtest_slot
 from file_lock import advisory_file_lock
 from logging_helpers import human_log as _log
@@ -52,6 +53,8 @@ _LOCK = threading.RLock()
 _drafts = {}
 _POLICY_LOCK = threading.RLock()
 _QUEUE_SETTINGS_SECTION = "backtest_v9"
+_RESULT_PAGE_COLD_SIZE = 20
+_RESULT_PAGE_EQUITY_BYTES = 32 * 1024 * 1024
 
 
 def _root(kind: str) -> Path:
@@ -580,6 +583,17 @@ def _result_optimize_preset(body, cancel):
         raise HTTPException(400, 'Missing result_path')
     directory = _read_result(path)
     source = _result_source(directory)
+    from api.optimize_v9 import engine as optimizer
+    from pb9_optimizer_origin import restore_backtest_origin
+    try:
+        # Archives have no queue-group name; explicit persisted provenance still
+        # works there, while unrelated archived Backtests remain usable.
+        group = directory.relative_to(_root('results')).parts[0] if directory.is_relative_to(_root('results')) else ''
+        source = restore_backtest_origin(source, group, optimizer)
+    except (ValueError, RuntimeError, OSError) as exc:
+        _log(SERVICE, 'Cannot restore PB9 backtest optimizer origin', level='WARNING',
+             meta={'error_type': type(exc).__name__})
+        raise HTTPException(422, 'Cannot identify the original optimizer settings for this backtest.') from exc
     source_optimize = source.get('optimize')
     if source_optimize is not None and not isinstance(source_optimize, dict):
         raise HTTPException(422, 'PB9 result optimizer settings must be an object')
@@ -662,7 +676,7 @@ def _configured_coins_count(config):
     return len(coins)
 
 
-def store_draft(owner, config, migration_report=None):
+def store_draft(owner, config, migration_report=None, *, override_configs=None):
     """Keep one short-lived owner-bound draft for the shared Backtest/Optimize handoff."""
     with _LOCK:
         for key, value in list(_drafts.items()):
@@ -671,7 +685,9 @@ def store_draft(owner, config, migration_report=None):
         if len(_drafts) >= 100:
             del _drafts[next(iter(_drafts))]
         token = str(uuid.uuid4())
-        _drafts[token] = {'created': time.monotonic(), 'owner': owner, 'config': config}
+        _drafts[token] = {'created': time.monotonic(), 'owner': owner, 'config': copy.deepcopy(config)}
+        if override_configs is not None:
+            _drafts[token]['override_configs'] = copy.deepcopy(override_configs)
         if migration_report is not None:
             _drafts[token]['migration_report'] = migration_report
     return token
@@ -736,12 +752,25 @@ def _operation(operation, cancel, payload=None):
             carry_comparison_reference(source, document)
             return {'config': source, 'param_status': {}, 'override_configs': {}}
         if operation == 'bt9_draft_create':
+            target = body.get('validation_target', 'backtest')
+            if target not in ('backtest', 'optimize'):
+                raise HTTPException(422, 'Invalid draft validation target')
             candidate = copy.deepcopy(body.get('config'))
-            if isinstance(candidate, dict):
+            if target == 'backtest' and isinstance(candidate, dict):
                 backtest = candidate.setdefault('backtest', {})
                 if isinstance(backtest, dict) and not backtest.get('ohlcv_source_dir'):
                     backtest['ohlcv_source_dir'] = _pbgui_data_path()
-            source, _ = _native(candidate, cancel)
+            if target == 'optimize':
+                from pb9_config import validate_pb9_document
+                _, paths = _runtime(cancel)
+                checked = validate_pb9_document(candidate, paths['pb9dir'], paths['pb9venv'],
+                    {key: value for key, value in paths.items() if not key.startswith('pb9')},
+                    validation_target='optimize', cancel_event=cancel)
+                source = checked['config']
+                if checked['pbgui'] is not None:
+                    source['pbgui'] = checked['pbgui']
+            else:
+                source, _ = _native(candidate, cancel)
             carry_comparison_reference(source, candidate)
             return {'draft_id': store_draft(args['owner'], source)}
         if operation == 'bt9_draft_get':
@@ -749,7 +778,8 @@ def _operation(operation, cancel, payload=None):
                 value = _drafts.get(args['id'])
                 if not value or value['owner'] != args['owner'] or time.monotonic() - value['created'] > 600:
                     raise HTTPException(404, 'Draft expired or not owned by this user')
-                return {'config': copy.deepcopy(value['config']), 'param_status': {}, 'override_configs': {},
+                return {'config': copy.deepcopy(value['config']), 'param_status': {},
+                        'override_configs': copy.deepcopy(value.get('override_configs') or {}),
                         **({'migration_report': copy.deepcopy(value['migration_report'])} if 'migration_report' in value else {})}
         if operation == 'bt9_configs':
             results = []
@@ -901,18 +931,23 @@ def _operation(operation, cancel, payload=None):
             queued = _enqueue({'name': item['name'], 'config': config}, cancel)
             return {**_start(queued['filename'], cancel), 'filename': queued['filename']}
         if operation == 'bt9_results':
+            started = time.monotonic()
             root = _root('results')
-            paths = []
-            if root.is_dir():
-                for path in root.glob('**/analysis.json'):
-                    _result(str(path.parent.relative_to(root)))
-                    if not args.get('name') or path.relative_to(root).parts[0] == _name(args['name']):
-                        paths.append(path)
-            paths.sort(key=lambda p: p.stat().st_mtime, reverse=True)
             offset, limit = args.get('offset', 0), args.get('limit', 100)
             if offset < 0 or not 0 <= limit <= 100:
                 raise HTTPException(422, 'Invalid result page')
-            selected = paths[offset:offset + (limit or 100)]
+            search_root = _safe(root, _name(args['name'])) if args.get('name') else root
+            try:
+                paths = [Path(path) for path in discover_result_paths(root, search_root)] if root.is_dir() else []
+            except ResultDiscoveryUnavailable as exc:
+                raise HTTPException(503, str(exc)) from None
+            discovered = time.monotonic()
+            # Publish small complete pages, including on a completely cold index.
+            # The existing browser/AI reader follows next_offset until all rows
+            # arrive. Keep curve decompression bounded without omitting its checks
+            # or substituting estimates for gain, ADG and final balances.
+            selected = bounded_result_page('v9', paths[offset:offset + (limit or 100)],
+                max_missing=_RESULT_PAGE_COLD_SIZE, max_equity_bytes=_RESULT_PAGE_EQUITY_BYTES)
             def check_result_read():
                 """Let cancelled reads release generation-owned build admission promptly."""
                 if cancel.is_set():
@@ -927,6 +962,10 @@ def _operation(operation, cancel, payload=None):
                     item['comparison_reference_error'] = 'Invalid PB8 comparison reference'
                 if reference:
                     item['comparison_reference'] = reference
+            _log(SERVICE, 'Backtest result page loaded', level='DEBUG', meta={
+                'offset': offset, 'results': len(items), 'total': len(paths),
+                'discovery_seconds': round(discovered - started, 3),
+                'duration_seconds': round(time.monotonic() - started, 3)})
             return {'results': items, 'pagination': {
                 'total': len(paths), 'offset': offset, 'limit': limit, 'returned': len(selected),
                 'has_more': offset + len(selected) < len(paths), 'next_offset': offset + len(selected)}}
@@ -1213,7 +1252,7 @@ async def migrate_v8_accept(request: Request, session: SessionToken = Depends(re
 
 @router.post('/optimize-draft')
 async def create_draft(request: Request, session: SessionToken = Depends(require_auth)):
-    """Keep the shared UI handoff endpoint; this creates only a backtest draft."""
+    """Validate an owned Backtest or Optimize handoff before storing a private draft."""
     return await _call(request, 'draft_create', {'owner': session.user_id}, body=True)
 
 

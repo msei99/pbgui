@@ -268,6 +268,8 @@ Offline mode requires complete local candles and public market metadata.
 Coin pickers and side JSON stay synchronized; if you change the configuration
 while a lookup is running, its older result is not applied.
 
+Both date suggestions include the locally available BTC reference and native warmup, even when BTC is not a trading coin. The check uses catalog bounds or at most two boundary-day files per venue, with no downloads or full-history scan. If local BTC history does not reach the configured end date, acquire it in Market Data and retry. Internal gaps still require OHLCV Readiness. **1st** retains the earliest-trading-market behavior; later-listed coins do not all need to exist at that date. PB8 lookup is unchanged.
+
 Cloud editor validation runs one request at a time. Intermediate edits are superseded; **Save & Queue** shares an in-flight check of the same captured config or waits to check its latest captured config. PB9 cloud validation can wait up to 20 seconds for a native slot, with a bounded waiting queue and unchanged worker limits. Cancellation and a pending API restart stop waiting admission; dispatched save/queue operations are never retried automatically.
 
 Save & Queue validates the native config and stores an immutable queue snapshot. PB9 Cloud Save & Queue uses this same combined request: identical native checks are reused only within that request, and the just-saved snapshot goes directly to the shared registered cloud preparation executor. It does not reload the named config or repeat separate browser validation/save/prepare calls. The queue shows **preparing** immediately after admission; candle checks, packaging and final worker compatibility still complete before any rental.
@@ -556,8 +558,38 @@ in the main table to see individual jobs. **Open as backtest** copies the select
 candidate and its exact period into an unsaved Backtest editor draft; review and
 start it there. It does not start a simulation or rent a GPU.
 
+To continue with a normal optimizer, select exactly one completed **User evaluation**
+row and choose **Optimize until stagnation**. This opens the native Optimize editor
+directly, using that candidate as **Starting Seeds = self** and its originating
+optimizer's bounds, scoring, limits and GPU settings. The original training suite
+and protected Holdout plan remain intact; the selected report period never replaces
+training. Stagnation is enabled with PB9 defaults (32,768 minimum and patience,
+0.2% improvement), and the short Loop-trial limit becomes a 20,000,000-candidate
+safety ceiling. Review the draft and use **Save & Queue**. This is a normal optimizer,
+with no further AI rounds. Existing time and rental budget limits still apply.
+The execution target is inherited too: a Vast Loop opens a Vast.ai optimizer,
+with stagnation enabled. The owned draft retains all GUI provenance and coin
+overrides until native Optimize validation; it does not pass through Backtest-only validation.
+Queuing a saved Vast config shows its confirmed job immediately, including while
+data preparation is still running; it does not wait for the next cloud inventory poll.
+
 PB9 report summaries show native CAGR (as a percentage) and worst drawdown.
+**Backtests** and **User evaluation** also show sortable **Gain** as a factor: final USD equity
+divided by configured starting balance (1.3 × means a 30% increase). It uses the
+same native equity artifact as Backtest Results, never a CAGR approximation.
+Missing equity data or nonpositive starting capital leaves Gain unavailable.
+For multiple reports the displayed factor is their arithmetic mean.
+Training Gain is loaded automatically in small batches from existing native
+backtest artifacts. It is display-only and does not change AI training metrics,
+candidate selection or optimizer objectives. Opening the table does not rerun a backtest.
 Unavailable metrics stay unavailable; CAGR is not ADG or a gain factor.
+
+In **Backtests**, column sorting uses original metric values and timestamps,
+independently of percentage rounding, decimal separators and date formatting.
+Missing values stay last in either direction; sorting survives browser reload.
+Numbers in this table use the browser locale for thousands and decimal separators.
 Older completed PB9 summaries are re-read from their existing result artifacts,
-without rerunning simulations. This is bounded to three failed read attempts.
+including finished Loops previously marked as having no pending reports,
+without rerunning simulations. Finished PB9 reports are upgraded in bounded
+batches with one status write per batch. This is bounded to three failed read attempts.
 Holdout/Full Time Range results remain excluded from AI training decisions.

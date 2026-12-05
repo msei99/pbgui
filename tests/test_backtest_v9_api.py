@@ -519,6 +519,65 @@ def test_native_results_index_accepts_absolute_shared_result_identity(native):
     assert '2025-01-01T00:00:00+00:00,,1000.0' in raw
 
 
+def test_native_results_small_pages_keep_all_rows_and_exact_values(native, monkeypatch):
+    """Bound cold pages while the existing cursor loads every native result."""
+    source, _, _ = native
+    source['backtest']['starting_balance'] = 1000
+    for number in range(25):
+        directory = bt._root('results') / 'sample' / str(number)
+        directory.mkdir(parents=True)
+        bt._write(directory / 'config.json', source)
+        bt._write(directory / 'analysis.json', {'drawdown_max_fraction_strategy_equity': .2})
+        np.savez_compressed(directory / 'balance_and_equity.npz', schema_version=np.int64(1),
+                            timestamp_ms=np.array([1735689600000, 1735776000000], dtype=np.int64),
+                            usd_total_balance=np.array([1000., 1100.]), usd_total_equity=np.array([1000., 1200.]))
+    rows, offset, sizes = [], 0, []
+    while True:
+        page = operation('results', offset=offset, limit=100)
+        sizes.append(len(page['results']))
+        rows.extend(page['results'])
+        assert page['pagination']['total'] == 25
+        if not page['pagination']['has_more']:
+            break
+        assert page['pagination']['next_offset'] > offset
+        offset = page['pagination']['next_offset']
+    assert sizes == [20, 5]
+    assert len({row['path'] for row in rows}) == 25
+    for row in rows:
+        assert row['final_equity'] == 1200
+        assert row['final_balance'] == 1100
+        assert row['gain'] == 1.2
+        assert row['adg'] == pytest.approx(.2)
+        assert row['drawdown_worst'] == .2
+    with monkeypatch.context() as patch:
+        patch.setattr(bt, '_equity_arrays', lambda directory: pytest.fail('Unexpected curve read'))
+        assert operation('results', offset=0, limit=100)['results'] == rows
+
+
+def test_native_results_page_bounds_work_and_skips_linked_trees(native, monkeypatch):
+    """A page cannot decompress an unbounded batch or follow an external tree."""
+    source, _, root = native
+    monkeypatch.setattr(bt, '_RESULT_PAGE_EQUITY_BYTES', 3)
+    for number in range(3):
+        directory = bt._root('results') / 'sample' / str(number)
+        directory.mkdir(parents=True)
+        bt._write(directory / 'config.json', source)
+        bt._write(directory / 'analysis.json', {})
+        (directory / 'balance_and_equity.npz').write_bytes(b'1234')
+    outside = root / 'outside-results'
+    outside.mkdir()
+    (outside / 'analysis.json').write_text('{}')
+    (bt._root('results') / 'linked').symlink_to(outside, target_is_directory=True)
+    monkeypatch.setattr(bt, '_summaries', lambda paths: [{'path': str(path.parent)} for path in paths])
+    page = operation('results', offset=0, limit=100)
+    assert len(page['results']) == 1
+    assert page['pagination']['next_offset'] == 1
+    assert page['pagination']['total'] == 3
+    assert len(operation('results', name='sample', offset=1, limit=1)['results']) == 1
+    with pytest.raises(HTTPException):
+        operation('results', name='../outside-results')
+
+
 def test_non_monotonic_native_clock_is_rejected(native):
     """Charts cannot silently reorder or reinterpret a corrupt native clock."""
     _,_,_=native
@@ -1747,3 +1806,30 @@ def test_cancelled_native_systemd_submission_cleans_exact_owned_unit(native,monk
     assert released==[('v9',job)]
     assert bt._job_status(job)[0]=='queued'
     assert not any(key in bt._read(bt._job_path(job)) for key in ('started_at','launch_command','working_directory'))
+
+
+@pytest.mark.parametrize('starting,artifact', [(1000, True), (0, True), (1000, False)])
+def test_loop_observer_gain_uses_native_equity_without_training_aliases(native, starting, artifact):
+    """Reuse actual summaries only for user reports, never add gain to AI evidence."""
+    from pb8_loop_backend import LoopBackend
+    from pb8_loop_observer import display_metrics
+    source, _, root = native
+    source['backtest'].update(starting_balance=starting, suite_enabled=False)
+    local = root/'data/bt_v9_results/gain/combined/run'
+    local.mkdir(parents=True)
+    bt._write(local/'config.json', source)
+    bt._write(local/'analysis.json', {'cagr_fraction_strategy_equity': .8,
+             'backtest_completion_fraction': 1., 'drawdown_max_fraction_strategy_equity': .2})
+    if artifact:
+        np.savez(local/'balance_and_equity.npz', schema_version=np.int64(1),
+                 timestamp_ms=np.array([1735689600000, 1735776000000], dtype=np.int64),
+                 usd_total_balance=np.array([1000., 1200.]), usd_total_equity=np.array([1000., 1300.]))
+    backend = LoopBackend(root, None, runtime='v9')
+    job = {'name': 'gain', 'config': source, 'kind': 'observer_full_range'}
+    result = backend.observations({'rubric': []}, job)
+    assert result['user_only_metrics']['gain'] == (1.3 if starting and artifact else None)
+    assert display_metrics(result)['gain'] == (1.3 if starting and artifact else None)
+    assert 'gain' not in result['metrics'] and all('gain' not in item for item in result['per_report'])
+    training = backend.observations({'rubric': []}, {**job, 'kind': 'validation'})
+    assert 'user_only_metrics' not in training
+    assert training['assessment'] == result['assessment']

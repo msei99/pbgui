@@ -1903,10 +1903,12 @@ window.PBGUI_SERIAL = "%%SERIAL%%";
   }
 
   function openOptimizeSeedDraft(config, draftName) {
+    var body = { config: extractConfigSections(config) };
+    if (optimizeVersion() === 'v9') body.validation_target = 'optimize';
     return fetch(backtestApiBase() + '/optimize-draft', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ config: extractConfigSections(config) })
+      body: JSON.stringify(body)
     }).then(function(res) {
       if (!res.ok) {
         return res.text().then(function(text) {

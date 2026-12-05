@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import math
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -68,6 +69,17 @@ class NativeBacktestLoopAPI:
             if any(parent.is_symlink() for parent in (path, *path.parents) if parent != root.parent):
                 raise ValueError('Native Loop result path must not contain symlinks')
         return [path for path in paths if path.is_file()]
+
+    def observer_metrics(self, paths):
+        """Read user-only gain through the existing native Backtest projection/cache."""
+        from backtest_result_index import load_indexed_results
+        items = load_indexed_results('v9', paths, self.module()._summaries)
+        gains = [item.get('gain') for item in items]
+        if not paths or len(items) != len(paths) or any(
+                type(value) not in (int, float) or not math.isfinite(value) for value in gains):
+            return {'gain': None}
+        gain = sum(value / len(gains) for value in gains)
+        return {'gain': gain if math.isfinite(gain) else None}
 
     def _launch(self, identifier, loop_id=None, **_kwargs):
         from pb8_loop_store import authorize_native_job

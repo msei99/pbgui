@@ -29,6 +29,8 @@ Each side initially shows **Full Config JSON**, including inherited defaults. Ed
 
 ## Run and inspect
 
+Result lists appear progressively and load remaining pages automatically. Valid summary caches survive PBGui releases; changed result files are rechecked. A cold page limits compressed curve reads while preserving the same displayed values. Full charts are loaded when opened.
+
 Shared backtest slots belong to the current PBGui installation. Backtests from a separate PBGui checkout, such as `pbgui-share`, do not occupy its slots even when both installations use the same Passivbot checkout.
 
 PB9 does not yet provide **Strategy Explorer**. Native AI suggestions and AI Loops are available under **PBv9 → Optimize**. **Optimize from Result** uses the same handoff as PB8 and opens a native draft under **PBv9 → Optimize**. Unconnected tools are hidden rather than forwarding native configs to PB7/PB8 handlers. The implemented editor, manual queue, result charts and cross-version Compare remain available.
@@ -36,6 +38,12 @@ PB9 does not yet provide **Strategy Explorer**. Native AI suggestions and AI Loo
 ### Optimize Preset from Result
 
 Select one PB9 result and choose **Optimize Preset**. The shared builder uses native PB9 metrics and bounds, including Global/Portfolio policy and inherited side values. Choose a goal, name, bounds window and optional risk adjustment. **Only adjust parameters near optimize bounds** starts enabled. The preview updates automatically and retries temporary helper-capacity errors while the builder remains open; validation errors stay visible. Inherited values are used for calculations without expanding the authored bot policy. If the result has no optimizer settings, the installed native optimizer template supplies them. Original result files are unchanged.
+
+Refining a result retains its existing Local/Vast execution, iteration limit, GPU settings, stagnation options and Training/Holdout metadata. The new preset seeds from the selected candidate; it does not resume the old checkpoint. Changing the bounds window alone does not reset the execution settings.
+
+For cloud candidates, the original training plan and stopping controls come from the verified saved job input. Older Backtests without this reference can recover them from an exact, unique matching optimizer result. Corrupt or ambiguous references block refinement with an explanation. Shared rental defaults, including the current budget, are not replaced with an old job's rental settings.
+
+Preview checks run one at a time; superseded edits are skipped. Create waits for an unfinished preview, then automatically waits up to 20 seconds for temporarily busy native inspection capacity. Closing the builder cancels pending retries. Saving and queueing are not automatically repeated.
 
 **Create Optimize Preset** saves a new native optimizer config and opens its PB9 seed draft. An existing PB9 name is rejected; choose a new name rather than overwriting it. **Create & Queue** saves and deliberately submits the new config to the PB9 optimizer queue, whose normal Autostart policy applies. Closing the builder before construction finishes cancels the pending UI action. Source result, goal and in-progress controls survive browser reload; if the result is unavailable, the preview reports the error. **Back to Results** returns to the source selection.
 
@@ -96,6 +104,8 @@ Open **OHLCV Readiness** in the Backtest sidebar to check the current native PB9
 The default **ohlcv_source_dir** remains PBGui's shared candle directory. No candles are copied, imported or preloaded by these tools. Readiness accepts absolute custom sources below the PBGui market-data root or configured PB9 checkout. An empty source checks the persistent native PB9 cache also used by execution; missing inputs can be acquired by the native backtest when offline is explicitly disabled. Use **Market Data** to acquire missing history for the PBGui source.
 
 **1st** uses the earliest known first OHLCV date among the selected markets plus native PB9 warmup. **All** uses the common date for every selected exchange/coin pair plus warmup. Select explicit approved coins on an enabled side with positive exposure and positions; `all` and more than 200 exchange/coin pairs require a narrower selection. Progress and Stop use the same controller as PB8. A late result never changes the date after the editor inputs changed.
+
+Both buttons also respect the locally available **BTC reference** plus native warmup. A trading coin's earlier history cannot move the suggestion before that reference. Later-listed trading coins still do not force **1st** to their own start. The reference check reads catalog bounds or at most two boundary-day files per venue, without downloads or a full-history scan. If no usable local reference reaches the configured end date, no date is applied; acquire BTC history in Market Data and retry. These bounds do not prove that internal gaps are absent: use OHLCV Readiness before execution. PB8's date lookup is unchanged.
 
 Offline mode uses cached public exchange/inception metadata. With offline disabled, missing metadata can be fetched into a private temporary cache. Public metadata links are read-only; an online fallback removes them before writing private cache files. No shared metadata or candles are overwritten. Readiness inspects the same persistent native cache as execution and asks the native loader to check the first day of an external source; the native backtest still verifies runtime, dataset and provenance at start. When **hlcvs_data_dir** selects a prepared dataset, raw-candle readiness does not apply and 1st/All is unavailable; use that dataset's dates.
 

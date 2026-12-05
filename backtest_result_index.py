@@ -93,6 +93,28 @@ def _cached_payloads(version, signatures):
         return cached_payloads(connection, version, signatures)
 
 
+def bounded_result_page(version, analysis_paths, *, max_missing, max_equity_bytes):
+    """Limit cold artifact work; warm pages retain their normal requested size."""
+    paths = [Path(path) for path in analysis_paths]
+    signatures = {str(path.parent): result_signature(path, version=version) for path in paths}
+    try:
+        warm = _cached_payloads(version, signatures) if signatures else {}
+    except _CACHE_ERRORS as exc:
+        _log(SERVICE, 'Backtest page cache unavailable; bounding source reads', level='WARNING',
+             meta={'error_type': type(exc).__name__})
+        warm = {}
+    selected, missing, equity_bytes = [], 0, 0
+    for path in paths:
+        if str(path.parent) not in warm:
+            size = _file_signature(path.parent / 'balance_and_equity.npz')[1]
+            if selected and (missing >= max_missing or equity_bytes + size > max_equity_bytes):
+                break
+            missing += 1
+            equity_bytes += size
+        selected.append(path)
+    return selected
+
+
 def attach_result_resources(version: str, results: list[dict]) -> list[dict]:
     """Attach managed AI identities to response copies, independently of cache transport."""
     normalized_version = str(version).lower()

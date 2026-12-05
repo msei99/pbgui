@@ -258,7 +258,10 @@ def carry_comparison_reference(source, document):
     if reference:
         gui['comparison_reference']=reference
     if gui:
-        source['pbgui']=gui
+        if 'optimize_runtime' in gui:
+            existing = source.setdefault('pbgui', {}).setdefault('optimize_runtime', {})
+            existing.update(gui.pop('optimize_runtime'))
+        source.setdefault('pbgui', {}).update(gui)
     return source
 
 

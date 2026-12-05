@@ -21,7 +21,9 @@ def result_signature(analysis_path: Path, *, gui_version: str, summary_schema: i
     """Fingerprint summary-bearing files without reading their contents."""
     result_dir = analysis_path.parent
     values = [
-        ["pbgui_version", gui_version],
+        # Native projections have an explicit summary/envelope revision. A GUI
+        # release alone must not force all compressed equity artifacts to reload.
+        ["pbgui_version", '' if version == 'v9' else gui_version],
         ["summary_schema", summary_schema],
         [analysis_path.name, *_file_signature(analysis_path)],
     ]
@@ -35,6 +37,23 @@ def result_signature(analysis_path: Path, *, gui_version: str, summary_schema: i
     return json.dumps(values, separators=(",", ":"))
 
 
+def _matching_signature(version, stored, expected):
+    """Retain PB9 summaries across releases, never across source/schema changes."""
+    if stored == expected:
+        return True
+    if version != 'v9' or not isinstance(stored, str) or len(stored) > 32768:
+        return False
+    try:
+        previous, current = json.loads(stored), json.loads(expected)
+        return (isinstance(previous, list) and isinstance(current, list)
+                and len(previous) == len(current) and len(previous) > 1
+                and isinstance(previous[0], list) and len(previous[0]) == 2
+                and previous[0][0] == 'pbgui_version' and isinstance(previous[0][1], str)
+                and current[0] == ['pbgui_version', ''] and previous[1:] == current[1:])
+    except (ValueError, TypeError, RecursionError):
+        return False
+
+
 def cached_payloads(connection, version, signatures):
     """Decode only matching requested rows from an existing SQLite connection."""
     payloads = {}
@@ -45,7 +64,7 @@ def cached_payloads(connection, version, signatures):
             'SELECT result_path, signature, payload FROM result_summaries WHERE version = ? '
             + 'AND result_path IN (' + ','.join('?' for _ in batch) + ')', (version, *batch))
         for path, signature, raw in rows:
-            if signature != signatures[path]:
+            if not _matching_signature(version, signature, signatures[path]):
                 continue
             try:
                 value = json.loads(raw)

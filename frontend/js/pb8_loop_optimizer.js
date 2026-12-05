@@ -409,6 +409,7 @@
   function button(parent, label, action) { var node = element('button', label, 'btn'); node.type = 'button'; node.addEventListener('click', action); parent.appendChild(node); return node; }
   var reportWindow, reportOverlay, reportDialog, reportBody, reportTabs, reportTitle, reportView = '', reportRound = 0, reportTab = 'overview';
   var reportSignature = '', reportSuspended=false, diffRequest, diffGeneration = 0, diffOperation = '', diffBaseline = '', reportReturnFocus,reportReturnKey='';
+  var trainingGainCache=null;
   var diffState=null;
   var tabNames = {overview:'Overview', goals:'Goals', backtests:'Backtests', performance:'User evaluation', changes:'Changes', analysis:'AI analysis'};
   function numeric(value) { return typeof value === 'number' && Number.isFinite(value) ? Number(value.toPrecision(6)).toLocaleString() : '—'; }
@@ -635,24 +636,34 @@
     var tools=element('div',undefined,'panel-toolbar'),label=element('label',undefined,'chk-row'),hide=element('input');hide.type='checkbox';hide.id='loop-evaluation-deduplicate';hide.checked=!!saved.hide_duplicates;label.appendChild(hide);label.appendChild(element('span','Filter out duplicates'));tools.appendChild(label);
     hide.addEventListener('change',function(){saved.hide_duplicates=hide.checked;saveView();reportSignature='';updateReport();});
     var compareSelected=button(tools,'Compare selected',function(){openEvaluationComparison(run,'selected',Array.from(chosen));});compareSelected.id='loop-evaluation-compare-selected';
-    var deepSearch=button(tools,'Deep search',async function(){
+    var deepSearch=button(tools,'Optimize until stagnation',async function(){
       if(chosen.size!==1)return;
+      var operation=Array.from(chosen)[0],navigation=state.navigationSeq;
+      function current(){return navigation===state.navigationSeq&&selected===run.id&&chosen.size===1&&chosen.has(operation);}
       deepSearch.disabled=true;
       try{
-        var bundle=await request('/'+run.id+'/deep-search-config',{operation:Array.from(chosen)[0]});
+        var bundle=await request('/'+run.id+'/deep-search-config',{operation:operation});
+        if(!current())return;
         var root=String(API_BASE).replace(/\/$/,'').replace(/\/api\/optimize-v[89]$/,'');
-        var response=await fetch(root+'/api/backtest-'+/\/optimize-(v[89])(?:\/|$)/.exec(API_BASE)[1]+'/optimize-draft',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({config:bundle.config,override_configs:bundle.override_configs})});
-        if(!response.ok)throw new Error('Could not prepare deep search ('+response.status+')');
-        var draft=await response.json(),url=new URL(location.href);url.search='';url.hash='';
+        var draft=bundle.draft_id?{draft_id:bundle.draft_id}:null;
+        if(!draft){
+          if(/\/optimize-v9(?:\/|$)/.test(API_BASE))throw new Error('Restart the PBGui API to activate the native optimizer handoff.');
+          var response=await fetch(root+'/api/backtest-'+/\/optimize-(v[89])(?:\/|$)/.exec(API_BASE)[1]+'/optimize-draft',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({config:bundle.config,override_configs:bundle.override_configs})});
+          if(!response.ok)throw new Error('Could not prepare deep search ('+response.status+')');
+          draft=await response.json();
+        }
+        if(!current())return;
+        var url=new URL(location.href);url.search='';url.hash='';
         url.searchParams.set('opt_draft_id',draft.draft_id);url.searchParams.set('draft_name',bundle.name);
         location.href=url.href;
-      }catch(error){toast(error.message||String(error),'err');selectedChanged();}
-    });deepSearch.id='loop-evaluation-deep-search';deepSearch.title='Open selected config in Optimize with stop on stagnation enabled. Training windows and safety limits are preserved; review execution and budget before starting.';
+      }catch(error){if(current())toast(error.message||String(error),'err');}
+      finally{selectedChanged();}
+    });deepSearch.id='loop-evaluation-deep-search';
     function selectedChanged(){saveView();compareSelected.disabled=chosen.size<2;compareSelected.textContent='Compare selected ('+chosen.size+')';deepSearch.disabled=chosen.size!==1;}
     selectedChanged();parent.appendChild(tools);
     if(saved.hide_duplicates){var seen=new Set();jobs=jobs.filter(function(job,index){var key=job.kind+':'+(job.operation||job.name||String(index));if(seen.has(key))return false;seen.add(key);return true;});}
     if(!jobs.length){parent.appendChild(element('p',run.observer_enabled?'User evaluations are queued after the start comparison and each round’s exact comparison.':'No automatic user evaluations were recorded for this older run.','muted-line'));return;}
-    var metricColumns=optimizeEditorAdapter.isV9?['cagr','drawdown','recovery_days','sharpe','sortino']:['gain','drawdown','recovery_days','adg','sharpe','sortino','trades'];
+    var metricColumns=optimizeEditorAdapter.isV9?['gain','cagr','drawdown','recovery_days','sharpe','sortino']:['gain','drawdown','recovery_days','adg','sharpe','sortino','trades'];
     var metricLabels={cagr:'CAGR',gain:'Gain',drawdown:'Drawdown',recovery_days:'Recovery',adg:'ADG',sharpe:'Sharpe',sortino:'Sortino',trades:'Fills'};
     var table=reportTable(parent,['Round / period','Status',optimizeEditorAdapter.isV9?'Training winner':'Legacy score','Duration'].concat(metricColumns.map(function(metric){return metricLabels[metric];})),jobs.map(function(job){var metrics=job.metrics||{};return [job.round<0?'Unchanged start · '+observerName(job):'Loop '+(job.round+1)+' · '+observerName(job),job.display_status||job.status,optimizeEditorAdapter.isV9?(job.ai_selected?'Selected':'—'):numeric(job.holdout_score),duration(job.run_started_at&&job.ended_at?job.ended_at-job.run_started_at:null)].concat(metricColumns.map(function(metric){return observerValue(metrics[metric],metric);}));}),jobs.map(function(job){var metrics=job.metrics||{};return [[job.round,observerName(job)],sortText(job.display_status||job.status),optimizeEditorAdapter.isV9?(job.ai_selected?1:0):sortNumber(job.holdout_score),job.run_started_at&&job.ended_at?sortNumber(job.ended_at-job.run_started_at):null].concat(metricColumns.map(function(metric){return sortNumber(metrics[metric]);}));}));
     Array.from(table.tBodies[0].rows).forEach(function(line){var job=jobs[Number(line.dataset.reportIndex)];backtestButton(line.cells[0],run,job);nativeLogButton(line.cells[0],run,[job]);editBacktestButton(line.cells[0],run,job);if(evaluationComparable(job))tableSelection(line,job.operation,function(){return chosen;},selectedChanged);});
@@ -730,6 +741,7 @@
       if(!reportOverlay.classList.contains('is-open')){reportOverlay.classList.add('is-open');reportOverlay.setAttribute('aria-hidden','false');reportWindow.fit();}
       return;
     }
+    if(reportTab==='backtests')loadTrainingGains(row,reportView==='cycle'?reportRound:null);
     var cycles=cycleRows(row),cycle=cycles.find(function(item){return item.round===reportRound;});
     if(reportView==='cycle'&&!cycle){
       if(row._detail_revision!==row.view_revision){
@@ -855,6 +867,32 @@
     });
     control.title='Open the exact candidate and period in Backtest. Review and start it there; this action starts nothing.';
   }
+  function loadTrainingGains(run,round){
+    if(!optimizeEditorAdapter.isV9)return;
+    if(!trainingGainCache||trainingGainCache.id!==run.id)trainingGainCache={id:run.id,values:new Map(),flight:false,retryAt:0,error:''};
+    var cache=trainingGainCache;
+    if(cache.flight||Date.now()<cache.retryAt)return;
+    var operations=run.jobs.filter(function(job){
+      var known=cache.values.get(job.operation);
+      return ['baseline','validation','holdout'].includes(job.kind)&&['complete','completed'].includes(job.status)&&
+        (round==null||job.round===round)&&(!known||known.gain==null&&known.revision!==run.view_revision);
+    }).slice(0,4).map(function(job){return job.operation;});
+    if(!operations.length)return;
+    var navigation=state.navigationSeq,panel=state.panel;cache.flight=true;
+    request('/'+run.id+'/training-gains',{operations:operations},'POST',{readOnly:true}).then(function(value){
+      if(stopped||cache!==trainingGainCache||navigation!==state.navigationSeq||panel!==state.panel)return;
+      operations.forEach(function(operation){var gain=(value.gains||{})[operation];cache.values.set(operation,{gain:typeof gain==='number'&&Number.isFinite(gain)?gain:null,revision:run.view_revision});});
+      cache.error='';
+    }).catch(function(exc){
+      if(cache!==trainingGainCache||exc.name==='AbortError')return;
+      cache.retryAt=Date.now()+5000;cache.error='Gain data could not be loaded. Retrying automatically…';
+    }).finally(function(){
+      cache.flight=false;
+      if(!stopped&&cache===trainingGainCache&&navigation===state.navigationSeq&&panel===state.panel&&selected===run.id&&reportTab==='backtests'){
+        reportSignature='';updateReport();
+      }
+    });
+  }
   function trainingBacktests(parent,run,round){
     var jobs=run.jobs.filter(function(job){return ['baseline','validation','holdout'].includes(job.kind)&&(round==null||job.round===round);});
     var tools=element('div',undefined,'panel-toolbar');
@@ -866,12 +904,23 @@
       var cycle=cycles.find(function(item){return item.round===job.round;}),obs=cycle&&(cycle.observations||[]).find(function(item){return item.operation===job.operation;});
       return obs&&obs.assessment||job.kind==='baseline'&&run.baseline&&run.baseline.assessment||{};
     }
-    var table=reportTable(parent,['Round / candidate','Type','Status','Started','Finished','Score',optimizeEditorAdapter.isV9?'CAGR':'ADG','Drawdown','Actions'],jobs.map(function(job){
+    var native=optimizeEditorAdapter.isV9,cache=trainingGainCache&&trainingGainCache.id===run.id?trainingGainCache:null;
+    if(native&&cache&&cache.error)parent.appendChild(element('p',cache.error,'muted-line'));
+    var sortValues=[],columns=['Round / candidate','Type','Status','Started','Finished','Score'];
+    if(native)columns.push('Gain');columns.push(native?'CAGR':'ADG','Drawdown','Actions');
+    var table=reportTable(parent,columns,jobs.map(function(job){
       var measured=assessment(job),goals=measured.goals||[];
       function value(pattern){var goal=goals.find(function(item){return pattern.test(item.metric||(item.metrics||[])[0]||'');});return goal?goal.value:null;}
-      return [(job.round<0?'Unchanged start':'Loop '+(job.round+1))+' · '+(job.candidate_id||job.name),job.kind,job.display_status||job.status,dateText(job.run_started_at),dateText(job.ended_at),numeric(measured.score),observerValue(value(optimizeEditorAdapter.isV9?/^cagr_fraction_strategy_equity$/:/^adg/),optimizeEditorAdapter.isV9?'cagr':'adg'),observerValue(value(/drawdown/),'drawdown'),''];
-    }));
-    Array.from(table.tBodies[0].rows).forEach(function(line){var job=jobs[Number(line.dataset.reportIndex)];nativeLogButton(line.cells[8],run,[job]);backtestButton(line.cells[8],run,job);editBacktestButton(line.cells[8],run,job);});
+      var label=(job.round<0?'Unchanged start':'Loop '+(job.round+1))+' · '+(job.candidate_id||job.name);
+      var growth=value(optimizeEditorAdapter.isV9?/^cagr_fraction_strategy_equity$/:/^adg/),drawdown=value(/drawdown/);
+      // Keep native precision and chronology; localized labels are display only.
+      var gain=cache&&cache.values.get(job.operation),raw=[[sortNumber(job.round),sortText(job.candidate_id||job.name)],sortText(job.kind),sortText(job.display_status||job.status),job.run_started_at?sortNumber(job.run_started_at):null,job.ended_at?sortNumber(job.ended_at):null,sortNumber(measured.score)];
+      var cells=[label,job.kind,job.display_status||job.status,dateText(job.run_started_at),dateText(job.ended_at),numeric(measured.score)];
+      if(native){raw.push(sortNumber(gain&&gain.gain));cells.push(observerValue(gain&&gain.gain,'gain'));}
+      raw.push(sortNumber(growth),sortNumber(drawdown),null);sortValues.push(raw);
+      return cells.concat([observerValue(growth,native?'cagr':'adg'),observerValue(drawdown,'drawdown'),'']);
+    }),sortValues);
+    Array.from(table.tBodies[0].rows).forEach(function(line){var job=jobs[Number(line.dataset.reportIndex)],actions=line.cells[line.cells.length-1];nativeLogButton(actions,run,[job]);backtestButton(actions,run,job);editBacktestButton(actions,run,job);});
     if(round!=null)jobs.forEach(function(job){var measured=assessment(job);if(measured.goals){parent.appendChild(element('h4',job.candidate_id||job.name));goalTable(parent,measured.goals.map(function(goal){return Object.assign({},goal,{metrics:goal.metric?[goal.metric]:goal.metrics||[]});}));}});
   }
   function backtestButton(parent,run,job){

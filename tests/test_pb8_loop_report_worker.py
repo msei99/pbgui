@@ -12,6 +12,74 @@ from pb8_loop_report_worker import LoopReportWorker, LoopReportUnavailable, Loop
 from tests.test_pb8_loop_optimizer import OWNER, record
 
 
+def test_native_training_gain_reads_owned_batches_without_changing_training(record, monkeypatch):
+    """Factors are display-only; reject foreign/nontraining jobs before touching artifacts."""
+    from pb8_loop_report_worker import build_training_gains
+    from pb9_loop_backtest import NativeBacktestLoopAPI
+    store, row = record
+    jobs = [{'operation': str(index) * 32, 'kind': 'validation', 'status': 'complete',
+             'name': 'fixture_' + str(index)} for index in range(1, 6)]
+    jobs.extend([{'operation': 'a' * 32, 'kind': 'optimizer', 'status': 'complete', 'name': 'optimizer'},
+                 {'operation': 'b' * 32, 'kind': 'validation', 'status': 'running', 'name': 'pending'}])
+    store.update(OWNER, row['id'], lambda value: value.update(jobs=jobs))
+    before = store.read(OWNER, row['id'])
+    reads = []
+    def paths(self, name):
+        """Stand in for contained native artifact discovery, never read live data."""
+        reads.append(name)
+        return [name]
+    monkeypatch.setattr(NativeBacktestLoopAPI, '_result_analysis_paths', paths)
+    monkeypatch.setattr(NativeBacktestLoopAPI, 'observer_metrics', lambda self, paths:
+                        {'gain': {'fixture_1': 1.3, 'fixture_2': 0., 'fixture_3': float('inf'),
+                                  'fixture_4': None, 'fixture_5': .7}[paths[0]]})
+    operations = [job['operation'] for job in jobs[:4]]
+    result = build_training_gains(str(store.root), OWNER, row['id'], operations)
+    assert result == {'gains': {operations[0]: 1.3, operations[1]: 0.,
+                               operations[2]: None, operations[3]: None}}
+    json.dumps(result, allow_nan=False)
+    assert len(reads) == 4
+    assert build_training_gains(str(store.root), OWNER, row['id'], ['5' * 32])['gains']['5' * 32] == .7
+    for operation in ['a' * 32, 'b' * 32, 'f' * 32]:
+        with pytest.raises(LoopSnapshotMissing):
+            build_training_gains(str(store.root), OWNER, row['id'], [operation])
+    with pytest.raises(FileNotFoundError):
+        build_training_gains(str(store.root), 'f' * 32, row['id'], operations)
+    with pytest.raises(ValueError):
+        build_training_gains(str(store.root), OWNER, row['id'], [job['operation'] for job in jobs[:5]])
+    with pytest.raises(ValueError):
+        build_training_gains(str(store.root), OWNER, row['id'], ['../outside'])
+    assert len(reads) == 5
+    assert store.read(OWNER, row['id']) == before
+
+
+def test_training_gain_api_uses_owned_reader_and_reports_busy(monkeypatch):
+    """Read admission is shared and transient failure never starts native work."""
+    from api import loop_optimizer_v9 as api
+    from fastapi import HTTPException
+    from pydantic import ValidationError
+    calls = []
+    def read(root, owner, identifier, operations):
+        """Record only the allowed owned reader inputs."""
+        calls.append((root, owner, identifier, operations))
+        return {'gains': {operations[0]: 1.3}}
+    monkeypatch.setattr(api, '_owner', lambda session: OWNER)
+    monkeypatch.setattr(api, '_report_worker', SimpleNamespace(training_gains=read))
+    body = api.LoopTrainingGains(operations=['1' * 32])
+    response = asyncio.run(api.training_gains('a' * 32, body, object()))
+    assert json.loads(response.body) == {'gains': {'1' * 32: 1.3}}
+    assert response.headers['cache-control'] == 'no-store'
+    assert calls == [(api._controller.store.root, OWNER, 'a' * 32, ['1' * 32])]
+    with pytest.raises(ValidationError):
+        api.LoopTrainingGains(operations=['1' * 32] * 5)
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(api.training_gains('a' * 32, api.LoopTrainingGains(operations=['../bad']), object()))
+    assert error.value.status_code == 422
+    monkeypatch.setattr(api, '_report_worker', None)
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(api.training_gains('a' * 32, body, object()))
+    assert error.value.status_code == 503
+
+
 def test_spawned_reports_match_owned_projection_and_join_children(record):
     """Real spawned readers use only the temporary owned archive and close deterministically."""
     from api import loop_optimizer_v8 as api

@@ -203,6 +203,66 @@ def _result(tmp_path: Path, name: str, gain: float) -> Path:
     return analysis_path
 
 
+@pytest.mark.parametrize('version', ['v7', 'v8', 'v9'])
+def test_release_change_keeps_only_native_projection_cache(tmp_path, monkeypatch, version):
+    """PB9 reuses old-release rows; legacy generations retain their cache contract."""
+    monkeypatch.setattr(backtest_result_index, 'PBGDIR', tmp_path)
+    monkeypatch.setattr(backtest_result_index, 'PBGUI_VERSION', 'v2.12.19')
+    path = _result(tmp_path, 'release-cache', 1.3)
+    calls = []
+    builder = _builder(calls)
+    expected = backtest_result_index.load_indexed_results(version, [path], builder)
+    if version == 'v9':
+        # Simulate a valid signature written before release-independent keys.
+        with backtest_result_index._cache_transaction() as connection:
+            signature = json.loads(backtest_result_index.result_signature(path, version=version))
+            signature[0][1] = 'v2.12.19'
+            connection.execute('UPDATE result_summaries SET signature=? WHERE version=?',
+                               (json.dumps(signature), version))
+    monkeypatch.setattr(backtest_result_index, 'PBGUI_VERSION', 'v2.12.20')
+    assert backtest_result_index.load_indexed_results(version, [path], builder) == expected
+    assert len(calls) == (1 if version == 'v9' else 2)
+    monkeypatch.setattr(backtest_result_index, '_SUMMARY_SCHEMA_VERSION', 999)
+    backtest_result_index.load_indexed_results(version, [path], builder)
+    assert len(calls) == (2 if version == 'v9' else 3)
+
+
+@pytest.mark.parametrize('artifact', ['analysis.json', 'config.json', 'balance_and_equity.npz',
+                                     'config.original.json', 'pbgui.source.json', 'result.json'])
+def test_native_release_cache_still_rebuilds_changed_artifacts(tmp_path, monkeypatch, artifact):
+    """A release-independent cache still notices all summary-bearing source changes."""
+    monkeypatch.setattr(backtest_result_index, 'PBGDIR', tmp_path)
+    path = _result(tmp_path, 'changed-native', 1.3)
+    calls = []
+    backtest_result_index.load_indexed_results('v9', [path], _builder(calls))
+    (path.parent / artifact).write_text('{"gain":1.4}')
+    backtest_result_index.load_indexed_results('v9', [path], _builder(calls))
+    assert len(calls) == 2
+
+
+def test_bounded_page_counts_only_missing_summaries(tmp_path, monkeypatch):
+    """Existing rows do not reduce the cold-work quota or shrink fully warm pages."""
+    monkeypatch.setattr(backtest_result_index, 'PBGDIR', tmp_path)
+    paths = [_result(tmp_path, str(number), 1.3) for number in range(40)]
+    backtest_result_index.load_indexed_results('v9', paths[:30], _builder([]))
+    assert backtest_result_index.bounded_result_page('v9', paths,
+        max_missing=5, max_equity_bytes=1024) == paths[:35]
+    backtest_result_index.load_indexed_results('v9', paths[30:], _builder([]))
+    assert backtest_result_index.bounded_result_page('v9', paths,
+        max_missing=5, max_equity_bytes=1024) == paths
+
+
+def test_bounded_page_cache_failure_retains_source_fallback(tmp_path, monkeypatch):
+    """An unavailable optional index still gives a bounded page to the source reader."""
+    paths = [_result(tmp_path, str(number), 1.3) for number in range(8)]
+    def unavailable(*args):
+        """Simulate an unreadable reconstructable cache."""
+        raise sqlite3.OperationalError('fixture')
+    monkeypatch.setattr(backtest_result_index, '_cached_payloads', unavailable)
+    assert backtest_result_index.bounded_result_page('v9', paths,
+        max_missing=5, max_equity_bytes=1024) == paths[:5]
+
+
 def _builder(calls: list[list[str]]):
     """Return a deterministic summary builder that records cache misses."""
     def build(paths: list[Path]) -> list[dict]:

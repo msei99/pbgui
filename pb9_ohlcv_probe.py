@@ -7,6 +7,7 @@ import importlib.util
 import os
 import sys
 from contextlib import nullcontext
+from datetime import date
 from pathlib import Path
 
 SERVICE = "BacktestV9"
@@ -64,6 +65,134 @@ async def check_source_window(manager, coin, start_ts, end_ts, *, offline_error,
             'note':'PB9 rejects the beginning of this source range. File presence alone does not establish native source eligibility; see the PB9 Guide.'}
 
 
+def _source_btc_bounds(root, exchange, symbol, modules):
+    """Read two boundary days using native alias/format precedence, never full history."""
+    root = Path(root).resolve()
+    exchange_root = root / modules['to_standard_exchange_name'](exchange) / '1m'
+    files = {}
+    for name in modules['source_directory_candidates']('BTC', symbol):
+        directory = (exchange_root / name).resolve()
+        if not directory.is_relative_to(root) or not directory.is_dir():
+            continue
+        alias_files = {}
+        for path in directory.iterdir():
+            if path.suffix not in {'.npz', '.npy'}:
+                continue
+            try:
+                day = date.fromisoformat(path.stem).isoformat()
+            except ValueError:
+                continue
+            if day != path.stem:
+                continue
+            # Match native precedence when both formats exist on one day.
+            if day not in alias_files or path.suffix == '.npz':
+                alias_files[day] = path
+        for day, path in alias_files.items():
+            files.setdefault(day, path)
+    if not files:
+        return None
+    edges = []
+    for day in dict.fromkeys((min(files), max(files))):
+        path = files[day].resolve()
+        if not path.is_relative_to(root):
+            return None
+        frame = modules['load_ohlcv_data'](str(path), repair_duplicates_on_disk=False)
+        if frame.empty:
+            return None
+        stamps = frame['timestamp']
+        edges.append((int(stamps.min()), int(stamps.max())))
+    return edges[0][0], edges[-1][1]
+
+
+async def constrain_btc_start_dates(options, *, config, exchanges, warmup_minutes,
+                                    end_ts, modules, repo):
+    """Constrain existing 1st/All options by locally observed native BTC bounds."""
+    backtest = config.get('backtest', {})
+    source = str(backtest.get('ohlcv_source_dir') or '').strip()
+    catalog_path = repo / 'caches' / 'ohlcvs' / 'catalog.sqlite'
+    catalog = modules['OhlcvCatalog'](catalog_path) if catalog_path.exists() else None
+    canonical = modules['to_ccxt_exchange_id']
+    selected = list(dict.fromkeys(canonical(ex) for ex in backtest.get('exchanges', exchanges)))
+    datasets = [selected]
+    if backtest.get('suite_enabled'):
+        for scenario in backtest.get('scenarios') or []:
+            if isinstance(scenario, dict) and scenario.get('exchanges'):
+                venues = list(dict.fromkeys(canonical(ex) for ex in scenario['exchanges']))
+                # Native Suite prepares non-base exchange selections as
+                # individual datasets, even when a scenario lists two venues.
+                if set(venues) != set(selected):
+                    datasets.extend([venue] for venue in venues)
+    requests = []
+    for dataset in datasets:
+        candidates = [(ex, bool(source)) for ex in dataset]
+        # Direct online single-venue preparation does not give its Binance
+        # fallback an external folder; combined/offline preparation does.
+        candidates.append(('binanceusdm', bool(source) and
+                           (len(dataset) > 1 or backtest.get('offline') is True or 'binanceusdm' in dataset)))
+        requests.append(list(dict.fromkeys(candidates)))
+    bounds = {}
+    issues = []
+    for exchange, use_source in dict.fromkeys(pair for candidates in requests for pair in candidates):
+        manager = modules['HLCVManager'](
+            exchange, modules['ts_to_date'](0), modules['ts_to_date'](end_ts),
+            gap_tolerance_ohlcvs_minutes=backtest.get('gap_tolerance_ohlcvs_minutes', 0),
+            ohlcv_source_dir=source if use_source else None)
+        try:
+            # A date suggestion must never acquire extra BTC data/metadata.
+            with modules['simulation_data_policy']({'backtest': {'offline': True}}):
+                await manager.load_markets()
+                if not manager.has_coin('BTC'):
+                    continue
+                symbol = manager.get_symbol('BTC')
+                pair = (_source_btc_bounds(source, exchange, symbol, modules) if use_source else
+                        catalog.get_symbol_bounds(modules['to_standard_exchange_name'](exchange), '1m', symbol)
+                        if catalog is not None else None)
+                if pair and pair[0] is not None and pair[1] is not None:
+                    first, last = int(pair[0]), int(pair[1])
+                    if 0 < first <= last and last >= end_ts - 60_000:
+                        bounds[exchange, use_source] = first
+        except (modules['OfflineDataError'], OSError, ValueError, KeyError, OverflowError):
+            # A missing/corrupt local reference cannot justify a safe date.
+            issues.append(exchange)
+        finally:
+            try:
+                await manager.aclose()
+            finally:
+                if manager.cc:
+                    await manager.cc.close()
+    starts = []
+    for dataset in requests:
+        candidates = [bounds[pair] for pair in dataset if pair in bounds]
+        if not candidates:
+            starts = []
+            break
+        starts.append(min(candidates))
+    reference = {'available': bool(starts), 'coin': 'BTC',
+                 'sources': [{'exchange': ex, 'source': 'source_dir' if external else 'catalog',
+                              'data_date': modules['ts_to_date'](ts)} for (ex, external), ts in bounds.items()],
+                 'unavailable_sources': issues,
+                 'detail': 'Local BTC reference bounds only; OHLCV Readiness still checks internal gaps.'}
+    result = copy.deepcopy(options)
+    result['btc_reference'] = reference
+    for key in ('earliest', 'all_markets'):
+        option = result[key]
+        if not starts:
+            option.update(available=False, start_date=None,
+                          detail='No local BTC reference covers the configured end date. Download BTC history in Market Data, then retry 1st/All.')
+        elif option.get('available') and option.get('start_date'):
+            first = max(starts)
+            required = first + max(0, int(warmup_minutes)) * 60_000
+            start = ((required + 86_399_999) // 86_400_000) * 86_400_000
+            start = max(start, int(modules['date_to_ts'](option['start_date'])))
+            if start > end_ts:
+                option.update(available=False, start_date=None,
+                              detail='The first usable BTC reference date including warmup is after the configured end date.')
+            else:
+                option['start_date'] = modules['ts_to_date'](start)[:10]
+                option['detail'] += ' Includes the local BTC reference plus warmup; internal gaps require OHLCV Readiness.'
+    return result
+
+
 def _native_modules(repo: Path) -> dict:
     """Load the v9 API, whose date helpers differ from the legacy adapter."""
     sys.path.insert(0, str(repo / "src"))
@@ -80,6 +209,8 @@ def _native_modules(repo: Path) -> dict:
                        format_end_date, to_ccxt_exchange_id, to_standard_exchange_name)
     from warmup_utils import compute_backtest_warmup_minutes
     from simulation_data import OfflineDataError, simulation_data_policy
+    from external_ohlcv_source import source_directory_candidates
+    from ohlcv_utils import load_ohlcv_data
     from functools import partial
     plan_local_symbol_range = partial(_plan_catalog_range, native_plan_local_symbol_range)
     source_window_check = partial(check_source_window, offline_error=OfflineDataError,
@@ -91,6 +222,7 @@ def _native_modules(repo: Path) -> dict:
         return NativeOhlcvCatalog(path, read_only=True)
     modules = locals()
     modules['source_window_check'] = source_window_check
+    modules['start_date_reference_check'] = partial(constrain_btc_start_dates, modules=modules, repo=repo)
     return modules
 
 
@@ -161,6 +293,15 @@ def build(config: dict, repo: Path, *, work: Path, metadata_roots=(), start_date
         cached_metadata = False
         if config.get("backtest", {}).get("offline") is True:
             raise ProbeError("ohlcv_metadata_missing") from None
+    if start_dates and modules.get('start_date_reference_check'):
+        # Expose optional existing fallback metadata to the private reader too.
+        # Missing fallback metadata must not prevent using a selected venue.
+        fallback_config = copy.deepcopy(metadata_config)
+        fallback_config['backtest']['exchanges'] = ['binanceusdm']
+        try:
+            prepare_market_metadata(work, fallback_config, Path(__file__).parent / 'data' / 'coindata', repo, metadata_roots)
+        except ValueError:
+            pass  # Optional local metadata is absent; never fetch it here.
     previous = Path.cwd()
     def run(policy_config):
         """Preserve native failures internally; expose only known selection errors."""

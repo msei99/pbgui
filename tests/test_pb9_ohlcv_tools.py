@@ -275,7 +275,8 @@ def test_online_probe_never_writes_through_published_metadata_links(tmp_path,mon
 
 @pytest.mark.parametrize('status', ['store_complete', 'missing_local', 'blocked_by_persistent_gap'])
 @pytest.mark.parametrize('start_dates', [False, True])
-def test_native_catalog_contract_in_shared_readiness_reader(tmp_path, status, start_dates):
+@pytest.mark.parametrize('native_reference_hook', [False, True])
+def test_native_catalog_contract_in_shared_readiness_reader(tmp_path, status, start_dates, native_reference_hook):
     """Read native catalogs through the real shared report, retaining status and date facts."""
     from datetime import datetime, timezone
     from functools import partial
@@ -348,6 +349,13 @@ def test_native_catalog_contract_in_shared_readiness_reader(tmp_path, status, st
         'HLCVManager': Manager, 'OhlcvCatalog': lambda path: catalog,
         'plan_local_symbol_range': planner,
     }
+    reference_calls = []
+    async def reference_check(options, **request):
+        """Exercise the optional native date constraint through the real shared report."""
+        reference_calls.append(request)
+        return {**options, 'btc_reference': {'available': True}}
+    if native_reference_hook:
+        modules['start_date_reference_check'] = reference_check
     payload = {'pb8_dir': str(tmp_path), 'include_start_date_options': start_dates,
                'config': {'backtest': {'start_date': '2025-01-03', 'end_date': '2025-02-01',
                           'exchanges': ['bybit', 'hyperliquid'], 'gap_tolerance_ohlcvs_minutes': 0}}}
@@ -366,8 +374,13 @@ def test_native_catalog_contract_in_shared_readiness_reader(tmp_path, status, st
     assert catalog_path.read_bytes() == b'read-only catalog sentinel'
     if start_dates:
         assert report['start_date_options']['all_markets']['start_date'] == '2025-01-02'
+        assert bool(reference_calls) == native_reference_hook
+        if native_reference_hook:
+            assert report['start_date_options']['btc_reference']['available'] is True
+            assert reference_calls[0]['warmup_minutes'] == 60
     else:
         assert 'start_date_options' not in report
+        assert reference_calls == []
 
 
 def test_prepared_dataset_is_reported_as_native_validation_not_raw_candle_failure(tmp_path):

@@ -1095,13 +1095,19 @@ def build_optimize_preset(
         if not isinstance(pbgui, dict):
             pbgui = {}
             preset_config["pbgui"] = pbgui
-        pbgui["optimize_runtime"] = {
+        runtime = pbgui.get("optimize_runtime")
+        runtime = dict(runtime) if isinstance(runtime, dict) else {}
+        # Refine changes the seed, not the selected execution/stopping policy.
+        # A checkpoint from the old run must not resume over the new bounds.
+        runtime.pop("checkpoint_path", None)
+        runtime.update({
             "mode": "pareto_seed",
             "source": "__self__",
             "fine_tune_params": [],
             "polish_percentage": None,
             "polish_bounds_mode": "clamp",
-        }
+        })
+        pbgui["optimize_runtime"] = runtime
         for key in ("optimize_seed_mode", "optimize_seed_path", "starting_config"):
             pbgui.pop(key, None)
 

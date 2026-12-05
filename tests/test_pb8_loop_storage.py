@@ -951,3 +951,50 @@ def test_runtime_exclusions_cannot_remove_ownership(record, field):
     store, row = record
     with pytest.raises(ValueError, match='ownership'):
         store.read(OWNER, row['id'], exclude_fields={field})
+
+
+@pytest.mark.parametrize('schema,version,errors,expected', [
+    ('v9.0.0', 2, 0, True), ('v9.0.0', 3, 0, False),
+    ('v8.6.0', 2, 0, False), ('v9.0.0', 2, 3, False)])
+def test_old_terminal_manifest_recovers_native_display_summaries(record, monkeypatch, schema, version, errors, expected):
+    """An old pending=False cannot hide native display upgrades or load population/history."""
+    store, row = record
+    store.update(OWNER, row['id'], lambda value: value.update(status='failed', cleanup_done=True,
+        candidates=[{'id': 'never-hydrate'}], history=[{'round': 123}],
+        observer_jobs=[{'operation': 'a'*32, 'kind': 'observer_full_range', 'round': -1,
+                       'status': 'complete', 'report_done': True, 'assessment': {'simulation_complete': True},
+                       'config': {'config_version': schema}, 'metric_summary_version': version,
+                       'report_errors': errors}]))
+    path = store.path(OWNER, row['id'])
+    header = json.loads(path.read_text())
+    header['observer_pending'] = False
+    header.pop('observer_summary_version', None)
+    path.write_text(json.dumps(header))
+    original_bytes = path.read_bytes()
+    archive = archive_for(store, row)
+    with archive.connection() as session:
+        forbidden_refs = [session.field(header['_loop_storage']['root'], key)
+                          for key in ('candidates', 'history', 'observer_jobs')]
+    original_unpack = ObjectSession.unpack
+    def bounded_unpack(session, reference):
+        """Report inventory may decode individual fields, never archived collections."""
+        assert reference not in forbidden_refs
+        return original_unpack(session, reference)
+    monkeypatch.setattr(ObjectSession, 'unpack', bounded_unpack)
+    original_scan = LoopArchive.stale_observer_summaries
+    scanned = []
+    def scan(archive, root):
+        """Record bounded once-per-file-identity inventory work."""
+        scanned.append(root)
+        return original_scan(archive, root)
+    monkeypatch.setattr(LoopArchive, 'stale_observer_summaries', scan)
+    assert store.list_metadata()[0]['observer_pending'] is expected
+    assert store.list_metadata()[0]['observer_pending'] is expected
+    assert len(scanned) == 1 and path.read_bytes() == original_bytes
+    monkeypatch.setattr(ObjectSession, 'unpack', original_unpack)
+    store.update_runtime_fields(OWNER, row['id'], {'observer_jobs'},
+        lambda value: value['observer_jobs'][0].update(metric_summary_version=3, metrics={'gain': 1.3}))
+    current_header = json.loads(path.read_text())
+    assert current_header['observer_summary_version'] == 3
+    assert not store.list_metadata()[0]['observer_pending']
+    assert store.read(OWNER, row['id'])['status'] == 'failed'

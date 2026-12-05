@@ -30,7 +30,7 @@
 <script src="/app/js/ai_loop_templates.js?v=25"></script>
 <script src="/app/js/pb8_loop_instructions.js?v=2"></script>
 <script src="/app/js/loop_gpu_replacement.js?v=1"></script>
-<script src="/app/js/pb8_loop_optimizer.js?v=104"></script>
+<script src="/app/js/pb8_loop_optimizer.js?v=111"></script>
 <link rel="stylesheet" href="/app/css/pb8_loop_optimizer.css?v=18">
 <style>
 :root {
@@ -15270,10 +15270,20 @@ async function deleteConfig(name) {
   toast('Config deleted.', 'ok');
 }
 
+async function enqueueSavedOptimizeConfig(name) {
+  var result = await apiFetch('/queue', { method: 'POST', body: JSON.stringify({ name: name }) });
+  // Publish the server-confirmed preparing row immediately, just as Save & Queue
+  // does. A slow/in-flight inventory poll must not hide the accepted job.
+  if (result.execution === 'vast' && result.job && window.PBGuiVast) {
+    window.PBGuiVast.acceptQueuedJob(result.job);
+  }
+  return result;
+}
+
 async function queueConfig(name) {
-  await apiFetch('/queue', { method: 'POST', body: JSON.stringify({ name: name }) });
+  var result = await enqueueSavedOptimizeConfig(name);
   toast('Config queued.', 'ok');
-  await loadQueue();
+  if (result.execution !== 'vast') await loadQueue();
 }
 
 async function migrateOptimizeConfigToV8(name) {
@@ -15446,11 +15456,13 @@ async function queueSelectedConfigs() {
     toast('Select at least one config to queue.', 'err');
     return;
   }
+  var localQueued = false;
   for (var i = 0; i < selected.length; i++) {
-    await apiFetch('/queue', { method: 'POST', body: JSON.stringify({ name: selected[i] }) });
+    var result = await enqueueSavedOptimizeConfig(selected[i]);
+    if (result.execution !== 'vast') localQueued = true;
   }
   toast(selected.length + ' config(s) added to queue.', 'ok');
-  await loadQueue();
+  if (localQueued) await loadQueue();
   setPanel('queue');
 }
 

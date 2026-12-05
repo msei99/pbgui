@@ -849,7 +849,9 @@ Record observed load times and any failure separately. Isolated browser tests us
 
 Above the User evaluation table, **Filter out duplicates** hides repeated references to the same native evaluation; equal metrics from different backtests remain visible. Click a row to toggle its selection or drag across rows. Additional clicks and drag ranges preserve existing selections without Ctrl/Cmd. Starting a drag on a selected row removes that range; Space toggles the focused row. **Compare selected** opens the chosen completed evaluations directly in Backtest Compare, including mixed Holdout and Full Time Range reports. The filter and selection persist across updates, reloads and the return to the Loop. Selected-comparison links use tab-local navigation storage; if it is no longer available, return to the Loop and select the reports again.
 
-In Loop details, click a table column heading to sort ascending; click again to sort descending. Missing values remain last. User evaluation metrics and durations sort by their numeric values. Each table retains its sorting during automatic updates, tab changes and browser reloads; Results and Log actions remain attached to their original jobs.
+In Loop details, click a table column heading to sort ascending; click again to sort descending. Missing values remain last. Backtests uses original numeric metrics and timestamps, independently of display rounding and locale; User evaluation metrics and durations also sort numerically. Each table retains its sorting during automatic updates, tab changes and browser reloads; Results and Log actions remain attached to their original jobs.
+
+Backtests numbers use the browser locale for thousands and decimal separators.
 
 ### Optimizer research and deep-search recommendations
 
@@ -900,7 +902,7 @@ Native research evaluation also shows descriptive parameter-region evidence: equ
 
 ### Deep search from a Loop evaluation
 
-In Loop details → User evaluation, select exactly one completed row and choose **Deep search**. The native Optimize editor opens with the selected bot/overrides, the originating optimizer bounds, limits, scoring and workers, and the original training windows. Holdout/Full Time Range metrics are not used as the search objective and those report windows do not replace training. Review and save/queue/start through the normal Optimize workflow. Opening the editor starts no paid work.
+In Loop details → User evaluation, select exactly one completed row and choose **Optimize until stagnation**. The native Optimize editor opens with the selected bot/overrides, the originating optimizer bounds, limits, scoring and workers, and the original training windows. Holdout/Full Time Range metrics are not used as the search objective and those report windows do not replace training. Review and save/queue/start through the normal Optimize workflow. Opening the editor starts no paid work.
 
 **Stop on stagnation** is enabled with the existing defaults: 512 minimum exact evaluations, 512 patience and 0.25% cumulative Pareto-hypervolume improvement tolerance. This detects measured stagnation, not proof that no better result exists. The existing native iteration and rental time/cost limits remain safety limits and may stop first. Standalone Vast jobs freeze the reviewed per-job convergence controls without changing shared Rental & Automation preferences. Explicit single-job rental authorization retains precedence.
 

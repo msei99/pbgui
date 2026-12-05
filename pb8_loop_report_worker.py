@@ -42,6 +42,34 @@ def build_diff(root, owner, loop_id, operation, baseline, runtime="v8"):
     return _snapshot_diff(row, operation, baseline)
 
 
+def build_training_gains(root, owner, loop_id, operations, runtime="v9"):
+    """Read a bounded set of owned native equity factors for display, never AI evidence."""
+    import math
+    import re
+    from pb8_loop_store import LoopStore
+    if runtime != 'v9' or not 1 <= len(operations) <= 4 or any(
+            not isinstance(operation, str) or not re.fullmatch(r'[0-9a-f]{32}', operation)
+            for operation in operations):
+        raise ValueError('Invalid native training Gain request')
+    row = LoopStore(root).read(owner, loop_id, fields={'jobs'})
+    jobs = {job['operation']: job for job in row['jobs'] if job.get('kind') in
+            {'baseline', 'validation', 'holdout'} and job.get('status') in {'complete', 'completed'}}
+    if any(operation not in jobs for operation in operations):
+        raise LoopSnapshotMissing('Training backtest not found in this loop')
+    from pb9_loop_backtest import NativeBacktestLoopAPI
+    bridge = NativeBacktestLoopAPI()
+    values = {}
+    for operation in dict.fromkeys(operations):
+        try:
+            gain = bridge.observer_metrics(bridge._result_analysis_paths(jobs[operation]['name'])).get('gain')
+            values[operation] = gain if type(gain) in (int, float) and math.isfinite(gain) else None
+        except Exception as exc:
+            _log('PB9Loop', 'Training Gain artifact unavailable', level='WARNING',
+                 meta={'operation': operation, 'error_type': type(exc).__name__})
+            values[operation] = None
+    return {'gains': values}
+
+
 class LoopReportWorker:
     """Own two spawned workers, bounded by the API's coalesced admission registry."""
 
@@ -83,6 +111,10 @@ class LoopReportWorker:
     def diff(self, root, owner, loop_id, operation, baseline):
         """Read one immutable snapshot comparison through the same bounded workers."""
         return self._execute(build_diff, root, owner, loop_id, operation, baseline, self.runtime)
+
+    def training_gains(self, root, owner, loop_id, operations):
+        """Use the existing bounded reader pool for native display-only Gain batches."""
+        return self._execute(build_training_gains, root, owner, loop_id, operations, self.runtime)
 
     def _execute(self, function, root, *args):
         """Bound queued work across reports and comparisons, including multiple browser tabs."""

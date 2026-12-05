@@ -145,6 +145,34 @@ class LoopArchive:
                     return identity, job
             return identity, None
 
+    def stale_observer_summaries(self, root):
+        """Inspect completed report headers and schema without hydrating run history."""
+        from pb8_loop_observer import needs_observer_report, SUCCESS
+        with self.connection() as session:
+            try:
+                jobs = session.field(root, 'observer_jobs')
+            except KeyError:
+                return False
+            for reference in session.entries(jobs):
+                fields = dict(session.entries(reference))
+                status = session.unpack(fields['status']) if 'status' in fields else None
+                if status not in SUCCESS or 'config' not in fields:
+                    continue
+                config_ref = fields['config']
+                node = session.object(config_ref) if config_ref[0] == 'ref' else ['json', config_ref[1]]
+                if node[0] == 'json':
+                    schema = node[1].get('config_version') if isinstance(node[1], dict) else None
+                else:
+                    config = dict(session.entries(config_ref))
+                    schema = session.unpack(config['config_version']) if 'config_version' in config else None
+                job = {key: session.unpack(fields[key]) for key in (
+                    'kind', 'metric_summary_version', 'report_errors') if key in fields}
+                job.update(status=status, report_done=True, assessment=True,
+                           config={'config_version': schema})
+                if needs_observer_report(job):
+                    return True
+            return False
+
 
 class ObjectSession:
     """Content-addressed chunk tree with a fixed byte cache and no mutable-object aliasing."""
@@ -273,7 +301,7 @@ class ObjectSession:
 
 def manifest(record, root):
     """The active JSON has fixed fields and one archive root, never historical arrays."""
-    from pb8_loop_observer import ObserverJobs
+    from pb8_loop_observer import ObserverJobs, OBSERVER_SUMMARY_VERSION
     result = {key: record[key] for key in HOT_FIELDS if key in record}
     result['_loop_storage'] = {'version': FORMAT, 'root': root}
     # Retained legacy records can have incomplete job metadata. Never make
@@ -287,4 +315,5 @@ def manifest(record, root):
                   or any(not {'kind', 'status', 'round'}.issubset(job)
                          for job in record.get('observer_jobs', [])))
     result['observer_pending'] = True if incomplete else ObserverJobs.pending(record)
+    result['observer_summary_version'] = OBSERVER_SUMMARY_VERSION
     return result

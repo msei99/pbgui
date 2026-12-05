@@ -371,8 +371,13 @@ def test_native_search_ranges_include_global_portfolio(native_config):
     assert 'global.risk.max_positions' not in ranges
 
 
-def test_native_controller_completes_round_and_survives_restart(native_config, monkeypatch, tmp_path):
+@pytest.mark.parametrize('live', [None, {'strategy_kind': 'obsolete_pb8_strategy'}])
+def test_native_controller_completes_round_and_survives_restart(native_config, monkeypatch, tmp_path, live):
     """Exercise shared interpretation, optimize, CPU validation and hard limits with native JSON."""
+    if live is None:
+        native_config.pop('live', None)
+    else:
+        native_config['live'] = live
     from tests.test_pb8_loop_optimizer import FakeBackend
     monkeypatch.setattr(LoopRuntime, 'prepare', lambda self, config: copy.deepcopy(config))
     metadata = json.loads((Path(__file__).parent / 'fixtures/pb9_optimize_metadata.json').read_text())
@@ -442,6 +447,37 @@ def test_native_controller_completes_round_and_survives_restart(native_config, m
         await controller.close()
         await restored.close()
     asyncio.run(run())
+
+
+@pytest.mark.parametrize('winner', [False, True])
+@pytest.mark.parametrize('legacy_strategy', [None, 'obsolete_pb8_strategy'])
+def test_native_optimizer_reference_uses_portfolio_strategy(native_config, winner, legacy_strategy):
+    """Baseline and qualified winners use native strategy without a legacy live tree."""
+    from pb8_loop_store import optimizer_start_candidate
+    native_config.pop('live', None)
+    if legacy_strategy is not None:
+        native_config['live'] = {'strategy_kind': legacy_strategy}
+    native_config['bot']['portfolio']['strategy_kind'] = 'ema_anchor'
+    row = {'initial_config': native_config, 'initial_overrides': {}}
+    if winner:
+        selected = copy.deepcopy(native_config)
+        selected['bot']['portfolio']['strategy_kind'] = 'trailing_martingale'
+        row['best'] = {'exact': True, 'assessment': {'comparable': True,
+            'simulation_complete': True, 'hard_targets_met': True},
+            'candidate': {'id': 'selected', 'config': selected, 'overrides': {}}}
+    before = copy.deepcopy(row)
+    reference = optimizer_start_candidate(row)
+    assert reference['strategy_kind'] == ('trailing_martingale' if winner else 'ema_anchor')
+    assert reference['candidate_id'] == ('selected' if winner else 'baseline')
+    assert row == before
+
+
+def test_native_optimizer_reference_rejects_missing_portfolio_strategy(native_config):
+    """An invalid native strategy must never fall back to the PB8 default."""
+    from pb8_loop_store import optimizer_start_candidate
+    native_config['bot']['portfolio'].pop('strategy_kind')
+    with pytest.raises(ValueError, match='PB9.*strategy_kind'):
+        optimizer_start_candidate({'initial_config': native_config, 'initial_overrides': {}})
 
 
 @pytest.mark.parametrize('key', ['organic_csv', 'hlcvs_data_dir', 'coin_sources'])

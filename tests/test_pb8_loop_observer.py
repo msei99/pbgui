@@ -510,7 +510,8 @@ def test_completed_native_summaries_recover_without_launching_backtests(record, 
         for job in current['observer_jobs']:
             job.update(status='complete', started=True, report_done=True,
                        backend={'execution': 'validation', 'id': job['operation']},
-                       config={**job['config'], 'config_version': 'v9.0.0'}, metrics={'drawdown': None})
+                       config={**job['config'], 'config_version': 'v9.0.0'},
+                       metric_summary_version=2, metrics={'drawdown': None})
 
     row = store.update(OWNER, row['id'], complete)
     monkeypatch.setattr(backend, 'poll', lambda *_: {'status': 'complete', 'started': True})
@@ -521,6 +522,7 @@ def test_completed_native_summaries_recover_without_launching_backtests(record, 
         collected.append(job['operation'])
         return {'reports': 1, 'per_report': [{'cagr_fraction_strategy_equity': .8,
                 'drawdown_max_fraction_strategy_equity': .25}],
+                'user_only_metrics': {'gain': 1.3},
                 'assessment': {'simulation_complete': True, 'comparable': True, 'hard_targets_met': True}}
 
     def forbidden(*args):
@@ -533,8 +535,8 @@ def test_completed_native_summaries_recover_without_launching_backtests(record, 
     asyncio.run(observer.tick(row, allow_launch=False))
     result = store.read(OWNER, row['id'])
     assert len(collected) == len(row['observer_jobs'])
-    assert all(job['metric_summary_version'] == 2 and job['metrics']['cagr'] == .8
-               and job['metrics']['drawdown'] == .25 for job in result['observer_jobs'])
+    assert all(job['metric_summary_version'] == 3 and job['metrics']['cagr'] == .8
+               and job['metrics']['drawdown'] == .25 and job['metrics']['gain'] == 1.3 for job in result['observer_jobs'])
     asyncio.run(observer.tick(result, allow_launch=False))
     assert len(collected) == len(row['observer_jobs'])
 
@@ -589,3 +591,78 @@ def test_extra_training_collection_cannot_launch_or_stop_backends(record, monkey
     assert result['status'] == native_state
     assert bool(result.get('report_done')) == (native_state == 'complete')
     assert all('_poll_only' not in job for job in saved['observer_jobs'])
+
+
+@pytest.mark.parametrize('broken', [False, True])
+def test_terminal_pb9_summary_backlog_uses_bounded_atomic_batches(record, monkeypatch, broken):
+    """A real archived backlog advances without per-row hydration or any job lifecycle calls."""
+    store, row = record
+    backend = Backend()
+    observer = ObserverJobs(store, backend, owned_thread)
+    row = observer.plan(reference(store, row))
+    sample = row['observer_jobs'][0]
+    def completed(current):
+        """Simulate retained PB9 reports before Gain was collected."""
+        current.update(status='failed', cleanup_done=True, observer_jobs=[{
+            **copy.deepcopy(sample), 'operation': format(index + 1, '032x'),
+            'status': 'complete', 'report_done': True, 'metric_summary_version': 2,
+            'config': {**sample['config'], 'config_version': 'v9.0.0'}} for index in range(26)])
+    row = store.update(OWNER, row['id'], completed)
+    collected, writes = [], []
+    def collect(current, job):
+        """Return display-only gain without invoking native execution."""
+        collected.append(job['operation'])
+        if broken and job['operation'] == format(1, '032x'):
+            raise ValueError('Unreadable retained report')
+        return {'reports': 1, 'per_report': [{'cagr_fraction_strategy_equity': .8}],
+                'user_only_metrics': {'gain': 1.3}, 'assessment': {'simulation_complete': True}}
+    def forbidden(*args, **kwargs):
+        """Recovery cannot start/stop/poll jobs or re-read the whole run per report."""
+        pytest.fail('Unexpected lifecycle or per-report runtime read')
+    monkeypatch.setattr(backend, 'observations', collect)
+    for method in ('prepare', 'start', 'stop', 'poll'):
+        monkeypatch.setattr(backend, method, forbidden)
+    monkeypatch.setattr(store, 'read_runtime', forbidden)
+    original = store.update_runtime_fields
+    def persist(*args, **kwargs):
+        """Count one merge under the existing cross-process lock per batch."""
+        writes.append(1)
+        return original(*args, **kwargs)
+    monkeypatch.setattr(store, 'update_runtime_fields', persist)
+    asyncio.run(observer.tick(row, allow_launch=False))
+    assert len(collected) == 20 and len(writes) == 1
+    asyncio.run(observer.tick(store.read(OWNER, row['id']), allow_launch=False))
+    current = store.read(OWNER, row['id'])
+    assert len(writes) == 2
+    assert sum(j.get('metrics', {}).get('gain') == 1.3 for j in current['observer_jobs']) == (25 if broken else 26)
+    assert current['status'] == 'failed' and current['cleanup_done']
+    if broken:
+        for _ in range(2):
+            asyncio.run(observer.tick(store.read(OWNER, row['id']), allow_launch=False))
+        assert store.read(OWNER, row['id'])['observer_jobs'][0]['report_errors'] == 3
+
+
+def test_completed_report_batch_preserves_concurrent_newer_metrics(record, monkeypatch):
+    """A later collector/control action wins over the recovery's older snapshot."""
+    store, row = record
+    backend = Backend()
+    observer = ObserverJobs(store, backend, owned_thread)
+    row = observer.plan(reference(store, row))
+    def completed(current):
+        """Retain one historical PB9 result."""
+        current.update(status='failed', cleanup_done=True, observer_jobs=current['observer_jobs'][:1])
+        current['observer_jobs'][0].update(status='complete', report_done=True,
+            metric_summary_version=2, config={'config_version': 'v9.0.0'})
+    row = store.update(OWNER, row['id'], completed)
+    def collect(current, job):
+        """Publish a newer report while the old read completes."""
+        def newer(saved):
+            saved.update(status='paused')
+            saved['observer_jobs'][0].update(metric_summary_version=3, metrics={'gain': 9.})
+        store.update(OWNER, row['id'], newer)
+        return {'reports': 1, 'per_report': [], 'user_only_metrics': {'gain': 1.3},
+                'assessment': {'simulation_complete': True}}
+    monkeypatch.setattr(backend, 'observations', collect)
+    asyncio.run(observer.tick(row, allow_launch=False))
+    saved = store.read(OWNER, row['id'])
+    assert saved['status'] == 'paused' and saved['observer_jobs'][0]['metrics']['gain'] == 9.

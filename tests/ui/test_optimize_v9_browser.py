@@ -148,6 +148,214 @@ def test_native_initial_config_loading_distinguishes_empty_and_failed(native_pag
     assert not errors
 
 
+@pytest.mark.parametrize('action', ['row', 'selected'])
+def test_saved_cloud_config_queue_is_visible_before_inventory_poll(native_page, action):
+    """Both saved-config actions publish accepted preparations before slow inventories."""
+    page, _, errors, calls, _ = native_page
+    page.wait_for_function('!!window.PBGuiVast')
+    job = {'id': 'e' * 32, 'config_name': 'visible-now', 'runtime': 'pb9',
+           'status': 'preparing', 'created_at': 1, 'input_progress': {}}
+    held, posts, local_reads = [], [], []
+
+    def inventory(route):
+        """Keep inventory replies pending until the confirmed row has rendered."""
+        held.append(route)
+
+    def queue(route):
+        """Acknowledge only the isolated fixture job, without starting anything."""
+        if route.request.method == 'POST':
+            posts.append(route.request.post_data_json)
+            route.fulfill(json={'ok': True, 'execution': 'vast', 'job': job})
+        else:
+            local_reads.append(route)
+
+    page.route('**/api/vast-v9/jobs', inventory)
+    page.route('**/api/optimize-v9/queue', queue)
+    page.evaluate("""() => {
+        state.configs = [{name:'visible-now', exchange:['bybit']}];
+        renderConfigs();
+        // Begin an older inventory read that must not erase a new confirmation.
+        PBGuiVast.acceptQueuedJob({id:'f'.repeat(32), config_name:'earlier', status:'complete'});
+    }""")
+    page.wait_for_function("PBGuiVast.queueItems().length === 1")
+    if action == 'row':
+        page.locator('#configs-tbody .cfg-queue').click()
+        page.evaluate("setPanel('queue')")
+    else:
+        page.locator('#configs-tbody tr[data-name="visible-now"]').click()
+        page.locator('#btn-queue-selected').click()
+    page.locator('#queue-tbody tr[data-filename="vast:' + job['id'] + '"]').wait_for(timeout=1000)
+    assert posts == [{'name': 'visible-now'}]
+    assert not local_reads
+    assert held
+    # Even the older, empty inventory response cannot remove the accepted row.
+    held[0].fulfill(json={'jobs': [], 'workers': [], 'queue': {}})
+    page.wait_for_timeout(100)
+    assert page.locator('#queue-tbody tr[data-filename="vast:' + job['id'] + '"]').is_visible()
+    assert not errors
+
+
+@pytest.mark.parametrize('action', ['row', 'selected'])
+def test_saved_local_config_queue_still_loads_local_inventory(native_page, action):
+    """Shared enqueueing retains the authoritative local queue read for CPU jobs."""
+    page, _, errors, _, _ = native_page
+    reads, posts = [], []
+
+    def queue(route):
+        """Return an isolated local queue entry after acknowledgement."""
+        if route.request.method == 'POST':
+            posts.append(route.request.post_data_json)
+            route.fulfill(json={'ok': True, 'filename': 'local-fixture', 'execution': 'local'})
+        else:
+            reads.append(True)
+            route.fulfill(json={'items': [{'filename': 'local-fixture', 'name': 'local-now',
+                                          'status': 'queued', 'exchange': 'bybit'}]})
+
+    page.route('**/api/optimize-v9/queue', queue)
+    page.evaluate("""() => {
+        state.configs = [{name:'local-now', exchange:['bybit']}]; renderConfigs();
+    }""")
+    if action == 'row':
+        page.locator('#configs-tbody .cfg-queue').click()
+        page.wait_for_function("state.queue.some(item => item.filename === 'local-fixture')")
+        page.evaluate("setPanel('queue')")
+    else:
+        page.locator('#configs-tbody tr[data-name="local-now"]').click()
+        page.locator('#btn-queue-selected').click()
+    page.locator('#queue-tbody tr[data-filename="local-fixture"]').wait_for()
+    assert posts == [{'name': 'local-now'}]
+    assert reads
+    assert not errors
+
+
+@pytest.mark.parametrize('handoff', ['loop', 'refine'])
+def test_loop_optimizer_draft_keeps_vast_stagnation_and_training_holdout(native_page, monkeypatch, handoff):
+    """Read owned Loop/Refine drafts into the real editor before isolated Vast dispatch."""
+    from scenario_windows import preview_windows
+    from types import SimpleNamespace
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from api import loop_optimizer_v9 as loops, backtest_v9 as backtest
+    from api.auth import require_auth
+    from api.pb9 import PB9RequestOwner
+    page, source, errors, calls, saved = native_page
+    windows = [{'id': f'w{i}', 'label': f'train_{i}', 'role': 'training',
+                'start_date': f'2025-0{i}-01', 'end_date': f'2025-0{i}-28', 'scenario': {}}
+               for i in range(1, 5)]
+    windows.append({'id': 'h', 'label': 'holdout', 'role': 'holdout',
+                    'start_date': '2025-05-01', 'end_date': '2025-05-28', 'scenario': {}})
+    plan = preview_windows({'start_date': '2025-01-01', 'end_date': '2025-05-28', 'windows': windows})
+    frozen = copy.deepcopy(source)
+    frozen['backtest'].update(start_date='2025-01-01', end_date='2025-05-28', suite_enabled=True,
+                             scenarios=copy.deepcopy(plan['training_scenarios']), reducer={'default': 'mean'})
+    frozen['optimize'].update(backend='gpu', iters=20_000_000, write_all_results=True)
+    frozen['pbgui'].update(execution='vast', scenario_template=copy.deepcopy(plan['provenance']),
+        optimize_seed_mode='self', starting_config=True, optimize_runtime={
+            'mode': 'pareto_seed', 'source': '__self__', 'convergence_config': {
+                'convergence_enabled': True, 'convergence_min_exact': 32768,
+                'convergence_patience': 32768, 'convergence_tolerance_pct': .2}})
+    overrides = {'HYPE': {'risk': {'max_positions': 1}}}
+    session = SimpleNamespace(user_id='browser-draft-user')
+    owner = loops._owner(session)
+    row = {'initial_config': frozen, 'settings': {'config_name': 'parity', 'execution': 'vast'},
+           'comparison': frozen['backtest'], 'observer_holdouts': plan['holdout_scenarios'],
+           'jobs': [{'operation': 'search', 'kind': 'optimizer', 'config': frozen},
+                    {'round': 1, 'kind': 'validation',
+                     'candidate': {'id': 'selected', 'optimizer_job': 'search'}}],
+           'observer_jobs': [{'operation': 'a' * 32, 'kind': 'observer_full_range', 'round': 1,
+                              'candidate_id': 'selected', 'config': frozen, 'overrides': overrides,
+                              'status': 'complete', 'simulation_complete': True, 'report_done': True}]}
+    monkeypatch.setattr(loops, '_controller', SimpleNamespace(store=SimpleNamespace(
+        read_runtime=lambda requested_owner, identifier: copy.deepcopy(row) if requested_owner == owner else None)))
+    monkeypatch.setattr(backtest, '_drafts', {})
+    app = FastAPI()
+    app.include_router(loops.router, prefix='/loops')
+    app.include_router(backtest.router, prefix='/api/backtest-v9')
+    app.dependency_overrides[require_auth] = lambda: session
+    app.state.pb9_requests = PB9RequestOwner()
+    # Cross the actual authenticated creation/read routes. A canned draft
+    # response would hide mismatched session and Loop storage owner IDs.
+    with TestClient(app) as client:
+        if handoff == 'refine':
+            import pb9_config
+            from pareto_preset_generator import build_optimize_preset
+            def validate(config, *args, **kwargs):
+                """Stub only the subprocess; require the actual Optimize validation contract."""
+                assert kwargs['validation_target'] == 'optimize'
+                candidate = copy.deepcopy(config)
+                return {'config': candidate, 'pbgui': candidate.pop('pbgui')}
+            monkeypatch.setattr(pb9_config, 'validate_pb9_document', validate)
+            monkeypatch.setattr(backtest, '_runtime', lambda cancel: ({}, {'pb9dir': '/fixture/pb9', 'pb9venv': '/fixture/python'}))
+            refined = build_optimize_preset(config_context={'optimize_version': 'v9',
+                'bot_params': {}, 'suite_metrics': {}, 'scoring_goals': {}},
+                full_config_data=frozen, params={'bounds_window_pct': 20, 'risk_adjust': 0})['preset_config']
+            response = client.post('/api/backtest-v9/optimize-draft',
+                json={'config': refined, 'validation_target': 'optimize'})
+            # Backtest drafts have no override bundle in this path.
+            overrides = {}
+        else:
+            response = client.post('/loops/' + 'b' * 32 + '/deep-search-config', json={'operation': 'a' * 32})
+        assert response.status_code == 200, response.text
+        draft_id = response.json()['draft_id']
+        def read_draft(route):
+            """Let the real registered PB9 worker read the browser's owned draft."""
+            response = client.get(urlsplit(route.request.url).path)
+            route.fulfill(status=response.status_code, json=response.json())
+        page.route('**/api/backtest-v9/optimize-draft/' + draft_id, read_draft)
+        _check_loop_draft_editor(page, frozen, plan, overrides, errors, saved, draft_id)
+    assert app.state.pb9_requests.active == 0
+
+
+def _check_loop_draft_editor(page, frozen, plan, overrides, errors, saved, draft_id):
+    """Open, reload and queue the native handoff only into isolated Vast captures."""
+    from scenario_windows import build_validation_plan
+    cloud, local = [], []
+    page.route('**/api/optimize-v9/configs/prepare', lambda route: route.fulfill(
+        json={'config': route.request.post_data_json['config'], 'param_status': {}}))
+    page.route('**/api/optimize-v9/configs/parity', lambda route: (
+        saved.append(route.request.post_data_json), route.fulfill(json={'ok': True})))
+    page.route('**/api/vast-v9/validate-config', lambda route: route.fulfill(json={'valid': True, 'errors': [],
+        'metrics': ['cagr_fraction_strategy_equity_ew', 'ulcer_index_fraction_strategy_equity',
+                    'peak_recovery_max_days_strategy_equity']}))
+    def prepare_cloud(route):
+        """Capture the intended dispatch, without creating any paid resources."""
+        cloud.append(route.request.post_data_json)
+        route.fulfill(json={'queued': True, 'job_id': 'a' * 32, 'status': 'queued'})
+    def prepare_local(route):
+        """Observe the shared atomic save/queue dispatch without starting an optimizer."""
+        payload = route.request.post_data_json
+        if route.request.method == 'POST' and payload.get('config', {}).get('pbgui', {}).get('execution') == 'vast':
+            cloud.append(payload)
+            saved.append(payload)
+            job = {'id': 'a' * 32, 'runtime': 'pb9', 'config_name': 'parity',
+                   'status': 'preparing', 'kind': 'optimize'}
+            route.fulfill(json={'ok': True, 'execution': 'vast', 'filename': job['id'], 'job': job})
+        else:
+            if route.request.method == 'POST':
+                local.append(payload)
+            route.fulfill(json={'ok': True, 'items': []})
+    page.route('**/api/vast-v9/jobs/prepare', prepare_cloud)
+    page.route('**/api/optimize-v9/queue', prepare_local)
+    page.goto('http://native.test/api/optimize-v9/main_page?opt_draft_id=' + draft_id + '&draft_name=parity')
+    page.wait_for_function("document.getElementById('opted-execution')?.value==='vast'")
+    assert page.locator('#opted-convergence-enabled').input_value() == 'true'
+    assert page.locator('#opted-opt-backend').input_value() == 'gpu'
+    assert page.locator('#opted-iters').input_value() == '20000000'
+    page.reload()
+    page.wait_for_function("document.getElementById('opted-execution')?.value==='vast'")
+    page.locator('#btn-cloud-save-queue').click()
+    page.wait_for_function("state.panel==='queue' && !state.editorSaving")
+    assert len(cloud) == 1 and not local
+    assert cloud[0]['config']['optimize']['iters'] == 20_000_000
+    config = saved[0]['config']
+    assert config['pbgui']['execution'] == 'vast'
+    assert config['pbgui']['optimize_runtime']['convergence_config'] == frozen['pbgui']['optimize_runtime']['convergence_config']
+    assert build_validation_plan(config)['holdout_scenarios'] == plan['holdout_scenarios']
+    assert len(config['backtest']['scenarios']) == 4
+    assert saved[0]['override_configs'] == overrides
+    assert not errors, errors
+
+
 def test_native_editor_roundtrip_and_latest_edits(native_page):
     """Viewing native inherited policy does not create retired keys or pin defaults."""
     page,source,errors,calls,saved=native_page

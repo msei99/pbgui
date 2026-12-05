@@ -39,7 +39,8 @@ def test_result_paging_yield_finishes_when_animation_frames_are_suspended():
 
 
 @pytest.mark.parametrize('failure', ['none', 'timeout', 'busy', 'invalid', 'unavailable'])
-def test_large_result_load_batches_table_rebuilds_but_keeps_all_rows(failure):
+@pytest.mark.parametrize('version,page_size', [('v8', 100), ('v9', 20)])
+def test_large_result_load_batches_table_rebuilds_but_keeps_all_rows(failure, version, page_size):
     """Small network pages must not repeatedly rebuild a growing large table."""
     source = SOURCE.read_text()
     functions = source[source.index('var backtestReads='):source.index("window.addEventListener('pagehide'", source.index('var backtestReads='))]
@@ -49,9 +50,9 @@ def test_large_result_load_batches_table_rebuilds_but_keeps_all_rows(failure):
     document.body.innerHTML='<select id="results-config-filter"></select><div id="results-list"></div><div id="results-count-label"></div>';
     let results=[],RESULTS_PAGE_SIZE=100,_pendingResultFilter='',_resultsReadController=null;
     let _resultsLoadGeneration=0,_resultsEmptyRetryTimer=null,_resultsEmptyRetryCount=0,currentPanel='results';
-    let paints=[],requests=[],notices=[],failed=false;const failure=FAILURE_MODE;
+    let paints=[],requests=[],notices=[],failed=false;const failure=FAILURE_MODE,pageSize=PAGE_LIMIT_VALUE;
     function loopEvaluationSelection(){return null;}
-    function selectedResultsVersion(){return 'v8';}
+    function selectedResultsVersion(){return RESULT_VERSION_VALUE;}
     function resultsForSelectedVersion(items){return items;}
     function backtestApiBase(version){return '/api/backtest-'+version;}
     function hideResultsCountLabel(){}
@@ -60,20 +61,20 @@ def test_large_result_load_batches_table_rebuilds_but_keeps_all_rows(failure):
     function apiFetchFrom(base,path,options){
       const offset=Number(new URL('http://fixture'+path).searchParams.get('offset'));
       requests.push(offset);
-      if(offset===100 && failure!=='none' && (!failed || failure==='unavailable')) {
+      if(offset===pageSize && failure!=='none' && (!failed || failure==='unavailable')) {
         failed=true;const error=new Error('fixture failure');
         if(failure==='timeout')error.code='backtest_read_timeout';
         else error.status=failure==='invalid'?422:503;
         return Promise.reject(error);
       }
-      return Promise.resolve({results:Array.from({length:100},(_,i)=>({path:'/result-'+(offset+i)})),
-        pagination:{total:2500,has_more:offset+100<2500,next_offset:offset+100,snapshot:'a'.repeat(32)}});
+      return Promise.resolve({results:Array.from({length:pageSize},(_,i)=>({path:'/result-'+(offset+i)})),
+        pagination:{total:2500,has_more:offset+pageSize<2500,next_offset:offset+pageSize,snapshot:'a'.repeat(32)}});
     }
     ''' + functions + '''
     (async()=>{
       if(failure==='invalid' || failure==='unavailable') {
         let rejected=false;try{await loadResults();}catch(error){rejected=true;}
-        assert.equal(rejected,true);assert.equal(results.length,100);
+        assert.equal(rejected,true);assert.equal(results.length,pageSize);
         assert.equal(requests.length,failure==='invalid'?2:4);
         assert.match(document.getElementById('results-count-label').textContent,/Loading stopped/);
         assert.equal(_resultsReadController,null);return;
@@ -81,16 +82,17 @@ def test_large_result_load_batches_table_rebuilds_but_keeps_all_rows(failure):
       await loadResults();
       assert.equal(results.length,2500);
       assert.equal(new Set(results.map(row=>row.path)).size,2500);
-      assert.equal(requests.length,failure==='none'?25:26);
+      assert.equal(requests.length,2500/pageSize+(failure==='none'?0:1));
       if(failure!=='none')assert.equal(requests[1],requests[2]);
       assert.deepEqual(notices,[]);
-      assert.equal(paints[0],100);assert.equal(paints[paints.length-1],2500);
+      assert.equal(paints[0],pageSize);assert.equal(paints[paints.length-1],2500);
       assert.ok(paints.length<=6,'Large lists need a few table updates, not one per network page');
       assert.equal(_resultsReadController,null);
       assert.equal(backtestReads.size,0);
     })().catch(error=>{console.error(error);finishTest(1);});
     '''
     script=script.replace('FAILURE_MODE',repr(failure))
+    script=script.replace('PAGE_LIMIT_VALUE',str(page_size)).replace('RESULT_VERSION_VALUE',repr(version))
     result = run_javascript(['-e', script], cwd=ROOT, capture_output=True, text=True)
     assert result.returncode == 0, result.stderr or result.stdout
 

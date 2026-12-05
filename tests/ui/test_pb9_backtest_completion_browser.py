@@ -32,6 +32,11 @@ def test_native_result_preset_restores_inputs_and_opens_native_optimizer(backtes
     requests, saved = [], []
     config = copy.deepcopy(backtest.config)
     config.update(logging={'level': 1}, monitor={'enabled': False})
+    config['pbgui'] = {'execution': 'vast', 'scenario_template': {'fixture': 'training-and-holdout'},
+        'optimize_runtime': {'mode': 'pareto_seed', 'source': '__self__',
+            'convergence_config': {'convergence_enabled': True, 'convergence_min_exact': 32768,
+                'convergence_patience': 65536, 'convergence_tolerance_pct': .2}}}
+    config['optimize'] = {**config.get('optimize', {}), 'iters': 20_000_000, 'gpu': {'batch_size': 1024}}
 
     def preview(route):
         """Return deterministic native previews without native jobs or filesystem writes."""
@@ -84,6 +89,8 @@ def test_native_result_preset_restores_inputs_and_opens_native_optimizer(backtes
     assert saved[0]['config_version'] == drafts[0]['config']['config_version'] == 'v9.0.0'
     assert drafts[0]['config']['logging'] == config['logging']
     assert drafts[0]['config']['monitor'] == config['monitor']
+    assert saved[0]['pbgui'] == drafts[0]['config']['pbgui'] == config['pbgui']
+    assert saved[0]['optimize'] == drafts[0]['config']['optimize'] == config['optimize']
     assert requests[-1]['result_path'] == result['path']
     assert not backtest.queued
     assert backtest.errors == backtest.unexpected == []
@@ -263,6 +270,7 @@ def test_shared_preset_actions_keep_generation_and_mount_prefix(version):
             assert posts[-1][2]['config']['config_version'] == config['config_version']
             assert posts[-1][2]['config']['logging'] == config['logging']
             assert posts[-1][2]['config']['monitor'] == config['monitor']
+            assert posts[-1][2].get('validation_target') == ('optimize' if version == 'v9' else None)
         finally:
             browser.close()
 
@@ -318,5 +326,87 @@ def test_native_preview_automatically_recovers_from_busy_helper_capacity():
             page.wait_for_function('calls === 3', timeout=7000)
             expect(page.locator('[data-opb="status"]')).to_have_text('')
             expect(page.locator('[data-opb="name"]')).to_have_value('capacity')
+        finally:
+            browser.close()
+
+
+def test_preset_creation_drains_preview_and_skips_superseded_edits():
+    """Create waits for the current native preview and builds only the latest edited inputs."""
+    source = (ROOT / 'frontend/js/optimize_preset_builder.js').read_text()
+    html = '<div id="preset"></div><script>' + source + '''
+      window.pending=[];window.saved=[];window.queued=0;
+      window.PBGuiOptimizePresetBuilder.open({mount:'preset',version:'v9',defaultName:'original',
+        buildPreset:body=>new Promise(resolve=>pending.push({body,resolve})),
+        saveConfig:(name,config)=>{saved.push({name,config});return Promise.resolve(config);},
+        queueConfig:()=>{queued++;return Promise.resolve({});}});
+      </script>'''
+    with sync_browser() as driver:
+        browser = driver.chromium.launch()
+        try:
+            page = browser.new_page()
+            page.set_content(html)
+            page.wait_for_function('pending.length === 1')
+            page.locator('[data-opb="name"]').fill('latest')
+            # Let the debounced edit enqueue behind the unfinished native preview.
+            page.evaluate('() => new Promise(resolve => setTimeout(resolve, 300))')
+            assert page.evaluate('pending.length') == 1
+            page.locator('[data-opb="queue"]').click()
+            assert page.evaluate('pending.length') == 1
+            page.evaluate('pending[0].resolve({scoring:[],limits:[],bounds_preview_rows:[]})')
+            page.wait_for_function('pending.length === 2')
+            assert page.evaluate('pending[1].body') == {
+                'include_config': True, 'preset': {'preset_name': 'latest',
+                    'only_adjust_near_bounds': True, 'bounds_window_pct': 0,
+                    'risk_adjust': 0, 'direction': 'Balanced (keep run scoring)',
+                    'show_near_bounds': False, 'expand_near_bounds': False,
+                    'hide_hard_limited_near': False}}
+            page.evaluate('pending[1].resolve({preset_name:"latest",preset_config:{pbgui:{execution:"vast"}},scoring:[],limits:[],bounds_preview_rows:[]})')
+            page.wait_for_function('queued === 1')
+            assert page.evaluate('saved') == [{'name': 'latest', 'config': {'pbgui': {'execution': 'vast'}}}]
+            assert page.evaluate('pending.length') == 2
+        finally:
+            browser.close()
+
+
+@pytest.mark.parametrize('failure', ['capacity', 'invalid', 'save', 'closed', 'deadline'])
+def test_preset_creation_retries_only_busy_builds_and_cancels_on_close(failure):
+    """Capacity admission retries are bounded, cancellable and never replay persistence."""
+    source = (ROOT / 'frontend/js/optimize_preset_builder.js').read_text()
+    html = '<div id="preset"></div><script>window.failure=' + json.dumps(failure) + ';</script><script>' + source + '''
+      window.builds=0;window.saves=0;window.queues=0;
+      window.PBGuiOptimizePresetBuilder.open({mount:'preset',version:'v9',defaultName:'capacity',
+        buildPreset:body=>{
+          if(!body.include_config)return Promise.resolve({scoring:[],limits:[],bounds_preview_rows:[]});
+          builds++;
+          if(failure==='deadline')Date.now=()=>20001;
+          if(failure!=='save' && (failure!=='capacity'||builds<3)){
+            var error=Error(failure==='invalid'?'Invalid config':'Native helpers busy');
+            error.status=failure==='invalid'?422:503;error.code='pb9_busy';return Promise.reject(error);}
+          return Promise.resolve({preset_config:{},scoring:[],limits:[],bounds_preview_rows:[]});},
+        saveConfig:()=>{saves++;if(failure==='save'){var error=Error('Save failed');
+          error.status=503;error.code='pb9_busy';return Promise.reject(error);}return Promise.resolve({});},
+        queueConfig:()=>{queues++;return Promise.resolve({});}});
+      </script>'''
+    with sync_browser() as driver:
+        browser = driver.chromium.launch()
+        try:
+            page = browser.new_page()
+            page.set_content(html)
+            expect(page.locator('[data-opb="status"]')).to_have_text('')
+            if failure == 'deadline':
+                page.evaluate('Date.now=()=>0')
+            page.locator('[data-opb="queue"]').click()
+            if failure == 'closed':
+                expect(page.locator('[data-opb="status"]')).to_have_text('Waiting for PB9 inspection capacity...')
+                page.locator('[data-opb="close"]').click()
+                page.evaluate('() => new Promise(resolve => setTimeout(resolve, 1100))')
+                assert page.evaluate('[builds,saves,queues]') == [1, 0, 0]
+            elif failure == 'capacity':
+                page.wait_for_function('queues === 1', timeout=6000)
+                assert page.evaluate('[builds,saves,queues]') == [3, 1, 1]
+            else:
+                expect(page.locator('[data-opb="status"]')).to_contain_text('Create preset failed:')
+                assert page.evaluate('[builds,saves,queues]') == [1, int(failure == 'save'), 0]
+                expect(page.locator('[data-opb="queue"]')).to_be_enabled()
         finally:
             browser.close()

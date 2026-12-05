@@ -730,8 +730,11 @@ class LoopBackend:
         assessment['achieved'] = assessment['achieved'] and complete
         assessment['hard_targets_met'] = all(evaluate(item, record['rubric'])['hard_targets_met'] for item in per_report)
         assessment['qualification'] = 'incomplete' if not complete else ('target violated' if not assessment['hard_targets_met'] else 'comparable')
-        return {**metric_evidence, 'reports': len(reports), 'exact': True,
+        result = {**metric_evidence, 'reports': len(reports), 'exact': True,
                 'per_report': per_report, 'per_report_context': contexts, 'assessment': assessment}
+        if self.profile.native and job.get('kind') in {'observer_holdout', 'observer_full_range'}:
+            result['user_only_metrics'] = bt.observer_metrics(paths)
+        return result
 
     def failed_before_data(self, record, job):
         """Prove the specific schema failure using an owned native state and absent reports."""

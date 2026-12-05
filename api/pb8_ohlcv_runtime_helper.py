@@ -902,6 +902,10 @@ async def _build(payload: dict[str, Any], modules=None, diagnostic=None, *, cach
             end_ts,
             modules["ts_to_date"],
         )
+        if modules.get('start_date_reference_check'):
+            result['start_date_options'] = await modules['start_date_reference_check'](
+                result['start_date_options'], config=config, exchanges=exchanges,
+                warmup_minutes=warmup_minutes, end_ts=end_ts)
         _emit_progress(
             phase="complete",
             completed=start_date_pair_total,

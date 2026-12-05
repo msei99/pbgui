@@ -283,6 +283,8 @@ und 1st/All-Datumssuche verwenden die nativen PB9-Werkzeuge. Sie kopieren oder
 laden keine Kerzen vor; fehlende Historie holst du über **Market Data**.
 Offline-Modus benötigt vollständige lokale Kerzen und öffentliche Marktmetadaten.
 
+Beide Datumsvorschläge berücksichtigen zusätzlich die lokale BTC-Referenz samt nativem Warmup, auch wenn BTC kein Trading-Coin ist. Gelesen werden Kataloggrenzen oder höchstens zwei Rand-Tagesdateien pro Börse, ohne Download oder vollständigen Historien-Scan. Reicht die lokale BTC-Historie nicht bis zum Enddatum, lade sie in Market Data und wiederhole die Suche. Interne Lücken prüft weiterhin OHLCV Readiness. **1st** bleibt beim frühesten Trading-Markt; später gelistete Coins müssen zu diesem Datum noch nicht existieren. Die PB8-Suche bleibt unverändert.
+
 1st/All funktioniert direkt mit ungespeicherten Entwürfen und verwendet die
 aktuellen gültigen Editorwerte. Coin-Auswahl und Seiten-JSON bleiben synchron.
 Änderst du die Konfiguration während einer Suche, wird deren älteres Ergebnis
@@ -597,9 +599,43 @@ Jobs erscheinen auch beim Aufklappen einer Runde in der Haupttabelle.
 als ungespeicherten Backtest-Entwurf. Dort prüfen und starten; die Aktion selbst
 startet keinen Backtest und mietet keine GPU.
 
+Für einen normalen Optimizer genau eine abgeschlossene Zeile unter **User evaluation**
+markieren und **Optimize until stagnation** wählen. Der normale Optimize-Editor öffnet
+sich direkt mit diesem Kandidaten als **Starting Seeds = self** sowie Bounds, Scoring,
+Limits und GPU-Einstellungen seines ursprünglichen Optimizers. Die Trainings-Suite
+und der geschützte Holdout-Plan bleiben erhalten; der gewählte Berichtszeitraum
+ersetzt niemals das Training. Stagnation ist mit den PB9-Standardwerten aktiv
+(32768 Minimum und Geduld, 0,2 % Verbesserung). Statt des kurzen Loop-Rundenlimits
+gilt eine Sicherheitsobergrenze von 20000000 Kandidaten. Entwurf prüfen und
+**Save & Queue** wählen. Es folgen keine weiteren KI-Runden. Zeit- und Mietbudgetlimits
+gelten weiterhin.
+
 PB9 zeigt natives CAGR als Prozentwert und den höchsten Drawdown.
+Auch das Ausführungsziel bleibt erhalten: Ein Vast-Loop öffnet einen Vast.ai-Optimizer
+mit aktivierter Stagnationserkennung. Der benutzergebundene Entwurf behält GUI-Metadaten
+und Coin-Overrides bis zur nativen Optimize-Prüfung; er durchläuft keine Backtest-Prüfung.
+Beim Einreihen einer gespeicherten Vast-Config erscheint der bestätigte Auftrag
+sofort, auch während der Datenvorbereitung; die Anzeige wartet nicht auf die nächste Cloud-Abfrage.
+**Backtests** und **User evaluation** zeigen außerdem den sortierbaren **Gain** als Faktor:
+End-Equity in USD geteilt durch das konfigurierte Startkapital
+(1,3 × bedeutet 30 % Zuwachs). Die Berechnung nutzt dieselbe native
+Equity-Datei wie Backtest Results, keine Rückrechnung aus CAGR.
+Ohne Equity-Daten oder positives Startkapital bleibt Gain leer.
+Bei mehreren Berichten wird der arithmetische Mittelwert der Faktoren angezeigt.
+Der Trainings-Gain wird automatisch in kleinen Paketen aus vorhandenen nativen
+Backtest-Ergebnissen geladen. Er dient ausschließlich der Anzeige und verändert
+weder KI-Trainingsmetriken noch Kandidatenauswahl oder Optimierungsziele.
+Beim Öffnen der Tabelle wird kein Backtest erneut ausgeführt.
 Nicht verfügbare Metriken bleiben leer; CAGR wird nicht als ADG oder Gain
-interpretiert. Ältere fertige PB9-Zusammenfassungen werden aus vorhandenen
-Ergebnissen erneut eingelesen, ohne Backtests zu wiederholen; nach drei
+interpretiert. Auch bereits abgeschlossene Loops ohne zuvor offene Berichte
+werden erkannt. Ältere fertige PB9-Zusammenfassungen werden aus vorhandenen
+Ergebnissen erneut eingelesen, ohne Backtests zu wiederholen. Bei abgeschlossenen
+PB9-Berichten erfolgt dies in begrenzten Sammelschritten mit jeweils einem
+Speichervorgang. Nach drei
 fehlgeschlagenen Leseversuchen endet die Wiederholung. Holdout und Full Time
 Range bleiben von KI-Trainingsentscheidungen ausgeschlossen.
+
+Unter **Backtests** sortieren die Spalten nach ursprünglichen Messwerten und
+Zeitstempeln, unabhängig von Rundung, Dezimaltrennzeichen und Datumsformat.
+Fehlende Werte bleiben in beiden Richtungen am Ende; Neuladen erhält die Sortierung.
+Zahlen in dieser Tabelle verwenden die Browsereinstellung für Tausender- und Dezimaltrennzeichen.

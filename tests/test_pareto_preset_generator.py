@@ -399,7 +399,9 @@ def test_pb8_preset_restores_nested_bounds_and_uses_runtime_goals(monkeypatch) -
             "limits": [],
         },
         "pbgui": {
-            "optimize_runtime": {"mode": "checkpoint_resume", "checkpoint_path": "/tmp/stale"},
+            "execution": "vast",
+            "optimize_runtime": {"mode": "checkpoint_resume", "checkpoint_path": "/tmp/stale",
+                                 "convergence_config": {"convergence_enabled": True}},
             "additional_parameters": {"keep": True},
         },
     }
@@ -428,7 +430,9 @@ def test_pb8_preset_restores_nested_bounds_and_uses_runtime_goals(monkeypatch) -
         "fine_tune_params": [],
         "polish_percentage": None,
         "polish_bounds_mode": "clamp",
+        "convergence_config": {"convergence_enabled": True},
     }
+    assert preset["pbgui"]["execution"] == "vast"
     assert preset["pbgui"]["additional_parameters"] == {"keep": True}
 
 

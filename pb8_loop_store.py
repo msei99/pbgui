@@ -217,6 +217,17 @@ def config_defaults(config):
             'direction': direction, 'positions': positions, 'total_positions': total, 'iters': optimize.get('iters')}
 
 
+def _optimizer_strategy_kind(config):
+    """Read strategy from its generation's native location without PB8 fallbacks for PB9."""
+    from loop_runtime import native
+    if native(config):
+        strategy = config.get('bot', {}).get('portfolio', {}).get('strategy_kind')
+        if not isinstance(strategy, str) or not strategy.strip():
+            raise ValueError('PB9 optimizer config requires bot.portfolio.strategy_kind')
+        return strategy
+    return config['live'].get('strategy_kind', 'trailing_martingale')
+
+
 def optimizer_start_candidate(record):
     """Identify the qualified comparison reference; never create a seed population."""
     candidate = {'id': 'baseline', 'config': record['initial_config'],
@@ -226,7 +237,7 @@ def optimizer_start_candidate(record):
         candidate = best['candidate']
     return {'candidate_id': candidate['id'], 'optimizer_job': candidate.get('optimizer_job'),
             'bot': copy.deepcopy(candidate['config']['bot']),
-            'strategy_kind': candidate['config']['live'].get('strategy_kind', 'trailing_martingale'),
+            'strategy_kind': _optimizer_strategy_kind(candidate['config']),
             'overrides': copy.deepcopy(candidate.get('overrides', {}))}
 
 
@@ -329,7 +340,7 @@ def apply_optimizer_start(record, config, overrides):
     # The incumbent is comparison evidence only. A complete proposal may change
     # even a value back to its initial default; do not infer intent or copy a bot
     # from an earlier round into the new experiment.
-    compatible = config['live'].get('strategy_kind', 'trailing_martingale') == start['strategy_kind']
+    compatible = _optimizer_strategy_kind(config) == start['strategy_kind']
     config = apply_run_limit(record['settings'], config)
     validate_change(record, config, overrides)
     return config, overrides, {'candidate_id': start['candidate_id'] if compatible else None,
@@ -1038,6 +1049,18 @@ class LoopStore:
                     if header.get('owner') != directory.name or header.get('id') != path.stem:
                         raise ValueError('Loop ownership mismatch')
                     if '_loop_storage' in header:
+                        from pb8_loop_observer import OBSERVER_SUMMARY_VERSION
+                        if header.get('observer_summary_version', 0) < OBSERVER_SUMMARY_VERSION:
+                            # A prior collector can have finished before a new display metric
+                            # existed. Its persisted pending=False is not authoritative then.
+                            if not header.get('observer_pending'):
+                                header['observer_pending'] = LoopArchive(path.parent, path.stem).stale_observer_summaries(
+                                    header['_loop_storage']['root'])
+                            with self._metadata_cache_lock:
+                                self._metadata_cache[path] = (stamp, {**header, '_metadata_only': True})
+                                self._metadata_cache.move_to_end(path)
+                                while len(self._metadata_cache) > 128:
+                                    self._metadata_cache.popitem(last=False)
                         result.append({**header, '_metadata_only': True})
                     else:
                         summary = manifest(self.read(directory.name, path.stem), None)
@@ -1141,7 +1164,9 @@ class LoopStore:
                 # which is independent of the old optimizer population.
                 snapshot = archive.fields(root, None, exclude_fields={'candidates'})
                 snapshot.update({key: header[key] for key in HOT_FIELDS if key in header})
-                header['observer_pending'] = manifest(snapshot, root)['observer_pending']
+                report_metadata = manifest(snapshot, root)
+                for key in ('observer_pending', 'observer_summary_version'):
+                    header[key] = report_metadata[key]
             atomic_write_private_text(path, json.dumps(header, indent=4, allow_nan=False) + '\n')
             return row
 

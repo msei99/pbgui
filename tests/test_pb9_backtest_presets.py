@@ -80,6 +80,61 @@ def test_native_result_preset_preserves_sparse_policy_and_result_files(preset_re
     assert not bt._root('configs').exists()
 
 
+def test_refine_preserves_vast_and_stopping_policy_through_owned_draft(preset_result):
+    """A bounds-only refinement retains execution, work and protected window metadata."""
+    result, source, _, calls = preset_result
+    source['optimize'].update(iters=20_000_000, backend='gpu', gpu={'batch_size': 1024})
+    source['pbgui'] = {'execution': 'vast', 'scenario_template': {'fixture': 'protected'},
+        'optimize_runtime': {'mode': 'checkpoint_resume', 'checkpoint_path': '/tmp/old-run',
+            'convergence_config': {'convergence_enabled': True, 'convergence_min_exact': 32768,
+                'convergence_patience': 65536, 'convergence_tolerance_pct': .2}}}
+    bt._write(result / 'config.json', source)
+    original = (result / 'config.json').read_bytes()
+    refined = operation('result_optimize_preset', {'result_path': str(result),
+        'preset': {'bounds_window_pct': 20, 'risk_adjust': 0}})['preset_config']
+    token = operation('draft_create', {'config': refined, 'validation_target': 'optimize'},
+                      owner='alice')['draft_id']
+    restored = operation('draft_get', id=token, owner='alice')['config']
+    assert restored['pbgui']['execution'] == 'vast'
+    assert restored['pbgui']['scenario_template'] == source['pbgui']['scenario_template']
+    assert restored['pbgui']['optimize_runtime']['convergence_config'] == source['pbgui']['optimize_runtime']['convergence_config']
+    assert restored['pbgui']['optimize_runtime']['mode'] == 'pareto_seed'
+    assert 'checkpoint_path' not in restored['pbgui']['optimize_runtime']
+    assert restored['optimize']['iters'] == 20_000_000
+    assert restored['optimize']['gpu'] == source['optimize']['gpu']
+    assert restored['backtest'] == refined['backtest']
+    assert restored['optimize']['bounds'] != source['optimize']['bounds']
+    assert calls == ['effective', 'validate', 'validate']
+    assert (result / 'config.json').read_bytes() == original
+    with pytest.raises(HTTPException) as error:
+        operation('draft_get', id=token, owner='bob')
+    assert error.value.status_code == 404
+
+
+@pytest.mark.parametrize('target', ['result', 'load', None, {}, []])
+def test_refine_draft_rejects_invalid_validation_target(preset_result, target):
+    """Only the explicit Optimize contract can preserve optimizer draft metadata."""
+    _, source, _, calls = preset_result
+    with pytest.raises(HTTPException) as error:
+        operation('draft_create', {'config': source, 'validation_target': target}, owner='alice')
+    assert error.value.status_code == 422
+    assert not bt._drafts and not calls
+
+
+def test_refine_draft_native_rejection_does_not_publish(preset_result, monkeypatch):
+    """Preserving GUI options does not bypass native validation or publish failed drafts."""
+    import pb9_config
+    _, source, _, _ = preset_result
+    def reject(*args, **kwargs):
+        """Reject the candidate as the installed native Optimize validator would."""
+        raise pb9_config.PB9ConfigError('native_config_rejected')
+    monkeypatch.setattr(pb9_config, 'validate_pb9_document', reject)
+    with pytest.raises(HTTPException) as error:
+        operation('draft_create', {'config': source, 'validation_target': 'optimize'}, owner='alice')
+    assert error.value.status_code == 422
+    assert not bt._drafts
+
+
 def test_native_result_preset_detects_inherited_near_bounds_and_omits_config(preset_result):
     """Near-bound filtering uses resolved native policy and preview can exclude config bytes."""
     result, source, _, _ = preset_result
