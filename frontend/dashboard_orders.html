@@ -92,22 +92,6 @@
         selectedPosition = window['_dashPosSelected_' + linkedGridPos];
     }
 
-    /* ── Live position info update (Phase 2) ── */
-    function _updatePositionInfo(posData) {
-        /* Update the position info span in the header (uPnL and size) if present.
-           Look for the dt-meta-user spans within the container. */
-        var infoEl = container.querySelector('.do-pos-info');
-        if (!infoEl) return;
-        if (!posData || !posData.entry) {
-            infoEl.textContent = '';
-            return;
-        }
-        var upnl = posData.upnl || 0;
-        var cls = upnl >= 0 ? 'dt-pos' : 'dt-neg';
-        infoEl.innerHTML = ' \u00b7 uPnL: \x3Cspan class="' + cls + '">'
-            + (upnl >= 0 ? '+' : '') + upnl.toFixed(2) + '\x3C/span>';
-    }
-
     /* ── Candle WebSocket ── */
     var candleReconnDelay = 1000;
     var candleReconnTimer = null;
@@ -138,8 +122,6 @@
                     chartCtrl.updateCandle(m.candle);
                 } else if (m.type === 'position' && chartCtrl.updatePosition) {
                     chartCtrl.updatePosition(m.position);
-                    /* Update header position info */
-                    _updatePositionInfo(m.position);
                 } else if (m.type === 'orders' && chartCtrl.updateOrders) {
                     chartCtrl.updateOrders(m.orders, m.orders_unknown);
                 }
@@ -322,7 +304,7 @@
         };
     }
 
-    var DR_VERSION = '20261030c';
+    var DR_VERSION = '20261205a';
 
     function _loadRenderScript(cb) {
         if (window.DashRender && window.DashRender.VERSION !== DR_VERSION) {

@@ -4076,12 +4076,7 @@
             /* uPnL info span — updated live via WS position updates */
             var _posInfoSpan = document.createElement('span');
             _posInfoSpan.className = 'do-pos-info';
-            if (data.position && data.position.upnl !== undefined) {
-                var _upnl = data.position.upnl || 0;
-                var _cls = _upnl >= 0 ? 'dt-pos' : 'dt-neg';
-                _posInfoSpan.innerHTML = ' \u00b7 uPnL: \x3Cspan class="' + _cls + '">'
-                    + (_upnl >= 0 ? '+' : '') + _upnl.toFixed(2) + '\x3C/span>';
-            }
+            _refreshUpnl(data.position);
             infoSpan.innerHTML =
                 'User:&nbsp;\x3Cspan class="dt-meta-user">' + (data.user || '') + '\x3C/span>' +
                 '&nbsp;\u00b7&nbsp;Symbol:&nbsp;\x3Cspan class="dt-meta-user">' + (data.symbol || '') + '\x3C/span>' +
@@ -4149,57 +4144,32 @@
         root.appendChild(chartWrap);
         container.appendChild(root);
 
-        var ctrl = renderOrders(chartWrap, data, Object.assign({}, opts, {onCandleSnapshot: _refreshUpnl}));
+        var ctrl = renderOrders(chartWrap, data, opts);
 
-        /* ── Live uPnL tracking: recalculate on every candle/position update ── */
-        var _posState = (data && data.position) ? {
-            entry: data.position.entry || 0,
-            size:  data.position.size  || 0,
-            side:  data.position.side  || 'long'
-        } : { entry: 0, size: 0, side: 'long' };
-
-        function _refreshUpnl(closePrice) {
-            /* Approximate uPnL from entry, size, close price */
-            if (!_posState.entry || !_posState.size || !closePrice) {
+        /* Account valuation uses the exchange's mark price, not the last trade
+           shown by candles. A candle update must never overwrite that value. */
+        function _refreshUpnl(position) {
+            if (!_posInfoSpan) return;
+            if (!position) {
                 _posInfoSpan.textContent = '';
                 return;
             }
-            var diff = (_posState.side === 'short')
-                     ? (_posState.entry - closePrice)
-                     : (closePrice - _posState.entry);
-            var upnl = diff * Math.abs(_posState.size);
+            var raw = position.upnl;
+            var upnl = (typeof raw === 'number' || (typeof raw === 'string' && raw.trim()))
+                ? Number(raw) : NaN;
+            if (!Number.isFinite(upnl)) {
+                _posInfoSpan.textContent = ' \u00b7 uPnL: \u2014';
+                return;
+            }
             var cls = upnl >= 0 ? 'dt-pos' : 'dt-neg';
             _posInfoSpan.innerHTML = ' \u00b7 uPnL: \x3Cspan class="' + cls + '">'
                 + (upnl >= 0 ? '+' : '') + upnl.toFixed(2) + '\x3C/span>';
         }
-
-        /* Wrap updateCandle to also refresh uPnL from latest close */
         if (ctrl) {
-            var _origUpdateCandle = ctrl.updateCandle;
-            ctrl.updateCandle = function (candle) {
-                _origUpdateCandle(candle);
-                /* candle[4] = close price */
-                _refreshUpnl(candle[4]);
-            };
-            /* Wrap updatePosition to track state + refresh uPnL */
             var _origUpdatePosition = ctrl.updatePosition;
             ctrl.updatePosition = function (posData) {
                 _origUpdatePosition(posData);
-                if (posData && posData.entry) {
-                    _posState.entry = posData.entry;
-                    _posState.size  = posData.size || 0;
-                    _posState.side  = posData.side || 'long';
-                    if (posData.upnl !== undefined) {
-                        /* Use exact exchange uPnL when available */
-                        var cls = posData.upnl >= 0 ? 'dt-pos' : 'dt-neg';
-                        _posInfoSpan.innerHTML = ' \u00b7 uPnL: \x3Cspan class="' + cls + '">'
-                            + (posData.upnl >= 0 ? '+' : '') + posData.upnl.toFixed(2) + '\x3C/span>';
-                    }
-                } else {
-                    _posState.entry = 0;
-                    _posState.size = 0;
-                    _posInfoSpan.textContent = '';
-                }
+                _refreshUpnl(posData);
             };
         }
 
@@ -4515,7 +4485,7 @@
     /* ──────────────────────────── Export ───────────────────────────────── */
 
     global.DashRender = {
-        VERSION:            '20261030c',
+        VERSION:            '20261205a',
         injectCSS:          injectCSS,
         tweColor:           tweColor,
         upnlColor:          upnlColor,

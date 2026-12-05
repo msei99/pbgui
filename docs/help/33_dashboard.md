@@ -21,6 +21,8 @@ Dashboard APIs, renderer scripts and WebSockets stay on PBGui's own origin, pres
 
 Balance TWE sums the absolute notional of long and short positions. Positions with an older missing side use the signed size to identify long or short, and Pos Value shows positive notional.
 
+Balance shows the sum of exchange-reported position uPnL for its selected accounts; Positions and Orders show the selected position's exchange-reported uPnL. Candle prices are last-trade prices and do not recalculate account uPnL, which normally uses the exchange mark price. The widgets receive account snapshots independently, so values can briefly differ while updates arrive. Balance also updates automatically on position-change events.
+
 The ADG chart fills dates across the selected period before the first trade. In PNL, Daily mode shows each day's income and Cumulative mode shows its running total. P+L keeps date and value labels visible and handles periods with no trades.
 
 ---

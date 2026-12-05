@@ -21,6 +21,8 @@ Dashboard-APIs, Renderer-Skripte und WebSockets bleiben auf dem eigenen PBGui-Or
 
 Balance-TWE addiert die absoluten Positionswerte von Long- und Short-Positionen. Bei älteren Positionen ohne Side wird Long oder Short aus dem Vorzeichen der Größe bestimmt; der Positionswert wird positiv angezeigt.
 
+Balance zeigt die Summe des von der Börse gemeldeten Positions-UPnL für die ausgewählten Konten; Positions und Orders zeigen den Börsen-UPnL der jeweiligen Position. Kerzenkurse sind letzte Handelspreise und berechnen den Konten-UPnL nicht neu; dieser beruht üblicherweise auf dem Markpreis der Börse. Die Widgets erhalten ihre Konten-Snapshots unabhängig, daher können die Werte während eintreffender Updates kurz voneinander abweichen. Balance aktualisiert sich auch bei Positionsänderungen automatisch.
+
 Das ADG-Diagramm füllt alle Tage des gewählten Zeitraums vor dem ersten Trade auf. Im PNL zeigt Daily die täglichen Erträge und Cumulative deren laufende Summe. P+L hält Datums- und Wertbeschriftungen sichtbar und verarbeitet Zeiträume ohne Trades.
 
 ---

@@ -83,7 +83,7 @@
         }
     }
 
-    var DR_VERSION = '20261030c';
+    var DR_VERSION = '20261205a';
 
     /* Load dashboard_render.js once (CSS + shared render primitives) */
     function _loadRenderScript(cb) {
@@ -399,7 +399,7 @@
         ws.onopen    = function() { if (isStale()) { ws.close(); return; } reconnDelay = 1000; };
         ws.onmessage = function(evt) {
             if (isStale()) { ws.close(); return; }
-            try { var m = JSON.parse(evt.data); if (m.type === 'balance_updated') fetchBalance(); } catch(_) {}
+            try { var m = JSON.parse(evt.data); if (m.type === 'balance_updated' || m.type === 'positions_updated') fetchBalance(); } catch(_) {}
         };
         ws.onclose   = function() {
             if (isStale()) return;

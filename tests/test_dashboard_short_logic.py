@@ -382,8 +382,9 @@ def test_dashboard_editor_does_not_rebuild_live_positions_on_balance_updates() -
     ws_end = source.index("_connectWs();", ws_start)
     ws_source = source[ws_start:ws_end]
 
-    assert "types = ['BALANCE'];" in ws_source
-    assert "types = ['BALANCE', 'POSITIONS'];" not in ws_source
+    balance_branch = ws_source.split("m.type === 'balance_updated'", 1)[1].split("} else", 1)[0]
+    assert "types = ['BALANCE'];" in balance_branch
+    assert "'POSITIONS'" not in balance_branch
     assert "m.type === 'positions_updated'" in ws_source
     assert "if (!liveState || !liveState.timer) buildPositionsInline" in ws_source
 

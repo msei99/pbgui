@@ -21,6 +21,14 @@ def _read(path, root, maximum):
     return document
 
 
+def _source_digest(value):
+    """Canonicalize cloud SHA-256 notation without relaxing exact digest validation."""
+    match = re.fullmatch(r'(?:sha256:)?([0-9a-f]{64})', value) if isinstance(value, str) else None
+    if match is None:
+        raise ValueError('Invalid optimizer source SHA-256')
+    return match[1]
+
+
 def cloud_preferences(directory, store_root):
     """Use the imported result's job/hash binding and the shared verified editor reader."""
     marker = directory / '.pbgui_vast.json'
@@ -28,6 +36,7 @@ def cloud_preferences(directory, store_root):
         return {}
     provenance = _read(marker, directory, 64 * 1024)
     origin = {key: provenance.get(key) for key in ('job_id', 'source_config_sha256')}
+    origin['source_config_sha256'] = _source_digest(origin['source_config_sha256'])
     saved = _cloud_config(origin, store_root)
     return {**optimizer_preferences(saved.get('pbgui') or {}), 'optimizer_origin': origin}
 
@@ -41,7 +50,7 @@ def _cloud_config(origin, store_root):
         store = JobStore(store_root)
         identifier = origin['job_id']
         intent = store.read(identifier, 'intent.json')
-        if origin['source_config_sha256'] != intent.get('source_config_sha256'):
+        if origin['source_config_sha256'] != _source_digest(intent.get('source_config_sha256')):
             raise ValueError('Optimizer import source identity mismatch')
         return store.editor_config(identifier, expected_runtime='pb9')['config']
     except VastError as exc:

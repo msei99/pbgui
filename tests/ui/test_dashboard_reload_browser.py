@@ -380,7 +380,7 @@ def test_orders_viewport_survives_updates(history_before_second_pan):
         'dashboard_positions_users_1_1': ['alice'],
         'dashboard_orders_2_1': 'view_orders_1_1', 'dashboard_height_2_1': 500,
     }
-    position = dict(user='alice', symbol='BTCUSDT', side='long', size=1, upnl=1,
+    position = dict(user='alice', symbol='BTCUSDT', side='long', size=1, upnl=-57.3224,
                     entry=100, price=101, dca=0, next_dca=99, next_tp=102, pos_value=101)
     start = 1700000000000
 
@@ -499,6 +499,7 @@ def test_orders_viewport_survives_updates(history_before_second_pan):
                 assert len(snapshots) > previous
 
             settle()
+            expect(frame.locator('.do-pos-info')).to_contain_text('uPnL: -57.32')
             assert inner.evaluate('() => LightweightCharts.version()') == '5.2.0'
             assert bounds()['to'] - (len(candles) - 1) >= 8
             orders_source = (ROOT / 'frontend/dashboard_orders.html').read_text(encoding='utf-8')
@@ -543,6 +544,7 @@ def test_orders_viewport_survives_updates(history_before_second_pan):
             inner.evaluate('(c) => ordersTest.updateCandle([c.t,c.o,c.h,c.l,c.c,c.v])', candle(181))
             settle()
             assert bounds()['to'] == pytest.approx(base['to'] + 2)
+            expect(frame.locator('.do-pos-info')).to_contain_text('uPnL: -57.32')
 
             # Start zoomed at the latest position, then exercise real pointer/wheel gestures.
             inner.evaluate('''() => {

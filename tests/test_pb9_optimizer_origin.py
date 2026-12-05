@@ -107,6 +107,76 @@ def test_cloud_candidate_survives_backtest_publication_and_refine(origin_case, m
             assert path.read_bytes() == content
 
 
+@pytest.mark.parametrize('marker_prefix', ['', 'sha256:'])
+@pytest.mark.parametrize('intent_prefix', ['', 'sha256:'])
+def test_cloud_hash_formats_restore_the_same_verified_preferences(
+        origin_case, monkeypatch, marker_prefix, intent_prefix):
+    """Actual cloud hash notation and legacy bare hashes bind the same exact job."""
+    from vast_jobs import JobStore
+    source, editor, engine, directory, candidate_id = origin_case
+    marker = directory / '.pbgui_vast.json'
+    provenance = json.loads(marker.read_text())
+    fingerprint = provenance['source_config_sha256']
+    provenance['source_config_sha256'] = marker_prefix + fingerprint
+    marker.write_text(json.dumps(provenance))
+    before = marker.read_bytes()
+    original_read = JobStore.read
+
+    def read(store, job, filename='state.json'):
+        """Keep the fixture's exact job assertion, changing only hash notation."""
+        intent = original_read(store, job, filename)
+        return {**intent, 'source_config_sha256': intent_prefix + fingerprint}
+
+    monkeypatch.setattr(JobStore, 'read', read)
+    # Exercise the Pareto endpoint used before Queue Backtest/Validation. Native
+    # result decoding is covered separately; keep this fixture independent of PB9.
+    monkeypatch.setattr(engine, '_result_record_config', lambda record: copy.deepcopy(record['config']))
+    response = engine.get_pareto_file(str(directory / 'pareto' / (candidate_id + '.json')), session=None)
+    restored = response['config']
+    prefs = restored['pbgui']
+    assert prefs['execution'] == 'vast'
+    assert prefs['optimize_runtime'] == editor['pbgui']['optimize_runtime']
+    assert prefs['optimizer_origin'] == {'job_id': provenance['job_id'],
+                                        'source_config_sha256': fingerprint}
+    assert restored['backtest'] == source['backtest']
+    assert response['validation_holdouts'][0]['label'] == 'holdout_01'
+    # The canonical reference must remain usable after a Backtest handoff.
+    restored = restore_backtest_origin(restored, 'unused', engine)
+    assert restored['pbgui']['execution'] == 'vast'
+    assert marker.read_bytes() == before
+
+
+@pytest.mark.parametrize('location', ['marker', 'intent'])
+@pytest.mark.parametrize('fingerprint', [
+    'sha256:' + 'f' * 64, 'sha256:' + 'b' * 63, 'sha256:sha256:' + 'b' * 64,
+    'SHA256:' + 'b' * 64, 'sha256:' + 'b' * 64 + '\n', None,
+])
+def test_cloud_hash_notation_never_bypasses_identity_checks(
+        origin_case, monkeypatch, location, fingerprint):
+    """Malformed and genuinely different digests reject reuse before reading settings."""
+    from vast_jobs import JobStore
+    source, _, engine, directory, _ = origin_case
+    marker = directory / '.pbgui_vast.json'
+    if location == 'marker':
+        provenance = json.loads(marker.read_text())
+        provenance['source_config_sha256'] = fingerprint
+        marker.write_text(json.dumps(provenance))
+    else:
+        original_read = JobStore.read
+
+        def read(store, job, filename='state.json'):
+            """Return a malformed or mismatched immutable intent hash."""
+            intent = original_read(store, job, filename)
+            return {**intent, 'source_config_sha256': fingerprint}
+
+        monkeypatch.setattr(JobStore, 'read', read)
+    monkeypatch.setattr(JobStore, 'editor_config',
+                        lambda *args, **kwargs: pytest.fail('Unverified input was read'))
+    with pytest.raises(HTTPException) as error:
+        engine._restore_result_window_plan(directory, copy.deepcopy(source))
+    assert error.value.status_code == 422
+
+
 @pytest.mark.parametrize('invalid', ['hash', 'symlink', 'job'])
 def test_invalid_cloud_origin_never_silently_falls_back_to_local(origin_case, invalid):
     """Tampered identity/path metadata blocks reuse without using unrelated settings."""
