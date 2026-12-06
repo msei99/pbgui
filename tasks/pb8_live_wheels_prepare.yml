@@ -233,6 +233,7 @@
     - pb8_wheels.py
     - file_lock.py
     - master_update_lock.py
+    - native_live_process.py
   when:
     - passivbot_product | default('pb8') == 'pb9'
     - not pb8_wheel_match.runtime_current | bool
@@ -246,7 +247,7 @@
     - passivbot_product | default('pb8') == 'pb9'
     - not pb8_wheel_match.runtime_current | bool
 
-- name: Validate managed PB9 live configs before runtime changes or bot stops
+- name: Validate active PB9 live configs and preserve disabled instances
   command:
     argv:
       - "{{ pbgui_python }}"
@@ -263,7 +264,20 @@
       - "{{ pb8_wheel_remote_stage.path }}/pb9_config_helper.py"
       - --python
       - "{{ (pb8venv ~ '/bin/python') if pb8_wheel_python.stat.exists else 'python3.12' }}"
+  register: pb9_live_config_preflight
   changed_when: false
   when:
     - passivbot_product | default('pb8') == 'pb9'
     - not pb8_wheel_match.runtime_current | bool
+
+- name: Report preserved disabled PB9 instances
+  debug:
+    msg: >-
+      PB9 update can proceed. Disabled, stopped instances are kept unchanged:
+      {{ (pb9_live_config_preflight.stdout | from_json).preserved_disabled_instances | join(', ') }}.
+      No instance was deleted or migrated. In PB9 Run, review configuration compatibility
+      and re-backtest before enabling these instances.
+  when:
+    - passivbot_product | default('pb8') == 'pb9'
+    - not pb8_wheel_match.runtime_current | bool
+    - (pb9_live_config_preflight.stdout | from_json).preserved_disabled_instances | length > 0

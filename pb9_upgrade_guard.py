@@ -18,6 +18,7 @@ SERVICE = 'PB9UpgradeGuard'
 MAX_CONFIG_BYTES = 1024 * 1024
 MAX_INSTANCES = 1000
 MAX_TOTAL_BYTES = 32 * 1024 * 1024
+MAX_METADATA_BYTES = 64 * 1024
 
 
 def _run(argv, *, payload=None, timeout=180, cwd=None):
@@ -54,8 +55,8 @@ def _run(argv, *, payload=None, timeout=180, cwd=None):
                     pass  # Expected when terminating a child before it consumes input.
 
 
-def snapshot_configs(pbgdir: Path) -> dict[str, bytes]:
-    """Read bounded regular live files with no-follow directory descriptors."""
+def snapshot_configs(pbgdir: Path, *, metadata: dict | None = None) -> dict[str, bytes]:
+    """Read bounded configs and optional assignment sidecars through the same directory descriptors."""
     descriptors = []
     try:
         current = os.open(pbgdir, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
@@ -85,15 +86,77 @@ def snapshot_configs(pbgdir: Path) -> dict[str, bytes]:
                         raise RuntimeError('Unsafe PB9 config file')
                     raw = stream.read(MAX_CONFIG_BYTES + 1)
                 if (len(raw) > MAX_CONFIG_BYTES or len(result) >= MAX_INSTANCES
-                        or sum(map(len, result.values())) + len(raw) > MAX_TOTAL_BYTES):
+                        or sum(map(len, result.values())) + len(raw)
+                        + sum(len(value or b'') for value in (metadata or {}).values()) > MAX_TOTAL_BYTES):
                     raise RuntimeError('PB9 upgrade validation exceeds its bounded input limit')
                 result[name] = raw
+                if metadata is not None:
+                    try:
+                        descriptor = os.open('pbgui.json', os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+                    except OSError:
+                        metadata[name] = None
+                    else:
+                        with os.fdopen(descriptor, 'rb') as stream:
+                            sidecar = (stream.read(MAX_METADATA_BYTES + 1)
+                                       if stat.S_ISREG(os.fstat(stream.fileno()).st_mode) else None)
+                        if sidecar is None or len(sidecar) > MAX_METADATA_BYTES:
+                            metadata[name] = None
+                            continue
+                        if (sum(map(len, result.values())) + sum(len(value or b'') for value in metadata.values())
+                                + len(sidecar) > MAX_TOTAL_BYTES):
+                            raise RuntimeError('PB9 upgrade validation exceeds its bounded input limit')
+                        metadata[name] = sidecar
             finally:
                 os.close(directory)
         return result
     finally:
         for descriptor in reversed(descriptors):
             os.close(descriptor)
+
+
+def _disabled_stopped_instances(pbgdir: Path, metadata: dict) -> set[str]:
+    """Exempt only explicitly disabled instances with readable proof that no process references them."""
+    import psutil
+    from native_live_process import config_is_referenced
+
+    disabled = set()
+    for name, raw in metadata.items():
+        try:
+            sidecar = json.loads(raw) if raw is not None else None
+        except (ValueError, TypeError, UnicodeError, RecursionError):
+            continue
+        if (not isinstance(sidecar, dict) or sidecar.get('runtime') != 'pb9'
+                or sidecar.get('enabled_on') != 'disabled'
+                or type(sidecar.get('version')) is not int or sidecar['version'] < 1):
+            continue
+        try:
+            referenced = config_is_referenced(pbgdir / 'data' / 'run_v9' / name / 'config.json')
+        except (psutil.Error, OSError, ValueError, RuntimeError):
+            continue  # Unknown process state requires native acceptance, never a disabled exemption.
+        if not referenced:
+            disabled.add(name)
+    return disabled
+
+
+def _confirm_snapshot(pbgdir: Path, root: Path, configs: dict, disabled: set[str]) -> None:
+    """Recheck assignments and source bytes after staging, retaining emergency mode changes."""
+    from master_update_lock import safe_pb9_mode_change
+
+    metadata = {}
+    with _live_lock(root):
+        latest = snapshot_configs(pbgdir, metadata=metadata)
+    if (set(latest) != set(configs)
+            or _disabled_stopped_instances(pbgdir, metadata) != disabled):
+        raise RuntimeError('PB9 configs or assignments changed during validation; retry the update')
+    for name, raw in configs.items():
+        if raw == latest[name]:
+            continue
+        try:
+            safe = safe_pb9_mode_change(json.loads(raw), json.loads(latest[name]))
+        except (ValueError, TypeError, UnicodeError, RecursionError):
+            safe = False
+        if not safe:
+            raise RuntimeError('PB9 configs changed during validation; retry the update')
 
 
 @contextmanager
@@ -116,10 +179,10 @@ def _live_lock(root):
         lease.__exit__(None, None, None)
 
 
-def validate_target(pbgdir: Path, bundle: Path, archive: Path, commit: str, helper: Path, *, runtime_python=None) -> int:
+def validate_target(pbgdir: Path, bundle: Path, archive: Path, commit: str, helper: Path, *,
+                    runtime_python=None, preserved_disabled: list | None = None) -> int:
     """Stage a complete target runtime privately; never install over a running slot."""
     from pb8_wheels import unpack_source, verify_bundle
-    from master_update_lock import safe_pb9_mode_change
 
     manifest = verify_bundle(bundle, commit, product='pb9')
     root = pbgdir / 'data' / 'run_v9'
@@ -127,9 +190,18 @@ def validate_target(pbgdir: Path, bundle: Path, archive: Path, commit: str, help
         raise RuntimeError('Unsafe PB9 instance storage')
     if not root.exists():
         return 0
+    metadata = {}
     with _live_lock(root):
-        if not snapshot_configs(pbgdir):
-            return 0
+        configs = snapshot_configs(pbgdir, metadata=metadata)
+    if not configs:
+        return 0
+    disabled = _disabled_stopped_instances(pbgdir, metadata)
+    active = {name: raw for name, raw in configs.items() if name not in disabled}
+    if not active:
+        _confirm_snapshot(pbgdir, root, configs, disabled)
+        if preserved_disabled is not None:
+            preserved_disabled.extend(sorted(disabled))
+        return 0
     runtime_python = shutil.which(str(runtime_python or sys.executable))
     if not runtime_python:
         raise RuntimeError('PB9 upgrade validation requires the target Python 3.12 interpreter')
@@ -144,10 +216,8 @@ def validate_target(pbgdir: Path, bundle: Path, archive: Path, commit: str, help
         python = str(environment / 'bin' / 'python')
         _run([python, '-I', '-m', 'pip', 'install', '--no-index', '--only-binary=:all:',
               '--find-links', str(bundle), str(bundle / manifest['python_wheel'])], timeout=600)
-        with _live_lock(root):
-            configs = snapshot_configs(pbgdir)
         decoded, malformed = {}, []
-        for name, raw in configs.items():
+        for name, raw in active.items():
             try:
                 document = json.loads(raw)
                 json.dumps(document, allow_nan=False)
@@ -164,19 +234,19 @@ def validate_target(pbgdir: Path, bundle: Path, archive: Path, commit: str, help
         output = json.loads(_run([python, '-I', '-B', str(Path(__file__).resolve()), '--validate'],
                                  payload=payload, timeout=min(600, max(120, len(configs) * 5)), cwd=stage))
         failures = output.get('incompatible')
-        if not isinstance(failures, list) or any(name not in configs for name in failures):
+        if not isinstance(failures, list) or any(name not in active for name in failures):
             raise RuntimeError('Invalid target PB9 validation response')
         if failures:
-            raise RuntimeError('PB9 update blocked by incompatible live configs: '
+            raise RuntimeError('PB9 update blocked by active or unverified incompatible live configs: '
                                + ', '.join(failures)
-                               + '. Migrate copies and re-backtest before updating. No bots were stopped.')
-        with _live_lock(root):
-            latest = snapshot_configs(pbgdir)
-            if (set(latest) != set(configs)
-                    or any(not safe_pb9_mode_change(json.loads(raw), json.loads(latest[name]))
-                           for name, raw in configs.items())):
-                raise RuntimeError('PB9 configs changed during validation; retry the update')
-    return len(configs)
+                               + '. In PB9 Run, disable and stop these instances, then retry Update PB9. '
+                               + 'If already disabled, check that their process status is readable and stopped. '
+                               + 'Their saved configs are kept. Review or recreate compatible configs and re-backtest '
+                               + 'before enabling them again. No bots were stopped.')
+        _confirm_snapshot(pbgdir, root, configs, disabled)
+    if preserved_disabled is not None:
+        preserved_disabled.extend(sorted(disabled))
+    return len(active)
 
 
 def _validate_worker():
@@ -240,14 +310,16 @@ def main():
     if any(value is None for value in (args.pbgdir, args.bundle, args.archive, args.commit, args.helper)):
         parser.error('pbgdir, bundle, archive, commit and helper are required')
     try:
+        preserved_disabled = []
         count = validate_target(args.pbgdir.absolute(), args.bundle.absolute(), args.archive.absolute(), args.commit, args.helper,
-                                runtime_python=args.runtime_python)
+                                runtime_python=args.runtime_python, preserved_disabled=preserved_disabled)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
         # Only fixed messages and validated instance names are public.
         message = str(exc) if isinstance(exc, RuntimeError) else 'PB9 target validation failed; no runtime was changed'
         sys.stderr.write(message + '\n')
         raise SystemExit(1) from None
-    sys.stdout.write(json.dumps({'validated_live_configs': count}) + '\n')
+    sys.stdout.write(json.dumps({'validated_live_configs': count,
+                                'preserved_disabled_instances': preserved_disabled}) + '\n')
 
 
 if __name__ == '__main__':

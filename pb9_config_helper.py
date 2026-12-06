@@ -20,8 +20,9 @@ MAX_VALIDATION_BYTES = 1024 * 1024
 MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 INCOMPATIBLE_PB9_MESSAGE = (
     "This PB9 development config uses the retired pre-PR #2318 risk layout. "
-    "It cannot be edited, queued, started or resumed. Delete it and create a new config "
-    "from the current PB9 template. No automatic migration is performed."
+    "It is kept unchanged and cannot be started or resumed. A disabled, stopped instance "
+    "does not block Update PB9. Use a config based on the current PB9 template and "
+    "re-backtest it before enabling. No automatic policy conversion is performed."
 )
 
 

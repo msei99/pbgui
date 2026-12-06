@@ -9,9 +9,14 @@ matching detached checkout is labelled **pinned**. A custom version selection
 remains explicit; a subsequent normal update returns to the approved release.
 
 Before replacing PB9, the updater stages the target wheel, matching Rust
-extension and source in a private environment and validates all managed live
-configs. An incompatible config blocks the update before runtime invalidation
-or bot stops. Migrate copies, review the changes and re-backtest them first.
+extension and source in a private environment and validates enabled or still-running
+managed live configs. Disabled instances with a confirmed absent local process
+are kept unchanged and do not block the runtime update, even if their stored
+config uses an older schema. The task log names these retained instances. They
+stay disabled and must have a reviewed compatible config before being enabled.
+An enabled or still-running incompatible config blocks the update before runtime
+invalidation or bot stops; the error names it and explains the next step.
+No instance needs to be deleted merely to update PB9.
 Ordinary PB9 policy edits wait until the update finishes; Cluster changes remain
 pending and reconcile automatically afterwards. Protective **panic**,
 **graceful_stop** and **tp_only** changes remain available. PB8-only updates do

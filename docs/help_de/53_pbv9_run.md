@@ -64,13 +64,15 @@ Die Liste aktualisiert sich automatisch. Browser-Neuladen erhält Suche, Sortier
 
 ## Aktuelles PB9-Risikolayout
 
-PBGui benötigt das PB9-Risikolayout nach PR #2318. Ältere PB9-Entwicklungsconfigs
-werden als inkompatibel angezeigt; Bearbeiten, Speichern, Einreihen, Starten und
-Fortsetzen sind gesperrt. Lösche sie ausdrücklich und erstelle neue Configs aus
-dem aktuellen nativen Template. PBGui migriert, überschreibt oder löscht sie
-nicht automatisch. Bestehende Stop- und Löschsperren für aktivierte oder laufende
-Instanzen bleiben erhalten. Alte Ergebnischarts und Metriken bleiben lesbar; das
-Starten ihrer alten Konfiguration ist gesperrt.
+Für die Ausführung benötigt PBGui das PB9-Risikolayout nach PR #2318. Ältere
+PB9-Entwicklungsconfigs bleiben gespeichert und erscheinen als inkompatibel.
+Bearbeiten, Speichern, Einreihen, Starten und Fortsetzen in diesem Layout bleiben
+gesperrt. Eine deaktivierte, gestoppte Run-Instanz blockiert **Update PB9** nicht;
+das Update-Log nennt die unverändert erhaltenen Instanzen. Entfernen ist nicht
+nötig. Vor dem Aktivieren eine geprüfte Config im aktuellen nativen Schema
+verwenden und erneut backtesten. PBGui stellt keine Risikopolicy stillschweigend
+um. Alte Ergebnischarts und Metriken bleiben lesbar; das Starten ihrer alten
+Konfiguration ist gesperrt.
 
 HSL und Unstuck liegen je Scope unter `bot.<scope>.risk`, Portfolio-HSL unter
 `bot.portfolio.risk.hsl`. Der gemeinsame Speicher für realisierte Verluste wird

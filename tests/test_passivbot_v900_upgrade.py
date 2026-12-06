@@ -239,7 +239,11 @@ def test_pb9_validation_precedes_runtime_invalidation():
     """Both official and selected-branch updates must pass staged validation first."""
     root = Path(__file__).resolve().parents[1]
     prepared = yaml.safe_load((root / 'tasks/pb8_live_wheels_prepare.yml').read_text())
-    assert any(task.get('name') == 'Validate managed PB9 live configs before runtime changes or bot stops' for task in prepared)
+    assert any(task.get('name') == 'Validate active PB9 live configs and preserve disabled instances' for task in prepared)
+    staged = next(task for task in prepared if task.get('name') == 'Stage isolated PB9 upgrade validator')
+    assert 'native_live_process.py' in staged['loop']
+    report = next(task for task in prepared if task.get('name') == 'Report preserved disabled PB9 instances')
+    assert 'preserved_disabled_instances' in report['debug']['msg']
     for scope in ('master', 'vps'):
         tasks = yaml.safe_load((root / f'{scope}-update-pb8.yml').read_text())[0]['tasks']
         prepared_index = next(i for i, item in enumerate(tasks) if item.get('include_tasks') == 'tasks/pb8_live_wheels_prepare.yml')

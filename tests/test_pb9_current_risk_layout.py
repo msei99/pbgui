@@ -31,7 +31,7 @@ def test_retired_layout_is_rejected_without_changing_authored_input(patch):
     with pytest.raises(_HelperError, match='incompatible_pb9_config'):
         check_inline_config(source, allow_inline_overrides=True)
     assert source == before
-    assert 'Delete it and create a new config' in str(PB9ConfigError('incompatible_pb9_config'))
+    assert 'A disabled, stopped instance does not block Update PB9' in str(PB9ConfigError('incompatible_pb9_config'))
 
 
 def test_current_sparse_policy_and_display_text_are_not_legacy():
@@ -89,7 +89,7 @@ def test_api_errors_explain_development_config_rejection():
     from api import pb9
     error = pb9._error(422, 'incompatible_pb9_config', 'generic')
     assert error.status_code == 422
-    assert 'Delete it and create a new config' in error.detail
+    assert 'A disabled, stopped instance does not block Update PB9' in error.detail
     assert error.headers['X-PBGUI-Error-Codes'] == 'incompatible_pb9_config'
 
 

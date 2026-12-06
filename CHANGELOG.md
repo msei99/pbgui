@@ -1,5 +1,6 @@
 # Changelog
 
+- [v2.13.1](releases/v2.13.1.md)
 - [v2.13.0](releases/v2.13.0.md)
 - [v2.12.23](releases/v2.12.23.md)
 - [v2.12.22](releases/v2.12.22.md)

@@ -514,12 +514,14 @@ GPU replay throughput.
 
 ## Current PB9 risk layout
 
-PBGui requires the post-PR #2318 PB9 risk layout. Older PB9 development configs
-are shown as incompatible and cannot be edited, saved, queued, started or resumed.
-Delete them explicitly and create new configs from the current native template.
-PBGui does not migrate, rewrite or automatically delete them. Existing stop and
-delete safeguards for enabled or running instances remain in place. Old result
-charts and metrics remain readable; launching their old configuration is blocked.
+PBGui requires the post-PR #2318 PB9 risk layout for execution. Older PB9
+development configs remain stored and are shown as incompatible. They cannot
+be edited, saved, queued, started or resumed in that layout. A disabled, stopped
+Run instance does not block **Update PB9**; the update log names the instances
+preserved unchanged. Removing them is not required. Before enabling an instance,
+use a reviewed config in the current native schema and re-backtest it. PBGui does
+not silently convert risk policy. Old result charts and metrics remain readable;
+launching their old configuration is blocked.
 
 Directional HSL and Unstuck settings are under `bot.<scope>.risk`. Portfolio HSL
 is under `bot.portfolio.risk.hsl`. The shared realized-loss memory is configured

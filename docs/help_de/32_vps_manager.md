@@ -9,10 +9,15 @@ diesen Pins; ein passender abgetrennter Checkout erscheint als **pinned**.
 Eine eigene Versionsauswahl bleibt ausdrücklich möglich; ein normales Update
 führt wieder zum freigegebenen Release.
 
-Vor einem PB9-Austausch prüft der Updater alle verwalteten Live-Konfigurationen
-mit Ziel-Wheel, passender Rust-Erweiterung und Quellstand in einer privaten
-Umgebung. Inkompatible Dateien blockieren das Update vor Laufzeitsperre oder
-Bot-Stopp. Zuerst Kopien migrieren, Änderungen prüfen und erneut backtesten.
+Vor einem PB9-Austausch prüft der Updater aktivierte oder noch laufende
+verwaltete Live-Konfigurationen mit Ziel-Wheel, passender Rust-Erweiterung und
+Quellstand in einer privaten Umgebung. Deaktivierte Instanzen ohne lokalen
+Prozess bleiben unverändert erhalten und blockieren das Runtime-Update auch
+bei altem Configformat nicht. Das Task-Log nennt diese Instanzen. Sie bleiben
+deaktiviert und benötigen vor dem Aktivieren eine geprüfte kompatible Config.
+Eine aktivierte oder noch laufende inkompatible Config blockiert vor
+Laufzeitsperre oder Bot-Stopp; die Meldung nennt sie und erklärt den nächsten
+Schritt. Nur für ein PB9-Update muss keine Instanz entfernt werden.
 Normale PB9-Policyänderungen sind während des Updates gesperrt; Cluster-Änderungen
 bleiben ausstehend und werden danach automatisch abgeglichen. Die Schutzmodi
 **panic**, **graceful_stop** und **tp_only** bleiben verfügbar. Reine PB8-Updates
