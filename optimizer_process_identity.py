@@ -2,21 +2,17 @@
 from __future__ import annotations
 
 import math
-
 import psutil
+from linux_process_identity import identity_fields, process_record_matches, ProcessIdentityUncertain
 
 
 def inspect_optimizer_process(record, markers, python_flags=(), *, process_api=psutil):
-    """Return individual checks without exposing argv, environment or exception text.
-
-    Marker indices address the command after removing the required Python flags.
-    Only the caller supplies trusted expected markers; nothing here signals a PID.
-    """
+    """Check immutable identity plus trusted runner markers without exposing private proof or argv."""
     evidence = {'status': 'unavailable', 'reason': 'invalid_ownership', 'checks': {}}
+    modern = bool(identity_fields(record)) if isinstance(record, dict) else False
     try:
-        pid = int(record['pid'])
-        created = float(record['create_time'])
-        if pid <= 0 or not math.isfinite(created) or created <= 0:
+        pid, created = int(record['pid']), float(record['create_time'])
+        if pid <= 0 or (not modern and (not math.isfinite(created) or created <= 0)):
             return evidence
         evidence.update(pid=pid, recorded_create_time=created)
         process = process_api.Process(pid)
@@ -25,11 +21,15 @@ def inspect_optimizer_process(record, markers, python_flags=(), *, process_api=p
             evidence['reason'] = 'invalid_process_create_time'
             return evidence
         evidence['process_create_time'] = current
+        identity_key = 'kernel_identity' if modern else 'create_time'
+        uncertain = None
+        try:
+            identity_ok = process_record_matches(record, process)
+        except ProcessIdentityUncertain:
+            identity_ok = False
+            uncertain = 'kernel_identity_unavailable' if modern else 'legacy_identity_uncertain'
         checks = evidence['checks']
-        checks['create_time'] = abs(current - created) <= 0.01
-        if not checks['create_time']:
-            evidence.update(status='mismatch', reason='create_time_mismatch')
-            return evidence
+        checks[identity_key] = identity_ok
         command = [str(part) for part in process.cmdline()]
         evidence['command_arg_count'] = len(command)
         flags = list(python_flags)
@@ -41,9 +41,15 @@ def inspect_optimizer_process(record, markers, python_flags=(), *, process_api=p
         checks['argument_count'] = len(command) == 10
         for name, (index, expected) in markers.items():
             checks[name] = len(command) > index and command[index] == str(expected)
-        failed = next((name for name, passed in checks.items() if not passed), None)
-        evidence.update(status='mismatch' if failed else 'verified',
-                        reason=f'{failed}_mismatch' if failed else 'matched')
+        failed = next((name for name, passed in checks.items() if name != identity_key and not passed), None)
+        if failed:
+            evidence.update(status='mismatch', reason=f'{failed}_mismatch')
+        elif uncertain:
+            evidence.update(status='unavailable', reason=uncertain)
+        elif not identity_ok:
+            evidence.update(status='mismatch', reason=f'{identity_key}_mismatch')
+        else:
+            evidence.update(status='verified', reason='matched')
     except process_api.ZombieProcess:
         evidence['reason'] = 'process_zombie'
     except process_api.NoSuchProcess:
@@ -53,5 +59,5 @@ def inspect_optimizer_process(record, markers, python_flags=(), *, process_api=p
     except OSError:
         evidence['reason'] = 'process_read_failed'
     except (KeyError, ValueError, TypeError, OverflowError):
-        evidence['reason'] = 'invalid_ownership'
+        evidence['reason'] = 'kernel_identity_unavailable' if modern else 'invalid_ownership'
     return evidence

@@ -946,7 +946,9 @@ def test_process_ownership_requires_create_time_and_exact_runner_markers(optimiz
     monkeypatch.setattr(optimize_v8.psutil, "Process", FakeProcess)
 
     assert optimize_v8._process_matches(filename, {"pid": 42, "create_time": 50.0}) is True
-    assert optimize_v8._process_matches(filename, {"pid": 42, "create_time": 49.0}) is False
+    with pytest.raises(HTTPException) as caught:
+        optimize_v8._process_matches(filename, {"pid": 42, "create_time": 49.0})
+    assert caught.value.status_code == 409
     expected_command[2] = "backtest"
     assert optimize_v8._process_matches(filename, {"pid": 42, "create_time": 50.0}) is False
 
@@ -2791,6 +2793,11 @@ def test_dash_startup_recovery_signals_only_exact_process_owner(dash_runtime_roo
     reused_id = "2" * 12
     verified = _dash_record(verified_id, 111, 11.0)
     reused = _dash_record(reused_id, 222, 22.0)
+    import linux_process_identity as kernel
+    boot = '11111111-1111-4111-8111-111111111111'
+    for record in (verified, reused):
+        record.update(boot_id=boot, start_ticks=record['pid'], owner_boot_id=boot, owner_start_ticks=1)
+    monkeypatch.setattr(kernel, 'kernel_identity', lambda pid: {'boot_id': boot, 'start_ticks': pid if pid == 111 else 999})
     for record in (verified, reused):
         stage = Path(record["stage_root"])
         stage.mkdir(parents=True)
@@ -2837,6 +2844,8 @@ def test_dash_startup_recovery_signals_only_exact_process_owner(dash_runtime_roo
 def test_dash_launch_racing_shutdown_cleans_ready_process(dash_runtime_roots, monkeypatch, tmp_path) -> None:
     """A Dash process becoming ready after shutdown admission closes must never be registered."""
     session_id = "3" * 12
+    import linux_process_identity as kernel
+    monkeypatch.setattr(kernel, 'kernel_identity', lambda pid: {'boot_id': '11111111-1111-4111-8111-111111111111', 'start_ticks': pid})
     result_dir = tmp_path / "pb8" / "optimize_results" / "run"
     result_dir.mkdir(parents=True)
     pb8_dir = tmp_path / "pb8-runtime"
@@ -2968,7 +2977,7 @@ def test_permanent_head_failure_allows_next_autostart_job(optimize_v8_roots, mon
     monkeypatch.setattr(optimize_v8, "load_ini_section", lambda _section: {"autostart": "True"})
     monkeypatch.setattr(optimize_v8, "claim_autostart", lambda *_args: True)
     monkeypatch.setattr(optimize_v8, "release_autostart", lambda *_args: None)
-    monkeypatch.setattr(optimize_v8, "publish_autostart_process", lambda *_args: None)
+    monkeypatch.setattr(optimize_v8, "publish_autostart_process", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(optimize_v8.asyncio, "to_thread", immediate_to_thread)
     monkeypatch.setattr(optimize_v8.asyncio, "sleep", no_sleep)
     monkeypatch.setattr(worker, "launch", fake_launch)
@@ -3006,7 +3015,7 @@ def test_transient_runtime_failure_stays_queued_for_retry(optimize_v8_roots, mon
     monkeypatch.setattr(optimize_v8, "load_ini_section", lambda _section: {"autostart": "True"})
     monkeypatch.setattr(optimize_v8, "claim_autostart", lambda *_args: True)
     monkeypatch.setattr(optimize_v8, "release_autostart", lambda *_args: None)
-    monkeypatch.setattr(optimize_v8, "publish_autostart_process", lambda *_args: None)
+    monkeypatch.setattr(optimize_v8, "publish_autostart_process", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(optimize_v8.asyncio, "to_thread", immediate_to_thread)
     monkeypatch.setattr(optimize_v8.asyncio, "sleep", no_sleep)
     monkeypatch.setattr(worker, "launch", fake_launch)
@@ -3737,7 +3746,7 @@ def test_worker_stop_during_autostart_launch_settles_claim(monkeypatch, launch_f
     monkeypatch.setattr(optimize_v8, "load_ini_section", lambda _section: {"autostart": "True"})
     monkeypatch.setattr(optimize_v8.OptimizeV8Worker, "_claim_autostart_candidate", staticmethod(lambda: "job"))
     monkeypatch.setattr(optimize_v8, "release_autostart", lambda version, job: events.append(("release", job)))
-    monkeypatch.setattr(optimize_v8, "publish_autostart_process", lambda version, job, pid, *_args: events.append(("publish", job, pid)))
+    monkeypatch.setattr(optimize_v8, "publish_autostart_process", lambda version, job, pid, *_args, **_kwargs: events.append(("publish", job, pid)))
     monkeypatch.setattr(optimize_v8, "_record_launch_failure", lambda job, exc: events.append(("failure", job)) or False)
     monkeypatch.setattr(optimize_v8, "_launch_config_file", lambda job: Path("/tmp") / f"{job}.json")
     monkeypatch.setattr(optimize_v8, "_log", lambda *_args, **_kwargs: None)
@@ -3778,7 +3787,7 @@ def test_autostart_launch_settles_after_event_loop_closes(monkeypatch, launch_fa
             raise RuntimeError("runner exited")
         return {"pid": 4321, "create_time": 1.0}
 
-    def publish(*_args):
+    def publish(*_args, **_kwargs):
         events.append("publish")
         settled.set()
 
@@ -3834,7 +3843,7 @@ def test_api_shutdown_drains_autostart_launch_before_resource_cleanup(monkeypatc
 
     monkeypatch.setattr(optimize_v8, "load_ini_section", lambda _section: {"autostart": "True"})
     monkeypatch.setattr(optimize_v8, "release_autostart", lambda *_args: events.append("release"))
-    monkeypatch.setattr(optimize_v8, "publish_autostart_process", lambda *_args: events.append("publish"))
+    monkeypatch.setattr(optimize_v8, "publish_autostart_process", lambda *_args, **_kwargs: events.append("publish"))
     monkeypatch.setattr(optimize_v8, "_record_launch_failure", lambda *_args: events.append("failure") or False)
     monkeypatch.setattr(optimize_v8, "_launch_config_file", lambda _job: Path("/tmp/unused-launch-config.json"))
     monkeypatch.setattr(optimize_v8, "_log", lambda *_args, **_kwargs: None)

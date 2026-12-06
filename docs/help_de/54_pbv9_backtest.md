@@ -1,5 +1,24 @@
 # PB9 Backtest
 
+## Explizite Release-Migration
+
+**V9** bei gespeicherten PB8-Konfigurationen/Ergebnissen zeigt die Vorschau des
+offiziellen Konverters. **Migrate** bei einer gespeicherten PB9-Konfiguration
+konvertiert ältere Distanzfelder auf `threshold_base`, `retracement_base`,
+`offset_base` und die additiven Slopes des Releases. Die Quelldatei bleibt
+unverändert; nach Annahme des Berichts öffnet sich ein privater ungespeicherter
+Entwurf. Benötigt ein aktives v8-Verlustlimit eine neue Gedächtnispolitik, wird
+die EMA-Spanne in Minuten ausdrücklich gewählt und das gemeinsame abklingende
+Verlustgedächtnis separat bestätigt. Abbrechen verändert weder Quellen noch
+Warteschlangen. Alle Warnungen prüfen, erneut backtesten und einen neuen
+Optimizer-Lauf starten. Alte Checkpoints können die Formeländerung nicht
+überspringen. Live-Instanzen müssen vor dem Laufzeitupdate als geprüfte Kopien
+migriert werden.
+
+Ein Neuladen stellt Migrationsquelle und numerischen Gedächtnisentwurf wieder
+her, fordert aber eine neue Vorschau und ausdrückliche Bestätigung an. Es wird
+nichts automatisch gespeichert oder gestartet; Cancel verwirft diesen Zustand.
+
 Raw-JSON- und Formularänderungen werden in Bearbeitungsreihenfolge zusammengeführt, auch beim sofortigen Speichern. Unvollständiges JSON blockiert Save, ohne ausstehende Formularänderungen zu verwerfen.
 
 Coin-Auswahl und Apply Filters verwenden die PB8-Katalog- und Filterlogik mit
@@ -174,3 +193,8 @@ separate PB9-Installation, wenn der Editor ein zu altes natives Template meldet.
 ### Readiness und Market Data
 
 **Use Market Data** öffnet den vorhandenen Historien-Builder in einem separaten Tab mit Börsen, Coins und Warmup-Daten; der Editor bleibt geöffnet. Zusätzlich zeigt die Anforderung die für den Cloud-Export benötigten BTC-Referenzkerzen, getrennt von Trading-Coins. Prüfe die vorhandenen Build-Felder für jede Börse; es wird nichts automatisch eingereiht. Market Data schreibt in seinen konfigurierten PBGui-Speicher, nicht in beliebige eigene Editor-Quellen.
+
+
+### Zuordnung lokaler Prozesse
+
+Neue Linux-Jobs bleiben nach Änderungen der Systemzeit korrekt zugeordnet. Verhindern ältere Records mit ausschließlich Zeitstempel oder nicht lesbare Prozessdaten eine sichere Prüfung, zeigt PBGui den Job weiterhin an und reserviert seine Kapazität. Stoppen, Neustarten und Löschen können dann wegen ungeklärter Prozesszuordnung mit HTTP 409 gesperrt sein. Ownership-Dateien nicht zur Umgehung löschen; den genauen Queue-Dateinamen behalten und die Prozessdiagnose prüfen. Bereits laufende alte Jobs erhalten keinen nachträglich erfundenen Kernel-Nachweis.

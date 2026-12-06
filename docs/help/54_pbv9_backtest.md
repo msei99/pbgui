@@ -1,5 +1,21 @@
 # PB9 Backtest
 
+## Explicit release migration
+
+On PB8 saved configs/results, **V9** previews the official converter. On a saved
+PB9 config, **Migrate** converts the older pre-additive PB9 distance fields to
+the release's `threshold_base`, `retracement_base`, `offset_base` and slopes.
+The source stays unchanged; accepting the report opens a private unsaved draft.
+If an active v8 realized-loss gate needs a new memory policy, choose the EMA
+span in minutes and explicitly acknowledge the shared decaying loss memory.
+Cancelling either step leaves the source and queues unchanged. Review every
+warning, re-backtest the converted policy and start a fresh optimizer run.
+Browser reload restores the migration source and numeric memory draft. It
+requests a fresh preview and explicit acknowledgement; it never saves or queues
+automatically, and Cancel clears the pending migration navigation state.
+Old checkpoints cannot resume across the formula change. Live instances must
+be migrated as reviewed copies before their runtime is upgraded.
+
 Raw JSON and form edits are merged in input order, including when saving immediately. An incomplete JSON document blocks Save without discarding pending form edits.
 
 Coin selection and Apply Filters reuse PB8's catalog and filter logic with the
@@ -166,3 +182,8 @@ editor reports that its native template is too old.
 ### Readiness and Market Data
 
 **Use Market Data** opens the existing history builder in a separate tab with the requested exchanges, coins and warmup dates, preserving the open editor. The request also shows BTC reference candles required for cloud export, separately from trading coins. Review the existing build controls for each exchange; nothing is queued automatically. Market Data writes to its configured PBGui store, not an arbitrary custom editor source.
+
+
+### Local process ownership
+
+New Linux jobs remain correctly assigned after system-clock changes. If an older timestamp-only record or unreadable process metadata prevents safe verification, PBGui keeps the job visible and reserves its capacity. Stop, restart and deletion may report that ownership cannot be verified (HTTP 409). Do not delete ownership files to bypass this protection; retain the exact queue filename and inspect the process evidence. Already running legacy jobs are not retroactively upgraded to kernel proof.

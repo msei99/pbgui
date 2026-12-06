@@ -21,6 +21,7 @@ import uuid
 
 import numpy as np
 import psutil
+from linux_process_identity import (capture_identity_fields, identity_fields, process_record_matches, ProcessIdentityUncertain)
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, Response, FileResponse
 
@@ -219,7 +220,7 @@ def _remove_job_files(job):
     _job_path(job).unlink(missing_ok=True)
 
 
-def _job_status(job):
+def _job_status(job, *, strict=False):
     """Recover independent process ownership after API restarts without relaunching."""
     ownership = _job_path(job, '.pid.json')
     if ownership.exists():
@@ -233,12 +234,22 @@ def _job_status(job):
                     and isinstance(expected_cwd, str)
                     and Path(expected_cwd).is_absolute()
                     and expected_cwd == str(Path(command[9]).resolve()))
-            if (abs(process.create_time() - float(record['create_time'])) < .01
-                    and command == item.get('launch_command')
+            if (command == item.get('launch_command')
                     and cwd_matches_source
                     and process.cwd() == expected_cwd
-                    and process.status() != psutil.STATUS_ZOMBIE):
+                    and process.status() != psutil.STATUS_ZOMBIE
+                    and process_record_matches(record, process)):
                 return 'running', record
+        except ProcessIdentityUncertain as exc:
+            _log(SERVICE, 'Backtest ownership uncertain; retaining record', level='WARNING')
+            if not strict:
+                return 'running', record
+            raise HTTPException(409, 'PB9 process ownership cannot be verified safely; record retained') from exc
+        except (psutil.AccessDenied, OSError) as exc:
+            _log(SERVICE, 'PB9 process evidence unavailable; retaining record', level='WARNING')
+            if not strict:
+                return 'running', record
+            raise HTTPException(409, 'PB9 process ownership cannot be verified safely; record retained') from exc
         except (psutil.Error, ValueError, TypeError, KeyError):
             pass
     state_path = _job_path(job, '.state.json')
@@ -320,14 +331,14 @@ def _enqueue(body, cancel, *, archive_retest=None, loop_identity=None):
 def _stop(job):
     """Stop only this exact job, preserving completed results and natural exits."""
     with _job_lock(job):
-        status, record = _job_status(job)
+        status, record = _job_status(job, strict=True)
         if status in {'complete', 'error', 'stopped'}:
             return {'ok': True}
         if status == 'running':
             try:
                 process = psutil.Process(record['pid'])
                 children = process.children(recursive=True)
-                if _job_status(job)[1] != record:
+                if _job_status(job, strict=True)[1] != record:
                     raise HTTPException(409, "PB9 process ownership changed")
                 process.terminate()
                 for child in children:
@@ -427,7 +438,7 @@ def _start(job, cancel, automatic=False, *, loop_id=None):
                 if ready.is_file() and pid.is_file():
                     record = _read(pid)
                     if ready.read_text().strip() == str(record['pid']):
-                        publish_backtest_process('v9', job, record['pid'], record['create_time'], [str(runner), str(snapshot)])
+                        publish_backtest_process('v9', job, record['pid'], record['create_time'], [str(runner), str(snapshot)], identity=record)
                         ready.unlink(missing_ok=True)
                         return {'ok': True, 'pid': record['pid']}
                 if state.exists() or process is not None and process.poll() is not None:

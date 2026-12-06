@@ -14,18 +14,26 @@ SERVICE = "PassivbotRuntime"
 MAX_SOURCE_BYTES = 256 * 1024
 _SCHEMA_RE = re.compile(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
 _SCHEMA_GENERATIONS = {"8": "pb8", "9": "pb9"}
+RUNTIME_PROFILES = frozenset({'pb7', 'pb8', 'pb9', 'pb7_pb8', 'pb7_pb9', 'pb8_pb9', 'pb7_pb8_pb9'})
 
 
-def pb9_release_commit():
-    """Read the bounded public PB9 source pin shared by installer and cloud worker."""
-    path = Path(__file__).with_name('pb9_ref.txt')
+def release_commit(product: str) -> str:
+    """Read a bounded public source pin without following links or guessing a branch."""
+    if product not in {'pb8', 'pb9'}:
+        raise ValueError('Unsupported Passivbot release product')
+    path = Path(__file__).with_name(product + '_ref.txt')
     if path.is_symlink() or path.stat().st_size > 128:
-        raise ValueError('Invalid PB9 release pin file')
+        raise ValueError('Invalid Passivbot release pin file')
     with path.open(encoding='ascii') as handle:
         value = handle.read(128).strip()
     if not re.fullmatch(r'[0-9a-f]{40}', value):
-        raise ValueError('PB9 release pin must be a full Git commit')
+        raise ValueError('Passivbot release pin must be a full Git commit')
     return value
+
+
+def pb9_release_commit():
+    """Read the reviewed PB9 source pin shared by installer and cloud worker."""
+    return release_commit('pb9')
 
 
 def read_source_string_literal(source: str | bytes, name: str, *, source_name: str = "Passivbot source") -> str:

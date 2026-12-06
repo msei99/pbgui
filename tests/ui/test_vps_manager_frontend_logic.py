@@ -126,10 +126,10 @@ def test_add_vps_offers_pb8_live_only_profile() -> None:
     completion = _extract_function(source, "handleMessage")
     assert "(store.detail.config || {}).runtime_profile" in completion
     assert "(store.detail.status || {}).runtime_profile" in completion
-    assert "['pb7', 'pb8', 'pb7_pb8'].includes(configProfile)" in completion
-    assert "['pb8', 'pb7_pb8'].includes(runtimeProfile)" in completion
+    assert "['pb7', 'pb8', 'pb9', 'pb7_pb8', 'pb7_pb9', 'pb8_pb9', 'pb7_pb8_pb9'].includes(configProfile)" in completion
+    assert "runtimeProfile.split('_').filter(value => value === 'pb8' || value === 'pb9')" in completion
     assert "store.addForm.runtime_profile" not in completion
-    assert "Setup and PB8 Live installation successful." in source
+    assert "nativeRequested.map(value => value.toUpperCase()).join(' + ')" in source
 
 
 def test_legacy_runtime_shows_wheel_update_even_when_git_is_current() -> None:
@@ -367,6 +367,8 @@ def test_init_reply_without_host_reports_ui_tracking_error(data, previous_host):
     (None, "pb7", False), (None, "pb8", True), (None, "pb7_pb8", True),
     ("", "pb8", True), ("invalid", "pb8", True), ("invalid", "pb7", False),
     (None, None, False), ("invalid", "invalid", False),
+    ("pb9", "pb7", "PB9"), ("pb8_pb9", "pb7", "PB8 + PB9"),
+    ("pb7_pb8_pb9", "pb7", "PB8 + PB9"), (None, "pb7_pb9", "PB9"),
 ])
 @pytest.mark.parametrize("form_profile", ["pb7", "pb8", "pb7_pb8"])
 def test_setup_completion_uses_matching_host_profile(config_profile, status_profile, pb8, form_profile):
@@ -382,8 +384,9 @@ def test_setup_completion_uses_matching_host_profile(config_profile, status_prof
         if (caseData.status === null) delete message.data.status;
         handleMessage(message);
         assert.equal(store.pendingAutoSetupSwitch, null);
-        assert.deepEqual(notices.at(-1), [caseData.pb8
-          ? 'Setup and PB8 Live installation successful.' : 'Setup successful.', 'success']);
+        const nativeLabel = typeof caseData.pb8 === 'string' ? caseData.pb8 : caseData.pb8 ? 'PB8' : '';
+        assert.deepEqual(notices.at(-1), [nativeLabel
+          ? 'Setup and ' + nativeLabel + ' Live installation successful.' : 'Setup successful.', 'success']);
         assert.equal(store.hostname, 'started-host');
         assert.equal(store.view, 'vps');
         assert.equal(JSON.stringify(store.addForm), draft);
@@ -2201,7 +2204,7 @@ class TestVpsManagerFrontendLogic:
         source = HTML_PATH.read_text(encoding="utf-8")
         handle_message = _extract_function(source, "handleMessage")
 
-        assert "Setup and PB8 Live installation successful." in handle_message
+        assert "nativeRequested.map(value => value.toUpperCase()).join(' + ')" in handle_message
         assert "Starting PB8 Live installation" not in handle_message
         assert "activeCommand === 'vps-update-pb8'" not in handle_message
         assert "switchToVpsTaskLog(store.detail.hostname, 'vps-update-pb8'" not in handle_message

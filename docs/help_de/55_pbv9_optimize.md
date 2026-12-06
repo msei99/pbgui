@@ -1,5 +1,22 @@
 # PBv9 Optimize
 
+## Release-Migration und GPU-Ergebnisse
+
+**Migrate** bei einer gespeicherten älteren PB9-Konfiguration oder **V9** bei
+PB8-Konfigurationen/Pareto-Dateien zeigt den offiziellen Konverter, ohne das
+Original zu ändern. Ein aktives altes Verlustlimit kann eine ausdrücklich
+gewählte EMA-Gedächtnisspanne und Bestätigung erfordern. Den Bericht vor dem
+Öffnen des ungespeicherten Entwurfs prüfen. Strategie erneut backtesten und
+einen neuen Optimizer-Lauf starten; Checkpoints und Fitness können die additive
+Distanzformeländerung nicht überspringen.
+
+PB9 führt den nativen Optimizer aus. GPU-Ergebnisse bestimmen Bewertung und
+Selektion; das native partielle Szenario-Screening bleibt verfügbar. Unabhängige
+CPU-Prüfungen der Finalisten bleiben sinnvoll; AI Loops behalten die native
+CPU-Validierung. Ein abweichender Image-/Quellstand blockiert Cloud-Aufträge
+vor Zugangsdatenzugriff oder Mieterstellung. Bestehende Mieten behalten ihr
+gespeichertes Image.
+
 Neue GPU-/Vast-AI-Loops mit vollständig automatischer Population, Batchgröße,
 Suchkohorte und Dispatch-Grenze verwenden PB9s nativen **Max**-Modus statt des
 konservativen Template-Standards. Die Hardware-Abstimmung bestimmt die Werte;
@@ -425,7 +442,7 @@ es gibt keinen Rückfall auf ein PB8-Image. Ein lokaler Image-Build veröffentli
 nichts, mietet keine GPU und installiert nichts auf einem Host. Ein Test auf einer
 echten GPU ist nötig, bevor der Cloud-Ablauf als verifiziert gilt.
 
-GPU-Optimierung wurde bereits mit synthetischen Daten auf echter Hardware geprüft. Neue PB9-Performance-Tests verwenden **Pipeline-Protokoll 6** und benötigen ein passendes veröffentlichtes Worker-Image. Der veröffentlichte Worker `4c278756-official-v9-v1` unterstützt dieses Protokoll und hat die Offline-Protokollprüfungen bestanden; für dieses Image wurde keine neue physische GPU-Prüfung durchgeführt. Alte Protokoll-5-Messungen bleiben lesbar; ihr 128/256-Plateau gilt nicht als Hardware-Optimum.
+GPU-Optimierung wurde bereits mit synthetischen Daten auf echter Hardware geprüft. Neue PB9-Performance-Tests verwenden **Pipeline-Protokoll 6** und benötigen ein passendes veröffentlichtes Worker-Image. Der veröffentlichte Worker `ce9c2e4-official-v9-v1` unterstützt dieses Protokoll und hat die Offline-Protokollprüfungen bestanden; für dieses Image wurde keine neue physische GPU-Prüfung durchgeführt. Alte Protokoll-5-Messungen bleiben lesbar; ihr 128/256-Plateau gilt nicht als Hardware-Optimum.
 
 Die Standard-Batch-Reihe ist **128, 512, 1024, 2048, 4096, 6144, 8192**: natives Max, zunächst 128 behaltene Individuen und eine Suchkohorte entsprechend der angeforderten Batch-Größe. Die ganze Reihe wird trotz eines frühen Plateaus geprüft. Danach folgen Populationen 256, 512 und 1024 bei der besten Kohorte, soweit sie hineinpassen. Eigene Suchgrenzen ergeben eine begrenzte Reihe mit den CUDA-Übergangsgrößen in diesem Bereich. Gemessen wird Durchsatz, nicht die für Handelsqualität beste Population.
 
@@ -445,7 +462,7 @@ werden dabei nicht kopiert.
 Lokale Pfade werden durch geprüfte Paketpfade ersetzt. Exportiert werden die
 Trainingseingaben der ausgewählten Szenarien. Lokale Checkpoints verwenden
 lokales Resume; Cloud Requeue startet einen neuen Job. Der Worker ist auf den
-öffentlichen Stand `4c278756` gepinnt. Vor der Vorbereitung muss die lokale PB9-Quelle
+öffentlichen Stand `ce9c2e4` gepinnt. Vor der Vorbereitung muss die lokale PB9-Quelle
 dazu passen. Validate prüft dies vor der Konfigurationsvorbereitung; Queue lehnt Abweichungen vor dem Anlegen eines Jobs und vor dem Zugriff auf Vast-Zugangsdaten ab. Install PB9 / Update PB9 installiert standardmäßig denselben Release-Commit. Eine ausdrücklich gewählte andere Branch-Version bleibt lokal nutzbar, für Vast muss die Quelle übereinstimmen. Die bestehende Installation wird nicht automatisch aktualisiert.
 Ein lokaler Vorbereitungsbericht kann Cloud-Eingaben mit abweichender
 Datensatzidentität ablehnen. Die native Prüfung wird nicht umgangen.
@@ -520,7 +537,7 @@ gelten weiterhin. Ausdrücklich gewählte CPU-Zahlen bleiben unverändert.
 PB8-GPU-Vorbewertungen sind nicht direkt mit vollständigen PB9-GPU-Auswertungen
 vergleichbar.
 
-Der aktuelle Worker verwendet den offiziellen v9-Stand `4c278756` einschließlich des gemergten PR #2363, ohne zusätzlichen Passivbot-Vorbereitungspatch. Sauberer Quellstand, neu gebautes Rust-Modul, beide synthetischen Strategien und native CLI-/Kalibrierungsprotokolle sind offline geprüft. Für diesen Stand wurde kein neuer physischer GPU-Benchmark durchgeführt.
+Der aktuelle Worker verwendet den offiziellen v9-Stand `ce9c2e4` einschließlich des gemergten PR #2363, ohne zusätzlichen Passivbot-Vorbereitungspatch. Sauberer Quellstand, neu gebautes Rust-Modul, beide synthetischen Strategien und native CLI-/Kalibrierungsprotokolle sind offline geprüft. Für diesen Stand wurde kein neuer physischer GPU-Benchmark durchgeführt.
 
 Der frühere Worker `9004fcd7` enthielt die Altersauflösung numerischer Hyperliquid-Markt-IDs. Seine Offline-Alterstests und nativen CLI-/Cohort-Prüfungen waren bestanden. Ein synthetischer RTX-3060-Test mit vier
 Szenarien erreichte etwa 6,3 vollständige Kandidaten/s in einer aufgewärmten
@@ -639,3 +656,8 @@ Unter **Backtests** sortieren die Spalten nach ursprünglichen Messwerten und
 Zeitstempeln, unabhängig von Rundung, Dezimaltrennzeichen und Datumsformat.
 Fehlende Werte bleiben in beiden Richtungen am Ende; Neuladen erhält die Sortierung.
 Zahlen in dieser Tabelle verwenden die Browsereinstellung für Tausender- und Dezimaltrennzeichen.
+
+
+### Zuordnung lokaler Prozesse
+
+Neue Linux-Jobs bleiben nach Änderungen der Systemzeit korrekt zugeordnet. Verhindern ältere Records mit ausschließlich Zeitstempel oder nicht lesbare Prozessdaten eine sichere Prüfung, zeigt PBGui den Job weiterhin an und reserviert seine Kapazität. Stoppen, Neustarten und Löschen können dann wegen ungeklärter Prozesszuordnung mit HTTP 409 gesperrt sein. Ownership-Dateien nicht zur Umgehung löschen; den genauen Queue-Dateinamen behalten und die Prozessdiagnose prüfen. Bereits laufende alte Jobs erhalten keinen nachträglich erfundenen Kernel-Nachweis.

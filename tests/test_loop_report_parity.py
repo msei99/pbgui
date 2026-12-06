@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi import HTTPException
 
-from pb8_loop_observer import display_metrics, needs_observer_report
+from pb8_loop_observer import OBSERVER_SUMMARY_VERSION, display_metrics, needs_observer_report
 
 
 def test_native_report_metrics_keep_native_cagr_and_worst_drawdown():
@@ -31,7 +31,8 @@ def test_native_summary_recovery_is_bounded_and_does_not_requeue_pb8():
     job = {'status': 'complete', 'kind': 'observer_full_range', 'report_done': True,
            'config': {'config_version': 'v9.0.0'}}
     assert needs_observer_report(job)
-    assert not needs_observer_report({**job, 'metric_summary_version': 2})
+    assert needs_observer_report({**job, 'metric_summary_version': OBSERVER_SUMMARY_VERSION - 1})
+    assert not needs_observer_report({**job, 'metric_summary_version': OBSERVER_SUMMARY_VERSION})
     assert not needs_observer_report({**job, 'report_errors': 3})
     assert not needs_observer_report({**job, 'config': {'config_version': 'v8.6.0'}})
 

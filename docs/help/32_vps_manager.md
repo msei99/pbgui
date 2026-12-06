@@ -1,10 +1,32 @@
 # VPS Manager
 
+## Passivbot v9.0.0 release targets
+
+Normal **Install/Update PB8** uses the final v8.2.1 release commit, never the
+current `master` branch. PB9 uses its separately reviewed release pin. Version
+cards and update buttons compare with those same pins, including offline; a
+matching detached checkout is labelled **pinned**. A custom version selection
+remains explicit; a subsequent normal update returns to the approved release.
+
+Before replacing PB9, the updater stages the target wheel, matching Rust
+extension and source in a private environment and validates all managed live
+configs. An incompatible config blocks the update before runtime invalidation
+or bot stops. Migrate copies, review the changes and re-backtest them first.
+Ordinary PB9 policy edits wait until the update finishes; Cluster changes remain
+pending and reconcile automatically afterwards. Protective **panic**,
+**graceful_stop** and **tp_only** changes remain available. PB8-only updates do
+not block PB9 edits. Long staging work does not hold the live-config lock.
+Unchanged, valid runtimes still skip replacement and restarts.
+
+New VPS setup offers PB9 alone or in combination with PB7/PB8. Each generation
+has its own source and environment; all use the shared PBRun service. Existing
+masters retain their separate **Install PB9 / Update PB9** maintenance action.
+
 PB7, PB8 and PB9 updates compare the verified wheel contents with the installed Python and Rust files. An unchanged, valid runtime is reported as unchanged and does not reinstall dependencies or restart bots/PBRun. A missing deployment receipt or stopped PBRun alone does not force wheel replacement. Missing optional dependencies can be installed without reinstalling identical bot wheels. Changed or missing wheel files still require installation and validation; checks may prepare or transfer a cached bundle before reporting an unchanged runtime.
 
 The Wheel update warning verifies the installed source commit and Rust binary against the deployment receipt; it does not mean a new Passivbot version was published. Legacy flat and package-layout Rust copies are accepted together only when every copy matches the receipt. No files are removed to clear the indicator.
 
-The PB9 update button uses the same source and wheel status as its version card: orange when an update or runtime repair is required, green only when the runtime is ready and its source is verified current. An unavailable upstream comparison leaves the button neutral. Development revisions can share the same `v9.0.0.dev0` version number; compare the displayed commits. Colors update automatically on local masters and remote hosts.
+The PB9 update button uses the same source and wheel status as its version card: orange when an update or runtime repair is required, green only when the runtime is ready and its source is verified current. The reviewed release comparison is available offline. Development revisions can share the same `v9.0.0.dev0` version number; compare the displayed commits. Colors update automatically on local masters and remote hosts.
 
 While local-master details are loading, the sidebar shows **Loading local status...** instead of installation/update actions or cache warnings. Navigation remains available. Tasks and the actual cache status appear automatically when the details arrive, including after reloading the current view.
 
@@ -45,7 +67,7 @@ The main view shows a table with all servers (Master + VPS) and their current st
 | **PBGui / PBGui Branch / PBGui GitHub** | Installed version, branch, and whether it matches GitHub origin |
 | **PB7 / PB7 Branch / PB7 GitHub** | PB7 version, branch, and whether it matches GitHub origin. When PB7 is not installed, all three columns show **-** without a warning icon. |
 | **PB8 / PB8 Branch / PB8 GitHub** | PB8 version, branch, and whether it matches the current upstream PB8 revision |
-| **PB9 / PB9 Branch / PB9 GitHub** | PB9 version, Python version, branch/commit and comparison with the official `v9` branch. Uses the same wheel/runtime warnings as PB8. An absent PB9 installation shows **-**; a blocked installation keeps its warning. |
+| **PB9 / PB9 Branch / PB9 GitHub** | PB9 version, Python version, branch/commit and comparison with the reviewed PB9 release pin. Uses the same wheel/runtime warnings as PB8. An absent PB9 installation shows **-**; a blocked installation keeps its warning. |
 
 New PB9 columns appear automatically in previously saved table layouts. Existing hidden columns, sorting and selections are preserved. Running PB9 bots are included in the VPS bot count. GitHub comparisons use the monitor's background cache; opening this table does not fetch Git data.
 
@@ -75,7 +97,7 @@ The Master and VPS detail headers repeat PBGui, PB7, and PB8 version cards with 
 
 If a PB8 installation or update ends before validation, VPS Manager keeps the checkout visible but marks PB8 as unavailable. The Overview cell shows a red warning, the detail view displays **PB8 Update Required** with the recorded reason, and the dedicated **Update PB8** action is highlighted until a successful update removes the runtime-invalid marker.
 
-The normal **Update PB8** action intentionally returns PB8 to a detached checkout at the verified upstream `master` commit. When that detached commit exactly matches the verified upstream revision, VPS Manager labels it `master` instead of showing the low-level Git state as `unknown`. **PB8 Versions** can install a selected branch from the official repository or a fork configured on the controlling master.
+The normal **Update PB8** action intentionally returns PB8 to a detached checkout at the reviewed v8.2.1 release commit. When that detached commit exactly matches the verified upstream revision, VPS Manager labels it `pinned` instead of showing the low-level Git state as `unknown`. **PB8 Versions** can install a selected branch from the official repository or a fork configured on the controlling master.
 
 PB8 updates show one migration notice before starting, including combined PBGui/PB8 actions and bulk runtime updates that include PB8 hosts. After the update, open affected PB8 Run configs, review the marked migration changes and click **Save** to create and send the new config version. Old HSL configs may fail to restart until the updated host receives the migrated config. The v8.6 HSL migration removes yellow/orange tiers; re-backtest configs with active HSL. Optionally, update a VPS with no PB8 bots first, move bots there and save their migrated configs, then update the vacated VPS and repeat. The notice does not create an additional migration wizard or alter config versioning.
 
@@ -119,7 +141,7 @@ Sidebar actions:
 | **Update PBGui and PB7 / Update PBGui and PB8** | Update PBGui together with the selected runtime; combined PB7+PB8 hosts offer both actions |
 | **Update PBGui** | Update only PBGui |
 | **Install PB7 / Update PB7** | Install a missing PB7 runtime or update the existing PB7 checkout and virtualenv |
-| **Install PB8 / Update PB8** | Install PB8 from upstream `master`, or update the existing separate PB8 checkout and virtualenv |
+| **Install PB8 / Update PB8** | Install PB8 from the final v8.2.1 release pin, or update the existing separate PB8 checkout and virtualenv |
 | **Update Linux** | Run Linux package updates (optional reboot checkbox) |
 | **Reboot Master** | Restart the local server |
 | **Install or Update rustup** | Install or refresh the Rust toolchain |
@@ -200,7 +222,7 @@ In cluster mode, **Update PBGui** and PBGui branch switches on a VPS sync PBClus
 
 Combined PBGui/runtime updates defer their API restart through a transient systemd unit until the complete Ansible runner exits. The restart unit disables systemd's own environment expansion so Bash PID/start-time checks remain intact and cannot terminate a later PB7/PB8 install imported by the same playbook.
 
-PB7 branch management retains its remote and commit controls. **PB8 Versions** instead lists branches from the official Passivbot repository and any credential-free fork remotes configured on the controlling master. The table sorts all branches by the head commit's timestamp, newest first; it does not show CI or pull request status. If timestamps cannot be retrieved, dates show **Unknown** and names remain available. The installed branch is the initial selection when available. Choose the repository when that selector appears, search above the table, select a row, choose a commit, and click **Install PB8**. Search ignores letter case and covers the entire branch list across all pages; an exact name match appears first. Repository, branch, commit, search, and page survive browser reload. The controlling master resolves the branch head or pins the selected commit, builds or reuses its wheel, and transfers the verified bundle to the target; the target does not build Rust. Live status updates preserve the selection. Running normal **Update PB8** without a version selection still restores verified upstream `master`.
+PB7 branch management retains its remote and commit controls. **PB8 Versions** instead lists branches from the official Passivbot repository and any credential-free fork remotes configured on the controlling master. The table sorts all branches by the head commit's timestamp, newest first; it does not show CI or pull request status. If timestamps cannot be retrieved, dates show **Unknown** and names remain available. The installed branch is the initial selection when available. Choose the repository when that selector appears, search above the table, select a row, choose a commit, and click **Install PB8**. Search ignores letter case and covers the entire branch list across all pages; an exact name match appears first. Repository, branch, commit, search, and page survive browser reload. The controlling master resolves the branch head or pins the selected commit, builds or reuses its wheel, and transfers the verified bundle to the target; the target does not build Rust. Live status updates preserve the selection. Running normal **Update PB8** without a version selection still restores reviewed v8.2.1 release.
 
 PB8 version install requests are checked against those same repositories on the controlling master, including direct API requests. **PBGui Versions** saves the selected repository as the target checkout's `origin` after a successful install, so subsequent normal **Update PBGui** actions follow that repository and current branch. The official PBGui repository remains selectable even if the controlling master's `origin` points to a fork. For a fork installed before this behavior was added, select and install that version once more to save its source for later updates.
 
@@ -306,8 +328,8 @@ on the controlling PBGui master before changing the target PB8 checkout. Docker
 is not required. A new build needs Rust/Cargo 1.90.0, a C compiler, Python 3.12,
 package-download access and several GiB of temporary space on the build master.
 Completed builds are reused across hosts; four checked cache entries are retained.
-For a normal PB8 update, the controlling master resolves the official Passivbot
-`master` head itself. For **PB8 Versions**, it resolves the selected repository's
+For a normal PB8 update, the controlling master selects the final v8.2.1 commit
+from `pb8_ref.txt`. For **PB8 Versions**, it resolves the selected repository's
 branch head itself. The target must confirm that commit before
 any bot is stopped. The master creates its own source archive. A selected fork
 revision runs its build code as the controlling PBGui user. Repository choices
@@ -347,16 +369,23 @@ build tools for new source revisions.
 
 ### PB9 installation and updates
 
-The preflight fetch and guard both select `v9` for PB9 (`master` for PB8), for
-new and existing checkouts. If an older installer failed with “expected
-Passivbot v9, found v8”, update the controlling PBGui checkout to the corrected
-development revision before retrying **Install PB9**. The existing cloned PB9
-directory can remain in place; the retry checks it before switching source.
+The preflight fetch uses `master` for PB9 and `v8` for PB8, while both guards
+validate the explicit reviewed release commit for new and existing checkouts.
+Update the controlling PBGui before retrying an older failed installer. An
+existing cloned PB9 directory can remain; the retry validates it before changing source.
 
 Use **Master (local) → Install PB9 / Update PB9** or select a host and its
 **Install PB9 / Update PB9** action. The standalone Master Installer offers the
-same explicit PB9 mode. Fresh master installation still installs PB7/PB8;
-**Update PBGui and installed bots** includes PB9 only after it is configured.
+same explicit PB9 mode. For **Fresh/Reinstall Local Master** and **Remote Master
+VPS**, select **Bot runtimes** before starting. PB9 alone and every combination
+with PB7/PB8 are available; the default remains PB7 + PB8. The CLI asks for the
+same runtime profile (for example `pb9` or `pb8_pb9`). Only selected generations
+receive source checkouts, virtual environments, verified wheels and configuration
+paths. The preview follows the selection, which survives browser reload.
+Reinstall refuses to omit an already installed or configured generation; include
+it or use master maintenance. An existing PB9 checkout or environment must use **Install/Update PB9**, which
+performs the guarded configuration check. **Update PBGui and installed bots**
+includes PB9 only after it is configured.
 
 PB9 reuses the PB8 binary build, update lock and validation workflow. Its source
 is a sibling `pb9` directory and its environment is `venv_pb9`; neither may

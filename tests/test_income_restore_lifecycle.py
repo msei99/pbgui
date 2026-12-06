@@ -98,7 +98,8 @@ def client():
         finally:
             test_client.portal.call(PBApiServer._shutdown_requested_restart)
             assert not PBApiServer._api_restart_pending()
-            assert PBApiServer._server_restart_request == {}
+            assert PBApiServer._server_restart_request in ({}, {"state": "cancelled",
+                "reason": "API shutdown cancelled the pending restart."})
 
 
 @pytest.fixture
@@ -345,7 +346,8 @@ def test_restart_route_honors_restore_reason_and_releases_reservation(client, tm
         PBApiServer._restart_current_api_systemd_unit.assert_not_called()
         client.portal.call(PBApiServer._shutdown_requested_restart)
         assert not PBApiServer._api_restart_pending()
-        assert PBApiServer._server_restart_request == {}
+        assert PBApiServer._server_restart_request in ({}, {"state": "cancelled",
+                "reason": "API shutdown cancelled the pending restart."})
         PBApiServer._restart_current_api_systemd_unit.assert_not_called()
         with acquire_master_update_lock(tmp_path):
             pass

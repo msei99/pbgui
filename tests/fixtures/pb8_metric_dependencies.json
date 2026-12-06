@@ -1,5 +1,5 @@
 {
-    "reference_commit": "b9d6692ea41266ecb4ab81d40bb5e5baef29b50a",
+    "reference_commit": "15d6404f33bd5623d46a46e04ea694188ea7acea",
     "source_sha256": "88022745a0c1836bf1fece7ba5b38f69d85485fa8f5adc045bb30ed79c61f2b5",
     "metrics": [
         "adg",
@@ -993,5 +993,7 @@
                 "usd_hard_stop_restarts_per_year_short"
             ]
         }
-    }
+    },
+    "original_reference_commit": "b9d6692ea41266ecb4ab81d40bb5e5baef29b50a",
+    "derivation": "Retained gold outputs: config.hsl, config.metrics, optimization.gpu.metrics and metric_registry are byte-identical at original and verified revisions. See pb8_worker_oracle_alignment.json."
 }

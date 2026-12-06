@@ -221,3 +221,49 @@
     executable: "{{ pbgui_python }}"
   changed_when: false
   when: not pb8_wheel_match.runtime_current | bool
+
+- name: Stage isolated PB9 upgrade validator
+  copy:
+    src: "{{ playbook_dir }}/{{ item }}"
+    dest: "{{ pb8_wheel_remote_stage.path }}/{{ item }}"
+    mode: "0600"
+  loop:
+    - pb9_upgrade_guard.py
+    - pb9_config_helper.py
+    - pb8_wheels.py
+    - file_lock.py
+    - master_update_lock.py
+  when:
+    - passivbot_product | default('pb8') == 'pb9'
+    - not pb8_wheel_match.runtime_current | bool
+
+- name: Transfer verified PB9 source for target-runtime config validation
+  copy:
+    src: "{{ pb8_wheel_master_stage.path }}/source.tar"
+    dest: "{{ pb8_wheel_remote_stage.path }}/source.tar"
+    mode: "0600"
+  when:
+    - passivbot_product | default('pb8') == 'pb9'
+    - not pb8_wheel_match.runtime_current | bool
+
+- name: Validate managed PB9 live configs before runtime changes or bot stops
+  command:
+    argv:
+      - "{{ pbgui_python }}"
+      - "{{ pb8_wheel_remote_stage.path }}/pb9_upgrade_guard.py"
+      - --pbgdir
+      - "{{ pbgdir }}"
+      - --bundle
+      - "{{ pb8_wheel_remote_stage.path }}/bundle"
+      - --archive
+      - "{{ pb8_wheel_remote_stage.path }}/source.tar"
+      - --commit
+      - "{{ pb8_wheel_commit.stdout }}"
+      - --helper
+      - "{{ pb8_wheel_remote_stage.path }}/pb9_config_helper.py"
+      - --python
+      - "{{ (pb8venv ~ '/bin/python') if pb8_wheel_python.stat.exists else 'python3.12' }}"
+  changed_when: false
+  when:
+    - passivbot_product | default('pb8') == 'pb9'
+    - not pb8_wheel_match.runtime_current | bool

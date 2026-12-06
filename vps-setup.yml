@@ -25,10 +25,15 @@
     firewall_ssh_port: "{{ firewall_ssh_port }}"
     firewall_ssh_ips: "{{ firewall_ssh_ips }}"
     pb7_ref: "{{ lookup('file', playbook_dir + '/pb7_ref.txt') | trim }}"
-    install_pb7: "{{ (runtime_profile | default('pb7') | string | lower) in ['pb7', 'pb7_pb8'] }}"
-    install_pb8: "{{ (runtime_profile | default('pb7') | string | lower) in ['pb8', 'pb7_pb8'] }}"
+    install_pb7: "{{ 'pb7' in (runtime_profile | default('pb7') | string | lower).split('_') }}"
+    install_pb8: "{{ 'pb8' in (runtime_profile | default('pb7') | string | lower).split('_') }}"
+    install_pb9: "{{ 'pb9' in (runtime_profile | default('pb7') | string | lower).split('_') }}"
 
   tasks:
+    - name: Validate selected setup runtime profile before host changes
+      assert:
+        that: "(runtime_profile | default('pb7') | lower) in ['pb7', 'pb8', 'pb9', 'pb7_pb8', 'pb7_pb9', 'pb8_pb9', 'pb7_pb8_pb9']"
+
     - name: display facts
       debug:
         var: ansible_facts
@@ -367,8 +372,8 @@
     - name: Build enabled PBGui service list
       set_fact:
         pbgui_credential_capability_known: "{{ credential_active is defined and credential_active is not none }}"
-        pbgui_enabled_services: "{{ ['pbcluster', 'monitor-agent'] + (['pbrun'] if ((install_pb7 | bool) or (install_pb8 | bool)) else []) + (['pbcoindata'] if (credential_active | default(false) | default(false, true)) else []) }}"
-        systemd_units: "{{ ['pbgui-pbcluster.service', 'pbgui-monitor-agent.service'] + (['pbgui-pbrun.service'] if ((install_pb7 | bool) or (install_pb8 | bool)) else []) + (['pbgui-pbcoindata.service'] if (credential_active | default(false) | default(false, true)) else []) }}"
+        pbgui_enabled_services: "{{ ['pbcluster', 'monitor-agent', 'pbrun'] + (['pbcoindata'] if (credential_active | default(false) | default(false, true)) else []) }}"
+        systemd_units: "{{ ['pbgui-pbcluster.service', 'pbgui-monitor-agent.service', 'pbgui-pbrun.service'] + (['pbgui-pbcoindata.service'] if (credential_active | default(false) | default(false, true)) else []) }}"
 
     - name: apply VPS logging max bytes
       ini_file:
@@ -390,7 +395,7 @@
     
     - name: install and start PBGui systemd user services
       command:
-        argv: "{{ ['/bin/bash', install_dir + '/pbgui/setup/setup_systemd.sh', '--user', user, '--pbgui-dir', install_dir + '/pbgui', '--python', install_dir + '/venv_pbgui/bin/python', '--enable', pbgui_enabled_services | join(',')] + ([] if (pbgui_credential_capability_known or not ((install_pb7 | bool) or (install_pb8 | bool))) else ['--no-disable-excluded']) }}"
+        argv: "{{ ['/bin/bash', install_dir + '/pbgui/setup/setup_systemd.sh', '--user', user, '--pbgui-dir', install_dir + '/pbgui', '--python', install_dir + '/venv_pbgui/bin/python', '--enable', pbgui_enabled_services | join(',')] + ([] if pbgui_credential_capability_known else ['--no-disable-excluded']) }}"
       become: yes
       register: systemd_setup_result
       changed_when: "'changed=true' in (systemd_setup_result.stdout | default(''))"
@@ -458,6 +463,12 @@
         groups: pbgui_pb8_setup
       when: install_pb8 | bool
 
+    - name: Select this host for PB9 installation
+      add_host:
+        name: "{{ inventory_hostname }}"
+        groups: pbgui_pb9_setup
+      when: install_pb9 | bool
+
 - name: Install PB7 from controller wheels for selected setup profiles
   import_playbook: vps-update-pb7.yml
   vars:
@@ -467,3 +478,8 @@
   import_playbook: vps-update-pb8.yml
   vars:
     pb8_target_group: pbgui_pb8_setup
+
+- name: Install PB9 for selected setup profiles
+  import_playbook: vps-update-pb9.yml
+  vars:
+    pb8_target_group: pbgui_pb9_setup

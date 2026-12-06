@@ -166,3 +166,8 @@ The original PB8 bundle stays unchanged. Local JSON coin overrides are copied in
 After a new result conversion, PB9 retains this exact PB8 comparison reference. Open **Compare with PB8 source** on the completed PB9 result, or select both versions manually in PB9 Results using **All → Compare**. The existing comparison chart is reused.
 
 Archive Setup keeps stored tokens server-side. An empty token input retains the saved token; **Clear stored token** removes it explicitly. Native PB9 archive rows use their own result reader and queue; **Retest & Replace** and daily/weekly **Retest Schedules** also support native PB9 results. Enable native PB9 Autostart for unattended execution.
+
+
+### Local process ownership
+
+New Linux jobs remain correctly assigned after system-clock changes. If an older timestamp-only record or unreadable process metadata prevents safe verification, PBGui keeps the job visible and reserves its capacity. Stop, restart and deletion may report that ownership cannot be verified (HTTP 409). Do not delete ownership files to bypass this protection; retain the exact queue filename and inspect the process evidence. Already running legacy jobs are not retroactively upgraded to kernel proof.

@@ -40,17 +40,19 @@ def test_official_guard_fetches_generation_branch(tmp_path, monkeypatch, scope, 
                                *map(str, args)], env=env, check=True, capture_output=True, text=True).stdout.strip()
 
     upstream = tmp_path/'upstream'
-    git('init', '-q', '--initial-branch=master', upstream)
+    git('init', '-q', '--initial-branch=v8', upstream)
     (upstream/'src/config').mkdir(parents=True)
     commits = {}
-    for branch, version, schema in [('master', '8.2.0.dev0', 'v8.6.0'), ('v9', '9.0.0.dev0', 'v9.0.0')]:
-        if branch != 'master':
+    for branch, version, schema in [('v8', '8.2.1', 'v8.6.0'), ('master', '9.0.0', 'v9.0.0'), ('v9', '9.0.0.dev0', 'v9.0.0')]:
+        if branch != 'v8':
             git('-C', upstream, 'checkout', '-q', '-b', branch)
         (upstream/'src/passivbot_version.py').write_text(f'__version__ = "{version}"\n')
         (upstream/'src/config/schema.py').write_text(f'CONFIG_SCHEMA_VERSION = "{schema}"\n')
         git('-C', upstream, 'add', 'src')
         git('-C', upstream, 'commit', '-qm', branch)
         commits[branch] = git('-C', upstream, 'rev-parse', 'HEAD')
+        if branch == 'v8':
+            git('-C', upstream, 'tag', 'v8.2.1')
     # v9 HEAD may move after this PBGui release; the selected pin stays older.
     (upstream / 'new-v9-source.txt').write_text('new upstream revision\n')
     git('-C', upstream, 'add', 'new-v9-source.txt')
@@ -71,7 +73,7 @@ def test_official_guard_fetches_generation_branch(tmp_path, monkeypatch, scope, 
         context.update(wrapper['vars'])
     for key in ('passivbot_product', 'passivbot_major', 'passivbot_default_branch'):
         context[key] = render.from_string(play['vars'][key]).render(context)
-    context['pb8_target_commit'] = commits['v9'] if product == 'pb9' else ''
+    context['pb8_target_commit'] = commits['master'] if product == 'pb9' else commits['v8']
     suffix = 'for an existing checkout' if existing else 'for a new checkout'
     task = next(task for task in play['tasks']
                 if task.get('name', '').startswith('Fetch and verify selected official Passivbot')
@@ -82,9 +84,9 @@ def test_official_guard_fetches_generation_branch(tmp_path, monkeypatch, scope, 
     assert '--checkout' not in argv and '--stop-processes' not in argv
     result = subprocess.run(argv, env=env, capture_output=True, text=True, timeout=30)
     assert result.returncode == 0, result.stderr
-    branch = 'v9' if product == 'pb9' else 'master'
+    branch = 'master' if product == 'pb9' else 'v8'
     ref = f'refs/remotes/pbgui-pb7-pin/{branch}'
-    assert argv[argv.index('--ref')+1] == (commits['v9'] if product == 'pb9' else ref)
+    assert argv[argv.index('--ref')+1] == commits[branch]
     assert git('-C', checkout, 'rev-parse', ref) == branch_heads[branch]
     assert (git('-C', checkout, 'rev-parse', 'HEAD'), git('-C', checkout, 'status', '--porcelain')) == before
 
@@ -286,7 +288,7 @@ def test_pb9_playbooks_are_thin_profiles_of_verified_pb8_installer(scope):
     assert wrapper['import_playbook']==f'{scope}-update-pb8.yml'
     assert wrapper['vars']['runtime_product']=='pb9'
     shared=Path(f'{scope}-update-pb8.yml').read_text()
-    assert "'v9' if passivbot_product == 'pb9' else 'master'" in shared
+    assert "'master' if passivbot_product == 'pb9' else 'v8'" in shared
     assert 'pb9-runtime-invalid' in shared
     assert shared.index('Prepare central') < shared.index('Mark {{ passivbot_label }} runtime unavailable')
     assert shared.index('Validate centrally built') < shared.index('Save {{ passivbot_label }} runtime paths')

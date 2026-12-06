@@ -53,7 +53,8 @@ def test_runner_persists_pb8_cli_exit_status(tmp_path, monkeypatch) -> None:
         "released": True,
     }
     assert ready.read_text(encoding="utf-8") == f"{os.getpid()}\n"
-    assert json.loads(ownership.read_text(encoding="utf-8")) == {"pid": os.getpid(), "create_time": 123.0}
+    from linux_process_identity import capture_identity_fields
+    assert json.loads(ownership.read_text(encoding="utf-8")) == {"pid": os.getpid(), "create_time": 123.0, **capture_identity_fields(os.getpid())}
 
 
 def test_runner_persists_system_exit_status(tmp_path, monkeypatch) -> None:

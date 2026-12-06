@@ -734,8 +734,9 @@ def test_pb8_only_setup_enables_pbrun_and_unit_allows_managed_shutdown() -> None
     pb8_update = (ROOT_DIR / "vps-update-pb8.yml").read_text(encoding="utf-8")
     systemd_setup = (ROOT_DIR / "setup" / "setup_systemd.sh").read_text(encoding="utf-8")
 
-    assert "(['pbrun'] if ((install_pb7 | bool) or (install_pb8 | bool)) else [])" in playbook
-    assert "(['pbgui-pbrun.service'] if ((install_pb7 | bool) or (install_pb8 | bool)) else [])" in playbook
+    assert "['pbcluster', 'monitor-agent', 'pbrun']" in playbook
+    assert "'pbgui-pbrun.service'" in playbook
+    assert "['pbgui-pbcluster.service', 'pbgui-monitor-agent.service', 'pbgui-pbrun.service']" in playbook
     assert "KillSignal=SIGTERM" in systemd_setup
     assert 'write_unit "pbgui-pbrun.service" "PBGui PBRun Service" "PBRun.py" "" "process"' in systemd_setup
     assert "TimeoutStopSec=30" in systemd_setup

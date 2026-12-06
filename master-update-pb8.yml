@@ -9,7 +9,7 @@
     passivbot_product: "{{ runtime_product | default('pb8') }}"
     passivbot_major: "{{ 9 if passivbot_product == 'pb9' else 8 }}"
     passivbot_label: "{{ passivbot_product | upper }}"
-    passivbot_default_branch: "{{ 'v9' if passivbot_product == 'pb9' else 'master' }}"
+    passivbot_default_branch: "{{ 'master' if passivbot_product == 'pb9' else 'v8' }}"
     install_dir: "{{ pbgdir | dirname }}"
     pb8dir: "{{ install_dir }}/{{ passivbot_product }}"
     pb8venv: "{{ install_dir }}/venv_{{ passivbot_product }}"
@@ -19,7 +19,7 @@
     pb8_branch_switch: "{{ (pb8_branch | default('') | string | trim | length) > 0 }}"
     pb8_target_branch: "{{ pb8_branch | default(passivbot_default_branch) }}"
     pb8_source_branch_value: "{{ pb8_source_branch | default(pb8_target_branch) }}"
-    passivbot_release_commit: "{{ (lookup('file', playbook_dir + '/pb9_ref.txt') | trim) if passivbot_product == 'pb9' else '' }}"
+    passivbot_release_commit: "{{ lookup('file', playbook_dir + '/' + passivbot_product + '_ref.txt') | trim }}"
     pb8_target_commit: "{{ pb8_commit | default(passivbot_release_commit if not pb8_branch_switch else '', true) }}"
     pb8_remote_name_value: "{{ pb8_remote_name | default('origin') }}"
     pb8_remote_url_value: "{{ pb8_remote_url | default('') }}"
@@ -68,6 +68,18 @@
         path: "{{ pbgdir }}/data/locks"
         state: directory
         mode: "0700"
+
+    - name: Own PB9 live policy upgrade admission
+      # PB9 admission is independent of the shared binary-build owner.
+      block:
+        - name: Mark PB9 live policy upgrade admission
+          copy:
+            dest: "{{ pbgdir }}/data/locks/pb9-live-upgrade-active"
+            content: "PB9 runtime update {{ now(utc=True, fmt='%Y%m%d%H%M%S%f') }}\n"
+            mode: "0600"
+          changed_when: true
+          notify: Release PB9 live policy upgrade admission
+          when: passivbot_product == 'pb9'
 
     - name: Inspect existing {{ passivbot_label }} checkout
       stat:
@@ -367,6 +379,7 @@
       command:
         argv:
           - "{{ pb8venv }}/bin/python"
+          - -I
           - -m
           - pip
           - install
@@ -381,6 +394,7 @@
       command:
         argv:
           - "{{ pb8venv }}/bin/python"
+          - -I
           - -m
           - pip
           - install
@@ -467,6 +481,12 @@
         - pb8_git.stat.exists
 
   handlers:
+    - name: Release PB9 live policy upgrade admission
+      script:
+        cmd: "master_update_lock.py --release-pb9-admission {{ pbgdir | quote }}"
+        executable: "{{ pbgui_python }}"
+      failed_when: false
+
     - name: Release {{ passivbot_label }} update writer ownership
       file:
         path: "{{ install_dir }}/.pbgui-pb8-update-active"

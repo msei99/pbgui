@@ -57,11 +57,20 @@ def test_persisted_multi_day_intent_requires_verified_image(monkeypatch, feature
             validate_intent(intent, identifier)
 
 
-def test_candidate_worker_protocol_offline():
+def test_candidate_worker_protocol_offline(tmp_path):
     """Exercise the exact candidate source's independent guard and delta snapshot."""
     from pathlib import Path
     from setup.vast_gpu_benchmark.verify_rental_protocol import verify
-    verify(Path(__file__).resolve().parents[1] / 'setup/vast_gpu_benchmark/cloud_worker.py')
+    import json
+    import shutil
+    source = Path(__file__).resolve().parents[1] / 'setup/vast_gpu_benchmark'
+    receipt = json.loads((source / 'pb9_worker_release_v900.json').read_text())
+    worker = tmp_path / 'cloud_worker.py'
+    shutil.copy2(source / worker.name, worker)
+    (tmp_path / 'worker_candidate_rental_protocol.json').write_text(json.dumps({
+        'worker_source_sha256': receipt['build_inputs_sha256']['cloud_worker.py']
+    }, indent=4))
+    verify(worker)
 
 
 def test_rental_form_has_no_hardcoded_duration_ceiling():

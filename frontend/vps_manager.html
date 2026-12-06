@@ -7617,11 +7617,11 @@
             }
             if (pending.setupSeenRunning && setupStatus === 'successful') {
               const configProfile = String((store.detail.config || {}).runtime_profile || '');
-              const runtimeProfile = ['pb7', 'pb8', 'pb7_pb8'].includes(configProfile)
+              const runtimeProfile = ['pb7', 'pb8', 'pb9', 'pb7_pb8', 'pb7_pb9', 'pb8_pb9', 'pb7_pb8_pb9'].includes(configProfile)
                 ? configProfile : String((store.detail.status || {}).runtime_profile || '');
-              const pb8Requested = ['pb8', 'pb7_pb8'].includes(runtimeProfile);
+              const nativeRequested = runtimeProfile.split('_').filter(value => value === 'pb8' || value === 'pb9');
               store.pendingAutoSetupSwitch = null;
-              toast(pb8Requested ? 'Setup and PB8 Live installation successful.' : 'Setup successful.', 'success');
+              toast(nativeRequested.length ? 'Setup and ' + nativeRequested.map(value => value.toUpperCase()).join(' + ') + ' Live installation successful.' : 'Setup successful.', 'success');
               store.hostname = store.detail.hostname;
               store.view = 'vps';
               sendContext();
@@ -12549,8 +12549,12 @@
                   <option value='pb7'${String(form.runtime_profile || 'pb7') === 'pb7' ? ' selected' : ''}>PB7</option>
                   <option value='pb8'${String(form.runtime_profile || 'pb7') === 'pb8' ? ' selected' : ''}>PB8 Live only (no PB7)</option>
                   <option value='pb7_pb8'${String(form.runtime_profile || 'pb7') === 'pb7_pb8' ? ' selected' : ''}>PB7 + PB8</option>
+                  <option value='pb9'${form.runtime_profile === 'pb9' ? ' selected' : ''}>PB9 Live only</option>
+                  <option value='pb7_pb9'${form.runtime_profile === 'pb7_pb9' ? ' selected' : ''}>PB7 + PB9</option>
+                  <option value='pb8_pb9'${form.runtime_profile === 'pb8_pb9' ? ' selected' : ''}>PB8 + PB9</option>
+                  <option value='pb7_pb8_pb9'${form.runtime_profile === 'pb7_pb8_pb9' ? ' selected' : ''}>PB7 + PB8 + PB9</option>
                 </select>
-                <div class='field-help'>PB7 + PB8 installs both runtimes. PB8-only skips PB7, while both PB8 profiles enable the shared PBRun controller for live supervision.</div>
+                <div class='field-help'>Selected generations use separate runtimes and the shared PBRun controller. PB8 stays on v8.2.1; PB9 uses the reviewed v9 release.</div>
               </div>
               <div class='field'>
                 <label>Install Path</label>

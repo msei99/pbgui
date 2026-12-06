@@ -1,5 +1,20 @@
 # PBv9 Optimize
 
+## Release migration and GPU results
+
+Use **Migrate** on a saved older PB9 config, or **V9** on a PB8 config/Pareto
+record, to preview the official converter without changing the original.
+An active old realized-loss gate may require an explicit EMA memory span and
+acknowledgement. Review the report before opening the unsaved draft. Re-backtest
+the converted strategy and start a fresh optimization; old checkpoints and
+fitness do not carry across the additive-distance formula change.
+
+PB9 delegates optimization to the native backend. GPU results are authoritative
+for scoring and selection; native partial scenario screening remains available.
+Independent CPU finalist verification remains useful, and AI Loops retain their
+native CPU validation. An image/source mismatch blocks cloud admission before
+credentials or rental creation. Existing rentals retain their saved image.
+
 
 PB9 stagnation defaults are **32,768 completed candidates minimum**, **32,768 further candidates of patience**, and **0.2% relative hypervolume improvement**. They apply to new local and Vast starts, including AI proposals, when no explicit job settings are supplied. PB8 keeps its separate defaults. Rental budgets and deadlines still apply. Existing jobs and accepted approvals retain their frozen settings; no stopped run restarts automatically.
 
@@ -397,7 +412,7 @@ Missing or unverified images block rental; PB9 never falls back to a PB8 image.
 Building an image locally does not publish it, rent a GPU or deploy to a host.
 A physical GPU test is required before claiming a verified cloud execution path.
 
-GPU optimization has passed earlier synthetic hardware smoke tests. New PB9 performance tests use **pipeline protocol 6**, requiring a matching published worker image. The published `4c278756-official-v9-v1` worker supports this protocol and passed offline protocol checks; no new physical GPU qualification was performed for this image. Older protocol-5 measurements remain readable, but their 128/256 plateau is not used as a hardware optimum.
+GPU optimization has passed earlier synthetic hardware smoke tests. New PB9 performance tests use **pipeline protocol 6**, requiring a matching published worker image. The published `ce9c2e4-official-v9-v1` worker supports this protocol and passed offline protocol checks; no new physical GPU qualification was performed for this image. Older protocol-5 measurements remain readable, but their 128/256 plateau is not used as a hardware optimum.
 
 The default batch ladder is **128, 512, 1024, 2048, 4096, 6144, 8192**, using native Max, 128 retained survivors and a search cohort equal to the requested batch. The full ladder runs despite an early plateau. Then retained populations 256, 512 and 1024 are compared at the winning cohort where they fit. Custom search limits select a bounded ladder including the CUDA transition widths in that range. This measures throughput, not the best population for trading quality.
 
@@ -415,7 +430,7 @@ its worker-only candle path with the local PBGui Market Data directory. Custom
 source paths and the stored result files are preserved; no candles are copied.
 Host paths are replaced by verified bundle paths. Only the selected scenarios'
 training inputs are exported. Local checkpoints use local Resume; cloud Requeue
-starts a new job. The native worker is pinned to public source `4c278756`; the local
+starts a new job. The native worker is pinned to public source `ce9c2e4`; the local
 PB9 source must match that worker. Validate checks this before config preparation; Queue rejects a mismatch before creating a job or accessing Vast credentials. Standard Install PB9 / Update PB9 installs the same release-pinned commit. An explicitly selected different branch remains usable locally, but Vast requires the matching source. The existing local
 installation is not updated implicitly. An imported preparation report may reject
 cloud inputs when their dataset identity differs; the worker never bypasses
@@ -486,7 +501,7 @@ budget and duration limits still apply. Explicit CPU choices remain unchanged.
 PB8 GPU proxy rates
 are not directly comparable to complete PB9 GPU evaluations.
 
-The current worker pins official v9 source `4c278756`, including merged PR #2363, with no Passivbot preparation overlay. Clean source, rebuilt Rust identity, both synthetic strategies and native CLI/calibration protocols passed offline. No fresh physical GPU benchmark was performed for this revision.
+The current worker pins official v9 source `ce9c2e4`, including merged PR #2363, with no Passivbot preparation overlay. Clean source, rebuilt Rust identity, both synthetic strategies and native CLI/calibration protocols passed offline. No fresh physical GPU benchmark was performed for this revision.
 
 The earlier `9004fcd7` worker included the Hyperliquid numeric market-ID age fix and passed 36 offline candle-window, Rust backtest and GPU preparation tests plus native CLI/cohort probes. Its synthetic four-scenario RTX 3060 test measured about 6.3
 completed candidates/s in a warmed native Max cohort (population 128, explicit
@@ -593,3 +608,8 @@ including finished Loops previously marked as having no pending reports,
 without rerunning simulations. Finished PB9 reports are upgraded in bounded
 batches with one status write per batch. This is bounded to three failed read attempts.
 Holdout/Full Time Range results remain excluded from AI training decisions.
+
+
+### Local process ownership
+
+New Linux jobs remain correctly assigned after system-clock changes. If an older timestamp-only record or unreadable process metadata prevents safe verification, PBGui keeps the job visible and reserves its capacity. Stop, restart and deletion may report that ownership cannot be verified (HTTP 409). Do not delete ownership files to bypass this protection; retain the exact queue filename and inspect the process evidence. Already running legacy jobs are not retroactively upgraded to kernel proof.

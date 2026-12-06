@@ -26,6 +26,7 @@ from pathlib import Path, PurePath
 from shutil import copy2, rmtree, which
 from typing import Callable, Optional
 import psutil
+from linux_process_identity import (capture_identity_fields, identity_fields, process_record_matches, ProcessIdentityUncertain)
 import httpx
 import msgpack
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
@@ -301,10 +302,16 @@ class OptimizeWorker:
                     return record
                 except Exception:
                     record = record or self.engine._read_process_record(filename)
-                    if record and self.engine._process_matches(filename, record):
+                    verified = bool(record and self.engine._process_identity_evidence(filename, record)['status'] == 'verified')
+                    if verified:
                         self.engine._terminate_process(int(record['pid']))
                     elif process is not None:
-                        self.engine._terminate_process(process.pid)
+                        process.terminate()
+                        try:
+                            process.wait(timeout=5)
+                        except self.engine.subprocess.TimeoutExpired:
+                            process.kill()
+                            process.wait(timeout=5)
                     raise
             finally:
                 runtime_lease.release()
@@ -1058,10 +1065,10 @@ class OptimizeEngine:
             record = self._read_json(self._pid_file(filename))
             pid = int(record.get('pid') or 0)
             create_time = float(record.get('create_time') or 0.0)
-            if pid <= 0 or create_time <= 0:
+            if pid <= 0 or (create_time <= 0 and not identity_fields(record)):
                 return None
             owned_results = record.get('owned_results')
-            return {'pid': pid, 'create_time': create_time, 'owned_results': list(owned_results) if isinstance(owned_results, list) else []}
+            return {'pid': pid, 'create_time': create_time, 'owned_results': list(owned_results) if isinstance(owned_results, list) else [], **identity_fields(record)}
         except (RuntimeError, ValueError, TypeError):
             return None
 
@@ -1102,7 +1109,12 @@ class OptimizeEngine:
 
     def _process_matches(self, filename: str, record: dict) -> bool:
         """Use the same strict ownership predicate exposed by support diagnostics."""
-        return self._process_identity_evidence(filename, record)['status'] == 'verified'
+        evidence = self._process_identity_evidence(filename, record)
+        if evidence['status'] == 'unavailable' and evidence['reason'] not in {'process_missing', 'process_zombie', 'invalid_ownership'}:
+            self._log(self.SERVICE, 'Optimizer ownership unavailable; preserving its record', level='WARNING',
+                      meta={'reason': evidence['reason']})
+            raise self.HTTPException(409, 'Optimizer process ownership cannot be verified safely; record retained')
+        return evidence['status'] == 'verified'
 
     def _process_identity_evidence(self, filename: str, record: dict) -> dict:
         """Inspect exact runner markers without returning command-line values."""
@@ -1166,7 +1178,11 @@ class OptimizeEngine:
             # Retain bounded evidence before ownership is removed. A later support
             # read must not mistake the missing PID file for the original cause.
             try:
-                evidence = self._process_identity_evidence(filename, record or {})
+                evidence = self._process_identity_evidence(filename, record if record is not None else self._read_json(path))
+                if evidence['status'] == 'verified':
+                    raise self.HTTPException(409, 'Optimizer ownership is verified; record retained')
+                if evidence['status'] == 'unavailable' and evidence['reason'] not in {'process_missing', 'process_zombie', 'invalid_ownership'}:
+                    raise self.HTTPException(409, 'Optimizer process ownership is uncertain; record retained')
                 evidence['observed_at'] = self.time.time()
                 self._write_json(self._state_file(filename).with_suffix('.identity.json'), evidence)
             except (RuntimeError, OSError, ValueError, TypeError) as exc:
@@ -1179,7 +1195,12 @@ class OptimizeEngine:
     def _queue_status(self, data: dict) -> tuple[str, int | None]:
         filename = self._validate_name(str(data.get('filename') or ''))
         record = self._read_process_record(filename)
-        if record and self._process_matches(filename, record):
+        try:
+            if record and self._process_matches(filename, record):
+                return ('running', int(record['pid']))
+        except self.HTTPException as exc:
+            if exc.status_code != 409:
+                raise
             return ('running', int(record['pid']))
         if record:
             self._clear_stale_process_record(filename, record)
@@ -2048,7 +2069,12 @@ class OptimizeEngine:
                     data['snapshot_path'] = expected_snapshot
                     changed = True
                 record = self._read_process_record(filename)
-                live = bool(record and self._process_matches(filename, record))
+                try:
+                    live = bool(record and self._process_matches(filename, record))
+                except self.HTTPException as exc:
+                    if exc.status_code != 409:
+                        raise
+                    continue
                 if record and (not live):
                     self._clear_stale_process_record(filename, record)
                 if not live:
@@ -2092,7 +2118,13 @@ class OptimizeEngine:
                 except self.HTTPException:
                     continue
                 record = self._read_process_record(filename)
-                if record and self._process_matches(filename, record):
+                try:
+                    live = bool(record and self._process_matches(filename, record))
+                except self.HTTPException as exc:
+                    if exc.status_code != 409:
+                        raise
+                    continue
+                if live:
                     self._log(self.SERVICE, f'Preserved live orphan PB8 optimizer artifacts for {filename}', level='WARNING')
                     continue
                 for artifact in (self._pid_file(filename), self._state_file(filename), self._ready_file(filename), self._state_file(filename).with_suffix('.convergence.json'), self._state_file(filename).with_suffix('.convergence.forced.json'), self._state_file(filename).with_suffix('.identity.json')):
@@ -2879,6 +2911,8 @@ class OptimizeEngine:
             record = {'session_id': session_id, 'pid': int(raw['pid']), 'create_time': float(raw['create_time']), 'owner_pid': int(raw['owner_pid']), 'owner_create_time': float(raw['owner_create_time']), 'command': command, 'command_markers': command_markers, 'result_dir': str(raw['result_dir']), 'stage_root': str(raw['stage_root']), 'port': int(raw['port']), 'created_at': float(raw['created_at']), 'last_access': float(raw['last_access'])}
         except (KeyError, TypeError, ValueError):
             return None
+        record.update(identity_fields(raw))
+        record.update(identity_fields(raw, 'owner_'))
         if record['pid'] <= 0 or record['owner_pid'] <= 0 or (not 0 < record['port'] <= 65535):
             return None
         if not command or len(command) > 32 or len(command_markers) > 31:
@@ -2923,7 +2957,7 @@ class OptimizeEngine:
             raise RuntimeError('Invalid PB8 Pareto Dash session record')
         with self._dash_registry_lock():
             records = self._read_dash_registry_unlocked()
-            active_records = [item for item in records.values() if self._dash_owner_matches(item)]
+            active_records = [item for item in records.values() if self._dash_owner_active(item)]
             if session_id not in records and len(active_records) >= self._DASH_MAX_ACTIVE_SESSIONS:
                 raise RuntimeError('PB8 Pareto Dash session limit reached')
             records[session_id] = record
@@ -2947,16 +2981,33 @@ class OptimizeEngine:
             if len(command) != 9 or self.Path(command[2]).name != 'pareto_dash.py' or command != [command[0], *expected_markers] or (record.get('command_markers') != expected_markers) or (self.Path(self.os.path.abspath(str(record['stage_root']))) != expected_stage):
                 return False
             process = self.psutil.Process(int(record['pid']))
-            return abs(process.create_time() - float(record['create_time'])) <= 0.01 and [str(part) for part in process.cmdline()] == command
+            return [str(part) for part in process.cmdline()] == command and process_record_matches(record, process)
+        except ProcessIdentityUncertain as exc:
+            raise self.HTTPException(409, 'Dash process ownership is uncertain; record retained') from exc
+        except (self.psutil.AccessDenied, OSError) as exc:
+            raise self.HTTPException(409, 'Dash process evidence is unavailable; record retained') from exc
         except (IndexError, KeyError, self.psutil.Error, OSError, TypeError, ValueError):
             return False
 
     def _dash_owner_matches(self, record: dict) -> bool:
         try:
             process = self.psutil.Process(int(record['owner_pid']))
-            return abs(process.create_time() - float(record['owner_create_time'])) <= 0.01
+            return process_record_matches(record, process, 'owner_')
+        except ProcessIdentityUncertain as exc:
+            raise self.HTTPException(409, 'Dash process ownership is uncertain; record retained') from exc
+        except (self.psutil.AccessDenied, OSError) as exc:
+            raise self.HTTPException(409, 'Dash process evidence is unavailable; record retained') from exc
         except (KeyError, self.psutil.Error, OSError, TypeError, ValueError):
             return False
+
+    def _dash_owner_active(self, record: dict) -> bool:
+        """Reserve one slot for an uncertain owner without blocking other registry records."""
+        try:
+            return self._dash_owner_matches(record)
+        except self.HTTPException as exc:
+            if exc.status_code != 409:
+                raise
+            return True
 
     def _terminate_dash_record(self, record: dict) -> None:
         if not self._dash_process_matches(record):
@@ -3019,6 +3070,7 @@ class OptimizeEngine:
                     self._log(self.SERVICE, f'Refused to signal unverified PB8 Pareto Dash PID for {session_id}', level='WARNING')
             except Exception as exc:
                 self._log(self.SERVICE, f'Failed to stop PB8 Pareto Dash session {session_id}: {exc}', level='ERROR')
+                raise
         try:
             self._remove_dash_artifacts(session_id, record)
         except Exception as exc:
@@ -3033,8 +3085,8 @@ class OptimizeEngine:
         if not self._valid_dash_session_id(session_id):
             return
         with self._dash_lock:
-            session = self._dash_sessions.pop(session_id, None)
-            pending = self._dash_pending_sessions.pop(session_id, None)
+            session = self._dash_sessions.get(session_id)
+            pending = self._dash_pending_sessions.get(session_id)
         record = session or pending
         if record is None:
             try:
@@ -3042,6 +3094,11 @@ class OptimizeEngine:
             except Exception as exc:
                 self._log(self.SERVICE, f'Failed to inspect PB8 Pareto Dash registry for {session_id}: {exc}', level='WARNING')
         self._cleanup_dash_record(session_id, record)
+        with self._dash_lock:
+            if self._dash_sessions.get(session_id) is session:
+                self._dash_sessions.pop(session_id, None)
+            if self._dash_pending_sessions.get(session_id) is pending:
+                self._dash_pending_sessions.pop(session_id, None)
 
     def _stop_all_dash_sessions(self) -> None:
         with self._dash_lock:
@@ -3065,7 +3122,17 @@ class OptimizeEngine:
             self._log(self.SERVICE, f'Failed to load PB8 Pareto Dash recovery registry: {exc}', level='ERROR')
             records = {}
         local_records = {key: value for key, value in local_records.items() if value}
-        survivors = {session_id: record for session_id, record in records.items() if session_id not in local_records and self._dash_owner_matches(record)}
+        survivors = {}
+        for session_id, record in records.items():
+            if session_id in local_records:
+                continue
+            try:
+                if self._dash_owner_matches(record):
+                    survivors[session_id] = record
+            except self.HTTPException as exc:
+                if exc.status_code != 409:
+                    raise
+                survivors[session_id] = record
         for session_id, record in {**records, **local_records}.items():
             if session_id in survivors:
                 continue
@@ -3073,6 +3140,7 @@ class OptimizeEngine:
                 self._cleanup_dash_record(session_id, record, remove_registry=False)
             except Exception as exc:
                 self._log(self.SERVICE, f'Failed to recover PB8 Pareto Dash session {session_id}: {exc}', level='ERROR')
+                survivors[session_id] = record
         cache_root = self._dash_cache_root()
         if cache_root.is_dir() and (not cache_root.is_symlink()):
             for stage_root in cache_root.iterdir():
@@ -3093,7 +3161,7 @@ class OptimizeEngine:
             stale = [session_id for session_id, launched in self._dash_sessions.items() if launched['process'].poll() is not None or now - float(launched.get('last_access') or launched.get('created_at') or 0) > self._DASH_IDLE_TTL_SECONDS]
             known = {*self._dash_sessions, *self._dash_pending_sessions}
         try:
-            stale.extend((session_id for session_id, record in self._read_dash_registry().items() if session_id not in known and (not self._dash_owner_matches(record))))
+            stale.extend((session_id for session_id, record in self._read_dash_registry().items() if session_id not in known and (not self._dash_owner_active(record))))
         except Exception as exc:
             self._log(self.SERVICE, f'Failed to inspect PB8 Pareto Dash registry while reaping: {exc}', level='WARNING')
         for session_id in dict.fromkeys(stale):
@@ -3107,7 +3175,7 @@ class OptimizeEngine:
             raise self.HTTPException(status_code=400, detail='Invalid PB8 Pareto Dash session ID')
         self._reap_dash_sessions()
         try:
-            foreign_sessions = sum((1 for foreign_id, record in self._read_dash_registry().items() if foreign_id not in self._dash_sessions and self._dash_owner_matches(record)))
+            foreign_sessions = sum((1 for foreign_id, record in self._read_dash_registry().items() if foreign_id not in self._dash_sessions and self._dash_owner_active(record)))
         except Exception as exc:
             self._log(self.SERVICE, f'Failed to inspect PB8 Pareto Dash capacity: {exc}', level='WARNING')
             foreign_sessions = self._DASH_MAX_ACTIVE_SESSIONS
@@ -3168,8 +3236,12 @@ class OptimizeEngine:
                     if not self._dash_admission_open or session_id not in self._dash_pending_sessions:
                         raise self.HTTPException(status_code=503, detail='PB8 Pareto Dash is shutting down')
                 process = self.subprocess.Popen(command, **kwargs)
+            child_proof = capture_identity_fields(process.pid)
+            owner_proof = capture_identity_fields(self.os.getpid())
             now = self.time.time()
             session = {'session_id': session_id, 'pid': process.pid, 'create_time': self.psutil.Process(process.pid).create_time(), 'owner_pid': self.os.getpid(), 'owner_create_time': self.psutil.Process(self.os.getpid()).create_time(), 'command': command, 'command_markers': command[1:], 'result_dir': str(result_dir), 'proxy_root': proxy_root, 'port': port, 'process': process, 'stage_root': str(stage_root), 'created_at': now, 'last_access': now}
+            session.update(child_proof)
+            session.update({'owner_' + key: value for key, value in owner_proof.items()})
             with self._dash_lock:
                 if not self._dash_admission_open or session_id not in self._dash_pending_sessions:
                     raise self.HTTPException(status_code=503, detail='PB8 Pareto Dash is shutting down')
@@ -3255,7 +3327,7 @@ class OptimizeEngine:
         try:
             try:
                 record = launcher(filename, None, True)
-                self.publish_autostart_process(self.profile.text('v8'), filename, record['pid'], record['create_time'], [str(self.Path(self.PBGDIR) / self.profile.text('pb8_optimize_runner.py')), str(self._launch_config_file(filename).resolve())])
+                self.publish_autostart_process(self.profile.text('v8'), filename, record['pid'], record['create_time'], [str(self.Path(self.PBGDIR) / self.profile.text('pb8_optimize_runner.py')), str(self._launch_config_file(filename).resolve())], identity=record)
             except Exception as exc:
                 self.release_autostart(self.profile.text('v8'), filename)
                 transient = self._record_launch_failure(filename, exc)
@@ -4528,7 +4600,7 @@ class OptimizeEngine:
                                 observed_results.add(results_root / relative.parts[0])
                     if observed_results.difference(owned_results):
                         owned_results.update(observed_results)
-                        self._write_json(self._pid_file(filename), {'pid': record['pid'], 'create_time': record['create_time'], 'owned_results': sorted((str(path) for path in owned_results))})
+                        self._write_json(self._pid_file(filename), {'pid': record['pid'], 'create_time': record['create_time'], 'owned_results': sorted((str(path) for path in owned_results)), **identity_fields(record)})
                     if result_dir in owned_results:
                         raise self.HTTPException(status_code=409, detail=f"PB8 optimizer queue item '{filename}' owns result '{result_dir.name}'")
                     if not owned_results:

@@ -17,7 +17,7 @@ FROM %%BASE_IMAGE%% AS runtime
 RUN rm -rf /opt/passivbot /opt/pbgui/native-preparation /opt/pbgui/verify_native_preparation.py
 COPY --from=build /opt/passivbot /opt/passivbot
 COPY --from=build /tmp/pb9-wheels /tmp/pb9-wheels
-RUN python -m pip install --no-deps --force-reinstall /tmp/pb9-wheels/*.whl \
+RUN python -I -m pip install --no-deps --force-reinstall /tmp/pb9-wheels/*.whl \
     && rm -rf /tmp/pb9-wheels \
     && python -m pip check \
     && printf '%s\n' '%%REVISION%%' > /opt/pb8-revision \

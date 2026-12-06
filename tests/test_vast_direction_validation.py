@@ -80,7 +80,11 @@ def test_gold_source_matches_the_current_cloud_revision():
     """Changing the worker pin requires deliberate review of this direction contract."""
     from vast_jobs import IMAGE, REVISION
     from vast_config_validation import PROFILE_IMAGE, PROFILE_REVISION
-    assert CONTRACT['reference_commit'] == REVISION == PROFILE_REVISION
+    proof = json.loads((Path(__file__).parent / 'fixtures/pb8_worker_oracle_alignment.json').read_text())
+    assert CONTRACT['reference_commit'] == REVISION == PROFILE_REVISION == proof['verified_revision']
+    assert CONTRACT['original_reference_commit'] == proof['original_revision']
+    assert all(entry['match'] and entry.get('enforce_bounds_match', True)
+               for entry in proof['direction']['functions'])
     assert IMAGE == PROFILE_IMAGE
 
 

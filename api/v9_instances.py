@@ -45,6 +45,7 @@ from api.live_bundle_store import (
     validate_target as _validate_target,
 )
 from file_lock import advisory_file_lock
+from master_update_lock import MasterUpdateBusyError, pb9_update_active, require_runtime_update_idle, safe_pb9_mode_change
 from logging_helpers import human_log as _log
 from pb9_config import (
     MAX_DOCUMENT_BYTES,
@@ -172,7 +173,7 @@ def _assert_safe_root() -> Path:
 
 
 @contextmanager
-def _run_lock(*, clean: bool = True):
+def _run_lock(*, clean: bool = True, allow_control: bool = False):
     """Serialize complete PB9 bundle transactions across threads and processes."""
     root = _assert_safe_root()
     try:
@@ -180,6 +181,11 @@ def _run_lock(*, clean: bool = True):
     except RuntimeError as exc:
         raise HTTPException(status_code=409, detail="PB9 live storage must be a safe private directory") from exc
     with advisory_file_lock(root / ".write"):
+        try:
+            if not allow_control:
+                require_runtime_update_idle(root.parent.parent)
+        except MasterUpdateBusyError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
         if clean:
             for entry in root.glob(f"{_STAGE_PREFIX}*"):
                 if entry.is_symlink() or not entry.is_dir():
@@ -1039,7 +1045,7 @@ def _validate_save_config(name: str, config: Any, cancel_event) -> tuple:
 
 def _save(
     name: str, config: Any, *, expected_version: int | None, cancel_event,
-    create_only: bool = False, require_stopped: bool = False, activate: bool = False,
+    create_only: bool = False, require_stopped: bool = False, activate: bool = False, update_safe_control: bool = False,
 ) -> dict[str, Any]:
     """Validate natively, then back up and atomically publish one complete bundle."""
     name, native, pbgui, enabled_on, note, preferences, cluster = _validate_save_config(name, config, cancel_event)
@@ -1047,7 +1053,7 @@ def _save(
         expected_version = _coerce_version(pbgui.get("version"))
     operation = {}
 
-    with _run_lock() as root:
+    with (_run_lock(allow_control=True) if update_safe_control else _run_lock()) as root:
         target = root / name
         config_path = target / "config.json"
         if target.is_symlink() or config_path.is_symlink() or (target.exists() and not target.is_dir()):
@@ -1089,6 +1095,12 @@ def _save(
         }
         if cluster is not None:
             sidecar["cluster_managed"] = True
+        if update_safe_control and pb9_update_active(root.parent.parent):
+            old_native, old_gui = _read_bundle(target)
+            old_policy = {key: value for key, value in old_gui.items() if key != 'version'}
+            new_policy = {key: value for key, value in sidecar.items() if key != 'version'}
+            if old_policy != new_policy or not safe_pb9_mode_change(old_native, native):
+                raise HTTPException(409, 'Only risk-reducing forced modes may change during a PB9 update')
         stage = root / f"{_STAGE_PREFIX}{uuid.uuid4().hex}"
         parent_manifest_hash = ""
         if cluster is not None and existed:
@@ -1327,7 +1339,8 @@ def _op_forced_mode(args, body, cancel_event) -> dict[str, Any]:
         raise HTTPException(status_code=422, detail="live.modes must be an object")
     modes["long"] = mode
     modes["short"] = mode
-    result = _save(name, {**native, "pbgui": sidecar}, expected_version=sidecar["version"], cancel_event=cancel_event, activate=True)
+    result = _save(name, {**native, "pbgui": sidecar}, expected_version=sidecar["version"], cancel_event=cancel_event,
+                   activate=True, update_safe_control=mode is not None)
     _log(
         SERVICE,
         f"Set PB9 forced mode '{requested}' for all positions on '{name}' (v{result['version']})",

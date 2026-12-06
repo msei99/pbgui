@@ -8,6 +8,7 @@ import time
 from pathlib import Path
 
 import psutil
+from linux_process_identity import (capture_identity_fields, identity_fields, process_record_matches, ProcessIdentityUncertain)
 
 from file_lock import advisory_file_lock
 from pbgui_purefunc import PBGDIR
@@ -46,12 +47,12 @@ def _process_matches(payload: dict) -> bool:
         pid = int(payload.get("pid") or 0)
         create_time = float(payload.get("create_time") or 0.0)
         process = psutil.Process(pid)
-        if abs(process.create_time() - create_time) > 0.01:
-            return False
         command = [str(part) for part in process.cmdline()]
         markers = [str(marker) for marker in payload.get("command_markers") or [] if str(marker)]
-        return bool(markers) and all(marker in command for marker in markers)
-    except (ValueError, TypeError, psutil.NoSuchProcess, psutil.ZombieProcess, psutil.AccessDenied):
+        return bool(markers) and all(marker in command for marker in markers) and process_record_matches(payload, process)
+    except (psutil.AccessDenied, OSError) as exc:
+        raise ProcessIdentityUncertain('Process evidence is unavailable') from exc
+    except (ValueError, TypeError, psutil.NoSuchProcess, psutil.ZombieProcess):
         return False
 
 
@@ -59,7 +60,10 @@ def _claim_is_active(payload: dict | None) -> bool:
     if not payload:
         return False
     if payload.get("state") == "running":
-        return _process_matches(payload)
+        try:
+            return _process_matches(payload)
+        except ProcessIdentityUncertain:
+            return True  # Keep the slot while identity evidence is unavailable.
     if payload.get("state") != "pending":
         return False
     claimed_at = 0.0
@@ -68,9 +72,11 @@ def _claim_is_active(payload: dict | None) -> bool:
         owner_pid = int(payload.get("owner_pid") or 0)
         owner_create_time = float(payload.get("owner_create_time") or 0.0)
         owner = psutil.Process(owner_pid)
-        if abs(owner.create_time() - owner_create_time) <= 0.01:
+        if process_record_matches(payload, owner, 'owner_'):
             return True
-    except (ValueError, TypeError, psutil.NoSuchProcess, psutil.ZombieProcess, psutil.AccessDenied):
+    except (ProcessIdentityUncertain, psutil.AccessDenied, OSError):
+        return time.time() - claimed_at < _PENDING_TTL_SECONDS
+    except (ValueError, TypeError, psutil.NoSuchProcess, psutil.ZombieProcess):
         pass
     return time.time() - claimed_at < _PENDING_TTL_SECONDS
 
@@ -81,7 +87,7 @@ def _is_optimizer_command(command: list[str]) -> bool:
     names = [Path(part).name.lower() for part in parts]
     if "optimize.py" in names:
         return True
-    if "pb8_optimize_runner.py" in names and "optimize" in parts:
+    if any(name in names for name in ("pb8_optimize_runner.py", "pb9_optimize_runner.py")) and "optimize" in parts:
         return True
     return "optimize" in parts and any(name in {"passivbot", "passivbot.exe"} for name in names)
 
@@ -93,7 +99,7 @@ def _optimizer_process_running() -> bool:
             command = process.info.get("cmdline") or []
             if _is_optimizer_command(command):
                 return True
-        except (psutil.NoSuchProcess, psutil.ZombieProcess, psutil.AccessDenied):
+        except (psutil.NoSuchProcess, psutil.ZombieProcess):
             continue
     return False
 
@@ -115,6 +121,7 @@ def claim_autostart(version: str, job_id: str) -> bool:
             "claimed_at": time.time(),
             "owner_pid": os.getpid(),
             "owner_create_time": owner.create_time(),
+            **{"owner_" + key: value for key, value in capture_identity_fields(owner.pid).items()},
         }
         atomic_write_private_text(_state_path(), json.dumps(payload, indent=4) + "\n")
         return True
@@ -126,6 +133,7 @@ def publish_autostart_process(
     pid: int,
     create_time: float,
     command_markers: list[str],
+    *, identity: dict | None = None,
 ) -> None:
     """Replace a pending claim with the detached optimizer's verified identity."""
     ensure_private_directory(_state_root())
@@ -141,6 +149,7 @@ def publish_autostart_process(
             "create_time": float(create_time),
             "command_markers": [str(marker) for marker in command_markers],
             "published_at": time.time(),
+            **identity_fields(identity or {}),
         }
         if not _process_matches(payload):
             raise RuntimeError("Automatic optimizer process identity could not be verified")

@@ -121,18 +121,22 @@ def test_probe_failures_remain_distinguishable(local_optimizer, monkeypatch, fai
 
 
 def test_retained_identity_survives_ownership_cleanup(local_optimizer):
-    """Future support reads retain the mismatch after the existing queue cleanup removes its PID."""
+    """Legacy timestamp uncertainty blocks cleanup and retains the original owner record."""
+    from fastapi import HTTPException
     engine, filename, _, service, version = local_optimizer
-    engine._pid_file(filename).write_text(json.dumps({'pid': 1234, 'create_time': 49.0}))
-    engine._clear_stale_process_record(filename, {'pid': 1234, 'create_time': 49.0})
-    assert not engine._pid_file(filename).exists()
+    path = engine._pid_file(filename)
+    path.write_text(json.dumps({'pid': 1234, 'create_time': 49.0}))
+    before = path.read_bytes()
+    with pytest.raises(HTTPException) as caught:
+        engine._clear_stale_process_record(filename, {'pid': 1234, 'create_time': 49.0})
+    assert caught.value.status_code == 409
+    assert path.read_bytes() == before
     result = service.support_tools.optimizer_evidence(OWNER, version, filename)
-    assert result['process_identity']['reason'] == 'ownership_missing_or_invalid'
-    retained = result['records']['last_ownership_removal']
-    assert retained['reason'] == 'create_time_mismatch'
-    assert retained['recorded_create_time'] == 49.0
-    assert retained['process_create_time'] == 50.0
-    assert retained['observed_at'] > 0
+    assert result['process_identity']['reason'] == 'legacy_identity_uncertain'
+    assert result['process_identity']['status'] == 'unavailable'
+    assert result['process_identity']['recorded_create_time'] == 49.0
+    assert result['process_identity']['process_create_time'] == 50.0
+    assert not engine._state_file(filename).with_suffix('.identity.json').exists()
 
 
 def test_reconciliation_preserves_current_evidence_and_removes_orphans(local_optimizer, monkeypatch):

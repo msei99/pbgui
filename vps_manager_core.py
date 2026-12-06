@@ -17,12 +17,24 @@ import paramiko
 from file_lock import advisory_file_lock
 from logging_helpers import append_managed_transcript_line, human_log as _log, rotate_managed_log_before_open
 from master_update_lock import acquire_master_update_lock, recover_orphaned_pb8_update_writer
+from passivbot_runtime import RUNTIME_PROFILES
 from master.cluster_ssh_keys import ensure_local_cluster_ssh_material
 from pbgui_purefunc import load_ini, pb7dir, pb7venv, save_ini
 from vps_inventory_store import delete_inventory_path, mutate_inventory_json, write_inventory_json, write_versioned_inventory_json
 
 PBGDIR = Path(__file__).resolve().parent
 SERVICE = "VPSManager"
+
+
+def _runtime_profile_after_update(profile: str, command: str) -> str:
+    """Preserve all installed generations when an explicit runtime install succeeds."""
+    products = set(profile.split('_')) if profile in RUNTIME_PROFILES else {'pb7'}
+    product = {'vps-update-pb7': 'pb7', 'vps-update-pb': 'pb7',
+               'vps-update-pb8': 'pb8', 'vps-update-pbgui-pb8': 'pb8',
+               'vps-update-pb9': 'pb9'}.get(command)
+    if product:
+        products.add(product)
+    return '_'.join(sorted(products))
 PB7DIR = pb7dir()
 PB7VENV = pb7venv()
 TASK_LOG_HISTORY_DEFAULT = 10
@@ -413,7 +425,7 @@ class VPS:
             self.private_key_file = config["private_key_file"]
         if "remote_pbgui_dir" in config:
             self.remote_pbgui_dir = config["remote_pbgui_dir"]
-        if str(config.get("runtime_profile") or "").strip().lower() in {"pb7", "pb8", "pb7_pb8"}:
+        if str(config.get("runtime_profile") or "").strip().lower() in RUNTIME_PROFILES:
             self.runtime_profile = str(config["runtime_profile"]).strip().lower()
 
     def is_vps_in_hosts(self):
@@ -888,9 +900,7 @@ PY"""
             current["last_update"] = completed_at or current.get("last_update") or datetime.now().strftime("%Y-%m-%d %H:%M:%S")
             if status == "successful":
                 profile = str(current.get("runtime_profile") or "pb7")
-                if ((current.get("command") in {"vps-update-pb7", "vps-update-pb"} and profile == "pb8")
-                        or (current.get("command") in {"vps-update-pb8", "vps-update-pbgui-pb8"} and profile == "pb7")):
-                    current["runtime_profile"] = "pb7_pb8"
+                current["runtime_profile"] = _runtime_profile_after_update(profile, str(current.get("command") or ''))
             current["_revision"] = int(current.get("_revision") or 0) + 1
             saved.update(current)
             return True, current
@@ -917,10 +927,7 @@ PY"""
         self.last_update = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         if str(self.update_status or "") == "successful":
             profile = str(self.runtime_profile or "pb7")
-            if self.command in {"vps-update-pb7", "vps-update-pb"} and profile == "pb8":
-                self.runtime_profile = "pb7_pb8"
-            elif self.command in {"vps-update-pb8", "vps-update-pbgui-pb8"} and profile == "pb7":
-                self.runtime_profile = "pb7_pb8"
+            self.runtime_profile = _runtime_profile_after_update(profile, self.command)
         self.save()
         _cleanup_runner_private_data_dir(private_data_dir or self.privat_data_dir or f"{self.path}/tmp")
 

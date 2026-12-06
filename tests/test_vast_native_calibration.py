@@ -257,7 +257,7 @@ def test_native_profile_application_preserves_explicit_settings(tmp_path, monkey
     result = resolve_gpu_settings(config, state, {})
     assert bool(result['calibration_profile_id']) == applied
     assert config['optimize']['gpu']['max_dispatch_candidate_bars'] == 777
-    assert config['optimize']['population_size'] == (128 if population is None and batch is None and mode == 'conservative' else population)
+    assert config['optimize']['population_size'] == population  # Unmeasured native Auto stays Auto.
     assert config['optimize']['gpu']['batch_size'] == (4096 if applied else batch)
     if applied:
         # Matching JSON fingerprints cannot compensate for missing or mismatched

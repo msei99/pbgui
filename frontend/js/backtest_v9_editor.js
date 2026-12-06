@@ -246,8 +246,8 @@
     if (previousReport) previousReport.remove();
     if (window._nativeMigrationReport && window.editingConfig === '__new__') {
       var report = document.createElement('details'); report.id = 'bt9-migration-report';
-      var summary = document.createElement('summary'); summary.textContent = 'PB8 → PB9 migration report';
-      var explanation = document.createElement('p'); explanation.textContent = 'Official best-effort conversion. Review inferred settings before saving or running the backtest.';
+      var summary = document.createElement('summary'); summary.textContent = 'PB9 migration report';
+      var explanation = document.createElement('p'); explanation.textContent = 'Official best-effort conversion. Review inferred settings, re-backtest the policy and start a fresh optimization before live use.';
       var text = document.createElement('pre'); text.style.whiteSpace = 'pre-wrap'; text.style.overflowWrap = 'anywhere';
       text.textContent = JSON.stringify(window._nativeMigrationReport, null, 2);
       report.append(summary, explanation, text);

@@ -35,6 +35,7 @@ from master_update_lock import (
 )
 from secure_files import atomic_write_private_text, ensure_private_directory
 from pb8_gpu_install import pb8_gpu_extras
+from passivbot_runtime import RUNTIME_PROFILES, release_commit
 import pb8_wheels
 
 from .ssh import SSHConnection
@@ -200,6 +201,43 @@ def normalize_local_install_dir(value: str) -> str:
     return normalized
 
 
+def _runtime_products(profile: str) -> tuple[str, ...]:
+    """Validate an explicit install selection and retain stable generation order."""
+    if profile not in RUNTIME_PROFILES:
+        raise ValueError("Select a valid PB7/PB8/PB9 runtime profile.")
+    return tuple(profile.split("_"))
+
+
+def _validate_fresh_master_targets(install_dir: Path, profile: str) -> None:
+    """Refuse a fresh install that would drop or bypass an existing runtime."""
+    selected = _runtime_products(profile)
+    cfg = configparser.ConfigParser(interpolation=None)
+    path = install_dir / "pbgui" / "pbgui.ini"
+    try:
+        if path.is_symlink():
+            raise OSError("Symlink configuration")
+        if path.exists():
+            with path.open(encoding="utf-8") as handle:
+                cfg.read_file(handle)
+    except (OSError, UnicodeError, configparser.Error):
+        raise RuntimeError("Existing PBGui configuration cannot be read safely. Use master maintenance.") from None
+    for product in ("pb7", "pb8", "pb9"):
+        configured = any(cfg.get("main", f"{product}{suffix}", fallback="").strip() for suffix in ("dir", "venv"))
+        targets = (install_dir / product, install_dir / f"venv_{product}")
+        exists = configured or any(target.exists() or target.is_symlink() for target in targets)
+        if exists and product == "pb9":
+            raise RuntimeError("PB9 already exists. Use Install/Update PB9 for the guarded update path.")
+        if exists and product not in selected:
+            raise RuntimeError(f"{product.upper()} already exists but is not selected. Include it or use master maintenance.")
+        if product in selected:
+            expected = {"dir": install_dir / product, "venv": install_dir / f"venv_{product}" / "bin" / "python"}
+            custom = any(value and Path(value).expanduser() != target
+                         for suffix, target in expected.items()
+                         if (value := cfg.get("main", f"{product}{suffix}", fallback="").strip()))
+            if custom or any(target.is_symlink() for target in targets):
+                raise RuntimeError(f"{product.upper()} uses custom install paths. Use master maintenance to preserve runtime ownership.")
+
+
 @dataclass
 class LocalMasterConfig:
     """Local master installation settings."""
@@ -211,12 +249,14 @@ class LocalMasterConfig:
     pbgui_bind_host: str = "127.0.0.1"
     pbgui_port: int = 8000
     start_services: bool = True
+    runtime_profile: str = "pb7_pb8"
 
     @classmethod
     def from_mapping(cls, data: dict) -> "LocalMasterConfig":
         """Build local config from web/CLI input."""
         return cls(
             install_dir=str(data.get("install_dir") or default_local_install_dir()).strip(),
+            runtime_profile=str(data.get("runtime_profile", "pb7_pb8")).strip(),
             local_sudo_password=str(data.get("local_sudo_password") or ""),
             master_name=str(data.get("master_name") or data.get("hostname") or default_local_master_name()).strip(),
             pbgui_password=str(data.get("pbgui_password") or generate_pbgui_password()),
@@ -227,6 +267,7 @@ class LocalMasterConfig:
 
     def validate(self) -> None:
         """Validate local install settings."""
+        _runtime_products(self.runtime_profile)
         self.install_dir = normalize_local_install_dir(self.install_dir)
         if not self.master_name:
             raise ValueError("Master name is required.")
@@ -305,6 +346,7 @@ class RemoteMasterConfig:
     confirm_fresh_host: bool = False
     accept_unknown_host: bool = False
     accepted_host_key_fingerprint: str = ""
+    runtime_profile: str = "pb7_pb8"
 
     @classmethod
     def from_mapping(cls, data: dict) -> "RemoteMasterConfig":
@@ -323,6 +365,7 @@ class RemoteMasterConfig:
         install_dir = normalize_remote_install_dir(str(data.get("install_dir") or ""), target_user)
         return cls(
             remote_host=str(data.get("remote_host") or "").strip(),
+            runtime_profile=str(data.get("runtime_profile", "pb7_pb8")).strip(),
             ssh_port=int(data.get("ssh_port") or 22),
             login_mode=login_mode,
             ssh_username=ssh_username,
@@ -347,6 +390,7 @@ class RemoteMasterConfig:
 
     def validate(self) -> None:
         """Validate required settings."""
+        _runtime_products(self.runtime_profile)
         if not self.remote_host:
             raise ValueError("Remote host is required.")
         if self.login_mode not in {"root", "sudo"}:
@@ -523,16 +567,28 @@ def _install_master_wheel(
                   "--dest", bundle, "--find-links", bundle, requirement], log, timeout=1800)
     _run_command([python, wheel_tool, "capacity", "--product", product,
                   "--bundle", bundle, "--repo", repo], log)
-    _run_command([python, "-m", "pip", "install", "--no-index", "--only-binary=:all:",
+    _run_command([python, "-I", "-m", "pip", "install", "--no-index", "--only-binary=:all:",
                   "--find-links", bundle, requirement], log, timeout=1800)
     if not comparison['wheels_match']:
-        _run_command([python, "-m", "pip", "install", "--no-index", "--only-binary=:all:",
+        _run_command([python, "-I", "-m", "pip", "install", "--no-index", "--only-binary=:all:",
                       "--no-deps", "--force-reinstall", *dict.fromkeys(
                           [bundle / manifest["python_wheel"], bundle / manifest["rust_wheel"]])], log, timeout=1800)
     shutil.copy2(bundle / "Cargo.lock", repo / "passivbot-rust" / "Cargo.lock")
     _run_command([python, wheel_tool, "runtime", "--product", product, "--bundle", bundle,
                   "--repo", repo, "--commit", commit, "--receipt", receipt], log)
     _run_command([venv / "bin" / "passivbot", "--help"], log)
+
+
+def install_uploaded_master_runtime(product: str, install_dir: Path, bundle: Path, commit: str,
+                                    log: LogCallback) -> None:
+    """Install an uploaded, source-bound bundle with the local master's checks."""
+    if product not in {"pb7", "pb8", "pb9"}:
+        raise ValueError("Invalid runtime product")
+    manifest = pb8_wheels.verify_bundle(bundle, commit, product=product)
+    _install_master_wheel(product, install_dir / product, install_dir / f"venv_{product}",
+                          install_dir / "pbgui", commit, bundle, manifest, log)
+    if product == "pb8":
+        _validate_pb8_install(install_dir / product, install_dir / f"venv_{product}", log)
 
 
 def _clone_installer_wheel_source(product: str, stage: Path, log: LogCallback) -> Path:
@@ -543,16 +599,12 @@ def _clone_installer_wheel_source(product: str, stage: Path, log: LogCallback) -
                       "https://github.com/enarjord/passivbot.git", repo], log, timeout=900)
         _run_command(["git", "-C", repo, "fetch", "origin", PB7_PINNED_COMMIT], log, timeout=900)
         _run_command(["git", "-C", repo, "checkout", "--detach", PB7_PINNED_COMMIT], log)
-    elif product == 'pb9':
-        from passivbot_runtime import pb9_release_commit
-        commit = pb9_release_commit()
+    else:
+        commit = release_commit(product)
         _run_command(["git", "init", repo], log)
         _run_command(["git", "-C", repo, "fetch", "--depth", "1",
                       "https://github.com/enarjord/passivbot.git", commit], log, timeout=900)
         _run_command(["git", "-C", repo, "checkout", "--detach", "FETCH_HEAD"], log)
-    else:
-        _run_command(["git", "clone", "--filter=blob:none", "--depth", "1", "--branch",
-                      "master", "https://github.com/enarjord/passivbot.git", repo], log, timeout=900)
     verify_passivbot_major(repo, {"pb7": 7, "pb8": 8, "pb9": 9}[product])
     return repo
 
@@ -683,9 +735,15 @@ def _ensure_git_checkout(
     if (target / ".git").exists():
         log(f"Updating existing checkout: {target}")
         if revision:
-            fetch_passivbot_ref(target, repo_url, ref=revision)
+            fetch_passivbot_ref(target, repo_url, branch='v8' if expected_major == 8 else 'master', ref=revision)
             if expected_major is not None:
                 verify_passivbot_major(target, expected_major, ref=revision)
+                # Refuse tracked user changes before an installer can stop services.
+                # Wheel-managed Cargo.lock is the only reviewed reset exception.
+                dirty = _git_output(target, 'diff', '--name-only', 'HEAD')
+                if any(path != 'passivbot-rust/Cargo.lock' for path in dirty.splitlines()):
+                    raise RuntimeError('Passivbot has tracked changes; refusing to overwrite them')
+                _run_command(['git', 'restore', '--source=HEAD', '--', 'passivbot-rust/Cargo.lock'], log, cwd=target)
             _run_command(["git", "checkout", "--detach", revision], log, cwd=target)
             return
         if branch:
@@ -750,12 +808,11 @@ def _write_pbgui_config(config: LocalMasterConfig, install_dir: Path, pbgui_dir:
     cfg = configparser.ConfigParser()
     cfg["main"] = {
         "pbname": config.master_name,
-        "pb7dir": str(install_dir / "pb7"),
-        "pb7venv": str(install_dir / "venv_pb7" / "bin" / "python"),
-        "pb8dir": str(install_dir / "pb8"),
-        "pb8venv": str(install_dir / "venv_pb8" / "bin" / "python"),
         "role": "master",
     }
+    for product in _runtime_products(config.runtime_profile):
+        cfg["main"][f"{product}dir"] = str(install_dir / product)
+        cfg["main"][f"{product}venv"] = str(install_dir / f"venv_{product}" / "bin" / "python")
     cfg["api_server"] = {"host": config.pbgui_bind_host, "port": str(config.pbgui_port)}
     cfg["coinmarketcap"] = {"fetch_limit": "1000", "fetch_interval": "4"}
     path = pbgui_dir / "pbgui.ini"
@@ -967,10 +1024,12 @@ def inspect_local_master_install(install_dir_value: str) -> dict[str, object]:
     pb7_python_text = str(cfg.get("main", "pb7venv", fallback="") or "").strip()
     pb7_dir = Path(pb7_dir_text).expanduser() if pb7_dir_text else None
     pb7_python = Path(pb7_python_text).expanduser() if pb7_python_text else None
-    if pb7_dir is None or not pb7_dir.is_absolute() or not (pb7_dir / ".git").is_dir():
+    pb7_configured = bool(pb7_dir_text or pb7_python_text or (install_dir / "pb7").exists() or (install_dir / "venv_pb7").exists())
+    if pb7_configured and (pb7_dir is None or not pb7_dir.is_absolute() or not (pb7_dir / ".git").is_dir()):
         update_all_errors.append("Configured PB7 checkout is missing or invalid.")
     if pb7_python is None or not pb7_python.is_absolute() or pb7_python.parent.name != "bin" or not pb7_python.is_file():
-        update_all_errors.append("Configured PB7 virtualenv Python is missing or invalid.")
+        if pb7_configured:
+            update_all_errors.append("Configured PB7 virtualenv Python is missing or invalid.")
         pb7_venv = None
     else:
         pb7_venv = pb7_python.parent.parent
@@ -1030,6 +1089,10 @@ def inspect_local_master_install(install_dir_value: str) -> dict[str, object]:
             "role": role,
             "pbgui_python": str(pbgui_python) if pbgui_python is not None else "",
             "ansible_playbook": str(ansible_playbook) if ansible_playbook is not None else "",
+            "pb7_configured": pb7_configured,
+            "pb8_configured": bool(cfg.get("main", "pb8dir", fallback="").strip()
+                                   or cfg.get("main", "pb8venv", fallback="").strip()
+                                   or pb8_dir.exists() or pb8_venv.exists()),
             "pb7_dir": str(pb7_dir) if pb7_dir is not None else "",
             "pb7_venv": str(pb7_venv) if pb7_venv is not None else "",
             "pb8_dir": str(pb8_dir),
@@ -1235,16 +1298,13 @@ def run_local_master_maintenance(
             "pbgui_python": str(status["pbgui_python"]),
         }
         if config.action == "local-update-all":
-            log("Updating PBGui and pinned PB7 without replacing pbgui.ini or authentication...")
-            run_playbook(
-                root / "master-update-pb.yml",
-                {
-                    **common_vars,
-                    "pb7dir": str(status["pb7_dir"]),
-                    "pb7venv": str(status["pb7_venv"]),
-                },
-                "update-pbgui-pb7",
-            )
+            has_pb7 = status.get("pb7_configured", bool(status.get("pb7_dir")))
+            log("Updating PBGui and configured bot runtimes without replacing pbgui.ini or authentication...")
+            variables = dict(common_vars)
+            if has_pb7:
+                variables.update(pb7dir=str(status["pb7_dir"]), pb7venv=str(status["pb7_venv"]))
+            run_playbook(root / ("master-update-pb.yml" if has_pb7 else "master-update-pbgui.yml"),
+                         variables, "update-pbgui")
             pb8_playbook = pbgui_dir / "master-update-pb8.yml"
             pb8_guard = pbgui_dir / "pb7_guard.py"
         else:
@@ -1252,8 +1312,9 @@ def run_local_master_maintenance(
             pb8_guard = root / "pb7_guard.py"
 
         products = ["pb9"] if config.action == "local-pb9" else ["pb8"]
-        if config.action == "local-update-all" and status.get("pb9_configured"):
-            products.append("pb9")
+        if config.action == "local-update-all":
+            products = [product for product in ("pb8", "pb9")
+                        if status.get(f"{product}_configured", product == "pb8")]
         for product in products:
             log(f"Installing or updating {product.upper()} without stopping other runtimes...")
             playbook = (pbgui_dir if config.action == "local-update-all" else root) / f"master-update-{product}.yml"
@@ -1280,6 +1341,14 @@ def run_local_master_maintenance(
 def _run_local_master_install_impl(config: LocalMasterConfig, log: LogCallback, artifact_dir: Path | None = None) -> dict:
     """Install a local PBGui master on this machine."""
     config.validate()
+    install_dir = Path(config.install_dir)
+    pbgui_dir = install_dir / "pbgui"
+    products = _runtime_products(config.runtime_profile)
+    repos = {product: install_dir / product for product in products}
+    venvs = {product: install_dir / f"venv_{product}" for product in products}
+    pbgui_venv = install_dir / "venv_pbgui"
+    root = _installer_root()
+    _validate_fresh_master_targets(install_dir, config.runtime_profile)
     _install_local_prerequisites(log, config.local_sudo_password)
     _require_command("git", "Install git and retry.")
     _require_command("curl", "Install curl and retry.")
@@ -1287,42 +1356,37 @@ def _run_local_master_install_impl(config: LocalMasterConfig, log: LogCallback, 
     _require_command("systemctl", "systemd user services are required for the local master install.")
     python312 = _require_command("python3.12", "Install Python 3.12 with venv support and retry.")
 
-    install_dir = Path(config.install_dir)
-    pbgui_dir = install_dir / "pbgui"
-    pb7_dir = install_dir / "pb7"
-    pb8_dir = install_dir / "pb8"
-    pbgui_venv = install_dir / "venv_pbgui"
-    pb7_venv = install_dir / "venv_pb7"
-    pb8_venv = install_dir / "venv_pb8"
-    root = _installer_root()
-
     if artifact_dir:
         artifact_dir.mkdir(parents=True, exist_ok=True)
     log(f"Using local install parent directory: {install_dir}")
     log(f"PBGui: {pbgui_dir}")
-    log(f"PB7: {pb7_dir}")
-    log(f"PB8: {pb8_dir}")
-    log(f"Venvs: {pbgui_venv}, {pb7_venv}, {pb8_venv}")
-
-    existing_pb7_runtime = (pb7_dir / ".git").exists() or pb7_venv.exists()
-    if (pb7_dir / ".git").exists():
-        fetch_passivbot_ref(pb7_dir, "https://github.com/enarjord/passivbot.git", ref=PB7_PINNED_COMMIT)
-        verify_passivbot_major(pb7_dir, 7, ref=PB7_PINNED_COMMIT)
-    if existing_pb7_runtime:
+    pins = {product: PB7_PINNED_COMMIT if product == "pb7" else release_commit(product) for product in products}
+    # Validate every selected target before stopping or replacing any runtime.
+    with tempfile.TemporaryDirectory(prefix="pbgui-setup-preflight-") as preflight:
+        for product, repo in repos.items():
+            log(f"{product.upper()}: {repo}")
+            if repo.exists() and not (repo / ".git").exists():
+                raise RuntimeError(f"{product.upper()} target exists but is not a Git checkout: {repo}")
+            if (repo / ".git").exists():
+                fetch_passivbot_ref(repo, "https://github.com/enarjord/passivbot.git",
+                                    branch="v8" if product == "pb8" else "master", ref=pins[product])
+                verify_passivbot_major(repo, int(product[-1]), ref=pins[product])
+                if _git_output(repo, 'diff', '--cached', '--name-only'):
+                    raise RuntimeError(f'{product.upper()} has staged changes; refusing setup before stopping services')
+                if any(path != 'passivbot-rust/Cargo.lock' for path in _git_output(repo, 'diff', '--name-only', 'HEAD').splitlines()):
+                    raise RuntimeError(f'{product.upper()} has tracked changes; refusing setup before stopping services')
+            else:
+                _clone_installer_wheel_source(product, Path(preflight), log)
+    if "pb7" in products and ((repos["pb7"] / ".git").exists() or venvs["pb7"].exists()):
         log("Stopping existing PB7 runtime before replacing its checkout or virtualenv...")
         service_control = root / "setup" / "vps_service_control.sh"
         if not service_control.exists():
             raise RuntimeError(f"PBGui service control helper not found: {service_control}")
         service_env = os.environ.copy()
-        service_env.update(
-            {
-                "PBGUI_DIR": str(pbgui_dir),
-                "PBGUI_PYTHON": str(pbgui_venv / "bin" / "python"),
-                "PBGUI_USER": getpass.getuser(),
-            }
-        )
+        service_env.update({"PBGUI_DIR": str(pbgui_dir), "PBGUI_PYTHON": str(pbgui_venv / "bin" / "python"),
+                            "PBGUI_USER": getpass.getuser()})
         _run_command(["bash", service_control, "stop", "PBRun"], log, env=service_env, timeout=60)
-        stopped_pids = stop_passivbot_processes(pb7_dir, pb7_venv)
+        stopped_pids = stop_passivbot_processes(repos["pb7"], venvs["pb7"])
         if stopped_pids:
             log(f"Stopped {len(stopped_pids)} existing PB7 process(es).")
 
@@ -1333,28 +1397,17 @@ def _run_local_master_install_impl(config: LocalMasterConfig, log: LogCallback, 
         current_source=root,
         branch=_current_installer_branch(),
     )
-    pb8_invalid_marker = pbgui_dir / "data" / "locks" / "pb8-runtime-invalid"
-    ensure_private_directory(pb8_invalid_marker.parent)
-    atomic_write_private_text(pb8_invalid_marker, "PB8 installation or update in progress\n")
+    invalid_markers = [pbgui_dir / "data" / "locks" / f"{product}-runtime-invalid"
+                       for product in products if product != "pb7"]
+    for marker in invalid_markers:
+        ensure_private_directory(marker.parent)
+        atomic_write_private_text(marker, "Installation or update in progress\n")
     wait_for_master_update_barrier(pbgui_dir)
-    _ensure_git_checkout(
-        "https://github.com/enarjord/passivbot.git",
-        pb7_dir,
-        log,
-        revision=PB7_PINNED_COMMIT,
-        expected_major=7,
-    )
-    verified_pb7_version = verify_passivbot_major(pb7_dir, 7)
-    log(f"Verified pinned Passivbot v{verified_pb7_version} ({PB7_PINNED_COMMIT[:12]}).")
-    _ensure_git_checkout(
-        "https://github.com/enarjord/passivbot.git",
-        pb8_dir,
-        log,
-        branch="master",
-        expected_major=8,
-    )
-    verified_pb8_version = verify_passivbot_major(pb8_dir, 8)
-    log(f"Verified Passivbot v{verified_pb8_version} from official master.")
+    for product, repo in repos.items():
+        _ensure_git_checkout("https://github.com/enarjord/passivbot.git", repo, log,
+                             revision=pins[product], expected_major=int(product[-1]))
+        version = verify_passivbot_major(repo, int(product[-1]))
+        log(f"Verified pinned Passivbot v{version} ({pins[product][:12]}).")
 
     setup_systemd_source = root / "setup" / "setup_systemd.sh"
     setup_systemd_target = pbgui_dir / "setup" / "setup_systemd.sh"
@@ -1364,10 +1417,9 @@ def _run_local_master_install_impl(config: LocalMasterConfig, log: LogCallback, 
         setup_systemd_target.chmod(0o755)
 
     log("Creating Python virtualenvs...")
-    _run_command([python312, "-m", "venv", pb7_venv], log)
-    _run_command([pb7_venv / "bin" / "python", "-m", "pip", "install", "--upgrade", "pip"], log)
-    _run_command([python312, "-m", "venv", pb8_venv], log)
-    _run_command([pb8_venv / "bin" / "python", "-m", "pip", "install", "--upgrade", "pip"], log)
+    for venv in venvs.values():
+        _run_command([python312, "-m", "venv", venv], log)
+        _run_command([venv / "bin" / "python", "-m", "pip", "install", "--upgrade", "pip"], log)
 
     pbgui_requirements = pbgui_dir / "requirements.txt"
     if not pbgui_requirements.exists():
@@ -1385,22 +1437,21 @@ def _run_local_master_install_impl(config: LocalMasterConfig, log: LogCallback, 
     pb8_wheels.require_target(target)
     with tempfile.TemporaryDirectory(prefix="pbgui-master-wheels-") as temporary:
         stage = Path(temporary)
-        pb7_commit, pb7_bundle, pb7_manifest = _prepare_master_wheel(
-            pb7_dir, "pb7", target, stage, pbgui_dir / "data/cache/pb7-wheels", python312, log,
-        )
-        pb8_commit, pb8_bundle, pb8_manifest = _prepare_master_wheel(
-            pb8_dir, "pb8", target, stage, pbgui_dir / "data/cache/pb8-wheels", python312, log,
-        )
-        log("Installing verified PB7 and PB8 wheels...")
-        _install_master_wheel("pb7", pb7_dir, pb7_venv, pbgui_dir,
-                              pb7_commit, pb7_bundle, pb7_manifest, log)
-        _install_master_wheel("pb8", pb8_dir, pb8_venv, pbgui_dir,
-                              pb8_commit, pb8_bundle, pb8_manifest, log)
-    _validate_pb8_install(pb8_dir, pb8_venv, log)
+        prepared = {}
+        for product, repo in repos.items():
+            prepared[product] = _prepare_master_wheel(
+                repo, product, target, stage, pbgui_dir / "data/cache" / f"{product}-wheels", python312, log)
+        log("Installing verified selected runtime wheels...")
+        for product, (commit, bundle, manifest) in prepared.items():
+            _install_master_wheel(product, repos[product], venvs[product], pbgui_dir,
+                                  commit, bundle, manifest, log)
+        if "pb8" in products:
+            _validate_pb8_install(repos["pb8"], venvs["pb8"], log)
 
     log("Writing PBGui configuration...")
     _write_pbgui_config(config, install_dir, pbgui_dir)
-    pb8_invalid_marker.unlink(missing_ok=True)
+    for marker in invalid_markers:
+        marker.unlink(missing_ok=True)
     _write_auth_secret(config, pbgui_dir)
 
     if config.start_services:
@@ -1428,11 +1479,10 @@ def _run_local_master_install_impl(config: LocalMasterConfig, log: LogCallback, 
         "mode": "local",
         "install_dir": str(install_dir),
         "pbgui_dir": str(pbgui_dir),
-        "pb7_dir": str(pb7_dir),
-        "pb8_dir": str(pb8_dir),
+        "runtime_profile": config.runtime_profile,
+        **{f"{product}_dir": str(repo) for product, repo in repos.items()},
         "pbgui_python": str(pbgui_venv / "bin" / "python"),
-        "pb7_python": str(pb7_venv / "bin" / "python"),
-        "pb8_python": str(pb8_venv / "bin" / "python"),
+        **{f"{product}_python": str(venv / "bin" / "python") for product, venv in venvs.items()},
         "local_url": _local_url(config.pbgui_bind_host, config.pbgui_port),
         "completed_at": int(time.time()),
     }
@@ -1497,7 +1547,6 @@ def run_remote_master_install(config: RemoteMasterConfig, log: LogCallback, arti
     remote_wheels = f"/tmp/pbgui_remote_master_wheels_{token}"
 
     payload = config.__dict__.copy()
-    payload["pb7_ref"] = PB7_PINNED_COMMIT
     payload["result_path"] = remote_result
     payload["uploaded_setup_systemd_path"] = remote_systemd_setup
 
@@ -1515,24 +1564,25 @@ def run_remote_master_install(config: RemoteMasterConfig, log: LogCallback, arti
         python312 = _require_command("python3.12", "Wheel preparation needs Python 3.12 on the controlling master.")
         bundles: dict[str, Path] = {}
         commits: dict[str, str] = {}
-        for product in ("pb7", "pb8"):
+        for product in _runtime_products(config.runtime_profile):
             repo = _clone_installer_wheel_source(product, stage, log)
             commit, bundle, _manifest = _prepare_master_wheel(
                 repo, product, target, stage, root / "data/cache" / f"{product}-wheels", python312, log,
             )
             bundles[product] = bundle
             commits[product] = commit
-        payload["pb8_ref"] = commits["pb8"]
-        payload["pb7_bundle_path"] = f"{remote_wheels}/pb7"
-        payload["pb8_bundle_path"] = f"{remote_wheels}/pb8"
-        if conn.run_stream(f"mkdir -m 700 {remote_wheels} && mkdir -m 700 {remote_wheels}/pb7 {remote_wheels}/pb8",
+        for product, commit in commits.items():
+            payload[f"{product}_ref"] = commit
+            payload[f"{product}_bundle_path"] = f"{remote_wheels}/{product}"
+        bundle_dirs = " ".join(f"{remote_wheels}/{product}" for product in bundles)
+        if conn.run_stream(f"mkdir -m 700 {remote_wheels} && mkdir -m 700 {bundle_dirs}",
                            log=log, timeout=30) != 0:
             raise RuntimeError("Could not stage remote wheel bundles")
         for product, bundle in bundles.items():
             for file in sorted(bundle.iterdir()):
                 if file.is_file():
                     conn.put_file(file, f"{remote_wheels}/{product}/{file.name}")
-        log("Transferred verified PB7 and PB8 wheel bundles to remote master.")
+        log(f"Transferred verified {config.runtime_profile} wheel bundles to remote master.")
         conn.put_text(remote_config, json.dumps(payload, indent=2), mode=0o600)
         conn.put_file(script_path, remote_script, mode=0o700)
         conn.put_file(systemd_setup_path, remote_systemd_setup, mode=0o700)

@@ -165,15 +165,15 @@ def test_unverified_source_blocks_preview_without_loading_bot_code(admission, mo
 
 @pytest.mark.parametrize('product,branch,override,expected', [
     ('pb9', False, None, 'pin'), ('pb9', True, None, ''),
-    ('pb9', False, '', 'pin'), ('pb9', True, '', ''), ('pb8', False, '', ''),
-    ('pb9', True, 'c' * 40, 'c' * 40), ('pb8', False, None, ''),
+    ('pb9', False, '', 'pin'), ('pb9', True, '', ''), ('pb8', False, '', 'pin'),
+    ('pb9', True, 'c' * 40, 'c' * 40), ('pb8', False, None, 'pin'),
 ])
 @pytest.mark.parametrize('filename', ['master-update-pb8.yml', 'vps-update-pb8.yml'])
 def test_default_update_selects_release_pin_but_explicit_branch_preserves_choice(product, branch, override, expected, filename):
     """Advancing official v9 HEAD cannot silently change a default release-matched installation."""
     variables = yaml.safe_load(Path(filename).read_text())[0]['vars']
     env = Environment(undefined=StrictUndefined)
-    pin = passivbot_runtime.pb9_release_commit()
+    pin = passivbot_runtime.release_commit(product)
     env.globals['lookup'] = lambda _kind, _path: pin
     context = {'passivbot_product': product, 'playbook_dir': str(Path.cwd()), 'pb8_branch_switch': branch}
     if override is not None:
@@ -227,7 +227,7 @@ def test_published_worker_and_installers_share_the_same_reviewed_source():
     from vast_image_layers import IMAGE_LAYERS
     from vast_calibration import calibration_worker_available
     root = Path(__file__).resolve().parents[1]
-    receipt = json.loads((root/'setup/vast_gpu_benchmark/pb9_worker_release_4c278756.json').read_text())
+    receipt = json.loads((root/'setup/vast_gpu_benchmark/pb9_worker_release_v900.json').read_text())
     contract = json.loads((root/'setup/vast_gpu_benchmark/pb9_worker_contract.json').read_text())
     profile = worker_profile('pb9')
     assert profile.revision == receipt['source'] == contract['commit'] == passivbot_runtime.pb9_release_commit()

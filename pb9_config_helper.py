@@ -362,10 +362,13 @@ def migration_file_references(config):
 
 def check_migration_input(envelope):
     """Validate the complete bounded migration bundle before starting native code."""
-    if not isinstance(envelope, dict) or set(envelope) != {'config', 'files'}:
+    if (not isinstance(envelope, dict) or not {'config', 'files'} <= set(envelope)
+            or set(envelope) - {'config', 'files', 'migration_options'}):
         raise _HelperError('invalid_request')
+    migration_options(envelope.get('migration_options', {}))
     config, files = envelope['config'], envelope['files']
-    if not isinstance(config, dict) or config.get('config_version') not in {'v8.0.0', 'v8.1.0', 'v8.6.0'}:
+    if (not isinstance(config, dict) or not isinstance(config.get('config_version'), str)
+            or config['config_version'] not in {'v8.0.0', 'v8.1.0', 'v8.6.0', 'v9.0.0'}):
         raise _HelperError('config_version_mismatch')
     if not isinstance(files, dict) or len(files) > 32:
         raise _HelperError('invalid_request')
@@ -392,6 +395,25 @@ def check_migration_input(envelope):
         raise _HelperError('invalid_request')
 
 
+def migration_options(raw):
+    """Accept explicit reviewed risk-memory choices; never infer acknowledgement."""
+    if not isinstance(raw, dict) or set(raw) - {'memory_span_minutes', 'acknowledge_realized_loss_gate_memory_change'}:
+        raise _HelperError('invalid_request')
+    result = {}
+    if 'memory_span_minutes' in raw:
+        span = raw['memory_span_minutes']
+        if type(span) not in (int, float) or not 0 < span <= 1e9 or not math.isfinite(span):
+            raise _HelperError('invalid_request')
+        result['memory_span_minutes'] = span
+    if 'acknowledge_realized_loss_gate_memory_change' in raw:
+        if type(raw['acknowledge_realized_loss_gate_memory_change']) is not bool:
+            raise _HelperError('invalid_request')
+        result['acknowledge_realized_loss_gate_memory_change'] = raw['acknowledge_realized_loss_gate_memory_change']
+    if result.get('acknowledge_realized_loss_gate_memory_change') and 'memory_span_minutes' not in result:
+        raise _HelperError('invalid_request')
+    return result
+
+
 def _migrate_v8(envelope, src, schema_version):
     """Run the official converter once in a private, disposable file context."""
     check_migration_input(envelope)
@@ -412,14 +434,21 @@ def _migrate_v8(envelope, src, schema_version):
             os.chdir(root)
             try:
                 result = converter.migrate(envelope['config'], base_config_path=str(input_path),
-                                           best_effort=True, disabled_sides='preserve', bot_layout='preserve')
+                                           best_effort=True, disabled_sides='preserve', bot_layout='preserve',
+                                           **migration_options(envelope.get('migration_options', {})))
                 check_inline_config(result.config, schema_version, allow_inline_overrides=True)
             except (ValueError, TypeError, KeyError, _HelperError) as exc:
                 message = (INCOMPATIBLE_PB9_MESSAGE if str(exc) == 'incompatible_pb9_config' else
                            ''.join(c if ord(c) >= 32 else ' ' for c in str(exc)))
-                return {'status': 'blocked', 'message': message.replace(str(root), '[migration]')[:2000]}, module_file
+                blocked = {'status': 'blocked', 'message': message.replace(str(root), '[migration]')[:2000]}
+                if ('--acknowledge-realized-loss-gate-memory-change' in message
+                        or 'active realized-loss gate requires' in message):
+                    blocked['required_decisions'] = ['realized_loss_memory']
+                return blocked, module_file
             report = {'source_version': envelope['config']['config_version'], 'target_version': schema_version,
-                      'mode': 'best_effort', 'changes': result.changes, 'warnings': list(result.warnings)}
+                      'mode': 'best_effort', 'changes': result.changes, 'warnings': list(result.warnings),
+                      'decisions': migration_options(envelope.get('migration_options', {})),
+                      'requires_rebacktest': True, 'requires_fresh_optimization': True}
             _require_json_value(report)
             return {'status': 'ready', 'config': result.config, 'report': report}, module_file
         finally:

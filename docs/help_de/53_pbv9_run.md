@@ -1,5 +1,13 @@
 # PB9 Run
 
+Während eines PB9-Laufzeitupdates warten normale Policy-Speicherungen und
+destruktive Änderungen auf Zielprüfung und Updateabschluss. Die Schutzaktionen
+**panic**, **graceful_stop** und **tp_only** bleiben verfügbar; **normal** zum
+Aufheben des Schutzes wartet auf den Abschluss. Reine PB8-Updates sperren keine
+PB9-Bearbeitung. Ausstehende Cluster-Änderungen werden nach Freigabe automatisch
+abgeglichen. Ein verwaister Update-Eigentümer wird erst nach Alters- und
+Prozessprüfung entfernt; ein Marker ohne Eigentümer blockiert keine Änderungen.
+
 PB9 ist optional und experimentell. Ein PBGui-Update installiert oder startet
 PB9 nicht. Aktualisiere vor dem Speichern einer aktivierten PB9-Instanz im
 bestehenden Cluster PBGui und die laufenden Cluster-Prozesse aller aktiven

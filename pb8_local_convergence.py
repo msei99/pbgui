@@ -17,6 +17,7 @@ import time
 import uuid
 
 import psutil
+from linux_process_identity import capture_identity_fields
 
 from logging_helpers import human_log as _log
 from optimize_convergence import advance, validate_config
@@ -421,10 +422,11 @@ class LocalConvergence:
             try:
                 self.watchdog = subprocess.Popen(
                     [sys.executable, str(Path(__file__).with_name('pb8_convergence_watchdog.py')),
-                     str(process.pid), str(process.create_time()), str(self.state_path.with_suffix('.forced.json'))],
+                     str(process.pid), str(process.create_time()), str(self.state_path.with_suffix('.forced.json')),
+                     json.dumps(capture_identity_fields(process.pid), sort_keys=True)],
                     stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                 )
-            except OSError as exc:
+            except (OSError, ValueError, IndexError, UnicodeError) as exc:
                 self.state.pop('stop_requested', None)
                 self.unavailable = 'Stop watchdog unavailable: ' + str(exc)
                 self.state.update(phase='unavailable', reason=self.unavailable)

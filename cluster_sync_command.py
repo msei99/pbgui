@@ -1541,6 +1541,11 @@ def _materialize_pb8_configs(
             instance = str(item.get("instance") or "")
             _validate_relative_name(instance, "instance")
             target_dir = run_root / instance
+            if runtime == 'pb9':
+                from master_update_lock import pb9_update_active
+                if pb9_update_active(Path(cluster_root).parent.parent) and not _pb9_safe_control_update(Path(cluster_root), target_dir, item):
+                    deferred.append({'instance': instance, 'reason': 'Waiting for the PB9 runtime update'})
+                    continue
             if runtime == "pb9" and item.get("action") != "remove":
                 reconciled.append(_publish_pb9_bundle(Path(cluster_root), target_dir, item))
                 continue
@@ -1589,6 +1594,10 @@ def _materialize_pb8_configs(
             if not target.is_dir():
                 continue
             if runtime == "pb9":
+                from master_update_lock import pb9_update_active
+                if pb9_update_active(Path(cluster_root).parent.parent):
+                    deferred.append({'instance': instance, 'reason': 'Waiting for the PB9 runtime update'})
+                    continue
                 _require_pb9_owned(target)
                 if _pb9_process_references(target):
                     deferred.append({"instance": instance, "reason": "Waiting for PBRun to stop the config-referencing process"})
@@ -1609,7 +1618,8 @@ def _materialize_pb8_configs(
             "deleted": deleted,
             "deferred": deferred,
             "materialization_pending": bool(deferred),
-            "message": (f"{runtime.upper()} ready configs reconciled; {len(deferred)} destructive removals await PBRun. No bots were started or stopped."
+            "message": (f"{runtime.upper()} ready configs reconciled; {len(deferred)} changes pending: "
+                        + '; '.join(sorted({item['reason'] for item in deferred})) + '. No bots were started or stopped.'
                         if deferred else f"{runtime.upper()} JSON configs were exactly reconciled from verified blobs; removed files were backed up. No bots were started or stopped."),
         })
         return plan
@@ -1629,6 +1639,27 @@ def _pb9_process_references(target: Path) -> bool:
     """Observe process ownership without failing an entire reconciliation batch."""
     from native_live_process import config_is_referenced
     return config_is_referenced(target / "config.json")
+
+
+def _pb9_safe_control_update(cluster_root: Path, target: Path, row: dict[str, Any]) -> bool:
+    """Allow only existing-policy risk controls while deferring ordinary Cluster writes."""
+    from api.v9_instances import _read_bundle
+    from master_update_lock import safe_pb9_mode_change
+    if row.get('action') != 'update':
+        return False
+    try:
+        old_native, old_gui = _read_bundle(target)
+        blobs = ClusterPaths.from_root(cluster_root).config_blobs
+        files = {item['name']: item for item in row['files'] if item.get('action') != 'remove'}
+        if set(files) != {'config.json', 'pbgui.json'}:
+            return False
+        native, gui = (json.loads(_read_verified_blob(blobs, files[name]['hash'], 'PB9 live control'))
+                       for name in ('config.json', 'pbgui.json'))
+        return ({key: value for key, value in old_gui.items() if key != 'version'}
+                == {key: value for key, value in gui.items() if key != 'version'}
+                and safe_pb9_mode_change(old_native, native))
+    except (OSError, ValueError, KeyError, TypeError, RuntimeError):
+        return False
 
 
 def _publish_pb9_bundle(cluster_root: Path, target: Path, row: dict[str, Any]) -> dict[str, Any]:

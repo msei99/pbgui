@@ -1,5 +1,296 @@
 # PB9 integration — current audit
 
+## Implemented release alignment — 6 December 2026
+
+The user approved the assessment's local implementation and subsequently
+approved publication of the reviewed worker. Normal PB8 updates now select
+final v8.2.1 (`b3e2d0dc`); PB9 selects official v9.0.0 (`ce9c2e4`). Installer,
+wheel and VPS status targets agree. Existing selected custom branches remain
+explicit and normal updates return to the approved release.
+
+The published worker is
+`ghcr.io/msei99/pbgui-pb9-worker@sha256:ced3a905d4f6ce68e0fab57c47ac65f48b26a0c9a67ef647e714ee99742b2db7`.
+Anonymous tag/digest retrieval verified its exact raw manifest and the tested
+image config `sha256:62223b98ae29cb32c689edbea50b4fa1788c77da9f1b7c52250f8214c7090c11`.
+See `setup/vast_gpu_benchmark/pb9_worker_release_v900.json`. Older rental
+image/source contracts remain recognized for already persisted jobs.
+
+- **Upgrade admission:** before invalidating or replacing PB9, stage its
+  verified wheel, dependencies, source and matching Rust extension in a private
+  Python 3.12 environment on the installation filesystem. Validate managed live
+  configs with the target native loader. Infrastructure errors are distinct
+  from incompatible configs; original files remain unchanged. Subprocesses,
+  pipes and temporary directories have bounded ownership and cancellation.
+- **Concurrency and controls:** a PB9-specific marker blocks ordinary policy
+  writes while preserving exact-policy protective mode changes. Staging does
+  not hold the live lock. Cluster updates defer explicitly and reconcile after
+  release; the handler wakes passive replicas. Marker-only crash remnants do
+  not block editing. Orphan-owner recovery retains a conservative four-hour
+  lease plus process checks so an idle remote build is not mistaken for a crash.
+- **Migration:** the official converter accepts released v8 and pre-additive
+  PB9 input through preview/review. An active old loss gate needs a typed EMA
+  span and explicit acknowledgement. Decisions remain in the report. Reload
+  restores only non-secret source/navigation/numeric draft state and requests
+  a fresh preview and acknowledgement. Acceptance opens an unsaved new draft,
+  removes old optimizer-origin metadata and requires fresh backtests/searches.
+- **Setup:** new VPS setup offers all PB7/PB8/PB9 combinations. Successful
+  installs retain the other generations in inventory. Existing master setup
+  keeps its explicit Install PB9 / Update PB9 maintenance mode. Fresh local and
+  remote master setup now offers the same seven runtime combinations through
+  browser and CLI, including PB9 alone. Default remains PB7/PB8; only selected
+  generations receive checkouts, venvs, verified wheels and config paths.
+  Existing PB9 targets require the guarded maintenance path. Reinstall cannot
+  drop another installed/configured generation. PB9-only masters can Update All
+  without introducing PB7/PB8. The focused installer/profile/browser/Guide
+  regression passed **247 tests**; Claude reviewed the selection and preflight.
+  Review fixes also reject custom runtime paths and recheck remote admission
+  under the writer lock.
+  Real host installation remains unqualified.
+- **Native qualification:** regenerated Run/Optimize fixtures from the release.
+  Source/Rust checks, two synthetic CPU strategies and protocols 5/6/7 pass.
+  A complete staged manylinux-wheel/fresh-venv validation passed with networking
+  disabled: release input accepted, old input rejected, originals unchanged.
+  Actual release-converter tests covered the loss-gate decision wording,
+  explicit memory acknowledgement, pre-additive PB9 and canonical-v9 no-op.
+- **v2.13.0 release validation:** the explicitly authorized full offline run
+  completed with 21,816 passed, 57 skipped, 31 failed and 111 errors. Its stale
+  fixtures/contracts and Loop user-evaluation selection bug were corrected.
+  The final targeted recheck passed **704 tests**, with every one of the 42
+  previously failing/error families represented by successful JUnit cases.
+  The old selection implementation still fails the corrected browser regression;
+  the new implementation passes. PB8 oracle expectations are retained only after
+  all 14 direction ASTs plus enforce_bounds and four HSL/metric source files were
+  verified against the current official worker revision. The full run is recorded
+  and was not repeated within 24 hours. Earlier focused counts below are historical
+  and overlap; they do not claim a second full-suite run.
+- **Earlier review and tests:** two independent read-only Claude reviews informed the
+  corrections; Claude executed no tests. The suite gate required focused tests.
+  The final safety/installer/cloud group passed **362 tests**; the final
+  navigation, migration, cleanup and help rechecks passed **51 tests**. The
+  isolated utility/VPS/browser/help group passed **368 tests**. Counts overlap;
+  no full suite had been run at that earlier stage. Real menu/mount/Guide paths were exercised separately
+  from the retained library utility's direct URL. Its older test still expected
+  the removed menu entry and was corrected without restoring obsolete UI.
+  Ansible list-hosts also verified the nested PB9 setup group selects only its
+  intended synthetic host.
+
+API serial is **3980**. EN/DE guides, cache versions and unreleased notes are
+updated. No existing bot installation, API service or VPS was changed or
+restarted, and no GPU rental or physical GPU qualification was performed.
+No Git commit or repository push was made.
+
+## Issue #530 audit — 6 December 2026
+
+Status: **implemented for the authorized v2.13.0 release**. The initial audit
+below is retained as historical evidence. After the user authorized fixing and
+publishing, Linux PB8/PB9 runners, ownership readers/rewrites, autostart,
+backtest APIs, watchdog and Dash recovery gained exact kernel proof propagation.
+Uncertain records stay visible and reserve capacity while destructive actions
+remain blocked. Legacy timestamp-only consumers retain strict compatibility;
+this does not claim a complete migration of every unrelated daemon lifecycle.
+
+Implementation validation: 1,678 final focused tests passed, including final
+review adjustments, Guide parity and shell portability. A temporary process using real psutil retained shared/kernel and
+optimizer verification under simulated boot-time shifts of +1/+2/+4/-2/+0.37 s.
+The system clock and existing jobs were untouched. Claude's read-only review
+identified proof filtering, uncertain queue visibility, invalid-sidecar and child
+ancestry boundaries; the implementation and regressions address those findings.
+The final release notes record the completed validation. No physical WSL,
+suspend/resume, GPU or deployed-host qualification was performed.
+
+- **Evidence:** read the full [issue #530](https://github.com/msei99/pbgui/issues/530)
+  and inspected installed psutil 7.2.1. Its public `Process.create_time()` caches
+  a wall-clock timestamp per object; the Linux implementation adds `/proc/stat`
+  boot time to immutable process start ticks. PBGui creates fresh process objects
+  for subsequent ownership checks. A separate temporary Python process simulated
+  boot-time offsets of +1, +2, +4 and -2 seconds by replacing only psutil's in-memory
+  boot-time reader, then restoring it. Its PID and field-22 start ticks remained
+  unchanged while `identities_match` rejected each shifted observation. With an
+  identical synthetic runner command, `inspect_optimizer_process` returned
+  `create_time_mismatch` before inspecting any command markers. No system clock,
+  existing bot, service, GPU or user runtime data was changed or signalled. This
+  confirms the mechanism, not a physical WSL/hypervisor/NTP reproduction.
+- **Direct path:** `pb8_optimize_runner.py` writes only PID/create_time; PB9 uses
+  that same runner. `optimizer_process_identity.py` rejects timestamp differences
+  before checking the runner markers. `OptimizeEngine._queue_status` can then
+  delete the ownership file while the detached optimizer continues. Stop,
+  reconcile, watchdog and ownership-based deletion protection also depend on this
+  identity; the problem is not confined to a status label.
+- **Scope beyond the four issue locations:** `optimize_autostart.py`,
+  `backtest_autostart.py`, `api/backtest_v8.py`, and
+  `pb8_convergence_watchdog.py` also compare wall-clock creation times. The shared
+  `process_identity.py` helper is a separate lifecycle path used by Cluster,
+  PID handoff and Coin Data services; its AST inventory has HIGH impact with
+  41 possible callers, including tests. It is not the helper used by optimizer
+  ownership. Existing two-field positional construction, ordered dataclass
+  semantics, tuple adapters and serialization must not be changed blindly.
+- **Recommended fix:** capture a Linux identity `(pid, boot_id, start_ticks)` at
+  launch, retain create_time for display and strict legacy/non-Linux handling,
+  and verify kernel identity together with existing command/cwd markers. Parse
+  stat fields after the last closing parenthesis. Partial/malformed proofs,
+  unreadable `/proc`, a different boot ID or a changed start tick must never
+  silently downgrade to a successful wall-clock-only match. The installed
+  public psutil 7.2.1 method has no monotonic keyword; relying on its private
+  implementation would not be a portable public-API fix.
+- **Propagation is mandatory:** runner writes, `_read_process_record`, owned-result
+  rewrites, autostart publication, owner claims, watchdog arguments and Dash
+  registries must retain the new proof. AI support currently filters ownership
+  to PID/create_time before verification; internal checking must receive the full
+  proof while public diagnostics continue to omit raw boot identifiers and argv.
+- **Legacy safety:** accepting integer-second drift or matching fractional ticks
+  is insufficient to distinguish a clock jump from PID reuse, even if argv/cwd
+  match. Do not broaden the signal authorization checks that way. A legacy
+  mismatch cannot acquire a trustworthy historical start tick retroactively.
+  For an alive but uncertain owner, keep destructive actions blocked and avoid
+  silently discarding ownership merely because a timestamp became uncertain.
+- **Regression matrix for implementation:** positive/negative clock jumps,
+  unchanged/different ticks, boot-ID changes, same-command PID reuse, proc read
+  denial/exit races, malformed proofs, process names with spaces/parentheses,
+  strict old-format and non-Linux behavior, serialization round-trips and
+  owned-results rewrites. Exercise status, stop, autostart, watchdog, restart
+  recovery and deletion guards for PB8/PB9. Existing unrelated process-identity
+  consumers need their own focused regression coverage if migrated.
+- **Independent review:** Claude read source and issue text without executing
+  tests, editing files, posting GitHub comments or inspecting production data.
+  It confirmed the failure path and additional propagation requirements. Its
+  suggested legacy whole-second tolerance is not adopted: the PID-reuse ambiguity
+  remains. This describes the initial audit; the implementation status and
+  validation are recorded above. A verified physical WSL result is not claimed.
+
+## Passivbot v9.0.0 release review — 6 December 2026
+
+This is the initial pre-implementation assessment, retained as history; the
+implemented state is described above. It did not authorize installed-host
+changes or paid execution.
+The earlier implementation and qualification history below remains historical.
+
+### Verified release identity
+
+The [official v9.0.0 release](https://github.com/enarjord/passivbot/releases/tag/v9.0.0)
+was published on 5 December. A read-only public Git reference check on 6 December
+found `master` and the peeled `v9.0.0` tag at
+`ce9c2e4e1d1cd9089f55fbd10f9badf78a50f782`. The `v9` branch still exists at
+`fd856f0c57cdbc79cb263111c56c0c9b5b29bda8`; it is not the release commit.
+The final v8 tag, `v8.2.1`, resolves to
+`b3e2d0dca4147ae37dc38ffa28d271adf0707097`. A `v8` branch also exists, but its
+head differs from that tag. PBGui currently pins PB9 to
+`4c278756e0c85450cee8e12f3a788ad3e3372168`.
+
+### Required work, in priority order
+
+1. **P0 — Correct installation/update targets for each generation.**
+   `master-update-pb8.yml` and `vps-update-pb8.yml` still select PB8 from `master`
+   and use `v9` as the PB9 branch hint. PB9 normal updates additionally retain
+   the old `pb9_ref.txt` pin. `setup/installer/core.py` clones PB8 from `master`
+   for both fresh local installs and remote wheel preparation. PB8 must use an
+   explicit reviewed v8 release, with `v8.2.1` as the final upstream target;
+   PB9 must use the reviewed v9 release commit. Keep separate directories,
+   environments, configs and generation guards. Do not convert existing v8
+   installations into v9 implicitly. Verify a target before stopping services
+   or marking a working runtime invalid: fresh local setup currently stops
+   existing PB7 and creates the PB8 invalid marker before checking the PB8
+   target. The normal update playbooks check the generation before replacing
+   the runtime; the current wrong target therefore fails rather than becoming
+   a valid PB8 update. Combined PBGui/PB7/PB8 updates can consequently finish
+   their earlier stages and then fail at PB8. Local Update All attempts PB8
+   before PB9, so this failure also prevents its PB9 update stage.
+2. **P0 — Align VPS Manager status with the installable target.**
+   `master/upstream_releases.py` and `vps_manager_service.py` still compare PB8
+   with `master` and PB9 with `v9`. Update status, detached-checkout labels,
+   version selection and wheel resolution must agree on the same approved
+   generation/release target. Otherwise PB8 advertises a v9 update it cannot
+   install, and a pinned PB9 installation can remain out of date according to
+   a different branch head even immediately after Update PB9.
+3. **P0 — Validate managed PB9 live configs before a runtime upgrade.**
+   Both shared update playbooks stop managed live bots after installing and
+   validating the new runtime, allowing PBRun to restart them. The updater
+   does not validate existing instance configs against the target runtime;
+   `pb8_live_stop.py` checks config-file presence and exact process ownership.
+   Older pre-additive PB9 files can therefore be left unable to restart after
+   a successful runtime replacement. Add bounded, isolated target-runtime
+   validation before invalidation, replacement or stopping, and report affected
+   instances without changing their configs. A source-only validation using
+   the old native extension is insufficient. This gate must precede the release
+   pin change. Actual installed-config compatibility was not exercised here.
+4. **P1 — Expose reviewed migration choices and support old PB9 input.**
+   `pb9_config_helper.py::_migrate_v8` calls the official converter with
+   `best_effort=True` but exposes no explicit loss-memory span or required
+   realized-loss-gate acknowledgement. The release converter requires both
+   for an active old loss gate. `check_migration_input` only accepts released
+   v8 schemas, so PBGui cannot use the upstream converter for pre-additive
+   PB9 configs. Add an explicit preview/review path for these files, including
+   override files, scenario patches and optimizer bounds. Preserve originals;
+   require new backtests and fresh optimizer runs across the formula change.
+   Native validation must remain authoritative. Do not silently acknowledge
+   a changed risk policy or reinterpret a checkpoint.
+5. **P1 — Qualify additive fields and native contracts against the release.**
+   The generic PB9 editor obtains fields from native metadata, so a complete
+   editor rewrite is not justified. However, the checked-in Run/Optimize
+   metadata fixtures still contain pre-additive `threshold_base_fraction`
+   fields. Regenerate them from the reviewed release and test `threshold_base`,
+   `retracement_base`, `offset_base` and their slopes throughout defaults,
+   bounds, presets, parameter help, overrides, AI proposals and exports.
+   Verify result/progress/convergence and prepared-data identity against the
+   release; the existing schema label `v9.0.0` alone cannot distinguish the
+   old and new formulas. New HSL/realized-loss memory fields already exist in
+   PBGui. The upstream `bot_defaults.py` and `schema.py` files are byte-identical
+   between the current PBGui pin and the release; this does not prove native
+   strategy compatibility because these modules also use native definitions.
+6. **P1 — Update PB9 source and immutable cloud worker together.**
+   `vast_worker_profiles.py` binds the published worker digest to the old PB9
+   source pin, and `vast_pb9.py` rejects a mismatched local source. Merely
+   changing `pb9_ref.txt` would leave cloud admission blocked. Build and qualify
+   a matching release worker, then change the pin and digest together. The
+   existing runner delegates to the native optimizer; the release's
+   authoritative GPU behavior does not by itself require a replacement
+   optimizer implementation. Verify checkpoint/scoring behavior and retain
+   independent CPU finalist validation. Native partial scenario screening still
+   exists and must not be confused with the retired CPU-fallback model.
+7. **P2 — Complete first-install choices.** `vps-setup.yml` and
+   `VPS_RUNTIME_PROFILES` only offer `pb7`, `pb8`, and `pb7_pb8`. Fresh master
+   setup also installs PB7/PB8; PB9 is a later maintenance action. Add an
+   explicit PB9 setup choice through validation, UI/CLI, bootstrap, wheel
+   preparation, persisted profile and service enablement. Existing separate
+   PB9 install/update and detected-PB9 bulk-update paths already exist. This
+   improves setup convenience; it is not a prerequisite for using the existing
+   separate PB9 installation action.
+
+Update the matching English/German setup, VPS and migration guides with the
+implementation. Keep automatic updates, navigation/drafts, authenticated request
+boundaries, locked atomic persistence, runtime ownership and generation separation.
+No application code, browser assets, installed bot files or API serial were
+changed for this assessment.
+
+### Verification and limits
+
+- Static impact inventory for `VPSManagerService`: MEDIUM; actual API caller
+  and installer/update paths inspected. No application edit was made.
+- Public release/tag/branch identities and selected release-pinned upstream
+  config, migration and strategy documentation were compared read-only.
+- An isolated Git fixture with `master=v9.0.0` reproduced PB8 guard rejection;
+  `v8.2.1` was accepted as PB8 and `v9.0.0` as PB9, with fixture HEAD unchanged.
+- Existing focused tests produced 134 passing results before the sandboxed
+  collector thread-wakeup test stalled. The remaining 99 tests passed in
+  5.55 seconds; the isolated collector test passed outside the sandbox in
+  0.70 seconds. Thus all 234 selected checks passed across these runs, rather
+  than as one uninterrupted run. No full test suite was run.
+- Existing installer fixtures still model `master=PB8` and `v9=PB9`; their
+  passing results do not qualify the new upstream topology. Add a regression
+  with `master=PB9`, a distinct old `v9` head and the explicit v8 release tag.
+- Claude independently reviewed the repository using the authenticated native
+  client with only Read/Grep/Glob tools, no MCP servers, writes or execution.
+  It confirmed the target/status drift and identified the missing managed-live
+  config upgrade gate and the blocked Update All sequence. Its upstream
+  signature/schema/screening uncertainties were checked separately against
+  release-pinned public source: the converter accepts explicit memory/acknowledgement
+  options, the schema remains `v9.0.0`, and partial GPU scenario screening remains.
+  Claude executed no tests; the test and public-source evidence above comes
+  from the primary audit.
+- No release-native runtime was installed/executed, no real Master/VPS was
+  changed, no browser screenshots were taken and no GPU rental was started.
+
+## Previous implementation audit
+
 **Updated 29 November 2026 for PBGui v2.12.16, building on the audit at `f8210e20` (v2.12.14).**
 PB9 remains an optional experimental integration. This audit distinguishes
 missing implementation from missing practical qualification; it does not

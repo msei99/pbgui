@@ -282,8 +282,9 @@ def test_playbook_prepares_binaries_before_runtime_guard_and_never_compiles(play
     seed = next(task for task in prep if task['name'] == 'Seed reusable wheel cache on target masters')
     assert "pb8_install_profile == 'full'" in seed['when']
     assert 'not pb8_wheel_match.runtime_current | bool' in seed['when']
-    assert prep[-2]['name'].startswith('Check unpacked binary installation capacity')
-    assert prep[-1]['name'] == 'Check PB8 receipt path before runtime changes'
+    assert any(item['name'].startswith('Check unpacked binary installation capacity') for item in prep)
+    assert any(item['name'] == 'Check PB8 receipt path before runtime changes' for item in prep)
+    assert prep[-1]['name'] == 'Validate managed PB9 live configs before runtime changes or bot stops'
 
 
 @pytest.mark.parametrize('bad', ['commit', 'source', 'binary', None])

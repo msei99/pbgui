@@ -46,21 +46,28 @@ RESULT_PATH="${RESULT_PATH:-/tmp/pbgui_remote_master_result.json}"
 LOCAL_PUBLIC_KEY="${LOCAL_PUBLIC_KEY:-}"
 UPLOADED_SETUP_SYSTEMD_PATH="${UPLOADED_SETUP_SYSTEMD_PATH:-}"
 INSTALLER_BRANCH="${INSTALLER_BRANCH:-}"
-PB7_REF="${PB7_REF:-}"
-PB8_REF="${PB8_REF:-}"
-PB7_BUNDLE_PATH="${PB7_BUNDLE_PATH:-}"
-PB8_BUNDLE_PATH="${PB8_BUNDLE_PATH:-}"
-
-if [[ ! "$PB7_REF" =~ ^[0-9a-f]{40}$ || ! "$PB8_REF" =~ ^[0-9a-f]{40}$ ]]; then
-  err "PB7 and PB8 refs must be exact lowercase 40-character commit SHAs."
-  exit 1
-fi
-if [[ ! "$PB7_BUNDLE_PATH" =~ ^/tmp/pbgui_remote_master_wheels_[0-9a-f]{16}/pb7$ ||
-      ! "$PB8_BUNDLE_PATH" =~ ^/tmp/pbgui_remote_master_wheels_[0-9a-f]{16}/pb8$ ]]; then
-  err "Invalid remote wheel bundle staging paths."
-  exit 1
-fi
-WHEEL_STAGE_ROOT="$(dirname "$PB7_BUNDLE_PATH")"
+RUNTIME_PROFILE="${RUNTIME_PROFILE:-pb7_pb8}"
+case "$RUNTIME_PROFILE" in
+  pb7|pb8|pb9|pb7_pb8|pb7_pb9|pb8_pb9|pb7_pb8_pb9) ;;
+  *) err "Invalid runtime profile"; exit 1 ;;
+esac
+IFS=_ read -r -a RUNTIME_PRODUCTS <<< "$RUNTIME_PROFILE"
+WHEEL_STAGE_ROOT=""
+for product in "${RUNTIME_PRODUCTS[@]}"; do
+  ref_key="${product^^}_REF"
+  bundle_key="${product^^}_BUNDLE_PATH"
+  ref="${!ref_key:-}"
+  bundle="${!bundle_key:-}"
+  if [[ ! "$ref" =~ ^[0-9a-f]{40}$ ||
+        ! "$bundle" =~ ^/tmp/pbgui_remote_master_wheels_[0-9a-f]{16}/$product$ ]]; then
+    err "Invalid exact source ref or wheel bundle staging path for $product"; exit 1
+  fi
+  stage_root="$(dirname "$bundle")"
+  if [[ -n "$WHEEL_STAGE_ROOT" && "$stage_root" != "$WHEEL_STAGE_ROOT" ]]; then
+    err "Runtime bundles must share one staging root"; exit 1
+  fi
+  WHEEL_STAGE_ROOT="$stage_root"
+done
 trap 'rm -rf "$WHEEL_STAGE_ROOT"' EXIT
 
 eval "$(python3 - "$INSTALL_DIR" <<'PY'
@@ -89,6 +96,43 @@ if normalized == "/":
 print(f"INSTALL_DIR={shlex.quote(normalized)}")
 PY
 )"
+
+# This admission check must precede all host-level changes and PBGui replacement.
+validate_fresh_master_targets() {
+python3 - "$INSTALL_DIR" "$RUNTIME_PROFILE" <<'PY'
+import configparser
+from pathlib import Path
+import sys
+install_dir, profile = Path(sys.argv[1]), sys.argv[2]
+selected = profile.split('_')
+cfg = configparser.ConfigParser(interpolation=None)
+path = install_dir / 'pbgui' / 'pbgui.ini'
+try:
+    if path.is_symlink():
+        raise OSError('Symlink configuration')
+    if path.exists():
+        with path.open(encoding='utf-8') as handle:
+            cfg.read_file(handle)
+except (OSError, UnicodeError, configparser.Error):
+    raise SystemExit('Existing PBGui configuration cannot be read safely. Use master maintenance.') from None
+for product in ('pb7', 'pb8', 'pb9'):
+    configured = any(cfg.get('main', f'{product}{suffix}', fallback='').strip() for suffix in ('dir', 'venv'))
+    targets = (install_dir / product, install_dir / f'venv_{product}')
+    exists = configured or any(target.exists() or target.is_symlink() for target in targets)
+    if exists and product == 'pb9':
+        raise SystemExit('PB9 already exists. Use Install/Update PB9 for the guarded update path.')
+    if exists and product not in selected:
+        raise SystemExit(f'{product.upper()} already exists but is not selected. Include it or use master maintenance.')
+    if product in selected:
+        expected = {'dir': install_dir / product, 'venv': install_dir / f'venv_{product}' / 'bin' / 'python'}
+        custom = any(value and Path(value).expanduser() != target
+                     for suffix, target in expected.items()
+                     if (value := cfg.get('main', f'{product}{suffix}', fallback='').strip()))
+        if custom or any(target.is_symlink() for target in targets):
+            raise SystemExit(f'{product.upper()} uses custom install paths. Use master maintenance to preserve runtime ownership.')
+PY
+}
+validate_fresh_master_targets
 
 eval "$(python3 - "$OPENVPN_CIDR" <<'PY'
 import ipaddress, shlex, sys
@@ -238,37 +282,39 @@ else
     run_as_user "git clone https://github.com/msei99/pbgui.git '$INSTALL_DIR/pbgui'"
   fi
 fi
-info "Verifying uploaded source-bound PB7 and PB8 wheels..."
-run_as_user "python3.12 '$INSTALL_DIR/pbgui/pb8_wheels.py' verify --product pb7 --bundle '$PB7_BUNDLE_PATH' --commit '$PB7_REF'"
-run_as_user "python3.12 '$INSTALL_DIR/pbgui/pb8_wheels.py' verify --product pb8 --bundle '$PB8_BUNDLE_PATH' --commit '$PB8_REF'"
-run_as_user "python3.12 '$INSTALL_DIR/pbgui/pb8_wheels.py' receipt --receipt '$INSTALL_DIR/pbgui/data/state/pb7-wheel.json'"
-run_as_user "python3.12 '$INSTALL_DIR/pbgui/pb8_wheels.py' receipt --receipt '$INSTALL_DIR/pbgui/data/state/pb8-wheel.json'"
-if [[ -d "$INSTALL_DIR/pb7/.git" ]]; then
-  info "Using existing PB7 checkout."
-  run_as_user "python3 '$INSTALL_DIR/pbgui/pb7_guard.py' --repo '$INSTALL_DIR/pb7' --ref '$PB7_REF' --expected-major 7 --fetch-url https://github.com/enarjord/passivbot.git"
-  run_as_user "PBGUI_DIR='$INSTALL_DIR/pbgui' PBGUI_PYTHON='$INSTALL_DIR/venv_pbgui/bin/python' PBGUI_USER='$TARGET_USER' bash '$INSTALL_DIR/pbgui/setup/vps_service_control.sh' stop PBRun || true"
-  run_as_user "python3 '$INSTALL_DIR/pbgui/pb7_guard.py' --repo '$INSTALL_DIR/pb7' --ref '$PB7_REF' --expected-major 7 --stop-processes --venv '$INSTALL_DIR/venv_pb7'"
-else
-  run_as_user "git clone --no-checkout https://github.com/enarjord/passivbot.git '$INSTALL_DIR/pb7'"
-fi
-run_as_user "python3 '$INSTALL_DIR/pbgui/pb7_guard.py' --repo '$INSTALL_DIR/pb7' --ref '$PB7_REF' --expected-major 7 --fetch-url https://github.com/enarjord/passivbot.git --checkout"
+info "Verifying selected source-bound runtime wheels..."
+# Verify every selected bundle before changing any bot checkout.
+for product in "${RUNTIME_PRODUCTS[@]}"; do
+  ref_key="${product^^}_REF"; bundle_key="${product^^}_BUNDLE_PATH"
+  ref="${!ref_key}"; bundle="${!bundle_key}"
+  run_as_user "python3.12 '$INSTALL_DIR/pbgui/pb8_wheels.py' verify --product '$product' --bundle '$bundle' --commit '$ref'"
+done
 PB8_UPDATE_OWNER="$INSTALL_DIR/.pbgui-pb8-update-active"
 run_as_user "python3 '$INSTALL_DIR/pbgui/master_update_lock.py' --acquire-writer '$INSTALL_DIR'"
 trap 'run_as_user "rmdir '\''$PB8_UPDATE_OWNER'\'' 2>/dev/null || true"; rm -rf "$WHEEL_STAGE_ROOT"' EXIT
-run_as_user "umask 077; mkdir -p '$INSTALL_DIR/pbgui/data/locks'; : > '$INSTALL_DIR/pbgui/data/locks/pb8-runtime-invalid'"
-run_as_user "python3 '$INSTALL_DIR/pbgui/master_update_lock.py' --barrier '$INSTALL_DIR/pbgui' --timeout 120"
-if [[ -d "$INSTALL_DIR/pb8/.git" ]]; then
-  info "Fetching and verifying official PB8 master without changing origin."
-  run_as_user "python3 '$INSTALL_DIR/pbgui/pb7_guard.py' --repo '$INSTALL_DIR/pb8' --ref '$PB8_REF' --expected-major 8 --fetch-url https://github.com/enarjord/passivbot.git"
-else
-  if [[ -e "$INSTALL_DIR/pb8" ]]; then
-    printf 'PB8 target exists but is not a Git checkout: %s\n' "$INSTALL_DIR/pb8" >&2
-    exit 1
+validate_fresh_master_targets
+for product in "${RUNTIME_PRODUCTS[@]}"; do
+  ref_key="${product^^}_REF"; ref="${!ref_key}"
+  major="${product#pb}"
+  if [[ -d "$INSTALL_DIR/$product/.git" ]]; then
+    run_as_user "python3 '$INSTALL_DIR/pbgui/pb7_guard.py' --repo '$INSTALL_DIR/$product' --ref '$ref' --expected-major '$major' --fetch-url https://github.com/enarjord/passivbot.git"
+    if [[ "$product" == pb7 ]]; then
+      run_as_user "PBGUI_DIR='$INSTALL_DIR/pbgui' PBGUI_PYTHON='$INSTALL_DIR/venv_pbgui/bin/python' PBGUI_USER='$TARGET_USER' bash '$INSTALL_DIR/pbgui/setup/vps_service_control.sh' stop PBRun"
+      run_as_user "python3 '$INSTALL_DIR/pbgui/pb7_guard.py' --repo '$INSTALL_DIR/pb7' --ref '$ref' --expected-major 7 --stop-processes --venv '$INSTALL_DIR/venv_pb7'"
+    fi
+  else
+    if [[ -e "$INSTALL_DIR/$product" ]]; then
+      err "$product target exists but is not a Git checkout"; exit 1
+    fi
+    run_as_user "git clone --no-checkout https://github.com/enarjord/passivbot.git '$INSTALL_DIR/$product'"
+    run_as_user "python3 '$INSTALL_DIR/pbgui/pb7_guard.py' --repo '$INSTALL_DIR/$product' --ref '$ref' --expected-major '$major' --fetch-url https://github.com/enarjord/passivbot.git"
   fi
-  run_as_user "git clone --no-checkout https://github.com/enarjord/passivbot.git '$INSTALL_DIR/pb8'"
-  run_as_user "python3 '$INSTALL_DIR/pbgui/pb7_guard.py' --repo '$INSTALL_DIR/pb8' --ref '$PB8_REF' --expected-major 8 --fetch-url https://github.com/enarjord/passivbot.git"
-fi
-run_as_user "python3 '$INSTALL_DIR/pbgui/pb7_guard.py' --repo '$INSTALL_DIR/pb8' --ref '$PB8_REF' --expected-major 8 --checkout"
+  if [[ "$product" != pb7 ]]; then
+    run_as_user "umask 077; mkdir -p '$INSTALL_DIR/pbgui/data/locks'; : > '$INSTALL_DIR/pbgui/data/locks/$product-runtime-invalid'"
+    run_as_user "python3 '$INSTALL_DIR/pbgui/master_update_lock.py' --barrier '$INSTALL_DIR/pbgui' --timeout 120"
+  fi
+  run_as_user "python3 '$INSTALL_DIR/pbgui/pb7_guard.py' --repo '$INSTALL_DIR/$product' --ref '$ref' --expected-major '$major' --checkout"
+done
 if [[ -n "$UPLOADED_SETUP_SYSTEMD_PATH" && -f "$UPLOADED_SETUP_SYSTEMD_PATH" ]]; then
   info "Installing local systemd setup helper into PBGui checkout..."
   install -D -m 755 -o "$TARGET_USER" -g "$TARGET_GROUP" "$UPLOADED_SETUP_SYSTEMD_PATH" "$INSTALL_DIR/pbgui/setup/setup_systemd.sh"
@@ -277,10 +323,10 @@ fi
 info "Creating Python virtualenvs..."
 PBGUI_REQUIREMENTS="$INSTALL_DIR/pbgui/requirements.txt"
 [[ -f "$PBGUI_REQUIREMENTS" ]] || PBGUI_REQUIREMENTS="$INSTALL_DIR/pbgui/requirements_vps.txt"
-run_as_user "python3.12 -m venv '$INSTALL_DIR/venv_pb7'"
-run_as_user "'$INSTALL_DIR/venv_pb7/bin/python' -m pip install --upgrade pip"
-run_as_user "python3.12 -m venv '$INSTALL_DIR/venv_pb8'"
-run_as_user "'$INSTALL_DIR/venv_pb8/bin/python' -m pip install --upgrade pip"
+for product in "${RUNTIME_PRODUCTS[@]}"; do
+  run_as_user "python3.12 -m venv '$INSTALL_DIR/venv_$product'"
+  run_as_user "'$INSTALL_DIR/venv_$product/bin/python' -m pip install --upgrade pip"
+done
 run_as_user "python3.12 -m venv '$INSTALL_DIR/venv_pbgui'"
 run_as_user "'$INSTALL_DIR/venv_pbgui/bin/python' -m pip install --upgrade pip"
 run_as_user "'$INSTALL_DIR/venv_pbgui/bin/python' -m pip install -r '$PBGUI_REQUIREMENTS'"
@@ -288,53 +334,27 @@ run_as_user "'$INSTALL_DIR/venv_pbgui/bin/python' -m pip install -r '$PBGUI_REQU
 info "Preparing remote master for future wheel builds..."
 run_as_user "if ! command -v rustup >/dev/null 2>&1; then curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal; fi"
 run_as_user "source '$TARGET_HOME/.cargo/env' && rustup toolchain install 1.90.0 && rustup default 1.90.0"
-info "Installing verified PB7 and PB8 wheels..."
-run_as_user "python3.12 '$INSTALL_DIR/pbgui/pb8_wheels.py' cache --product pb7 --bundle '$PB7_BUNDLE_PATH' --cache '$INSTALL_DIR/pbgui/data/cache/pb7-wheels'"
-run_as_user "python3.12 '$INSTALL_DIR/pbgui/pb8_wheels.py' cache --product pb8 --bundle '$PB8_BUNDLE_PATH' --cache '$INSTALL_DIR/pbgui/data/cache/pb8-wheels'"
-PB7_PYTHON_WHEELS=("$PB7_BUNDLE_PATH"/passivbot-*.whl)
-PB7_RUST_WHEELS=("$PB7_BUNDLE_PATH"/passivbot_rust-*.whl)
-PB8_PYTHON_WHEELS=("$PB8_BUNDLE_PATH"/passivbot-*.whl)
-PB8_RUST_WHEELS=("$PB8_BUNDLE_PATH"/passivbot_rust-*.whl)
-if [[ ${#PB7_PYTHON_WHEELS[@]} -ne 1 || ${#PB7_RUST_WHEELS[@]} -ne 1 ||
-      ${#PB8_PYTHON_WHEELS[@]} -ne 1 || ${#PB8_RUST_WHEELS[@]} -ne 1 ]]; then
-  err "Expected one Python and one Rust wheel per verified bundle."
-  exit 1
-fi
-run_as_user "'$INSTALL_DIR/venv_pb7/bin/python' -m pip download --only-binary=:all: --dest '$PB7_BUNDLE_PATH' --find-links '$PB7_BUNDLE_PATH' '${PB7_PYTHON_WHEELS[0]}[full]'"
-run_as_user "'$INSTALL_DIR/venv_pb7/bin/python' '$INSTALL_DIR/pbgui/pb8_wheels.py' capacity --product pb7 --bundle '$PB7_BUNDLE_PATH' --repo '$INSTALL_DIR/pb7'"
-run_as_user "'$INSTALL_DIR/venv_pb7/bin/python' -m pip install --no-index --only-binary=:all: --find-links '$PB7_BUNDLE_PATH' '${PB7_PYTHON_WHEELS[0]}[full]'"
-run_as_user "'$INSTALL_DIR/venv_pb7/bin/python' -m pip install --no-index --only-binary=:all: --no-deps --force-reinstall '${PB7_PYTHON_WHEELS[0]}' '${PB7_RUST_WHEELS[0]}'"
-run_as_user "install -m 600 '$PB7_BUNDLE_PATH/Cargo.lock' '$INSTALL_DIR/pb7/passivbot-rust/Cargo.lock'"
-run_as_user "'$INSTALL_DIR/venv_pb7/bin/python' '$INSTALL_DIR/pbgui/pb8_wheels.py' runtime --product pb7 --bundle '$PB7_BUNDLE_PATH' --repo '$INSTALL_DIR/pb7' --commit '$PB7_REF' --receipt '$INSTALL_DIR/pbgui/data/state/pb7-wheel.json'"
-run_as_user "'$INSTALL_DIR/venv_pb7/bin/passivbot' --help"
-PB8_GPU_EXTRAS=$(run_as_user "'$INSTALL_DIR/venv_pb8/bin/python' '$INSTALL_DIR/pbgui/pb8_gpu_install.py' '$INSTALL_DIR/pb8'")
-case "$PB8_GPU_EXTRAS" in
-  full|full,gpu-mps|full,gpu-cuda) ;;
-  *) err "Invalid PB8 GPU dependency profile"; exit 1 ;;
-esac
-run_as_user "'$INSTALL_DIR/venv_pb8/bin/python' -m pip download --only-binary=:all: --dest '$PB8_BUNDLE_PATH' --find-links '$PB8_BUNDLE_PATH' '${PB8_PYTHON_WHEELS[0]}[$PB8_GPU_EXTRAS]'"
-run_as_user "'$INSTALL_DIR/venv_pb8/bin/python' '$INSTALL_DIR/pbgui/pb8_wheels.py' capacity --product pb8 --bundle '$PB8_BUNDLE_PATH' --repo '$INSTALL_DIR/pb8'"
-run_as_user "'$INSTALL_DIR/venv_pb8/bin/python' -m pip install --no-index --only-binary=:all: --find-links '$PB8_BUNDLE_PATH' '${PB8_PYTHON_WHEELS[0]}[$PB8_GPU_EXTRAS]'"
-run_as_user "'$INSTALL_DIR/venv_pb8/bin/python' -m pip install --no-index --only-binary=:all: --no-deps --force-reinstall '${PB8_PYTHON_WHEELS[0]}' '${PB8_RUST_WHEELS[0]}'"
-run_as_user "install -m 600 '$PB8_BUNDLE_PATH/Cargo.lock' '$INSTALL_DIR/pb8/passivbot-rust/Cargo.lock'"
-run_as_user "'$INSTALL_DIR/venv_pb8/bin/python' '$INSTALL_DIR/pbgui/pb8_wheels.py' runtime --product pb8 --bundle '$PB8_BUNDLE_PATH' --repo '$INSTALL_DIR/pb8' --commit '$PB8_REF' --receipt '$INSTALL_DIR/pbgui/data/state/pb8-wheel.json'"
-run_as_user "'$INSTALL_DIR/venv_pb8/bin/passivbot' --help"
-run_as_user "'$INSTALL_DIR/venv_pb8/bin/python' -c \"import passivbot_rust; from config.schema import CONFIG_SCHEMA_VERSION; assert str(CONFIG_SCHEMA_VERSION).startswith('v8.'), CONFIG_SCHEMA_VERSION; print(CONFIG_SCHEMA_VERSION)\""
+info "Installing verified selected runtime wheels..."
+for product in "${RUNTIME_PRODUCTS[@]}"; do
+  ref_key="${product^^}_REF"; bundle_key="${product^^}_BUNDLE_PATH"
+  ref="${!ref_key}"; bundle="${!bundle_key}"
+  run_as_user "python3.12 '$INSTALL_DIR/pbgui/pb8_wheels.py' cache --product '$product' --bundle '$bundle' --cache '$INSTALL_DIR/pbgui/data/cache/$product-wheels'"
+  run_as_user "cd '$INSTALL_DIR/pbgui' && '$INSTALL_DIR/venv_pbgui/bin/python' -c 'import sys; from pathlib import Path; from setup.installer.core import install_uploaded_master_runtime; install_uploaded_master_runtime(sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3]), sys.argv[4], print)' '$product' '$INSTALL_DIR' '$bundle' '$ref'"
+done
 
 info "Writing PBGui configuration..."
 run_as_user "mkdir -p '$INSTALL_DIR/pbgui/data/auth'"
-python3 - "$INSTALL_DIR/pbgui/pbgui.ini" "$HOSTNAME" "$TARGET_USER" "$INSTALL_DIR" "$PBG_BIND" "$PBG_PORT" <<'PY'
+python3 - "$INSTALL_DIR/pbgui/pbgui.ini" "$HOSTNAME" "$TARGET_USER" "$INSTALL_DIR" "$PBG_BIND" "$PBG_PORT" "$RUNTIME_PROFILE" <<'PY'
 import configparser, os, sys
-path, hostname, user, install_dir, bind_host, port = sys.argv[1:]
+path, hostname, user, install_dir, bind_host, port, runtime_profile = sys.argv[1:]
 cfg = configparser.ConfigParser()
 cfg['main'] = {
     'pbname': hostname,
-    'pb7dir': f'{install_dir}/pb7',
-    'pb7venv': f'{install_dir}/venv_pb7/bin/python',
-    'pb8dir': f'{install_dir}/pb8',
-    'pb8venv': f'{install_dir}/venv_pb8/bin/python',
     'role': 'master',
 }
+for product in runtime_profile.split('_'):
+    cfg['main'][f'{product}dir'] = f'{install_dir}/{product}'
+    cfg['main'][f'{product}venv'] = f'{install_dir}/venv_{product}/bin/python'
 cfg['api_server'] = {'host': bind_host, 'port': port}
 cfg['coinmarketcap'] = {'fetch_limit': '1000', 'fetch_interval': '4'}
 tmp = path + '.tmp'
@@ -345,7 +365,9 @@ os.replace(tmp, path)
 PY
 chown "$TARGET_USER:$TARGET_GROUP" "$INSTALL_DIR/pbgui/pbgui.ini"
 chmod 600 "$INSTALL_DIR/pbgui/pbgui.ini"
-run_as_user "rm -f '$INSTALL_DIR/pbgui/data/locks/pb8-runtime-invalid'"
+for product in "${RUNTIME_PRODUCTS[@]}"; do
+  run_as_user "rm -f '$INSTALL_DIR/pbgui/data/locks/$product-runtime-invalid'"
+done
 run_as_user "rmdir '$PB8_UPDATE_OWNER'"
 rm -rf "$WHEEL_STAGE_ROOT"
 trap - EXIT
@@ -621,16 +643,16 @@ if [[ "$api_ready" != true ]]; then
 fi
 success "PBGui API is listening on $API_CHECK_HOST:$PBG_PORT."
 
-python3 - "$RESULT_PATH" "$CLIENT_FILE" "$GA_FILE" "$PBG_PORT" "$OVPN_GATEWAY" "$INSTALL_DIR" <<'PY'
+python3 - "$RESULT_PATH" "$CLIENT_FILE" "$GA_FILE" "$PBG_PORT" "$OVPN_GATEWAY" "$INSTALL_DIR" "$RUNTIME_PROFILE" <<'PY'
 import json, sys
-path, ovpn, qr, port, gateway, install_dir = sys.argv[1:]
+path, ovpn, qr, port, gateway, install_dir, runtime_profile = sys.argv[1:]
 payload = {
     'ok': True,
     'ovpn_path': ovpn,
     'totp_qr_path': qr,
     'vpn_url': f'http://{gateway}:{port}/',
-    'pb7_dir': f'{install_dir}/pb7',
-    'pb8_dir': f'{install_dir}/pb8',
+    'runtime_profile': runtime_profile,
+    **{f'{product}_dir': f'{install_dir}/{product}' for product in runtime_profile.split('_')},
 }
 with open(path, 'w', encoding='utf-8') as handle:
     json.dump(payload, handle, indent=2)

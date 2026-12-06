@@ -622,7 +622,7 @@ def test_cached_release_status_is_shared_by_master_and_vps_with_pb7_pin_preserve
     assert service._build_remote_pb7_github_status({
         "pb7b": "unknown", "pb7c": service_mod.PB7_PINNED_COMMIT,
     }) == "✅"
-    assert service._build_pb8_github_status("3" * 40) == "✅"
+    assert service._build_pb8_github_status(service_mod.release_commit('pb8')) == "✅"
     assert service._build_pb8_github_status("4" * 40).startswith("❌")
 
 
@@ -637,7 +637,7 @@ def test_cached_release_failure_keeps_last_known_update_signal() -> None:
     }
 
     assert service._build_pb8_github_status("4" * 40).startswith("❌")
-    assert service._build_pb8_github_status("3" * 40) == "⚠️ upstream stale"
+    assert service._build_pb8_github_status(service_mod.release_commit('pb8')) == "✅"
     assert service._build_master_pb7_github_status("master", "5" * 40) == "⚠️ upstream unavailable"
 
 

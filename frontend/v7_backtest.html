@@ -9,8 +9,8 @@
 <link rel="stylesheet" href="/app/css/modals_shared.css?v=3">
 <script src="/app/js/backtest_shell.js?v=5"></script>
 <script src="/app/js/backtest_editor_adapter.js?v=22"></script>
-<script src="/app/js/backtest_v9_editor.js?v=23"></script>
-<script src="/app/js/backtest_v9_migration.js?v=2" defer></script>
+<script src="/app/js/backtest_v9_editor.js?v=24"></script>
+<script src="/app/js/backtest_v9_migration.js?v=4" defer></script>
 <script src="/app/js/backtest_advanced_fields.js?v=2"></script>
   <link rel="stylesheet" href="/app/css/sidebar.css?v=6">
   <link rel="stylesheet" href="/app/css/sidebar_controls.css?v=2">
@@ -2058,7 +2058,8 @@ function renderConfigs() {
   sorted.forEach(function(c) {
     var convertAction = backtestEditorAdapter.isV8 || backtestEditorAdapter.metadataDriven ? '' :
       '<button class="act-btn convert-v8-btn" data-config-name="' + esc(c.name) + '" title="Convert to V8">V8</button> ';
-    if (backtestEditorAdapter.isV8) convertAction += '<button class="act-btn" data-migrate-pb9="config" data-config-name="' + esc(c.name) + '" title="Open as PB9 Backtest">V9</button> ';
+    if (backtestEditorAdapter.isV8 && !backtestEditorAdapter.isV9) convertAction += '<button class="act-btn" data-migrate-pb9="config" data-config-name="' + esc(c.name) + '" title="Open as PB9 Backtest">V9</button> ';
+    if (backtestEditorAdapter.isV9) convertAction += '<button class="act-btn" data-migrate-pb9="config" data-source-generation="pb9" data-config-name="' + esc(c.name) + '">Migrate</button> ';
     html += '<tr data-name="' + esc(c.name) + '">' +
       '<td title="' + esc(c.config_error || c.name) + '">' + esc(c.name) + (c.invalid ? ' — Incompatible PB9 config; delete and recreate' : '') + '</td>' +
       '<td>' + esc(Array.isArray(c.exchanges) ? c.exchanges.join(', ') : c.exchanges) + '</td>' +

@@ -78,8 +78,10 @@ def test_auto_gpu_sizing_passes_queue_validation():
     source = Path('frontend/js/vast.js').read_text()
     manual = source[source.index('  function manualGpuErrors('):source.index('\n  function renderGpuRecommendation', source.index('  function manualGpuErrors('))]
     validate = source[source.index('  async function validateEditorConfig('):source.index('\n  function scheduleValidation', source.index('  async function validateEditorConfig('))]
+    helper = source[source.index('  async function editorValidationResult('):source.index('  function setQueueBlocked(', source.index('  async function editorValidationResult('))]
     code = r'''
 const assert=browserAssert;
+let validationFlight=null;
 let validationGeneration=0,validationTimer=null,cloudMetrics=null,disposed=false,requests=0;
 const paints=[];
 const clearTimeout=()=>{},setQueueBlocked=()=>{},showValidation=(errors)=>paints.push(errors.map(error=>error.path));
@@ -97,7 +99,7 @@ const config={pbgui:{execution:'vast'},optimize:{backend:'gpu',gpu:{
  assert.equal(config.optimize.gpu.max_dispatch_candidate_bars,null);
 })().catch(error=>{console.error(error);testResult.exitCode=1});
 '''
-    result = run_javascript(['-e', manual + '\n' + validate + code],
+    result = run_javascript(['-e', manual + '\n' + helper + validate + code],
                             capture_output=True, text=True, timeout=15)
     assert result.returncode == 0, result.stderr
 

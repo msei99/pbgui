@@ -286,13 +286,13 @@ const optimizeEditorAdapter={isV8:true,version:'v8'};
 const document={visibilityState:'visible'};
 const state={panel:'configs',configGeneration:0,configs:[],selectedConfigs:new Set(),
  configRequest:null,configCountRequest:null,configsDisposed:false,configsLoadedOnce:false,
- configPollTimer:null,configSearch:'',configSortKey:'backtest_count',configSortDir:'asc',configPollError:''};
+ configPollTimer:null,configSearch:'',resultSearch:'',configSortKey:'backtest_count',configSortDir:'asc',configPollError:''};
 let sequence=0, renders=0;
 const timers=new Map(), intervals=new Map(), storage=new Map(), requests=[];
 const window={setTimeout(fn,ms){assert.ok(ms===10000 || ms===2000);const id=++sequence;timers.set(id,()=>{timers.delete(id);fn();});return id;},
  clearTimeout(id){timers.delete(id);},setInterval(fn,ms){assert.equal(ms,30000);intervals.set(++sequence,fn);return sequence;},
  clearInterval(id){intervals.delete(id);},sessionStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)}};
-const input={value:'',focus:true};const el=()=>input;
+const input={value:'',focus:true},resultInput={value:''};const el=id=>id==='result-search'?resultInput:input;
 const renderConfigs=()=>renders++;
 const apiFetch=(path,opts={})=>new Promise((resolve,reject)=>requests.push({path,opts,resolve,reject}));
 const compareSortValues=(a,b,dir)=>(a===b?0:a<b?-1:1)*(dir==='desc'?-1:1);

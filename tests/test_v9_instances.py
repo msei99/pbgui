@@ -64,6 +64,29 @@ def _save(state, config=None, **extra):
     return state.client.put('/api/v9/instances/fixture/config', json={'config': config or state.config, **extra})
 
 
+def test_protective_modes_remain_available_during_pb9_upgrade(run_api):
+    """Panic can still be saved, while ordinary policy edits and normal mode stay blocked."""
+    state = run_api
+    assert _save(state).status_code == 200
+    marker = state.root / 'data/locks/pb9-live-upgrade-active'
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.touch()
+    from master_update_lock import MasterUpdateBusyError
+
+    def busy(_root):
+        """Simulate an owned updater without using another test's install parent."""
+        raise MasterUpdateBusyError('PB9 update active')
+
+    state.monkeypatch.setattr(api, 'require_runtime_update_idle', busy)
+    state.monkeypatch.setattr(api, 'pb9_update_active', lambda _root: True)
+    blocked = _save(state, expected_version=1)
+    assert blocked.status_code == 409
+    panic = state.client.post('/api/v9/instances/fixture/forced-mode', json={'mode': 'panic'})
+    assert panic.status_code == 200, panic.text
+    normal = state.client.post('/api/v9/instances/fixture/forced-mode', json={'mode': 'normal', 'expected_version': panic.json()['version']})
+    assert normal.status_code == 409
+
+
 def test_save_load_and_backup_keep_native_and_gui_separate(run_api):
     """Two saves preserve sparse native source and snapshot the exact prior sidecar."""
     s = run_api

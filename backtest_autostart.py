@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 
 import psutil
+from linux_process_identity import (capture_identity_fields, identity_fields, process_record_matches, ProcessIdentityUncertain)
 
 from file_lock import advisory_file_lock
 from pbgui_purefunc import PBGDIR
@@ -55,18 +56,21 @@ def _process_matches(payload: dict) -> bool:
         pid = int(payload.get("pid") or 0)
         create_time = float(payload.get("create_time") or 0.0)
         process = psutil.Process(pid)
-        if abs(process.create_time() - create_time) > 0.01:
-            return False
         command = [str(part) for part in process.cmdline()]
         markers = [str(marker) for marker in payload.get("command_markers") or [] if str(marker)]
-        return bool(markers) and all(marker in command for marker in markers)
-    except (ValueError, TypeError, psutil.NoSuchProcess, psutil.ZombieProcess, psutil.AccessDenied):
+        return bool(markers) and all(marker in command for marker in markers) and process_record_matches(payload, process)
+    except (psutil.AccessDenied, OSError) as exc:
+        raise ProcessIdentityUncertain('Process evidence is unavailable') from exc
+    except (ValueError, TypeError, psutil.NoSuchProcess, psutil.ZombieProcess):
         return False
 
 
 def _claim_is_active(payload: dict) -> bool:
     if payload.get("state") == "running":
-        return _process_matches(payload)
+        try:
+            return _process_matches(payload)
+        except ProcessIdentityUncertain:
+            return True  # Keep the slot while identity evidence is unavailable.
     if payload.get("state") != "pending":
         return False
     try:
@@ -74,8 +78,10 @@ def _claim_is_active(payload: dict) -> bool:
         owner_pid = int(payload.get("owner_pid") or 0)
         owner_create_time = float(payload.get("owner_create_time") or 0.0)
         owner = psutil.Process(owner_pid)
-        return time.time() - claimed_at < _PENDING_TTL_SECONDS and abs(owner.create_time() - owner_create_time) <= 0.01
-    except (ValueError, TypeError, psutil.NoSuchProcess, psutil.ZombieProcess, psutil.AccessDenied):
+        return time.time() - claimed_at < _PENDING_TTL_SECONDS and process_record_matches(payload, owner, 'owner_')
+    except (ProcessIdentityUncertain, psutil.AccessDenied, OSError):
+        return True
+    except (ValueError, TypeError, psutil.NoSuchProcess, psutil.ZombieProcess):
         return False
 
 
@@ -123,7 +129,7 @@ def _managed_processes() -> dict[int, float]:
             is_pb8 = any(name in names for name in ("pb8_backtest_runner.py", "pb9_backtest_runner.py")) and "backtest" in command
             if (is_pb7 or is_pb8) and _belongs_to_pbgui(process, command, is_pb8):
                 active[int(process.info["pid"])] = float(process.info["create_time"])
-        except (OSError, ValueError, TypeError, psutil.NoSuchProcess, psutil.ZombieProcess, psutil.AccessDenied):
+        except (OSError, ValueError, TypeError, psutil.NoSuchProcess, psutil.ZombieProcess):
             continue
     return active
 
@@ -136,7 +142,11 @@ def _active_state() -> tuple[list[dict], int]:
         if claim.get('state') != 'pending' or not claim.get('command_markers'):
             continue
         for pid, created in list(untracked_processes.items()):
-            if _process_matches({**claim, 'pid': pid, 'create_time': created}):
+            try:
+                matched = _process_matches({**claim, 'pid': pid, 'create_time': created})
+            except ProcessIdentityUncertain:
+                continue
+            if matched:
                 del untracked_processes[pid]
                 break
     return claims, len(claims) + len(untracked_processes)
@@ -160,6 +170,7 @@ def claim_backtest_slot(version: str, job_id: str, limit: int, *, command_marker
                 "command_markers": list(command_markers or []),
                 "owner_pid": os.getpid(),
                 "owner_create_time": owner.create_time(),
+            **{"owner_" + key: value for key, value in capture_identity_fields(owner.pid).items()},
             }
         )
         _write_claims(claims)
@@ -172,6 +183,7 @@ def publish_backtest_process(
     pid: int,
     create_time: float,
     command_markers: list[str],
+    *, identity: dict | None = None,
 ) -> None:
     """Publish the verified process identity for a pending slot claim."""
     ensure_private_directory(_state_root())
@@ -197,6 +209,7 @@ def publish_backtest_process(
             "create_time": float(create_time),
             "command_markers": [str(marker) for marker in command_markers],
             "published_at": time.time(),
+            **identity_fields(identity or {}),
         }
         if not _process_matches(payload):
             raise RuntimeError("Automatic backtest process identity could not be verified")

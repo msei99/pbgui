@@ -10,6 +10,7 @@ import vps_manager_service as module
 def overview(monkeypatch):
     """Construct the real row builders without services, runtime files or SSH."""
     service = object.__new__(module.VPSManagerService)
+    monkeypatch.setattr(module, 'release_commit', lambda product: ('8' if product == 'pb8' else '9') * 40)
     service._get_upstream_release_snapshot = lambda: {'repositories': {
         'pb8': {'state': 'ok', 'target_commit': '8' * 40, 'heads': {'master': '8' * 40}},
         'pb9': {'state': 'ok', 'default_branch': 'v9', 'target_commit': '9' * 40, 'heads': {'v9': '9' * 40}},
@@ -39,7 +40,7 @@ def test_master_and_remote_rows_share_pb9_fields(overview, blocked, wheel):
     fields = {k: v for k, v in master.items() if k.startswith('pb9')}
     assert fields == {k: v for k, v in remote.items() if k.startswith('pb9')}
     assert master['pb9'] == 'v9.0.0.dev0 /3.12.3'
-    assert master['pb9_branch'] == 'v9 (9999999)'
+    assert master['pb9_branch'] == 'pinned (9999999)'
     assert master['pb9_github'] == '✅'
     assert master['pb9_runtime_ready'] is (not blocked)
     assert master['pb9_wheel_required'] is (not wheel)

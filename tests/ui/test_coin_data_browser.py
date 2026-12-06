@@ -183,6 +183,7 @@ def test_background_jobs_disconnect_reload_and_authentication(coin_browser):
     """Dismiss/Escape, lost responses, reload and expiry preserve or stop observation."""
     state, page = coin_browser, coin_browser.page
     open_coin(state)
+    page.clock.pause_at(page.evaluate("Date.now()"))
     assert page.locator('[id^="btn-refresh-"]').count() == 0
     expect(page.locator("#action-status")).to_have_attribute("role", "status")
     expect(page.locator("#action-status")).to_have_attribute("aria-live", "polite")
@@ -197,12 +198,19 @@ def test_background_jobs_disconnect_reload_and_authentication(coin_browser):
     page.clock.run_for(2600)
     expect(page.locator("#action-status")).to_contain_text("reconnecting")
     assert page.evaluate("Object.keys(autoJobs).length") == 2
+    page.wait_for_function("!autoInFlight")
     state.poll_error = False
     state.lost_ensure = True
-    page.clock.run_for(2100)
+    def advance_until(condition):
+        """Drive retry timers only until the observed network boundary completes."""
+        for _ in range(128):
+            if condition():
+                return
+            page.clock.run_for(250)
+        assert condition(), "Automatic Coin Data retry did not finish within its bounded backoff"
+    advance_until(lambda: not state.lost_ensure and page.evaluate("!autoInFlight"))
     expect(page.locator("#action-status")).to_contain_text("reconnecting")
-    page.clock.run_for(4100)
-    page.wait_for_function("!autoInFlight && autoFailures === 0")
+    advance_until(lambda: page.evaluate("!autoInFlight && autoFailures === 0"))
     page.reload()
     page.clock.run_for(10)
     page.wait_for_function("!autoInFlight && Object.keys(autoJobs).length === 2")

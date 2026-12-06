@@ -42,6 +42,7 @@ from master.cluster_state import ClusterStateError, credential_lifecycle_status,
 from MonitorConfig import MonitorConfig
 from PBCoinData import CoinData
 from pb7_guard import PB7_PINNED_COMMIT
+from passivbot_runtime import RUNTIME_PROFILES, release_commit
 from pb7_release import get_current_pb7_status, load_more_pb7_commits, read_local_pb7_version
 from pbgui_release import load_more_pbgui_commits
 from pbgui_purefunc import PBGUI_VERSION, get_git_branch_remote, get_git_branch_remotes, get_git_remote_url, list_git_remotes, list_remote_git_branch_commits, list_remote_git_branch_heads, list_remote_git_branches, load_ini, load_ini_section, pb7dir as configured_pb7dir, pb8dir as configured_pb8dir, pb8venv as configured_pb8venv, save_ini, save_ini_section
@@ -130,7 +131,7 @@ def _pb7_branch_label(branch: Any, commit: Any) -> str:
     return value
 
 
-def _pb8_branch_label(branch: Any, github_status: Any, default_branch: str = "master") -> str:
+def _pb8_branch_label(branch: Any, github_status: Any, default_branch: str = "pinned") -> str:
     """Label a verified detached native checkout with its upstream branch."""
     value = str(branch or "unknown")
     if value == "HEAD":
@@ -421,7 +422,7 @@ COMMAND_VPS_UPDATE_PBGUI_RUNTIME = "vps-update-pbgui-runtime"
 COMMAND_VPS_CLEANUP = "vps-cleanup"
 COMMAND_VPS_APPLY_CONFIG = "vps-apply-config"
 COMMAND_VPS_MIGRATE_SYSTEMD = "vps-migrate-systemd"
-VPS_RUNTIME_PROFILES = frozenset({"pb7", "pb8", "pb7_pb8"})
+VPS_RUNTIME_PROFILES = RUNTIME_PROFILES
 PB7_UPDATE_COMMANDS = frozenset({
     COMMAND_VPS_UPDATE_PB7,
     COMMAND_VPS_UPDATE_PB,
@@ -1697,6 +1698,9 @@ def _profile_aware_vps_update_command(
     profile = str(runtime_profile or "pb7").strip().lower()
     if profile not in VPS_RUNTIME_PROFILES:
         profile = "pb7"
+    if 'pb9' in profile.split('_') and normalized in {COMMAND_VPS_UPDATE_RUNTIME, COMMAND_VPS_UPDATE_PBGUI_RUNTIME}:
+        # Dispatch still requires fresh telemetry and selects only confirmed installs.
+        return normalized
     if pb7_installed is True or pb8_installed is True:
         if pb7_installed is True and pb8_installed is True:
             profile = "pb7_pb8"
@@ -2276,6 +2280,12 @@ class VPSManagerService:
         commit = str(current_commit or "").strip().lower()
         if not commit:
             return ""
+        if repository in {'pb8', 'pb9'}:
+            try:
+                target = release_commit(repository)
+            except (OSError, ValueError):
+                return '⚠️ release target unavailable'
+            return "✅" if commit == target else f"❌ {_short_commit(target)}"
         release = self._get_upstream_repository(repository)
         heads = release.get("heads") if isinstance(release.get("heads"), dict) else {}
         branch = str(current_branch or "").strip()
@@ -4058,8 +4068,8 @@ class VPSManagerService:
         )
 
     def _build_pb8_github_status(self, current_commit: str) -> str:
-        """Compare one PB8 checkout with the latest upstream master commit."""
-        return self._build_cached_github_status("pb8", current_commit, current_branch="master")
+        """Compare one PB8 checkout with the reviewed final-v8 release."""
+        return self._build_cached_github_status("pb8", current_commit)
 
     def _build_pb9_overview_fields(self, meta: dict[str, Any]) -> dict[str, Any]:
         """Share local and remote PB9 cells using cached host and upstream facts only."""
@@ -4067,8 +4077,8 @@ class VPSManagerService:
         layout = str(meta.get('pb9layout') or 'unknown')
         blocked = bool(meta.get("pb9blocked")) or layout == 'legacy'
         commit = str(meta.get("pb9c") or "")
-        github = self._build_cached_github_status("pb9", commit, current_branch="v9")
-        branch = _pb8_branch_label(meta.get("pb9b"), github, default_branch="v9")
+        github = self._build_cached_github_status("pb9", commit)
+        branch = _pb8_branch_label(meta.get("pb9b"), github)
         python = meta.get("pb9py")
         return {
             "pb9": f"{str(meta.get('pb9v') or 'N/A')}{'' if python in (None, '', 'N/A') else ' /' + str(python)}",

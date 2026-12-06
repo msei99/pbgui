@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from copy import deepcopy
 import os
 from pathlib import Path
 import time
@@ -15,6 +16,69 @@ except ImportError:  # pragma: no cover - PBGui production targets Linux
 
 class MasterUpdateBusyError(RuntimeError):
     """Raised when another local master update already owns the lease."""
+
+
+def pb9_update_active(pbgui_dir: Path) -> bool:
+    """Read the PB9-specific admission marker without blocking PB8-only updates."""
+    root = Path(pbgui_dir).resolve()
+    marker = root / 'data/locks/pb9-live-upgrade-active'
+    if not (marker.exists() or marker.is_symlink()):
+        return False
+    owner = root.parent / '.pbgui-pb8-update-active'
+    try:
+        if not (owner.exists() or owner.is_symlink()):
+            return False
+        if not marker.is_symlink() and marker.stat().st_mtime_ns < owner.stat().st_mtime_ns:
+            return False  # An old PB9 marker cannot block a newly owned PB8-only update.
+    except OSError:
+        return True
+    # A remote controller may spend a long time building wheels with no local
+    # updater child visible. Keep the writer's conservative four-hour lease.
+    recover_orphaned_pb8_update_writer(root.parent, min_age=14_400, pbgui_dir=root)
+    return owner.exists() or owner.is_symlink()
+
+
+def release_pb9_update_admission(pbgui_dir: Path) -> dict:
+    """Release policy admission and wake passive Cluster reconciliation after an update."""
+    root = Path(pbgui_dir).resolve()
+    if (root / 'data').is_symlink() or (root / 'data/locks').is_symlink():
+        return {'released': False, 'sync_triggered': False}
+    try:
+        (root / 'data/locks/pb9-live-upgrade-active').unlink(missing_ok=True)
+    except OSError:
+        return {'released': False, 'sync_triggered': False}
+    cluster = root / 'data/cluster'
+    triggered = False
+    if cluster.is_dir() and not cluster.is_symlink():
+        try:
+            fd = os.open(cluster / 'sync_request', os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+            try:
+                os.utime(fd, None)
+                triggered = True
+            finally:
+                os.close(fd)
+        except OSError:
+            pass  # The regular safety poll remains available; never skip writer cleanup.
+    return {'released': True, 'sync_triggered': triggered}
+
+
+def safe_pb9_mode_change(before: dict, after: dict) -> bool:
+    """Allow only unchanged policy plus explicit risk-reducing live mode changes."""
+    if before == after:
+        return True
+    previous, current = deepcopy(before), deepcopy(after)
+    if not isinstance(previous.get('live'), dict) or not isinstance(current.get('live'), dict):
+        return False
+    modes = current['live'].pop('modes', {})
+    previous['live'].pop('modes', None)
+    return (previous == current and isinstance(modes, dict) and set(modes) == {'long', 'short'}
+            and all(isinstance(mode, str) and mode in {'panic', 'graceful_stop', 'tp_only'} for mode in modes.values()))
+
+
+def require_runtime_update_idle(pbgui_dir: Path) -> None:
+    """Keep policy writes stable while a PB9 upgrade validates its target."""
+    if pb9_update_active(pbgui_dir):
+        raise MasterUpdateBusyError('A Passivbot runtime update is active; retry the PB9 change after it finishes.')
 
 
 class MasterUpdateLease:
@@ -173,12 +237,14 @@ def _pb8_update_process_active(install_dir: Path) -> bool:
             continue
         if "ansible-playbook" in command and any(marker in command for marker in playbook_markers):
             return True
-        if pb8_text in command and any(marker in command for marker in build_markers):
+        if 'pbgui-pb9-upgrade-' in command or 'pb9_upgrade_guard.py' in command and install_text in command:
+            return True
+        if (pb8_text in command or install_text in command) and any(marker in command for marker in build_markers):
             return True
     return False
 
 
-def recover_orphaned_pb8_update_writer(install_dir: Path, min_age: float = 300.0) -> bool:
+def recover_orphaned_pb8_update_writer(install_dir: Path, min_age: float = 300.0, *, pbgui_dir: Path | None = None) -> bool:
     """Remove an old empty PB8 writer remnant only when no update/build process remains."""
     owner_dir = Path(install_dir).expanduser().resolve(strict=False) / ".pbgui-pb8-update-active"
     try:
@@ -188,6 +254,7 @@ def recover_orphaned_pb8_update_writer(install_dir: Path, min_age: float = 300.0
         if age < max(0.0, min_age) or _pb8_update_process_active(install_dir):
             return False
         owner_dir.rmdir()
+        release_pb9_update_admission(pbgui_dir or Path(install_dir) / 'pbgui')
         return True
     except (FileNotFoundError, OSError):
         return False
@@ -209,6 +276,7 @@ def main() -> int:
     operations.add_argument("--barrier", type=Path)
     operations.add_argument("--acquire-writer", type=Path)
     operations.add_argument("--release-writer", type=Path)
+    operations.add_argument('--release-pb9-admission', type=Path)
     parser.add_argument("--timeout", type=float, default=120.0)
     parser.add_argument("--stale-after", type=float, default=14_400.0)
     args = parser.parse_args()
@@ -216,6 +284,10 @@ def main() -> int:
         wait_for_master_update_barrier(args.barrier, args.timeout)
     elif args.acquire_writer is not None:
         acquire_pb8_update_writer(args.acquire_writer, args.stale_after)
+    elif args.release_pb9_admission is not None:
+        result = release_pb9_update_admission(args.release_pb9_admission)
+        if not result['released']:
+            raise RuntimeError('PB9 update admission could not be released safely')
     else:
         release_pb8_update_writer(args.release_writer)
     return 0

@@ -109,6 +109,7 @@ def test_ensure_git_checkout_uses_detached_revision_for_existing_repo(tmp_path: 
         calls.append([str(arg) for arg in args])
         return ""
 
+    monkeypatch.setattr(core, "_git_output", lambda *_args: "")
     monkeypatch.setattr(core, "_run_command", fake_run)
     monkeypatch.setattr(
         core,
@@ -125,7 +126,8 @@ def test_ensure_git_checkout_uses_detached_revision_for_existing_repo(tmp_path: 
     )
 
     assert fetches == [(target, "https://github.com/enarjord/passivbot.git")]
-    assert calls == [["git", "checkout", "--detach", PINNED_COMMIT]]
+    assert calls == [["git", "restore", "--source=HEAD", "--", "passivbot-rust/Cargo.lock"],
+                     ["git", "checkout", "--detach", PINNED_COMMIT]]
 
 
 def test_ensure_git_checkout_verifies_official_pb8_branch_before_checkout(tmp_path: Path, monkeypatch) -> None:
@@ -319,9 +321,10 @@ def test_fresh_install_paths_use_the_pb7_pin_and_guard() -> None:
     legacy_source = Path("install.sh").read_text(encoding="utf-8")
     vps_source = Path("vps-setup.yml").read_text(encoding="utf-8")
 
-    assert "revision=PB7_PINNED_COMMIT" in core_source
-    assert 'payload["pb7_ref"] = PB7_PINNED_COMMIT' in core_source
-    assert "--fetch-url https://github.com/enarjord/passivbot.git --checkout" in remote_source
+    assert 'PB7_PINNED_COMMIT if product == "pb7" else release_commit(product)' in core_source
+    assert 'revision=pins[product], expected_major=int(product[-1])' in core_source
+    assert 'payload[f"{product}_ref"] = commit' in core_source
+    assert "--ref '$ref' --expected-major '$major' --checkout" in remote_source
     assert "pb7_guard.py" in remote_source
     assert f'PB7_REF="{PINNED_COMMIT}"' in legacy_source
     assert "pb7_ref.txt" not in legacy_source

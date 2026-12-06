@@ -2561,7 +2561,7 @@ def test_pb_api_server_registers_all_profit_sweep_hooks() -> None:
     assert "restart_block_reason as profit_sweep_restart_block_reason" in source
     assert "notify_income as profit_sweep_notify_income" in source
     assert 'app.include_router(profit_sweep_router, prefix="/api/profit-sweep"' in source
-    assert "profit_sweep_startup()" in source
+    assert '_startup_step("profit_sweep_startup", profit_sweep_startup)' in source
     assert '("profit-sweep", profit_sweep_shutdown)' in source
     assert "profit_sweep_restart_block_reason()" in source
     assert "await profit_sweep_notify_income(user_name)" in source

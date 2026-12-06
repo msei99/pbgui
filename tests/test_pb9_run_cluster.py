@@ -69,6 +69,25 @@ def _upsert(root, *, version=1, parent=0, enabled='node-a', change=None):
     return operation, digest
 
 
+def test_runtime_upgrade_defers_policy_then_reconciles_automatically(cluster, monkeypatch):
+    """Persisted operations remain successful and retryable while the runtime is staged."""
+    _upsert(cluster)
+    pbgdir = cluster.parent.parent
+    marker = pbgdir / 'data/locks/pb9-live-upgrade-active'
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.touch()
+    import master_update_lock
+    monkeypatch.setattr(master_update_lock, 'pb9_update_active', lambda _root: marker.exists())
+    pending = sync._materialize_pb8_configs(cluster, write=True, runtime='pb9')
+    assert pending['ok'] is True and pending['materialization_pending'] is True
+    assert pending['deferred'][0]['instance'] == 'fixture'
+    assert not (pbgdir / 'data/run_v9/fixture/config.json').exists()
+    marker.unlink()
+    complete = sync._materialize_pb8_configs(cluster, write=True, runtime='pb9')
+    assert complete['materialization_pending'] is False
+    assert (pbgdir / 'data/run_v9/fixture/config.json').is_file()
+
+
 def test_pb9_is_signed_without_checkpoint_and_cannot_be_relabelled(cluster):
     """Membership signatures are mandatory even before the first checkpoint."""
     op, _ = _upsert(cluster)

@@ -166,3 +166,8 @@ Die ursprünglichen PB8-Dateien bleiben unverändert. Lokale JSON-Coin-Overrides
 Nach einer neuen Ergebnis-Konvertierung merkt sich PB9 dieses konkrete PB8-Vergleichsziel. Öffne beim fertigen PB9-Ergebnis **Compare with PB8 source** oder wähle beide Versionen manuell unter PB9 Results über **All → Compare**. Verwendet wird das bestehende Vergleichsdiagramm.
 
 Archiv-Setup behält gespeicherte Token serverseitig. Ein leeres Tokenfeld erhält den gespeicherten Wert; **Clear stored token** entfernt ihn ausdrücklich. Native PB9-Archivzeilen verwenden ihren eigenen Ergebnisleser und ihre eigene Queue; **Retest & Replace** und tägliche/wöchentliche **Retest Schedules** unterstützen auch native PB9-Ergebnisse. Aktiviere für unbeaufsichtigte Ausführung den nativen PB9-Autostart.
+
+
+### Zuordnung lokaler Prozesse
+
+Neue Linux-Jobs bleiben nach Änderungen der Systemzeit korrekt zugeordnet. Verhindern ältere Records mit ausschließlich Zeitstempel oder nicht lesbare Prozessdaten eine sichere Prüfung, zeigt PBGui den Job weiterhin an und reserviert seine Kapazität. Stoppen, Neustarten und Löschen können dann wegen ungeklärter Prozesszuordnung mit HTTP 409 gesperrt sein. Ownership-Dateien nicht zur Umgehung löschen; den genauen Queue-Dateinamen behalten und die Prozessdiagnose prüfen. Bereits laufende alte Jobs erhalten keinen nachträglich erfundenen Kernel-Nachweis.

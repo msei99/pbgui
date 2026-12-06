@@ -12,6 +12,7 @@ from typing import Any, Callable
 
 from logging_helpers import human_log as _log
 from pbgui_purefunc import PBGDIR, pb7dir, pb8dir
+from passivbot_runtime import release_commit
 from secure_files import atomic_write_private_text, ensure_private_directory
 
 
@@ -132,12 +133,12 @@ class UpstreamReleaseCollector:
                 "pb8",
                 pb8_path,
                 PASSIVBOT_UPSTREAM_URL,
-                "master",
+                "v8",
                 previous.get("pb8"),
                 now,
             ),
             "pb9": self._collect_repository(
-                "pb9", None, PASSIVBOT_UPSTREAM_URL, "v9", previous.get("pb9"), now,
+                "pb9", None, PASSIVBOT_UPSTREAM_URL, "master", previous.get("pb9"), now,
             ),
         }
         return {
@@ -179,7 +180,10 @@ class UpstreamReleaseCollector:
             branch = fields[1][len("refs/heads/"):]
             if branch == default_branch or len(heads) < MAX_CACHED_HEADS - (default_branch not in heads):
                 heads[branch] = commit
-        target_commit = heads.get(default_branch, "")
+        try:
+            target_commit = release_commit(name) if name in {'pb8', 'pb9'} else heads.get(default_branch, "")
+        except (OSError, ValueError):
+            return self._failed_entry(name, default_branch, previous_entry, now, 'invalid release pin')
         if not target_commit:
             return self._failed_entry(name, default_branch, previous_entry, now, "default branch missing")
         return {
@@ -202,7 +206,13 @@ class UpstreamReleaseCollector:
         error: str,
     ) -> dict[str, Any]:
         entry = dict(previous)
-        has_last_known = bool(entry.get("target_commit"))
+        if name in {'pb8', 'pb9'}:
+            try:
+                entry['target_commit'] = release_commit(name)
+            except (OSError, ValueError):
+                entry['target_commit'] = ''
+                error = 'invalid release pin'
+        has_last_known = bool(previous.get("target_commit")) and error != 'invalid release pin'
         entry.update({
             "name": name,
             "state": "stale" if has_last_known else "error",

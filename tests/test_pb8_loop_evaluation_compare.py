@@ -11,6 +11,7 @@ def test_observer_summary_typed_progress_and_legacy_fallback():
     helpers = source[source.index('  function observerProgress('):source.index('  function overviewValue(')]
     script = r"""
 const assert=browserAssert;
+const optimizeEditorAdapter={version:'v8',isV8:true};
 function numeric(value){return String(value);}
 """ + helpers + r"""
 const run={observer_enabled:true,observer_jobs:[],observer_selections:[{round:0,status:'waiting',completed:2,expected:99}]};

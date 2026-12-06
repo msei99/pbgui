@@ -344,6 +344,17 @@ def _html() -> str:
           <button class="password-toggle" type="button" data-target="local-sudo-password" aria-label="Show local sudo password" aria-pressed="false">&#128065;</button>
         </span>
       </label>
+      <label class="install-only">Bot runtimes
+        <select name="runtime_profile" id="runtime-profile">
+          <option value="pb7">PB7</option>
+          <option value="pb8">PB8</option>
+          <option value="pb9">PB9</option>
+          <option value="pb7_pb8" selected>PB7 + PB8</option>
+          <option value="pb7_pb9">PB7 + PB9</option>
+          <option value="pb8_pb9">PB8 + PB9</option>
+          <option value="pb7_pb8_pb9">PB7 + PB8 + PB9</option>
+        </select>
+      </label>
       <label class="install-only">Master name <input name="hostname" id="master-name" value="pbgui-master"></label>
       <label class="remote-only">Swap size
         <select id="swap-size-select">
@@ -507,14 +518,28 @@ function joinPath(parent, child) {
 function syncInstallPreview() {
   const parent = (installDir.value || defaultInstallDir()).trim();
   const valid = parent.startsWith('/') || parent === '~' || parent.startsWith('~/');
-  const action = installMode.value === 'local-uninstall' ? 'Will remove ' : (installMode.value.startsWith('local-') ? 'Existing ' : '');
+  const mode = installMode.value;
+  const action = mode === 'local-uninstall' ? 'Will remove ' : (isMaintenanceMode() ? 'Existing ' : '');
+  const products = mode === 'local-uninstall' || mode === 'local-update-all' ? ['pb7','pb8','pb9']
+    : (['local-pb8','local-pb9'].includes(mode) ? [mode.slice(6)] : document.getElementById('runtime-profile').value.split('_'));
   installPreview.innerHTML = (valid ? '' : '<div style="color:var(--danger)">Install parent directory must be an absolute path or start with ~.</div>')
     + '<div><strong>' + action + 'PBGui:</strong> ' + escapeHtml(joinPath(parent, 'pbgui')) + '</div>'
-    + '<div><strong>' + action + 'PB7:</strong> ' + escapeHtml(joinPath(parent, 'pb7')) + '</div>'
-    + '<div><strong>' + action + 'PB8:</strong> ' + escapeHtml(joinPath(parent, 'pb8')) + '</div>'
-    + '<div><strong>' + action + 'Venvs:</strong> ' + escapeHtml(joinPath(parent, 'venv_pbgui')) + ', ' + escapeHtml(joinPath(parent, 'venv_pb7')) + ', ' + escapeHtml(joinPath(parent, 'venv_pb8')) + '</div>'
-    + (installMode.value === 'local-uninstall' ? '<div><strong>Will remove systemd user units:</strong> pbgui-api, pbgui-pbcluster, pbgui-pbrun, pbgui-pbdata, pbgui-pbcoindata, obsolete pbgui-pbremote if present</div>' : '');
+    + products.map(product => '<div><strong>' + action + product.toUpperCase() + ':</strong> ' + escapeHtml(joinPath(parent, product)) + '</div>').join('')
+    + '<div><strong>' + action + 'Venvs:</strong> ' + ['pbgui', ...products].map(product => escapeHtml(joinPath(parent, 'venv_' + product))).join(', ') + '</div>'
+    + (mode === 'local-uninstall' ? '<div><strong>Will remove systemd user units:</strong> pbgui-api, pbgui-pbcluster, pbgui-pbrun, pbgui-pbdata, pbgui-pbcoindata, obsolete pbgui-pbremote if present</div>' : '');
 }
+const runtimeProfile = document.getElementById('runtime-profile');
+try {
+  const savedMode = sessionStorage.getItem('pbgui.installer.mode');
+  if (Array.from(installMode.options).some(option => option.value === savedMode)) installMode.value = savedMode;
+  const saved = sessionStorage.getItem('pbgui.installer.runtime_profile');
+  if (Array.from(runtimeProfile.options).some(option => option.value === saved)) runtimeProfile.value = saved;
+} catch (_) {}
+runtimeProfile.addEventListener('change', () => {
+  try { sessionStorage.setItem('pbgui.installer.runtime_profile', runtimeProfile.value); } catch (_) {}
+  syncInstallPreview();
+});
+
 function isMaintenanceMode() { return ['local-pb8','local-pb9','local-update-all'].includes(installMode.value); }
 function renderLocalMasterStatus() {
   if (!localMasterStatusEl) return;
@@ -634,7 +659,10 @@ function syncSwapSize() {
   swapCustomWrap.style.display = isCustom ? 'grid' : 'none';
   swapSizeValue.value = isCustom ? (swapCustom.value.trim() || '6G') : swapSizeSelect.value;
 }
-installMode.addEventListener('change', syncInstallMode); sshMode.addEventListener('change', syncMode); loginMode.addEventListener('change', syncLogin); sshUsername.addEventListener('input', () => { if (loginMode.value === 'sudo') { targetUser.value = sshUsername.value; syncInstallDir(); } }); targetUser.addEventListener('input', syncInstallDir); installDir.addEventListener('input', () => { installDirTouched = true; syncInstallPreview(); if (isMaintenanceMode()) refreshLocalMasterStatus(); }); masterName.addEventListener('input', () => { masterNameTouched = true; }); pbguiBindHost.addEventListener('input', () => { bindHostTouched = true; }); swapSizeSelect.addEventListener('change', syncSwapSize); swapCustom.addEventListener('input', syncSwapSize);
+installMode.addEventListener('change', () => {
+  try { sessionStorage.setItem('pbgui.installer.mode', installMode.value); } catch (_) {}
+  syncInstallMode();
+}); sshMode.addEventListener('change', syncMode); loginMode.addEventListener('change', syncLogin); sshUsername.addEventListener('input', () => { if (loginMode.value === 'sudo') { targetUser.value = sshUsername.value; syncInstallDir(); } }); targetUser.addEventListener('input', syncInstallDir); installDir.addEventListener('input', () => { installDirTouched = true; syncInstallPreview(); if (isMaintenanceMode()) refreshLocalMasterStatus(); }); masterName.addEventListener('input', () => { masterNameTouched = true; }); pbguiBindHost.addEventListener('input', () => { bindHostTouched = true; }); swapSizeSelect.addEventListener('change', syncSwapSize); swapCustom.addEventListener('input', syncSwapSize);
 syncInstallMode();
 syncSwapSize();
 document.querySelectorAll('.password-toggle').forEach(btn => {
@@ -750,7 +778,7 @@ const progressPhases = [
   { pct: 38, label: 'Creating virtualenvs', re: /Creating Python virtualenvs|python3\.12 -m venv/ },
   { pct: 52, label: 'Installing Python dependencies', re: /pip install -r|requirements\.txt/ },
   { pct: 68, label: 'Preparing verified wheels', re: /Preparing verified PB[789] wheels|Transferred verified PB7 and PB8 wheel bundles|Verifying uploaded source-bound PB7 and PB8 wheels/ },
-  { pct: 76, label: 'Installing Passivbot wheels', re: /Installing verified PB7 and PB8 wheels|passivbot --help|CONFIG_SCHEMA_VERSION/ },
+  { pct: 76, label: 'Installing Passivbot wheels', re: /Installing verified (PB7 and PB8|selected runtime) wheels|passivbot --help|CONFIG_SCHEMA_VERSION/ },
   { pct: 82, label: 'Writing configuration', re: /Writing PBGui configuration|secrets\.toml|pbgui\.ini/ },
   { pct: 82, label: 'Removing local install', re: /Uninstalling local PBGui master|Removed PBGui|Removed PB7|Removed PB8|Removed PBGui venv|Removed PB7 venv|Removed PB8 venv|Removed PB9|Removed PB9 venv/ },
   { pct: 87, label: 'Configuring remote access', re: /Setting up OpenVPN|Configuring firewall|TOTP|OpenVPN/ },
@@ -792,13 +820,14 @@ function renderResult(job) {
   const localUrl = escapeHtml(r.local_url || '');
   const localHref = escapeHtml(r.local_url || '#');
   const qrText = escapeHtml(r.totp_qr_text || '');
+  const runtimePaths = ['pb7','pb8','pb9'].filter(product => r[product + '_dir']).map(product => '<br>' + product.toUpperCase() + ': ' + escapeHtml(r[product + '_dir'])).join('');
   resultEl.style.display = 'grid';
   resultEl.innerHTML = (job.status === 'done' && r.mode === 'local-uninstall'
     ? '<strong style="color:var(--ok)">Local uninstall complete.</strong><div style="color:var(--muted)">Removed install parent targets under: ' + escapeHtml(r.install_dir || '') + '</div>'
     : job.status === 'done' && isMaintenance
-    ? '<strong style="color:var(--ok)">Local master update complete.</strong><div style="color:var(--muted)">PBGui: ' + escapeHtml(r.pbgui_dir || '') + '<br>PB7: ' + escapeHtml(r.pb7_dir || '') + '<br>PB8: ' + escapeHtml(r.pb8_dir || '') + '<br>PB9: ' + escapeHtml(r.pb9_dir || '') + '</div>'
+    ? '<strong style="color:var(--ok)">Local master update complete.</strong><div style="color:var(--muted)">PBGui: ' + escapeHtml(r.pbgui_dir || '') + runtimePaths + '</div>'
     : job.status === 'done' && r.mode === 'local'
-    ? '<strong style="color:var(--ok)">Local installation complete.</strong><div>Open PBGui: <a href="' + localHref + '" target="_blank">' + localUrl + '</a></div><div style="color:var(--muted)">PBGui: ' + escapeHtml(r.pbgui_dir || '') + '<br>PB7: ' + escapeHtml(r.pb7_dir || '') + '<br>PB8: ' + escapeHtml(r.pb8_dir || '') + '<br>Python: ' + escapeHtml(r.pbgui_python || '') + '</div>'
+    ? '<strong style="color:var(--ok)">Local installation complete.</strong><div>Open PBGui: <a href="' + localHref + '" target="_blank">' + localUrl + '</a></div><div style="color:var(--muted)">PBGui: ' + escapeHtml(r.pbgui_dir || '') + runtimePaths + '<br>Python: ' + escapeHtml(r.pbgui_python || '') + '</div>'
     : job.status === 'done'
     ? '<strong style="color:var(--ok)">Installation complete.</strong><div>Connect OpenVPN, then open: <a href="' + vpnHref + '" target="_blank">' + vpnUrl + '</a></div><div style="color:var(--muted)">Use the NetworkManager button to import the profile as split tunnel. If you import it manually, enable <strong>Use this connection only for resources on its network</strong> so the VPN does not become your default internet route.</div>'
     : job.status === 'error'

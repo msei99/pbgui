@@ -47,10 +47,10 @@ def test_collector_keeps_pb7_and_pb8_independent_without_local_pb7(
 
     assert snapshot["repositories"]["pbgui"]["target_commit"] == pbgui_commit
     assert snapshot["repositories"]["pb7"]["target_commit"] == passivbot_commit
-    assert snapshot["repositories"]["pb8"]["target_commit"] == passivbot_commit
+    assert snapshot["repositories"]["pb8"]["target_commit"] == upstream_releases.release_commit('pb8')
     assert snapshot["repositories"]["pb7"] is not snapshot["repositories"]["pb8"]
-    assert snapshot["repositories"]["pb9"]["target_commit"] == "9" * 40
-    assert snapshot["repositories"]["pb9"]["default_branch"] == "v9"
+    assert snapshot["repositories"]["pb9"]["target_commit"] == upstream_releases.release_commit('pb9')
+    assert snapshot["repositories"]["pb9"]["default_branch"] == "master"
 
 
 def test_pbgui_collector_uses_official_url_even_when_master_has_fork_origin(
@@ -148,7 +148,7 @@ def test_collector_retains_last_known_heads_when_remote_check_fails(
 
     for name in ("pbgui", "pb7", "pb8", "pb9"):
         assert snapshot["repositories"][name]["state"] == "stale"
-        assert snapshot["repositories"][name]["target_commit"] == "d" * 40
+        assert snapshot["repositories"][name]["target_commit"] == (upstream_releases.release_commit(name) if name in {'pb8', 'pb9'} else "d" * 40)
         assert snapshot["repositories"][name]["last_success_at"] == 50.0
 
 
@@ -162,7 +162,7 @@ def test_collector_finds_default_branch_after_first_thousand_heads(tmp_path: Pat
     monkeypatch.setattr(upstream_releases, "pb8dir", lambda: str(pb8))
     passivbot_commit = "b" * 40
     busy_heads = _heads(*[(f"agent/{index:04d}", "a" * 40) for index in range(1020)],
-                        ("master", passivbot_commit))
+                        ("master", passivbot_commit), ("v8", passivbot_commit))
 
     def fake_run(command, **_kwargs):
         """Return a short PBGui ref and the crowded PB7/PB8 upstream."""
@@ -177,7 +177,7 @@ def test_collector_finds_default_branch_after_first_thousand_heads(tmp_path: Pat
     for name in ("pb7", "pb8"):
         entry = snapshot["repositories"][name]
         assert entry["state"] == "ok"
-        assert entry["target_commit"] == passivbot_commit
+        assert entry["target_commit"] == (upstream_releases.release_commit(name) if name == 'pb8' else passivbot_commit)
         assert len(entry["heads"]) == upstream_releases.MAX_CACHED_HEADS
 
 

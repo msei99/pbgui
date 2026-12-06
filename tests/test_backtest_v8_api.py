@@ -2630,7 +2630,7 @@ def test_autostart_shutdown_publishes_owned_launch_before_controller_finishes(mo
     monkeypatch.setattr(backtest_v8, 'load_ini_section', lambda *_: {'autostart': 'True'})
     monkeypatch.setattr(backtest_v8, '_load_queue', lambda: [{'filename': 'queued', 'status': 'queued'}])
     monkeypatch.setattr(backtest_v8, 'claim_backtest_slot', lambda *_: True)
-    monkeypatch.setattr(backtest_v8, 'publish_backtest_process', lambda *args: published.append(args))
+    monkeypatch.setattr(backtest_v8, 'publish_backtest_process', lambda *args, **kwargs: published.append(args))
     monkeypatch.setattr(backtest_v8, 'release_backtest_slot', lambda *_: pytest.fail('successful launch released'))
     monkeypatch.setattr(backtest_v8, '_log', lambda *args, **kwargs: None)
     def launch(_):

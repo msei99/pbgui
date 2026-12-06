@@ -1,4 +1,4 @@
-"""PB9 editor real-menu/browser regressions with only intercepted fixture APIs."""
+"""PB9 library utility browser regressions with only intercepted fixture APIs."""
 
 import copy
 import json
@@ -161,11 +161,9 @@ def editor(request):
 
 
 def _enter(editor):
-    """Reach the JSON library using the real PBv9 menu and shared navigation."""
+    """Open the retained library utility; productive PB9 menu paths have separate tests."""
     page = editor.page
-    page.goto("http://pb9.test" + editor.prefix + "/api/services/main_page")
-    page.locator('.nav-group-btn[data-group="pbv9"]').click()
-    page.locator('.nav-item[data-page="v9_editor"]').click()
+    page.goto("http://pb9.test" + editor.prefix + "/api/pb9/main_page")
     editor.expect(page).to_have_url("http://pb9.test" + editor.prefix + "/api/pb9/main_page")
     editor.expect(page.locator("#runtime-status")).to_contain_text("PB9 detected")
     editor.expect(page.locator("#new-template")).to_be_enabled()

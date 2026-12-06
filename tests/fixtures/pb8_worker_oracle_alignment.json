@@ -1,0 +1,170 @@
+{
+    "original_revision": "b9d6692ea41266ecb4ab81d40bb5e5baef29b50a",
+    "verified_revision": "15d6404f33bd5623d46a46e04ea694188ea7acea",
+    "method": "Read-only exact official source comparison; all 14 direction function/class ASTs plus enforce_bounds unchanged; all four HSL/metric files byte-identical. No native oracle outputs, published worker image or physical GPU evidence regenerated.",
+    "direction": {
+        "revision": "15d6404f33bd5623d46a46e04ea694188ea7acea",
+        "files": {
+            "src/config/hsl.py": "88022745a0c1836bf1fece7ba5b38f69d85485fa8f5adc045bb30ed79c61f2b5",
+            "src/optimization/backends/gpu_backend.py": "93a3ef0430d6e8664a3fbd48a10044e674faea58627da996d9209fbc827aec81",
+            "src/optimization/bounds.py": "a1762b57cd50d92348308dac21c82c578ff3db91ee34e46845ff793d1bc1d9ab",
+            "src/optimization/config_adapter.py": "e8a87e7a34bc8f9c121d42e9200c0a6d59e0d1e69edcee78c324d5bba8f58fa6",
+            "src/optimization/gpu/model.py": "c0e1cf357ab6c0af75897856883dadfa4f1051729dffd7913a60acd9686020de",
+            "src/optimize.py": "f59ea1813188b9b69acbc8958b6ec4721ec38a68d85db51b8e3e2338db0f30c5",
+            "src/suite_runner.py": "a983a7210219c0bde7315cf2142bdaccdcfc6f4de46bb4453e4389717682dc88"
+        },
+        "functions": [
+            {
+                "function": "apply_fine_tune_bounds",
+                "file": "src/optimize.py",
+                "line": 3109,
+                "old_ast": "2e97213515c49e785f0e750d8f0c2aef59b33b905a10efacf357353bb8abc525",
+                "new_ast": "2e97213515c49e785f0e750d8f0c2aef59b33b905a10efacf357353bb8abc525",
+                "match": true
+            },
+            {
+                "function": "configs_to_individuals",
+                "file": "src/optimize.py",
+                "line": 3577,
+                "old_ast": "a21b3b9bdfbc90e0de11bc6bada3b7f21dc56b9ae02194d2d9fa517ceb24675b",
+                "new_ast": "a21b3b9bdfbc90e0de11bc6bada3b7f21dc56b9ae02194d2d9fa517ceb24675b",
+                "match": true
+            },
+            {
+                "function": "extract_bounds_tuple_list_from_config",
+                "file": "src/optimization/config_adapter.py",
+                "line": 265,
+                "old_ast": "339a6375270171104e3f039b0fb405cd92bb0ef42846d05e8f421ce58c8246ee",
+                "new_ast": "339a6375270171104e3f039b0fb405cd92bb0ef42846d05e8f421ce58c8246ee",
+                "match": true
+            },
+            {
+                "function": "Bound and enforce_bounds",
+                "file": "src/optimization/bounds.py",
+                "line": 46,
+                "old_ast": "2d60a6d24f4af9a9c06276f50a2949ec52480c59379e87fe90500e92f649a0ed",
+                "new_ast": "2d60a6d24f4af9a9c06276f50a2949ec52480c59379e87fe90500e92f649a0ed",
+                "match": true,
+                "enforce_bounds_match": true
+            },
+            {
+                "function": "_gpu_fixed_bound_context",
+                "file": "src/optimization/backends/gpu_backend.py",
+                "line": 781,
+                "old_ast": "6bb7a9227a3f6aae7e68dfa407fa2720ac951a807f6f8da7e1ec61f4ec1f8588",
+                "new_ast": "6bb7a9227a3f6aae7e68dfa407fa2720ac951a807f6f8da7e1ec61f4ec1f8588",
+                "match": true
+            },
+            {
+                "function": "validate_gpu_preparation_scope",
+                "file": "src/optimization/backends/gpu_backend.py",
+                "line": 632,
+                "old_ast": "d4581f316031390b9ec6602abddb30500bfd6127a1d5386805f1b22b6388b80c",
+                "new_ast": "d4581f316031390b9ec6602abddb30500bfd6127a1d5386805f1b22b6388b80c",
+                "match": true
+            },
+            {
+                "function": "_gpu_suite_search_context",
+                "file": "src/optimization/backends/gpu_backend.py",
+                "line": 2267,
+                "old_ast": "bcabe8f237393dd2ede433225a695bb333ec14018d0a8dc21ebd4025fc3b20e0",
+                "new_ast": "bcabe8f237393dd2ede433225a695bb333ec14018d0a8dc21ebd4025fc3b20e0",
+                "match": true
+            },
+            {
+                "function": "_gpu_suite_scenario_override_context",
+                "file": "src/optimization/backends/gpu_backend.py",
+                "line": 2317,
+                "old_ast": "9ca171d04f7cb2892113dc8aaf1053d6707fe1673ca9dcd63ad80a529b0466f8",
+                "new_ast": "9ca171d04f7cb2892113dc8aaf1053d6707fe1673ca9dcd63ad80a529b0466f8",
+                "match": true
+            },
+            {
+                "function": "_validate_directional_search_space",
+                "file": "src/optimization/backends/gpu_backend.py",
+                "line": 4188,
+                "old_ast": "8b71935392fef93d0bde8522d5a428e5878e222fe4794f7d49643ea391aff373",
+                "new_ast": "8b71935392fef93d0bde8522d5a428e5878e222fe4794f7d49643ea391aff373",
+                "match": true
+            },
+            {
+                "function": "vector_side_enabled and scenario validation in run_backend",
+                "file": "src/optimization/backends/gpu_backend.py",
+                "line": 4788,
+                "old_ast": "c46661508049e14195ed7cb05657bf96417efcf7a8003d9a91f3fc395fcc1510",
+                "new_ast": "c46661508049e14195ed7cb05657bf96417efcf7a8003d9a91f3fc395fcc1510",
+                "match": true
+            },
+            {
+                "function": "gpu_side_enabled",
+                "file": "src/optimization/gpu/model.py",
+                "line": 490,
+                "old_ast": "eecfbf0f52752f67965cc368846d6c62d4c004b976d5e832abe4f2927d83dded",
+                "new_ast": "eecfbf0f52752f67965cc368846d6c62d4c004b976d5e832abe4f2927d83dded",
+                "match": true
+            },
+            {
+                "function": "apply_scenario",
+                "file": "src/suite_runner.py",
+                "line": 1234,
+                "old_ast": "2f306130ca31a5e89fd730bf1f312411fda953975b761882476e0b0ae5c2d83d",
+                "new_ast": "2f306130ca31a5e89fd730bf1f312411fda953975b761882476e0b0ae5c2d83d",
+                "match": true
+            },
+            {
+                "function": "SuiteEvaluator.build_scenario_candidate_config",
+                "file": "src/optimize.py",
+                "line": 2270,
+                "old_ast": "0bbec2f32c0768502f86b649e8c112a7aab5c5ebf2ae31791c2e62095d3cbea3",
+                "new_ast": "0bbec2f32c0768502f86b649e8c112a7aab5c5ebf2ae31791c2e62095d3cbea3",
+                "match": true
+            },
+            {
+                "function": "_gpu_suite_scenario_inputs",
+                "file": "src/optimization/backends/gpu_backend.py",
+                "line": 2178,
+                "old_ast": "6e4ba1fb07015deebd97b442d958de2fdb3f14f07d1a57e8ff6100478742fb01",
+                "new_ast": "6e4ba1fb07015deebd97b442d958de2fdb3f14f07d1a57e8ff6100478742fb01",
+                "match": true
+            }
+        ]
+    },
+    "metrics": [
+        {
+            "file": "src/config/hsl.py",
+            "old_revision": "b9d6692ea41266ecb4ab81d40bb5e5baef29b50a",
+            "new_revision": "15d6404f33bd5623d46a46e04ea694188ea7acea",
+            "old_sha256": "88022745a0c1836bf1fece7ba5b38f69d85485fa8f5adc045bb30ed79c61f2b5",
+            "new_sha256": "88022745a0c1836bf1fece7ba5b38f69d85485fa8f5adc045bb30ed79c61f2b5",
+            "identical": true,
+            "ast_identical": true
+        },
+        {
+            "file": "src/config/metrics.py",
+            "old_revision": "b9d6692ea41266ecb4ab81d40bb5e5baef29b50a",
+            "new_revision": "15d6404f33bd5623d46a46e04ea694188ea7acea",
+            "old_sha256": "907d413215697bb3efe02d6a327cc25ced45df29f87d1fe18c042caa67fe6aa1",
+            "new_sha256": "907d413215697bb3efe02d6a327cc25ced45df29f87d1fe18c042caa67fe6aa1",
+            "identical": true,
+            "ast_identical": true
+        },
+        {
+            "file": "src/optimization/gpu/metrics.py",
+            "old_revision": "b9d6692ea41266ecb4ab81d40bb5e5baef29b50a",
+            "new_revision": "15d6404f33bd5623d46a46e04ea694188ea7acea",
+            "old_sha256": "dc5a8c1a58dc37488393c8bab4191330460cefcaa26291e67072a59e9c75b8ee",
+            "new_sha256": "dc5a8c1a58dc37488393c8bab4191330460cefcaa26291e67072a59e9c75b8ee",
+            "identical": true,
+            "ast_identical": true
+        },
+        {
+            "file": "src/optimization/gpu/metric_registry.py",
+            "old_revision": "b9d6692ea41266ecb4ab81d40bb5e5baef29b50a",
+            "new_revision": "15d6404f33bd5623d46a46e04ea694188ea7acea",
+            "old_sha256": "caf009466e0bd81a50033f11ee66cff795db004e47e7e108d6d2ae63249a7ff9",
+            "new_sha256": "caf009466e0bd81a50033f11ee66cff795db004e47e7e108d6d2ae63249a7ff9",
+            "identical": true,
+            "ast_identical": true
+        }
+    ]
+}

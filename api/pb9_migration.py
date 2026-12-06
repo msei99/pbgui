@@ -76,9 +76,12 @@ def _clean(value, depth=0):
     return value
 
 
-def _optimize_source(kind, value):
+def _optimize_source(kind, value, generation='pb8'):
     """Resolve one saved PB8 Optimize config or managed PB8 Pareto config."""
-    from api.optimize_v8 import engine as pb8_optimize
+    if generation == 'pb9':
+        from api.optimize_v9 import engine as pb8_optimize
+    else:
+        from api.optimize_v8 import engine as pb8_optimize
     if kind == 'config':
         name = pb8_optimize._validate_name(value)
         root = pb8_optimize._configs_dir()
@@ -100,12 +103,22 @@ def source_snapshot(selection, *, with_preferences=False, target='backtest'):
     from api import backtest_v8 as pb8
     if target not in _TARGETS:
         raise HTTPException(422, 'Unknown PB9 migration target')
-    if not isinstance(selection, dict) or set(selection) != {'source_type', 'source'} or not isinstance(selection['source'], str):
+    if (not isinstance(selection, dict) or not {'source_type', 'source'} <= set(selection)
+            or set(selection) - {'source_type', 'source', 'source_generation', 'migration_options'}
+            or not isinstance(selection['source'], str)):
         raise HTTPException(422, 'Select a saved PB8 config or local PB8 result')
     kind, value = selection['source_type'], selection['source']
+    generation = selection.get('source_generation', 'pb8')
+    if generation not in {'pb8', 'pb9'} or generation == 'pb9' and kind != 'config':
+        raise HTTPException(422, 'Select a saved PB8 source or a saved PB9 config')
     lock = None
     if target == 'optimize':
-        path, root, name, lock = _optimize_source(kind, value)
+        path, root, name, lock = _optimize_source(kind, value, generation)
+    elif generation == 'pb9':
+        from api import backtest_v9
+        name = backtest_v9._name(value)
+        root = backtest_v9._root('configs')
+        path = backtest_v9._safe(root, name + '.json')
     elif kind == 'config':
         name = pb8._validate_name(value)
         path = pb8._config_file(name)
@@ -128,6 +141,7 @@ def source_snapshot(selection, *, with_preferences=False, target='backtest'):
             from pb9_gui_preferences import backtest_preferences
             try:
                 preferences = backtest_preferences(document)
+                preferences.pop('optimizer_origin', None)
             except ValueError as exc:
                 raise HTTPException(422, str(exc)) from None
         config = _clean(document)
@@ -151,10 +165,14 @@ def source_snapshot(selection, *, with_preferences=False, target='backtest'):
                 files[filename] = _clean(payload)
                 pending.update(migration_file_references(files[filename]) - files.keys())
             bundle = {'config': config, 'files': files}
+            if 'migration_options' in selection:
+                bundle['migration_options'] = selection['migration_options']
             check_migration_input(bundle)
+            if config.get('config_version', '').startswith('v9.') != (generation == 'pb9'):
+                raise HTTPException(422, 'Migration source generation does not match its managed storage')
         except _HelperError as exc:
             code = str(exc)
-            message = ('Supported source schemas: v8.0.0, v8.1.0, v8.6.0' if code == 'config_version_mismatch' else
+            message = ('Supported source schemas: v8.0.0, v8.1.0, v8.6.0 and pre-additive v9.0.0' if code == 'config_version_mismatch' else
                        'Use inline coin lists and local JSON overrides; external paths, legacy coin flags and credentials cannot be migrated here')
             raise HTTPException(422, message) from None
     fingerprint = hashlib.sha256(json.dumps({name: hashlib.sha256(raw).hexdigest() for name, raw in sorted(originals.items())}).encode()).hexdigest()
@@ -179,7 +197,7 @@ def preview(body, owner, paths, cancel, target='backtest'):
     reference = None
     if target == 'optimize':
         proposal['report'].setdefault('warnings', []).append(_OPTIMIZE_NOTE)
-    else:
+    elif body.get('source_generation', 'pb8') == 'pb8':
         try:
             reference = make_comparison_reference(body, fingerprint)
         except HTTPException:

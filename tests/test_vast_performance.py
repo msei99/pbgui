@@ -31,7 +31,7 @@ def bundle(tmp_path, monkeypatch):
         path = input_dir / 'ohlcv/binance/1m/BTC_USDT:USDT/2026-01-01.npz'
         ensure_private_directory(path.parent)
         np.savez_compressed(path, candles=np.zeros((candles, 6)))
-        config = {'pbgui': {'private':'do-not-persist'}, 'live': {'user':'private-user', 'approved_coins':{'long':['BTC'], 'short':[]}},
+        config = {'config_version':'v8.6.0', 'pbgui': {'private':'do-not-persist'}, 'live': {'user':'private-user', 'approved_coins':{'long':['BTC'], 'short':[]}},
                   'bot':{'long':{'n_positions':1}},
                   'backtest':{'ohlcv_source_dir':'/work/jobs/' + identifier, 'exchanges':['binance'],
                               'start_date':'2026-01-01', 'end_date':'2026-02-01', 'scenarios':[]},

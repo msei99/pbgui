@@ -140,5 +140,8 @@ def test_every_loop_provider_rejects_bad_variant_before_accepting_decision(provi
 def test_native_oracle_revision_and_alias_contract_are_pinned():
     """An updated worker requires deliberate review of conditional metric rules."""
     from vast_config_validation import PROFILE_REVISION, _METRIC_CONTRACT
-    assert GOLD['reference_commit'] == PROFILE_REVISION
+    proof = json.loads((Path(__file__).parent / 'fixtures/pb8_worker_oracle_alignment.json').read_text())
+    assert GOLD['reference_commit'] == PROFILE_REVISION == proof['verified_revision']
+    assert GOLD['original_reference_commit'] == proof['original_revision']
+    assert all(entry['identical'] for entry in proof['metrics'])
     assert GOLD['source_sha256'] == _METRIC_CONTRACT['source_sha256']['config.hsl']

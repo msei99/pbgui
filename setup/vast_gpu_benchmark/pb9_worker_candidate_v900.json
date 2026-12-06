@@ -1,0 +1,34 @@
+{
+    "state": "local_candidate_verified_offline",
+    "source": "ce9c2e4e1d1cd9089f55fbd10f9badf78a50f782",
+    "base_revision": "ce9c2e4e1d1cd9089f55fbd10f9badf78a50f782",
+    "upstream_repository": "https://github.com/enarjord/passivbot",
+    "repository": "https://github.com/enarjord/passivbot",
+    "base_image": "ghcr.io/msei99/pbgui-pb9-worker@sha256:edc3d288dd52a6bed79cc3bd0ef11a3da5b669643002a918f23943f396fb9e76",
+    "overlays": [],
+    "build_inputs_sha256": {
+        "cloud_worker.py": "8ea9ec2db3db4a401f53de5fbfdd43b491191c8f7746b183f8de827745614f43",
+        "optimize_cli.py": "a55674c969a02a88cb690b5987630b43f75c3ae931446a8ee2f0c37b51e94a40",
+        "pb9_optimize_options.py": "116e6464961dddd259397a7030f167510fcdf51fee349ccbdfbbc17444d68a57",
+        "vast_native_calibration.py": "c31e33eb90fc5d962292e08d31d4a1d1594624b22008627bea89e3ad1ef46cf7",
+        "vast_native_pipeline.py": "93d2a4d0f5ee273ac0b0ba40d71779f0a14c568b85bb1e8b8c6bbd25bc6a7347",
+        "verify_native_calibration.py": "aea270484e946a51fbfd46de02d3955237c5304046ab290b4c61bff451c2750d",
+        "verify_native_pipeline.py": "6f2e18f84d23b1bfd8bee62339f8f857a63484e51c9943736f0c982ab4fb8c00",
+        "Dockerfile": "b5daf056c7f85a5b0cb77be98e4cdf221e173d590bb13fb416d1c011245f427d"
+    },
+    "local_image": "sha256:62223b98ae29cb32c689edbea50b4fa1788c77da9f1b7c52250f8214c7090c11",
+    "proposed_tag": "ghcr.io/msei99/pbgui-pb9-worker:ce9c2e4-v9.0.0-v1",
+    "published": false,
+    "registry_digest": null,
+    "source_fingerprint": "3d104002a05ec12d385f8a72b10f50b93499818a92f300b603add35aab74332c",
+    "checks": {
+        "source": "Official v9.0.0 commit; clean tracked source; no overlays",
+        "native": "Compiled source stamp verified; matching ABI3 extension",
+        "strategies": "Both EMA Anchor and Trailing Martingale synthetic CPU replays passed",
+        "protocols": "Native protocols 5/6/7 passed offline",
+        "upgrade": "Full staged manylinux wheel, fresh private venv and native validation passed with networking disabled; release config accepted, pre-additive config rejected; originals unchanged",
+        "migration": "Release converter checked for pre-additive PB9, explicit v8 loss-memory acknowledgement and current-v9 no-op",
+        "physical_gpu": "Not run",
+        "publication": "Awaiting explicit user approval; no registry push or rental"
+    }
+}

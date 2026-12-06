@@ -617,6 +617,10 @@ def test_watchdog_bounds_and_pid_verification_use_only_mocked_processes(tmp_path
     parent, child = Process(20, 2), Process(10, 1)
     monkeypatch.setattr(watchdog.psutil, 'Process', lambda pid: parent if pid == 20 else child)
     monkeypatch.setattr(watchdog.os, 'getpid', lambda: 30)
+    import linux_process_identity as kernel
+    boot = '11111111-1111-4111-8111-111111111111'
+    monkeypatch.setattr(kernel, 'kernel_identity', lambda pid: {'boot_id': boot, 'start_ticks': int((parent if pid == 20 else child).created)})
+    monkeypatch.setattr(watchdog, 'capture_child_identity', lambda pid, owner: kernel.kernel_identity(pid))
     forced = tmp_path / 'forced.json'
     if marker_error:
         def fail_marker(*_args):

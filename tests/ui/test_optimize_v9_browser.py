@@ -1330,7 +1330,7 @@ def test_native_result_to_backtest_uses_pb9_queue_and_open_queue(native_page, ac
     else:
         page.reload()
     page.wait_for_function('!state.initialLoadPending')
-    assert page.locator('script[src*="backtest_queue_actions.js"]').get_attribute('src').endswith('?v=4')
+    assert page.locator('script[src*="backtest_queue_actions.js"]').get_attribute('src').endswith('?v=5')
     page.locator('.sb-section[data-panel="results"]').click()
     page.locator('#results-tbody .result-paretos').click()
     for candidate in paretos:

@@ -30,7 +30,7 @@
 <script src="/app/js/ai_loop_templates.js?v=25"></script>
 <script src="/app/js/pb8_loop_instructions.js?v=2"></script>
 <script src="/app/js/loop_gpu_replacement.js?v=1"></script>
-<script src="/app/js/pb8_loop_optimizer.js?v=111"></script>
+<script src="/app/js/pb8_loop_optimizer.js?v=112"></script>
 <link rel="stylesheet" href="/app/css/pb8_loop_optimizer.css?v=18">
 <style>
 :root {
@@ -12638,6 +12638,7 @@ function renderConfigs() {
         + '<button class="icon-btn cfg-queue" data-name="' + escapeHtml(cfg.name) + '" title="Queue config"' + (cfg.invalid ? ' disabled' : '') + '>▶</button>'
         + (!optimizeEditorAdapter.isV8 ? '<button class="icon-btn cfg-migrate-v8" data-name="' + escapeHtml(cfg.name) + '" title="Convert to PB8 Optimize">V8</button>' : '')
         + (optimizeEditorAdapter.isV8 && !optimizeEditorAdapter.isV9 ? '<button class="icon-btn" data-migrate-pb9-optimize="config" data-config-name="' + escapeHtml(cfg.name) + '" title="Open as PB9 Optimize">V9</button>' : '')
+        + (optimizeEditorAdapter.isV9 ? '<button class="icon-btn" data-migrate-pb9-optimize="config" data-source-generation="pb9" data-config-name="' + escapeHtml(cfg.name) + '">Migrate</button>' : '')
         + '<button class="icon-btn danger cfg-delete" data-name="' + escapeHtml(cfg.name) + '" title="Delete config">🗑</button>'
         + '</td>';
       tr.configSignature = signature;
@@ -16240,7 +16241,7 @@ async function handleIncomingDraft() {
     var suggested = draftName || (((payload.config || {}).backtest || {}).base_dir || '').split('/').slice(-1)[0] || '';
     openEditorWithConfig(payload, suggested, '');
     setPageEditorStatus(migrated
-      ? 'Loaded the reviewed PB8 → PB9 migration as an unsaved draft. Check run settings, then save.'
+      ? 'Loaded the reviewed PB9 migration as an unsaved draft. Re-backtest and start a fresh optimization; check run settings before saving.'
       : 'Loaded backtest result into Optimize with Starting Seeds = self.', 'ok');
     url = new URL(window.location.href);
     url.searchParams.delete('opt_draft_id');
@@ -16928,7 +16929,7 @@ window.PBGUI_NAV_CONFIG = {
 
 
 <script src="/app/js/backtest_queue_actions.js?v=5"></script>
-<script src="/app/js/backtest_v9_migration.js?v=2" defer></script>
+<script src="/app/js/backtest_v9_migration.js?v=4" defer></script>
 <script src="/app/js/vast_performance.js?v=5"></script>
 <script src="/app/js/optimizer_log_layout.js?v=7"></script>
 <script src="/app/js/vast.js?v=204"></script>

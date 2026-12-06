@@ -54,7 +54,8 @@ def connection(monkeypatch, upload):
 
 
 @pytest.mark.parametrize('lease_stop', [False, True])
-def test_stop_at_upload_completion_is_collected_before_optimizer_start(recovery, monkeypatch, lease_stop):
+@pytest.mark.parametrize('started', [False, True])
+def test_stop_at_upload_completion_is_collected_before_optimizer_start(recovery, monkeypatch, lease_stop, started):
     """Fresh job/lease control wins even when Stop arrives as upload returns."""
     store, identifier, _, _ = recovery
     lease_id = 'b' * 32 if lease_stop else None
@@ -68,13 +69,23 @@ def test_stop_at_upload_completion_is_collected_before_optimizer_start(recovery,
         """Only mutate an isolated temporary control file at the transport boundary."""
         store.control(lease_id or identifier, 'stop')
     def collect(_connection, _store, selected, _intent, **kwargs):
-        """No status/start request is allowed after the newer control."""
+        """Only an already-started optimizer needs result collection."""
         calls.append((selected, kwargs.get('lease_id')))
         return True
-    connection(monkeypatch, upload)
+    def status(name, **kwargs):
+        """Inspect startup without ever starting an optimizer."""
+        assert name == 'status'
+        return {'started': started}
+    monkeypatch.setattr(runner, 'WorkerConnection', lambda *args, **kwargs: SimpleNamespace(
+        bootstrap=lambda client: None, upload=upload, operation=status,
+        verify_upload_input=lambda *args, **kwargs: None))
     monkeypatch.setattr(runner, 'stop_and_collect', collect)
     runner.run_loop(store, identifier, lease_id=lease_id)
-    assert calls == [(identifier, lease_id)]
+    assert calls == ([(identifier, lease_id)] if started else [])
+    if not started:
+        assert store.read(identifier)['status'] == 'cancelled'
+        assert (store.directory(identifier) / 'input.tar.gz').exists()
+        assert store.read(identifier, 'control.json')['cleanup'] == (not lease_stop)
     assert store.read(identifier, 'control.json')['stop']
 
 

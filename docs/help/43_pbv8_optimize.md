@@ -847,7 +847,7 @@ These checks require a separate Linux PBGui test instance with PB8 available, a 
 
 Record observed load times and any failure separately. Isolated browser tests use mocked requests; they do not establish live PB8 disk or end-to-end performance. Human GUI acceptance is still required.
 
-Above the User evaluation table, **Filter out duplicates** hides repeated references to the same native evaluation; equal metrics from different backtests remain visible. Click a row to toggle its selection or drag across rows. Additional clicks and drag ranges preserve existing selections without Ctrl/Cmd. Starting a drag on a selected row removes that range; Space toggles the focused row. **Compare selected** opens the chosen completed evaluations directly in Backtest Compare, including mixed Holdout and Full Time Range reports. The filter and selection persist across updates, reloads and the return to the Loop. Selected-comparison links use tab-local navigation storage; if it is no longer available, return to the Loop and select the reports again.
+Above the User evaluation table, **Filter out duplicates** hides repeated references to the same native evaluation; equal metrics from different backtests remain visible. Click a row to toggle its selection or drag across rows. Additional clicks and drag ranges preserve existing selections without Ctrl/Cmd. Starting a drag on a selected row removes that range; Space toggles the focused row. The selected count and actions update during the drag. **Compare selected** opens the chosen completed evaluations directly in Backtest Compare, including mixed Holdout and Full Time Range reports. The filter and selection persist across updates, reloads and the return to the Loop. Selected-comparison links use tab-local navigation storage; if it is no longer available, return to the Loop and select the reports again.
 
 In Loop details, click a table column heading to sort ascending; click again to sort descending. Missing values remain last. Backtests uses original numeric metrics and timestamps, independently of display rounding and locale; User evaluation metrics and durations also sort numerically. Each table retains its sorting during automatic updates, tab changes and browser reloads; Results and Log actions remain attached to their original jobs.
 
@@ -922,3 +922,8 @@ or the initial config. Backtests lists training comparisons and links to
 **User evaluation**, with Holdout/Full Time Range result comparisons.
 **Open as backtest** opens an unsaved draft of the exact selected candidate and
 period; start it explicitly in Backtest. Opening a draft starts no job.
+
+
+### Local process ownership
+
+New Linux jobs remain correctly assigned after system-clock changes. If an older timestamp-only record or unreadable process metadata prevents safe verification, PBGui keeps the job visible and reserves its capacity. Stop, restart and deletion may report that ownership cannot be verified (HTTP 409). Do not delete ownership files to bypass this protection; retain the exact queue filename and inspect the process evidence. Already running legacy jobs are not retroactively upgraded to kernel proof.

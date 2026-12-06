@@ -1,5 +1,13 @@
 # PB9 Run
 
+During a PB9 runtime update, ordinary live-policy saves and destructive changes
+wait until the target configs have been validated and the update finishes.
+Protective **panic**, **graceful_stop** and **tp_only** actions remain available;
+clearing protection with **normal** waits until completion. PB8-only updates do
+not block PB9 editing. Deferred Cluster changes reconcile automatically when
+the updater releases admission. An orphaned update owner is recovered only
+after its age/process checks; a marker without an owner cannot block edits.
+
 PB9 is optional and experimental. Updating PBGui does not install or start PB9.
 Before saving an enabled PB9 instance in an existing Cluster, update PBGui and
 its running Cluster processes on every active state replica and wait for their

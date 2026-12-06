@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import re
 import time
 from pathlib import Path
@@ -94,6 +95,13 @@ class ChatSupportTools:
                 ('last_ownership_removal', engine._state_file(filename).with_suffix('.identity.json')),
             ):
                 reader.state(path, label, owned=True)
+            ownership_record = None
+            if 'ownership' in reader.records:
+                raw = reader.read(engine._pid_file(filename))
+                candidate = json.loads(raw) if raw else None
+                if (isinstance(candidate, dict) and candidate.get('owner') in (None, owner)
+                        and candidate.get('loop_owner') in (None, owner)):
+                    ownership_record = candidate
             fields = {
                 'queue': {'filename', 'name', 'status', 'status_override', 'error_code', 'error_reason',
                           'execution', 'started_at', 'created_at', 'automatic'},
@@ -104,8 +112,7 @@ class ChatSupportTools:
             }
             reader.records = {label: {key: value for key, value in record.items() if key in fields[label]}
                               for label, record in reader.records.items()}
-            record = reader.records.get('ownership')
-            current = engine._process_identity_evidence(filename, record) if record else {
+            current = engine._process_identity_evidence(filename, ownership_record) if ownership_record else {
                 'status': 'unavailable', 'reason': 'ownership_missing_or_invalid', 'checks': {}}
             ready = reader.read(engine._ready_file(filename))
             try:
@@ -116,7 +123,7 @@ class ChatSupportTools:
                     'observed_at': time.time(), 'records': reader.records,
                     'process_identity': current,
                     'launch_ready': {'present': ready is not None,
-                                     'matches_ownership': bool(record and ready_pid == record.get('pid'))},
+                                     'matches_ownership': bool(ownership_record and ready_pid == ownership_record.get('pid'))},
                     'limitations': ['A missing launch-ready file is normal after a successful handshake.',
                                     'Current checks are a point-in-time sample; retained removal evidence is historical.',
                                     'Missing ownership cannot identify a formerly running process. Do not infer its cause.'],

@@ -849,7 +849,7 @@ Voraussetzung sind eine separate Linux-PBGui-Testinstanz mit verfügbarem PB8, e
 
 Beobachtete Ladezeiten und Fehler getrennt protokollieren. Isolierte Browsertests verwenden simulierte Requests und belegen keine Live-PB8-Datenträger- oder Ende-zu-Ende-Leistung. Die menschliche GUI-Abnahme bleibt erforderlich.
 
-Oberhalb der Tabelle User evaluation blendet **Filter out duplicates** wiederholte Verweise auf denselben nativen Backtest aus. Gleiche Kennzahlen verschiedener Backtests bleiben sichtbar. Ein Zeilenklick schaltet die Auswahl um, Ziehen wählt einen Bereich. Weitere Klicks und Ziehbereiche erhalten die bisherige Auswahl auch ohne Strg/Cmd. Beginnt das Ziehen auf einer ausgewählten Zeile, wird der Bereich abgewählt. Die Leertaste schaltet die fokussierte Zeile um. **Compare selected** öffnet die ausgewählten abgeschlossenen Auswertungen direkt im Backtest-Vergleich, auch Holdout und Full Time Range gemeinsam. Filter und Auswahl bleiben bei Aktualisierungen, Reload und Rückkehr zum Loop erhalten. Der Auswahlvergleich nutzt die Navigationsablage dieses Browser-Tabs; fehlt sie, führt der Weg zurück zum Loop und zu einer erneuten Auswahl.
+Oberhalb der Tabelle User evaluation blendet **Filter out duplicates** wiederholte Verweise auf denselben nativen Backtest aus. Gleiche Kennzahlen verschiedener Backtests bleiben sichtbar. Ein Zeilenklick schaltet die Auswahl um, Ziehen wählt einen Bereich. Weitere Klicks und Ziehbereiche erhalten die bisherige Auswahl auch ohne Strg/Cmd. Beginnt das Ziehen auf einer ausgewählten Zeile, wird der Bereich abgewählt. Die Leertaste schaltet die fokussierte Zeile um. Auswahlzähler und Aktionen aktualisieren sich bereits während des Ziehens. **Compare selected** öffnet die ausgewählten abgeschlossenen Auswertungen direkt im Backtest-Vergleich, auch Holdout und Full Time Range gemeinsam. Filter und Auswahl bleiben bei Aktualisierungen, Reload und Rückkehr zum Loop erhalten. Der Auswahlvergleich nutzt die Navigationsablage dieses Browser-Tabs; fehlt sie, führt der Weg zurück zum Loop und zu einer erneuten Auswahl.
 
 In den Loop-Details sortiert ein Klick auf eine Spaltenüberschrift aufsteigend, ein weiterer absteigend. Fehlende Werte bleiben am Ende. Backtests verwendet ursprüngliche Messwerte und Zeitstempel unabhängig von Rundung und Sprache; Kennzahlen und Laufzeiten der User evaluation werden ebenfalls numerisch sortiert. Die Sortierung jeder Tabelle bleibt bei automatischen Aktualisierungen, Tab-Wechseln und Browser-Reload erhalten; Results und Log bleiben dem ursprünglichen Job zugeordnet.
 
@@ -924,3 +924,8 @@ oder der Ausgangskonfiguration vergleichen. Backtests listet Trainingsvergleiche
 und verlinkt **User evaluation** zum Vergleich der Holdout-/Full-Time-Range-
 Ergebnisse. **Open as backtest** öffnet den exakten Kandidaten und Zeitraum als
 ungespeicherten Entwurf. Erst der Start im Backtest-Editor führt ihn aus.
+
+
+### Zuordnung lokaler Prozesse
+
+Neue Linux-Jobs bleiben nach Änderungen der Systemzeit korrekt zugeordnet. Verhindern ältere Records mit ausschließlich Zeitstempel oder nicht lesbare Prozessdaten eine sichere Prüfung, zeigt PBGui den Job weiterhin an und reserviert seine Kapazität. Stoppen, Neustarten und Löschen können dann wegen ungeklärter Prozesszuordnung mit HTTP 409 gesperrt sein. Ownership-Dateien nicht zur Umgehung löschen; den genauen Queue-Dateinamen behalten und die Prozessdiagnose prüfen. Bereits laufende alte Jobs erhalten keinen nachträglich erfundenen Kernel-Nachweis.

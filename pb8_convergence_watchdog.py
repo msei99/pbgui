@@ -10,18 +10,21 @@ import sys
 import time
 
 import psutil
+from linux_process_identity import capture_child_identity, process_record_matches, ProcessIdentityUncertain
 
 from secure_files import atomic_write_private_text
 
 SERVICE = 'OptimizeV8'
 
 
-def _identity(pid, created):
+def _identity(pid, created, proof=None):
     """Never signal a recycled PID."""
     try:
         process = psutil.Process(pid)
+        if proof:
+            return process if process_record_matches({"pid":pid,"create_time":created, **proof}, process) else None
         return process if process.create_time() == created else None
-    except (psutil.NoSuchProcess, psutil.AccessDenied):
+    except (psutil.NoSuchProcess, psutil.AccessDenied, ProcessIdentityUncertain, OSError):
         return None
 
 
@@ -39,15 +42,42 @@ def _wait_done(seconds, *, clock=time.monotonic, reader=sys.stdin.buffer):
     return False
 
 
-def watch(pid, created, forced_path, wait=_wait_done):
+def watch(pid, created, forced_path, wait=_wait_done, *, identity=None):
     """After 120 seconds allow 10 seconds for TERM, then kill verified survivors."""
     if wait(120):
         return 0
-    parent = _identity(pid, created)
+    parent = _identity(pid, created, identity)
     if parent is None:
         return 0
-    children = [proc for proc in parent.children(recursive=True) if proc.pid != os.getpid()]
-    owned = [(proc.pid, proc.create_time()) for proc in children] + [(pid, created)]
+    owned = []
+    pending = [(parent, created, identity)]
+    visited = {pid, os.getpid()}
+    while pending:
+        owner, owner_created, owner_proof = pending.pop()
+        if _identity(owner.pid, owner_created, owner_proof) is None:
+            continue
+        try:
+            children = owner.children(recursive=False)
+        except psutil.Error:
+            continue
+        for proc in children:
+            if proc.pid in visited:
+                continue
+            visited.add(proc.pid)
+            try:
+                if sys.platform == 'linux':
+                    proof = capture_child_identity(proc.pid, owner.pid)
+                else:
+                    fresh = psutil.Process(proc.pid)
+                    if fresh.ppid() != owner.pid or fresh.create_time() != proc.create_time():
+                        continue
+                    proof = {}
+                member = (proc.pid, proc.create_time(), proof)
+                owned.append(member)
+                pending.append((proc, member[1], proof))
+            except (psutil.Error, OSError, ValueError, IndexError, ProcessIdentityUncertain):
+                continue
+    owned.append((pid, created, identity))
     try:
         atomic_write_private_text(Path(forced_path), json.dumps({
             'returncode': 1, 'error': 'Graceful convergence shutdown timed out; forced termination',
@@ -59,8 +89,8 @@ def watch(pid, created, forced_path, wait=_wait_done):
         # when this durable marker could not be written.
         pass
     for sig, delay in ((signal.SIGTERM, 10), (signal.SIGKILL, 0)):
-        for owned_pid, owned_created in owned:
-            process = _identity(owned_pid, owned_created)
+        for owned_pid, owned_created, proof in owned:
+            process = _identity(owned_pid, owned_created, proof)
             if process is not None:
                 try:
                     process.send_signal(sig)
@@ -73,4 +103,5 @@ def watch(pid, created, forced_path, wait=_wait_done):
 
 
 if __name__ == '__main__':
-    raise SystemExit(watch(int(sys.argv[1]), float(sys.argv[2]), sys.argv[3]))
+    raise SystemExit(watch(int(sys.argv[1]), float(sys.argv[2]), sys.argv[3],
+                          identity=json.loads(sys.argv[4]) if len(sys.argv) > 4 else None))

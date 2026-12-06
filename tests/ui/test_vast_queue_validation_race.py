@@ -61,8 +61,10 @@ def test_queue_validation_survives_background_generation_without_repainting():
     source = Path('frontend/js/vast.js').read_text()
     start = source.index('  async function validateEditorConfig(')
     end = source.index('\n  function scheduleValidation', start)
+    helper = source[source.index('  async function editorValidationResult('):source.index('  function setQueueBlocked(', source.index('  async function editorValidationResult('))]
     code = r'''
 const assert=browserAssert;
+let validationFlight=null;
 let validationGeneration=0,validationTimer=null,cloudMetrics=null,disposed=false,resolve,reject,paint=0,sizingSubmitted=false;
 const refreshGpuRecommendation=async()=>{};
 const manualGpuErrors=()=>[];
@@ -81,7 +83,7 @@ const request=()=>new Promise((a,b)=>{resolve=a;reject=b});
  await assert.rejects(failed,/Service unavailable/);
 })();
 '''
-    result = run_javascript(['-e', source[start:end] + code], capture_output=True, text=True, timeout=15)
+    result = run_javascript(['-e', helper + source[start:end] + code], capture_output=True, text=True, timeout=15)
     assert result.returncode == 0, result.stderr
 
 

@@ -12,6 +12,7 @@ import time
 from pathlib import Path
 
 import psutil
+from linux_process_identity import capture_identity_fields
 
 from master_update_lock import MasterUpdateBusyError, acquire_master_runtime_lock
 from secure_files import atomic_write_private_text
@@ -151,7 +152,8 @@ def main(argv: list[str] | None = None, *, runtime: str = 'v8') -> int:
     convergence = None
     convergence_payload = {}
     try:
-        ownership = {"pid": os.getpid(), "create_time": psutil.Process(os.getpid()).create_time()}
+        ownership = {"pid": os.getpid(), "create_time": psutil.Process(os.getpid()).create_time(),
+                     **capture_identity_fields(os.getpid())}
         atomic_write_private_text(Path(ownership_path), json.dumps(ownership, indent=4) + "\n")
 
         pbgui_dir = Path(__file__).resolve().parent

@@ -32,6 +32,7 @@ from shutil import rmtree, which
 from typing import Optional
 
 import psutil
+from linux_process_identity import (capture_identity_fields, identity_fields, process_record_matches, ProcessIdentityUncertain)
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, HTMLResponse
 
@@ -1013,9 +1014,9 @@ def _read_process_record(filename: str) -> Optional[dict]:
             return None
         pid = int(record.get("pid") or 0)
         create_time = float(record.get("create_time") or 0)
-        if pid <= 0 or create_time <= 0:
+        if pid <= 0 or (create_time <= 0 and not identity_fields(record)):
             return None
-        return {"pid": pid, "create_time": create_time}
+        return {"pid": pid, "create_time": create_time, **identity_fields(record)}
     except (OSError, ValueError, TypeError, json.JSONDecodeError):
         return None
 
@@ -1086,13 +1087,17 @@ def _process_matches(filename: str, record: dict) -> bool:
     """Verify a PID belongs to this V8 queue item before process control."""
     try:
         process = psutil.Process(int(record["pid"]))
-        if abs(process.create_time() - float(record["create_time"])) > 0.01:
-            return False
         command = process.cmdline()
         snapshot = str(_snapshot_file(filename).resolve())
         runner = str(Path(PBGDIR) / "pb8_backtest_runner.py")
-        return runner in command and "backtest" in command and snapshot in command
-    except (psutil.NoSuchProcess, psutil.ZombieProcess, psutil.AccessDenied, OSError):
+        return runner in command and "backtest" in command and snapshot in command and process_record_matches(record, process)
+    except ProcessIdentityUncertain as exc:
+        _log(SERVICE, 'Backtest ownership uncertain; retaining record', level='WARNING')
+        raise HTTPException(409, 'Backtest process ownership cannot be verified safely; record retained') from exc
+    except (psutil.AccessDenied, OSError) as exc:
+        _log(SERVICE, 'Backtest process evidence unavailable; retaining record', level='WARNING')
+        raise HTTPException(409, 'Backtest process ownership cannot be verified safely; record retained') from exc
+    except (psutil.NoSuchProcess, psutil.ZombieProcess):
         return False
 
 
@@ -1165,7 +1170,12 @@ def _read_runner_state(filename: str) -> Optional[dict]:
 def _queue_status(data: dict) -> tuple[str, Optional[int]]:
     filename = _validate_name(str(data.get("filename") or ""))
     record = _read_process_record(filename)
-    if record and _process_matches(filename, record):
+    try:
+        if record and _process_matches(filename, record):
+            return "running", int(record["pid"])
+    except HTTPException as exc:
+        if exc.status_code != 409:
+            raise
         return "running", int(record["pid"])
     override = str(data.get("status_override") or "")
     if override in {"stopped", "error"}:
@@ -2028,7 +2038,7 @@ class BacktestV8Worker(BacktestQueueWorker):
         """Publish a reserved job before its owned launch operation can be drained."""
         try:
             record = self.launch(filename)
-            publish_backtest_process("v8", filename, record["pid"], record["create_time"], record["command_markers"])
+            publish_backtest_process("v8", filename, record["pid"], record["create_time"], record["command_markers"], identity=record)
             return record
         except Exception:
             release_backtest_slot("v8", filename)
@@ -2141,10 +2151,21 @@ class BacktestV8Worker(BacktestQueueWorker):
                 _launch_ready_file(filename).unlink(missing_ok=True)
             except Exception as exc:
                 record = record or _read_process_record(filename)
-                if record and _process_matches(filename, record):
+                try:
+                    verified = bool(record and _process_matches(filename, record))
+                except HTTPException as identity_error:
+                    if identity_error.status_code != 409:
+                        raise
+                    verified = False
+                if verified:
                     _terminate_process(int(record["pid"]))
                 elif process is not None:
-                    _terminate_process(process.pid)
+                    process.terminate()
+                    try:
+                        process.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+                        process.wait(timeout=5)
                 data["status_override"] = "error"
                 atomic_write_json(queue_file, data)
                 _log(SERVICE, f"Failed to publish V8 process ownership for {filename}: {exc}", level="ERROR")
@@ -2154,6 +2175,7 @@ class BacktestV8Worker(BacktestQueueWorker):
                 "pid": record["pid"],
                 "create_time": record["create_time"],
                 "command_markers": [runner, str(snapshot.resolve())],
+                **identity_fields(record),
             }
         except HTTPException:
             raise

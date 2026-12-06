@@ -467,7 +467,7 @@ def test_stop_distinguishes_concurrent_native_exit_from_requested_signal(native,
     active = [True]
     original_status = bt._job_status
     record = {'pid': 123}
-    monkeypatch.setattr(bt, '_job_status', lambda job: ('running',record) if active[0] else original_status(job))
+    monkeypatch.setattr(bt, '_job_status', lambda job, **kwargs: ('running',record) if active[0] else original_status(job, **kwargs))
     def terminate():
         """Simulate the race without creating or signalling any actual process."""
         active[0] = False
@@ -1091,7 +1091,7 @@ def test_native_automatic_launch_publishes_one_slot_and_survives_controller_stop
     monkeypatch.setattr(shutil, 'which', lambda *_: None)
     claims, published, launches = [], [], []
     monkeypatch.setattr(bt, 'claim_backtest_slot', lambda *args, **kwargs: claims.append(args) or True)
-    monkeypatch.setattr(bt, 'publish_backtest_process', lambda *args: published.append(args))
+    monkeypatch.setattr(bt, 'publish_backtest_process', lambda *args, **kwargs: published.append(args))
     class Process:
         """A synthetic independent runner: real subprocess creation is prohibited."""
         def poll(self):

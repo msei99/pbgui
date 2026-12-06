@@ -24,6 +24,7 @@ from .core import (
     run_remote_master_install,
 )
 from .ssh import probe_ssh_host_key
+from passivbot_runtime import RUNTIME_PROFILES
 
 
 def _ask(prompt: str, default: str = "") -> str:
@@ -37,13 +38,24 @@ def _ask_password(prompt: str, default: str = "") -> str:
     return value or default
 
 
-def _print_install_preview(install_dir: str) -> None:
-    """Print the install target preview."""
+def _ask_runtime_profile() -> str:
+    """Prompt for one supported combination without silently accepting typos."""
+    choices = sorted(RUNTIME_PROFILES, key=lambda value: (len(value), value))
+    while True:
+        profile = _ask("Bot runtimes (" + ", ".join(choices) + ")", "pb7_pb8").lower()
+        if profile in RUNTIME_PROFILES:
+            return profile
+        print("Select one of the runtime profiles above.")
+
+
+def _print_install_preview(install_dir: str, runtime_profile: str = "pb7_pb8") -> None:
+    """Print only the selected install targets."""
     install_parent = install_dir.rstrip("/")
     print(f"PBGui: {install_parent}/pbgui")
-    print(f"PB7: {install_parent}/pb7")
-    print(f"PB8: {install_parent}/pb8")
-    print(f"Venvs: {install_parent}/venv_pbgui, {install_parent}/venv_pb7, {install_parent}/venv_pb8")
+    products = runtime_profile.split("_")
+    for product in products:
+        print(f"{product.upper()}: {install_parent}/{product}")
+    print("Venvs: " + ", ".join(f"{install_parent}/venv_{product}" for product in ["pbgui", *products]))
 
 
 def _fingerprint_matches(value: str, fingerprint: str) -> bool:
@@ -66,7 +78,8 @@ def _run_remote_cli() -> int:
     if login_mode == "root":
         target_password = _ask_password(f"Password for new user {target_user}")
     install_dir = _ask("Install parent directory", default_remote_install_dir(target_user))
-    _print_install_preview(install_dir)
+    runtime_profile = _ask_runtime_profile()
+    _print_install_preview(install_dir, runtime_profile)
     remote_host = _ask("VPS IP or hostname")
     try:
         ssh_port = int(_ask("SSH port", "22"))
@@ -140,6 +153,7 @@ def _run_remote_cli() -> int:
             "target_user": target_user,
             "target_password": target_password,
             "install_dir": install_dir,
+            "runtime_profile": runtime_profile,
             "hostname": hostname,
             "swap_size": swap_size,
             "pbgui_password": pbgui_password,
@@ -184,7 +198,8 @@ def _run_remote_cli() -> int:
 def _run_local_cli() -> int:
     """Run the local CLI installer flow."""
     install_dir = _ask("Install parent directory", default_local_install_dir())
-    _print_install_preview(install_dir)
+    runtime_profile = _ask_runtime_profile()
+    _print_install_preview(install_dir, runtime_profile)
     local_sudo_password = ""
     prereqs = local_prerequisite_status()
     missing = [str(item) for item in prereqs.get("missing") or []]
@@ -202,6 +217,7 @@ def _run_local_cli() -> int:
     cfg = LocalMasterConfig.from_mapping(
         {
             "install_dir": install_dir,
+            "runtime_profile": runtime_profile,
             "local_sudo_password": local_sudo_password,
             "master_name": master_name,
             "pbgui_password": pbgui_password,
@@ -214,8 +230,8 @@ def _run_local_cli() -> int:
     print("\nLocal installation complete.")
     print(f"PBGui URL: {result.get('local_url')}")
     print(f"PBGui directory: {result.get('pbgui_dir')}")
-    print(f"PB7 directory: {result.get('pb7_dir')}")
-    print(f"PB8 directory: {result.get('pb8_dir')}")
+    for product in runtime_profile.split("_"):
+        print(f"{product.upper()} directory: {result.get(product + '_dir')}")
     return 0
 
 

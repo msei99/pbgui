@@ -126,27 +126,22 @@ def test_local_installer_configures_and_uninstalls_separate_pb8_paths(tmp_path: 
     assert core._local_install_targets(install_dir)["PB8 venv"] == install_dir / "venv_pb8"
 
 
-def test_websetup_installs_pb7_pin_and_latest_pb8() -> None:
-    """Browser and remote master setup keep PB7 pinned while adding PB8 master."""
+def test_websetup_installs_pb7_and_pb8_release_pins() -> None:
+    """Setup keeps both legacy generations pinned after master becomes PB9."""
     local_source = Path("setup/installer/core.py").read_text(encoding="utf-8")
     remote_source = Path("setup/installer/scripts/remote_master_bootstrap.sh").read_text(encoding="utf-8")
     web_source = Path("setup/installer/web.py").read_text(encoding="utf-8")
 
-    assert "revision=PB7_PINNED_COMMIT" in local_source
-    assert 'branch="master"' in local_source
-    assert '_install_master_wheel("pb8", pb8_dir, pb8_venv, pbgui_dir' in local_source
+    assert 'PB7_PINNED_COMMIT if product == "pb7" else release_commit(product)' in local_source
+    assert 'revision=pins[product], expected_major=int(product[-1])' in local_source
     assert 'pb8_gpu_extras(repo)' in local_source
-    assert "pb8_gpu_install.py" in remote_source
-    assert 'PB8_PYTHON_WHEELS[0]}[$PB8_GPU_EXTRAS]' in remote_source
-    assert "_validate_pb8_install(pb8_dir, pb8_venv, log)" in local_source
+    assert 'install_uploaded_master_runtime' in remote_source
     assert "git clone --no-checkout" in remote_source
-    assert "--ref '$PB8_REF' --expected-major 8 --fetch-url" in remote_source
+    assert "--ref '$ref' --expected-major '$major' --fetch-url" in remote_source
     assert "git reset --hard origin/master" not in remote_source
-    assert "venv_pb8/bin/python' -m pip install --no-index" in remote_source
     assert "maturin develop" not in remote_source
-    assert "--expected-major 8" in remote_source
     assert "PBGui/PB7/PB8" in web_source
-    assert "pb8-runtime-invalid" in local_source
+    assert 'f"{product}-runtime-invalid"' in local_source
     assert "wait_for_master_update_barrier(pbgui_dir)" in local_source
 
 
@@ -322,10 +317,10 @@ def test_pb8_runtime_info_keeps_installed_runtime_visible_when_update_marker_blo
     assert blocked["runtime_reason"] == "PB8 installation or update did not complete; run Update PB8."
 
 
-def test_verified_detached_pb8_upstream_is_labelled_master() -> None:
+def test_verified_detached_pb8_upstream_is_labelled_pinned() -> None:
     """The hardened detached checkout should not be presented as an unknown branch."""
-    assert service_mod._pb8_branch_label("unknown", "✅") == "master"
-    assert service_mod._pb8_branch_label("HEAD", "✅") == "master"
+    assert service_mod._pb8_branch_label("unknown", "✅") == "pinned"
+    assert service_mod._pb8_branch_label("HEAD", "✅") == "pinned"
     assert service_mod._pb8_branch_label("HEAD", "❌ abcdef0") == "unknown"
     assert service_mod._pb8_branch_label("unknown", "❌ v8.1.0 (abcdef0)") == "unknown"
     assert service_mod._pb8_branch_label("feature", "✅") == "feature"
@@ -960,9 +955,10 @@ def test_vps_setup_pb8_profile_skips_every_pb7_runtime_task() -> None:
     assert "rustup" not in source
     assert "maturin" not in source
     assert "remove PB7 runtime paths for PB8-only setup" in source
-    assert "(['pbrun'] if ((install_pb7 | bool) or (install_pb8 | bool)) else [])" in source
-    assert "(['pbgui-pbrun.service'] if ((install_pb7 | bool) or (install_pb8 | bool)) else [])" in source
-    assert "in ['pb7', 'pb7_pb8']" in source
+    assert "['pbcluster', 'monitor-agent', 'pbrun']" in source
+    assert 'install_pb9' in source and 'import_playbook: vps-update-pb9.yml' in source
+    assert "'pbgui-pbrun.service'" in source
+    assert "'pb7' in (runtime_profile" in source
     assert "option: role\n        value: slave" in source
 
 

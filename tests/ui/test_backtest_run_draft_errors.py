@@ -41,7 +41,7 @@ async function fetch(url, opts) {
  if (response === 'network') throw new Error('offline');
  const status = response === 'http400' ? 400 : response === 'http500' || response === 'html' ? 500 : 200;
  const payload = response === 'success' ? {draft_id:'draft/a'} : response === 'blank' ? {draft_id:' '} : response === 'missing' ? {} : {detail:'Draft rejected'};
- return {ok:status===200,status,statusText:'Server error',text:async()=>response==='html'?'upstream unavailable':JSON.stringify(payload)};
+ return {headers:{get:()=>null},ok:status===200,status,statusText:'Server error',text:async()=>response==='html'?'upstream unavailable':JSON.stringify(payload)};
 }
 (async()=>{
  globalThis[flow];

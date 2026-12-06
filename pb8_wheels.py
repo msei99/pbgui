@@ -1,8 +1,8 @@
 """Build and verify source-bound PB7/PB8/PB9 Linux wheels on the controlling master.
 
 Invoked by Ansible, never at API startup. Native builds execute the controller-
-selected source as the controlling master. The controller resolves normal PB8
-updates from the official master head, or uses the authenticated branch selection;
+selected source as the controlling master. The controller resolves normal updates
+from reviewed generation-specific release pins, or an authenticated branch selection;
 targets only confirm that commit. Targets install binaries only; no source fallback.
 """
 from __future__ import annotations

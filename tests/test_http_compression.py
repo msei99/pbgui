@@ -25,6 +25,7 @@ from starlette.datastructures import Headers
 
 from api import auth
 from api.http_compression import ConditionalStaticFiles, HTTPCompressionMiddleware
+from api.read_stream_lifecycle import ReadStreamMiddleware, ReadStreamOwner
 from logging_helpers import logging_context
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -110,6 +111,7 @@ def server(tmp_path, monkeypatch):
     namespace = {
         "app": app, "CORSMiddleware": CORSMiddleware,
         "HTTPCompressionMiddleware": HTTPCompressionMiddleware,
+        "ReadStreamMiddleware": ReadStreamMiddleware, "_read_stream_owner": ReadStreamOwner(),
         "ConditionalStaticFiles": ConditionalStaticFiles,
         "BrowserOriginMiddleware": auth.BrowserOriginMiddleware,
         "_cors_origins": ["https://consumer.example"], "_cors_allow_credentials": True,
@@ -132,8 +134,10 @@ def server(tmp_path, monkeypatch):
             selected.append(node)
     exec(compile(ast.Module(body=selected, type_ignores=[]), str(ROOT / "PBApiServer.py"), "exec"), namespace)
     assert [middleware.cls.__name__ for middleware in app.user_middleware] == [
-        "BrowserOriginMiddleware", "BaseHTTPMiddleware", "HTTPCompressionMiddleware", "CORSMiddleware",
+        "ReadStreamMiddleware", "BrowserOriginMiddleware", "BaseHTTPMiddleware",
+        "HTTPCompressionMiddleware", "CORSMiddleware",
     ]
+    assert app.user_middleware[0].kwargs["owner"] is namespace["_read_stream_owner"]
 
     @app.get("/json")
     def json_payload():
