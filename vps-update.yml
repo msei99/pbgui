@@ -25,7 +25,7 @@
       apt:
         update_cache: yes
         upgrade: dist
-        cache_valid_time: 3600
+        cache_valid_time: 0
         autoremove: yes
         autoclean: yes
         clean: yes

@@ -58,6 +58,7 @@
     - name: update apt cache and upgrade packages
       apt:
         update_cache: true
+        cache_valid_time: 0
         upgrade: dist
         autoremove: true
       become: "{{ needs_become | bool }}"

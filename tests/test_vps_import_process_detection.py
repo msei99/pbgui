@@ -2802,6 +2802,21 @@ def test_linux_update_playbooks_refresh_package_cache_before_finishing() -> None
     assert '"{{ pbgdir }}/setup/refresh_package_status.py"' in local_playbook
 
 
+@pytest.mark.parametrize("playbook", ["vps-update.yml", "master-update-linux.yml"])
+def test_linux_update_always_refreshes_system_indexes(playbook: str) -> None:
+    """Every explicit Linux update refreshes system indexes before resolving the upgrade."""
+    plays = yaml.safe_load(Path(playbook).read_text(encoding="utf-8"))
+    upgrades = [
+        task["apt"]
+        for play in plays
+        for task in play.get("tasks", [])
+        if task.get("apt", {}).get("upgrade") == "dist"
+    ]
+    assert len(upgrades) == 1
+    assert upgrades[0]["update_cache"] is True
+    assert upgrades[0].get("cache_valid_time", 0) == 0
+
+
 def test_remote_linux_update_waits_for_other_apt_owners() -> None:
     """Remote apt tasks tolerate unattended-upgrades lock contention."""
     remote_playbook = Path("vps-update.yml").read_text(encoding="utf-8")
