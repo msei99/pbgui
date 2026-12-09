@@ -444,6 +444,17 @@ async def get_bot_log_tail(hostname: str, bot_name: str, *, pb_version: str = "7
     return str(output or "")
 
 
+def _state_local_logs() -> list[str]:
+    """Use the daemon's current listing without rescanning for every API consumer."""
+    store = getattr(_monitor, 'store', None)
+    snapshot = getattr(store, 'get_local_log_snapshot', None)
+    if callable(snapshot):
+        logs = snapshot()
+        if isinstance(logs, list):
+            return logs
+    return _streamer.list_local_logs() if _streamer else []
+
+
 def get_monitor_state_snapshot() -> dict:
     """Return the same full-state snapshot used by the VPS Monitor WebSocket."""
     if not _monitor:
@@ -462,7 +473,7 @@ def get_monitor_state_snapshot() -> dict:
             "ui_settings": {},
         }
     conn_summary = _monitor.pool.get_status_summary()
-    local_logs = _streamer.list_local_logs() if _streamer else []
+    local_logs = _state_local_logs()
     return _monitor.store.get_full_state(conn_summary, local_logs)
 
 
@@ -881,7 +892,7 @@ async def _send_full_state(ws: WebSocket):
     if not _monitor:
         return
     conn_summary = _monitor.pool.get_status_summary()
-    local_logs = _streamer.list_local_logs() if _streamer else []
+    local_logs = _state_local_logs()
     state = _monitor.store.get_full_state(conn_summary, local_logs)
     await ws.send_json({"type": "state", "data": state})
 

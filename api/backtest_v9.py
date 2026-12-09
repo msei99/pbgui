@@ -47,12 +47,14 @@ from pb7_config import load_pb7_config, save_pb7_config
 from pb9_config_storage import PB9FileContext
 from pbgui_purefunc import PBGDIR, PBGUI_VERSION, PBGUI_SERIAL, load_ini_section, save_ini_section
 from secure_files import atomic_write_private_text, ensure_private_directory
+from queue_scan_index import QueueScanIndex, queue_row_is_dynamic
 
 SERVICE = "BacktestV9"
 router = APIRouter(route_class=_NoStoreRoute)
 _LOCK = threading.RLock()
 _drafts = {}
 _POLICY_LOCK = threading.RLock()
+_QUEUE_SETTINGS_VIEW = {}
 _QUEUE_SETTINGS_SECTION = "backtest_v9"
 _RESULT_PAGE_COLD_SIZE = 20
 _RESULT_PAGE_EQUITY_BYTES = 32 * 1024 * 1024
@@ -264,19 +266,41 @@ def _job_status(job, *, strict=False):
     return item.get('status_override', 'queued'), None
 
 
+_queue_index = QueueScanIndex(event_layout='pb9')
+
+
+def _queue_item(job):
+    """Validate one queue row and its current native process evidence."""
+    item = _read(_job_path(job))
+    status, process = _job_status(job)
+    row = {key: value for key, value in item.items() if key != 'config_snapshot'}
+    row.update(status=status, pid=process['pid'] if process else None,
+               created=dt.datetime.fromtimestamp(item['created_at']).isoformat())
+    return row
+
+
 def _queue():
-    """Return only validated v9 queue records; companion JSON files are not jobs."""
-    items = []
+    """Return current v9 rows without rereading unchanged queue history."""
     root = _root('queue')
-    if root.is_dir():
-        for path in sorted(root.glob('*.json')):
-            if not re.fullmatch(r'[0-9a-f-]{36}', path.stem):
+    def names(directory):
+        """Companion JSON files are never queue jobs."""
+        return (p.stem for p in directory.glob('*.json') if re.fullmatch(r'[0-9a-f-]{36}', p.stem))
+    def stamp(job):
+        """Recheck record/state/PID files without resolving the same ancestors per row."""
+        import stat
+        entries = []
+        for suffix in ('.json', '.pid.json', '.state.json'):
+            try:
+                value = (root / (job + suffix)).lstat()
+            except FileNotFoundError:
+                entries.append(None)
                 continue
-            item = _read(_job_path(path.stem))
-            status, process = _job_status(path.stem)
-            items.append({key: value for key, value in item.items() if key != 'config_snapshot'})
-            items[-1].update(status=status, pid=process['pid'] if process else None,
-                             created=dt.datetime.fromtimestamp(item['created_at']).isoformat())
+            if not stat.S_ISREG(value.st_mode):
+                raise HTTPException(422, 'Expected regular PB9 queue evidence')
+            entries.append((value.st_dev, value.st_ino, value.st_size,
+                            value.st_mtime_ns, value.st_ctime_ns))
+        return tuple(entries)
+    items = _queue_index.read(root, names, _queue_item, queue_row_is_dynamic, stamp)
     return sorted(items, key=lambda item: (item['created_at'], item['filename']))
 
 
@@ -912,7 +936,7 @@ def _operation(operation, cancel, payload=None):
             return _enqueue(body, cancel)
         if operation == 'bt9_queue':
             items = [item for item in _queue() if not item.get('loop_id')]
-            return {'queue': items, 'items': items, 'settings': _queue_settings()}
+            return {'queue': items, 'items': items, 'settings': _queue_settings_view()}
         if operation == 'bt9_start':
             return _start(args['id'], cancel)
         if operation in {'bt9_stop', 'bt9_restart', 'bt9_delete_job'}:
@@ -1083,6 +1107,33 @@ def _queue_policy_lock():
         yield
 
 
+def _queue_settings_stamp():
+    """Bind the small display-only policy view to current INI identity and reader."""
+    from pbgui_purefunc import pbgui_ini_path
+    path = Path(pbgui_ini_path())
+    try:
+        value = path.stat()
+    except FileNotFoundError:
+        return None
+    return (str(path.absolute()), value.st_dev, value.st_ino, value.st_size,
+            value.st_mtime_ns, value.st_ctime_ns, id(load_ini_section))
+
+
+def _queue_settings_view():
+    """Reuse display settings; launch admission always calls the fresh reader below."""
+    with _POLICY_LOCK:
+        stamp = _queue_settings_stamp()
+        if (stamp is not None and stamp == _QUEUE_SETTINGS_VIEW.get('stamp')
+                and time.monotonic() < _QUEUE_SETTINGS_VIEW.get('until', 0)):
+            return copy.deepcopy(_QUEUE_SETTINGS_VIEW['value'])
+        _QUEUE_SETTINGS_VIEW.clear()
+        value = _queue_settings()
+        if stamp is not None and stamp == _queue_settings_stamp():
+            _QUEUE_SETTINGS_VIEW.update(stamp=stamp, until=time.monotonic() + 30,
+                                        value=copy.deepcopy(value))
+        return value
+
+
 def _queue_settings():
     """Load only PB9's separate queue policy, defaulting to manual execution."""
     values = load_ini_section(_QUEUE_SETTINGS_SECTION)
@@ -1100,7 +1151,7 @@ def _queue_settings():
 @router.get('/settings')
 def settings(session: SessionToken = Depends(require_auth)):
     """Expose native queue settings through the existing PB8 dialog contract."""
-    return _queue_settings()
+    return _queue_settings_view()
 
 
 @router.post('/settings')
@@ -1158,15 +1209,13 @@ class BacktestV9Worker(BacktestQueueWorker):
         self._deferred = {key: value for key, value in self._deferred.items() if key in live}
         running = sum(item['status'] == 'running' for item in items)
         for item in items:
-            if item.get('loop_id'):
+            if item.get('loop_id') or item['status'] != 'queued':
                 continue
             if not self._running or self._cancel.is_set():
                 return
             policy = await self.run_sync(_queue_settings)
             if not policy['autostart'] or running >= policy['cpu']:
                 return
-            if item['status'] != 'queued':
-                continue
             try:
                 await self.run_sync(self._dispatch, item['filename'])
                 running += 1
@@ -1204,6 +1253,7 @@ _worker = BacktestV9Worker()
 
 def startup():
     """Reconstruct only the API-owned scheduler; the default policy is disabled."""
+    _queue_index.start()
     _worker.start()
 
 
@@ -1506,7 +1556,10 @@ async def websocket(websocket: WebSocket):
 
 async def shutdown():
     """Release only API-owned batch/controller state; native jobs remain independent."""
+    with _POLICY_LOCK:
+        _QUEUE_SETTINGS_VIEW.clear()
     await _worker.stop()
+    _queue_index.close()
     with _LOCK:
         _drafts.clear()
     from api.pb9_migration import shutdown as clear_reviews

@@ -1415,6 +1415,7 @@ def test_okx_rest_bulk_stop_cancels_queue_and_bounds_request_starts(monkeypatch)
     monkeypatch.setattr(okx, "REST_LIMIT", 1)
     monkeypatch.setattr(okx, "_coin_to_okx_inst_id", lambda _coin: "BTC-USDT-SWAP")
     monkeypatch.setattr(okx.requests, "get", fake_get)
+    monkeypatch.setattr(okx.requests.Session, "get", lambda _self, *args, **kwargs: fake_get(*args, **kwargs))
 
     with ThreadPoolExecutor(max_workers=1) as outer:
         result_future = outer.submit(

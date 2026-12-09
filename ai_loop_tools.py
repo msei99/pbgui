@@ -592,9 +592,15 @@ class AILoopTools:
         if store.definition_path(owner, name).exists():
             raise ValueError('Loop definition already exists; read its revision before editing')
         optimize_v8 = self.profile.api()
-        with optimize_v8._config_lock():
-            bundle = optimize_v8.get_config(config_name, session=object())
-        return {'config': bundle['config'], 'override_configs': bundle.get('override_configs') or {}}, {'kind': 'config', 'id': config_name}, {}
+        if self.profile.native:
+            bundle = self.caps._optimizer_config_payload('v9', config_name)
+        else:
+            with optimize_v8._config_lock():
+                bundle = optimize_v8.get_config(config_name, session=object())
+        source = {'kind': 'config', 'id': config_name}
+        if isinstance(bundle.get('migration'), dict):
+            source['config_migration'] = copy.deepcopy(bundle['migration'])
+        return {'config': bundle['config'], 'override_configs': bundle.get('override_configs') or {}}, source, {}
 
     async def propose_loop(self, owner, conversation_id, args):
         """Prepare an immutable, migrated definition for explicit user review."""
@@ -677,10 +683,21 @@ class AILoopTools:
                              'Displayed optimizer constraints are starting inputs, not additional user goals. '
                              'No jobs or rentals are started.'}
         preview['changed_count'] = len(preview['changes'])
+        migration = source.get('config_migration')
+        if isinstance(migration, dict) and not reuse:
+            preview['source_config_migration'] = copy.deepcopy(migration)
+            preview['changes'].append({'path': 'starting_config.migration_policy', 'before': None,
+                'after': {key: copy.deepcopy(migration['report'][key]) for key in
+                          ('warnings', 'requires_rebacktest', 'requires_fresh_optimization')}})
+            for change in migration['report']['changes']:
+                preview['changes'].append({**copy.deepcopy(change), 'path': 'starting_config.' + change['path']})
         for key, value in preview['starting_optimizer_constraints'].items():
-            if value is not None:
+            path = 'starting_config.optimize.' + key
+            if value is not None and not any(change['path'] == path for change in preview['changes']):
                 old = ((bundle.get('config') or {}).get('optimize') or {}).get(key) if reuse else None
-                preview['changes'].append({'path': 'starting_config.optimize.' + key, 'before': old, 'after': value})
+                if old != value:
+                    preview['changes'].append({'path': path, 'before': self.caps._sanitize_config(old),
+                                               'after': self.caps._sanitize_config(value)})
         preview['changes'].append({'path': 'request.definition_mode', 'before': 'existing definition' if reuse else None,
                                    'after': source['loop_request']['mode']})
         preview['changes'].append({'path': 'request.instructions', 'before': None, 'after': 'PBGui default instructions'})

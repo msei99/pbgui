@@ -2464,7 +2464,7 @@ def test_autostart_scan_keeps_api_responsive_and_shutdown_joins_read(monkeypatch
         finally:
             finished.set()
 
-    monkeypatch.setattr(backtest_v8, '_load_queue', scan)
+    monkeypatch.setattr(backtest_v8, '_load_queue_statuses', scan)
     monkeypatch.setattr(backtest_v8, 'load_ini_section', lambda *_: {'autostart': 'True'})
     monkeypatch.setattr(backtest_v8, '_cpu_limit', lambda *_: 1)
     monkeypatch.setattr(backtest_v8, '_log', lambda *_args, **_kwargs: None)
@@ -2628,7 +2628,7 @@ def test_autostart_shutdown_publishes_owned_launch_before_controller_finishes(mo
     published = []
     worker = backtest_v8.BacktestV8Worker()
     monkeypatch.setattr(backtest_v8, 'load_ini_section', lambda *_: {'autostart': 'True'})
-    monkeypatch.setattr(backtest_v8, '_load_queue', lambda: [{'filename': 'queued', 'status': 'queued'}])
+    monkeypatch.setattr(backtest_v8, '_load_queue_statuses', lambda: [{'filename': 'queued', 'status': 'queued'}])
     monkeypatch.setattr(backtest_v8, 'claim_backtest_slot', lambda *_: True)
     monkeypatch.setattr(backtest_v8, 'publish_backtest_process', lambda *args, **kwargs: published.append(args))
     monkeypatch.setattr(backtest_v8, 'release_backtest_slot', lambda *_: pytest.fail('successful launch released'))

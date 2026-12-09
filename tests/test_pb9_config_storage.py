@@ -2,6 +2,7 @@
 
 import builtins
 import copy
+import hashlib
 from dataclasses import replace
 import json
 import os
@@ -16,6 +17,59 @@ import pb7_config
 from pb9_config import PB9ConfigError
 import pb9_config_storage as storage
 import secure_files
+
+
+def test_frozen_pb9_metadata_needs_no_installed_runtime(tmp_path, monkeypatch):
+    """Historical metadata uses one checksum-bound read without native or PB7 preparation."""
+    root = tmp_path / 'frozen'
+    root.mkdir()
+    context = storage.PB9FileContext(root, None, None)
+    document = {'config_version': 'v9.0.0', 'bot': {'historical_field': 3}, 'optimize': {}}
+    raw = json.dumps(document).encode()
+    path = root / 'optimize.json'
+    path.write_bytes(raw)
+    checksum = hashlib.sha256(raw).hexdigest()
+    monkeypatch.setattr(storage, 'validate_pb9_document', lambda *a, **k: pytest.fail('Native validation invoked'))
+    monkeypatch.setattr(pb7_config, '_get_pb7_config_api', lambda: pytest.fail('PB7 runtime invoked'))
+    result = pb7_config.inspect_frozen_pb9_metadata(path.name, context=context, expected_revision=checksum)
+    assert result == {'metadata': document, 'revision': checksum}
+    assert path.read_bytes() == raw
+
+
+@pytest.mark.parametrize('failure', ['checksum', 'schema', 'duplicate', 'nonfinite', 'size', 'symlink', 'ancestor_symlink', 'traversal'])
+def test_frozen_metadata_rejects_untrusted_input_before_any_runtime(tmp_path, monkeypatch, failure):
+    """Metadata-only inspection retains byte budgets, strict JSON and no-follow roots."""
+    root = tmp_path / 'frozen'
+    root.mkdir()
+    path = root / 'optimize.json'
+    raw = b'{"config_version":"v9.0.0"}'
+    if failure == 'schema':
+        raw = b'{"config_version":"v8.6.0"}'
+    elif failure == 'duplicate':
+        raw = b'{"config_version":"v9.0.0","seed":1,"seed":2}'
+    elif failure == 'nonfinite':
+        raw = b'{"config_version":"v9.0.0","seed":NaN}'
+    path.write_bytes(raw)
+    checksum = hashlib.sha256(raw).hexdigest()
+    name = path.name
+    if failure == 'checksum':
+        checksum = '0' * 64
+    elif failure == 'size':
+        monkeypatch.setattr(storage, 'MAX_FILE_BYTES', 4)
+    elif failure == 'symlink':
+        other = root / 'other.json'
+        path.rename(other)
+        path.symlink_to(other)
+    elif failure == 'ancestor_symlink':
+        alias = tmp_path / 'alias'
+        alias.symlink_to(root, target_is_directory=True)
+        root = alias
+    elif failure == 'traversal':
+        name = '../optimize.json'
+    monkeypatch.setattr(storage, 'validate_pb9_document', lambda *a, **k: pytest.fail('Native validation invoked'))
+    context = storage.PB9FileContext(root, None, None)
+    with pytest.raises(PB9ConfigError):
+        pb7_config.inspect_frozen_pb9_metadata(name, context=context, expected_revision=checksum)
 
 
 @pytest.fixture

@@ -7,6 +7,9 @@ from io import StringIO
 import re
 import calendar
 import threading
+import stat
+import time
+from functools import lru_cache
 from datetime import date, datetime, timedelta, timezone
 from dataclasses import dataclass
 from pathlib import Path
@@ -65,20 +68,52 @@ def _parse_day_hour_from_filename(name: str) -> tuple[str, str | None] | None:
     return None
 
 
-def _hours_from_npz(path: Path) -> set[str]:
-    hours: set[str] = set()
-    try:
-        with np.load(path) as data:
+def _npz_stat_identity(value: os.stat_result) -> tuple[int, ...]:
+    """Detect replacements and in-place writes, including preserved mtime edits."""
+    return (value.st_dev, value.st_ino, value.st_mode, value.st_uid, value.st_gid,
+            value.st_size, value.st_mtime_ns, value.st_ctime_ns)
+
+
+def _read_npz_hours(path: Path, identity: tuple[int, ...] | None = None) -> frozenset[str]:
+    """Read display coverage, retaining no descriptor or candle arrays after return."""
+    with path.open("rb") as source:
+        if identity is not None and _npz_stat_identity(os.fstat(source.fileno())) != identity:
+            raise OSError("Candle file changed before coverage read")
+        with np.load(source) as data:
             arr = data["candles"] if "candles" in data else None
-        if arr is None or len(arr) == 0:
-            return hours
-        ts = arr["ts"].astype("int64", copy=False)
-        hour_vals = ((ts // 3_600_000) % 24).astype(int)
-        for h in np.unique(hour_vals):
-            hours.add(f"{int(h):02d}")
-    except Exception:
+        hours = frozenset()
+        if arr is not None and len(arr):
+            ts = arr["ts"].astype("int64", copy=False)
+            hours = frozenset(f"{int(h):02d}" for h in np.unique((ts // 3_600_000) % 24))
+        if identity is not None and (
+            _npz_stat_identity(os.fstat(source.fileno())) != identity
+            or _npz_stat_identity(path.lstat()) != identity
+        ):
+            raise OSError("Candle file changed during coverage read")
         return hours
-    return hours
+
+
+@lru_cache(maxsize=4096)
+def _cached_npz_hours(path: Path, identity: tuple[int, ...], epoch: int) -> frozenset[str]:
+    """Process-owned display-only summaries, bounded to 4096 entries and five minutes."""
+    return _read_npz_hours(path, identity)
+
+
+def _hours_from_npz(path: Path) -> set[str]:
+    """Revalidate file identity on every read and never cache failed NPZ parsing."""
+    try:
+        path = Path(path).absolute()
+        value = path.lstat()
+        # Non-POSIX identities and symlinks remain readable without retained results.
+        if os.name != "posix" or not stat.S_ISREG(value.st_mode) or len(str(path)) > 4096:
+            return set(_read_npz_hours(path))
+        identity = _npz_stat_identity(value)
+        hours = _cached_npz_hours(path, identity, int(time.monotonic() // 300))
+        if _npz_stat_identity(path.lstat()) != identity:
+            return set()
+        return set(hours)
+    except Exception:
+        return set()
 
 
 def get_market_data_root_dir() -> Path:

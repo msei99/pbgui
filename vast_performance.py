@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import re
+import stat
 import sqlite3
 import threading
 import time
@@ -23,6 +24,7 @@ from vast_throughput import LOG_TAIL_BYTES, observe_throughput
 
 SERVICE = 'VastPerformance'
 TERMINAL = {'completed', 'failed', 'cancelled'}
+SAMPLING_PHASES = {'provisioning', 'uploading', 'running', 'collecting'}
 HARDWARE = ('machine_id', 'gpu_name', 'vram_gb', 'cpu_cores', 'cpu_name', 'ram_gb',
             'gpu_mem_bw_gbps', 'pcie_bw_gbps', 'price_hour_usd', 'download_gb_usd', 'upload_gb_usd')
 METRICS = ('gpu_percent', 'cpu_percent', 'ram_used_bytes', 'ram_total_bytes',
@@ -78,13 +80,26 @@ def workload_metadata(store, row, image, stop=None):
     manifest = store.read(row['id'], 'input/manifest.json')
     if config_path.stat().st_size > 16 * 1024**2:
         raise ValueError('Oversized optimizer config')
-    if hashlib.sha256(config_path.read_bytes()).hexdigest() != manifest.get('config_sha256'):
-        return {'fingerprint': None, 'reason': 'Frozen config checksum mismatch'}
     native=row.get('runtime','pb8')=='pb9'
     if native:
-        from vast_pb9 import _adapter
-        config=copy.deepcopy(_adapter().load(config_path))
+        from pb7_config import inspect_frozen_pb9_metadata
+        from pb9_config import PB9ConfigError
+        from pb9_config_storage import PB9FileContext
+
+        context = PB9FileContext(folder.absolute(), None, None, cancel_event=stop)
+        try:
+            config = inspect_frozen_pb9_metadata(
+                'optimize.json', context=context, expected_revision=manifest.get('config_sha256'),
+            )['metadata']
+        except PB9ConfigError as exc:
+            if exc.error_codes == ('config_revision_conflict',):
+                return {'fingerprint': None, 'reason': 'Frozen config checksum mismatch'}
+            if exc.error_codes == ('helper_cancelled',):
+                raise InterruptedError('Performance collection stopped') from None
+            raise
     else:
+        if hashlib.sha256(config_path.read_bytes()).hexdigest() != manifest.get('config_sha256'):
+            return {'fingerprint': None, 'reason': 'Frozen config checksum mismatch'}
         config = copy.deepcopy(load_config(config_path))
     config.pop('pbgui', None)
     config.get('live', {}).pop('user', None)
@@ -121,6 +136,7 @@ def workload_metadata(store, row, image, stop=None):
                 'revision': revision, 'image': image,
                 'sweep_plan': manifest.get('sweep_plan'), 'validation_plan': manifest.get('validation_plan')}
     approved = config.get('live', {}).get('approved_coins', {})
+    unresolved_coins = False
     if native:
         bot=config.get('bot') or {}
         shared=(bot.get('global') or {}).get('universe') or {}
@@ -131,8 +147,17 @@ def workload_metadata(store, row, image, stop=None):
             ignored=universe.get('ignored_coins')
             values=shared.get('approved_coins',[]) if values is None else values
             ignored=shared.get('ignored_coins',[]) if ignored is None else ignored
-            approved[side]=sorted(set(values or [])-set(ignored or [])) if node.get('enabled',True) else []
+            if not node.get('enabled', True):
+                approved[side] = []
+            elif (not isinstance(values, list) or not isinstance(ignored, list)
+                  or not all(isinstance(value, str) for value in [*values, *ignored])):
+                unresolved_coins = True
+                approved[side] = []
+            else:
+                approved[side] = sorted(set(values) - set(ignored))
     coins = sorted(set(approved.get('long', []) + approved.get('short', []))) if isinstance(approved, dict) else []
+    if unresolved_coins:
+        coins = []
     bounds = opt.get('bounds', {})
     parameters = sum(isinstance(value, list) and len(value) >= 2 and value[0] != value[1]
                      for value in bounds.values()) if isinstance(bounds, dict) else None
@@ -145,7 +170,7 @@ def workload_metadata(store, row, image, stop=None):
     fingerprint = digest(identity) if files and revision and image else None
     return dict(estimated_coin_candles=None if native else estimate_coin_candles(config),
                 **({'runtime':'pb9'} if native else {}), fingerprint=fingerprint, reason=None if fingerprint else 'Incomplete workload identity',
-                revision=revision, image=image, coins=coins, coin_count=len(coins), exchanges=sorted(exchanges),
+                revision=revision, image=image, coins=coins, coin_count=None if unresolved_coins else len(coins), exchanges=sorted(exchanges),
                 exported_symbols=len(symbols), resolutions=sorted(resolutions),
                 scenario_count=len(bt.get('scenarios') or []) or 1, scenarios=bt.get('scenarios') or [],
                 start_date=bt.get('start_date'), end_date=bt.get('end_date'),
@@ -235,6 +260,18 @@ class PerformanceHistory:
         with self.connection() as db:
             row = db.execute('SELECT payload FROM runs WHERE id=?', (job_id(identifier),)).fetchone()
         return self._with_workload_estimate(json.loads(row['payload'])) if row else None
+
+    def pending_ids(self):
+        """Recover unfinished observations once at startup without unpacking old workloads."""
+        if not self.path.exists():
+            return set()
+        with self.connection() as db:
+            rows = db.execute(
+                "SELECT id FROM runs WHERE CASE WHEN json_valid(payload) "
+                "THEN json_extract(payload,'$.status') END IN (?,?,?,?)",
+                tuple(sorted(SAMPLING_PHASES)),
+            ).fetchall()
+        return {job_id(row['id']) for row in rows}
 
     def record(self, run, samples, telemetry=None):
         """Idempotently keep the latest counter/telemetry observation per minute."""
@@ -383,26 +420,71 @@ class PerformanceCollector:
         self.history = PerformanceHistory(store.root)
         self.stop_event = threading.Event()
         self.thread = None
+        self._idle_states = {}
+        self._tracked = set()
+        self._recovered = False
+
+    @staticmethod
+    def _state_stamp(directory):
+        """Detect state replacement/edits without decoding unchanged inactive jobs."""
+        parent = directory.lstat()
+        state = (directory / 'state.json').lstat()
+        if not stat.S_ISDIR(parent.st_mode) or not stat.S_ISREG(state.st_mode):
+            raise ValueError('Invalid performance job state')
+        return (parent.st_dev, parent.st_ino, state.st_dev, state.st_ino,
+                state.st_size, state.st_mtime_ns, state.st_ctime_ns)
+
+    def _remember_idle(self, identifier, stamp):
+        """Retain only a bounded file identity, never frozen input or job payloads."""
+        if identifier in self._idle_states or len(self._idle_states) < 4096:
+            self._idle_states[identifier] = stamp
 
     def scan(self):
-        """Isolate individual corrupt/deleted jobs and observe cancellation between jobs."""
+        """Sample active jobs and their final transition; leave historical jobs alone."""
+        if not self._recovered:
+            self._tracked.update(self.history.pending_ids())
+            self._recovered = True
         folder = self.store.root / 'jobs'
         if not folder.exists():
+            self._idle_states.clear()
+            self._tracked.clear()
             return
+        seen = set()
         for directory in folder.iterdir():
             if self.stop_event.is_set():
                 break
             if not re.fullmatch(r'[a-f0-9]{32}', directory.name) or directory.is_symlink() or not directory.is_dir():
                 continue
+            identifier = directory.name
+            seen.add(identifier)
             try:
-                row = self.store.read(directory.name)
-                if row.get('kind') in {'worker', 'calibration'}:
+                stamp = self._state_stamp(directory)
+                if identifier not in self._tracked and self._idle_states.get(identifier) == stamp:
                     continue
+                row = self.store.read(identifier)
+                if row.get('id') != identifier:
+                    raise ValueError('Performance job identity mismatch')
+                if row.get('kind') in {'worker', 'calibration'}:
+                    self._tracked.discard(identifier)
+                    self._remember_idle(identifier, stamp)
+                    continue
+                active = row.get('status') in SAMPLING_PHASES
+                if not active and identifier not in self._tracked:
+                    self._remember_idle(identifier, stamp)
+                    continue
+                # Retain retry ownership if recording or finalization fails.
+                self._tracked.add(identifier)
+                self._idle_states.pop(identifier, None)
                 collect_run(self.store, self.history, row, self.log_root, self.stop_event)
+                if not active:
+                    self._tracked.discard(identifier)
+                    self._remember_idle(identifier, stamp)
             except InterruptedError:
                 break
             except Exception as exc:
                 _log(SERVICE, 'Performance snapshot unavailable: ' + type(exc).__name__, level='WARNING')
+        self._tracked.intersection_update(seen)
+        self._idle_states = {key: value for key, value in self._idle_states.items() if key in seen}
 
     def run(self):
         """Keep recording without an open browser while the API is running."""
@@ -417,6 +499,7 @@ class PerformanceCollector:
     def start(self):
         """Start exactly one owned thread."""
         if self.thread is None:
+            self.stop_event.clear()
             self.thread = threading.Thread(target=self.run, name='vast-performance', daemon=False)
             try:
                 self.thread.start()
@@ -433,3 +516,6 @@ class PerformanceCollector:
         if self.thread is not None:
             self.thread.join()
             self.thread = None
+        self._idle_states.clear()
+        self._tracked.clear()
+        self._recovered = False

@@ -37,6 +37,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Web
 from fastapi.responses import FileResponse, HTMLResponse
 
 from api.archive_helpers import _read_json_object_nofollow, atomic_write_json, config_version_info
+from queue_scan_index import QueueScanIndex, queue_row_is_dynamic
 from api.auth import SessionToken, authenticate_websocket, require_auth
 from api.page_templates import render_page_urls, script_json
 from api.backtest_price import build_market_price_payload
@@ -1284,39 +1285,62 @@ _queue_scans_lock = threading.Lock()
 _MAX_QUEUE_SCANS = 8
 
 
-def _scan_queue(directory: Path) -> list[dict]:
-    """Validate one current filesystem/PID view without retaining a queue snapshot."""
+_queue_index = QueueScanIndex(event_layout='pb8')
+
+
+def _scan_queue(directory: Path, *, status_only=False, as_snapshot=False):
+    """Revalidate changed files and live process evidence, preserving every queue row."""
     directory.mkdir(parents=True, exist_ok=True)
-    items = []
-    for path in sorted(directory.glob("*.json")):
+    _safe_path(directory, directory)
+    def load(filename):
+        """Retain the existing per-entry validation and failure reporting."""
+        path = directory / (filename + '.json')
         try:
-            items.append(_queue_item(path))
+            return _queue_item(path)
         except Exception as exc:
             _log(SERVICE, f"Failed to load V8 queue item {path.name}: {exc}", level="WARNING")
-    return items
+            return None
+    def stamp(filename):
+        """Check every status source; malformed entries follow the existing loader error path."""
+        try:
+            return _queue_item_stamp(directory / (filename + '.json'))
+        except (OSError, RuntimeError):
+            return None
+    return _queue_index.read(
+        directory, lambda root: (p.stem for p in root.glob('*.json')),
+        load, queue_row_is_dynamic, stamp,
+        status_only=status_only,
+        as_snapshot=as_snapshot,
+    )
 
 
-def _load_queue() -> list[dict]:
+def _scan_queue_snapshot(directory: Path):
+    """Validate once for overlapping display and scheduler reads without decoding both views."""
+    return _scan_queue(directory, as_snapshot=True)
+
+
+def _load_queue(*, status_only=False) -> list[dict]:
     """Coalesce only overlapping reads; every subsequent scan revalidates native state."""
     directory = _queue_dir()
+    scan_key = directory
     identity = threading.get_ident()
     with _queue_scans_lock:
-        active = _queue_scans.get(directory)
+        active = _queue_scans.get(scan_key)
         if active is not None and active[0] != identity:
             pending, producer = active[1], False
         elif active is not None or len(_queue_scans) >= _MAX_QUEUE_SCANS:
             pending, producer = None, True
         else:
             pending, producer = Future(), True
-            _queue_scans[directory] = (identity, pending)
+            _queue_scans[scan_key] = (identity, pending)
     if pending is None:
-        return _scan_queue(directory)
+        return _scan_queue_snapshot(directory).rows(status_only=status_only)
     if not producer:
-        return copy.deepcopy(pending.result())
+        return pending.result().rows(status_only=status_only)
     try:
-        items = _scan_queue(directory)
-        pending.set_result(items)
-        return copy.deepcopy(items)
+        snapshot = _scan_queue_snapshot(directory)
+        pending.set_result(snapshot)
+        return snapshot.rows(status_only=status_only)
     except BaseException as exc:
         if not pending.done():
             pending.set_exception(exc)
@@ -1324,8 +1348,13 @@ def _load_queue() -> list[dict]:
         raise
     finally:
         with _queue_scans_lock:
-            if _queue_scans.get(directory) == (identity, pending):
-                _queue_scans.pop(directory, None)
+            if _queue_scans.get(scan_key) == (identity, pending):
+                _queue_scans.pop(scan_key, None)
+
+
+def _load_queue_statuses() -> list[dict]:
+    """Read compact independent rows with fresh process/file evidence."""
+    return _load_queue(status_only=True)
 
 
 def _runtime_commit(pb8_dir: Path) -> str:
@@ -2004,7 +2033,7 @@ class BacktestV8Worker(BacktestQueueWorker):
                 # A large retained Loop queue may take seconds to inspect. Keep
                 # filesystem/PID probes off the API event loop, and join a started
                 # read before shutdown so it cannot outlive this controller.
-                items = await self.run_sync(_load_queue)
+                items = await self.run_sync(_load_queue_statuses)
                 running = sum(item["status"] == "running" for item in items)
                 for item in items:
                     if item["status"] != "queued" or item.get("loop_id") or running >= cpu_limit:
@@ -2217,6 +2246,7 @@ def startup() -> None:
     """Start the V8 queue controller for this API lifespan."""
     global _result_discovery_worker, _result_discovery_closing
     _result_discovery_closing = False
+    _queue_index.start()
     _cleanup_orphan_queue_snapshots()
     _worker.start()
     _batch_submitter.start()
@@ -2238,6 +2268,7 @@ async def shutdown() -> None:
             _log(SERVICE, 'Backtest controller cleanup failed', level='ERROR',
                  meta={'error_type': type(outcome).__name__})
     _clear_queue_item_cache()
+    _queue_index.close()
     with _result_path_snapshot_lock:
         _result_path_snapshots.clear()
 

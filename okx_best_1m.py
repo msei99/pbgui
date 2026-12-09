@@ -30,7 +30,7 @@ from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from threading import Lock
+from threading import Lock, local
 from typing import Any, Callable
 
 import numpy as np
@@ -41,6 +41,44 @@ from market_data_sources import SOURCE_CODE_API, update_source_index_for_day
 
 
 SERVICE = "OKXBest1m"
+_REST_REQUEST_CONTEXT = local()
+
+
+class _RestBatchSessions:
+    """Own at most one HTTPS session per worker until its REST batch has joined."""
+
+    def __init__(self):
+        """Keep session ownership local to one bounded executor batch."""
+        self._local = local()
+        self._lock = Lock()
+        self._sessions = []
+        self._closed = False
+
+    def get(self):
+        """Reuse connections within one thread without sharing a mutable session across workers."""
+        with self._lock:
+            if self._closed:
+                raise RuntimeError("OKX REST batch sessions are closed")
+            session = getattr(self._local, "session", None)
+            if session is None:
+                session = requests.Session()
+                self._sessions.append(session)
+                self._local.session = session
+            return session
+
+    def close(self):
+        """Close every owned session after workers finish, including error/cancellation paths."""
+        with self._lock:
+            self._closed = True
+            sessions, self._sessions = self._sessions, []
+        errors = []
+        for session in sessions:
+            try:
+                session.close()
+            except Exception as exc:
+                errors.append(type(exc).__name__)
+        for error in errors:
+            append_exchange_download_log(STORAGE_EXCHANGE, f"OKX REST session close failed: {error}", level="WARNING")
 EXCHANGE = "okx"
 STORAGE_EXCHANGE = "okx"
 
@@ -241,7 +279,9 @@ def _okx_get_json(
             limiter.wait()
         _raise_if_stopped(stop_check)
         try:
-            response = requests.get(url, params=params, headers=_HEADERS, timeout=float(timeout_s))
+            owner = getattr(_REST_REQUEST_CONTEXT, "owner", None)
+            request_get = owner.get().get if owner is not None else requests.get
+            response = request_get(url, params=params, headers=_HEADERS, timeout=float(timeout_s))
         except requests.RequestException as exc:
             last_failure = f"transport {type(exc).__name__}"
         else:
@@ -618,11 +658,24 @@ def _rest_fetch_range(
         except Exception:
             pass
 
+    sessions = _RestBatchSessions()
+    def fetch_chunk(chunk_start, chunk_end):
+        """Bind this batch's connection owner only for the current worker invocation."""
+        previous = getattr(_REST_REQUEST_CONTEXT, "owner", None)
+        _REST_REQUEST_CONTEXT.owner = sessions
+        try:
+            return _fetch_rest_chunk(inst_id, chunk_start, chunk_end, own_limiter, timeout_s, stop_check)
+        finally:
+            if previous is None:
+                del _REST_REQUEST_CONTEXT.owner
+            else:
+                _REST_REQUEST_CONTEXT.owner = previous
+
     pool = ThreadPoolExecutor(max_workers=max(1, int(workers)))
     futures = []
     try:
         futures = [
-            pool.submit(_fetch_rest_chunk, inst_id, chunk_start, chunk_end, own_limiter, timeout_s, stop_check)
+            pool.submit(fetch_chunk, chunk_start, chunk_end)
             for chunk_start, chunk_end in chunks
         ]
         pending = set(futures)
@@ -652,7 +705,10 @@ def _rest_fetch_range(
         if stop_check and stop_check():
             for future in futures:
                 future.cancel()
-        pool.shutdown(wait=True, cancel_futures=True)
+        try:
+            pool.shutdown(wait=True, cancel_futures=True)
+        finally:
+            sessions.close()
     return buckets, pages, errors
 
 

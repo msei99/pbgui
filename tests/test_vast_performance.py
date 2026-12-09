@@ -58,6 +58,85 @@ def counters(stamp, proxy, exact):
     return {'sampled_at':stamp, 'proxy_total':proxy, 'exact_total':exact}
 
 
+def _native_bundle(bundle, monkeypatch, *, selector=None):
+    """Build a checksum-verified historical PB9 snapshot that no current helper may load."""
+    import pb9_config
+    import vast_pb9
+    store, create = bundle
+    row = create()
+    row = store.update(row['id'], runtime='pb9')
+    folder = store.directory(row['id']) / 'input'
+    path = folder / 'optimize.json'
+    document = json.loads(path.read_text())
+    document['config_version'] = 'v9.0.0'
+    document['bot'] = {
+        'global': {'universe': {'approved_coins': ['BTC', 'ETH'] if selector is None else selector,
+                                'ignored_coins': ['ETH']}},
+        'portfolio': {'strategy_kind': 'historical_strategy'},
+        'long': {}, 'short': {'enabled': False},
+    }
+    # Frozen historical values may be rejected by a newer native schema. History
+    # must inspect exactly these recorded values rather than normalize them.
+    path.write_text(json.dumps(document))
+    manifest = store.read(row['id'], 'input/manifest.json')
+    manifest['config_sha256'] = hashlib.sha256(path.read_bytes()).hexdigest()
+    write_json(folder / 'manifest.json', manifest)
+    monkeypatch.setattr(vast_pb9, '_adapter', lambda: pytest.fail('Native adapter invoked for history'))
+    monkeypatch.setattr(pb9_config, '_run_helper', lambda *a, **k: pytest.fail('Config helper invoked for history'))
+    monkeypatch.setattr(performance, 'load_config', lambda *a: pytest.fail('PB8 loader invoked for PB9 history'))
+    return store, row, path
+
+
+def test_pb9_history_metadata_never_validates_frozen_config(bundle, monkeypatch):
+    """Performance collection is independent of current PB9 schema/runtime availability."""
+    store, row, path = _native_bundle(bundle, monkeypatch)
+    before = path.read_bytes()
+    workload = performance.workload_metadata(store, row, IMAGE)
+    assert workload['fingerprint']
+    assert workload['runtime'] == 'pb9'
+    assert workload['coins'] == ['BTC']
+    assert workload['coin_count'] == 1
+    assert workload['exported_candles'] == 10
+    assert workload['estimated_coin_candles'] is None
+    assert path.read_bytes() == before
+
+
+def test_pb9_history_dynamic_selectors_remain_unknown(bundle, monkeypatch):
+    """A recorded selector such as all is never mistaken for individual coin letters."""
+    store, row, _ = _native_bundle(bundle, monkeypatch, selector='all')
+    workload = performance.workload_metadata(store, row, IMAGE)
+    assert workload['fingerprint']
+    assert workload['coins'] == []
+    assert workload['coin_count'] is None
+
+
+@pytest.mark.parametrize('status', ['running', 'completed'])
+def test_pb9_collector_retains_metadata_without_repeated_runtime_work(bundle, monkeypatch, tmp_path, status):
+    """Subsequent scans reuse recorded frozen identity for active and terminal jobs."""
+    store, row, _ = _native_bundle(bundle, monkeypatch)
+    row = store.update(row['id'], status=status)
+    history = performance.PerformanceHistory(store.root)
+    first = performance.collect_run(store, history, row, tmp_path / 'logs')
+    assert first['fingerprint']
+    monkeypatch.setattr(performance, 'workload_metadata', lambda *a: pytest.fail('Metadata rescanned'))
+    second = performance.collect_run(store, history, row, tmp_path / 'logs')
+    assert second['fingerprint'] == first['fingerprint']
+    assert second['workload']['runtime'] == 'pb9'
+
+
+def test_pb9_history_checks_hash_and_honors_shutdown(bundle, monkeypatch):
+    """Native history refuses modified frozen bytes and stops before collecting metadata."""
+    store, row, path = _native_bundle(bundle, monkeypatch)
+    before = path.read_bytes()
+    path.write_bytes(before + b' ')
+    assert performance.workload_metadata(store, row, IMAGE)['reason'] == 'Frozen config checksum mismatch'
+    path.write_bytes(before)
+    stopped = threading.Event()
+    stopped.set()
+    with pytest.raises(InterruptedError):
+        performance.workload_metadata(store, row, IMAGE, stopped)
+
+
 def run(identifier='a', fingerprint='f'*64):
     """Build a public run payload with only allowlisted hardware information."""
     return {'id':identifier*32, 'captured_at':time.time(), 'config_name':'test', 'status':'completed',
@@ -142,6 +221,147 @@ def test_concurrent_records_and_workload_pagination(tmp_path):
     assert history.list_runs(limit=2)['total'] == 6
     assert len(history.list_runs(limit=2, offset=2)['runs']) == 2
     assert history.list_runs(fingerprint='0'*64)['total'] == 0
+
+
+@pytest.mark.parametrize('status', ['ready', 'preparing', 'completed', 'failed', 'cancelled'])
+def test_idle_collector_leaves_old_and_prepared_jobs_alone(bundle, tmp_path, monkeypatch, status):
+    """No workload parsing or performance database activity occurs for idle job history."""
+    store, create = bundle
+    row = create()
+    store.update(row['id'], status=status)
+    collector = performance.PerformanceCollector(store, tmp_path / 'logs')
+    reads, read = [], store.read
+
+    def counted(identifier, filename='state.json'):
+        """Only one initial state decode is allowed while an inactive job stays unchanged."""
+        reads.append(filename)
+        return read(identifier, filename)
+
+    monkeypatch.setattr(store, 'read', counted)
+    monkeypatch.setattr(performance, 'workload_metadata',
+                        lambda *args: pytest.fail('Idle collector parsed frozen inputs'))
+    for _ in range(4):
+        collector.scan()
+    assert reads == ['state.json']
+    assert not collector.history.path.exists()
+    assert not collector._tracked
+
+
+def test_idle_collector_wakes_for_running_job_and_finalizes_once(bundle, tmp_path, monkeypatch):
+    """Queue transitions resume sampling automatically; unknown fingerprints cannot rescan history."""
+    store, create = bundle
+    row = create()
+    store.update(row['id'], status='ready')
+    collector = performance.PerformanceCollector(store, tmp_path / 'logs')
+    samples, collect = [], performance.collect_run
+
+    def counted(*args):
+        """Observe actual successful recordings without replacing persistence."""
+        samples.append(args[2]['status'])
+        return collect(*args)
+
+    monkeypatch.setattr(performance, 'collect_run', counted)
+    monkeypatch.setattr(performance, 'workload_metadata', lambda *args: {
+        'fingerprint': None, 'reason': 'Unresolved selectors', 'estimated_coin_candles': None})
+    collector.scan()
+    assert samples == []
+    store.update(row['id'], status='running')
+    collector.scan()
+    store.update(row['id'], status='completed')
+    collector.scan()
+    assert collector.history.get(row['id'])['status'] == 'completed'
+    for _ in range(3):
+        collector.scan()
+    assert samples == ['running', 'completed']
+    assert not collector._tracked
+
+
+def test_idle_inventory_detects_new_job_and_releases_deleted_identities(bundle, tmp_path):
+    """An all-idle inventory cannot hide a newly created active job or retain deleted entries."""
+    import shutil
+    store, create = bundle
+    old = create()
+    store.update(old['id'], status='completed')
+    collector = performance.PerformanceCollector(store, tmp_path / 'logs')
+    collector.scan()
+    new = create('b')
+    collector.scan()
+    assert collector.history.get(new['id'])['status'] == 'running'
+    shutil.rmtree(store.directory(old['id']))
+    collector.scan()
+    assert old['id'] not in collector._idle_states
+    collector.stop()
+    collector.join()
+    assert not collector._idle_states and not collector._tracked
+
+
+def test_inactive_state_edit_with_restored_mtime_is_rechecked(bundle, tmp_path, monkeypatch):
+    """An in-place same-size state update cannot be hidden by the inactive identity cache."""
+    import os
+    store, create = bundle
+    row = create()
+    row = store.update(row['id'], status='completed')
+    collector = performance.PerformanceCollector(store, tmp_path / 'logs')
+    collector.scan()
+    path = store.directory(row['id']) / 'state.json'
+    before = path.stat()
+    content = path.read_text()
+    assert '"generation": 2' in content
+    path.write_text(content.replace('"generation": 2', '"generation": 3'))
+    os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
+    reads, read = [], store.read
+
+    def counted(identifier, filename='state.json'):
+        """Record only state revalidation, not workload or historical reads."""
+        reads.append(filename)
+        return read(identifier, filename)
+
+    monkeypatch.setattr(store, 'read', counted)
+    collector.scan()
+    collector.scan()
+    assert reads == ['state.json']
+    assert not collector.history.path.exists()
+
+
+def test_restart_recovers_unfinished_observation_without_resampling_completed_history(bundle, tmp_path, monkeypatch):
+    """An API restart preserves final recording for work previously seen running."""
+    store, create = bundle
+    row = create()
+    first = performance.PerformanceCollector(store, tmp_path / 'logs')
+    first.scan()
+    store.update(row['id'], status='completed')
+    second = performance.PerformanceCollector(store, tmp_path / 'logs')
+    second.scan()
+    assert second.history.get(row['id'])['status'] == 'completed'
+    third = performance.PerformanceCollector(store, tmp_path / 'logs')
+    monkeypatch.setattr(performance, 'collect_run',
+                        lambda *args: pytest.fail('Restart recollected completed history'))
+    third.scan()
+    third.scan()
+
+
+def test_failed_final_recording_remains_owned_for_retry(bundle, tmp_path, monkeypatch):
+    """Only a successful final write makes a formerly active job idle."""
+    store, create = bundle
+    row = create()
+    collector = performance.PerformanceCollector(store, tmp_path / 'logs')
+    collector.scan()
+    store.update(row['id'], status='completed')
+    collect, attempts = performance.collect_run, []
+
+    def transient(*args):
+        """Fail the first final write, then persist the same current job normally."""
+        attempts.append(1)
+        if len(attempts) == 1:
+            raise OSError('Synthetic temporary write failure')
+        return collect(*args)
+
+    monkeypatch.setattr(performance, 'collect_run', transient)
+    collector.scan()
+    assert row['id'] in collector._tracked
+    collector.scan()
+    collector.scan()
+    assert len(attempts) == 2 and not collector._tracked
 
 
 def test_collector_records_without_browser_and_retains_deleted_runs(bundle, tmp_path, monkeypatch):

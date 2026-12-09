@@ -77,6 +77,50 @@ def test_ai_must_explicitly_configure_round_ceiling(environment):
     asyncio.run(scenario())
 
 
+def test_loop_migration_policy_is_visible_before_approval(environment, monkeypatch):
+    """The standard approval diff discloses migration warnings and fresh-validation requirements."""
+    service, store, _, applied = environment
+    original = service.loop_tools._source
+
+    def migrated(*args):
+        """Capture migration provenance without changing the existing source fixture."""
+        bundle, source, previous = original(*args)
+        source['config_migration'] = {'working_copy': True, 'report': {
+            'changes': [{'path': 'bot.long.offset_base', 'kind': 'added', 'after': 0.01},
+                        {'path': 'optimize.scoring', 'kind': 'changed', 'before': ['old'], 'after': ['new']}],
+            'warnings': ['Re-backtest the converted policy'],
+            'requires_rebacktest': True, 'requires_fresh_optimization': True}}
+        return bundle, source, previous
+
+    monkeypatch.setattr(service.loop_tools, '_source', migrated)
+
+    async def scenario():
+        """Prepare and approve a definition only; no run or rental is created."""
+        result = await service.dispatch(OWNER, CHAT, 'propose_ai_loop_config', {
+            'name': 'migrated', 'config_name': 'HYPE', 'settings': {'max_rounds': 10}})
+        proposal = service.proposals[result['proposal_id']]
+        changes = proposal.preview['changes']
+        policy = next(row['after'] for row in changes if row['path'] == 'starting_config.migration_policy')
+        assert policy['requires_rebacktest'] and policy['requires_fresh_optimization']
+        assert policy['warnings'] == ['Re-backtest the converted policy']
+        assert any(row['path'] == 'starting_config.bot.long.offset_base' for row in changes)
+        scoring = [row for row in changes if row['path'] == 'starting_config.optimize.scoring']
+        assert len(scoring) == 1 and scoring[0]['before'] == ['old']
+        assert not store.definitions(OWNER)
+        assert not applied
+        await approve(service, result)
+        assert store.definition(OWNER, 'migrated')['source']['config_migration']['working_copy']
+        assert not applied
+        edited = await service.dispatch(OWNER, CHAT, 'propose_ai_loop_config', {
+            'name': 'migrated', 'config_name': 'HYPE', 'revision': 1, 'reuse_existing': True,
+            'settings': {'max_rounds': 9}})
+        edit_changes = service.proposals[edited['proposal_id']].preview['changes']
+        assert not any(row['path'].startswith('starting_config.') for row in edit_changes)
+        assert store.definition(OWNER, 'migrated')['revision'] == 1
+
+    asyncio.run(scenario())
+
+
 def test_vast_rtx3060_settings_require_approval_and_preserve_other_limits(environment):
     """Two rentals must change GPU requirements, not optimizer variant counts."""
     service, _, rental, applied = environment

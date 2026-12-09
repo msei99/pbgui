@@ -1,5 +1,10 @@
 # PBv8 Backtest
 
+Queue status updates automatically as job files change. Running jobs and start/delete
+checks always use current process evidence. If file notifications are unavailable,
+PBGui uses full file checks. An automatic check at least every 30 seconds also catches
+external edits that do not emit a notification; no manual update action is needed.
+
 With **Include page context** enabled, select a result and ask PBGui AI to backtest its executed config again over specified dates and separate exchanges. One approval queues one job per exchange, preserving strategy, risk, coins and override files. For “the full available period”, the assistant reads candle inventory first. The review shows exact dates, exchanges, source and autostart state. These standalone runs do not change the original result or an AI Loop's windows.
 
 Results appear progressively while later pages load. One browser load shares a single file-discovery pass across its pages; later pages do not rescan the complete result tree. New loads and automatic updates discover current files. If a page sequence expires, PBGui retries it once automatically while retaining the selected filter and requested Loop comparison.

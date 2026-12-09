@@ -1,5 +1,10 @@
 # PB9 Backtest
 
+Queue status updates automatically as job files change. Running jobs and launch
+approval still use current native process evidence. Missing file notifications fall
+back to full file checks; an automatic check at least every 30 seconds also detects
+external edits without notifications. Your current view and selections stay in place.
+
 ## Explicit release migration
 
 On PB8 saved configs/results, **V9** previews the official converter. On a saved

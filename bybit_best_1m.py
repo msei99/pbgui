@@ -42,6 +42,8 @@ from typing import Any, Callable
 
 import numpy as np
 
+from candle_public_clients import public_candle_client
+
 from market_data import (
     append_exchange_download_log,
     get_exchange_raw_root_dir,
@@ -819,49 +821,48 @@ def _fetch_bybit_1m_range(
     start_ms: int,
     end_ms: int,
     timeout_s: float,
+    clients=None,
 ) -> tuple[dict[str, dict[int, dict[str, Any]]], int, str | None]:
     """Fetch an exact half-open Bybit 1m range without writing partial results."""
-    import ccxt  # type: ignore
-
     coin_u = str(coin or "").strip().upper()
     symbol = _coin_to_ccxt_symbol(coin_u)
-    exchange = ccxt.bybit({"enableRateLimit": False, "timeout": int(timeout_s * 1000)})
-    cursor = int(start_ms)
-    pages = 0
-    candles_by_day: dict[str, dict[int, dict[str, Any]]] = {}
-    while cursor < int(end_ms):
-        try:
-            page = exchange.fetch_ohlcv(symbol, timeframe="1m", since=cursor, limit=CCXT_LIMIT)
-        except Exception as exc:
-            return candles_by_day, pages, f"{type(exc).__name__}: {exc}"
-        if not page:
-            break
-        next_cursor = cursor
-        for row in page:
-            ts_ms = int(row[0])
-            if ts_ms < int(start_ms):
-                continue
-            if ts_ms >= int(end_ms):
+    with public_candle_client("bybit", timeout_s, clients=clients) as exchange:
+        cursor = int(start_ms)
+        pages = 0
+        candles_by_day: dict[str, dict[int, dict[str, Any]]] = {}
+        while cursor < int(end_ms):
+            try:
+                page = exchange.fetch_ohlcv(symbol, timeframe="1m", since=cursor, limit=CCXT_LIMIT)
+            except Exception as exc:
+                return candles_by_day, pages, f"{type(exc).__name__}: {exc}"
+            if not page:
                 break
-            day_obj = datetime.fromtimestamp(ts_ms / 1000, tz=timezone.utc).date()
-            day_s = day_obj.strftime("%Y-%m-%d")
-            day_start = _day_start_ms(day_obj)
-            minute_index = int((ts_ms - day_start) // 60_000)
-            if 0 <= minute_index < 1440:
-                candles_by_day.setdefault(day_s, {})[minute_index] = {
-                    "t": ts_ms,
-                    "o": float(row[1]),
-                    "h": float(row[2]),
-                    "l": float(row[3]),
-                    "c": float(row[4]),
-                    "v": float(row[5]),
-                }
-            next_cursor = max(next_cursor, ts_ms + 60_000)
-        pages += 1
-        if next_cursor <= cursor:
-            break
-        cursor = next_cursor
-    return candles_by_day, pages, None
+            next_cursor = cursor
+            for row in page:
+                ts_ms = int(row[0])
+                if ts_ms < int(start_ms):
+                    continue
+                if ts_ms >= int(end_ms):
+                    break
+                day_obj = datetime.fromtimestamp(ts_ms / 1000, tz=timezone.utc).date()
+                day_s = day_obj.strftime("%Y-%m-%d")
+                day_start = _day_start_ms(day_obj)
+                minute_index = int((ts_ms - day_start) // 60_000)
+                if 0 <= minute_index < 1440:
+                    candles_by_day.setdefault(day_s, {})[minute_index] = {
+                        "t": ts_ms,
+                        "o": float(row[1]),
+                        "h": float(row[2]),
+                        "l": float(row[3]),
+                        "c": float(row[4]),
+                        "v": float(row[5]),
+                    }
+                next_cursor = max(next_cursor, ts_ms + 60_000)
+            pages += 1
+            if next_cursor <= cursor:
+                break
+            cursor = next_cursor
+        return candles_by_day, pages, None
 
 
 def update_current_bybit_1m_for_coin(
@@ -869,6 +870,7 @@ def update_current_bybit_1m_for_coin(
     coin: str,
     now_utc: datetime | None = None,
     timeout_s: float = 30.0,
+    clients=None,
 ) -> dict[str, Any]:
     """Refresh only the current UTC day for one Bybit coin."""
     coin_u = str(coin or "").strip().upper()
@@ -890,6 +892,7 @@ def update_current_bybit_1m_for_coin(
         start_ms=start_ms,
         end_ms=end_ms,
         timeout_s=timeout_s,
+        clients=clients,
     )
     if error:
         append_exchange_download_log(
@@ -913,6 +916,7 @@ def finalize_bybit_1m_day_for_coin(
     coin: str,
     day: date | str,
     timeout_s: float = 30.0,
+    clients=None,
     verify_inception_independently: bool = False,
 ) -> dict[str, Any]:
     """Fetch and atomically replace one closed Bybit day after strict validation."""
@@ -934,6 +938,7 @@ def finalize_bybit_1m_day_for_coin(
         start_ms=start_ms,
         end_ms=start_ms + 86_400_000,
         timeout_s=timeout_s,
+        clients=clients,
     )
     if error:
         append_exchange_download_log(

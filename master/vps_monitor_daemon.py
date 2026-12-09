@@ -16,6 +16,7 @@ from logging_helpers import human_log as _log
 from master.async_logs import AsyncLogStreamer
 from master.async_monitor import VPSMonitor
 from master.async_store import SystemMetrics
+from master.vps_monitor_state import hashes_digest, snapshot_hashes, state_response
 from master.vps_monitor_rpc import (
     MAX_FRAME_BYTES,
     MAX_RPC_CLIENTS,
@@ -38,7 +39,7 @@ from master.vps_monitor_rpc import (
 SERVICE = "VPSMonitor"
 REMOTE_STREAM_IDLE_SECONDS = 60.0
 MAX_REMOTE_STREAMS = 128
-RPC_CAPABILITIES = ("host.check_package",)
+RPC_CAPABILITIES = ("host.check_package", "state.field_delta")
 
 
 class VPSMonitorRPCDaemon:
@@ -222,13 +223,14 @@ class VPSMonitorRPCDaemon:
             "boot_id": self.boot_id,
             "code_serial": self.code_serial,
         }
-        encoded = json.dumps(stable, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
-        digest = hashlib.sha256(encoded).hexdigest()
+        hashes = snapshot_hashes(stable)
+        digest = hashes_digest(hashes)
         if digest != self._state_digest:
             self._state_digest = digest
             self.revision += 1
         store["timestamp"] = float(store.get("timestamp") or time.time())
-        return {**stable, "store": store, "revision": self.revision}
+        return {**stable, "store": store, "revision": self.revision,
+                "state_hashes": hashes, "state_delta": False}
 
     async def dispatch(self, method: str, params: dict[str, Any]) -> Any:
         """Validate and dispatch one allowlisted RPC method."""
@@ -240,7 +242,10 @@ class VPSMonitorRPCDaemon:
                 "revision": self.revision,
             }
         if method == "state.get":
-            return self._state_snapshot()
+            try:
+                return state_response(self._state_snapshot(), params)
+            except ValueError as exc:
+                raise RPCError("invalid_params", "Invalid conditional monitor state") from exc
         if method == "alerts.get":
             gui_only = require_bool(params, "gui_only", default=True)
             limit = require_int(params, "history_limit", default=0, maximum=10_000)

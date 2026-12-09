@@ -1,5 +1,11 @@
 # PB9 Backtest
 
+Der Queue-Status aktualisiert sich automatisch bei Änderungen an den Jobdateien.
+Laufende Jobs und Startfreigaben verwenden weiterhin aktuelle native Prozessnachweise.
+Fehlende Dateiereignisse führen zu vollständigen Dateiprüfungen. Ein automatischer
+Abgleich spätestens alle 30 Sekunden erkennt auch externe Änderungen ohne Ereignis.
+Die aktuelle Ansicht und Auswahl bleiben erhalten.
+
 ## Explizite Release-Migration
 
 **V9** bei gespeicherten PB8-Konfigurationen/Ergebnissen zeigt die Vorschau des

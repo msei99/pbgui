@@ -1,5 +1,8 @@
 # AI Setup und Chat
 
+Lehnt der native Validator eine ältere gespeicherte PB9-Optimizer-Config ab, versucht die KI beim Lesen eine offizielle Migration in einer temporären Arbeitskopie und validiert das Ergebnis erneut. Die KI erhält die neuen Felder, Änderungen, Warnungen und Hinweise auf nötige neue Backtests und Optimierungen. Das gespeicherte Original bleibt unverändert. Neue AI-Loop-Vorschläge übernehmen dieselbe konvertierte Eingabe und zeigen die Migrationsänderungen in der Freigabevorschau; das Lesen speichert keine Config und startet weder Jobs noch Mieten. Erfordert die Migration eine ausdrückliche Risiko-Speicherentscheidung oder scheitert sie, dient **Migrate** zur Prüfung des Berichts und Auswahl der fehlenden Regel.
+
+
 PB9 Optimize unterstützt native Config-, Ergebnis-, Pareto-, Quellcode- und
 Metrik-Abfragen sowie geprüfte Optimizer-Vorschläge. Unter **PBv9 → Optimize**
 stehen die gemeinsamen Ansichten **AI Loop Template**, **AI Loops Config**,

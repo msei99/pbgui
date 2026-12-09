@@ -31,6 +31,7 @@ from market_data import get_daily_hour_coverage_for_dataset, get_effective_enabl
 from rate_limit_budget import RateLimitBudget, EXCHANGE_RATE_LIMITS, get_weight
 from hyperliquid_best_1m import update_latest_hyperliquid_1m_api_for_coin
 from binance_best_1m import update_latest_binance_1m_for_coin
+from candle_public_clients import PublicCandleClients
 from okx_best_1m import update_latest_okx_1m_for_coin
 from bitget_best_1m import update_latest_bitget_1m_for_coin
 from inventory_cache import refresh_coin as _refresh_inventory_coin
@@ -1193,6 +1194,7 @@ class PBData():
         """Background loop: refresh Binance USDM 1m candles for enabled coins."""
         await asyncio.sleep(8)  # Slight offset from HL loop
         while True:
+            clients = PublicCandleClients()
             try:
                 if not self._binance_latest_1m_enabled:
                     await asyncio.sleep(5)
@@ -1272,6 +1274,7 @@ class PBData():
                             lookback_days=int(lookback_days),
                             overwrite=True,
                             timeout_s=float(self._binance_latest_1m_api_timeout_seconds),
+                            clients=clients,
                         )
                         coin_status["last_fetch"] = datetime.now().isoformat(sep=" ", timespec="seconds")
                         coin_status["result"] = "ok"
@@ -1328,6 +1331,10 @@ class PBData():
                 except Exception:
                     pass
 
+            finally:
+                # A cancelled to_thread fetch may still own the client lock.
+                await asyncio.to_thread(clients.close)
+
             _bnc_flag = _Path(f"{PBGDIR}/data/logs/binance_latest_1m_run_now.flag")
             try:
                 _elapsed = datetime.now().timestamp() - now_ts
@@ -1344,6 +1351,7 @@ class PBData():
         """Refresh today hourly and finalize yesterday once after 00:15 UTC."""
         await asyncio.sleep(16)  # Slight offset from binance loop
         while True:
+            clients = PublicCandleClients()
             try:
                 if not self._bybit_latest_1m_enabled:
                     await asyncio.sleep(5)
@@ -1480,6 +1488,7 @@ class PBData():
                                             coin=coin,
                                             day=target_finalize_day,
                                             timeout_s=float(self._bybit_latest_1m_api_timeout_seconds),
+                                            clients=clients,
                                         )
                                         if str(result.get("result") or "error") != "ok":
                                             return result, None
@@ -1538,6 +1547,7 @@ class PBData():
                                 coin=coin,
                                 now_utc=cycle_now_utc,
                                 timeout_s=float(self._bybit_latest_1m_api_timeout_seconds),
+                                clients=clients,
                             )
                             coin_status["current_result"] = str(res.get("result") or "error")
                             coin_status["current_minutes_written"] = int(res.get("minutes_written") or 0)
@@ -1623,6 +1633,10 @@ class PBData():
                     _human_log(SERVICE, f"[market-data] bybit_latest_1m loop error: {e}", level='WARNING')
                 except Exception:
                     pass
+
+            finally:
+                # A cancelled to_thread fetch may still own the client lock.
+                await asyncio.to_thread(clients.close)
 
             _bbt_flag = _Path(f"{PBGDIR}/data/logs/bybit_latest_1m_run_now.flag")
             try:

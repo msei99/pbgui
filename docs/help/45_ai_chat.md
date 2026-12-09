@@ -1,5 +1,8 @@
 # AI Setup and Chat
 
+When an older saved PB9 optimizer config is rejected by the native validator, AI config reads try the official converter in a disposable working copy and validate the result again. The assistant receives the converted fields, changes, warnings and fresh backtest/optimization requirements. The saved original stays unchanged. New AI Loop proposals capture that same converted input and include its migration changes in the approval preview; reading does not save a config, queue a job or start a rental. If migration requires an explicit risk-memory choice or cannot complete, use **Migrate** to review the report and choose the missing policy.
+
+
 PB9 Optimize supports native config, result, Pareto, source and metric reads and
 reviewed optimizer suggestions. Open **PBv9 → Optimize** for the shared **AI Loop
 Template**, **AI Loops Config**, **AI Loops Queue** and **AI Loops Results**.

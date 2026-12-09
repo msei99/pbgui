@@ -459,7 +459,7 @@ def test_runv8_stop_escalates_process_group_sigint_term_kill(
     process.cwd = lambda: runner.pb8dir
     process.create_time = lambda: 100.0
     signals: list[tuple[int, signal.Signals]] = []
-    monkeypatch.setattr(runner, "pid", lambda: process)
+    monkeypatch.setattr(runner, "pid", lambda **_kwargs: process)
     monkeypatch.setattr(runner, "_wait_stopped", lambda _process, _timeout: next(waits))
     monkeypatch.setattr(pbrun.os, "getpgid", lambda _pid: 4321)
     monkeypatch.setattr(pbrun.os, "killpg", lambda group, sig: signals.append((group, sig)))
@@ -525,7 +525,7 @@ def test_runv8_update_marker_does_not_stop_an_existing_bot(
     marker.write_text("updating\n", encoding="utf-8")
     process = SimpleNamespace(create_time=lambda: instance.stat().st_mtime + 100)
     stopped: list[object] = []
-    monkeypatch.setattr(runner, "pid", lambda: process)
+    monkeypatch.setattr(runner, "pid", lambda **_kwargs: process)
     monkeypatch.setattr(runner, "load", lambda: True)
     monkeypatch.setattr(runner, "_cluster_gate_result", lambda: {"ok": True, "status": "allowed"})
     monkeypatch.setattr(runner, "_runtime_ready", lambda: pytest.fail("live bot was subjected to a start-only gate"))
@@ -549,7 +549,7 @@ def test_runv8_desired_stop_remains_authoritative_during_update(
     marker.write_text("updating\n", encoding="utf-8")
     process = SimpleNamespace()
     stopped: list[object] = []
-    monkeypatch.setattr(runner, "pid", lambda: process)
+    monkeypatch.setattr(runner, "pid", lambda **_kwargs: process)
     monkeypatch.setattr(runner, "load", lambda: True)
     monkeypatch.setattr(
         runner,
@@ -828,7 +828,7 @@ def test_runv8_new_version_retries_without_old_backoff(tmp_path, monkeypatch, en
     runner._crash_count = 8
     runner._next_start_at = 1300.0
     runner._last_started_at = 999.0
-    monkeypatch.setattr(runner, "pid", lambda: None)
+    monkeypatch.setattr(runner, "pid", lambda **_kwargs: None)
     monkeypatch.setattr(runner, "is_running", lambda: False)
     monkeypatch.setattr(runner, "_cluster_gate_result", lambda: {"ok": True})
     monkeypatch.setattr(runner, "_runtime_ready", lambda: True)

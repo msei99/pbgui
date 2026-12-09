@@ -880,27 +880,77 @@ class AICapabilityService:
                       "No downloads are started. Missing local data does not mean remote history is unavailable.",
                       "Review each dataset's coverage and gaps before choosing training and holdout dates."]}
 
+    def _optimizer_config_payload(self, version: str, name: str) -> dict[str, Any]:
+        """Read normally, or capture an officially migrated PB9 working copy without saving it."""
+        from pb9_config import PB9ConfigError, migrate_pb8_config_to_pb9
+
+        api = self._optimizer_api(version)
+        try:
+            return api.get_config(name, session=object())
+        except (HTTPException, PB9ConfigError) as exc:
+            cause = exc if isinstance(exc, PB9ConfigError) else exc.__cause__
+            if (version != 'v9' or not isinstance(cause, PB9ConfigError)
+                    or cause.error_codes != ('native_config_rejected',)):
+                raise
+            rejection = exc
+        from api.pb9_migration import source_snapshot, _OPTIMIZE_NOTE
+
+        try:
+            bundle, fingerprint, _ = source_snapshot(
+                {'source_type': 'config', 'source': name, 'source_generation': 'pb9'}, target='optimize')
+        except HTTPException as exc:
+            if exc.status_code == 422:
+                raise rejection from rejection.__cause__
+            raise
+        response = migrate_pb8_config_to_pb9(
+            bundle, *api.native.options(), cancel_event=api.native.stop_flag())
+        result = response.get('migration') if isinstance(response, dict) else None
+        if not isinstance(result, dict) or result.get('status') not in ('ready', 'blocked'):
+            raise PB9ConfigError('invalid_response')
+        if result['status'] != 'ready':
+            if not result.get('required_decisions'):
+                raise rejection from rejection.__cause__
+            raise AICapabilityError(
+                'PB9 working-copy migration could not complete automatically. Use Migrate to review '
+                'the report and any required decisions; the original config is unchanged.')
+        native_report = result.get('report')
+        if (not isinstance(result.get('config'), dict) or not isinstance(native_report, dict)
+                or not all(isinstance(native_report.get(key), str) for key in
+                           ('source_version', 'target_version', 'mode'))
+                or not isinstance(native_report.get('warnings'), list)
+                or not all(isinstance(item, str) for item in native_report['warnings'])):
+            raise PB9ConfigError('invalid_response')
+        config = api.native.prepare(copy.deepcopy(result['config']))
+        migration = {
+            'working_copy': True, 'original_unchanged': True, 'source_fingerprint': fingerprint,
+            'report': {
+                'source_version': native_report['source_version'],
+                'target_version': native_report['target_version'],
+                'mode': native_report['mode'],
+                'changes': self._changed_entries(bundle['config'], config),
+                'warnings': [self._path_free_error(item) for item in native_report['warnings']] + [_OPTIMIZE_NOTE],
+                'requires_rebacktest': True, 'requires_fresh_optimization': True,
+            },
+        }
+        return {'config': config, 'override_configs': {}, 'migration': migration}
+
     def _get_optimizer_config(self, args: dict[str, Any]) -> dict[str, Any]:
-        """Return one managed optimizer config with secrets and host paths removed."""
+        """Return a managed config, with an explicit report for a native migrated working copy."""
         version = self._optimizer_version(args)
         name = self._name(args.get("name"))
-        if version in {"v8", "v9"}:
-            optimize_v8 = self._optimizer_api(version)
-
-            payload = optimize_v8.get_config(name, session=object())
-        else:
-            from api import optimize_v7
-
-            payload = optimize_v7.get_config(name, session=object())
+        payload = self._optimizer_config_payload(version, name)
         config = payload.get("config") if isinstance(payload, dict) else None
         if not isinstance(config, dict):
             raise AICapabilityError("Optimizer config is unavailable")
-        return {
+        result = {
             "version": version,
             "name": name,
             "resource": f"pbgui://optimizer-config/{version}/{quote(name, safe='')}",
             "config": self._sanitize_config(config),
         }
+        if isinstance(payload.get('migration'), dict):
+            result['migration'] = copy.deepcopy(payload['migration'])
+        return result
 
 
     def _managed_config_location(self, kind: str, version: str, name: str) -> Path:
@@ -5250,7 +5300,7 @@ class AICapabilityService:
             },
             {
                 "name": "get_optimizer_config",
-                "description": "Read one managed optimizer config by version and name.",
+                "description": "Read one managed optimizer config by version and name. An older PB9 config may be returned as an officially migrated working copy with a migration report; the saved original is unchanged. Respect warnings and fresh backtest/optimization requirements; do not recreate identical rejected source fields.",
                 "schema": AICapabilityService._object_schema(
                     {"version": version_schema, "name": {"type": "string", "maxLength": 128}},
                     ["version", "name"],

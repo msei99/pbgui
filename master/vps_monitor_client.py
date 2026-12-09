@@ -16,6 +16,7 @@ from typing import Any, Callable
 from master.async_logs import AsyncLogStreamer
 from master.async_pool import AsyncSSHPool
 from master.async_store import SystemMetrics
+from master.vps_monitor_state import validate_state_response
 from logging_helpers import human_log as _log
 from master.vps_monitor_rpc import (
     MAX_FRAME_BYTES,
@@ -124,22 +125,27 @@ class VPSStoreProxy:
         self.changed = asyncio.Event()
         self._set_ui_callback = set_ui_callback
 
-    def hydrate(self, snapshot: dict[str, Any]) -> None:
-        """Replace cached dictionaries with one complete daemon snapshot."""
+    def hydrate(self, snapshot: dict[str, Any], *, partial: bool = False) -> None:
+        """Publish a complete snapshot or validated field changes without resetting other data."""
         metric_fields = {item.name for item in fields(SystemMetrics)}
         raw_system = snapshot.get("system") if isinstance(snapshot.get("system"), dict) else {}
-        system: dict[str, SystemMetrics] = {}
-        for hostname, raw in raw_system.items():
-            if isinstance(raw, dict):
-                system[str(hostname)] = SystemMetrics(**{key: value for key, value in raw.items() if key in metric_fields})
+        system: dict[str, SystemMetrics] = self.system if partial and "system" not in snapshot else {}
+        if system is not self.system:
+            for hostname, raw in raw_system.items():
+                if isinstance(raw, dict):
+                    system[str(hostname)] = SystemMetrics(**{key: value for key, value in raw.items() if key in metric_fields})
         dictionaries: dict[str, dict[str, Any]] = {}
         for name in self._DICT_FIELDS:
+            if partial and name not in snapshot:
+                continue
             value = snapshot.get(name)
             dictionaries[name] = value if isinstance(value, dict) else {}
         local_logs = snapshot.get("local_logs")
-        hydrated_logs = list(local_logs) if isinstance(local_logs, list) else []
+        hydrated_logs = (self.local_logs if partial and "local_logs" not in snapshot
+                         else list(local_logs) if isinstance(local_logs, list) else [])
         settings = snapshot.get("ui_settings")
-        hydrated_settings = dict(settings) if isinstance(settings, dict) else {}
+        hydrated_settings = (self._ui_settings if partial and "ui_settings" not in snapshot
+                             else dict(settings) if isinstance(settings, dict) else {})
         timestamp = float(snapshot.get("timestamp") or time.time())
 
         self.system = system
@@ -149,6 +155,10 @@ class VPSStoreProxy:
         self._ui_settings = hydrated_settings
         self._timestamp = timestamp
         self.changed.set()
+
+    def get_local_log_snapshot(self) -> list[str] | None:
+        """Reuse current daemon listings; unavailable owners allow a local read fallback."""
+        return list(self.local_logs) if self.monitor_available else None
 
     def get_full_state(self, connection_summary: dict, local_logs: list[str]) -> dict[str, Any]:
         """Build the legacy full-state shape from the latest cached snapshot."""
@@ -302,6 +312,10 @@ class VPSMonitorProxy:
         self._alerts_cache = {"items": [], "history": [], "summary": self._empty_alert_summary()}
         self._debug_logging_value = False
         self._poll_task: asyncio.Task | None = None
+        self._poll_lock = asyncio.Lock()
+        self._poll_closed = False
+        self._poll_generation = 0
+        self._state_hashes: dict[str, str] = {}
         self._host_metric_history = {
             metric: _HostHistoryWriterProxy(self, metric) for metric in ("cpu", "memory", "disk", "swap")
         }
@@ -326,11 +340,18 @@ class VPSMonitorProxy:
         if self._poll_task is not None and not self._poll_task.done():
             return
         self.loop = asyncio.get_running_loop()
+        self._poll_generation += 1
+        self._poll_lock = asyncio.Lock()
+        self._poll_closed = False
+        self._state_hashes.clear()
         await self._poll_once()
         self._poll_task = asyncio.create_task(self._poll_loop(), name="vps-monitor-proxy-poll")
 
     async def stop(self) -> None:
         """Stop polling and disconnect only the lazy API-local SSH pool."""
+        self._poll_closed = True
+        self._poll_generation += 1
+        self._mark_unavailable()
         task, self._poll_task = self._poll_task, None
         if task is not None:
             task.cancel()
@@ -348,43 +369,77 @@ class VPSMonitorProxy:
                 return
 
     async def _poll_once(self) -> bool:
-        """Fetch and hydrate one revisioned state snapshot."""
+        """Serialize replaceable polls so deltas can only apply to their exact live base."""
+        generation = self._poll_generation
+        async with self._poll_lock:
+            if self._poll_closed or generation != self._poll_generation:
+                return False
+            return await self._poll_once_locked()
+
+    async def _poll_once_locked(self) -> bool:
+        """Fetch, verify and atomically hydrate a full snapshot or changed fields."""
+        generation = self._poll_generation
+        params = ({"boot_id": self.boot_id, "state_hashes": dict(self._state_hashes)}
+                  if self._state_hashes else None)
         try:
-            state = await self._rpc_async("state.get")
+            state = await self._rpc_async("state.get", params)
         except RuntimeError:
+            if self._poll_closed or generation != self._poll_generation:
+                return False
             self._mark_unavailable()
             return False
+        if self._poll_closed or generation != self._poll_generation:
+            return False
         try:
-            if not isinstance(state, dict):
-                raise TypeError("state response must be an object")
+            hashes, partial = validate_state_response(
+                state, boot_id=self.boot_id, known=self._state_hashes,
+            )
             boot_id = str(state.get("boot_id") or "")
             revision = int(state.get("revision") or 0)
-            changed = boot_id != self.boot_id or revision != self.revision
+            if boot_id == self.boot_id and revision < self.revision:
+                raise ValueError("Daemon state revision moved backwards")
+            changed = (boot_id != self.boot_id or revision != self.revision
+                       or bool(hashes) and not self._state_hashes)
+            store = state.get("store")
+            store = store if isinstance(store, dict) else {}
+            timestamp = float(store.get("timestamp") or time.time())
+            if changed:
+                self.store.hydrate(store, partial=partial)
+                if not partial or "pool" in state:
+                    pool = state.get("pool")
+                    self.pool.hydrate(pool if isinstance(pool, dict) else {})
+                if not partial or "enabled_hosts" in state:
+                    enabled = state.get("enabled_hosts")
+                    self.enabled_hosts = {str(item) for item in enabled} if isinstance(enabled, list) else set()
+                if not partial or "alert_settings" in state:
+                    settings = state.get("alert_settings")
+                    self._alert_settings = dict(settings) if isinstance(settings, dict) else {}
+                if not partial or "upstream_releases" in state:
+                    releases = state.get("upstream_releases")
+                    self.upstream_releases = dict(releases) if isinstance(releases, dict) else {}
+            else:
+                self.store._timestamp = timestamp
+                if partial and "ui_settings" in store:
+                    settings = store.get("ui_settings")
+                    settings = dict(settings) if isinstance(settings, dict) else {}
+                    if settings != self.store._ui_settings:
+                        self.store._ui_settings = settings
+                        self.store.changed.set()
+            self._debug_logging_value = str(self.store._ui_settings.get("debug_logging", "false")).lower() == "true"
             self.available = True
             self.pool.set_available(True)
             self.store.monitor_available = True
-            self.upstream_release_capability = "upstream_releases" in state
+            if not partial or "upstream_releases" in state:
+                self.upstream_release_capability = "upstream_releases" in state
             capabilities = state.get("capabilities")
             self.package_check_capability = (
                 isinstance(capabilities, list) and "host.check_package" in capabilities
             )
             serial = state.get("code_serial")
             self.code_serial = serial if isinstance(serial, str) else ""
-            if not changed:
-                return True
-            store = state.get("store")
-            self.store.hydrate(store if isinstance(store, dict) else {})
-            pool = state.get("pool")
-            self.pool.hydrate(pool if isinstance(pool, dict) else {})
-            enabled = state.get("enabled_hosts")
-            self.enabled_hosts = {str(item) for item in enabled} if isinstance(enabled, list) else set()
-            settings = state.get("alert_settings")
-            self._alert_settings = dict(settings) if isinstance(settings, dict) else {}
-            releases = state.get("upstream_releases")
-            self.upstream_releases = dict(releases) if isinstance(releases, dict) else {}
-            self._debug_logging_value = str(self.store._ui_settings.get("debug_logging", "false")).lower() == "true"
             self.boot_id = boot_id
             self.revision = revision
+            self._state_hashes = hashes
             return True
         except (TypeError, ValueError) as exc:
             self._mark_unavailable()
@@ -394,6 +449,7 @@ class VPSMonitorProxy:
     def _mark_unavailable(self) -> None:
         """Expose a daemon outage without discarding the last valid snapshot."""
         self.available = False
+        self._state_hashes.clear()
         self.pool.set_available(False)
         self.store.monitor_available = False
         self.store.changed.set()

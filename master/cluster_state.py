@@ -17,6 +17,7 @@ import time
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
+from verified_file_cache import FileDigestCache, VerificationCache, file_set_identity
 from typing import Any, Callable, Iterable
 
 from cluster_credentials import (
@@ -780,6 +781,10 @@ def rebuild_materialized_state(cluster_root: Path, *, write: bool = True) -> dic
         return materialized
 
 
+_checkpoint_file_digests = FileDigestCache()
+_materialized_hash_proofs = VerificationCache(max_entries=32)
+
+
 def _materialized_history_identity(paths: ClusterPaths) -> str:
     """Fingerprint every history file, including gaps and checkpoint replacements.
 
@@ -825,7 +830,7 @@ def _materialized_history_identity(paths: ClusterPaths) -> str:
             entries.append((str(path.relative_to(paths.root)), "symlink", os.readlink(path)))
         elif path.exists():
             entries.append((
-                str(path.relative_to(paths.root)), hashlib.sha256(path.read_bytes()).hexdigest(),
+                str(path.relative_to(paths.root)), _checkpoint_file_digests.sha256(path),
             ))
     return hashlib.sha256(json.dumps(entries, separators=(",", ":")).encode()).hexdigest()
 
@@ -972,6 +977,8 @@ def _read_committed_materialized_state(root: Path, *, optimistic: bool = False) 
         or commit.get("history") != history
     ):
         raise ClusterStateError("materialized snapshot history changed")
+    snapshot_paths = (paths.cluster_nodes, paths.desired_state, paths.state_vector)
+    snapshot_identity = file_set_identity(snapshot_paths)
     materialized = {
         "cluster_nodes": _read_json(paths.cluster_nodes),
         "desired_state": _read_json(paths.desired_state),
@@ -979,8 +986,16 @@ def _read_committed_materialized_state(root: Path, *, optimistic: bool = False) 
     }
     if not all(isinstance(value, dict) for value in materialized.values()):
         raise ClusterStateError("materialized snapshot is invalid")
-    if commit.get("snapshot_hash") != _materialized_snapshot_hash(materialized):
+    if snapshot_identity != file_set_identity(snapshot_paths):
+        raise ClusterStateError("materialized snapshot changed during read")
+    expected_hash = commit.get("snapshot_hash")
+    if not isinstance(expected_hash, str):
         raise ClusterStateError("materialized snapshot publication is incomplete")
+    proof = (snapshot_identity, expected_hash)
+    cached_hash = os.name == 'posix' and _materialized_hash_proofs.contains(proof)
+    if not cached_hash:
+        if commit.get("snapshot_hash") != _materialized_snapshot_hash(materialized):
+            raise ClusterStateError("materialized snapshot publication is incomplete")
     cluster_id = str(read_local_identity(root)["cluster_id"])
     if any(
         materialized[key].get("cluster_id") != cluster_id
@@ -992,6 +1007,8 @@ def _read_committed_materialized_state(root: Path, *, optimistic: bool = False) 
         or history != _materialized_history_identity(paths)
     ):
         raise ClusterStateError("materialized snapshot changed during read")
+    if not cached_hash and os.name == 'posix':
+        _materialized_hash_proofs.add(proof)
     return materialized
 
 

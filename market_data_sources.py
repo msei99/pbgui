@@ -346,6 +346,20 @@ def get_oldest_day_with_source_code(*, exchange: str, coin: str, code: int) -> s
     return None
 
 
+def _count_source_codes(block: bytes) -> dict[int, int]:
+    """Count four packed two-bit codes per byte using independent integer bitplanes."""
+    # 0101... selects the low bit of every source code, without unpacking minutes.
+    mask = ((1 << (len(block) * 8)) - 1) // 3
+    value = int.from_bytes(block, "little")
+    low, high = value & mask, (value >> 1) & mask
+    return {
+        0: (~low & ~high & mask).bit_count(),
+        1: (low & ~high).bit_count(),
+        2: (~low & high).bit_count(),
+        3: (low & high).bit_count(),
+    }
+
+
 def get_daily_source_counts_for_range(
     *,
     exchange: str,
@@ -400,13 +414,8 @@ def get_daily_source_counts_for_range(
         day_index = (cur - base_date).days
         if 0 <= day_index < day_count:
             day_offset = day_index * DAY_BYTES
-            counts = {0: 0, 1: 0, 2: 0, 3: 0}
             block = data[day_offset:day_offset + DAY_BYTES]
-            for b in block:
-                counts[b & 0x03] += 1
-                counts[(b >> 2) & 0x03] += 1
-                counts[(b >> 4) & 0x03] += 1
-                counts[(b >> 6) & 0x03] += 1
+            counts = _count_source_codes(block)
 
             if cur > effective_day_utc:
                 counts[0] = 0

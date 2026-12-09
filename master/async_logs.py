@@ -332,6 +332,25 @@ def _task_action_from_filename(filename: str) -> Optional[str]:
     return f"{stem}.{history}" if history is not None else stem
 
 
+def _task_log_names(root: Path) -> list[str]:
+    """List current task logs using directory-entry types, following links as before."""
+    try:
+        with os.scandir(root) as entries:
+            return sorted(entry.name for entry in entries
+                          if _TASK_LOG_FILE_RE.fullmatch(entry.name) and entry.is_file())
+    except (FileNotFoundError, NotADirectoryError):
+        return []
+
+
+def _task_host_names(root: Path) -> list[str]:
+    """Enumerate current host directories without a stat call for every ordinary entry."""
+    try:
+        with os.scandir(root) as entries:
+            return [entry.name for entry in entries if entry.is_dir()]
+    except (FileNotFoundError, NotADirectoryError):
+        return []
+
+
 def _list_vps_task_log_aliases() -> list[str]:
     result: list[str] = []
     seen: set[str] = set()
@@ -339,29 +358,21 @@ def _list_vps_task_log_aliases() -> list[str]:
     canonical = project / "data" / "logs" / "vps-manager"
     legacy = project / "data" / "vpsmanager"
     for root in (canonical / "master", legacy):
-        if not root.exists():
-            continue
-        for fp in sorted(root.glob("*.log*")):
-            if not fp.is_file():
-                continue
-            action = _task_action_from_filename(fp.name)
+        for filename in _task_log_names(root):
+            action = _task_action_from_filename(filename)
             alias = f"MasterAction:{action}" if action else ""
             if alias and alias not in seen:
                 seen.add(alias)
                 result.append(alias)
     host_names = sorted({
-        host_dir.name
-        for hosts_root in (canonical / "hosts", legacy / "hosts") if hosts_root.exists()
-        for host_dir in hosts_root.iterdir() if host_dir.is_dir()
+        name
+        for hosts_root in (canonical / "hosts", legacy / "hosts")
+        for name in _task_host_names(hosts_root)
     })
     for host_name in host_names:
         for host_dir in (canonical / "hosts" / host_name, legacy / "hosts" / host_name):
-            if not host_dir.exists():
-                continue
-            for fp in sorted(host_dir.glob("*.log*")):
-                if not fp.is_file():
-                    continue
-                action = _task_action_from_filename(fp.name)
+            for filename in _task_log_names(host_dir):
+                action = _task_action_from_filename(filename)
                 alias = f"VPSAction:{host_name}:{action}" if action else ""
                 if alias and alias not in seen:
                     seen.add(alias)

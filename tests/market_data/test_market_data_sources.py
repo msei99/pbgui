@@ -3,9 +3,43 @@
 from __future__ import annotations
 
 import json
+import random
+
+import pytest
 
 import market_data_sources as sources
 import market_data_tradfi as tradfi
+
+
+@pytest.mark.parametrize("length", [0, 1, 17, 359, 360, 361])
+def test_packed_counts_match_independent_minute_decoding(length) -> None:
+    """Count every byte pattern and randomized day lengths without changing source semantics."""
+    blocks = [bytes([value]) for value in range(256)]
+    blocks.append(random.Random(17).randbytes(length))
+    for block in blocks:
+        decoded = [(value >> shift) & 3 for value in block for shift in (0, 2, 4, 6)]
+        assert sources._count_source_codes(block) == {code: decoded.count(code) for code in range(4)}
+
+
+@pytest.mark.parametrize("exchange", ["bybit", "hyperliquid"])
+@pytest.mark.parametrize("cutoff_minute,lag", [(0, 0), (615, 5), (1439, 0)])
+def test_daily_counts_preserve_cutoff_lag_and_legacy_labels(monkeypatch, exchange, cutoff_minute, lag) -> None:
+    """Packed counting preserves current-day missing cutoffs and exchange-specific labels."""
+    from datetime import datetime, timezone
+
+    codes = [(minute // 7) % 4 for minute in range(1440)]
+    block = bytes(sum(codes[offset + slot] << (slot * 2) for slot in range(4)) for offset in range(0, 1440, 4))
+    monkeypatch.setattr(sources, "get_source_index_path", lambda *args: None)
+    monkeypatch.setattr(sources, "_read_index", lambda path: (20240101, 1, block))
+    cutoff = int(datetime(2024, 1, 1, tzinfo=timezone.utc).timestamp() * 1000) + cutoff_minute * 60_000
+    actual = sources.get_daily_source_counts_for_range(exchange=exchange, coin="BTC", cutoff_ts_ms=cutoff, lag_minutes=lag)
+    other = codes.count(3) if exchange == "hyperliquid" else 0
+    assert actual == {"20240101": {
+        "missing": codes[:cutoff_minute - lag + 1].count(0),
+        "api": codes.count(1) + (0 if exchange == "hyperliquid" else codes.count(3)),
+        "l2Book_mid": codes.count(2),
+        "other_exchange": other,
+    }}
 
 
 class _JsonResponse:

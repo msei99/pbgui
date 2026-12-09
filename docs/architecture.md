@@ -1,5 +1,61 @@
 # PBGui architecture
 
+## Idle API supervision
+
+The API-owned Vast performance collector samples only provisioning/upload/running/
+collection phases and their final transition. On startup it recovers IDs of unfinished
+observations once from retained history. Inactive jobs retain at most 4096 state-file
+identities; periodic discovery checks file identities without parsing frozen inputs
+or accessing performance history. Ready/preparing jobs and previously terminal history
+do not trigger sampling. Final write failures retain retry ownership; shutdown clears
+all retained identities and joins the collector's existing thread.
+
+Archive retest history has one bounded API-owned packed snapshot with separate
+pending/unfinished-cleanup records and immutable known IDs. Every reader checks
+the current file identity and expiry. Idle monitoring copies only pending records;
+recovery unpacks full history only to persist newly verified evidence. Completion
+updates merge back into the full history under the existing reentrant cross-process
+transaction. Historical records and native completion/cleanup verification remain
+unchanged. Save, expiry and shutdown invalidate every derived view together.
+
+PB8 scheduling and Loop capacity use compact queue status rows. Display rows retain
+their complete metadata. Managed PB8/PB9 queues use optional Linux directory and
+inode notifications, owned by the started queue index without a watcher thread.
+Only already-covered, unchanged inactive evidence may reuse file identities; new
+watch enrollment always takes a fresh baseline. File watches cover external hard-link
+writes; directory replacement, missing coverage and overflow force full checks.
+A full audit every 30 seconds detects mmap/network writes without notifications.
+Unavailable watching falls back to per-read file checks, and shutdown releases the
+sole descriptor and all bounded watches. Active/process-bearing rows retain fresh
+PID checks and dynamic/launch-grace rows retain fresh evidence stamps. Final starts
+and destructive actions validate native evidence independently of these display and
+scheduling hints. Overlapping display and scheduler readers share one immutable
+scan snapshot and decode only their requested view into independent records, without
+retaining a timed result cache. PID-free, non-dynamic rows can reuse their static
+classification only with the standard classifier and validated file/event evidence;
+PID-bearing records and launch-grace state retain live classification. PB9 skips
+nonqueued and Loop-owned rows before rereading scheduling policy; each actionable
+candidate and final launch admission retain fresh policy checks.
+PB9's bounded INI view is display-only:
+identity changes invalidate it automatically, and launch admission always reads the
+current policy independently. No background task or native job ownership is added.
+
+## Local monitoring and checkpoint verification
+
+The VPS monitor's private Unix RPC supports stateless field deltas: the API sends
+bounded hashes of its last validated fields, and the daemon sends changed fields
+with a digest binding the response to that exact base. Polls are serialized and
+generation guarded; boot/schema changes or invalid responses force a full-state
+recovery. Older peers retain full snapshots. No per-client history is retained.
+Unchanged hydrated fields stay shared within the API, including the daemon's
+current log listing; unavailable monitoring falls back to a local scan. Task-log
+enumeration uses directory-entry types without per-file stats for regular files.
+
+Checkpoint proposal/ACK/commit validation reuses one detached, validated checkpoint
+within each verification call. Every control signature, binding, required replica,
+expiry and local trust-anchor check remains independent. This is not a retained
+authorization cache; subsequent calls validate their own inputs again.
+
 ## Required technology stack
 
 - Application server, AI integrations, installers, update scripts, build helpers and project-owned verification tooling use Python and Python packages. HTTP routes use FastAPI.
@@ -21,6 +77,7 @@
 - Vast account, job, pool, transfer, calibration and performance-history code is shared. Explicit runtime ownership and an immutable native worker digest gate PB9 publication/rental; a locally built candidate is not a published image. Unknown schemas cannot select PB8. No GPU rental or remote deployment occurs implicitly. Retained native performance comparisons remain readable after job cleanup and cannot operate on PB8 jobs.
 - Vast inception preparation uses the selected PB8/PB9 source and interpreter with its existing native resolver in an isolated temporary cache. Missing or incomplete first builds resolve before publication; unversioned contents are never promoted as evidence. Cooperating PBGui readers/writers lock cache transactions, re-read and merge verified additions after network resolution, and publish version last. Native bot writers do not participate in that advisory lock. Malformed/incompatible metadata remains an error; no rental starts on unresolved market identities.
 - Optional PB8 workload labels inspect bounded, contained, already-prepared snapshot metadata without normalizing through a bot helper. This reader never supplies an execution or editable configuration; unknown schemas and unresolved selections remain unknown. PB9 retains its source-owned native estimator. History deletion can release an unstarted job's stale lease reference only when its exact worker is terminal, its rental deletion is verified and it owns no active job; display and locked batch persistence share that predicate.
+- Vast performance history reads frozen PB9 metadata through the shared config gateway with no-follow directory/file checks, a bounded strict JSON parser and verification against the input manifest's exact config checksum. It never imports or validates against the current native PB9 runtime, migrates historical values or supplies these metadata documents to execution. Historical sampling therefore remains available after schema/runtime changes and does not start config helpers. PB9 execution and the separate optional native workload estimator retain their native validation paths.
 - The PB9 source/worker pin follows official Passivbot release `v9.0.0` (`ce9c2e4`), including the earlier PR #2363 changes. Current workers use clean official Passivbot sources and a matching rebuilt Rust wheel; the earlier Python preparation overlay remains historical only. Existing rentals keep their original immutable image/revision pair, and calibration evidence remains image-bound.
 
 - FastAPI serves the existing Vanilla JS frontend; JavaScript executes in the browser.

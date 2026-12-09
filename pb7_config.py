@@ -391,6 +391,13 @@ def load_pb7_consumer_metadata(path: str | Path) -> dict:
     return {"pbgui": {"dynamic_ignore": dynamic_ignore}, "live": {"user": live.get("user")}}
 
 
+def inspect_frozen_pb9_metadata(path: str | Path, *, context, expected_revision: str) -> dict:
+    """Read manifest-verified historical PB9 metadata, never an execution configuration."""
+    from pb9_config_storage import inspect_pb9_frozen_metadata
+
+    return inspect_pb9_frozen_metadata(path, context, expected_revision=expected_revision)
+
+
 def load_pb7_config(
     path: str | Path,
     *,

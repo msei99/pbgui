@@ -16,6 +16,52 @@ import pytest
 import api.vps as vps_api
 import PBRun as pbrun_module
 from master import async_logs
+
+
+def test_task_log_listing_is_current_and_preserves_rotation_aliases(tmp_path, monkeypatch):
+    """Fast directory enumeration handles rotations, duplicates and newly created/deleted logs."""
+    monkeypatch.setattr(async_logs, "_project_root", lambda: tmp_path)
+    master = tmp_path / "data/logs/vps-manager/master"
+    host = tmp_path / "data/logs/vps-manager/hosts/fixture"
+    legacy = tmp_path / "data/vpsmanager"
+    for directory in (master, host, legacy):
+        directory.mkdir(parents=True)
+    (master / "master-update-pb9.log").write_text("")
+    (master / "master-update-pb9.log.1").write_text("")
+    (legacy / "master-update-pb9.log").write_text("")
+    (host / "vps-update.log").write_text("")
+    (host / "vps-update.log.2").write_text("")
+    (host / "vps-update.log.bad").write_text("")
+    (host / "vps-directory.log").mkdir()
+    expected = {"MasterAction:master-update-pb9", "MasterAction:master-update-pb9.1",
+                "VPSAction:fixture:vps-update", "VPSAction:fixture:vps-update.2"}
+    assert set(async_logs._list_vps_task_log_aliases()) == expected
+    (host / "vps-update.log.2").unlink()
+    (host / "vps-update.log.3").write_text("")
+    assert set(async_logs._list_vps_task_log_aliases()) == expected - {"VPSAction:fixture:vps-update.2"} | {"VPSAction:fixture:vps-update.3"}
+
+
+def test_task_log_scan_does_not_stat_each_regular_file(tmp_path, monkeypatch):
+    """Ordinary Linux directory entries provide file types without per-file Path.stat calls."""
+    import os
+    if os.name != "posix":
+        pytest.skip("directory entry type optimization is POSIX-specific")
+    monkeypatch.setattr(async_logs, "_project_root", lambda: tmp_path)
+    root = tmp_path / "data/logs/vps-manager/master"
+    root.mkdir(parents=True)
+    for index in range(200):
+        (root / f"master-action-{index}.log").write_text("")
+    original = Path.stat
+    calls = []
+
+    def stat(path, *args, **kwargs):
+        """Count Python per-path metadata calls without hiding real filesystem state."""
+        calls.append(path)
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "stat", stat)
+    assert len(async_logs._list_vps_task_log_aliases()) == 200
+    assert len(calls) < 10
 from master.async_monitor import VPSMonitor
 from master.async_store import VPSStore
 from master.vps_monitor_client import RemoteLogStreamerProxy

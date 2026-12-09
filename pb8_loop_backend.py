@@ -216,14 +216,16 @@ class LoopBackend:
             idle_owned = sum(row.get('loop_id') == record['id'] and not row.get('active_job') for row in active)
             return max(0, min(record['settings']['parallel'], limits['max_rentals'] - len(active) + idle_owned))
         import psutil
-        busy = sum(row['status'] == 'running' for row in opt._load_queue()) + sum(row['status'] == 'running' for row in bt._load_queue())
+        bt_statuses = getattr(bt, '_load_queue_statuses', bt._load_queue)
+        busy = sum(row['status'] == 'running' for row in opt._load_queue()) + sum(row['status'] == 'running' for row in bt_statuses())
         from loop_runtime import LoopRuntime
         other = LoopRuntime('v8' if self.profile.native else 'v9')
         try:
             other_opt, other_bt = other.api(), other.api('backtest')
             if Path(other_opt.PBGDIR).resolve() == self.root.resolve():
                 busy += sum(row['status'] == 'running' for row in other_opt._load_queue())
-                busy += sum(row['status'] == 'running' for row in other_bt._load_queue())
+                other_statuses = getattr(other_bt, '_load_queue_statuses', other_bt._load_queue)
+                busy += sum(row['status'] == 'running' for row in other_statuses())
         except (FileNotFoundError, RuntimeError, ValueError, OSError):
             # No second runtime is required, but configured unreadable queues must fail closed.
             if other.directory(self.root).exists():

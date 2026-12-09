@@ -486,7 +486,7 @@ def test_daemon_exposes_and_refreshes_upstream_release_snapshot() -> None:
     refreshed = asyncio.run(daemon.dispatch("releases.refresh", {}))
 
     assert state["upstream_releases"] == monitor.release_status
-    assert state["capabilities"] == ["host.check_package"]
+    assert state["capabilities"] == ["host.check_package", "state.field_delta"]
     assert refreshed is True
     assert ("release-refresh", None) in monitor.calls
 
@@ -500,6 +500,8 @@ def test_monitor_serial_is_fixed_at_daemon_start_and_missing_legacy_is_unknown()
     proxy = VPSMonitorProxy(client=StateClient(state))
     assert asyncio.run(proxy._poll_once()) is True
     assert proxy.code_serial == "2051"
+    state.pop("state_hashes")
+    state.pop("state_delta")
     del state["code_serial"]
     assert asyncio.run(proxy._poll_once()) is True
     assert proxy.code_serial == ""

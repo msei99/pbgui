@@ -1,5 +1,8 @@
 # PBv9 Optimize
 
+Die KI kann beim Lesen denselben offiziellen Converter automatisch für eine validierte Arbeitskopie verwenden. Das Original bleibt unverändert; Migrationsänderungen und Warnungen begleiten die gelesene Config und neue AI-Loop-Vorschläge. Nötige ausdrückliche Regelentscheidungen erfolgen weiterhin über **Migrate**; für die Ausführung gelten die bestehenden Freigaben.
+
+
 ## Release-Migration und GPU-Ergebnisse
 
 **Migrate** bei einer gespeicherten älteren PB9-Konfiguration oder **V9** bei

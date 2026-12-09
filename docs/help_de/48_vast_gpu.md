@@ -1,5 +1,13 @@
 # Vast.ai GPU-Queue
 
+Die Performance-Erfassung läuft nur während Provisionierung, Upload, Ausführung
+oder Ergebnissammlung und erfasst danach einmal den Abschluss. Wartende/vorbereitete
+Jobs und abgeschlossene Historie lösen keine wiederholte Manifest-/Config-Auswertung
+oder Historien-Schreibzugriffe aus. Ohne aktive Jobs bleibt nur ein leichter lokaler
+Dateistatus-Check, damit neue Aktivität automatisch erkannt wird. Unfertige Erfassungen
+werden nach einem API-Neustart fortgesetzt; vorhandene historische Ergebnisse bleiben
+verfügbar.
+
 **Delete Selected** kann wartende Jobs entfernen, deren frühere GPU-Miete nachweislich gelöscht wurde. Aktive Jobs, unvollständige Mietbereinigung und ungeklärte Mietzuordnung bleiben geschützt; ein unsicherer Eintrag sperrt die gesamte Auswahl. Das Löschen des Queue-Verlaufs stoppt keine Miete.
 
 PB8-Aufwandsschätzungen lesen eingefrorene Snapshot-Metadaten, ohne den PB8-Helper zu starten oder damit zu validieren. Historische Eingaben benötigen deshalb für diese optionale Anzeige keine Migration. Nicht unterstützte Schemata oder unaufgelöste Felder erscheinen als **—**.
@@ -63,6 +71,8 @@ Vast-Konto und Mietguthaben.
 Das Log-Dashboard zeigt **Proxy / min**, **Exact / min**, **Proxy / exact** und **Exact / USD (estimate)**. Proxy verwendet Zählerdifferenzen mit Zeitstempeln, soweit vorhanden, sonst die zuletzt von PB8 gemeldete native Proxy-Rate; Exact verwendet den kumulierten nativen Exact-Fortschritt über mindestens 10 Sekunden. Messintervall und Alter werden angezeigt; die zuletzt gültig gemessenen Raten bleiben bis zu neueren Zählern sichtbar. Beendete Jobs zeigen das letzte gemessene Intervall, keinen Gesamtdurchschnitt. Proxy/Exact beschreibt den kumulierten Auswahlaufwand, keine Ergebnisqualität oder Annahmequote. Exact/USD verwendet den Mietpreis pro Stunde und berücksichtigt weder Transfers noch Start- und Leerlaufzeiten. Fehlende Zähler bleiben unbekannt; die Populationsgröße dient nicht als Ersatz. PBGui liest die letzten 512 KiB des entfernten Optimizer-Logs und speichert bei den Job-Abfragen eine begrenzte Messhistorie, die beim Ersetzen des Log-Ausschnitts sowie beim Neuladen der Seite oder API erhalten bleibt. Ein Update des entfernten Workers ist nicht erforderlich. Aktuelle PB8-Fortschrittsmeldungen verwenden die protokollierten abgeschlossenen Evolution-Zaehler, auch in Generations-, Exact-Warte- und Abschlussphasen. Separate Seed- und Pending-Zaehler werden nicht addiert. Aeltere GPU-Logformate bleiben unterstuetzt.
 
 ## Performance History
+
+Die PB9-Performance-Historie liest eingefrorene Eingaben nach Prüfung ihrer Manifest-Prüfsumme. Historische v9-Werte bleiben ohne aktuell installierte PB9-Runtime lesbar; die Erfassung startet keine Config-Helper. Unaufgelöste Coin-Selektoren bleiben unbekannt. Ein Optimizer-Start benötigt weiterhin die normale native Validierung.
 
 Die History-Aktionen (Aktualisieren, Öffnen, Vergleichen und Filtern) stehen in der Werkzeugleiste über der History-Tabelle. Die Sidebar enthält die fünf festen Vast.ai-Navigationspunkte.
 

@@ -1,5 +1,8 @@
 # PBv9 Optimize
 
+AI config reads can use the same official converter automatically in a validated working copy. The original stays unchanged; migration changes and warnings accompany the read and any new AI Loop proposal. Required explicit policy choices still go through **Migrate**, and execution keeps its existing approvals.
+
+
 ## Release migration and GPU results
 
 Use **Migrate** on a saved older PB9 config, or **V9** on a PB8 config/Pareto

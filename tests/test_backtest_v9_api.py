@@ -948,6 +948,38 @@ def test_invalid_optional_reference_does_not_hide_native_results(native):
     assert rejected.value.status_code==422
 
 
+def test_queue_policy_view_reuses_only_display_data_and_tracks_external_edits(native, monkeypatch):
+    """UI reads share a small policy view; execution reads and restored-mtime edits stay fresh."""
+    import os
+    import pbgui_purefunc as pure
+    _, _, root = native
+    path = root / 'view.ini'
+    path.write_text('[backtest_v9]\nautostart = True\ncpu = 1\n')
+    monkeypatch.setattr(pure, 'pbgui_ini_path', lambda: path)
+    monkeypatch.setattr(bt, '_QUEUE_SETTINGS_VIEW', {})
+    reads = []
+
+    def read(section):
+        """Count private test INI reads without touching real settings."""
+        reads.append(section)
+        return pure.load_ini_section(section)
+
+    monkeypatch.setattr(bt, 'load_ini_section', read)
+    first = bt.settings()
+    first['capabilities']['autostart'] = False
+    assert bt.settings()['capabilities']['autostart'] is True
+    assert len(reads) == 1
+    assert bt._queue_settings()['autostart'] is True
+    assert len(reads) == 2  # Launch policy bypasses the display cache.
+    before = path.stat()
+    path.write_text('[backtest_v9]\nautostart = True\ncpu = 2\n')
+    os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
+    assert bt.settings()['cpu'] == 2
+    assert len(reads) == 3
+    path.unlink()
+    assert bt.settings()['autostart'] is False
+
+
 def test_queue_policy_defaults_and_separate_atomic_persistence(native, monkeypatch):
     """PB9 starts disabled and its locked INI writes preserve legacy queue settings."""
     import pbgui_purefunc as pure
@@ -1011,6 +1043,46 @@ def test_manual_start_uses_configured_shared_capacity_when_autostart_disabled(na
         operation('start', id=job)
     assert claims == [('v9', job, 2)]
     assert operation('queue')['queue'][0]['status'] == 'queued'
+
+
+def test_worker_reads_policy_once_when_only_history_or_loop_jobs_remain(native, monkeypatch):
+    """Non-actionable queue history must not cause one INI parse per saved job."""
+    import asyncio
+    worker = bt.BacktestV9Worker()
+    worker._running = True
+    reads = []
+
+    def policy():
+        """Keep autostart enabled to exercise the actual history walk."""
+        reads.append(1)
+        return {'autostart': True, 'cpu': 8}
+
+    rows = [{'filename': str(i), 'status': 'complete'} for i in range(1000)]
+    rows.extend([{'filename': 'loop', 'status': 'queued', 'loop_id': 'owned'},
+                 {'filename': 'running', 'status': 'running'}])
+    monkeypatch.setattr(bt, '_queue_settings', policy)
+    monkeypatch.setattr(bt, '_queue', lambda: rows)
+    monkeypatch.setattr(worker, '_dispatch', lambda job: pytest.fail('History dispatched a job'))
+    asyncio.run(worker._cycle())
+    assert reads == [1]
+
+
+def test_worker_rechecks_pause_after_scan_before_first_queued_job(native, monkeypatch):
+    """Skipping historical rows cannot bypass a pause published while scanning."""
+    import asyncio
+    worker = bt.BacktestV9Worker()
+    worker._running = True
+    values = {'autostart': True, 'cpu': 1}
+    monkeypatch.setattr(bt, '_queue_settings', lambda: values.copy())
+
+    def scanned():
+        """Simulate a pause concurrent with filesystem inspection."""
+        values['autostart'] = False
+        return [{'filename': 'old', 'status': 'complete'}, {'filename': 'new', 'status': 'queued'}]
+
+    monkeypatch.setattr(bt, '_queue', scanned)
+    monkeypatch.setattr(worker, '_dispatch', lambda job: pytest.fail('Paused job dispatched'))
+    asyncio.run(worker._cycle())
 
 
 def test_worker_obeys_disabled_policy_capacity_and_pause_between_dispatches(native, monkeypatch):
@@ -1519,6 +1591,18 @@ def test_native_retest_failures_keep_the_original_archive_unchanged(native_retes
     backtest_v7._process_archive_retest_completions()
     assert backtest_v7._load_archive_retest_runs()[0]['status']=='error'
     assert {file.name:file.read_bytes() for file in original.iterdir()}==before
+
+
+def test_native_retest_recovery_skips_full_history_for_known_runs(native_retest, monkeypatch):
+    """Repeated recovery reads only IDs when all validated native evidence is already known."""
+    from api import backtest_v7
+    from pb9_archive_retests import recover_runs
+    run, _, _ = native_retest
+    assert run['id'] in backtest_v7._archive_retest_run_ids()
+    monkeypatch.setattr(backtest_v7, '_load_archive_retest_runs',
+                        lambda: pytest.fail('Known recovery unpacked terminal history'))
+    recover_runs()
+    recover_runs()
 
 
 def test_native_retest_recovery_reconstructs_run_without_guessing_other_jobs(native_retest):

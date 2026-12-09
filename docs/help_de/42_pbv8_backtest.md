@@ -1,5 +1,11 @@
 # PBv8 Backtest
 
+Der Queue-Status aktualisiert sich automatisch bei Änderungen an den Jobdateien.
+Laufende Jobs und Start-/Löschprüfungen verwenden immer aktuelle Prozessnachweise.
+Sind Dateiereignisse nicht verfügbar, prüft PBGui die Dateien vollständig. Ein
+automatischer Abgleich spätestens alle 30 Sekunden erkennt auch externe Änderungen
+ohne Dateiereignis; eine manuelle Aktualisierung ist nicht nötig.
+
 Markiere bei aktiviertem **Include page context** ein Ergebnis und bitte PBGui AI, dessen ausgeführte Config für einen gewünschten Zeitraum und getrennte Börsen erneut zu backtesten. Eine gemeinsame Freigabe stellt einen Job je Börse in die Queue; Strategie, Risiko, Coins und Override-Dateien bleiben erhalten. Für „den ganzen verfügbaren Zeitraum“ liest der Assistent zuerst den Kerzenbestand. Die Vorschau zeigt exakte Daten, Börsen, Quelle und Autostart-Status. Diese unabhängigen Läufe verändern weder das Originalergebnis noch die Zeitfenster eines AI Loops.
 
 Ergebnisse erscheinen schrittweise, während weitere Seiten laden. Ein Ladevorgang verwendet einen gemeinsamen Dateiscan für alle Seiten; spätere Seiten durchsuchen nicht erneut den gesamten Ergebnisbaum. Neue Ladevorgänge und automatische Aktualisierungen erfassen die aktuellen Dateien. Läuft eine Seitenfolge ab, lädt PBGui sie einmal automatisch neu und erhält dabei den gewählten Filter und den angeforderten Loop-Vergleich.

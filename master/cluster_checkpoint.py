@@ -44,9 +44,9 @@ from master.cluster_state import (
     validate_operation,
 )
 from secure_files import (
+    _harden_private_file_if_needed,
     atomic_write_private_text,
     ensure_private_directory,
-    secure_private_file,
 )
 
 
@@ -204,7 +204,7 @@ def read_shadow_checkpoint(cluster_root: Path | str) -> dict[str, Any] | None:
         raise ClusterCheckpointError("shadow checkpoint must not be a symlink")
     if not path.exists():
         return None
-    secure_private_file(path)
+    _harden_private_file_if_needed(path)
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
@@ -248,7 +248,7 @@ def write_checkpoint_object(
     raw = json.dumps(clean, indent=4, sort_keys=True) + "\n"
     with advisory_file_lock(root / ".append_sequence"):
         if path.exists():
-            secure_private_file(path)
+            _harden_private_file_if_needed(path)
             try:
                 existing = json.loads(path.read_text(encoding="utf-8"))
             except (OSError, json.JSONDecodeError) as exc:
@@ -258,7 +258,7 @@ def write_checkpoint_object(
         else:
             atomic_write_private_text(path, raw)
         if backup_path.exists():
-            secure_private_file(backup_path)
+            _harden_private_file_if_needed(backup_path)
             try:
                 backup = json.loads(backup_path.read_text(encoding="utf-8"))
             except (OSError, json.JSONDecodeError) as exc:
@@ -380,6 +380,11 @@ def verify_checkpoint_proposal(
     """Verify one exact coordinator proposal against a checkpoint object."""
 
     clean = verify_shadow_checkpoint(checkpoint)
+    return _verify_checkpoint_proposal_for_clean_checkpoint(clean, proposal, now=now)
+
+
+def _verify_checkpoint_proposal_for_clean_checkpoint(clean, proposal, *, now=None):
+    """Verify a proposal against a detached checkpoint already validated by this call."""
     value = _json_copy(proposal)
     if not isinstance(value, dict) or value.get("kind") != "PBCLUSTER_CHECKPOINT_PROPOSAL":
         raise ClusterCheckpointError("invalid checkpoint proposal kind")
@@ -429,7 +434,7 @@ def create_checkpoint_ack(
         checkpoint,
         expected_cluster_id=str(read_local_identity(root)["cluster_id"]),
     )
-    verified_proposal = verify_checkpoint_proposal(clean, proposal)
+    verified_proposal = _verify_checkpoint_proposal_for_clean_checkpoint(clean, proposal)
     node_id = str(read_local_identity(root)["node_id"])
     if node_id not in set(verified_proposal["required_node_ids"]):
         raise ClusterCheckpointError("local node is not a required checkpoint replica")
@@ -458,7 +463,15 @@ def verify_checkpoint_ack(
     """Verify one required replica ACK for one proposal."""
 
     clean = verify_shadow_checkpoint(checkpoint)
-    verified_proposal = verify_checkpoint_proposal(clean, proposal, now=now)
+    verified_proposal = _verify_checkpoint_proposal_for_clean_checkpoint(clean, proposal, now=now)
+    return _verify_checkpoint_ack_for_clean_proposal(clean, verified_proposal, ack, now=now)
+
+
+def _verify_checkpoint_ack_for_clean_proposal(clean, verified_proposal, ack, *, now=None):
+    """Verify every ACK signature/binding against this call's already verified inputs."""
+    timestamp = int(time.time()) if now is None else _nonnegative_int(now, "now")
+    if int(verified_proposal.get("expires_at") or 0) <= timestamp:
+        raise ClusterCheckpointError("checkpoint proposal expired")
     value = _json_copy(ack)
     if not isinstance(value, dict) or value.get("kind") != "PBCLUSTER_CHECKPOINT_ACK":
         raise ClusterCheckpointError("invalid checkpoint ACK kind")
@@ -495,13 +508,13 @@ def create_checkpoint_commit_proof(
         checkpoint,
         expected_cluster_id=str(read_local_identity(root)["cluster_id"]),
     )
-    verified_proposal = verify_checkpoint_proposal(clean, proposal)
+    verified_proposal = _verify_checkpoint_proposal_for_clean_checkpoint(clean, proposal)
     coordinator_id = _checkpoint_coordinator_id(clean)
     if str(read_local_identity(root)["node_id"]) != coordinator_id:
         raise ClusterCheckpointError("only the elected coordinator may commit a checkpoint")
     verified_acks: dict[str, dict[str, Any]] = {}
     for ack in acknowledgements:
-        verified = verify_checkpoint_ack(clean, verified_proposal, ack)
+        verified = _verify_checkpoint_ack_for_clean_proposal(clean, verified_proposal, ack)
         node_id = str(verified["node_id"])
         if node_id in verified_acks:
             raise ClusterCheckpointError("duplicate checkpoint ACK")
@@ -539,7 +552,7 @@ def verify_checkpoint_commit_proof(
     proof = _json_copy(commit_proof)
     if not isinstance(proof, dict) or proof.get("kind") != "PBCLUSTER_CHECKPOINT_COMMIT":
         raise ClusterCheckpointError("invalid checkpoint commit proof kind")
-    proposal = verify_checkpoint_proposal(clean, proof.get("proposal") or {}, now=int(proof.get("created_at") or 0))
+    proposal = _verify_checkpoint_proposal_for_clean_checkpoint(clean, proof.get("proposal") or {}, now=int(proof.get("created_at") or 0))
     coordinator_id = _checkpoint_coordinator_id(clean)
     unsigned = {
         key: item for key, item in proof.items()
@@ -563,7 +576,7 @@ def verify_checkpoint_commit_proof(
     if not isinstance(acks, list):
         raise ClusterCheckpointError("checkpoint commit acknowledgements are invalid")
     verified_nodes = sorted(
-        str(verify_checkpoint_ack(clean, proposal, ack, now=int(proof.get("created_at") or 0))["node_id"])
+        str(_verify_checkpoint_ack_for_clean_proposal(clean, proposal, ack, now=int(proof.get("created_at") or 0))["node_id"])
         for ack in acks
     )
     if verified_nodes != list(proposal["required_node_ids"]):
@@ -871,7 +884,7 @@ def _read_checkpoint_commit_unlocked(root: Path) -> dict[str, Any] | None:
         raise ClusterCheckpointError("checkpoint commit must not be a symlink")
     if not path.exists():
         return None
-    secure_private_file(path)
+    _harden_private_file_if_needed(path)
     try:
         value = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
@@ -2175,7 +2188,7 @@ def _read_json_if_exists(path: Path) -> Any:
         raise ClusterCheckpointError("retention state must not be a symlink")
     if not path.exists():
         return None
-    secure_private_file(path)
+    _harden_private_file_if_needed(path)
     try:
         return json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
@@ -2191,7 +2204,7 @@ def _read_checkpoint_object(root: Path, checkpoint_id: str) -> dict[str, Any]:
     for candidate in (path, backup):
         if candidate.is_symlink() or not candidate.is_file():
             continue
-        secure_private_file(candidate)
+        _harden_private_file_if_needed(candidate)
         try:
             payload = json.loads(candidate.read_text(encoding="utf-8"))
             checkpoint = verify_shadow_checkpoint(

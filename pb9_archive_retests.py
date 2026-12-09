@@ -10,6 +10,7 @@ import re
 import stat
 
 from fastapi import HTTPException
+from file_lock import advisory_file_lock
 from secure_files import ensure_private_directory
 
 SERVICE = 'ArchiveRetest'
@@ -97,6 +98,13 @@ def queue_retest(run, config, archive_dir, result_dir, cancel):
 
 def recover_runs():
     """Recover an enqueue acknowledged on disk before its shared state was saved."""
+    shared, _ = _modules()
+    with advisory_file_lock(shared._archive_retests_dir() / 'state'):
+        return _recover_runs_locked()
+
+
+def _recover_runs_locked():
+    """Inspect recovery membership without unpacking completed result histories."""
     shared, native = _modules()
     candidates = []
     root = native._root('queue')
@@ -107,9 +115,8 @@ def recover_runs():
     results = native._root('results')
     if results.is_dir():
         candidates.extend((path, True) for path in results.glob('archive_retest_*/*/pbgui.completion.json'))
-    runs = shared._load_archive_retest_runs()
-    seen = {item.get('id') for item in runs}
-    changed = False
+    seen = set(shared._archive_retest_run_ids())
+    recovered = []
     for path, completion in candidates:
         try:
             native._safe(results if completion else root, str(path))
@@ -126,12 +133,15 @@ def recover_runs():
                     continue
             elif path != native._job_path(run['queue_filename']):
                 continue
-            runs.append(run); seen.add(run['id']); changed = True
+            recovered.append(run); seen.add(run['id'])
         except (HTTPException, OSError, ValueError, RuntimeError):
             from logging_helpers import human_log
             human_log(SERVICE, 'Ignoring invalid native retest recovery metadata', level='WARNING')
             continue
-    if changed:
+    if recovered:
+        runs = shared._load_archive_retest_runs()
+        seen = {item.get('id') for item in runs}
+        runs.extend(run for run in recovered if run['id'] not in seen)
         shared._save_archive_retest_runs(runs)
 
 

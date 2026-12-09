@@ -41,6 +41,8 @@ from typing import Any, Callable
 import numpy as np
 import requests
 
+from candle_public_clients import public_candle_client
+
 from logging_helpers import human_log as _human_log
 from market_data import (
     append_exchange_download_log,
@@ -1074,6 +1076,7 @@ def update_latest_binance_1m_for_coin(
     lookback_days: int = DEFAULT_LATEST_LOOKBACK_DAYS,
     overwrite: bool = True,
     timeout_s: float = 30.0,
+    clients=None,
 ) -> dict[str, Any]:
     """
     Refresh the last `lookback_days` days for a Binance USDM coin via CCXT.
@@ -1089,80 +1092,80 @@ def update_latest_binance_1m_for_coin(
     since_ms = int(datetime(d_start.year, d_start.month, d_start.day, tzinfo=timezone.utc).timestamp() * 1000)
     end_ms = int(now_utc.timestamp() * 1000) + 120_000  # +2 min buffer
 
-    ex = _get_ccxt_exchange(timeout_s)
-    sym = _coin_to_ccxt_symbol(coin_u)
-    append_exchange_download_log(
-        STORAGE_EXCHANGE,
-        f"[binance_latest_1m] start coin={coin_u} sym={sym} lookback={lb}d ({d_start} \u2192 {d_end})",
-    )
-    cursor = since_ms
-    minutes_written = 0
-    pages = 0
-    candles_by_day: dict[str, dict[int, dict[str, Any]]] = {}
+    with public_candle_client("binanceusdm", timeout_s, clients=clients) as ex:
+        sym = _coin_to_ccxt_symbol(coin_u)
+        append_exchange_download_log(
+            STORAGE_EXCHANGE,
+            f"[binance_latest_1m] start coin={coin_u} sym={sym} lookback={lb}d ({d_start} \u2192 {d_end})",
+        )
+        cursor = since_ms
+        minutes_written = 0
+        pages = 0
+        candles_by_day: dict[str, dict[int, dict[str, Any]]] = {}
 
-    try:
-        while cursor < end_ms:
-            try:
-                page = ex.fetch_ohlcv(sym, timeframe="1m", since=cursor, limit=CCXT_LIMIT)
-            except Exception as e:
-                append_exchange_download_log(STORAGE_EXCHANGE, f"[binance_latest_1m] fetch_error coin={coin_u} err={e}", level="WARNING")
-                break
-            if not page:
-                break
-            added = 0
-            for row in page:
-                ts_ms = int(row[0])
-                if ts_ms >= end_ms:
+        try:
+            while cursor < end_ms:
+                try:
+                    page = ex.fetch_ohlcv(sym, timeframe="1m", since=cursor, limit=CCXT_LIMIT)
+                except Exception as e:
+                    append_exchange_download_log(STORAGE_EXCHANGE, f"[binance_latest_1m] fetch_error coin={coin_u} err={e}", level="WARNING")
                     break
-                day_dt = datetime.fromtimestamp(ts_ms / 1000, tz=timezone.utc).date()
-                day_s = day_dt.strftime("%Y-%m-%d")
-                day_start = _day_start_ms(day_dt)
-                idx = int((ts_ms - day_start) // 60_000)
-                if idx < 0 or idx >= 1440:
-                    continue
-                candles_by_day.setdefault(day_s, {})[idx] = {
-                    "t": ts_ms,
-                    "o": float(row[1]),
-                    "h": float(row[2]),
-                    "l": float(row[3]),
-                    "c": float(row[4]),
-                    "v": float(row[5]),
-                }
-                cursor = ts_ms + 60_000
-                added += 1
-            pages += 1
-            if added == 0:
-                break
+                if not page:
+                    break
+                added = 0
+                for row in page:
+                    ts_ms = int(row[0])
+                    if ts_ms >= end_ms:
+                        break
+                    day_dt = datetime.fromtimestamp(ts_ms / 1000, tz=timezone.utc).date()
+                    day_s = day_dt.strftime("%Y-%m-%d")
+                    day_start = _day_start_ms(day_dt)
+                    idx = int((ts_ms - day_start) // 60_000)
+                    if idx < 0 or idx >= 1440:
+                        continue
+                    candles_by_day.setdefault(day_s, {})[idx] = {
+                        "t": ts_ms,
+                        "o": float(row[1]),
+                        "h": float(row[2]),
+                        "l": float(row[3]),
+                        "c": float(row[4]),
+                        "v": float(row[5]),
+                    }
+                    cursor = ts_ms + 60_000
+                    added += 1
+                pages += 1
+                if added == 0:
+                    break
 
-        # Write all days (overwrite for latest, merge for older)
-        for day_s, candles in candles_by_day.items():
-            d_ = datetime.strptime(day_s, "%Y-%m-%d").date()
-            do_overwrite = overwrite and (d_end - d_).days <= lb
-            w = _write_candles_for_day(coin_u, day_s, candles, overwrite=do_overwrite)
-            minutes_written += w
+            # Write all days (overwrite for latest, merge for older)
+            for day_s, candles in candles_by_day.items():
+                d_ = datetime.strptime(day_s, "%Y-%m-%d").date()
+                do_overwrite = overwrite and (d_end - d_).days <= lb
+                w = _write_candles_for_day(coin_u, day_s, candles, overwrite=do_overwrite)
+                minutes_written += w
 
-    except Exception as e:
-        append_exchange_download_log(STORAGE_EXCHANGE, f"[binance_latest_1m] error coin={coin_u} err={e}", level="WARNING")
+        except Exception as e:
+            append_exchange_download_log(STORAGE_EXCHANGE, f"[binance_latest_1m] error coin={coin_u} err={e}", level="WARNING")
+            return {
+                "coin": coin_u,
+                "lookback_days": lb,
+                "result": "error",
+                "error": str(e),
+                "minutes_written": 0,
+            }
+
+        append_exchange_download_log(
+            STORAGE_EXCHANGE,
+            f"[binance_latest_1m] done coin={coin_u} pages={pages} days={len(candles_by_day)} min_written={minutes_written}",
+        )
         return {
             "coin": coin_u,
             "lookback_days": lb,
-            "result": "error",
-            "error": str(e),
-            "minutes_written": 0,
+            "pages": pages,
+            "days_fetched": len(candles_by_day),
+            "minutes_written": minutes_written,
+            "result": "ok",
         }
-
-    append_exchange_download_log(
-        STORAGE_EXCHANGE,
-        f"[binance_latest_1m] done coin={coin_u} pages={pages} days={len(candles_by_day)} min_written={minutes_written}",
-    )
-    return {
-        "coin": coin_u,
-        "lookback_days": lb,
-        "pages": pages,
-        "days_fetched": len(candles_by_day),
-        "minutes_written": minutes_written,
-        "result": "ok",
-    }
 
 
 # ---------------------------------------------------------------------------

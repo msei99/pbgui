@@ -73,6 +73,7 @@ LOG_GROUPS: dict[str, str] = {
     'Status':          'PBGui',
     'HyperliquidAWS':  'PBGui',
     'BacktestQueueAPI': 'PBGui',
+    'QueueFileEvents': 'PBGui',
     'Cluster':         'PBGui',
     'DbTools':         'PBGui',
     'Storage':         'PBGui',

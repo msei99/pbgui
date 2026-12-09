@@ -102,7 +102,7 @@ TIER_3_SERVICES = {
     "PB7Bridge",
     "TaskQueue",
     "AIChat", "AIOpenRouterChat", "AIResearch", "PB8Loop", "PB9Loop", "AILoop", "PB8Config", "PB9Config", "V9Instances", "OptimizerWorkload",
-    "ApiKeyState", "ApiKeys", "ApiLogging", "Auth", "BacktestQueueAPI", "BacktestV9", "OptimizeV9",
+    "ApiKeyState", "ApiKeys", "ApiLogging", "Auth", "BacktestQueueAPI", "BacktestV9", "OptimizeV9", "QueueFileEvents",
     "BalanceCalc", "BitgetUTA", "Cluster", "CoinDataUI", "Config", "Dashboard", "DbTools",
     "HyperliquidAWS", "LiveSession", "MarketDataAPI", "PB7OhlcvAPI", "PBV7UI",
     "ParetoDataLoader", "ParetoExplorer", "ProfitSweep", "Services", "Status", "Storage", "User", "V7Instances", "V8Instances", "VPSManager",

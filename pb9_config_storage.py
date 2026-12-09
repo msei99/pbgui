@@ -231,6 +231,31 @@ def delete_pb9_config_file(name: str, expected_revision: str, context: PB9FileCo
     raise PB9ConfigError(code) from None
 
 
+def inspect_pb9_frozen_metadata(name: str, context: PB9FileContext, *, expected_revision: str) -> dict:
+    """Inspect checksum-bound historical metadata without native validation or normalization.
+
+    This is not an executable config load. Consumers may only use the recorded
+    values for history/fingerprints; actual execution still uses the native loader.
+    """
+    error = None
+    try:
+        root = _approved_root(context)
+        filename = _config_name(name)
+        if not isinstance(expected_revision, str) or not re.fullmatch(r"[a-f0-9]{64}", expected_revision):
+            raise PB9ConfigError("config_revision_conflict")
+        data = _read_config_bytes(root, filename)
+        _check_cancel(context)
+        _expect_revision(data, expected_revision)
+        metadata = _parse_document(data)
+        if not re.fullmatch(r"v9\.\d+\.\d+", str(metadata.get("config_version", ""))):
+            raise PB9ConfigError("config_version_mismatch")
+        return {"metadata": metadata, "revision": expected_revision}
+    except (OSError, ValueError, RuntimeError) as exc:
+        error = exc.error_codes[0] if isinstance(exc, PB9ConfigError) else "config_file_unavailable"
+    _log(SERVICE, "Frozen PB9 metadata read failed", level="WARNING", meta={"error_codes": [error]})
+    raise PB9ConfigError(error) from None
+
+
 def inspect_pb9_config_revision(name: str, context: PB9FileContext) -> dict:
     """Read bounded exact-byte provenance without native validation or imports."""
     error = None

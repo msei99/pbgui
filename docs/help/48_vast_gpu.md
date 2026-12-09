@@ -1,5 +1,12 @@
 # Vast.ai GPU queue
 
+Performance sampling runs only while a job is provisioning, uploading, running or
+collecting results, followed by one final observation. Waiting/prepared jobs and
+completed history do not trigger repeated manifest/config parsing or history writes.
+Without active jobs, only a lightweight local state-file identity check remains so
+new activity is detected automatically. Unfinished observations are recovered after
+an API restart; existing historical results remain available.
+
 **Delete Selected** can remove waiting jobs whose old GPU rental has been confirmed deleted. Active jobs, unfinished rental cleanup and unknown lease ownership remain protected; an unsafe item blocks the whole batch. Deleting queue history does not stop a rental.
 
 PB8 workload labels read frozen snapshot metadata without starting or validating through the PB8 helper. Historical inputs therefore do not need migration merely to display this optional estimate. Unsupported schemas or unresolved fields show **—**.
@@ -62,6 +69,8 @@ Vast system page. Each installation uses its own Vast account and rental credit.
 The log dashboard shows **Proxy / min**, **Exact / min**, **Proxy / exact** and **Exact / USD (estimate)**. Proxy uses timestamped counter differences when available or PB8's last reported native proxy rate; Exact uses cumulative native Exact progress over at least 10 seconds. The interval and sample age are displayed; the last valid measured rates remain visible until newer counters arrive. Finished jobs show the last recorded interval, not a whole-run average. Proxy/exact is cumulative screening workload, not result quality or acceptance rate. Exact/USD uses the rental hourly price and excludes transfers, startup and idle time. Missing counters remain unavailable; population size is never used as a substitute. Current PB8 progress uses the logged completed evolution counters, including generation, Exact-wait and completion phases; separate seed and pending counts are excluded. Older GPU log formats remain supported. PBGui reads the latest 512 KiB of the remote optimizer log and saves a bounded observation history while polling jobs, so counter samples survive log-tail replacement and page/API reloads. No remote worker update is required.
 
 ## Performance History
+
+PB9 performance history reads frozen inputs verified against their manifest checksum. Historical v9 values remain readable without an installed current PB9 runtime, and collection starts no config helpers. Unresolved coin selectors remain unknown. Starting an optimizer still requires normal native validation.
 
 History actions (refresh, open, compare and filter) are in the toolbar above the history table. The sidebar contains the five fixed Vast.ai navigation entries.
 

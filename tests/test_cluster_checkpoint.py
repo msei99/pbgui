@@ -71,6 +71,94 @@ def _cluster(tmp_path: Path) -> Path:
     return root
 
 
+def _signed_control_bundle(tmp_path, monkeypatch):
+    """Create one real signed checkpoint/proposal/ACK/commit using temporary node keys."""
+    root = _cluster(tmp_path)
+    monkeypatch.setattr(checkpoint_module.time, "time", lambda: NOW + 3)
+    monkeypatch.setattr(checkpoint_module, "build_migration_seal", lambda materialized: {
+        "schema_version": 1, "status": "sealed", "cluster_id": CLUSTER_ID,
+        "active_node_ids": [NODE_ID], "blockers": [],
+    })
+    checkpoint = build_shadow_checkpoint(root, created_at=NOW)
+    proposal = create_checkpoint_proposal(root, checkpoint, created_at=NOW, expires_at=NOW + 60)
+    ack = create_checkpoint_ack(root, checkpoint, proposal, created_at=NOW + 1)
+    proof = create_checkpoint_commit_proof(root, checkpoint, proposal, [ack], created_at=NOW + 2)
+    return root, checkpoint, proposal, ack, proof
+
+
+def test_commit_verification_normalizes_checkpoint_once_and_checks_all_signatures(tmp_path, monkeypatch):
+    """Common content is verified once per proof, with separate proposal/ACK/commit checks."""
+    _, checkpoint, _, _, proof = _signed_control_bundle(tmp_path, monkeypatch)
+    original_checkpoint = json.dumps(checkpoint, sort_keys=True)
+    original_proof = json.dumps(proof, sort_keys=True)
+    verify_shadow = checkpoint_module.verify_shadow_checkpoint
+    verify_signature = checkpoint_module._verify_checkpoint_control_signature
+    normalizations, kinds = [], []
+
+    def shadow(*args, **kwargs):
+        """Count expensive full-checkpoint validation."""
+        normalizations.append(1)
+        return verify_shadow(*args, **kwargs)
+
+    def signature(clean, value, node):
+        """Record and execute every independent cryptographic control check."""
+        kinds.append(value["kind"])
+        return verify_signature(clean, value, node)
+
+    monkeypatch.setattr(checkpoint_module, "verify_shadow_checkpoint", shadow)
+    monkeypatch.setattr(checkpoint_module, "_verify_checkpoint_control_signature", signature)
+    assert checkpoint_module.verify_checkpoint_commit_proof(checkpoint, proof) == proof
+    assert len(normalizations) == 1
+    assert kinds == ["PBCLUSTER_CHECKPOINT_PROPOSAL", "PBCLUSTER_CHECKPOINT_ACK", "PBCLUSTER_CHECKPOINT_COMMIT"]
+    assert json.dumps(checkpoint, sort_keys=True) == original_checkpoint
+    assert json.dumps(proof, sort_keys=True) == original_proof
+    checkpoint["state_hash"] = "sha256:" + "0" * 64
+    with pytest.raises(ClusterCheckpointError):
+        checkpoint_module.verify_checkpoint_commit_proof(checkpoint, proof)
+    assert len(normalizations) == 2
+
+
+def test_commit_verification_cannot_skip_rejected_ack(tmp_path, monkeypatch):
+    """A valid outer proof cannot bypass a failing individual ACK verifier."""
+    _, checkpoint, _, _, proof = _signed_control_bundle(tmp_path, monkeypatch)
+    original = checkpoint_module._verify_checkpoint_control_signature
+
+    def signature(clean, value, node):
+        """Model the crypto layer rejecting exactly an embedded ACK."""
+        if value["kind"] == "PBCLUSTER_CHECKPOINT_ACK":
+            raise ClusterCheckpointError("isolated ACK rejection")
+        return original(clean, value, node)
+
+    monkeypatch.setattr(checkpoint_module, "_verify_checkpoint_control_signature", signature)
+    with pytest.raises(ClusterCheckpointError, match="ACK rejection"):
+        checkpoint_module.verify_checkpoint_commit_proof(checkpoint, proof)
+
+
+def test_commit_creation_rechecks_expiry_between_acknowledgements(tmp_path, monkeypatch):
+    """Removing repeated content hashing must not remove the per-ACK deadline check."""
+    root, checkpoint, proposal, ack, _ = _signed_control_bundle(tmp_path, monkeypatch)
+
+    def acknowledgements():
+        """Move the clock after the first ACK as a slow verification pass could do."""
+        yield ack
+        monkeypatch.setattr(checkpoint_module.time, "time", lambda: NOW + 61)
+        yield ack
+
+    with pytest.raises(ClusterCheckpointError, match="expired"):
+        create_checkpoint_commit_proof(root, checkpoint, proposal, acknowledgements())
+
+
+def test_standalone_checkpoint_ack_keeps_full_input_validation(tmp_path, monkeypatch):
+    """The public ACK entry point still validates arbitrary input and proposal expiry."""
+    _, checkpoint, proposal, ack, _ = _signed_control_bundle(tmp_path, monkeypatch)
+    assert checkpoint_module.verify_checkpoint_ack(checkpoint, proposal, ack, now=NOW + 3) == ack
+    with pytest.raises(ClusterCheckpointError, match="expired"):
+        checkpoint_module.verify_checkpoint_ack(checkpoint, proposal, ack, now=NOW + 60)
+    ack["signature"] = "invalid"
+    with pytest.raises(ClusterCheckpointError):
+        checkpoint_module.verify_checkpoint_ack(checkpoint, proposal, ack, now=NOW + 3)
+
+
 def test_shadow_checkpoint_is_deterministic_and_matches_full_replay(tmp_path: Path) -> None:
     """Equal cluster state yields one checkpoint ID and an exact materialized snapshot."""
 

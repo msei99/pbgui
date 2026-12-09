@@ -40,6 +40,7 @@ import psutil
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 from api.page_templates import render_page_urls, script_json
+from archive_retest_cache import ArchiveRetestRunCache
 
 from api.archive_helpers import (
     ARCHIVE_LAYOUT_ROOT,
@@ -693,14 +694,27 @@ def _archive_retest_transaction(function):
     return locked
 
 
+_archive_retest_runs_cache = ArchiveRetestRunCache()
+
+
 def _load_archive_retest_runs() -> list[dict]:
-    data = load_json_file(_archive_retest_runs_path())
-    runs = data.get("runs") if isinstance(data, dict) else []
-    return runs if isinstance(runs, list) else []
+    """Read a current independent snapshot without reparsing unchanged history."""
+    return _archive_retest_runs_cache.read(_archive_retest_runs_path(), load_json_file)
+
+
+def _load_active_archive_retest_runs() -> list[dict]:
+    """Read independent pending runs and cleanup retries without copying terminal history."""
+    return _archive_retest_runs_cache.read_active(_archive_retest_runs_path(), load_json_file)
+
+
+def _archive_retest_run_ids() -> frozenset:
+    """Provide immutable known IDs for native enqueue/completion recovery."""
+    return _archive_retest_runs_cache.known_ids(_archive_retest_runs_path(), load_json_file)
 
 
 def _save_archive_retest_runs(runs: list[dict]) -> None:
     atomic_write_json(_archive_retest_runs_path(), {"schema_version": 1, "runs": runs})
+    _archive_retest_runs_cache.clear()
 
 
 def _load_archive_retest_schedules() -> list[dict]:
@@ -2290,11 +2304,15 @@ def _queue_status(filename: str, version: str = "v7") -> str:
         return backtest_v9._job_status(filename)[0]
     if _normalize_archive_version(version, default="v7") == "v8":
         from api import backtest_v8
-
-        for item in backtest_v8._load_queue():
-            if item.get("filename") == filename:
-                return str(item.get("status") or "")
-        return "missing"
+        filename = backtest_v8._validate_name(filename)
+        root = backtest_v8._queue_dir()
+        path = backtest_v8._safe_path(root / (filename + ".json"), root)
+        if not path.exists():
+            return "missing"
+        try:
+            return str(backtest_v8._queue_item(path).get("status") or "")
+        except FileNotFoundError:
+            return "missing"
     for item in _load_queue_sync():
         if item.get("filename") == filename:
             return str(item.get("status") or "")
@@ -2334,7 +2352,7 @@ def _process_archive_retest_completions() -> None:
         recover_runs()
     except Exception:
         _log(ARCHIVE_RETEST_SERVICE, 'Native retest recovery will retry', level='WARNING', meta={'traceback':traceback.format_exc()})
-    runs = _load_archive_retest_runs()
+    runs = _load_active_archive_retest_runs()
     changed = False
     for run in runs:
         try:
@@ -2414,7 +2432,11 @@ def _process_archive_retest_completions() -> None:
             _log(ARCHIVE_RETEST_SERVICE, 'Archive retest evidence validation failed', level='WARNING', meta={'traceback':traceback.format_exc()})
             changed=True
     if changed:
-        _save_archive_retest_runs(runs)
+        # The enclosing cross-process transaction covers both projection and merge.
+        # Only this small working set is mutable; terminal history stays intact.
+        updates = {run.get("id"): run for run in runs}
+        history = _load_archive_retest_runs()
+        _save_archive_retest_runs([updates.get(run.get("id"), run) for run in history])
 
 
 def _parse_schedule_time(value: Any) -> tuple[int, int]:
@@ -2584,7 +2606,10 @@ class ArchiveRetestWorker(BacktestQueueWorker):
     async def stop(self):
         """Cancel native preparation and join work while detached jobs continue."""
         self._cancel.set()
-        await super().stop()
+        try:
+            await super().stop()
+        finally:
+            _archive_retest_runs_cache.clear()
 
     async def _loop(self):
         try:

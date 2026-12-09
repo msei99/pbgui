@@ -1,5 +1,6 @@
 """Manage local Passivbot V7, V8 and V9 live processes."""
-from contextlib import ExitStack, nullcontext
+from contextlib import ExitStack, nullcontext, contextmanager
+from contextvars import ContextVar
 import psutil
 import signal
 import stat
@@ -29,6 +30,50 @@ from master.cluster_state import (
     default_cluster_root,
     read_local_identity,
 )
+
+
+_NATIVE_PROCESS_ROUND = ContextVar("pbrun_native_process_round", default=None)
+_PROCESS_NOT_LOOKED_UP = object()
+
+
+class _NativeProcessRound:
+    """Own one lazy, non-authoritative process inventory for a reconciliation round."""
+
+    def __init__(self):
+        """Retain only possible native live processes until the owning round ends."""
+        self._candidates = None
+
+    def candidates(self):
+        """Read system command lines once; exact identity checks remain with each runner."""
+        if self._candidates is None:
+            candidates = []
+            for process in psutil.process_iter():
+                try:
+                    if "live" in process.cmdline():
+                        candidates.append(process)
+                except (psutil.NoSuchProcess, psutil.ZombieProcess, psutil.AccessDenied, OSError):
+                    continue
+            self._candidates = tuple(candidates)
+        return self._candidates
+
+
+@contextmanager
+def _native_process_round():
+    """Share observation candidates within one synchronous round and always release them."""
+    if _NATIVE_PROCESS_ROUND.get() is not None:
+        yield
+        return
+    token = _NATIVE_PROCESS_ROUND.set(_NativeProcessRound())
+    try:
+        yield
+    finally:
+        _NATIVE_PROCESS_ROUND.reset(token)
+
+
+def _native_process_candidates():
+    """Get round-local observations, never evidence that authorizes a start or signal."""
+    owner = _NATIVE_PROCESS_ROUND.get()
+    return (owner if owner is not None else _NativeProcessRound()).candidates()
 
 
 V7_RUNTIME_SIGNATURE_EXCLUDE_FILES = frozenset({
@@ -1575,10 +1620,11 @@ class RunV8:
         except (ValueError, OSError, psutil.NoSuchProcess, psutil.ZombieProcess, psutil.AccessDenied):
             return None
 
-    def pid(self):
+    def pid(self, *, use_inventory: bool = False):
         """Return the exact native process for this config, with current stats."""
 
-        for process in psutil.process_iter():
+        processes = _native_process_candidates() if use_inventory else psutil.process_iter()
+        for process in processes:
             if not self._matches_process(process):
                 continue
             self.start_time = process.create_time()
@@ -1614,6 +1660,11 @@ class RunV8:
         """Revalidate the complete PB8 process identity before a destructive action."""
 
         try:
+            # psutil caches create_time on Process objects. Check their current
+            # lifetime as well before trusting any round-local observation.
+            is_running = getattr(process, "is_running", None)
+            if callable(is_running) and not is_running():
+                return False
             return process.create_time() == create_time and self._matches_process(process)
         except (psutil.NoSuchProcess, psutil.ZombieProcess, psutil.AccessDenied, OSError):
             return False
@@ -1636,10 +1687,11 @@ class RunV8:
         process.send_signal(sig)
         return True
 
-    def stop(self, process: psutil.Process | None = None) -> None:
-        """Gracefully stop PB8 with bounded SIGINT, TERM, then KILL escalation."""
+    def stop(self, process=_PROCESS_NOT_LOOKED_UP) -> None:
+        """Stop an exact process; explicit None means a completed lookup found nothing."""
 
-        process = process or self.pid()
+        if process is _PROCESS_NOT_LOOKED_UP:
+            process = self.pid()
         self._last_started_at = 0.0
         self._running_version = None
         if not process:
@@ -1768,7 +1820,7 @@ class RunV8:
     def watch(self) -> None:
         """Reconcile validation, desired state, crashes, and the live process."""
 
-        process = self.pid()
+        process = self.pid(use_inventory=True)
         if not self.load():
             self.stop(process)
             return
@@ -2558,6 +2610,7 @@ class PBRun():
         )
         self._v9_runtime_signature = self._current_v9_runtime_signature()
 
+    @_native_process_round()
     def _reconcile_native_runners(
         self,
         runner_cls: type[RunV8],
@@ -2590,7 +2643,7 @@ class PBRun():
                 runner.stop()
                 handled_missing_paths.add(missing_path)
 
-        for process in psutil.process_iter():
+        for process in _native_process_candidates():
             orphan = runner_cls._orphan_runner(
                 process,
                 run_root=run_root,
@@ -2746,49 +2799,50 @@ def main():
         next_maintenance = 0.0
         while not stop_requested.is_set():
             try:
-                now = time()
-                v7_changed, v8_changed = run.refresh_runtime_config()
-                if run.pb7_ready:
-                    if v7_changed:
-                        run.watch_v7()
-                    else:
-                        # Keep Cluster Sync start/stop reactions fast without running the
-                        # expensive per-bot process scan every second.
-                        run.has_v7_runtime_changed()
-                v8_reconciled = False
-                if run.pb8_ready:
-                    if v8_changed:
-                        run.watch_v8()
-                        v8_reconciled = True
-                    else:
-                        v8_reconciled = run.has_v8_runtime_changed()
-                # PB9 reports its profile change separately so the refresh
-                # result above keeps its two-value PB7/PB8 contract.
-                take_v9_change = getattr(run, "take_v9_runtime_change", None)
-                v9_changed = bool(take_v9_change()) if callable(take_v9_change) else False
-                v9_ready = bool(getattr(run, "pb9_ready", False))
-                v9_reconciled = False
-                if v9_ready:
-                    if v9_changed:
-                        run.watch_v9()
-                        v9_reconciled = True
-                    else:
-                        v9_reconciled = run.has_v9_runtime_changed()
-                if now >= next_maintenance:
-                    coindata_controller.reconcile(run.coindata.cmc_pool_ready)
-                    run.watch_memory()
-                    next_maintenance = now + 5
-                    for run_v7 in run.run_v7:
-                        run_v7.watch()
-                        run_v7.watch_dynamic()
-                    if run.pb8_ready and not v8_reconciled:
-                        run.watch_v8()
-                    if v9_ready and not v9_reconciled:
-                        run.watch_v9()
-                    if maintenance_count % 2 == 0:
+                with _native_process_round():
+                    now = time()
+                    v7_changed, v8_changed = run.refresh_runtime_config()
+                    if run.pb7_ready:
+                        if v7_changed:
+                            run.watch_v7()
+                        else:
+                            # Keep Cluster Sync start/stop reactions fast without running the
+                            # expensive per-bot process scan every second.
+                            run.has_v7_runtime_changed()
+                    v8_reconciled = False
+                    if run.pb8_ready:
+                        if v8_changed:
+                            run.watch_v8()
+                            v8_reconciled = True
+                        else:
+                            v8_reconciled = run.has_v8_runtime_changed()
+                    # PB9 reports its profile change separately so the refresh
+                    # result above keeps its two-value PB7/PB8 contract.
+                    take_v9_change = getattr(run, "take_v9_runtime_change", None)
+                    v9_changed = bool(take_v9_change()) if callable(take_v9_change) else False
+                    v9_ready = bool(getattr(run, "pb9_ready", False))
+                    v9_reconciled = False
+                    if v9_ready:
+                        if v9_changed:
+                            run.watch_v9()
+                            v9_reconciled = True
+                        else:
+                            v9_reconciled = run.has_v9_runtime_changed()
+                    if now >= next_maintenance:
+                        coindata_controller.reconcile(run.coindata.cmc_pool_ready)
+                        run.watch_memory()
+                        next_maintenance = now + 5
                         for run_v7 in run.run_v7:
-                            run_v7.clean_log()
-                    maintenance_count += 1
+                            run_v7.watch()
+                            run_v7.watch_dynamic()
+                        if run.pb8_ready and not v8_reconciled:
+                            run.watch_v8()
+                        if v9_ready and not v9_reconciled:
+                            run.watch_v9()
+                        if maintenance_count % 2 == 0:
+                            for run_v7 in run.run_v7:
+                                run_v7.clean_log()
+                        maintenance_count += 1
                 stop_requested.wait(1)
             except Exception as e:
                 _log(SERVICE, f"Something went wrong, but continue {e}", level="ERROR")
