@@ -79,19 +79,20 @@ def test_unknown_worker_profile_never_uses_pb8(value):
 def test_native_published_profile_is_bound_to_reviewed_digest_and_source():
     """Native rentals use the exact verified native image, independently of PB8."""
     profile = worker_profile('pb9').require_published()
-    assert profile.image == 'ghcr.io/msei99/pbgui-pb9-worker@sha256:ced3a905d4f6ce68e0fab57c47ac65f48b26a0c9a67ef647e714ee99742b2db7'
-    assert profile.revision == 'ce9c2e4e1d1cd9089f55fbd10f9badf78a50f782'
+    assert profile.image == 'ghcr.io/msei99/pbgui-pb9-worker@sha256:a6b690a270caa7d7c73b5a7ec63fe5f44c522f3967aae196404138561bf4d930'
+    assert profile.revision == 'bb93d8d9f95658d9c2933dd2da32ad3216df3e58'
     assert profile.image != worker_profile('pb8').image
     from vast_calibration import calibration_worker_available
     assert calibration_worker_available(profile.image, protocol=6)
     from vast_image_layers import IMAGE_LAYERS
-    assert len(IMAGE_LAYERS[profile.image]) == 108
+    assert len(IMAGE_LAYERS[profile.image]) == 117
     assert all(size > 0 for size in IMAGE_LAYERS[profile.image].values())
 
 
 def test_previous_pb9_rental_identity_survives_worker_update():
     """An updated current worker cannot orphan already persisted PR-2305 rentals."""
     from vast_jobs import SUPPORTED_RENTAL_IMAGE_REVISIONS
+    assert SUPPORTED_RENTAL_IMAGE_REVISIONS['ghcr.io/msei99/pbgui-pb9-worker@sha256:ced3a905d4f6ce68e0fab57c47ac65f48b26a0c9a67ef647e714ee99742b2db7'] == 'ce9c2e4e1d1cd9089f55fbd10f9badf78a50f782'
     previous = 'ghcr.io/msei99/pbgui-pb9-worker@sha256:9a8a4bbb6c5dfb8f927e1652dd52894da83f4bff03b74d0422814d0b3941d99b'
     assert SUPPORTED_RENTAL_IMAGE_REVISIONS[previous] == '1b5805ed52c9fdf8eab6d21ed938e2c73edda85b'
     assert SUPPORTED_RENTAL_IMAGE_REVISIONS['ghcr.io/msei99/pbgui-pb9-worker@sha256:edc3d288dd52a6bed79cc3bd0ef11a3da5b669643002a918f23943f396fb9e76'] == '4c278756e0c85450cee8e12f3a788ad3e3372168'

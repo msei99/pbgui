@@ -6,8 +6,35 @@
 nicht den heutigen `master`-Branch. PB9 verwendet seinen separat geprüften
 Release-Pin. Versionskarten und Updateknöpfe vergleichen auch offline mit
 diesen Pins; ein passender abgetrennter Checkout erscheint als **pinned**.
-Eine eigene Versionsauswahl bleibt ausdrücklich möglich; ein normales Update
-führt wieder zum freigegebenen Release.
+Eine eigene Versionsauswahl bleibt ausdrücklich möglich. Normale PB8-Updates
+kehren zum freigegebenen Release zurück; PB9 behält die Auswahl des Hosts.
+
+
+### PB9 Versions
+
+Öffne **System → VPS Manager → Local Master oder einen VPS → PB9 Versions**.
+Zur Wahl stehen **Recommended**, ein offizieller `v9`-Release-Tag,
+**Latest master** oder ein vollständiger Commit mit 40 Zeichen aus dem offiziellen
+Passivbot-Repository. Die Ansicht löst die Auswahl automatisch auf und zeigt den
+exakten Commit, bevor **Install selected PB9 version** verfügbar wird. Ändert sich
+die Upstream-Referenz, ist eine erneute Prüfung erforderlich. Öffnen, Auswählen und
+Auflösen allein starten keine Installation.
+
+Die Auswahl wird **erst nach erfolgreicher, verifizierter Installation auf diesem
+Host** gespeichert. Normale PB9-Updates, Sammelupdates und PBGui-Updates behalten sie.
+Tags und Commits bleiben fest; Latest master folgt beim ausdrücklich gestarteten
+Update dem aktuellen offiziellen Master. Für die Rückkehr zum geprüften Quellstand
+Recommended wählen und installieren. Auch Rollbacks prüfen Live-Configs und passende
+Binär-Wheels. Inkompatible aktivierte/laufende Configs müssen vorher geprüft werden.
+
+Eigene Versionen dienen lokalen Jobs. Vast verlangt den zum veröffentlichten
+unveränderlichen Worker passenden Quellstand und das passende Schema. Abweichungen
+blockieren die Jobvorbereitung vor einer GPU-Miete. Bestehende Mieten behalten ihr
+Image. Formular, Host und genaue Ansicht bleiben nach Browser-Neuladen erhalten;
+Live-Updates überschreiben keine Eingaben. Offizielle Tags werden nur bei Verwendung
+dieser Ansicht geladen. Andere Hosts bleiben unverändert.
+Für die Anzeige gespeicherter Ziele auf entfernten Hosts muss deren PBGui-Monitor
+aktualisiert sein. Der Installer liest und beachtet die Auswahl des Hosts direkt.
 
 Vor einem PB9-Austausch prüft der Updater aktivierte oder noch laufende
 verwaltete Live-Konfigurationen mit Ziel-Wheel, passender Rust-Erweiterung und
@@ -75,7 +102,7 @@ Die Hauptansicht zeigt eine Tabelle mit allen Servern (Master + VPS) und ihrem a
 | **PBGui / PBGui Branch / PBGui GitHub** | Installierte Version, Branch und ob sie mit dem GitHub-Origin übereinstimmt |
 | **PB7 / PB7 Branch / PB7 GitHub** | PB7-Version, Branch und ob sie mit dem GitHub-Origin übereinstimmt. Ist PB7 nicht installiert, zeigen alle drei Spalten **-** ohne Warnsymbol. |
 | **PB8 / PB8 Branch / PB8 GitHub** | PB8-Version, Branch und ob sie mit der aktuellen Upstream-PB8-Revision uebereinstimmt |
-| **PB9 / PB9 Branch / PB9 GitHub** | PB9-Version, Python-Version, Branch/Commit und Vergleich mit dem geprüften PB9-Release-Pin. Verwendet dieselben Wheel-/Laufzeitwarnungen wie PB8. Fehlt die PB9-Installation, erscheint **-**; eine gesperrte Installation behält ihren Warnhinweis. |
+| **PB9 / PB9 Branch / PB9 GitHub** | PB9-Version, Python-Version, Branch/Commit und Vergleich mit dem gewählten PB9-Ziel des Hosts (Recommended nutzt den geprüften Release-Pin). Verwendet dieselben Wheel-/Laufzeitwarnungen wie PB8. Fehlt die PB9-Installation, erscheint **-**; eine gesperrte Installation behält ihren Warnhinweis. |
 
 Die neuen PB9-Spalten erscheinen automatisch auch in bereits gespeicherten Tabellenansichten. Bisher ausgeblendete Spalten, Sortierung und Auswahl bleiben erhalten. Laufende PB9-Bots zählen zur Bot-Anzahl des VPS. Der GitHub-Vergleich nutzt den Hintergrund-Cache des Monitors; das Öffnen der Tabelle ruft keine Git-Daten ab.
 

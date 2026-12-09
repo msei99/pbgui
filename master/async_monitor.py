@@ -883,6 +883,15 @@ def _validate_monitor_agent_payload(filename: str, payload: Any, *, now: float |
         for field in ('pb9ready', 'pb9installed', 'pb9blocked', 'pb9wheel'):
             if field in payload and type(payload[field]) is not bool:
                 raise MonitorAgentPayloadError(f'invalid {field}')
+        if 'pb9_target' in payload:
+            try:
+                from pb9_versions import validate_selection
+                validate_selection(payload['pb9_target'])
+            except (TypeError, ValueError) as exc:
+                raise MonitorAgentPayloadError('invalid pb9_target') from exc
+        if 'pb9_target_error' in payload and (not isinstance(payload['pb9_target_error'], str)
+                or len(payload['pb9_target_error']) > 500):
+            raise MonitorAgentPayloadError('invalid pb9_target_error')
         if 'pb9layout' in payload and (not isinstance(payload['pb9layout'], str)
                 or payload['pb9layout'] not in {'legacy', 'current', 'unknown'}):
             raise MonitorAgentPayloadError('invalid pb9layout')
@@ -4049,6 +4058,15 @@ try:
     result['pb9layout'] = pb9_source_config_layout(pb9dir)
 except ImportError:
     result['pb9layout'] = 'unknown'
+try:
+    from pb9_versions import stored_selection
+    pb9_preference = Path(PBGDIR) / 'data/state/pb9-target.json'
+    if pb9_preference.exists() or pb9_preference.is_symlink():
+        result['pb9_target'] = stored_selection(Path(PBGDIR), '0' * 40)
+except ImportError:
+    pass  # Older hosts do not claim a version preference.
+except (OSError, ValueError) as exc:
+    result['pb9_target_error'] = str(exc)[:500]
 result['pb9ready'] = result['pb9installed'] and not result['pb9blocked'] and result['pb9layout'] == 'current'
 if result['pb9blocked']:
     result['pb9reason'] = 'PB9 installation or update did not complete; run Update PB9.'

@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field, StrictInt
 from api.auth import SessionToken, authenticate_websocket, require_auth
 from api.page_templates import render_page_urls, script_json
 from api.vps import get_bot_log_matches
+from api import pb9_version_queries
 from file_lock import advisory_file_lock
 from secure_files import atomic_write_private_text, ensure_private_directory, read_regular_file_nofollow
 from logging_helpers import human_log as _log
@@ -77,6 +78,7 @@ MASTER_CONTEXT_VIEWS = {
     "master-pbgui-branch",
     "master-pb7-branch",
     "master-pb8-branch",
+    "master-pb9-versions",
     "master-ufw",
 }
 VPS_CONTEXT_VIEWS = {
@@ -87,6 +89,7 @@ VPS_CONTEXT_VIEWS = {
     "vps-pbgui-branch",
     "vps-pb7-branch",
     "vps-pb8-branch",
+    "vps-pb9-versions",
     "vps-ufw",
 }
 
@@ -105,6 +108,7 @@ def get_service_instance() -> VPSManagerService:
 def startup() -> None:
     """Prepare an existing VPS Manager service for a new API lifespan."""
     global _hl_rate_limit_task
+    pb9_version_queries.startup()
     if _service is not None:
         _service.prepare_startup()
     if _hl_rate_limit_task is None or _hl_rate_limit_task.done():
@@ -121,6 +125,7 @@ async def shutdown() -> None:
     if task is not None:
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
+    await pb9_version_queries.shutdown()
     tasks = list(_CLUSTER_ONBOARD_TASKS.values())
     for task in tasks:
         task.cancel()
@@ -674,6 +679,44 @@ def get_hl_limits_page(
     html = html.replace('"%%VERSION%%"', script_json(PBGUI_VERSION))
     html = html.replace('"%%SERIAL%%"', script_json(PBGUI_SERIAL))
     return HTMLResponse(content=html, headers={"Cache-Control": "no-store"})
+
+
+class Pb9VersionRequest(BaseModel):
+    """A public official ref to resolve before showing the install action."""
+
+    kind: str = Field(max_length=20)
+    ref: str = Field(default='', max_length=128)
+
+
+@router.get('/pb9/versions')
+async def pb9_versions_catalog(session: SessionToken = Depends(require_auth)) -> dict:
+    """Fetch official tags only while the authenticated version panel is open."""
+    from passivbot_runtime import release_commit
+    try:
+        return await pb9_version_queries.query('catalog', release_commit('pb9'))
+    except HTTPException:
+        raise
+    except Exception as exc:
+        _log(SERVICE, 'PB9 release catalog unavailable', level='WARNING', meta={'error': str(exc)})
+        raise HTTPException(502, 'Official PB9 releases could not be loaded. Commit selection remains available.') from exc
+
+
+@router.post('/pb9/versions/resolve')
+async def pb9_resolve_version(body: Pb9VersionRequest, session: SessionToken = Depends(require_auth)) -> dict:
+    """Resolve a bounded official selection without installing or modifying a host."""
+    from pb9_versions import validate_selection
+    from passivbot_runtime import release_commit
+    try:
+        selection = validate_selection(body.model_dump(), resolved=False)
+        return await pb9_version_queries.query('resolve', release_commit('pb9'), selection)
+    except HTTPException:
+        raise
+    except ValueError as exc:
+        _log(SERVICE, 'PB9 version rejected', level='WARNING', meta={'error': str(exc)})
+        raise HTTPException(400, str(exc)) from exc
+    except Exception as exc:
+        _log(SERVICE, 'PB9 version resolution failed', level='WARNING', meta={'error': str(exc)})
+        raise HTTPException(502, 'Official PB9 version could not be resolved. Check the reference and connection.') from exc
 
 
 @router.get("/detail/{hostname}")

@@ -21,8 +21,8 @@ def _worker_source_issue(identity, profile):
             or identity.get('config_schema') != profile.schema):
         return {'path': 'worker', 'code': 'worker_source_mismatch', 'status': 409,
                 'message': ('The local PB9 version does not match this PBGui release\'s Vast worker. '
-                            'Open System > VPS Manager > local master and run Update PB9 to install '
-                            'the matching version. An explicitly selected different branch can still '
+                            'Open System > VPS Manager > local master > PB9 Versions and install Recommended to get the matching version. '
+                            'Update PB9 preserves a custom selection. Other selected versions can still '
                             'be used locally; Vast requires the release-matched version.'),
                 'suggestions': []}
     return None

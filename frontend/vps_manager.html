@@ -2936,6 +2936,7 @@
     }
   </style>
   <script src="/app/js/sidebar_resize.js?v=3"></script>
+  <script src="/app/js/pb9_versions.js?v=1"></script>
   <link rel="stylesheet" href="/app/css/sidebar_layout.css?v=4">
 </head>
 <body>
@@ -4062,11 +4063,11 @@
     }
 
     function isMasterContextView() {
-      return store.view === 'master' || store.view === 'master-task-log' || store.view === 'master-host-logs' || store.view === 'master-pbgui-branch' || store.view === 'master-pb7-branch' || store.view === 'master-pb8-branch' || store.view === 'master-ufw';
+      return store.view === 'master' || store.view === 'master-task-log' || store.view === 'master-host-logs' || store.view === 'master-pbgui-branch' || store.view === 'master-pb7-branch' || store.view === 'master-pb8-branch' || store.view === 'master-pb9-versions' || store.view === 'master-ufw';
     }
 
     function isVpsContextView() {
-      return !!store.hostname && (store.view === 'vps' || store.view === 'vps-task-log' || store.view === 'vps-host-logs' || store.view === 'vps-setup' || store.view === 'vps-pbgui-branch' || store.view === 'vps-pb7-branch' || store.view === 'vps-pb8-branch' || store.view === 'vps-ufw');
+      return !!store.hostname && (store.view === 'vps' || store.view === 'vps-task-log' || store.view === 'vps-host-logs' || store.view === 'vps-setup' || store.view === 'vps-pbgui-branch' || store.view === 'vps-pb7-branch' || store.view === 'vps-pb8-branch' || store.view === 'vps-pb9-versions' || store.view === 'vps-ufw');
     }
 
     function isOverviewSettingsView() {
@@ -8341,6 +8342,7 @@
       if (view === 'master-pbgui-branch') return '#master/pbgui-branch';
       if (view === 'master-pb7-branch') return '#master/pb7-branch';
       if (view === 'master-pb8-branch') return '#master/pb8-branch';
+      if (view === 'master-pb9-versions') return '#master/pb9-versions';
       if (view === 'master-ufw') return '#master/ufw';
       if (hostname) {
         if (view === 'vps') return '#vps/' + encodeURIComponent(hostname);
@@ -8348,6 +8350,7 @@
         if (view === 'vps-pbgui-branch') return '#vps/' + encodeURIComponent(hostname) + '/pbgui-branch';
         if (view === 'vps-pb7-branch') return '#vps/' + encodeURIComponent(hostname) + '/pb7-branch';
         if (view === 'vps-pb8-branch') return '#vps/' + encodeURIComponent(hostname) + '/pb8-branch';
+        if (view === 'vps-pb9-versions') return '#vps/' + encodeURIComponent(hostname) + '/pb9-versions';
         if (view === 'vps-ufw') return '#vps/' + encodeURIComponent(hostname) + '/ufw';
       }
       return '#overview';
@@ -8358,8 +8361,8 @@
     }
 
     function detailContextKey(view, hostname) {
-      const masterViews = ['master', 'master-task-log', 'master-host-logs', 'master-pbgui-branch', 'master-pb7-branch', 'master-pb8-branch', 'master-ufw'];
-      const vpsViews = ['vps', 'vps-task-log', 'vps-host-logs', 'vps-setup', 'vps-pbgui-branch', 'vps-pb7-branch', 'vps-pb8-branch', 'vps-ufw'];
+      const masterViews = ['master', 'master-task-log', 'master-host-logs', 'master-pbgui-branch', 'master-pb7-branch', 'master-pb8-branch', 'master-pb9-versions', 'master-ufw'];
+      const vpsViews = ['vps', 'vps-task-log', 'vps-host-logs', 'vps-setup', 'vps-pbgui-branch', 'vps-pb7-branch', 'vps-pb8-branch', 'vps-pb9-versions', 'vps-ufw'];
       if (masterViews.indexOf(view) >= 0) return 'master';
       if (hostname && vpsViews.indexOf(view) >= 0) return 'vps:' + hostname;
       return 'overview';
@@ -8419,7 +8422,7 @@
       store.view = view;
       if (typeof hostname === 'string') {
         store.hostname = hostname;
-      } else if (view !== 'vps' && view !== 'vps-task-log' && view !== 'vps-host-logs' && view !== 'vps-setup' && view !== 'vps-pbgui-branch' && view !== 'vps-pb7-branch' && view !== 'vps-pb8-branch' && view !== 'vps-ufw') {
+      } else if (view !== 'vps' && view !== 'vps-task-log' && view !== 'vps-host-logs' && view !== 'vps-setup' && view !== 'vps-pbgui-branch' && view !== 'vps-pb7-branch' && view !== 'vps-pb8-branch' && view !== 'vps-pb9-versions' && view !== 'vps-ufw') {
         store.hostname = '';
       }
       if (view === 'add') {
@@ -8446,7 +8449,7 @@
     function selectSidebarVpsHost(hostname) {
       const nextHost = String(hostname || '').trim();
       if (!nextHost) return;
-      const keepViews = ['vps-setup', 'vps-pbgui-branch', 'vps-pb7-branch', 'vps-pb8-branch', 'vps-host-logs', 'vps-ufw'];
+      const keepViews = ['vps-setup', 'vps-pbgui-branch', 'vps-pb7-branch', 'vps-pb8-branch', 'vps-pb9-versions', 'vps-host-logs', 'vps-ufw'];
       const row = getOverviewRows().find(function (item) { return String((item || {}).hostname || '') === nextHost; }) || {};
       const keepCurrentView = keepViews.indexOf(store.view) >= 0;
       const nextView = keepCurrentView ? store.view : 'vps';
@@ -8480,6 +8483,7 @@
         selectView('master-pb7-branch');
         return;
       }
+      if (hash === 'master/pb9-versions') { selectView('master-pb9-versions'); return; }
       if (hash === 'master/pb8-branch') {
         selectView('master-pb8-branch');
         return;
@@ -8496,6 +8500,7 @@
         else if (sub === 'pbgui-branch') selectView('vps-pbgui-branch', hostname);
         else if (sub === 'pb7-branch') selectView('vps-pb7-branch', hostname);
         else if (sub === 'pb8-branch') selectView('vps-pb8-branch', hostname);
+        else if (sub === 'pb9-versions') selectView('vps-pb9-versions', hostname);
         else if (sub === 'ufw') selectView('vps-ufw', hostname);
         else selectView('vps', hostname);
       }
@@ -11992,6 +11997,7 @@
           <button class='sb-btn' type='button' onclick='selectView("master-pbgui-branch")'>PBGui Versions</button>
           <button class='sb-btn' type='button' onclick='selectView("master-pb7-branch")'>PB7 Branch</button>
           <button class='sb-btn' type='button' onclick='selectView("master-pb8-branch")'>PB8 Versions</button>
+          <button class='sb-btn' type='button' onclick='selectView("master-pb9-versions")'>PB9 Versions</button>
           ${!statusLoaded ? `<div class='notice info' role='status'>Loading local status...</div>` : `
           <div class='sb-separator'>Tasks</div>
           <div class='sb-field'>
@@ -12068,6 +12074,7 @@
           <button class='sb-btn' type='button' data-vps-action='select-view' data-view='vps-pbgui-branch' data-host='${escAttr(selectedHost)}'>PBGui Versions</button>
           <button class='sb-btn' type='button' data-vps-action='select-view' data-view='vps-pb7-branch' data-host='${escAttr(selectedHost)}'>PB7 Branch</button>
           <button class='sb-btn' type='button' data-vps-action='select-view' data-view='vps-pb8-branch' data-host='${escAttr(selectedHost)}'>PB8 Versions</button>
+          <button class='sb-btn' type='button' data-vps-action='select-view' data-view='vps-pb9-versions' data-host='${escAttr(selectedHost)}'>PB9 Versions</button>
           ${showClusterNodeBtn ? `<button class='${clusterNodeBtnClass}' type='button' title='${escAttr(clusterNode.reason || '')}' data-vps-action='add-cluster-node' data-host='${escAttr(selectedHost)}'>${esc(clusterNodeBtnText)}</button>` : ''}
           <button class='sb-btn' type='button' data-vps-action='initialize-vps' data-host='${escAttr(selectedHost)}'>Initialize</button>
           <button class='sb-btn danger' type='button' data-vps-action='delete-vps' data-host='${escAttr(selectedHost)}'>Delete VPS</button>
@@ -14630,6 +14637,33 @@
         </div>`;
     }
 
+    function syncPb9Versions() {
+      const active = store.view === 'master-pb9-versions' || store.view === 'vps-pb9-versions';
+      const root = active ? document.getElementById('pb9-versions-panel') : null;
+      if (!root) { window.PBGuiPb9Versions.destroy(); return; }
+      const detail = store.detail;
+      const local = store.view === 'master-pb9-versions';
+      const ready = detail && (local ? detail.kind === 'master' : detail.kind === 'vps' && detail.hostname === store.hostname) && !detail.provisional;
+      if (!ready) {
+        window.PBGuiPb9Versions.destroy();
+        root.textContent = 'Loading PB9 version status…';
+        return;
+      }
+      const status = ready ? detail.status || {} : {};
+      window.PBGuiPb9Versions.mount(root, {
+        apiBase: API_BASE, scope: local ? 'local-master' : 'vps:' + store.hostname,
+        state: ready ? (detail.branches || {}).pb9 || {} : {},
+        allowed: ready && !!status.pb9_action_allowed,
+        reason: status.pb9_action_reason || '',
+        install: function (selection) {
+          const extra = {pb9_selection: selection};
+          const label = 'Install PB9 ' + selection.commit.slice(0, 7);
+          if (local) runMasterWithLog('master-update-pb9', label, extra);
+          else runVpsWithLog(store.hostname, 'vps-update-pb9', label, extra, false);
+        }
+      });
+    }
+
     function renderView(force) {
       const signature = getViewShellSignature();
       if (!force && store.renderSignatures.view === signature) return;
@@ -14639,6 +14673,8 @@
         html = renderAddView();
       } else if (store.view === 'master-task-log') {
         html = renderMasterTaskLogView();
+      } else if (store.view === 'master-pb9-versions' || store.view === 'vps-pb9-versions') {
+        html = `<h2 class='page-section-title'>${esc(store.view === 'master-pb9-versions' ? 'Local master' : store.hostname)} &mdash; PB9 Versions</h2><div id='pb9-versions-panel'></div>`;
       } else if (store.view === 'master-pbgui-branch') {
         html = renderMasterBranchView('pbgui');
       } else if (store.view === 'master-pb7-branch') {
@@ -14722,6 +14758,7 @@
       } else if (store.view === 'vps-pbgui-branch' && store.hostname && store.detail && store.detail.kind === 'vps' && store.detail.hostname === store.hostname) {
         syncPb7RemoteLoads(store.hostname, ensureVpsUi(store.hostname, store.detail), (store.detail.branches || {}).pbgui || {}, 'pbgui');
       }
+      syncPb9Versions();
       syncTaskLogViewer();
       syncDeployLogViewers();
       syncVpsLogViewer();

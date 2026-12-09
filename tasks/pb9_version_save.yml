@@ -1,0 +1,6 @@
+---
+- name: Preserve verified PB9 version preference on this host
+  script:
+    cmd: "pb9_versions.py save --root {{ pbgdir | quote }} --selection {{ (pb9_effective_selection | combine({'commit': pb8_wheel_commit.stdout}) | to_json) | quote }}"
+    executable: "{{ pbgui_python | default(ansible_playbook_python) }}"
+  changed_when: false

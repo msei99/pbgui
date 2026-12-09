@@ -43,6 +43,7 @@ from MonitorConfig import MonitorConfig
 from PBCoinData import CoinData
 from pb7_guard import PB7_PINNED_COMMIT
 from passivbot_runtime import RUNTIME_PROFILES, release_commit
+from pb9_versions import validate_selection, resolve_selection, stored_selection
 from pb7_release import get_current_pb7_status, load_more_pb7_commits, read_local_pb7_version
 from pbgui_release import load_more_pbgui_commits
 from pbgui_purefunc import PBGUI_VERSION, get_git_branch_remote, get_git_branch_remotes, get_git_remote_url, list_git_remotes, list_remote_git_branch_commits, list_remote_git_branch_heads, list_remote_git_branches, load_ini, load_ini_section, pb7dir as configured_pb7dir, pb8dir as configured_pb8dir, pb8venv as configured_pb8venv, save_ini, save_ini_section
@@ -2395,6 +2396,17 @@ class VPSManagerService:
             _validate_monitor_agent_payload("host_meta.json", payload, now=time.time())
         except MonitorAgentPayloadError:
             return {}
+        # Local preferences are tiny host-owned state, not a software probe.
+        # Reflect a just-finished install even before the agent's next snapshot.
+        preference = Path(PBGDIR) / 'data/state/pb9-target.json'
+        if preference.exists() or preference.is_symlink():
+            payload = dict(payload)
+            try:
+                payload['pb9_target'] = stored_selection(Path(PBGDIR), '0' * 40)
+                payload.pop('pb9_target_error', None)
+            except (OSError, ValueError) as exc:
+                payload.pop('pb9_target', None)
+                payload['pb9_target_error'] = str(exc)[:500]
         return payload
 
     def _get_remote_agent_contract(self, host_state: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -3780,6 +3792,7 @@ class VPSManagerService:
                 "pbgui": self._build_master_pbgui_branch_state(),
                 "pb7": self._build_master_pb7_branch_state(include_remote_details=True),
                 "pb8": self._build_master_pb8_branch_state(include_remote_details=True),
+                "pb9": self._build_pb9_version_state(self._get_local_host_meta()),
             },
             "monitor": master_monitor,
             "progress": self._build_master_progress(include_log=True),
@@ -3795,6 +3808,7 @@ class VPSManagerService:
                 "pbgui": self._build_master_pbgui_branch_state(),
                 "pb7": self._build_master_pb7_branch_state(include_remote_details=False),
                 "pb8": self._build_master_pb8_branch_state(include_remote_details=False),
+                "pb9": self._build_pb9_version_state(self._get_local_host_meta()),
             },
             "monitor": self._build_local_master_monitor_payload(refresh=False),
             "progress": self._build_master_progress(include_log=True),
@@ -3825,6 +3839,7 @@ class VPSManagerService:
                 "pbgui": self._build_vps_pbgui_branch_state(host_state),
                 "pb7": self._build_vps_pb7_branch_state(host_state, hostname, include_remote_details=not quick),
                 "pb8": self._build_vps_pb8_branch_state(host_state, hostname),
+                "pb9": self._build_pb9_version_state(self._host_meta(host_state)),
             },
             "monitor": monitor_payload,
             "progress": self._build_vps_progress(vps, include_logs=not quick),
@@ -4071,14 +4086,44 @@ class VPSManagerService:
         """Compare one PB8 checkout with the reviewed final-v8 release."""
         return self._build_cached_github_status("pb8", current_commit)
 
+    def _build_pb9_version_state(self, meta: dict[str, Any]) -> dict[str, Any]:
+        """Expose current and chosen immutable identities for the version panel."""
+        selection = None
+        error = str(meta.get('pb9_target_error') or '')
+        if meta.get('pb9_target') is not None:
+            try:
+                selection = validate_selection(meta['pb9_target'])
+            except ValueError as exc:
+                error = str(exc)
+        try:
+            pin = release_commit('pb9')
+        except (OSError, ValueError):
+            pin = ''
+            error = error or 'Recommended PB9 release target unavailable'
+        return {'current_commit': str(meta.get('pb9c') or ''),
+                'recommended_commit': pin, 'selection': selection,
+                'selection_error': error}
+
     def _build_pb9_overview_fields(self, meta: dict[str, Any]) -> dict[str, Any]:
         """Share local and remote PB9 cells using cached host and upstream facts only."""
         installed = bool(meta.get("pb9installed", meta.get("pb9ready")))
         layout = str(meta.get('pb9layout') or 'unknown')
         blocked = bool(meta.get("pb9blocked")) or layout == 'legacy'
         commit = str(meta.get("pb9c") or "")
-        github = self._build_cached_github_status("pb9", commit)
-        branch = _pb8_branch_label(meta.get("pb9b"), github)
+        version_state = self._build_pb9_version_state(meta)
+        selection = version_state.get('selection')
+        if selection and selection['kind'] != 'recommended':
+            target = selection['commit']
+            if selection['kind'] == 'branch':
+                upstream = self._get_upstream_repository('pb9')
+                target = (upstream.get('heads') or {}).get('master') or target
+            github = '✅' if commit == target else f'❌ {_short_commit(target)}'
+        else:
+            github = self._build_cached_github_status("pb9", commit)
+        if version_state.get('selection_error'):
+            github = '⚠️ version target unavailable'
+        branch = (_pb8_branch_label(meta.get("pb9b"), github) if not selection or selection['kind'] == 'recommended'
+                  else 'custom ' + str(selection['ref']))
         python = meta.get("pb9py")
         return {
             "pb9": f"{str(meta.get('pb9v') or 'N/A')}{'' if python in (None, '', 'N/A') else ' /' + str(python)}",
@@ -6229,12 +6274,24 @@ class VPSManagerService:
             limit=int(limit),
         )
 
+    @staticmethod
+    def _pb9_version_extra_vars(extra_vars: dict | None) -> dict | None:
+        """Resolve authenticated explicit choices again before task submission."""
+        if not extra_vars:
+            return None
+        if not isinstance(extra_vars, dict) or set(extra_vars) != {'pb9_selection'}:
+            raise ValueError('PB9 update accepts only a PB9 version selection.')
+        selection = validate_selection(extra_vars['pb9_selection'])
+        resolved = resolve_selection(selection, release_commit('pb9'))
+        if resolved != selection:
+            raise ValueError('The official PB9 reference changed. Review its new commit before installing.')
+        return {'pb9_selection': resolved}
+
     def run_master_command(self, *, command: str, command_text: str, debug: bool = False, sudo_pw: str | None = None, extra_vars: dict[str, Any] | None = None) -> None:
         if command == COMMAND_MASTER_UPDATE_PB9:
             if load_ini('main', 'role').strip().lower() != 'master':
                 raise ValueError('PB9 can only be installed or updated on a PBGui master.')
-            if extra_vars:
-                raise ValueError('PB9 update does not accept custom playbook variables.')
+            extra_vars = self._pb9_version_extra_vars(extra_vars)
             command_text = 'Install/Update PB9'
         if command == "master-switch-pbgui-branch":
             extra_vars = _validate_pbgui_version_extra_vars(extra_vars)
@@ -6305,8 +6362,7 @@ class VPSManagerService:
                     command_text = "Update PBGui and PB8"
                 command_extra_vars["pb8_min_free_bytes"] = int(pb8_action["required_free_disk_bytes"])
             if command == COMMAND_VPS_UPDATE_PB9:
-                if extra_vars:
-                    raise ValueError('PB9 update does not accept custom playbook variables.')
+                command_extra_vars = self._pb9_version_extra_vars(extra_vars) or {}
                 action = _pb8_remote_action_status(host_state, telemetry_fresh=self._host_telemetry_fresh(host_state), product='pb9')
                 if not action['allowed']:
                     raise ValueError(str(action['reason']))

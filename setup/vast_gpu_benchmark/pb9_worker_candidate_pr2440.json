@@ -1,0 +1,44 @@
+{
+    "state": "local_candidate_verified_offline",
+    "source": "bb93d8d9f95658d9c2933dd2da32ad3216df3e58",
+    "base_revision": "bb93d8d9f95658d9c2933dd2da32ad3216df3e58",
+    "repository": "https://github.com/enarjord/passivbot",
+    "base_image": "ghcr.io/msei99/pbgui-pb9-worker@sha256:ced3a905d4f6ce68e0fab57c47ac65f48b26a0c9a67ef647e714ee99742b2db7",
+    "overlays": [],
+    "local_image": "sha256:e2c4e10c4fcd0eb79e2d6481cc75bd5173be876ff392e1f40c95fc380bcfe67e",
+    "proposed_tag": "ghcr.io/msei99/pbgui-pb9-worker:bb93d8d-pr2440-v1",
+    "published": false,
+    "registry_digest": null,
+    "build_inputs_sha256": {
+        "Dockerfile": "20fdb1265fc0390180823e593c6217af567acb73dfc01efa5dfd979adca40bcf",
+        "cloud_worker.py": "8ea9ec2db3db4a401f53de5fbfdd43b491191c8f7746b183f8de827745614f43",
+        "optimize_cli.py": "a55674c969a02a88cb690b5987630b43f75c3ae931446a8ee2f0c37b51e94a40",
+        "pb9_optimize_options.py": "116e6464961dddd259397a7030f167510fcdf51fee349ccbdfbbc17444d68a57",
+        "run.py": "0198195bc5240ab764307947899f0ef64b3f0986b5ca0f14fc0002e8e01d339c",
+        "vast_native_calibration.py": "c31e33eb90fc5d962292e08d31d4a1d1594624b22008627bea89e3ad1ef46cf7",
+        "vast_native_pipeline.py": "93d2a4d0f5ee273ac0b0ba40d71779f0a14c568b85bb1e8b8c6bbd25bc6a7347",
+        "verify_native_calibration.py": "aea270484e946a51fbfd46de02d3955237c5304046ab290b4c61bff451c2750d",
+        "verify_native_pipeline.py": "6f2e18f84d23b1bfd8bee62339f8f857a63484e51c9943736f0c982ab4fb8c00",
+        "worker_candidate.json": "9c1a64d8778a1664bf664db8a895ab378ce80f9a10041e99ecb35a2a3c1fc815"
+    },
+    "identity": {
+        "commit": "bb93d8d9f95658d9c2933dd2da32ad3216df3e58",
+        "source_fingerprint": "ddd3c0cc7253fa029ce48444059df3e54def42e93b10277631935349feca87dd",
+        "rust": {
+            "runtime_compiled_path": "/usr/local/lib/python3.12/site-packages/passivbot_rust.abi3.so",
+            "runtime_compiled_sha256": "9db65bff715d5adbb878dbad805cdc5ad09296244563fb4941d47e4273df5c4f",
+            "runtime_compiled_source_stamp": "ddd3c0cc7253fa029ce48444059df3e54def42e93b10277631935349feca87dd",
+            "expected_source_fingerprint": "ddd3c0cc7253fa029ce48444059df3e54def42e93b10277631935349feca87dd"
+        },
+        "python": "3.12.14"
+    },
+    "checks": {
+        "source": "Clean official PR #2440 merge; no overlays",
+        "native": "Loaded Rust binary, compiled source stamp and source fingerprint match",
+        "strategies": "EMA Anchor and Trailing Martingale synthetic CPU replays passed",
+        "protocols": "Native protocol 5 and pipeline protocols 6/7 passed offline",
+        "regressions": "62 targeted upstream tests passed without network: optional BTC cache consumers/publication and native core metrics",
+        "physical_gpu": "Not run",
+        "publication": "Not published; requires explicit approval; no rental or deployment"
+    }
+}

@@ -108,6 +108,10 @@
           notify: Release PB9 live policy upgrade admission
           when: passivbot_product == 'pb9'
 
+    - name: Honor the selected PB9 version on this host
+      include_tasks: tasks/pb9_version_select.yml
+      when: passivbot_product == 'pb9'
+
     - name: Inspect existing {{ passivbot_label }} checkout
       stat:
         path: "{{ pb8dir }}/.git"
@@ -465,7 +469,9 @@
         cmd: "pb8_wheels.py runtime --product {{ passivbot_product }} --bundle {{ (pb8_wheel_remote_stage.path ~ '/bundle') | quote }} --repo {{ pb8dir | quote }} --commit {{ pb8_wheel_commit.stdout | quote }} --receipt {{ (pbgdir ~ '/data/state/' ~ passivbot_product ~ '-wheel.json') | quote }}"
         executable: "{{ pb8venv }}/bin/python"
       changed_when: false
-      when: not pb8_wheel_match.runtime_current | bool
+      # A valid unchanged PB9 runtime may predate wheel receipts. Re-attest
+      # its binaries before saving a preference, without reinstalling/stopping.
+      when: passivbot_product == 'pb9' or not pb8_wheel_match.runtime_current | bool
 
     - name: Validate {{ passivbot_label }} CLI
       command:
@@ -651,6 +657,10 @@
       debug:
         msg: "{{ passivbot_label }} disk after profile={{ pb8_install_profile }} state={{ pb8_disk_after.stdout }}"
       when: not pb8_wheel_match.runtime_current | bool
+
+    - name: Save successful PB9 version selection
+      include_tasks: tasks/pb9_version_save.yml
+      when: passivbot_product == 'pb9'
 
   handlers:
     - name: Release PB9 live policy upgrade admission

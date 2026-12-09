@@ -1,0 +1,15 @@
+---
+# Read the target preference under the existing update writer ownership. No
+# controller-only preference can silently reset a host managed elsewhere.
+- name: Read or validate host-owned PB9 version selection
+  script:
+    cmd: "pb9_versions.py select --root {{ pbgdir | quote }} --pin {{ passivbot_release_commit | quote }} --selection {{ ((pb9_selection | to_json) if pb9_selection is defined else '') | quote }}"
+    executable: "{{ pbgui_python | default(ansible_playbook_python) }}"
+  register: pb9_version_probe
+  changed_when: false
+
+- name: Select immutable PB9 target or follow the chosen official master
+  set_fact:
+    pb9_effective_selection: "{{ pb9_version_probe.stdout | from_json }}"
+    pb8_target_commit: "{{ '' if (pb9_version_probe.stdout | from_json).kind == 'branch' and pb9_selection is not defined else (pb9_version_probe.stdout | from_json).commit }}"
+    pb8_branch_switch: false

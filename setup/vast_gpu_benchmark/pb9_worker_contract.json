@@ -1,7 +1,7 @@
 {
     "runtime": "pb9",
     "schema": "v9.0.0",
-    "commit": "ce9c2e4e1d1cd9089f55fbd10f9badf78a50f782",
+    "commit": "bb93d8d9f95658d9c2933dd2da32ad3216df3e58",
     "metrics": [
         "backtest_completion_fraction",
         "cagr_fraction_strategy_equity",

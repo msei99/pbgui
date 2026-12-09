@@ -6,7 +6,32 @@ Normal **Install/Update PB8** uses the final v8.2.1 release commit, never the
 current `master` branch. PB9 uses its separately reviewed release pin. Version
 cards and update buttons compare with those same pins, including offline; a
 matching detached checkout is labelled **pinned**. A custom version selection
-remains explicit; a subsequent normal update returns to the approved release.
+remains explicit. PB8 normal updates return to the approved release; PB9 normal updates preserve the host's saved choice.
+
+
+### PB9 Versions
+
+Open **System → VPS Manager → Local Master or a VPS → PB9 Versions**.
+Choose **Recommended**, an official `v9` release tag, **Latest master**, or a
+full 40-character commit from the official Passivbot repository. The page resolves
+and displays the exact commit automatically before **Install selected PB9 version**
+becomes available. A changed upstream reference requires another review; opening
+the page, choosing a version or resolving a commit never starts an installation.
+
+The choice is saved **on that host only after a successful verified installation**.
+Normal **Update PB9**, bulk runtime updates and PBGui updates preserve it. A tag or
+commit remains fixed; Latest master follows the latest official master when you
+explicitly update it. Choose Recommended and install it to return to PBGui's tested
+source. Rollbacks use the same config checks and matching binary-wheel verification.
+An incompatible enabled/running config must be reviewed before changing versions.
+
+Custom versions are intended for local jobs. Vast requires a source/schema match
+with the published immutable worker; an incompatible selection blocks cloud job
+preparation before any rental. Previously started rentals keep their own image.
+The form, host and exact view survive browser reloads; live updates preserve edits.
+Official tags are loaded only while this panel is in use. Other hosts are unchanged.
+Remote version status needs the updated PBGui monitor agent to report its saved
+choice; the installer still reads and honors that host's preference directly.
 
 Before replacing PB9, the updater stages the target wheel, matching Rust
 extension and source in a private environment and validates enabled or still-running
@@ -72,7 +97,7 @@ The main view shows a table with all servers (Master + VPS) and their current st
 | **PBGui / PBGui Branch / PBGui GitHub** | Installed version, branch, and whether it matches GitHub origin |
 | **PB7 / PB7 Branch / PB7 GitHub** | PB7 version, branch, and whether it matches GitHub origin. When PB7 is not installed, all three columns show **-** without a warning icon. |
 | **PB8 / PB8 Branch / PB8 GitHub** | PB8 version, branch, and whether it matches the current upstream PB8 revision |
-| **PB9 / PB9 Branch / PB9 GitHub** | PB9 version, Python version, branch/commit and comparison with the reviewed PB9 release pin. Uses the same wheel/runtime warnings as PB8. An absent PB9 installation shows **-**; a blocked installation keeps its warning. |
+| **PB9 / PB9 Branch / PB9 GitHub** | PB9 version, Python version, branch/commit and comparison with the host-selected PB9 target (Recommended uses the reviewed release pin). Uses the same wheel/runtime warnings as PB8. An absent PB9 installation shows **-**; a blocked installation keeps its warning. |
 
 New PB9 columns appear automatically in previously saved table layouts. Existing hidden columns, sorting and selections are preserved. Running PB9 bots are included in the VPS bot count. GitHub comparisons use the monitor's background cache; opening this table does not fetch Git data.
 
