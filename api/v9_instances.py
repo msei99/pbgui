@@ -517,6 +517,11 @@ def _assert_stopped(name: str, target: Path) -> None:
             if record.get("desired_state") == "stopped":
                 node = shared._cluster_nodes(root).get(record.get("assigned_host")) or {}
                 source = str(node.get("pbname") or node.get("hostname") or "")
+                if node:
+                    from master.cluster_state import read_local_identity
+                    identity = read_local_identity(root)
+                    if str(record.get("assigned_host") or "") == str(identity["node_id"]):
+                        source = _master_hostname()
                 if not source:
                     raise HTTPException(409, "PB9 stopped-source identity is unavailable")
                 if source != _master_hostname():
@@ -1007,7 +1012,7 @@ def _publish_cluster_bundle(name: str, target: Path, sidecar: dict, context: tup
         "desired_state": "stopped" if sidecar["enabled_on"] == "disabled" else "running",
         "enabled_on": sidecar["enabled_on"], "allow_tombstone_recreate": is_new,
         "parent_manifest_hash": parent_manifest_hash,
-    })
+    }, local_pbname=_master_hostname())
     try:
         rebuild_materialized_state(root)
     except Exception as exc:
@@ -1441,7 +1446,7 @@ def _op_delete(args, body, cancel_event) -> dict[str, Any]:
                 from master.cluster_state import append_operation, rebuild_materialized_state
                 append_operation(_cluster_root(), "DELETE_PB9_INSTANCE", {
                     "instance": name, "version": str(sidecar["version"]),
-                })
+                }, local_pbname=_master_hostname())
                 from api.cluster import _request_pbcluster_sync
                 _request_pbcluster_sync(_cluster_root())
                 try:
@@ -1605,7 +1610,12 @@ def _op_hosts(args, body, cancel_event) -> dict[str, Any]:
         hosts.append(master)
     capabilities = {master: capability}
     from api import v8_instances as shared
-    for node in shared._cluster_nodes(_cluster_root()).values():
+    root = _cluster_root()
+    from master.cluster_state import read_local_identity
+    local_id = str(read_local_identity(root)["node_id"]) if (root / "node_id").is_file() else ""
+    for node_id, node in shared._cluster_nodes(root).items():
+        if node_id == local_id:
+            continue
         host = str(node.get("pbname") or node.get("hostname") or "") if isinstance(node, dict) else ""
         if not host or host == master:
             continue

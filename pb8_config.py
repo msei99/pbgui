@@ -25,6 +25,14 @@ class PB8ConfigurationError(RuntimeError):
     """Raised when PB8 cannot validate or migrate a config."""
 
 
+def is_hsl_migration_error(error: Exception) -> bool:
+    """Recognize only the native expected legacy-HSL migration rejections."""
+    return isinstance(error, PB8ConfigurationError) and str(error).strip().startswith((
+        "pre-v8.6 HSL configuration requires explicit migration",
+        "legacy HSL has been removed; migrate this config with passivbot tool migrate-hsl and re-backtest before use",
+    ))
+
+
 class PB8RuntimeBusyError(PB8ConfigurationError):
     """Raised when a retryable PB8 update blocks config runtime access."""
 
@@ -473,9 +481,10 @@ def _call_migration_helper(operation: str, **payload) -> dict:
             "PB8 is being installed or updated. Retry this configuration operation when the update finishes."
         ) from exc
     except PB8ConfigurationError as exc:
-        _log(SERVICE, "PB8 persistent helper request failed", level="ERROR",
-             meta={"operation": operation, "error_type": type(exc).__name__,
-                   "duration_seconds": round(time.monotonic() - started, 3)})
+        if not is_hsl_migration_error(exc):
+            _log(SERVICE, "PB8 persistent helper request failed", level="ERROR",
+                 meta={"operation": operation, "error_type": type(exc).__name__,
+                       "duration_seconds": round(time.monotonic() - started, 3)})
         raise
     except (OSError, BrokenPipeError) as exc:
         _log(SERVICE, "PB8 persistent helper I/O failed", level="ERROR",

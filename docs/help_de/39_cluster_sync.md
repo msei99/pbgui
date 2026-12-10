@@ -25,6 +25,14 @@ Ein Cluster ist eine Gruppe von PBGui-Installationen, die einen replizierten Clu
 
 Jeder Node hat eine stabile `node_id`. Diese ID ändert sich nicht, wenn Hostname, IP-Adresse, SSH-Port, VPS-Manager-Name oder `pbname` geändert werden.
 
+Fehlen einem älteren lokalen Mitgliedschaftseintrag beide Hostbezeichnungen, ergänzt PBGui sie durch ein signiertes Metadaten-Update für genau diese lokale `node_id`. Rollen und Credential-Berechtigungen bleiben unverändert; unbekannte Remote-Nodes können diesen Rückfall nicht nutzen. Eine nachweislich gestoppte lokale PB9-Instanz lässt sich anschließend normal speichern oder löschen.
+
+Lokale PB9-Stoppprüfungen verwenden diese stabile ID auch nach einer Host-Umbenennung. Die PB8-/PB9-Veröffentlichungspfade liefern beim Ergänzen fehlender lokaler Bezeichnungen den aktuellen PBGui-Namen. Inaktive Mitgliedschaften werden durch diese Reparatur niemals wieder aktiviert.
+
+Das ausdrückliche Wiederanlegen eines gelöschten PB8-/PB9-Namens beginnt eine neue Config-Generation. Konflikte aus der Zeit vor dem Löschen werden nicht übernommen; tatsächlich konkurrierende Änderungen innerhalb der neuen Generation müssen weiterhin aufgelöst werden.
+
+Nach dem Update werden lokale Snapshots des älteren Reducers einmal automatisch neu aufgebaut. Ein bereits in einem signierten Checkpoint eingefrorener Konflikt bleibt erhalten: Prüfe seine Quellversionen und löse ihn durch ausdrückliches Speichern einer neuen Config-Version auf. Ein PBGui-Update schreibt keine signierte Historie um. Aktualisiere alle aktiven Replikate, damit dieselben Konfliktregeln gelten.
+
 ---
 
 ## Was Cluster Sync abdeckt

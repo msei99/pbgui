@@ -33,6 +33,7 @@ from file_lock import advisory_file_lock
 SERVICE = "ClusterState"
 
 SCHEMA_VERSION = 1
+MATERIALIZED_REDUCER_REVISION = 2
 CLUSTER_ID_PREFIX = "pbgui-cluster-"
 NODE_ID_PREFIX = "pbgui-node-"
 
@@ -328,6 +329,7 @@ def append_operation(
     actor: str | None = None,
     cluster_id: str | None = None,
     created_at: int | None = None,
+    local_pbname: str | None = None,
 ) -> dict[str, Any]:
     """Append one operation to the local oplog and return it."""
 
@@ -365,6 +367,7 @@ def append_operation(
                 identity,
                 keys.public_bundle(active_actor, str(identity.get("role") or "master")),
                 created_at=int(created_at if created_at is not None else time.time()),
+                local_pbname=local_pbname,
             )
         if operation_name in SIGNED_STATE_OPS | PB9_OPS or (
             checkpoint.get("active") is True and operation_name in V7_OPS | PB8_OPS | PB9_OPS | API_KEY_OPS
@@ -375,6 +378,7 @@ def append_operation(
                 identity,
                 keys.public_bundle(active_actor, str(identity.get("role") or "master")),
                 created_at=int(created_at if created_at is not None else time.time()),
+                local_pbname=local_pbname,
             )
         seq = _next_seq(paths, active_actor)
         operation = dict(payload or {})
@@ -397,6 +401,10 @@ def append_operation(
                 raise ClusterStateError("ADD_NODE must be a self-add by the local actor")
             assert keys is not None
             operation.update(keys.public_bundle(active_actor, str(identity.get("role") or "master")))
+            if not any(str(operation.get(field) or "").strip() for field in ("pbname", "hostname")):
+                hostname = str(local_pbname or identity.get("created_from_pbname") or "").strip()
+                if hostname:
+                    operation.update(pbname=hostname, hostname=hostname)
             operation.setdefault("membership_authorization", {"kind": "bootstrap"})
             operation.setdefault("state_replica", True)
             operation.setdefault("credential_protocol_version", 2)
@@ -452,6 +460,7 @@ def _ensure_local_crypto_membership(
     public_bundle: dict[str, str],
     *,
     created_at: int,
+    local_pbname: str | None = None,
 ) -> None:
     """Publish the local crypto bundle before its first signed operation."""
 
@@ -459,26 +468,31 @@ def _ensure_local_crypto_membership(
     node_id = str(identity["node_id"])
     trust = _load_membership_trust(paths.root, expected_cluster_id=cluster_id)
     current = trust.nodes.get(node_id)
-    if current and all(current.get(field) == public_bundle[field] for field in CRYPTO_PUBLIC_FIELDS):
+    hostname = str(local_pbname or identity.get("created_from_pbname") or "").strip()
+    keys_current = bool(current and all(current.get(field) == public_bundle[field] for field in CRYPTO_PUBLIC_FIELDS))
+    named = any(str((current or {}).get(field) or "").strip() for field in ("pbname", "hostname"))
+    missing_names = {field: hostname for field in ("pbname", "hostname")} if hostname and not named else {}
+    if keys_current and (not missing_names or current.get("enabled") is False
+                         or current.get("state_replica") is False):
         return
     if current is None and _membership_target_was_removed(paths, node_id):
         raise ClusterStateError("removed local node cannot publish credential operations")
     seq = _next_seq(paths, node_id)
     operation = {
-        **public_bundle,
+        **({} if keys_current else public_bundle),
         "schema_version": SCHEMA_VERSION,
         "cluster_id": cluster_id,
         "op_id": f"{node_id}:{seq:08d}",
         "actor": node_id,
         "seq": seq,
-        "op": "UPDATE_NODE_KEY" if current is not None else "ADD_NODE",
+        "op": ("UPDATE_NODE" if keys_current else "UPDATE_NODE_KEY") if current is not None else "ADD_NODE",
         "created_at": created_at,
         "node_id": node_id,
-        "role": str(identity.get("role") or "master"),
-        "state_replica": True,
-        "credential_protocol_version": 2,
-        "credential_capable": True,
     }
+    if not keys_current:
+        operation.update(role=str(identity.get("role") or "master"), state_replica=True,
+                         credential_protocol_version=2, credential_capable=True)
+    operation.update(missing_names)
     if current is None:
         operation["membership_authorization"] = {"kind": "bootstrap"}
     try:
@@ -774,6 +788,7 @@ def rebuild_materialized_state(cluster_root: Path, *, write: bool = True) -> dic
             # Publish last: a failed/partial replacement must never become current.
             _atomic_write_json(paths.root / "snapshot_commit.json", {
                 "schema_version": 1,
+                "reducer_revision": MATERIALIZED_REDUCER_REVISION,
                 "generation": uuid.uuid4().hex,
                 "history": history,
                 "snapshot_hash": _materialized_snapshot_hash(materialized),
@@ -974,6 +989,7 @@ def _read_committed_materialized_state(root: Path, *, optimistic: bool = False) 
     if (
         not isinstance(commit, dict)
         or commit.get("schema_version") != 1
+        or commit.get("reducer_revision") != MATERIALIZED_REDUCER_REVISION
         or commit.get("history") != history
     ):
         raise ClusterStateError("materialized snapshot history changed")
@@ -1710,6 +1726,11 @@ def _apply_pb8(
     if instance in tombstones:
         if op == "UPSERT_PB8_CONFIG" and operation.get("allow_tombstone_recreate") is True:
             tombstones.pop(instance, None)
+            # An explicit restore starts a new instance generation. Only its
+            # siblings may conflict; keep genuine conflicts within this epoch.
+            for key in list(parent_changes):
+                if key[0] == instance:
+                    del parent_changes[key]
         else:
             return
     current = dict(instances.get(instance, {"conflicted": False}))

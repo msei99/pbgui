@@ -24,6 +24,8 @@ Click the PBRun card on the Services overview (or use the sidebar) to open the d
 
 After a restart or first run, PBRun may log large `Change ignored_coins` / `Change approved_coins` updates. This is normal while dynamic coin lists are initialized from current mapping data.
 
+PB8 instances that are disabled or assigned to another host do not produce repeated assignment warnings. Invalid configurations assigned to this host still warn and remain blocked by the normal start checks.
+
 ## Troubleshooting quick checks
 
 - Confirm PBRun is running in Services

@@ -125,6 +125,8 @@ Jede Statusabfrage zur Wiederverbindung hat ein Zeitlimit von fünf Sekunden. Ei
 
 Vor dem Neustart beendet PBGui reine GET-Ereignisstreams, damit deren Keepalive-Verbindungen das Herunterfahren nicht verzögern. Credential-Prüfungen bleiben aktiv; unveränderte private Dateien behalten ihre Metadaten, damit gültige Scan-Ergebnisse wiederverwendet werden. KI-Aktionen werden weiterhin vor der Bereitschaft wiederhergestellt; nur das Aufräumen alter abgeschlossener Einträge läuft danach.
 
+Der von PBGui verwaltete API-Server beendet seine Lesestreams auch bei externen systemd-Stopps und SIGTERM vor dem Warten auf offene Verbindungen. So erschöpfen Ereignisstreams nicht das Zeitlimit für sauberes Herunterfahren. Unabhängige Bot-, Backtest- und Optimize-Prozesse behalten ihren eigenen Lebenszyklus.
+
 Beim API-Neustart dürfen bestehende Runtime-Lesezugriffe weiterlaufen; echte Installationen und Quellcode-Updates bleiben durch ihre exklusive Sperre ausgeschlossen. Unterbrochene Analysen werden vor konkurrierenden Controller-Warmups wiederhergestellt. Die Wiederherstellung genehmigter Aktionen bleibt Voraussetzung für die Bereitschaft.
 
 Beide Restart-Einstiege verwenden dieselbe laufende API-Instanz. Beim Herunterfahren erhalten neue GET-Abfragen vorübergehend 503 mit Retry-After; der Browser verbindet sich automatisch neu.

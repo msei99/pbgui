@@ -27,6 +27,8 @@ The basic live controls stay visible, as in PB8; Advanced Settings groups the re
 
 Long and short JSON reuse the shared editor. **With global defaults** displays inherited side settings; only changed values become explicit overrides. **Overrides only** shows the sparse authored side. Delete a property there to inherit it again. Unchanged defaults stay absent from the saved side, and existing explicit values remain pinned. Side activation is always explicit. The view selector is preserved on browser reload.
 
+For example, a global `risk.total_wallet_exposure_limit_ratio` of `2` applies to a side that omits that field. An explicit side value of `0` remains `0`. Opening an imported draft or saved instance and saving without editing the field preserves that distinction.
+
 Choose **Add PB9 Instance**, select an exchange account and edit the strategy, portfolio, global defaults and long/short overrides. The form reads the installed PB9 field registry and strategy metadata. An inherited side value remains inherited until you explicitly override it. Enable each intended side explicitly.
 
 Coin selections use PB8's shared catalog algorithm with the native PB9 resolver and existing local public market metadata. Normal coins appear once by name; exact identifiers distinguish genuinely ambiguous markets. Existing exact selections retain their identity. Apply Filters shares PB8's filter projection. Coin overrides are inline PB9 patches. File-backed overrides and external config references are rejected.

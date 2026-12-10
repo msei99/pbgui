@@ -148,7 +148,10 @@ def test_runv8_rejects_invalid_metadata_or_missing_api_user(
     monkeypatch.setattr(pbrun, "_log", lambda _service, message, **_kwargs: logs.append(message))
 
     assert runner.load() is False
-    assert expected in logs[-1]
+    if expected == "pbgui.enabled_on":
+        assert logs == []  # A deliberate assignment to another host is normal.
+    else:
+        assert expected in logs[-1]
 
 
 def test_runv8_rejects_symlinked_api_keys_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

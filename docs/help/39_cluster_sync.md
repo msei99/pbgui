@@ -25,6 +25,14 @@ A cluster is a group of PBGui installations that share one replicated cluster st
 
 Each node has a stable `node_id`. This ID does not change when the hostname, IP address, SSH port, VPS Manager name or `pbname` changes.
 
+If an older local membership record has neither host label, PBGui repairs its labels through a signed metadata update for that exact local `node_id`. Roles and credential permissions stay unchanged; unknown remote nodes cannot use this fallback. A verified stopped local PB9 instance can then be saved or deleted normally.
+
+Local PB9 stop checks use that stable ID even after a hostname change. The PB8/PB9 publication paths supply the current PBGui name when filling missing local labels. Inactive membership is never reactivated by this repair.
+
+Explicitly recreating a deleted PB8/PB9 name starts a new config generation. Conflicts from before deletion do not carry into it; genuinely competing changes within the new generation still require resolution.
+
+After the update, local cached snapshots from the older reducer are rebuilt automatically once. A conflict already frozen inside a signed checkpoint is preserved: inspect its source versions and resolve it through an explicit new config save. Updating PBGui does not rewrite signed history. Update all active replicas so they use the same conflict rules.
+
 ---
 
 ## What Cluster Sync covers

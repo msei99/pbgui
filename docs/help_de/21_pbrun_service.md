@@ -24,6 +24,8 @@ Klicke auf die PBRun-Kachel in der Services-Übersicht (oder nutze die Sidebar),
 
 Nach Restart oder Erststart können große `Change ignored_coins` / `Change approved_coins`-Logs erscheinen. Das ist normal, solange die dynamischen Coin-Listen aus den aktuellen Mapping-Daten initialisiert werden.
 
+Deaktivierte oder einem anderen Host zugewiesene PB8-Instanzen erzeugen keine wiederholten Zuweisungswarnungen. Ungültige Configs für diesen Host werden weiterhin gemeldet und durch die normalen Startprüfungen gesperrt.
+
 ## Schnelle Fehlersuche
 
 - Prüfen, ob PBRun in Services läuft

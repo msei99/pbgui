@@ -2202,6 +2202,34 @@ async def _shutdown_requested_restart() -> None:
     _api_restart_handoff_task = None
 
 
+class PBGuiUvicornServer(uvicorn.Server):
+    """Close API-owned read streams after listener close, before graceful drain."""
+
+    async def _wait_tasks_to_complete(self) -> None:
+        """Wake SSE clients before Uvicorn waits for connections and lifespan exit."""
+        global _api_shutdown_started
+        if not self.force_exit:
+            _api_shutdown_started = True
+            try:
+                _close_server_status_streams()
+                await _close_restart_reads()
+            except Exception as exc:
+                _log(SERVICE, f"[shutdown] read stream cleanup failed: {type(exc).__name__}", level="ERROR",
+                     meta={"traceback": traceback.format_exc()})
+        await super()._wait_tasks_to_complete()
+
+
+def _run_api_server(config) -> None:
+    """Retain Uvicorn's signal handling and nonzero startup-failure exit status."""
+    server = PBGuiUvicornServer(config)
+    try:
+        server.run()
+    except KeyboardInterrupt:
+        pass
+    if not server.started:
+        sys.exit(3)
+
+
 class PBApiServer:
     """
     FastAPI server daemon for PBGui.
@@ -2407,7 +2435,7 @@ if __name__ == "__main__":
 
     _setup_api_logging()
 
-    uvicorn.run(
+    config = uvicorn.Config(
         app,
         host=host,
         port=port,
@@ -2415,3 +2443,4 @@ if __name__ == "__main__":
         log_config=None,
         timeout_graceful_shutdown=10,
     )
+    _run_api_server(config)

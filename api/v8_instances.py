@@ -53,6 +53,7 @@ from master.cluster_capabilities import verified_capability_flags
 from pb8_config import (
     _runtime_fingerprint,
     PB8ConfigurationError,
+    is_hsl_migration_error,
     PB8MarketDataUnavailableError,
     PB8MarketRequestError,
     PB8RuntimeBusyError,
@@ -263,8 +264,7 @@ def _list_config(path: Path, fingerprint: tuple, generation: int) -> tuple[dict,
         config = load_pb8_config(path, use_cache=False)
         load_error = ""
     except Exception as exc:
-        local_hsl_migration = (isinstance(exc, PB8ConfigurationError)
-                              and "pre-v8.6 HSL configuration requires explicit migration" in str(exc))
+        local_hsl_migration = is_hsl_migration_error(exc)
         if not local_hsl_migration:
             _log(SERVICE, f"PB8 loader could not canonicalize live config '{path.parent.name}': {exc}", level="WARNING")
             deadline = time.monotonic() + _LIST_ERROR_TTL_SECONDS
@@ -954,10 +954,21 @@ def _host_node_mapping(hostname: str) -> str:
         return node_id
 
 
-def _ensure_node_record(node_id: str, hostname: str, role: str, identity: dict[str, Any]) -> None:
+def _ensure_node_record(node_id: str, hostname: str, role: str, identity: dict[str, Any],
+                        *, cluster_root: Path | None = None) -> None:
     """Publish local membership or a non-replica remote inventory placeholder."""
 
-    if node_id in _cluster_nodes():
+    root = cluster_root if cluster_root is not None else _cluster_root()
+    current = _cluster_nodes(root).get(node_id)
+    if current is not None:
+        # Only our stable local identity can bind missing local host labels.
+        # Never reinterpret an unknown remote node as this master.
+        if (node_id == str(identity["node_id"]) and current.get("enabled") is not False
+                and current.get("state_replica") is not False):
+            named = any(str(current.get(field) or "").strip() for field in ("pbname", "hostname"))
+            missing = {} if named else {"pbname": hostname, "hostname": hostname}
+            if missing:
+                append_operation(root, "UPDATE_NODE", {"node_id": node_id, **missing}, local_pbname=hostname)
         return
     payload = {
         "node_id": node_id,
@@ -968,9 +979,9 @@ def _ensure_node_record(node_id: str, hostname: str, role: str, identity: dict[s
         "sync_enabled": role == "master",
     }
     if node_id == str(identity["node_id"]):
-        append_operation(_cluster_root(), "ADD_NODE", payload)
+        append_operation(root, "ADD_NODE", payload, local_pbname=hostname)
     else:
-        append_node_placeholder(_cluster_root(), payload)
+        append_node_placeholder(root, payload)
 
 
 def _assigned_cluster_node(enabled_on: str, identity: dict[str, Any]) -> tuple[str, str, str]:

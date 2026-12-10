@@ -125,6 +125,8 @@ Each reconnect status request has a five-second deadline; an unanswered request 
 
 Restart closes disposable GET event streams before the API drains connections. Credential checks still run; unchanged private files retain their metadata so valid scan evidence can be reused. AI action recovery remains mandatory before readiness; only retention cleanup of terminal records runs afterward.
 
+The PBGui-managed API server also closes its read streams before draining connections on external systemd stops and SIGTERM. This prevents open event streams from exhausting the graceful-shutdown timeout. Independent bot, backtest and optimization processes retain their own lifecycles.
+
 API restart uses a shared source-read barrier: background config reads can continue, while real installations and source updates retain their exclusive barrier. Interrupted analysis recovery runs before unrelated controller warmups; approved-action replay still completes before readiness.
 
 Both restart entry points use the live API instance. While an accepted restart drains connections, new GET polls receive a temporary 503 with Retry-After; the browser reconnects automatically.
