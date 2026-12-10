@@ -6,6 +6,8 @@
 
 ## Fixed
 
+- PB9 Backtest results: apply the 256 MiB equity display budget to the timestamp and USD columns actually loaded, rather than also counting unused BTC, cash and strategy columns. Long valid runs can reappear from existing result files without re-backtesting or clearing the index; requested arrays retain size, storage, clock and value validation.
+
 - Advance the recommended PB9 source and its verified immutable Cloud worker together to PR #2440 merge `bb93d8d`. USD-only runs can use optional BTC references; BTC-funded requirements remain strict. The published worker passed source/Rust identity checks, synthetic strategy and pipeline checks, and 62 targeted upstream regressions offline; no physical GPU test was run. Existing rentals retain their original image/revision pair.
 
 ## Diagnostics

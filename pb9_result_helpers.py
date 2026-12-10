@@ -11,6 +11,9 @@ import numpy as np
 from fastapi import HTTPException
 from pb9_result_records import result_config_view
 
+_EQUITY_COLUMNS = ('timestamp_ms', 'usd_total_balance', 'usd_total_equity')
+_MAX_EQUITY_DISPLAY_BYTES = 256 * 1024 * 1024
+
 
 def load_equity_arrays(path):
     """Read bounded native numeric artifacts without following a file symlink."""
@@ -23,11 +26,15 @@ def load_equity_arrays(path):
             if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
                 raise HTTPException(422, 'Expected a regular PB9 equity artifact')
             with zipfile.ZipFile(stream) as archive:
-                if sum(item.file_size for item in archive.infolist()) > 256 * 1024 * 1024:
+                # NPZ columns are loaded lazily. Optional BTC/cash/strategy
+                # columns can make a long native run large without increasing
+                # the memory used by this USD-only projection.
+                names = ('schema_version', *_EQUITY_COLUMNS)
+                members = [archive.getinfo(name + '.npy') for name in names]
+                if sum(member.file_size for member in members) > _MAX_EQUITY_DISPLAY_BYTES:
                     raise HTTPException(413, 'PB9 equity artifact exceeds display limit')
                 # Verify declared array storage before numpy allocates from an untrusted header.
-                for name in ('schema_version', 'timestamp_ms', 'usd_total_balance', 'usd_total_equity'):
-                    member = archive.getinfo(name + '.npy')
+                for name, member in zip(names, members):
                     with archive.open(member) as value:
                         version = np.lib.format.read_magic(value)
                         reader = {(1, 0): np.lib.format.read_array_header_1_0,
@@ -45,7 +52,7 @@ def load_equity_arrays(path):
             with np.load(stream, allow_pickle=False) as archive:
                 if archive['schema_version'].shape != () or int(archive['schema_version']) != 1:
                     raise HTTPException(422, 'Unsupported native PB9 equity schema')
-                arrays = [archive[key] for key in ('timestamp_ms', 'usd_total_balance', 'usd_total_equity')]
+                arrays = [archive[key] for key in _EQUITY_COLUMNS]
     except (OSError, ValueError, KeyError, zipfile.BadZipFile) as exc:
         raise HTTPException(422, 'Invalid native PB9 equity artifact') from exc
     times, balance, equity = arrays

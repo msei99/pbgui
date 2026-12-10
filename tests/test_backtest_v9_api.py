@@ -313,6 +313,43 @@ def test_native_npz_equity_preserves_real_timestamps_and_quantities(native):
     assert 'usd_total_equity' in csv
 
 
+def test_long_result_returns_after_reader_fix_without_rerun_or_cache_clear(native, monkeypatch):
+    """A skipped large native archive is rediscovered from unchanged result files."""
+    import zipfile
+    import pb9_result_helpers as helpers
+    source, _, _ = native
+    source['backtest'].update(start_date='2016-01-01', end_date='2024-01-01', starting_balance=1000.)
+    directory = bt._root('results') / 'sample/job/combined/run'
+    directory.mkdir(parents=True)
+    bt._write(directory / 'config.json', source)
+    bt._write(directory / 'analysis.json', {})
+    path = directory / 'balance_and_equity.npz'
+    np.savez_compressed(path, schema_version=np.int64(1),
+        timestamp_ms=np.array([1451606400000, 1577836800000, 1704067200000], dtype=np.int64),
+        usd_total_balance=np.array([1000., 1050., 1100.]), usd_total_equity=np.array([1000., 1051., 1101.]),
+        strategy_equity=np.array([1000., 1051., 1101.]),
+        btc_total_equity=np.full(3, np.nan), btc_total_balance=np.full(3, np.nan),
+        usd_cash_wallet=np.full(3, 1000.), btc_cash_wallet=np.zeros(3))
+    originals = {item.name: item.read_bytes() for item in directory.iterdir()}
+    with zipfile.ZipFile(path) as archive:
+        required = sum(archive.getinfo(name + '.npy').file_size for name in
+                       ('schema_version', 'timestamp_ms', 'usd_total_balance', 'usd_total_equity'))
+        assert sum(member.file_size for member in archive.infolist()) > required
+    monkeypatch.setattr(helpers, '_MAX_EQUITY_DISPLAY_BYTES', required - 1)
+    assert operation('results')['results'] == []
+    monkeypatch.setattr(helpers, '_MAX_EQUITY_DISPLAY_BYTES', required)
+    rows = operation('results')['results']
+    assert len(rows) == 1
+    assert rows[0]['start_date'] == '2016-01-01'
+    assert rows[0]['final_balance'] == 1100.
+    assert rows[0]['final_equity'] == 1101.
+    assert rows[0]['gain'] == pytest.approx(1.101)
+    assert operation('results')['results'][0]['path'] == str(directory)
+    csv = operation('equity', path=str(directory.relative_to(bt._root('results'))))['csv']
+    assert '2024-01-01T00:00:00+00:00,1100.0,1101.0' in csv
+    assert originals == {item.name: item.read_bytes() for item in directory.iterdir()}
+
+
 def test_results_cannot_follow_links_outside_native_root(native,tmp_path):
     """A managed result symlink cannot expose unrelated local files."""
     root=bt._root('results');root.mkdir(parents=True)
