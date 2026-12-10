@@ -199,6 +199,10 @@ _server_restart_task = None
 _server_restart_request = {}
 _read_stream_owner = ReadStreamOwner()
 _api_shutdown_started = False
+# #536: set in lifespan shutdown so long-lived SSE generators exit cleanly
+# instead of hanging until Uvicorn force-cancels them. Bound to the running
+# loop in _lifespan startup (see there).
+_api_shutdown_event: asyncio.Event | None = None
 
 
 def _api_restart_pending() -> bool:
@@ -948,8 +952,9 @@ async def _lifespan(app: FastAPI):
     """FastAPI lifespan: startup and graceful shutdown of VPS monitoring."""
     from credential_process_registry import ProcessCapabilityHeartbeat
 
-    global _vps_monitor, _vps_monitor_in_process, _api_shutdown_started
+    global _vps_monitor, _vps_monitor_in_process, _api_shutdown_started, _api_shutdown_event
     _api_shutdown_started = False
+    _api_shutdown_event = asyncio.Event()
     _start_restart_reads()
     capability_heartbeat = ProcessCapabilityHeartbeat(Path(PBGDIR), SERVICE)
     capability_heartbeat.__enter__()
@@ -1104,6 +1109,15 @@ async def _lifespan(app: FastAPI):
         yield  # app runs here
     finally:
         _api_shutdown_started = True
+        # #536: signal SSE/streaming generators FIRST so they exit cleanly
+        # instead of hanging until Uvicorn force-cancels them (16 tracebacks).
+        if _api_shutdown_event is not None:
+            _api_shutdown_event.set()
+        for _queue, _loop in list(_sse_subscribers):
+            try:
+                _loop.call_soon_threadsafe(_queue.put_nowait, _SSE_CLOSE)
+            except Exception:
+                pass
         await _shutdown_requested_restart()
         await _close_restart_reads()
         for task in lifecycle_tasks:
@@ -1873,8 +1887,23 @@ async def server_status_stream(session: SessionToken = Depends(require_auth)):
             while True:
                 force_send = False
                 try:
-                    # wait for change notification (or 25s keepalive)
-                    notification = await asyncio.wait_for(queue.get(), timeout=25)
+                    # Wait for change notification (or lifespan shutdown, #536),
+                    # with a 25s keepalive cap so shutdown is never missed
+                    # even if the close sentinel races the queue.
+                    waiters = {asyncio.create_task(queue.get())}
+                    if _api_shutdown_event is not None:
+                        waiters.add(asyncio.create_task(_api_shutdown_event.wait()))
+                    done, _pending = await asyncio.wait(
+                        waiters, timeout=25, return_when=asyncio.FIRST_COMPLETED
+                    )
+                    for w in waiters:
+                        if not w.done():
+                            w.cancel()
+                    if _api_shutdown_event is not None and _api_shutdown_event.is_set():
+                        return
+                    if not done:
+                        raise asyncio.TimeoutError
+                    notification = next(iter(done)).result()
                     if notification is _SSE_CLOSE:
                         return
                     force_send = True
