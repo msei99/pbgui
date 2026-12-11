@@ -13,7 +13,7 @@ from logging_helpers import human_log as _log
 
 from pb7_config import load_pb7_config, save_pb7_config
 from pb9_config import (PB9CancelSignal, PB9ConfigError, get_pb9_optimize_metadata,
-                        validate_pb9_document, get_pb9_optimize_effective,
+                        validate_pb9_document, validate_pb9_result_documents, get_pb9_optimize_effective,
                         get_pb9_optimize_cloud_plan)
 from pb9_config_storage import PB9FileContext
 from pb9_runtime import inspect_pb9_runtime
@@ -108,6 +108,17 @@ class NativeOptimizeAdapter:
         if checked['pbgui'] is not None:
             source['pbgui'] = checked['pbgui']
         return source
+
+    def result_configs(self, records):
+        """Use one import lifetime per bounded batch while keeping per-record native checks."""
+        checked = validate_pb9_result_documents(records,*self.options(),cancel_event=self.stop_flag())
+        result = []
+        for item in checked:
+            source = item['config']
+            if item['pbgui'] is not None:
+                source['pbgui'] = item['pbgui']
+            result.append(source)
+        return result
 
     def _workload_context(self):
         """Invalidate display estimates when the selected native defaults/source change."""

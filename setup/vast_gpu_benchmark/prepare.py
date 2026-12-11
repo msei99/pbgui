@@ -60,7 +60,8 @@ def benchmark_configs(source: dict, iterations: int, seed: int, *, gpu_adg_objec
     return cases
 
 
-def select_shards(config: dict, market_root: Path, mapping_root: Path, *, warmup_minutes=None) -> list[tuple[Path, Path]]:
+def select_shards(config: dict, market_root: Path, mapping_root: Path, *, warmup_minutes=None,
+                  require_btc_reference=True) -> list[tuple[Path, Path]]:
     """Export the suite's complete mapped market pool, including BTC and warmup.
 
     PB8 preloads shared datasets before applying scenario selections. Include all
@@ -69,6 +70,8 @@ def select_shards(config: dict, market_root: Path, mapping_root: Path, *, warmup
     """
     from vast_scenarios import scenario_plan
 
+    if type(require_btc_reference) is not bool:
+        raise ValueError("BTC reference policy must be explicit")
     bt = config["backtest"]
     if config.get("coin_overrides") or bt.get("market_settings_sources"):
         raise ValueError("Cloud export does not package per-coin or market-settings overrides")
@@ -81,9 +84,11 @@ def select_shards(config: dict, market_root: Path, mapping_root: Path, *, warmup
     if not isinstance(approved, dict) or any(not isinstance(approved.get(side), list) for side in ("long", "short")):
         raise ValueError("Explicit approved coin lists are required")
     coins = {"BTC"}
+    traded_coins = set()
     exchanges = set(bt["exchanges"])
     for context in contexts:
         coins.update(context['coins'])
+        traded_coins.update(context['coins'])
         exchanges.update(context['exchanges'])
     exchanges.update(sources.values())
     selected, available = {}, {}
@@ -122,12 +127,14 @@ def select_shards(config: dict, market_root: Path, mapping_root: Path, *, warmup
             consumers = [context['label'] for context in contexts if coin in context['coins'] and exchange in context['exchanges']]
             label = ', '.join(consumers) or ('BTC reference' if coin == 'BTC' else 'Shared suite dataset')
             if not shards:
+                if coin == 'BTC' and not require_btc_reference and coin not in traded_coins:
+                    continue
                 raise ValueError(f"{label}: no local OHLCV files for {exchange}/{coin} ({symbol_value}) in {first_day} through {last_day}, including warmup. Download 1m history in Market Data before queueing.")
             available.setdefault(coin, set()).add(exchange)
             for shard in shards:
                 destination = Path(exchange) / "1m" / symbol / shard.name
                 selected[destination] = contained_file(market_root, shard)
-    for exchange in exchanges:
+    for exchange in exchanges if require_btc_reference else ():
         if exchange not in available.get('BTC', set()):
             raise ValueError(f"BTC reference: Missing or ambiguous {quote_currency(exchange)} perpetual mapping for {exchange}/BTC")
     for context in contexts:

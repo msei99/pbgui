@@ -18,6 +18,7 @@ SERVICE = "PB9ConfigHelper"
 MAX_REQUEST_BYTES = 16384
 MAX_VALIDATION_BYTES = 1024 * 1024
 MAX_RESPONSE_BYTES = 2 * 1024 * 1024
+RESULT_BATCH_SIZE = 32
 INCOMPATIBLE_PB9_MESSAGE = (
     "This PB9 development config uses the retired pre-PR #2318 risk layout. "
     "It is kept unchanged and cannot be started or resumed. A disabled, stopped instance "
@@ -605,12 +606,45 @@ def _cloud_export_plan(prepared):
     return {'data_plans':plans}
 
 
+def _result_batch(documents, src, schema):
+    """Apply the single-result reader and canonical validator with one import lifetime."""
+    try:
+        loader = importlib.import_module('config.load')
+        records = importlib.import_module('config.result_records')
+        load_file, records_file = _module_path(loader,src), _module_path(records,src)
+    except _HelperError:
+        raise
+    except Exception as exc:
+        raise _HelperError('native_validation_failed',stage='native_import') from exc
+    configs = []
+    for document in documents:
+        try:
+            authored = records.extract_result_config(document)
+            check_inline_config(authored,schema.CONFIG_SCHEMA_VERSION,allow_inline_overrides=True)
+            prepared = loader.prepare_config(deepcopy(authored),base_config_path='',verbose=False,
+                                             target='canonical',runtime=None)
+            if not isinstance(prepared,dict) or prepared.get('config_version') != schema.CONFIG_SCHEMA_VERSION:
+                raise _HelperError('runtime_identity_mismatch')
+        except _HelperError:
+            raise
+        except (ValueError,TypeError,KeyError) as exc:
+            try:
+                issue = _validation_issue(exc,schema.get_expanded_config_prototype())
+            except Exception:
+                issue = None
+            raise _HelperError('native_config_rejected',validation_issue=issue) from exc
+        except Exception as exc:
+            raise _HelperError('native_validation_failed',stage='config_prepare') from exc
+        configs.append(deepcopy(authored))
+    return {'configs':configs,'load_module_file':load_file,'result_records_module_file':records_file}
+
+
 def handle(request: dict) -> dict:
     """Return templates or validate in-memory native configs, never save user configs."""
     if not isinstance(request, dict) or not isinstance(request.get("operation"), str):
         raise _HelperError("invalid_request")
     required = {"operation", "pb9_dir", "config_schema", "package_version"}
-    if isinstance(request, dict) and request.get("operation") in {"validate", "validate_live", "validate_backtest", "validate_optimize", "optimize_cloud_plan", "optimize_effective", "result_config", "migrate_v8", "ohlcv_preflight", "ohlcv_start_dates"}:
+    if isinstance(request, dict) and request.get("operation") in {"validate", "validate_live", "validate_backtest", "validate_optimize", "optimize_cloud_plan", "optimize_effective", "result_config", "result_configs", "migrate_v8", "ohlcv_preflight", "ohlcv_start_dates"}:
         required.add("config")
     if request.get("operation") in {"ohlcv_preflight", "ohlcv_start_dates", "market_identifiers"}:
         required.update({"work_dir", "metadata_roots"})
@@ -628,14 +662,17 @@ def handle(request: dict) -> dict:
                 or any(not isinstance(root, str) or not Path(root).is_absolute()
                        or len(root) > 4096 or any(ord(char) < 32 for char in root) for root in roots)):
             raise _HelperError("invalid_request")
-    if not isinstance(request["operation"], str) or request["operation"] not in {"template", "metadata", "optimize_metadata", "validate", "validate_live", "validate_backtest", "validate_optimize", "optimize_cloud_plan", "optimize_effective", "result_config", "migrate_v8", "ohlcv_preflight", "ohlcv_start_dates", "market_identifiers"} or any(
+    if not isinstance(request["operation"], str) or request["operation"] not in {"template", "metadata", "optimize_metadata", "validate", "validate_live", "validate_backtest", "validate_optimize", "optimize_cloud_plan", "optimize_effective", "result_config", "result_configs", "migrate_v8", "ohlcv_preflight", "ohlcv_start_dates", "market_identifiers"} or any(
         not isinstance(request[key], str) or not request[key]
         for key in ("pb9_dir", "config_schema", "package_version")
     ):
         raise _HelperError("invalid_request")
-    if request["operation"] == "result_config":
+    if request["operation"] in {"result_config", "result_configs"}:
         _require_json_value(request["config"])
-        if not isinstance(request["config"], dict):
+        value = request['config']
+        if (request['operation']=='result_configs' and (not isinstance(value,list) or not 1<=len(value)<=RESULT_BATCH_SIZE
+                or any(not isinstance(item,dict) for item in value))
+                or request['operation']=='result_config' and not isinstance(value,dict)):
             raise _HelperError("invalid_config")
     elif request["operation"] in {"validate", "validate_live", "validate_backtest", "validate_optimize", "optimize_cloud_plan", "optimize_effective", "ohlcv_preflight", "ohlcv_start_dates"}:
         check_inline_config(request["config"], request["config_schema"],
@@ -713,7 +750,11 @@ def handle(request: dict) -> dict:
                 raise _HelperError("native_metadata_failed", stage='metadata') from exc
             return {**result, "config_schema": schema_version, "package_version": package_version,
                     "schema_module_file": schema_file, "version_module_file": version_file}
-        if request["operation"] in {"validate", "validate_live", "validate_backtest", "validate_optimize", "optimize_cloud_plan", "optimize_effective", "result_config"}:
+        if request['operation']=='result_configs':
+            return {**_result_batch(request['config'],src,schema), 'valid':True,
+                    'config_schema':schema_version,'package_version':package_version,
+                    'schema_module_file':schema_file,'version_module_file':version_file}
+        if request["operation"] in {"validate", "validate_live", "validate_backtest", "validate_optimize", "optimize_cloud_plan", "optimize_effective", "result_config", "result_configs"}:
             try:
                 loader = importlib.import_module("config.load")
                 load_file = _module_path(loader, src)
@@ -801,7 +842,7 @@ def main() -> int:
     except Exception as exc:
         # The PBGui owner logs this fixed error code, never native exception data.
         operation = request.get("operation") if isinstance(request, dict) else None
-        code = "native_validation_failed" if isinstance(operation, str) and operation in {"validate", "validate_live", "validate_backtest", "validate_optimize", "optimize_cloud_plan", "optimize_effective", "result_config"} else "native_template_failed"
+        code = "native_validation_failed" if isinstance(operation, str) and operation in {"validate", "validate_live", "validate_backtest", "validate_optimize", "optimize_cloud_plan", "optimize_effective", "result_config", "result_configs"} else "native_template_failed"
         response = {"ok": False, "error_code": code}
         response['diagnostic'] = _failure_diagnostic(exc, 'operation')
     try:

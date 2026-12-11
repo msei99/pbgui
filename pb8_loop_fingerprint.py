@@ -12,10 +12,30 @@ SERVICE = 'PB8Loop'
 class FingerprintUnavailable(ValueError):
     """An unavailable input is not proof that the reviewed input changed."""
 
-    def __init__(self, code, message):
+    def __init__(self, code, message, *, diagnostic=None):
         """Keep a machine-readable, retryable failure separate from changed input."""
         super().__init__(message)
         self.code = code
+        self.diagnostic = diagnostic or {}
+
+
+def planning_failure(exc, stage):
+    """Describe failed input admission without exposing arbitrary exception/config contents."""
+    message = str(exc)
+    issue, advice = 'input_planning_failed', 'Check the native data plan and local Market Data inputs.'
+    if message.startswith('Missing Market Data mapping for '):
+        issue, advice = 'mapping_missing', 'Required exchange mappings are missing from Market Data.'
+    elif message.startswith(('Invalid mapping for ', 'Expected a market mapping list for ')):
+        issue, advice = 'mapping_invalid', 'Required exchange mappings are invalid in Market Data.'
+    elif ': no local OHLCV files for ' in message:
+        issue, advice = 'history_missing', 'Download the required training and warmup history in Market Data.'
+    elif message.startswith('BTC reference:'):
+        issue, advice = 'btc_reference_missing', 'This data plan requires mapped BTC reference history.'
+    elif message.startswith(('Missing or ambiguous ', 'Invalid market symbol mapping:')) or ': Missing or ambiguous mapped perpetual data for ' in message:
+        issue, advice = 'market_unresolved', 'Required trading markets could not be resolved from Market Data mappings.'
+    diagnostic = {'stage': stage, 'issue': issue}
+    return FingerprintUnavailable('input_unavailable',
+        f'PB9 training data could not be verified ({stage}: {issue}). {advice}', diagnostic=diagnostic)
 
 
 def file_identity(value):

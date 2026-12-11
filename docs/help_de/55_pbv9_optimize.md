@@ -505,6 +505,20 @@ die Wiederaufnahme mit einer Erklärung. Doppelte Anfragen verwenden denselben
 wartenden Folgelauf. **Continue** bleibt die getrennte Option für einen bereits
 qualifizierten exakten Checkpoint.
 
+Die Eingabeprüfung übernimmt bereits nativ angewendete PB9-Szenarien mit ihren
+Overrides, Daten und Coins; diese werden nicht nochmals als PB8-Szenarien
+interpretiert. Lokale PB9-Loops mit reinem USD-Kapital benötigen keine optionalen
+BTC-Referenzdateien. Als Handelscoin oder für BTC-Sicherheiten bleibt BTC
+erforderlich, ebenso die Trainings- und Warmup-Historie aller Handelsmärkte.
+Vorhandene Referenzdateien bleiben im Fingerprint enthalten. Fehlgeschlagene
+Prüfungen nennen die Planungsstufe und einen begrenzten Fehlergrund, etwa fehlende
+Mappings oder Historie. Sie legen keinen Queue-Eintrag an und starten alte Läufe
+nicht automatisch neu.
+
+Nach einem abgeschlossenen Optimizer liest PBGui die gespeicherten Kandidaten und
+prüft ihre nativen Configs in begrenzten Gruppen, bevor die KI auswählt. Dabei werden
+keine weiteren Backtests gestartet; CPU-Validierungen folgen erst nach der Auswahl.
+
 **Queue Selected** zeigt sofort den Schritt zur KI-Auswahl/Vorbereitung und die
 verstrichenen Sekunden während der nativen Prüfung. Bei Erfolg öffnet sich
 **AI Loops Queue** mit den neuen Einträgen ausgewählt; **Start Selected** startet

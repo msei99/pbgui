@@ -131,9 +131,10 @@ def test_native_fingerprint_excludes_only_gui_metadata(tmp_path, monkeypatch, in
             {'backtest': {'start_date': '2026-09-02', 'end_date': '2026-09-03'}, 'warmup_minutes': minutes}
             for minutes in (60, 120)]}
 
-    def select(plan, root, coindata, *, warmup_minutes):
+    def select(plan, root, coindata, *, warmup_minutes, require_btc_reference):
         """Both scenario plans share one shard, which must be fingerprinted only once."""
         from vast_history import history_window
+        assert require_btc_reference is False
         assert history_window(plan, [], warmup_minutes=warmup_minutes) == ('2026-09-01', '2026-09-03')
         calls.append(warmup_minutes)
         return [(source, Path(source.name))]

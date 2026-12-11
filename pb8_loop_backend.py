@@ -164,7 +164,7 @@ class LoopBackend:
 
     def fingerprint(self, config):
         """Track verified runtime and native training values without mutable ZIP metadata."""
-        from pb8_loop_fingerprint import FingerprintUnavailable, candle_digest, native_ranges, open_candles, file_identity
+        from pb8_loop_fingerprint import FingerprintUnavailable, candle_digest, native_ranges, open_candles, file_identity, planning_failure
         opt = self.profile.api()
         runtime = opt.pb8_runtime_status()
         if not runtime.get('ready'):
@@ -175,6 +175,7 @@ class LoopBackend:
         from market_data import get_market_data_root_dir
         from setup.vast_gpu_benchmark.prepare import select_shards
         ranges = {}
+        stage = 'native_plan'
         try:
             if self.profile.native:
                 from pb9_config import get_pb9_optimize_cloud_plan
@@ -183,8 +184,17 @@ class LoopBackend:
                 plans = get_pb9_optimize_cloud_plan(plan_config, *opt.native.options(), cancel_event=opt.native.stop_flag())['data_plans']
                 shards = []
                 for plan in plans:
+                    # The native helper has already applied every scenario to
+                    # its own data plan. Replaying the retained native patches
+                    # through the PB8 shard planner rejects valid PB9 paths.
+                    plan = copy.deepcopy(plan)
+                    plan['backtest'].update(suite_enabled=False, scenarios=[])
+                    stage = 'native_windows'
                     requests = native_ranges(plan)
-                    selected = select_shards(plan, Path(get_market_data_root_dir()), self.root / 'data/coindata', warmup_minutes=[plan['warmup_minutes']])
+                    stage = 'shard_selection'
+                    selected = select_shards(plan, Path(get_market_data_root_dir()), self.root / 'data/coindata',
+                                             warmup_minutes=[plan['warmup_minutes']],
+                                             require_btc_reference=plan['backtest'].get('btc_collateral_target_ratio', 0) > 0)
                     for path, relative in selected:
                         windows = [(item['start_ts'], item['end_ts']) for item in requests
                                    if relative.parts[0] in item['reference_exchanges']]
@@ -198,9 +208,11 @@ class LoopBackend:
             files = shards
         except (ValueError, OSError, KeyError) as exc:
             from logging_helpers import human_log
-            human_log(SERVICE, f'Loop data fingerprint unavailable: {type(exc).__name__}', level='WARNING')
+            failure = planning_failure(exc, stage) if self.profile.native else None
+            human_log(SERVICE, f'Loop data fingerprint unavailable: {type(exc).__name__}', level='WARNING',
+                      meta=failure.diagnostic if failure else {})
             if self.profile.native:
-                raise FingerprintUnavailable('input_unavailable', 'PB9 training data could not be verified; waiting before launch') from exc
+                raise failure from exc
             root = Path(get_market_data_root_dir())
             files = sorted(((path, path.relative_to(root)) for path in root.rglob('*')
                             if path.is_file() and not path.is_symlink() and path.suffix in {'.npy', '.npz', '.json', '.csv'}),
@@ -398,7 +410,8 @@ class LoopBackend:
         try:
             fingerprint = self.fingerprint(record['initial_config'])
         except FingerprintUnavailable as exc:
-            details = {'code': exc.code, 'retryable': True, 'operation': job.get('operation'), 'message': str(exc)}
+            details = {'code': exc.code, 'retryable': True, 'operation': job.get('operation'), 'message': str(exc),
+                       **exc.diagnostic}
             def waiting(current):
                 if current.get('fingerprint_check') != details:
                     current.update(fingerprint_check=details, last_error=str(exc))
@@ -639,7 +652,7 @@ class LoopBackend:
             first = opt._all_results_first(directory / 'all_results.bin')
             if first:
                 artifacts.append(('all_results.bin', first))
-        result = []
+        result, prepared_artifacts = [], []
         for artifact, data in artifacts:
             proof = None
             if protected:
@@ -652,7 +665,16 @@ class LoopBackend:
             from pb8_loop_metrics import native_metric_evidence
             suite_metrics, labels = opt._suite_metric_payload(data)
             metric_evidence = native_metric_evidence(record, data, suite_metrics, labels, summary, job['config'])
-            config = opt.native.result_config(data) if self.profile.native else {key: copy.deepcopy(data.get(key, job['config'].get(key))) for key in job['config']}
+            prepared_artifacts.append((artifact,data,proof,summary,suite_metrics,labels,metric_evidence))
+        if self.profile.native:
+            configs = opt.native.result_configs([item[1] for item in prepared_artifacts])
+            if len(configs) != len(prepared_artifacts):
+                from pb9_config import PB9ConfigError
+                raise PB9ConfigError('invalid_response')
+        else:
+            configs = [{key:copy.deepcopy(item[1].get(key,job['config'].get(key))) for key in job['config']}
+                       for item in prepared_artifacts]
+        for (artifact,data,proof,summary,suite_metrics,labels,metric_evidence),config in zip(prepared_artifacts,configs):
             candidate_id = 'c_' + digest([job['operation'], artifact])[:24]
             result.append({'id': candidate_id, 'optimizer_job': job['operation'], 'config': config,
                            'overrides': job['overrides'], **metric_evidence,

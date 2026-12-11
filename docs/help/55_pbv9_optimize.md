@@ -467,6 +467,9 @@ allowance and review the candidate count and limits. Confirmation creates a link
 waiting entry in **AI Loops Queue**; **Start Selected** starts it separately. It must
 finish a fresh, comparable baseline before selecting candidates for new CPU validation.
 The completed optimizer does not need to run again for this recovered round.
+After an optimizer completes, PBGui reads its saved candidates and validates their
+native configs in bounded groups before AI selection. This processing does not run
+additional backtests; CPU validation begins only after the candidate selection step.
 Previous measurements stay explicitly historical; the original run and its user-only
 reports are preserved. Recovery requires the same PB9 commit as the completed optimizer.
 Missing artifacts, a changed review, or an uncollected source block recovery with an
@@ -488,6 +491,14 @@ approval is still required; a failed start is never retried automatically.
 Loop dataset fingerprints use native PB9 data plans without PBGui-only metadata.
 Each plan's native warmup is passed to the shared daily-shard reader in its
 expected list format; shared scenario shards are fingerprinted only once.
+The native planner has already applied each scenario's overrides, dates and coin
+selection; input verification does not replay those patches through PB8.
+USD-only local PB9 Loops may proceed without optional BTC reference shards.
+BTC selected for trading or required for collateral, and every selected trading
+market's training/warmup history, remain mandatory. Existing reference shards
+remain part of the fingerprint. A failed admission reports its planning stage
+and a bounded issue such as missing mappings or history; it creates no queued
+run and does not automatically restart an older run.
 
 Automatic training-date lookup passes the selected coins as inline native
 `bot.long/short.universe` lists and enables the sides selected by Direction.

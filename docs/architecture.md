@@ -42,6 +42,17 @@ current policy independently. No background task or native job ownership is adde
 
 ## Local monitoring and checkpoint verification
 
+PB9 Loop candidate import uses ordered native result batches of at most 32 records,
+also bounded by the existing helper request/response byte limits. A helper imports
+the selected native reader/loader once and applies the same canonical validation to
+every document. Source/schema checks, sparse authored values and separate GUI
+metadata remain intact. Holdout/metric eligibility is resolved before batching;
+the Loop publishes no candidate cohort until all batches have succeeded. Large
+single documents retain the original request path. No helper or validation cache
+outlives its operation; cancellation, deadlines, process-group reaping and output
+limits remain owned by the existing transport. Final job launch validation is
+independent and unchanged.
+
 PB9 Local GPU re-baseline recovery has an owner-scoped, read-only preview and a
 digest-bound confirmation. Retained optimizer outputs supply unvalidated proposals,
 not new comparison evidence. A cross-process source lock publishes one linked child
@@ -90,6 +101,7 @@ authorization cache; subsequent calls validate their own inputs again.
 - Optional PB8 workload labels inspect bounded, contained, already-prepared snapshot metadata without normalizing through a bot helper. This reader never supplies an execution or editable configuration; unknown schemas and unresolved selections remain unknown. PB9 retains its source-owned native estimator. History deletion can release an unstarted job's stale lease reference only when its exact worker is terminal, its rental deletion is verified and it owns no active job; display and locked batch persistence share that predicate.
 - Vast performance history reads frozen PB9 metadata through the shared config gateway with no-follow directory/file checks, a bounded strict JSON parser and verification against the input manifest's exact config checksum. It never imports or validates against the current native PB9 runtime, migrates historical values or supplies these metadata documents to execution. Historical sampling therefore remains available after schema/runtime changes and does not start config helpers. PB9 execution and the separate optional native workload estimator retain their native validation paths.
 - The PB9 source/worker pin follows official Passivbot `v9.0.0` schema at merge `bb93d8d`, including PR #2440 (optional BTC references for USD-only runs). PB9 Versions may explicitly select another official local version; host-owned choices survive normal updates. Current workers use clean official Passivbot sources and a matching rebuilt Rust wheel; the earlier Python preparation overlay remains historical only. Existing rentals keep their original immutable image/revision pair, and calibration evidence remains image-bound.
+- Native Loop fingerprints consume each already-applied PB9 data plan independently, clearing retained scenario definitions only in the disposable shard-planning projection. PB8 does not replay native overrides. Only this native fingerprint caller permits absent BTC references when the native collateral ratio is zero; traded BTC, required collateral references and trading history remain mandatory, and available optional references stay content-bound. Other shard-export callers retain the strict reference default. Admission failures expose fixed planning stages and classified issues, never arbitrary exception/config text; launch comparison, explicit recovery and existing deadlines remain unchanged.
 
 - FastAPI serves the existing Vanilla JS frontend; JavaScript executes in the browser.
 - PB8 result discovery and warm summary verification use bounded API-owned,

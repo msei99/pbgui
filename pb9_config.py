@@ -19,7 +19,7 @@ import time
 
 from logging_helpers import human_log as _log
 from pb9_runtime import inspect_pb9_runtime
-from pb9_config_helper import DIAGNOSTIC_KINDS, DIAGNOSTIC_STAGES, MAX_VALIDATION_BYTES, INCOMPATIBLE_PB9_MESSAGE, _HelperError, _require_json_value, check_inline_config, check_migration_input, checked_validation_issue
+from pb9_config_helper import DIAGNOSTIC_KINDS, DIAGNOSTIC_STAGES, MAX_VALIDATION_BYTES, RESULT_BATCH_SIZE, INCOMPATIBLE_PB9_MESSAGE, _HelperError, _require_json_value, check_inline_config, check_migration_input, checked_validation_issue
 
 
 SERVICE = "PB9Config"
@@ -117,12 +117,12 @@ def _run_helper(status: dict, timeout: float, *, operation: str = "template", co
         "operation": operation, "pb9_dir": status["pb9dir"],
         "config_schema": status["config_schema"], "package_version": status["package_version"],
     }
-    if operation in {"validate", "validate_live", "validate_backtest", "validate_optimize", "optimize_cloud_plan", "optimize_effective", "result_config", "migrate_v8", "ohlcv_preflight", "ohlcv_start_dates"}:
+    if operation in {"validate", "validate_live", "validate_backtest", "validate_optimize", "optimize_cloud_plan", "optimize_effective", "result_config", "result_configs", "migrate_v8", "ohlcv_preflight", "ohlcv_start_dates"}:
         payload["config"] = config
     if operation in {"ohlcv_preflight", "ohlcv_start_dates", "market_identifiers"}:
         payload.update(probe_context or {})
     request = json.dumps(payload, allow_nan=False).encode("utf-8")
-    if len(request) > (MAX_VALIDATION_BYTES if operation in {"validate", "validate_live", "validate_backtest", "validate_optimize", "optimize_cloud_plan", "optimize_effective", "result_config", "migrate_v8", "ohlcv_preflight", "ohlcv_start_dates", "market_identifiers"} else 16384):
+    if len(request) > (MAX_VALIDATION_BYTES if operation in {"validate", "validate_live", "validate_backtest", "validate_optimize", "optimize_cloud_plan", "optimize_effective", "result_config", "result_configs", "migrate_v8", "ohlcv_preflight", "ohlcv_start_dates", "market_identifiers"} else 16384):
         raise PB9ConfigError("invalid_request")
     env = {key: value for key, value in os.environ.items() if key.upper() in _ENV_KEYS}
     env["PATH"] = os.pathsep.join((str(Path(status["pb9venv"]).parent), os.defpath))
@@ -254,11 +254,11 @@ def _checked_response(raw: bytes, status: dict, *, operation: str = "template") 
         raise PB9ConfigError("invalid_response")
     if operation == "template" and not isinstance(result.get("config"), dict):
         raise PB9ConfigError("invalid_response")
-    if operation in {"validate", "validate_live", "validate_backtest", "validate_optimize", "optimize_cloud_plan", "optimize_effective", "result_config"} and result.get("valid") is not True:
+    if operation in {"validate", "validate_live", "validate_backtest", "validate_optimize", "optimize_cloud_plan", "optimize_effective", "result_config", "result_configs"} and result.get("valid") is not True:
         raise PB9ConfigError("invalid_response")
     src = (Path(status["pb9dir"]) / "src").resolve()
     module_keys = ("schema_module_file", "version_module_file")
-    if operation in {"validate", "validate_live", "validate_backtest", "validate_optimize", "optimize_cloud_plan", "optimize_effective", "result_config"}:
+    if operation in {"validate", "validate_live", "validate_backtest", "validate_optimize", "optimize_cloud_plan", "optimize_effective", "result_config", "result_configs"}:
         module_keys += ("load_module_file",)
     elif operation == "migrate_v8":
         module_keys += ("converter_module_file",)
@@ -266,7 +266,7 @@ def _checked_response(raw: bytes, status: dict, *, operation: str = "template") 
         module_keys += ("registry_module_file", "strategy_module_file")
     elif operation == "market_identifiers":
         module_keys += ("resolver_module_file",)
-    if operation == "result_config":
+    if operation in {"result_config", "result_configs"}:
         module_keys += ("result_records_module_file",)
     for key in module_keys:
         value = result.get(key)
@@ -300,8 +300,16 @@ def _checked_response(raw: bytes, status: dict, *, operation: str = "template") 
         if not isinstance(result.get("summary"), dict) or not isinstance(result.get("request"), dict):
             raise PB9ConfigError("invalid_response")
         return {"report": {key: value for key, value in result.items() if key not in {"config_schema", "package_version", "schema_module_file", "version_module_file"}}, "source": source}
-    if operation in {"validate", "validate_live", "validate_backtest", "validate_optimize", "optimize_cloud_plan", "optimize_effective", "result_config"}:
+    if operation in {"validate", "validate_live", "validate_backtest", "validate_optimize", "optimize_cloud_plan", "optimize_effective", "result_config", "result_configs"}:
         source["load_module_file"] = result["load_module_file"]
+        if operation == 'result_configs':
+            configs = result.get('configs')
+            if not isinstance(configs,list) or not 1<=len(configs)<=RESULT_BATCH_SIZE:
+                raise PB9ConfigError('invalid_response')
+            for config in configs:
+                check_inline_config(config,status['config_schema'],allow_inline_overrides=True)
+            source['result_records_module_file'] = result['result_records_module_file']
+            return {'configs':configs,'source':source}
         if operation == 'result_config':
             config = result.get('config')
             check_inline_config(config, status['config_schema'], allow_inline_overrides=True)
@@ -487,6 +495,61 @@ def validate_pb9_document(document: dict, pb9dir: str | Path | None, pb9venv: st
     return {"config": snapshot, "pbgui": metadata, "source": validation["source"]}
 
 
+def validate_pb9_result_documents(documents, pb9dir, pb9venv, other_slots=None, *, timeout=60, cancel_event=None):
+    """Validate ordered results in bounded native batches, with no retained helper/cache."""
+    if not isinstance(documents,list):
+        raise PB9ConfigError('invalid_document')
+    if cancel_event is not None:
+        if not isinstance(cancel_event,(threading.Event,PB9CancelSignal)):
+            raise PB9ConfigError('invalid_request')
+        if cancel_event.is_set():
+            raise PB9ConfigError('helper_cancelled')
+    result, chunk, metadata, size = [], [], [], 0
+
+    def flush():
+        """Never publish a partial/misaligned helper response or caller-owned metadata."""
+        if not chunk:
+            return
+        checked = _config_operation('result_configs',pb9dir,pb9venv,other_slots,
+            timeout=timeout,config=chunk,cancel_event=cancel_event)
+        if len(checked['configs']) != len(chunk):
+            raise PB9ConfigError('invalid_response')
+        result.extend({'config':config,'pbgui':gui,'source':dict(checked['source'])}
+                      for config,gui in zip(checked['configs'],metadata))
+        chunk.clear();metadata.clear()
+
+    for document in documents:
+        if cancel_event is not None and cancel_event.is_set():
+            raise PB9ConfigError('helper_cancelled')
+        try:
+            if not isinstance(document,dict):
+                raise PB9ConfigError('invalid_document')
+            _require_json_value(document)
+            encoded = json.dumps(document,allow_nan=False).encode('utf-8')
+            if len(encoded)>MAX_DOCUMENT_BYTES:
+                raise PB9ConfigError('invalid_document')
+            snapshot = json.loads(encoded)
+            if 'pbgui' in snapshot and not isinstance(snapshot['pbgui'],dict):
+                raise PB9ConfigError('invalid_document')
+        except (ValueError,TypeError,RuntimeError) as exc:
+            _log(SERVICE,'PB9 result batch document rejected',level='ERROR',
+                 meta={'operation':'result_configs','error_codes':['invalid_document']})
+            raise PB9ConfigError('invalid_document') from exc
+        gui = snapshot.pop('pbgui',None)
+        item_size = len(json.dumps(snapshot,allow_nan=False).encode('utf-8'))+2
+        budget = MAX_VALIDATION_BYTES-8192
+        if chunk and (len(chunk)>=RESULT_BATCH_SIZE or size+item_size>budget):
+            flush();size=0
+        if item_size>budget:
+            # Keep the existing single-document envelope behavior at its limit.
+            result.append(validate_pb9_document(document,pb9dir,pb9venv,other_slots,
+                validation_target='result',timeout=timeout,cancel_event=cancel_event))
+        else:
+            chunk.append(snapshot);metadata.append(gui);size+=item_size
+    flush()
+    return result
+
+
 def _config_operation(operation: str, pb9dir, pb9venv, other_slots, *, timeout: float, config=None, probe_context=None,
                       cancel_event: threading.Event | PB9CancelSignal | None = None) -> dict:
     """Apply shared preflight, isolation and sanitized failure mapping."""
@@ -500,13 +563,15 @@ def _config_operation(operation: str, pb9dir, pb9venv, other_slots, *, timeout: 
             raise PB9ConfigError("invalid_timeout")
         if not _SUPPORTED_PLATFORM:
             raise PB9ConfigError("unsupported_platform")
-        validating = operation in {"validate", "validate_live", "validate_backtest", "validate_optimize", "optimize_cloud_plan", "optimize_effective", "result_config"}
+        validating = operation in {"validate", "validate_live", "validate_backtest", "validate_optimize", "optimize_cloud_plan", "optimize_effective", "result_config", "result_configs"}
         probing = operation in {"ohlcv_preflight", "ohlcv_start_dates"}
         if operation == "migrate_v8":
             check_migration_input(config)
-        if operation == "result_config":
+        if operation in {"result_config", "result_configs"}:
             _require_json_value(config)
-            if not isinstance(config, dict):
+            if (operation=='result_configs' and (not isinstance(config,list) or not 1<=len(config)<=RESULT_BATCH_SIZE
+                    or any(not isinstance(item,dict) for item in config))
+                    or operation=='result_config' and not isinstance(config,dict)):
                 raise PB9ConfigError("invalid_document")
         elif validating or probing:
             check_inline_config(config, allow_inline_overrides=probing or operation in {"validate_live", "validate_backtest", "validate_optimize", "optimize_cloud_plan", "optimize_effective"})
@@ -530,7 +595,7 @@ def _config_operation(operation: str, pb9dir, pb9venv, other_slots, *, timeout: 
         elif operation == "migrate_v8":
             raw = _run_helper(status, timeout, operation=operation, config=config, cancel_event=cancel_event)
         elif validating:
-            if operation != "result_config":
+            if operation not in {"result_config", "result_configs"}:
                 check_inline_config(config, status["config_schema"], allow_inline_overrides=operation in {"validate_live", "validate_backtest", "validate_optimize", "optimize_cloud_plan", "optimize_effective"})
             options = {"cancel_event": cancel_event} if cancel_event is not None else {}
             raw = _run_helper(status, timeout, operation=operation, config=config, **options)
