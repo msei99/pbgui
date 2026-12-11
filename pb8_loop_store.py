@@ -1179,13 +1179,17 @@ class LoopStore:
                 raise LoopDeletionConflict('Stop this loop and wait for its jobs to finish collecting before deleting it.')
             path.unlink()
 
-    def create(self, owner, settings, config, overrides, fingerprint, holdouts, comparison, queued=False, training_exclusions=None, optimizer_research_version=None):
+    def create(self, owner, settings, config, overrides, fingerprint, holdouts, comparison, queued=False, training_exclusions=None, optimizer_research_version=None, recovery=None):
         """Create a durable run; chat-bound runs use reviewed default instructions only."""
+        if recovery is not None and (not queued or set(recovery) != {'rubric','interpretation','candidates','rebaseline','ai_instructions'}
+                or not isinstance(recovery['candidates'],list) or not recovery['candidates']):
+            raise ValueError('Recovery must atomically create a waiting run with retained proposals')
         validate_cloud_loop_config(apply_run_limit(settings, config), settings['execution'])
         from ai_loop_search_limits import exposure_ceiling, validate_exposure_ceiling
         validate_exposure_ceiling(config, exposure_ceiling(settings))
         binding = (settings.get('source') or {}).get('loop_request')
-        instructions = self.instruction_version(owner, 'default' if binding else None)
+        instructions = (bounded_json(recovery['ai_instructions']) if recovery is not None
+                        else self.instruction_version(owner, 'default' if binding else None))
         if binding:
             from ai_loop_request import validate_request
             validate_request(settings, binding, instructions['digest'], config)
@@ -1212,6 +1216,14 @@ class LoopStore:
             if plan['use_holdout']:
                 from ai_loop_windows import HOLDOUT_EVIDENCE_POLICY
                 record['holdout_evidence_policy'] = HOLDOUT_EVIDENCE_POLICY
+        if recovery is not None:
+            identifier(recovery['rebaseline']['parent'])
+            # The retained cohort can exceed one config's limit; each proposal
+            # retains the ordinary validation bound and archive object limits.
+            record.update(rubric=bounded_json(recovery['rubric']),
+                          interpretation=bounded_json(recovery['interpretation']),
+                          candidates=[bounded_json(candidate) for candidate in recovery['candidates']],
+                          rebaseline=bounded_json(recovery['rebaseline']), phase='select')
         self.write(record)
         return record
 

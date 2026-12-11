@@ -2,6 +2,8 @@
 
 Lehnt der native Validator eine ältere gespeicherte PB9-Optimizer-Config ab, versucht die KI beim Lesen eine offizielle Migration in einer temporären Arbeitskopie und validiert das Ergebnis erneut. Die KI erhält die neuen Felder, Änderungen, Warnungen und Hinweise auf nötige neue Backtests und Optimierungen. Das gespeicherte Original bleibt unverändert. Neue AI-Loop-Vorschläge übernehmen dieselbe konvertierte Eingabe und zeigen die Migrationsänderungen in der Freigabevorschau; das Lesen speichert keine Config und startet weder Jobs noch Mieten. Erfordert die Migration eine ausdrückliche Risiko-Speicherentscheidung oder scheitert sie, dient **Migrate** zur Prüfung des Berichts und Auswahl der fehlenden Regel.
 
+Zum Speichern eines validierten Ersatzes über einer älteren, nativ abgelehnten PB9-Optimizer-Config dient ein geprüfter Config-Speichervorschlag. Der Vergleich zeigt die ursprünglichen gespeicherten Werte einschließlich entfernter oder umbenannter Felder. Das Öffnen der Vorschau speichert nichts; erst die ausdrückliche Freigabe schreibt die validierte neue Config. Vorhandene GUI-/Holdout-Metadaten bleiben erhalten, und Änderungen an einer Datei des Quellbundles machen den Vorschlag ungültig. Das Speichern legt keine Loop an und startet keine Miete.
+
 
 PB9 Optimize unterstützt native Config-, Ergebnis-, Pareto-, Quellcode- und
 Metrik-Abfragen sowie geprüfte Optimizer-Vorschläge. Unter **PBv9 → Optimize**

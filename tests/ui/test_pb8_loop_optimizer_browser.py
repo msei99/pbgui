@@ -1476,15 +1476,18 @@ def test_pb8_unverified_model_is_visible_before_start(viewport_width):
 
 
 @pytest.fixture
-def loop_sort_browser():
+def loop_sort_browser(request):
     """Serve the real shell, all assets and mutable synthetic records with no network access."""
     __tracebackhide__ = True
     browser_api = __import__('browser_driver')
+    runtime = getattr(request, 'param', 'v8')
     source = (ROOT / 'frontend/v7_optimize.html').read_text()
     for key, value in {'API_BASE':'/api/optimize-v8','OPTIMIZE_VERSION':'v8','VERSION':'test',
             'SERIAL':'1','NAV_HASH':'test','BASE_PREFIX':'','LIMITS_META':'{}','BACKTEST_VERSION':'v8',
             'OPTIMIZE_NAV_TITLE':'PB8 Optimize','OPTIMIZE_NAV_CURRENT':'v8_optimize'}.items():
         source = source.replace('%%'+key+'%%', value)
+    if runtime == 'v9':
+        source = source.replace('optimize-v8', 'optimize-v9').replace('"v8"', '"v9"').replace('v8_optimize', 'v9_optimize').replace('PB8 Optimize', 'PB9 Optimize')
     definitions, runs, diffs, errors, mutations = [], [], [], [], []
     for index, number in enumerate((2, 10)):
         goals = [{'goal':'gain','metric':'gain','value':number,'direction':'max'}]
@@ -1523,11 +1526,11 @@ def loop_sort_browser():
             def respond(route):
                 """Intercept every request, including actions; all input data belongs to this fixture."""
                 parsed = urlparse(route.request.url)
-                path = parsed.path
+                path = parsed.path.replace('/api/optimize-v9', '/api/optimize-v8')
                 if path.startswith('/api/optimize-v8/loops') and route.request.method not in ('GET', 'HEAD'):
                     mutations.append(path)
                 if path in {'/audit','/api/optimize-v8/main_page'}:
-                    route.fulfill(body=source.replace('navCurrent: "v8_optimize"','navCurrent: "dashboards"') if path=='/audit' else source,content_type='text/html')
+                    route.fulfill(body=source.replace('navCurrent: "'+runtime+'_optimize"','navCurrent: "dashboards"') if path=='/audit' else source,content_type='text/html')
                 elif path.startswith('/app/'):
                     asset = ROOT/'frontend'/path.removeprefix('/app/')
                     content = asset.read_text() if asset.is_file() else ''
@@ -1555,14 +1558,119 @@ def loop_sort_browser():
             page.route('**/*', respond)
             page.route_web_socket('**/*', lambda socket: socket.on_message(lambda _message: None))
             page.goto('http://pbgui.test/audit')
-            page.locator('.nav-group-btn[data-group="pbv8"]').click()
-            page.locator('.nav-item[data-page="v8_optimize"]').click()
-            page.wait_for_url('**/api/optimize-v8/main_page')
+            page.locator('.nav-group-btn[data-group="pb'+runtime+'"]').click()
+            page.locator('.nav-item[data-page="'+runtime+'_optimize"]').click()
+            page.wait_for_url('**/api/optimize-'+runtime+'/main_page')
             yield page, definitions, runs, diffs
             assert not errors, errors
             assert not mutations, mutations
         finally:
             browser.close()
+
+
+@pytest.mark.parametrize('loop_sort_browser', ['v8', 'v9'], indirect=True)
+@pytest.mark.parametrize('failure', [False, True])
+def test_loop_queue_pending_feedback_and_completion(loop_sort_browser, failure):
+    """A delayed native preparation stays visible, deduplicated and ends in success or an actionable error."""
+    browser_api = __import__('browser_driver')
+    page, definitions, runs, _ = loop_sort_browser
+    runtime = 'v9' if '/optimize-v9/' in page.url else 'v8'
+    pending = []
+    page.route('**/api/optimize-'+runtime+'/loops/configs/Config%202/queue', lambda route: pending.append(route))
+    page.locator('.sb-section[data-panel="loops-config"]').click()
+    page.locator('#loop-config-list tr[data-selection="Config 2"] td').first.click()
+    page.evaluate("PBGuiAI.ensureSelection=()=>new Promise(resolve=>window.releaseLoopAI=resolve)")
+    control = page.locator('#loop-queue-config')
+    control.click()
+    message = page.locator('#loop-message')
+    browser_api.expect(message).to_be_visible()
+    browser_api.expect(message).to_contain_text('Checking selected AI model')
+    browser_api.expect(control).to_be_disabled()
+    assert control.get_attribute('aria-busy') == 'true'
+    page.evaluate("releaseLoopAI({provider:'chatgpt',model:'fixture'})")
+    browser_api.expect(message).to_contain_text('Validating and preparing loop 1/1')
+    page.wait_for_function("/Preparing… [1-9][0-9]*s/.test(document.querySelector('#loop-queue-config').textContent)")
+    control.dispatch_event('click')
+    assert len(pending) == 1
+    if failure:
+        pending.pop().fulfill(status=422, json={'detail':'Fixture config needs migration before queueing'})
+        browser_api.expect(message).to_contain_text('Fixture config needs migration before queueing')
+        assert message.get_attribute('role') == 'alert'
+        browser_api.expect(control).to_be_enabled()
+        browser_api.expect(control).to_have_text('Queue Selected')
+        assert control.get_attribute('aria-busy') == 'false'
+        assert page.locator('#panel-loops-config').evaluate("node=>node.classList.contains('active')")
+    else:
+        row = dict(id='f'*32, name='Queued fixture', status='queued', phase='queued', ended=False,
+            created_at=1790892000, settings=definitions[0]['settings'], jobs=[], history=[], cycles=[])
+        runs.append(row)
+        pending.pop().fulfill(status=201, json=row)
+        browser_api.expect(page.locator('#loops-queue-message')).to_be_visible()
+        browser_api.expect(page.locator('#loops-queue-message')).to_contain_text('Queued 1 loop.')
+        browser_api.expect(page.locator('#loops-queue-table tr[data-key="'+'f'*32+'"]')).to_have_class(re.compile(r'\bselected\b'))
+        browser_api.expect(page.locator('#loop-queue-start')).to_be_enabled()
+    assert not pending
+
+
+@pytest.mark.parametrize('loop_sort_browser', ['v9'], indirect=True)
+@pytest.mark.parametrize('failure',[False,True])
+def test_pb9_rebaseline_review_cancel_queue_and_error(loop_sort_browser,failure):
+    """The real recovery form reviews retained candidates, supports cancel and never auto-starts work."""
+    browser_api=__import__('browser_driver')
+    page,_definitions,runs,_diffs=loop_sort_browser
+    parent=next(row for row in runs if row['ended'])
+    parent.update(status='unconfirmed',phase='validate',cleanup_done=True,rebaseline_rounds=[1])
+    parent['settings'].update(execution='gpu',hours=6)
+    pending,created=[],[]
+    prefix='/api/optimize-v9/loops/'+parent['id']
+    page.route('**'+prefix+'/rebaseline-preview',lambda route:pending.append(route))
+    child=dict(id='f'*32,name='Recovered proposals',status='queued',phase='select',round=0,
+        ended=False,created_at=1790892000,settings=parent['settings'],jobs=[],history=[],cycles=[],observer_enabled=False)
+    def create(route):
+        """Intercept recovery mutations so no real job or rental can exist."""
+        created.append(route.request.post_data_json)
+        if failure:route.fulfill(status=422,json={'detail':'Training inputs changed after review'})
+        else:
+            runs.append(child)
+            route.fulfill(status=201,json=child)
+    page.route('**'+prefix+'/rebaseline',create)
+    page.evaluate("PBGuiAI.ensureSelection=async()=>({provider:'chatgpt',model:'fixture'})")
+    page.locator('.sb-section[data-panel="loops-results"]').click()
+    page.locator('#loops-results-table tr[data-key="'+parent['id']+'"]').get_by_role('button',name='Open',exact=True).click()
+    overlay=page.locator('#loop-report-overlay')
+    control=overlay.locator('[data-continuation-action]')
+    browser_api.expect(control).to_be_visible()
+    browser_api.expect(control).to_have_text('Re-baseline & Validate')
+    overlay.get_by_role('spinbutton',name='Additional optimizer runs').fill('25')
+    overlay.get_by_role('spinbutton',name='Continuation hours').fill('6')
+    review={'preview_digest':'d'*64,'candidate_count':297,'source_commit':'b'*40,
+        'settings':{'max_rounds':25,'hours':6,'max_validations':40}}
+    control.click()
+    browser_api.expect(control).to_be_disabled()
+    page.wait_for_function("document.querySelector('#loop-report-body').textContent.includes('Reading retained candidates')")
+    assert len(pending)==1 and not created
+    pending.pop().fulfill(json=review)
+    dialog=page.locator('#pbgui-dialog-ovl')
+    browser_api.expect(page.locator('#pbgui-dialog-message')).to_contain_text('297 retained candidates')
+    page.mouse.click(2,2)
+    browser_api.expect(dialog).to_have_class('visible')
+    page.locator('#pbgui-dialog-cancel').click()
+    browser_api.expect(control).to_be_enabled()
+    assert not created
+    assert overlay.get_by_role('spinbutton',name='Additional optimizer runs').input_value()=='25'
+    control.click()
+    page.wait_for_function("document.querySelector('#loop-report-body').textContent.includes('Reading retained candidates')")
+    assert len(pending)==1
+    pending.pop().fulfill(json=review)
+    page.locator('#pbgui-dialog-accept').click()
+    if failure:
+        browser_api.expect(overlay).to_contain_text('Training inputs changed after review')
+        browser_api.expect(control).to_be_enabled()
+    else:
+        browser_api.expect(page.locator('#loops-queue-table tr[data-key="'+'f'*32+'"]')).to_have_class(re.compile(r'\bselected\b'))
+        browser_api.expect(page.locator('#loop-queue-start')).to_be_enabled()
+    assert len(created)==1 and created[0]['preview_digest']==review['preview_digest']
+    assert created[0]['rounds']==25 and created[0]['hours']==6 and created[0]['authorization']
 
 
 def test_loop_config_sort_headers_filters_reload_and_layout(loop_sort_browser):

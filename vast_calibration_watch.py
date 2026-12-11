@@ -111,7 +111,7 @@ def _refresh_prepared_input(queue: CloudQueue, watch: dict, now: float) -> None:
     previous = store.read(watch['job_id'])
     try:
         # Do not create repeated failed jobs while PBGui's market cache is stale.
-        from vast_market_cache import _load_local_markets
+        from vast_market_cache import prepare_local_markets as _load_local_markets
         _load_local_markets(['binance'])
         canonical = canonical_calibration_config(get_pb8_template_config())
         source_sha256 = hashlib.sha256(

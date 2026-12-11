@@ -1007,6 +1007,13 @@ def test_missing_local_metadata_blocks_rental_before_worker_creation(preparation
     monkeypatch.setattr(vast_market_cache, 'MARKET_ROOT', market_root)
 
     rental_calls = []
+    refresh_calls = []
+    def unavailable(exchange):
+        """A failed public refresh stays before rental admission, without real HTTP."""
+        refresh_calls.append(exchange)
+        raise OSError('isolated public endpoint unavailable')
+    monkeypatch.setattr(vast_market_cache, '_fetch_public_markets', unavailable)
+    monkeypatch.setattr(vast_market_cache, '_REFRESH_FAILURES', {})
     def start(*args, **kwargs):
         """Fail at the local rental boundary before any provider or supervisor access."""
         rental_calls.append(args)
@@ -1020,7 +1027,7 @@ def test_missing_local_metadata_blocks_rental_before_worker_creation(preparation
         reason = 'Queue a cloud optimizer config first'
     else:
         (market_root / 'bybit/ccxt_markets.json').unlink()
-        reason = 'Local market metadata is missing for bybit'
+        reason = 'Public market metadata refresh failed for bybit'
     queue = CloudQueue(store)
     with pytest.raises(VastError, match=reason):
         queue.start({'id': 42, 'machine_id': 70}, 1, 1, 300)
@@ -1029,6 +1036,7 @@ def test_missing_local_metadata_blocks_rental_before_worker_creation(preparation
         assert failed['status'] == 'failed'
         assert 'Prepared market metadata is missing or expired' in failed['error']
     assert rental_calls == []
+    assert refresh_calls == ([] if expired_bundle else ['bybit'])
     assert not any(item.get('kind') == 'worker' for item in store.list())
     assert queue.worker() is None
     assert queue.read().get('worker_id') is None

@@ -582,7 +582,7 @@ const body=source.match(/  async function queueDefinitions\([\s\S]*?\n  \}/)[0];
 let releaseSelection,releaseQueue,requests=0,polls=0;
 const ai={ensureSelection(){return new Promise(resolve=>releaseSelection=resolve);}};
 const context=vm.createContext({queueing:false,selected:'previous',state:{navigationSeq:1},
- window:{PBGuiAI:ai},PBGuiAI:ai,knownDefinitions:names=>names.length===1&&names[0]==='Named',syncContext(){},
+ window:{PBGuiAI:ai},PBGuiAI:ai,knownDefinitions:names=>names.length===1&&names[0]==='Named',syncContext(){},setQueueFeedback(){},clearInterval(){},queueFeedbackTimer:null,
  request(path,payload){requests++;assert.equal(path,'/configs/Named/queue');assert.equal(payload.authorization,true);return new Promise(resolve=>releaseQueue=resolve);},
  persistWorkflow(){throw Error('stale response persisted selection');},
  selectPanel(){throw Error('stale response redirected navigation');},

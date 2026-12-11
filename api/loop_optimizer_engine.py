@@ -329,6 +329,11 @@ class LoopContinue(BaseModel):
     authorization: bool = False
 
 
+class LoopRebaseline(LoopContinue):
+    """Bind an explicit recovery review to current data and retained proposals."""
+    preview_digest: str | None = Field(default=None, pattern=r'^[a-f0-9]{64}$')
+
+
 class LoopOptimizerEngine:
     """Share loop routes with independent runtime, lifecycle and owner-scoped state."""
 
@@ -450,6 +455,8 @@ class LoopOptimizerEngine:
         self.router.post('/{loop_id}/handover')(self.handover_loop)
         self.router.post('/{loop_id}/ai-preview')(self.ai_execution_preview)
         self.router.post('/{loop_id}/continue')(self.continue_loop)
+        self.router.post('/{loop_id}/rebaseline-preview')(self.rebaseline_preview)
+        self.router.post('/{loop_id}/rebaseline')(self.rebaseline_loop)
         self.router.post('/{loop_id}/retry-holdout')(self.retry_holdout)
 
     def _clear_list_cache(self):
@@ -748,8 +755,9 @@ class LoopOptimizerEngine:
         """Keep polling lightweight and avoid exposing internal paths or config copies."""
         best = row.get('best')
         from pb8_loop_observer import observer_selections, observer_summaries
+        from pb9_loop_rebaseline import eligible as rebaseline_eligible
         return {key: row.get(key) for key in ('id', 'status', 'phase', 'round', 'created_at', 'started_at', 'updated_at', 'reason',
-                'last_error', 'failure', 'holdout_retryable', 'stop_reason', 'continuation', 'interpretation', 'rubric', 'history', 'bootstrap', 'ai_calls', 'ai_tokens_reserved',
+                'last_error', 'failure', 'termination_details', 'fingerprint_check', 'holdout_retryable', 'stop_reason', 'continuation', 'interpretation', 'rubric', 'history', 'bootstrap', 'ai_calls', 'ai_tokens_reserved',
                 'ai_usd_reserved', 'jev_usd_reserved', 'validation_count', 'holdout_used', 'deadline', 'rental_handover',
                 'ai_pause', 'knowledge_summary', 'ai_evidence_status', 'bootstrap_evidence_preview', 'ai_preview', 'control_generation',
                 'optimizer_research_version', 'optimizer_assessment', 'validation_recovery', 'decision_repair',
@@ -759,7 +767,12 @@ class LoopOptimizerEngine:
             'name': row['settings'].get('loop_name') or row['settings']['config_name'],
             'has_interrupted_ai': bool(row.get('interrupted_ai') or (row['status'] == 'paused' and row.get('pending_ai'))),
             'definition_name': row['settings'].get('definition_name'),
-            'settings': row['settings'], 'fingerprint': row['fingerprint'], 'cycles': self._cycle_reports(row),
+            'rebaseline':row.get('rebaseline'),
+            'rebaseline_rounds': sorted({job['round'] for job in row.get('jobs',[]) if job['kind']=='optimizer'
+                and job['status'] in {'complete','completed'}
+                and not any(entry.get('round')==job['round'] and entry.get('winner_operation') for entry in row['history'])})
+                if self.profile.native and rebaseline_eligible(row) else [],
+            'settings': row['settings'], 'fingerprint': {key:value for key,value in row['fingerprint'].items() if key != 'files'}, 'cycles': self._cycle_reports(row),
             'observer_enabled':bool(row.get('observer_enabled')), 'observer_jobs':self._observer_reports(row),
             'final_holdout_policy':row.get('final_holdout_policy'),
             'final_validation_status':row.get('final_validation_status'),
@@ -1576,7 +1589,10 @@ class LoopOptimizerEngine:
             staged = {**row, 'settings': settings, 'ai_model_profile': profile}
             provisional = not bool(row['rubric'])
             if provisional:
-                staged['rubric'] = [{'metrics': ['reserved_goal_metric_' + str(i) for i in range(24)]}]
+                # Reservation-only names size the preview before interpretation.
+                # Keep the full reader contract when discovering historical metrics;
+                # these synthetic goals never replace the persisted real rubric.
+                staged['rubric'] = [{'metrics': ['reserved_goal_metric_' + str(i) for i in range(24)], 'direction': 'max'}]
             stage = 'archive_budget'
             native = await self.asyncio.to_thread(archive_budget, staged, row['initial_config'])
             from pb8_loop_archive import select_sources
@@ -1767,6 +1783,50 @@ class LoopOptimizerEngine:
             else:
                 row = await self.asyncio.to_thread(self._controller.action, owner, loop_id, body.action)
             return self.JSONResponse(self.projection(row), headers={'Cache-Control': 'no-store'})
+        except Exception as exc:
+            raise self._error(exc) from exc
+
+    async def _rebaseline_prepared(self, loop_id, body, session):
+        """Validate one owner, the selected local runtime and fresh resource limits."""
+        if not self.profile.native:
+            raise ValueError('Re-baseline is available for local PB9 GPU Loops')
+        owner = self._owner(session)
+        parent = await self.asyncio.to_thread(self._controller.store.read,owner,loop_id)
+        if not set(body.selection) <= {'provider','model','profile','effort','service_tier'}:
+            raise ValueError('Invalid shared AI selection')
+        raw = {key:value for key,value in parent['settings'].items() if key in self.LoopStart.model_fields and key != 'authorization'}
+        raw.update(body.selection)
+        raw.update(max_rounds=body.rounds,max_runs=body.rounds,patience=min(100,max(raw['patience'],body.rounds)))
+        if body.hours is not None:
+            raw['hours'] = body.hours
+        settings = self.LoopStart.model_validate(raw).model_dump(exclude={'authorization'})
+        source = self.copy.deepcopy(parent['settings'].get('source') or {})
+        source.update(kind='run',id=loop_id)
+        settings.update(loop_name=(parent['settings'].get('loop_name') or settings['config_name'])[:85]+'_rebaseline',source=source)
+        preferences = await self.asyncio.to_thread(self.get_ai_chat_service().get_preferences,owner)
+        settings.update(jev_max_cost_usd=preferences['jev_max_cost_usd'],
+                        jev_budget_usd=preferences['jev_max_cost_usd']*settings['max_runs'])
+        await self._controller.ai.preflight(owner,settings)
+        from pb9_loop_rebaseline import prepare
+        return await self.owned_thread(prepare,self._controller,owner,loop_id,settings,body.round)
+
+    async def rebaseline_preview(self, loop_id: str, body: LoopRebaseline, session: SessionToken = Depends(require_auth)):
+        """Read-only review: no child, native process, AI decision or rental is created."""
+        try:
+            prepared = await self._rebaseline_prepared(loop_id,body,session)
+            return self.JSONResponse(prepared['preview'],headers={'Cache-Control':'no-store'})
+        except Exception as exc:
+            raise self._error(exc) from exc
+
+    async def rebaseline_loop(self, loop_id: str, body: LoopRebaseline, session: SessionToken = Depends(require_auth)):
+        """Queue one immutable recovery after an exact preview; starting remains explicit."""
+        try:
+            if not body.authorization or not body.preview_digest:
+                raise ValueError('Review and authorize a re-baseline preview first')
+            prepared = await self._rebaseline_prepared(loop_id,body,session)
+            from pb9_loop_rebaseline import create
+            child = await self.owned_thread(create,self._controller,self._owner(session),prepared,body.preview_digest)
+            return self.JSONResponse(self.projection(child),status_code=201,headers={'Cache-Control':'no-store'})
         except Exception as exc:
             raise self._error(exc) from exc
 

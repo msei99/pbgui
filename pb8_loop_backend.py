@@ -163,12 +163,18 @@ class LoopBackend:
         return config, overrides, self.fingerprint(config), holdouts, comparison
 
     def fingerprint(self, config):
-        """Track the actual PB8 checkout and relevant available market-data shards."""
+        """Track verified runtime and native training values without mutable ZIP metadata."""
+        from pb8_loop_fingerprint import FingerprintUnavailable, candle_digest, native_ranges, open_candles, file_identity
         opt = self.profile.api()
         runtime = opt.pb8_runtime_status()
-        version = opt._runtime_commit(Path(runtime['pb9dir' if self.profile.native else 'pb8dir'])) if runtime.get('ready') else ''
+        if not runtime.get('ready'):
+            raise FingerprintUnavailable('runtime_unavailable', self.profile.label + ' runtime is not ready; waiting before launch')
+        version = opt._runtime_commit(Path(runtime['pb9dir' if self.profile.native else 'pb8dir']))
+        if not version:
+            raise FingerprintUnavailable('runtime_unavailable', self.profile.label + ' runtime commit could not be verified')
         from market_data import get_market_data_root_dir
         from setup.vast_gpu_benchmark.prepare import select_shards
+        ranges = {}
         try:
             if self.profile.native:
                 from pb9_config import get_pb9_optimize_cloud_plan
@@ -177,7 +183,15 @@ class LoopBackend:
                 plans = get_pb9_optimize_cloud_plan(plan_config, *opt.native.options(), cancel_event=opt.native.stop_flag())['data_plans']
                 shards = []
                 for plan in plans:
-                    shards.extend(select_shards(plan, Path(get_market_data_root_dir()), self.root / 'data/coindata', warmup_minutes=[plan['warmup_minutes']]))
+                    requests = native_ranges(plan)
+                    selected = select_shards(plan, Path(get_market_data_root_dir()), self.root / 'data/coindata', warmup_minutes=[plan['warmup_minutes']])
+                    for path, relative in selected:
+                        windows = [(item['start_ts'], item['end_ts']) for item in requests
+                                   if relative.parts[0] in item['reference_exchanges']]
+                        if not windows:
+                            raise ValueError('Selected candle shard has no native training window')
+                        ranges.setdefault(str(relative), set()).update(windows)
+                    shards.extend(selected)
                 shards = list({str(path): (path, relative) for path, relative in shards}.values())
             else:
                 shards = select_shards(config, Path(get_market_data_root_dir()), self.root / 'data/coindata')
@@ -185,23 +199,48 @@ class LoopBackend:
         except (ValueError, OSError, KeyError) as exc:
             from logging_helpers import human_log
             human_log(SERVICE, f'Loop data fingerprint unavailable: {type(exc).__name__}', level='WARNING')
+            if self.profile.native:
+                raise FingerprintUnavailable('input_unavailable', 'PB9 training data could not be verified; waiting before launch') from exc
             root = Path(get_market_data_root_dir())
             files = sorted(((path, path.relative_to(root)) for path in root.rglob('*')
                             if path.is_file() and not path.is_symlink() and path.suffix in {'.npy', '.npz', '.json', '.csv'}),
                            key=lambda item: str(item[1])) if root.is_dir() else []
-        signatures, metadata = [], []
+        signatures, raw_signatures, metadata, evidence = [], [], [], []
         for path, relative in files:
-            before = path.stat()
-            with path.open('rb') as source:
-                content = hashlib.file_digest(source, 'sha256').hexdigest()
-            after = path.stat()
-            if (before.st_ino, before.st_size, before.st_mtime_ns) != (after.st_ino, after.st_size, after.st_mtime_ns):
-                raise ValueError('Market data changed while fingerprinting; retry before launching')
-            signatures.append((str(relative), content))
+            try:
+                before = path.stat()
+                with open_candles(path) as source:
+                    import os
+                    if file_identity(os.fstat(source.fileno())) != file_identity(before):
+                        raise OSError('Candle file changed before hashing')
+                    raw = hashlib.file_digest(source, 'sha256').hexdigest()
+            except OSError as exc:
+                raise FingerprintUnavailable('input_unavailable', 'Training candle file is temporarily unavailable') from exc
+            content, scope = (raw, 'whole_file')
+            if self.profile.native:
+                try:
+                    content, scope = candle_digest(path, sorted(ranges[str(relative)]), file_identity(before))
+                except (ValueError, OSError, KeyError, EOFError) as exc:
+                    raise FingerprintUnavailable('input_unavailable', 'PB9 training candle values could not be verified') from exc
+            try:
+                after = path.stat()
+            except OSError as exc:
+                raise FingerprintUnavailable('input_unavailable', 'Training candle file changed during verification') from exc
+            if file_identity(before) != file_identity(after):
+                raise FingerprintUnavailable('input_unavailable', 'Market data changed while fingerprinting; waiting before launch')
+            if content is not None:
+                signatures.append((str(relative), content))
+            raw_signatures.append((str(relative), raw))
             metadata.append((str(relative), before.st_size, before.st_mtime_ns))
+            evidence.append({'path': str(relative), 'sha256': content, 'raw_sha256': raw,
+                             'size': before.st_size, 'mtime_ns': before.st_mtime_ns, 'scope': scope})
         dataset = digest(signatures) if signatures else None
+        if self.profile.native and dataset is None:
+            raise FingerprintUnavailable('input_unavailable', 'No local PB9 training candle values could be verified')
         return {'pb8': version, 'runtime': self.profile.version, 'data': dataset, 'data_status': 'verified_files' if dataset else 'unavailable',
-                'data_signature_version': 2, 'metadata_data': digest(metadata) if metadata else None}
+                'data_signature_version': 3 if self.profile.native else 2,
+                'legacy_data': digest(raw_signatures) if raw_signatures else None,
+                'files': evidence, 'metadata_data': digest(metadata) if metadata else None}
 
     def capacity(self, record):
         """Include other local jobs and every unconfirmed Vast rental in slot use."""
@@ -265,11 +304,8 @@ class LoopBackend:
             raise VastError('Preserved GPU replacement input changed; review is required', 409)
         fingerprint = self.fingerprint(record['initial_config'])
         frozen = record['fingerprint']
-        matches = (fingerprint.get('pb8') == frozen.get('pb8')
-                   and fingerprint.get('data_status') == frozen.get('data_status'))
-        matches = matches and (fingerprint.get('data') == frozen.get('data')
-            if frozen.get('data_signature_version') == 2 else
-            fingerprint.get('metadata_data', fingerprint.get('data')) == frozen.get('data'))
+        from pb8_loop_fingerprint import comparable
+        matches = comparable(fingerprint, frozen)
         if not matches:
             raise VastError('PB8 version or frozen training data changed; GPU replacement is waiting for review', 409)
 
@@ -358,19 +394,34 @@ class LoopBackend:
     def _start_locked(self, record, job):
         """Reconcile before every launch and preserve native checkpoint/runtime checks."""
         self.authorized(record, observer=bool(job.get('observer_only')))
-        fingerprint = self.fingerprint(record['initial_config'])
+        from pb8_loop_fingerprint import FingerprintUnavailable, comparable, difference
+        try:
+            fingerprint = self.fingerprint(record['initial_config'])
+        except FingerprintUnavailable as exc:
+            details = {'code': exc.code, 'retryable': True, 'operation': job.get('operation'), 'message': str(exc)}
+            def waiting(current):
+                if current.get('fingerprint_check') != details:
+                    current.update(fingerprint_check=details, last_error=str(exc))
+            if record.get('fingerprint_check') != details:
+                self.store.update(record['owner'], record['id'], waiting)
+            raise HTTPException(409, str(exc)) from exc
         recorded = record['fingerprint']
-        comparable = (fingerprint.get('pb8') == recorded.get('pb8')
-                      and fingerprint.get('data_status') == recorded.get('data_status'))
-        comparable = comparable and (fingerprint.get('data') == recorded.get('data')
-            if recorded.get('data_signature_version') == 2 else
-            fingerprint.get('metadata_data', fingerprint.get('data')) == recorded.get('data'))
-        if not comparable:
+        if not comparable(fingerprint, recorded):
+            details = difference(recorded, fingerprint, operation=job.get('operation'))
+            reason = self.profile.label + (' version' if details['code'] == 'runtime_changed' else ' input data') + ' changed; comparison was stopped before a new launch'
             if job.get('observer_only'):
-                raise ValueError('PB8 version or input data changed; user-only backtest cannot be compared')
-            self.store.update(record['owner'], record['id'], lambda current: current.update(status='unconfirmed', reason='PB8 version or input data changed; comparison was stopped before a new launch', control_generation=current['control_generation'] + 1))
-            raise ValueError('PB8 version or input data changed')
-        if fingerprint.get('data_signature_version') == 2 and recorded.get('data_signature_version') != 2:
+                raise ValueError(reason + '; user-only backtest cannot be compared')
+            def stopped(current):
+                current.update(status='unconfirmed', reason=reason, termination_details=details,
+                               fingerprint_check=None, control_generation=current['control_generation'] + 1)
+                for target in current.get('jobs', []):
+                    if target['operation'] == job.get('operation'):
+                        target.update(error=reason, launch_error=details['code'])
+            self.store.update(record['owner'], record['id'], stopped)
+            raise ValueError(reason)
+        if record.get('fingerprint_check'):
+            self.store.update(record['owner'], record['id'], lambda current: current.update(fingerprint_check=None, last_error=None))
+        if fingerprint.get('data_signature_version', 1) > recorded.get('data_signature_version', 1):
             # Upgrade only when the old metadata signature still proves the
             # reviewed dataset is unchanged. An already changed legacy snapshot
             # requires an independently verified recovery or a new run.

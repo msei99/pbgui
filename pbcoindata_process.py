@@ -372,17 +372,22 @@ def _publication_state(root, record):
             raise ProcessLookupError(pid) from exc
     def foreign(pid):
         """Gather complete data only for a concrete referenced PID without old identity."""
-        process = psutil.Process(pid)
-        argv = process.cmdline()
-        cwd = Path(process.cwd()).resolve()
-        args = argv[1:]
-        if args[:1] == ["-u"]:
-            args = args[1:]
-        if args and (cwd / args[0]).resolve() == (Path(root) / "PBCoinData.py").resolve():
-            return False
-        uids = process.uids()
-        return guard_protocol.foreign_publication(root, pid, details={"argv": argv, "cwd": cwd,
-            "exe": process.exe(), "uids": (uids.real, uids.effective)})
+        try:
+            process = psutil.Process(pid)
+            argv = process.cmdline()
+            cwd = Path(process.cwd()).resolve()
+            args = argv[1:]
+            if args[:1] == ["-u"]:
+                args = args[1:]
+            if args and (cwd / args[0]).resolve() == (Path(root) / "PBCoinData.py").resolve():
+                return False
+            uids = process.uids()
+            return guard_protocol.foreign_publication(root, pid, details={"argv": argv, "cwd": cwd,
+                "exe": process.exe(), "uids": (uids.real, uids.effective)})
+        except psutil.AccessDenied as exc:
+            # Let the shared stdlib guard evaluate its narrow previous-boot
+            # native-binary proof; all other inaccessible cases remain unknown.
+            raise PermissionError('Referenced process inspection denied') from exc
     try:
         return guard_protocol.publication_state(root, record, current_time=created, foreign=foreign)
     except psutil.Error:

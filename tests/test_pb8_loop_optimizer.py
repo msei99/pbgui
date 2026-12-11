@@ -1141,7 +1141,7 @@ def test_local_backtest_start_ignores_cloud_optimizer_workers(record, tmp_path, 
     candidate['optimize']['n_cpus']=23
     job={'kind':kind, 'config':candidate}
     monkeypatch.setattr(optimize_v8, '_load_queue', lambda: [])
-    monkeypatch.setattr(backtest_v8, '_load_queue', lambda: [])
+    monkeypatch.setattr(backtest_v8, '_load_queue', lambda *, status_only=False: [])
     monkeypatch.setattr(psutil, 'cpu_count', lambda: 16)
     monkeypatch.setattr(psutil, 'virtual_memory', lambda: type('Memory', (), {'available':1024**3})())
     monkeypatch.setattr(backend, '_start_locked', lambda current, native: {'status':'running'})
@@ -2673,7 +2673,7 @@ const source=fs.readFileSync('frontend/js/pb8_loop_optimizer.js','utf8');
 function fn(name){const start=source.indexOf('  '+(name==='knownDefinitions'?'function ':'async function ')+name+'(');const rest=source.slice(start);return rest.slice(0,rest.search(/\n  (?:async )?function /));}
 const events=[];
 const context=vm.createContext({Set,definitions:[],definitionsLoaded:false,selectedDefinitions:new Set(['saved']),
- queueing:false,state:{navigationSeq:1},selected:'run',window:{PBGuiAI:true},syncContext(){},
+ queueing:false,state:{navigationSeq:1},selected:'run',window:{PBGuiAI:true},syncContext(){},setQueueFeedback(){},clearInterval(){},queueFeedbackTimer:null,
  PBGuiAI:{ensureSelection:async()=>{events.push('ai');context.state.navigationSeq++;return {}; }},
  PBGuiDialogs:{confirm:async()=>{events.push('confirm');return false;}},
  request:async path=>{events.push(path);return {id:'new'};},poll:async()=>events.push('poll')});

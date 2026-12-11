@@ -477,6 +477,40 @@ Metrikkatalog. Global-/Portfolio-Regeln und sparsame Long-/Short-Overrides bleib
 im nativen Format. Vorschläge werden erst nach ausdrücklicher Prüfung gespeichert;
 dabei startet kein Job und es wird keine GPU gemietet.
 
+Vor jedem nativen Start bindet die Loop-Prüfung den PB9-Commit und die Kerzenwerte
+in den nativen Basis-/Szenario-Datenfenstern einschließlich Warmup und Referenzdaten.
+Neue Loops bleiben bei erneuter Komprimierung oder Änderungen außerhalb dieser
+Fenster vergleichbar. Bei nicht verfügbarer Runtime oder nicht prüfbaren Eingaben
+wartet die Loop und versucht es innerhalb ihrer bestehenden Zeitgrenze erneut.
+Tatsächliche Daten-/Versionsänderungen stoppen den Vergleich. Die KI-Diagnose
+enthält getrennte Fehlercodes, erwartete/tatsächliche Fingerprints und höchstens
+100 abweichende relative Dateieinträge, auch ohne natives Prozesslog.
+Alte Fingerprints werden nur bei weiterhin passendem ursprünglichem Byte-/Metadaten-
+Nachweis aktualisiert. Bereits beendete Loops werden nicht automatisch neu basiert
+oder gestartet.
+
+Bei einem Fehler der Eingabeprüfung auf **Local GPU** öffnest du **AI Loops Results →
+Open** für den Lauf oder die unvollständige Runde. Nach abgeschlossenem Aufräumen
+kann **Re-baseline & Validate** die vorhandenen Ergebnisse erfolgreich abgeschlossener
+Optimizer übernehmen. Wähle neue Runden-/Zeitgrenzen und prüfe Kandidatenzahl und
+Limits in der Vorschau. Die Bestätigung erstellt einen verknüpften wartenden Eintrag
+in **AI Loops Queue**; **Start Selected** startet ihn separat. Zuerst muss ein neuer,
+vollständiger und vergleichbarer Basis-Backtest abgeschlossen sein. Danach werden
+Kandidaten für neue CPU-Validierungen ausgewählt. Der abgeschlossene Optimizer muss
+für diese wiederaufgenommene Runde nicht erneut rechnen. Frühere Messungen bleiben
+historisch; der ursprüngliche Lauf und seine Nutzerberichte bleiben erhalten.
+Voraussetzung ist derselbe PB9-Commit wie beim abgeschlossenen Optimizer. Fehlende
+Dateien, eine geänderte Vorschau oder noch nicht abgeschlossene Bereinigung sperren
+die Wiederaufnahme mit einer Erklärung. Doppelte Anfragen verwenden denselben
+wartenden Folgelauf. **Continue** bleibt die getrennte Option für einen bereits
+qualifizierten exakten Checkpoint.
+
+**Queue Selected** zeigt sofort den Schritt zur KI-Auswahl/Vorbereitung und die
+verstrichenen Sekunden während der nativen Prüfung. Bei Erfolg öffnet sich
+**AI Loops Queue** mit den neuen Einträgen ausgewählt; **Start Selected** startet
+sie. Fehler bleiben sichtbar und geben die Queue-Aktion ohne automatischen
+Wiederholungsversuch wieder frei.
+
 Die Loop-Startvorbereitung setzt bei Seiten ohne Positionskapazität auch die TWE
 in der privaten Startkonfiguration auf null. Exposure-Bereiche aktiver Seiten
 bleiben erhalten. HSL On/Off wird nur für die zum gespeicherten HSL-Scope passenden

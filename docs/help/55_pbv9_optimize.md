@@ -441,10 +441,37 @@ PB9's report verification.
 
 AI suggestions and **AI Loop Template**, **AI Loops Config**, **AI Loops Queue**
 and **AI Loops Results** use the same workflow as PB8, bound to the PB9 runtime.
+**Queue Selected** immediately shows the AI selection/preparation step and elapsed
+seconds while native validation runs. Success opens **AI Loops Queue** with the
+new entries selected; use **Start Selected** to start them. Errors remain visible
+and restore the queue action without automatically retrying it.
 The AI reads the installed PB9 manual and native metric catalog. Global and
 Portfolio policy and sparse Long/Short overrides remain native PB9 configuration.
 Suggestions require an explicit, current user review before saving. Saving a
 suggestion does not start a job or rent a GPU.
+
+Before each native launch, Loop input verification binds the PB9 commit and candle
+values in its native base/scenario preload windows, including warmup and reference
+data. Recompression or changes outside those windows do not change a new Loop's
+dataset identity. An unavailable runtime or unverifiable input waits and retries
+within the existing Loop time allowance; actual input/version changes stop the
+comparison. AI diagnostics retain separate reason codes, expected/actual identities
+and up to 100 differing relative file records, even when no native log was created.
+Older fingerprints upgrade only when their original byte/metadata proof still
+matches. Already terminal runs are not automatically rebased or restarted.
+
+For an input-verification failure on **Local GPU**, open **AI Loops Results → Open**
+on the run or unfinished round. After cleanup has completed, **Re-baseline & Validate**
+can reuse retained, successfully completed optimizer results. Set the fresh round/time
+allowance and review the candidate count and limits. Confirmation creates a linked
+waiting entry in **AI Loops Queue**; **Start Selected** starts it separately. It must
+finish a fresh, comparable baseline before selecting candidates for new CPU validation.
+The completed optimizer does not need to run again for this recovered round.
+Previous measurements stay explicitly historical; the original run and its user-only
+reports are preserved. Recovery requires the same PB9 commit as the completed optimizer.
+Missing artifacts, a changed review, or an uncollected source block recovery with an
+explanation. Duplicate requests reuse the same waiting child. **Continue** remains the
+separate option for an already qualified exact checkpoint.
 
 Loop start preparation keeps zero-capacity sides valid by pinning their TWE to
 zero in the private launch configuration. Active-side exposure ranges remain

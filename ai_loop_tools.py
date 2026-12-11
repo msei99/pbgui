@@ -234,6 +234,23 @@ class AILoopTools:
         failure = row.get('failure') or {}
         result['termination_details'] = {key: safe(failure[key]) for key in
             ('at', 'phase', 'round', 'stage', 'error_type', 'reason', 'detail', 'provider', 'model', 'effort', 'attempts') if key in failure}
+        def diagnostic(value, depth=0):
+            """Expose bounded structured input evidence, redacting every persisted string."""
+            allowed = {'code','retryable','operation','message','expected','actual','pb8','runtime','data',
+                       'data_status','data_signature_version','metadata_data','legacy_data',
+                       'file_evidence_available','changed_file_count','changed_files','files_truncated',
+                       'path','sha256','raw_sha256','size','mtime_ns','scope'}
+            if depth > 5:
+                return None
+            if isinstance(value, dict):
+                return {key:diagnostic(child, depth+1) for key,child in value.items() if key in allowed}
+            if isinstance(value, list):
+                return [diagnostic(child, depth+1) for child in value[:100]]
+            return safe(value)
+        if row.get('termination_details'):
+            result['termination_details']['input_fingerprint'] = diagnostic(row['termination_details'])
+        if row.get('fingerprint_check'):
+            result['fingerprint_check'] = diagnostic(row['fingerprint_check'])
         if detailed:
             jobs = [job for job in row.get('jobs', []) if not job.get('observer_only') and job.get('kind') != 'holdout']
             result['jobs'] = [{key: safe(job.get(key)) for key in
@@ -281,6 +298,11 @@ class AILoopTools:
         try:
             chunk = _log_chunk(path, root, before)
         except FileNotFoundError:
+            if job.get('launch_error'):
+                return {'loop_id':loop_id, 'operation':operation, 'exists':False,
+                        'message':'Launch blocked by input verification; no native log is retained.',
+                        'error':AIChatService._redact_page_evidence(str(job.get('error') or ''))[:2000],
+                        'termination_details':self._run_summary(row)['termination_details']}
             return {'loop_id': loop_id, 'operation': operation, 'exists': False,
                     'message': 'No retained log is available yet; job may still be initializing'}
         return {'loop_id': loop_id, 'operation': operation, 'exists': True, **chunk,

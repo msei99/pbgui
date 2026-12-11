@@ -587,6 +587,26 @@ def test_loop_diagnostics_return_termination_and_job_errors(diagnostic_run):
     assert 'secret123' not in str(result)
 
 
+def test_prelaunch_input_failure_has_structured_diagnostics_without_a_native_log(diagnostic_run):
+    """Missing process logs do not erase the verifiable reason a launch was refused."""
+    service, store, loop_id, operation, _, _ = diagnostic_run
+    details = {'code':'input_data_changed', 'operation':operation,
+               'expected':{'pb8':'reviewed','data':'old'}, 'actual':{'pb8':'reviewed','data':'new'},
+               'changed_files':[{'path':'bybit/1m/HYPE/2026-01-01.npz',
+                                 'expected':{'sha256':'old'}, 'actual':{'sha256':'new'}}]}
+    def blocked(row):
+        """Populate only the isolated archive with the pre-launch guard's evidence."""
+        row.update(termination_details=details)
+        row['jobs'][0].update(launch_error='input_data_changed')
+    store.update(OWNER,loop_id,blocked)
+    summary = asyncio.run(service.dispatch(OWNER,CHAT,'get_ai_loop_runs',{'loop_id':loop_id}))['runs'][0]
+    assert summary['termination_details']['input_fingerprint'] == details
+    result = asyncio.run(service.dispatch(OWNER,CHAT,'read_ai_loop_log',{'loop_id':loop_id,'operation':operation}))
+    assert not result['exists'] and 'Launch blocked' in result['message']
+    assert result['termination_details']['input_fingerprint']['actual']['data'] == 'new'
+    assert 'secret123' not in str(result)
+
+
 @pytest.mark.parametrize('execution,kind,collected', [('cpu', 'optimizer', False), ('cpu', 'validation', False),
                                                         ('vast', 'optimizer', True), ('vast', 'optimizer', False)])
 def test_owned_loop_logs_return_real_redacted_text(diagnostic_run, execution, kind, collected):

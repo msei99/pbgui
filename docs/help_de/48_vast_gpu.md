@@ -1,5 +1,7 @@
 # Vast.ai GPU-Queue
 
+Vor dem Vorbereiten von Cloud-Eingaben aktualisiert PBGui fehlende oder abgelaufene öffentliche Börsen-Metadaten automatisch über begrenzte HTTP-Aufrufe ohne Zugangsdaten. Gleichzeitige Vorbereitungen verwenden dieselbe CoinData-Sperre je Börse und teilen einen erfolgreichen Abruf. Frische Snapshots bleiben reine lokale Lesezugriffe; bei Fehlern bleibt die alte Datei erhalten, Wiederholungen werden kurz begrenzt und eine Miete bleibt gesperrt. Die 24-Stunden-Grenze gilt weiterhin. Statusanzeigen rufen keine Märkte ab. Ein bereits in einem vorbereiteten Job eingefrorener abgelaufener Snapshot benötigt weiterhin frische Eingaben; sein geprüfter Inhalt wird nicht stillschweigend verändert.
+
 Die Performance-Erfassung läuft nur während Provisionierung, Upload, Ausführung
 oder Ergebnissammlung und erfasst danach einmal den Abschluss. Wartende/vorbereitete
 Jobs und abgeschlossene Historie lösen keine wiederholte Manifest-/Config-Auswertung

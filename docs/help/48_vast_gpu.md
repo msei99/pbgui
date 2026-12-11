@@ -1,5 +1,7 @@
 # Vast.ai GPU queue
 
+Before preparing cloud input, PBGui automatically refreshes missing or expired public exchange-market snapshots using credential-free, bounded HTTP clients. Concurrent preparations share the per-exchange CoinData lock and reuse a successful fetch. Fresh snapshots remain local reads; failures preserve the old file, briefly throttle retries and block rental. The 24-hour freshness limit remains enforced. Status/display reads do not fetch markets, and an expired snapshot already frozen into a prepared job still requires fresh input rather than silently changing its reviewed bundle.
+
 Performance sampling runs only while a job is provisioning, uploading, running or
 collecting results, followed by one final observation. Waiting/prepared jobs and
 completed history do not trigger repeated manifest/config parsing or history writes.

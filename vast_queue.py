@@ -226,7 +226,7 @@ def can_remove_job(row: dict, worker: dict | None) -> bool:
 def preflight_local_metadata(store: JobStore, jobs: list[dict], resolve_missing: bool = True) -> None:
     """Validate all exported markets, resolving missing inception data locally when requested."""
     from vast_inception import ensure_local_inception, load_local_inception, required_markets
-    from vast_market_cache import _load_local_markets
+    from vast_market_cache import _load_local_markets, prepare_local_markets
 
     requirements = []
     for row in jobs:
@@ -244,7 +244,8 @@ def preflight_local_metadata(store: JobStore, jobs: list[dict], resolve_missing:
                            for stamp in cache_times.values())):
                 raise VastError('Prepared market cache is invalid or expired; prepare fresh input before renting', 422)
         requirements.append((required, row.get('runtime', 'pb8')))
-    snapshots = _load_local_markets(sorted({exchange for required, _ in requirements for exchange in required}))
+    loader = prepare_local_markets if resolve_missing else _load_local_markets
+    snapshots = loader(sorted({exchange for required, _ in requirements for exchange in required}))
     for required, runtime in requirements:
         for exchange, coins in required.items():
             available = snapshots[exchange]['markets']

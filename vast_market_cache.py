@@ -10,13 +10,19 @@ import tempfile
 import time
 
 from logging_helpers import human_log
-from secure_files import read_regular_file_nofollow
+from secure_files import read_regular_file_nofollow, atomic_write_private_text, ensure_private_directory
+from file_lock import advisory_file_lock
 from vast_provider import VastError
 
-from vast_exchanges import SUPPORTED_EXCHANGES, quote_currency
+from vast_exchanges import SUPPORTED_EXCHANGES, CCXT_EXCHANGES, quote_currency
 
 SERVICE = "VastRunner"
 MARKET_ROOT = Path(__file__).resolve().parent / "data/coindata"
+_REFRESH_FAILURES = {}  # At most one monotonic retry deadline per supported exchange.
+
+
+class MarketMetadataRefreshNeeded(VastError):
+    """Only a missing or expired public snapshot permits a network refresh."""
 
 
 def _load_local_markets(exchanges):
@@ -35,7 +41,7 @@ def _load_local_markets(exchanges):
         except VastError:
             raise
         except FileNotFoundError:
-            raise VastError(
+            raise MarketMetadataRefreshNeeded(
                 f"Local market metadata is missing for {exchange}; wait for the Market Data update before renting",
                 422,
             ) from None
@@ -44,7 +50,7 @@ def _load_local_markets(exchanges):
         if (before.st_ino, before.st_size, before.st_mtime_ns) != (after.st_ino, after.st_size, after.st_mtime_ns):
             raise VastError(f"Local market metadata changed while reading {exchange}; retry preparation", 409)
         if not 0 <= time.time() - before.st_mtime < 86400:
-            raise VastError(
+            raise MarketMetadataRefreshNeeded(
                 f"Local market metadata for {exchange} is older than 24 hours; wait for the Market Data update",
                 422,
             )
@@ -64,6 +70,69 @@ def _load_local_markets(exchanges):
             raise VastError(f"Local market metadata has no linear perpetuals for {exchange}", 422)
         result[exchange] = {"markets": markets, "fetched_at": before.st_mtime}
     return result
+
+
+def _fetch_public_markets(exchange):
+    """Own one credential-free synchronous CCXT client for this bounded refresh."""
+    import ccxt
+    client = getattr(ccxt, CCXT_EXCHANGES[exchange])({
+        'enableRateLimit': True, 'timeout': 15000, 'options': {'defaultType': 'swap'}})
+    try:
+        return client.load_markets()
+    finally:
+        session = getattr(client, 'session', None)
+        if session is not None:
+            session.close()
+
+
+def prepare_local_markets(exchanges):
+    """Refresh missing/expired local snapshots before immutable cloud input is prepared.
+
+    Recheck under CoinData's exchange transaction lock, sharing successful fetches
+    between concurrent preparations. Frozen job snapshots remain immutable.
+    """
+    if (not isinstance(exchanges, (list, tuple)) or len(exchanges) > 1024
+            or any(not isinstance(name, str) or name not in SUPPORTED_EXCHANGES for name in exchanges)):
+        raise VastError('Unsupported exchange for local market metadata', 422)
+    names = list(dict.fromkeys(exchanges))
+    try:
+        return _load_local_markets(names)
+    except MarketMetadataRefreshNeeded:
+        pass
+    if any(path.is_symlink() for path in (MARKET_ROOT, *MARKET_ROOT.parents)):
+        raise VastError('Public market metadata root must not contain symbolic links', 422)
+    for exchange in names:
+        with advisory_file_lock(MARKET_ROOT / '.locks' / ('exchange-' + exchange)):
+            try:
+                _load_local_markets([exchange])
+                continue
+            except MarketMetadataRefreshNeeded:
+                pass
+            if time.monotonic() < _REFRESH_FAILURES.get(exchange, 0):
+                raise VastError(f'Public market metadata refresh for {exchange} is retrying; no rental was started', 503)
+            source = MARKET_ROOT / exchange / 'ccxt_markets.json'
+            try:
+                markets = _fetch_public_markets(exchange)
+                if not isinstance(markets, dict) or not any(
+                    isinstance(market, dict) and market.get('symbol') == symbol
+                    and market.get('swap') is True and market.get('linear') is True
+                    and market.get('quote') == quote_currency(exchange)
+                    for symbol, market in markets.items()):
+                    raise ValueError('No valid linear perpetual markets')
+                payload = json.dumps(markets, indent=4, allow_nan=False)
+                if len(payload.encode('utf-8')) > 128 * 1024**2:
+                    raise ValueError('Market snapshot too large')
+                ensure_private_directory(source.parent)
+                atomic_write_private_text(source, payload)
+                _load_local_markets([exchange])
+                _REFRESH_FAILURES.pop(exchange, None)
+                human_log(SERVICE, f'Refreshed public market metadata for {exchange}', level='INFO')
+            except Exception as exc:
+                _REFRESH_FAILURES[exchange] = time.monotonic() + 30
+                human_log(SERVICE, f'Public market metadata refresh failed for {exchange}', level='WARNING',
+                          meta={'error_type': type(exc).__name__})
+                raise VastError(f'Public market metadata refresh failed for {exchange}; no rental was started', 503) from None
+    return _load_local_markets(names)
 
 
 async def fetch_markets(exchanges):

@@ -9,6 +9,8 @@ import os
 from pathlib import Path
 import stat
 import re
+import sys
+import subprocess
 import uuid
 
 from secure_files import atomic_write_private_text, ensure_private_directory, read_regular_file_nofollow
@@ -319,6 +321,90 @@ def foreign_publication(root, pid, *, details=None):
     return True
 
 
+def _foreign_system_thread(pid, status, raw):
+    """Bind a protected reused thread ID to a root system unit, never to signal rights."""
+    def identity(text):
+        """Only stable kernel identity fields belong in a repeated observation."""
+        return {row.split(':', 1)[0]: row.split(':', 1)[1].split()
+                for row in text.splitlines() if row.startswith(('Tgid:', 'Pid:', 'Uid:'))}
+    fields = identity(status)
+    group = fields.get('Tgid', [])
+    if (fields.get('Pid') != [str(pid)] or len(group) != 1 or not group[0].isdecimal()
+            or int(group[0]) <= 1 or int(group[0]) == pid or fields.get('Uid', [])[:2] != ['0','0']):
+        return False
+    argv = raw.rstrip(b'\0').decode('utf-8').split('\0')
+    if (len(argv) != 1 or not Path(argv[0]).is_absolute() or any(ord(c)<32 for c in argv[0])
+            or re.fullmatch(r'(?:python|pypy)(?:\d+(?:\.\d+)*)?', Path(argv[0]).name)):
+        return False
+    path = Path(f'/proc/{pid}')
+    groups = (path / 'cgroup').read_text()
+    rows = [row[3:] for row in groups.splitlines() if row.startswith('0::')]
+    match = re.fullmatch(r'/system.slice/([A-Za-z0-9][A-Za-z0-9_.@-]*\.service)', rows[0]) if len(rows)==1 else None
+    if match is None:
+        return False
+    result = subprocess.run(['/usr/bin/systemctl', 'show', match[1], '--no-pager',
+        '-p','MainPID','-p','ControlGroup','-p','ExecStart','-p','User','-p','ActiveState'],
+        env={'PATH':os.defpath,'LANG':'C','SYSTEMD_COLORS':'0'},
+        capture_output=True,text=True,timeout=2,check=True)
+    unit = dict(row.split('=',1) for row in result.stdout.splitlines() if '=' in row)
+    executable = re.findall(r'\bpath=([^\s;{}]+)', unit.get('ExecStart',''))
+    if (unit.get('MainPID') != group[0] or unit.get('ControlGroup') != rows[0]
+            or unit.get('ActiveState') != 'active' or unit.get('User') not in ('','root','0')
+            or len(executable) != 1 or not Path(executable[0]).is_absolute()
+            or Path(executable[0]).resolve(strict=True) != Path(argv[0]).resolve(strict=True)):
+        return False
+    binary = Path(executable[0]).resolve(strict=True)
+    info, interpreter = binary.stat(), Path(sys.executable).stat()
+    if (not stat.S_ISREG(info.st_mode) or not info.st_mode & 0o111 or info.st_uid != 0
+            or info.st_mode & 0o022 or (info.st_dev,info.st_ino)==(interpreter.st_dev,interpreter.st_ino)):
+        return False
+    with binary.open('rb') as handle:
+        if handle.read(4) != b'\x7fELF':
+            return False
+    fresh = binary.stat()
+    return (identity((path/'status').read_text()) == fields and (path/'cmdline').read_bytes() == raw
+            and (path/'cgroup').read_text() == groups
+            and (info.st_dev,info.st_ino,info.st_ctime_ns)==(fresh.st_dev,fresh.st_ino,fresh.st_ctime_ns))
+
+
+def _foreign_native_after_reboot(pid):
+    """Exclude a narrowly proven root-owned native binary without reading its private cwd.
+
+    This is retirement evidence only, used after a confirmed previous-boot
+    publication with matching local namespace scope. It never grants signal rights.
+    """
+    process = Path(f"/proc/{pid}")
+    status = (process / "status").read_text()
+    uids = next(row.split()[1:3] for row in status.splitlines() if row.startswith("Uid:"))
+    if uids != ['0', '0'] or os.getuid() == 0:
+        return False
+    raw = (process / "cmdline").read_bytes()
+    if not raw or len(raw) > 8192:
+        return False
+    argv = raw.rstrip(b'\0').decode('utf-8').split('\0')
+    try:
+        executable = os.readlink(process / "exe")
+    except PermissionError:
+        return _foreign_system_thread(pid, status, raw)
+    if (len(argv) != 1 or not Path(argv[0]).is_absolute()
+            or any(ord(c) < 32 for c in argv[0] + executable)
+            or re.fullmatch(r'(?:python|pypy)(?:\d+(?:\.\d+)*)?', Path(executable).name)):
+        return False
+    binary = Path(executable).resolve(strict=True)
+    if Path(argv[0]).resolve(strict=True) != binary:
+        return False
+    info = binary.stat()
+    interpreter = Path(sys.executable).stat()
+    if (not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022
+            or (info.st_dev, info.st_ino) == (interpreter.st_dev, interpreter.st_ino)):
+        return False
+    fresh = binary.stat()
+    return (raw == (process / "cmdline").read_bytes()
+            and executable == os.readlink(process / "exe")
+            and (info.st_dev, info.st_ino, info.st_ctime_ns) ==
+                (fresh.st_dev, fresh.st_ino, fresh.st_ctime_ns))
+
+
 def publication_state(root, record, *, current_time=creation_time, foreign=None):
     """Retirement applies only to old publications, never a signal target or launch fence."""
     try:
@@ -348,8 +434,13 @@ def publication_state(root, record, *, current_time=creation_time, foreign=None)
             if terminal != (fresh[1] in {"Z", "X"}):
                 return "unknown"
             return "retired" if terminal else "active"
-        excluded = (foreign or (lambda pid: foreign_publication(root, pid)))(record["pid"])
-        if abs(current_time(record["pid"]) - observed) >= 0.01:
+        try:
+            excluded = (foreign or (lambda pid: foreign_publication(root, pid)))(record["pid"])
+        except PermissionError:
+            if not old_boot:
+                return "unknown"
+            excluded = _foreign_native_after_reboot(record["pid"])
+        if abs(current_time(record["pid"]) - observed) >= 0.01 or runtime_scope() != context:
             return "unknown"
         return "retired" if excluded else "active"
     except (FileNotFoundError, ProcessLookupError):
@@ -365,7 +456,7 @@ def publication_state(root, record, *, current_time=creation_time, foreign=None)
             except (OSError, ValueError, TypeError):
                 return "unknown"
         return "unknown"
-    except (OSError, ValueError, KeyError, TypeError, StopIteration):
+    except (OSError, ValueError, KeyError, TypeError, StopIteration, subprocess.SubprocessError):
         return "unknown"
 
 
@@ -376,7 +467,7 @@ def _check_existing_publications(root):
         if publication_state(root, record) != "retired":
             if record.get("identity_conflict"):
                 raise StartupBlockedError("PBCoinData registration and sidecar disagree; referenced PID is live or its exit is unconfirmed")
-            raise RuntimeError("Existing live or unresolved PBCoinData publication prevents direct start")
+            raise StartupBlockedError("Existing live or unresolved PBCoinData publication prevents direct start")
     return bundle["files"]
 
 

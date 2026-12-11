@@ -42,6 +42,17 @@ current policy independently. No background task or native job ownership is adde
 
 ## Local monitoring and checkpoint verification
 
+PB9 Local GPU re-baseline recovery has an owner-scoped, read-only preview and a
+digest-bound confirmation. Retained optimizer outputs supply unvalidated proposals,
+not new comparison evidence. A cross-process source lock publishes one linked child
+per unfinished source round; its recovery phase, cohort and required baseline are
+part of the initial atomic manifest. Interrupted link writes recover the existing
+child by its immutable request identity. Current source/data are verified before
+publication, and the PB9 source commit must match the completed optimizer. Starting
+remains explicit. No previous baseline, winner or user-only report is imported as
+current evidence; candidate selection waits for a fresh complete comparable baseline.
+
+
 The VPS monitor's private Unix RPC supports stateless field deltas: the API sends
 bounded hashes of its last validated fields, and the daemon sends changed fields
 with a digest binding the response to that exact base. Polls are serialized and

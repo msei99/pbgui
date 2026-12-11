@@ -629,7 +629,7 @@ class JobStore:
         from vast_history import integrity_requirements, freeze_relative_dates
         from vast_scenarios import scenario_plan
         from vast_inception import required_markets, ensure_local_inception
-        from vast_market_cache import _load_local_markets
+        from vast_market_cache import prepare_local_markets as _load_local_markets
         from vast_ohlcv_integrity import validate_export, signature, seal_manifest
 
         from optimize_convergence import validate_config as validate_convergence_config

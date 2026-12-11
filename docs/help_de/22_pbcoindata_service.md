@@ -1,5 +1,7 @@
 # PBCoinData Service
 
+Nach einem Neustart kann eine alte Registrierung automatisch bereinigt werden, wenn ihre PID inzwischen zu einem geschützten, root-eigenen nativen Dienst gehört und alter Boot, lokaler Namensraum und stabile Prozesslaufzeit dies eindeutig belegen. Der Nachweis bindet entweder die ausführbare Kernel-Datei oder bei einem Nicht-Hauptthread dessen Kernel-Cgroup/Tgid an die genaue aktive root-Systemunit und deren unveränderliche native Programmdatei. Dabei werden nur alte Metadaten verworfen; die wiederverwendete PID erhält kein Signal und ein Guard-Protokollübergang wird nicht bestätigt. Python-Interpreter, mehrdeutige Aufrufe sowie widersprüchliche oder unbekannte Eigentümer bleiben gesperrt. Registrierungen mit ungeklärtem Prozesseigentümer beenden den Dienst mit Status 78, damit systemd nicht endlos neu startet.
+
 
 PBCoinData ist ein Hintergrunddienst, der CoinMarketCap-Listings (CMC) und Metadaten abruft und daraus Exchange-Symbol-Mappings aufbaut. Diese Mappings bilden die Grundlage für die dynamische Coin-Filter-Logik in PBRun (`ignored_coins.json` / `approved_coins.json`).
 

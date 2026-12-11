@@ -833,7 +833,7 @@ class LoopController:
                     bootstrap={'status': 'no_results', 'candidate_count': 0, 'sources': [], 'changes': [],
                                'reason': 'No usable saved optimizer results were found for this starting config.'}))
             return
-        if record.get('baseline_required') and record.get('baseline') is None and phase in {'bootstrap', 'optimize'}:
+        if record.get('baseline_required') and record.get('baseline') is None and (phase in {'bootstrap', 'optimize'} or phase == 'select' and record.get('rebaseline')):
             candidate = {'id': 'baseline', 'config': record['initial_config'], 'overrides': record['initial_overrides'], 'optimizer_job': None}
             baseline_record = {**record, 'round': -1}
             job = await owned_thread(self.job, baseline_record, 'baseline', self.backend.validation_config(record, candidate), candidate['overrides'], 'Unchanged starting config on fixed comparison windows', candidate=candidate)
@@ -860,6 +860,10 @@ class LoopController:
                 _log(SERVICE, 'Baseline report unavailable; retrying native CPU validation', level='WARNING', meta={'error_type': type(exc).__name__})
                 record = await owned_thread(self.commit, record, lambda row: row.update(repair_error=f'{type(exc).__name__}: {str(exc)}'[:1000]))
                 await self.recover_validation(record)
+                return
+            if record.get('rebaseline') and (result.get('assessment',{}).get('comparable') is not True
+                    or result.get('assessment',{}).get('simulation_complete') is not True):
+                await owned_thread(self.commit, record, lambda row: row.update(status='failed', reason='Re-baseline requires a complete, comparable fresh baseline before candidate selection'))
                 return
             result.update(operation=job['operation'], candidate={'id': 'baseline', 'optimizer_job': None,
                           'config': copy.deepcopy(record['initial_config']),

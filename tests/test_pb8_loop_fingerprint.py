@@ -101,7 +101,10 @@ def test_native_fingerprint_excludes_only_gui_metadata(tmp_path, monkeypatch, in
 
     source = tmp_path / 'market' / '2026-09-01.npz'
     source.parent.mkdir()
-    source.write_bytes(b'native-candles')
+    import numpy as np
+    candles = np.zeros(2, dtype=[('ts', '<i8'), ('o', '<f4'), ('h', '<f4'), ('l', '<f4'), ('c', '<f4'), ('bv', '<f4')])
+    candles['ts'] = [1788307200000, 1788393600000]
+    np.savez(source, candles=candles)
     config = json.loads((Path(__file__).parent / 'fixtures/pb9_optimize_metadata.json').read_text())['template']
     config['pbgui'] = {'execution': 'vast', '_private_metadata': 'GUI-only provenance'}
     if invalid_native_key:
@@ -137,6 +140,8 @@ def test_native_fingerprint_excludes_only_gui_metadata(tmp_path, monkeypatch, in
 
     monkeypatch.setattr(pb9_config, 'get_pb9_optimize_cloud_plan', plan)
     monkeypatch.setattr(prepare, 'select_shards', select)
+    monkeypatch.setattr('pb8_loop_fingerprint.native_ranges', lambda plan: [
+        {'start_ts':0, 'end_ts':2000000000000, 'reference_exchanges':['2026-09-01.npz']}])
     backend = LoopBackend(tmp_path, LoopStore(tmp_path / 'loops'), runtime='v9')
     if invalid_native_key:
         with pytest.raises(pb9_config.PB9ConfigError, match='invalid_config'):
@@ -146,6 +151,7 @@ def test_native_fingerprint_excludes_only_gui_metadata(tmp_path, monkeypatch, in
         result = backend.fingerprint(config)
         assert result['runtime'] == 'v9' and result['pb8'] == 'reviewed-pb9'
         assert result['data_status'] == 'verified_files'
-        assert result['data'] == digest([(source.name, hashlib.sha256(source.read_bytes()).hexdigest())])
+        assert result['legacy_data'] == digest([(source.name, hashlib.sha256(source.read_bytes()).hexdigest())])
+        assert result['data_signature_version'] == 3 and result['data'] != result['legacy_data']
         assert calls == [[60], [120]]
     assert config == original

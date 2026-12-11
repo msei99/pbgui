@@ -196,14 +196,25 @@
   function knownDefinitions(names) {
     return names.length>0&&names.every(function(name){return definitions.some(function(row){return row.name===name;});});
   }
+  var queueFeedback=null,queueFeedbackTimer=null,queueFeedbackExpiry=null;
+  function setQueueFeedback(text,pending) {
+    clearInterval(queueFeedbackTimer);queueFeedbackTimer=null;
+    clearTimeout(queueFeedbackExpiry);queueFeedbackExpiry=null;
+    queueFeedback=text?{text:text,pending:pending,started:pending&&queueFeedback&&queueFeedback.pending?queueFeedback.started:performance.now()}:null;
+    showMessages();
+    if(pending&&!stopped)queueFeedbackTimer=setInterval(showMessages,1000);
+    else if(text&&!stopped)queueFeedbackExpiry=setTimeout(function(){queueFeedbackExpiry=null;queueFeedback=null;showMessages();},5000);
+  }
   async function queueDefinitions(names) {
-    if(queueing||!knownDefinitions(names))return;queueing=true;var navigation=state.navigationSeq,selection=selected,created=[];syncContext();
+    if(queueing||!knownDefinitions(names))return;queueing=true;var navigation=state.navigationSeq,selection=selected,created=[];uiError='';setQueueFeedback('Checking selected AI model…',true);syncContext();
     try {
     if(!window.PBGuiAI || !PBGuiAI.ensureSelection)throw new Error('PBGui AI is still loading. Try again shortly.');
     var ai=await PBGuiAI.ensureSelection();
-    for(var name of names) { var row=await request('/configs/'+encodeURIComponent(name)+'/queue',Object.assign({authorization:true},ai)); created.push(row); }
+    for(var name of names) { setQueueFeedback('Validating and preparing loop '+(created.length+1)+'/'+names.length+'…',true);var row=await request('/configs/'+encodeURIComponent(name)+'/queue',Object.assign({authorization:true},ai)); created.push(row); }
+    setQueueFeedback('Queued '+created.length+(created.length===1?' loop.':' loops.')+' Select a queued loop and choose Start Selected.',false);
     if(navigation===state.navigationSeq && selection===selected && created.length){selected=created[created.length-1].id;selectedRuns=new Set(created.map(function(row){expanded.add(row.id);return row.id;}));persistWorkflow();var url=new URL(location.href);url.searchParams.set('loop_id',selected);history.replaceState(null,'',url);selectPanel('loops-queue');}await poll();
-    } finally{queueing=false;syncContext();}
+    } catch(exc){setQueueFeedback('',false);if(created.length)exc.message=created.length+'/'+names.length+' loops queued. '+exc.message;throw exc;
+    } finally{clearInterval(queueFeedbackTimer);queueFeedbackTimer=null;queueing=false;syncContext();}
   }
   async function saveDefinition(andQueue) {
     if(starting)return; starting=true;syncStart();uiError='';
@@ -254,14 +265,18 @@
       var response = await fetch(base + path, {signal:controller.signal,credentials: 'same-origin', cache: 'no-store', headers: body ? {'Content-Type': 'application/json'} : {}, method: method || (body ? 'POST' : 'GET'), body: body ? JSON.stringify(body) : undefined});
       var data = await response.json();
       if (!response.ok) {
-        if(response.status===401){stopped=true;clearTimeout(timer);watchGeneration++;generation++;cancelLoopReads();}
+        if(response.status===401){stopped=true;clearTimeout(timer);clearInterval(queueFeedbackTimer);queueFeedbackTimer=null;clearTimeout(queueFeedbackExpiry);queueFeedbackExpiry=null;watchGeneration++;generation++;cancelLoopReads();}
         var failure=new Error(typeof data.detail === 'string' ? data.detail : Array.isArray(data.detail) ? data.detail.map(function(item){return item.msg;}).join('; ') : data.detail && data.detail.message ? data.detail.message : 'Loop request failed');failure.status=response.status;failure.transient=[502,503,504].includes(response.status);throw failure;
       }
       return data;
     } catch(exc) {if(expired){var failure=new Error('Loop request timed out. Please try again.');failure.transient=true;throw failure;}if(exc instanceof TypeError)exc.transient=true;throw exc;}
     finally {clearTimeout(timeoutId);readRequests.delete(controller);if(external)external.removeEventListener('abort',abort);}
   }
-  function showMessages(){[byId('message'),document.getElementById('loops-queue-message'),document.getElementById('loops-results-message'),document.getElementById('loops-knowledge-message')].forEach(function(node){if(node){var panel=node===byId('message')?'loops-config':node.id.replace('-message','');node.textContent=(panel===uiErrorPanel?uiError:'')||(panel===pollErrorPanel?pollError:'');node.className='loop-error';}});}
+  function showMessages(){
+    var pending=queueFeedback&&queueFeedback.pending,elapsed=pending?Math.floor((performance.now()-queueFeedback.started)/1000):0;
+    [byId('message'),document.getElementById('loops-queue-message'),document.getElementById('loops-results-message'),document.getElementById('loops-knowledge-message')].forEach(function(node){if(node){var panel=node===byId('message')?'loops-config':node.id.replace('-message',''),failure=(panel===uiErrorPanel?uiError:'')||(panel===pollErrorPanel?pollError:''),feedback=queueFeedback&&['loops-config','loops-queue'].includes(panel)?queueFeedback.text+(pending?' · '+elapsed+'s':''):'';node.textContent=failure||feedback;node.className=failure?'loop-error':'muted-line';node.setAttribute('role',failure?'alert':'status');node.setAttribute('aria-live','polite');}});
+    var control=byId('queue-config');if(control){control.textContent=pending?'Preparing… '+elapsed+'s':'Queue Selected';control.setAttribute('aria-busy',pending?'true':'false');}
+  }
   function error(exc) { if(exc.name==='AbortError')return;uiErrorPanel=(window.state && state.panel)||'loops-config';uiError=exc.message || String(exc);showMessages(); }
   function clearNativeLog() {
     logGeneration++;logOpening=false;logRun='';logOperation='';
@@ -760,12 +775,13 @@
     reportSignature=signature;
     var scroll=reportBody.scrollTop,focus=document.activeElement&&document.activeElement.id;
     var continueRound=reportView==='cycle'?reportRound:null;
-    var continueKey=(reportView==='run'&&row.best||reportView==='cycle'&&canContinueRound(cycle))?JSON.stringify([row.id,reportView,continueRound]):'';
+    var rebaseline=(row.rebaseline_rounds||[]).length>0&&(reportView==='run'||reportView==='cycle'&&row.rebaseline_rounds.includes(continueRound));
+    var continueKey=(rebaseline||reportView==='run'&&row.best||reportView==='cycle'&&canContinueRound(cycle))?JSON.stringify([row.id,reportView,continueRound,rebaseline]):'';
     var controls=reportBody.firstElementChild;
     if(!continueKey||!controls||controls.dataset.continuationKey!==continueKey)controls=null;
     // Keep the live form attached: removing/reinserting even the same input loses focus.
     Array.from(reportBody.childNodes).forEach(function(node){if(node!==controls&&!(diffCycle&&diffState&&node===diffState.container))node.remove();});
-    if(continueKey&&!controls){continuationControls(reportBody,row,continueRound,continueKey);reportBody.prepend(reportBody.lastElementChild);}
+    if(continueKey&&!controls){continuationControls(reportBody,row,continueRound,continueKey,rebaseline);reportBody.prepend(reportBody.lastElementChild);}
     if(reportTab==='analysis')button(reportBody,'View instructions',function(){closeReport();PBGuiLoopInstructions.openRun(row.id);});
     if(reportView==='run'&&reportTab==='overview')resultSummary(reportBody,row);
     reportTitle.textContent=reportView==='cycle'?'Round '+(reportRound+1)+' · '+cycle.status:reportView==='initial'?'Initial result evaluation':'Loop details';
@@ -965,10 +981,10 @@
   function continueButton(parent,run,round){
     var control=button(parent,'Continue',function(){select(run.id);openReport(round==null?'run':'cycle',round==null?0:round,'overview');var count=reportBody.querySelector('input[aria-label="Additional optimizer runs"]');if(count){count.focus();count.scrollIntoView({block:'nearest'});}});control.className='act-btn loop-open';control.title=round==null?'Continue from the best exact comparison with 5, 10 or a custom number of runs.':'Continue from this round with 5, 10 or a custom number of runs.';
   }
-  var continueRounds=5,continueHoursByRun=new Map(),continuing=false,continuationBusyReset;
-  function continuationControls(parent,row,round,key){
+  var continueRounds=5,continueHoursByRun=new Map(),continuing=false,continuationBusyReset,continuationTimer=null,continuationTick=null;
+  function continuationControls(parent,row,round,key,rebaseline){
     var form=element('div');form.dataset.continuationKey=key;parent.appendChild(form);
-    var actions=element('div',undefined,'panel-toolbar');actions.appendChild(element('span',round==null?'Continue from best exact comparison':'Continue from this round’s best exact comparison'));
+    var actions=element('div',undefined,'panel-toolbar');actions.appendChild(element('span',rebaseline?'Re-baseline retained optimizer candidates':round==null?'Continue from best exact comparison':'Continue from this round’s best exact comparison'));
     var count=element('input');count.type='number';count.min='1';count.max='200';count.required=true;count.value=continueRounds;count.className='panel-input';count.style.width='90px';count.setAttribute('aria-label','Additional optimizer runs');count.oninput=function(){continueRounds=count.value;};actions.appendChild(count);
     var presets=[5,10].map(function(n){return button(actions,String(n)+' more',function(){continueRounds=n;count.value=n;});});
     var hoursLabel=element('label');hoursLabel.className='panel-toolbar';hoursLabel.style.marginBottom='0';
@@ -977,16 +993,30 @@
     var initialHours=Number((row.settings||{}).hours);initialHours=Number.isFinite(initialHours)&&initialHours>=0.1?Number(initialHours.toFixed(6)):24;
     hours.value=continueHoursByRun.has(row.id)?continueHoursByRun.get(row.id):String(initialHours);hours.oninput=function(){continueHoursByRun.set(row.id,hours.value);};hoursLabel.appendChild(hours);actions.appendChild(hoursLabel);
     var status=element('p','','muted-line');status.setAttribute('role','status');status.hidden=true;
-    function busy(value){action.disabled=value;count.disabled=value;hours.disabled=value;presets.forEach(function(control){control.disabled=value;});action.textContent=value?'Starting…':'Continue';form.setAttribute('aria-busy',String(value));}
+    function busy(value){action.disabled=value;count.disabled=value;hours.disabled=value;presets.forEach(function(control){control.disabled=value;});action.textContent=value?(rebaseline?'Preparing…':'Starting…'):rebaseline?'Re-baseline & Validate':'Continue';form.setAttribute('aria-busy',String(value));}
     continuationBusyReset=function(){busy(false);};
-    var action=button(actions,'Continue',async function(){
+    var action=button(actions,rebaseline?'Re-baseline & Validate':'Continue',async function(){
       if(continuing||!count.reportValidity()||!hours.reportValidity())return;
-      var rounds=Number(count.value);continuing=true;busy(true);status.hidden=false;status.className='muted-line';status.textContent='Preparing the linked run…';
-      try{var ai=await PBGuiAI.ensureSelection();status.textContent='Starting the linked run…';var result=await request('/'+row.id+'/continue',{rounds:rounds,hours:Number(hours.value),round:round,selection:ai,authorization:true});closeReport();selected=result.id;selectedRuns=new Set([result.id]);expanded.add(result.id);persistWorkflow();var url=new URL(location.href);url.searchParams.set('loop_id',result.id);history.replaceState(null,'',url);selectPanel('loops-queue');await poll();}
+      var rounds=Number(count.value),navigation=state.navigationSeq,previousSelection=selected,started=performance.now(),step='Checking selected AI model…';continuing=true;busy(true);status.hidden=false;status.className='muted-line';
+      function current(){return navigation===state.navigationSeq&&previousSelection===selected&&form.isConnected&&reportOverlay.classList.contains('is-open');}
+      continuationTick=function(){status.textContent=step+(rebaseline?' · '+Math.floor((performance.now()-started)/1000)+'s':'');};continuationTick();if(rebaseline)continuationTimer=setInterval(continuationTick,1000);
+      try{var ai=await PBGuiAI.ensureSelection(),payload={rounds:rounds,hours:Number(hours.value),round:round,selection:ai,authorization:true};
+        if(rebaseline){
+          step='Reading retained candidates and verifying current inputs…';continuationTick();
+          var preview=await request('/'+row.id+'/rebaseline-preview',Object.assign({},payload,{authorization:false}),null,{readOnly:true,timeout:180000});
+          if(!current())return;
+          var accepted=await PBGuiDialogs.confirm({title:'Re-baseline and validate retained candidates?',
+            message:'Create a new queued run with '+preview.candidate_count+' retained candidates, '+preview.settings.max_rounds+' rounds, '+preview.settings.hours+' hours and '+preview.settings.max_validations+' validation backtests? PB9 commit: '+preview.source_commit+'. A fresh baseline and candidate validation are required. Previous metrics remain historical; the original run and reports are preserved. Existing AI limits apply. Start Selected is a separate action.',confirmText:'Queue re-baseline'});
+          if(!accepted||!current()){status.textContent='Re-baseline cancelled. No run was queued.';return;}
+          step='Preparing the reviewed recovery run…';continuationTick();payload.preview_digest=preview.preview_digest;
+        }else{step='Starting the linked run…';continuationTick();}
+        var result=await request('/'+row.id+(rebaseline?'/rebaseline':'/continue'),payload);
+        if(current()){closeReport();selected=result.id;selectedRuns=new Set([result.id]);expanded.add(result.id);persistWorkflow();var url=new URL(location.href);url.searchParams.set('loop_id',result.id);history.replaceState(null,'',url);selectPanel('loops-queue');}
+        await poll();}
       catch(exc){status.className='loop-error';status.textContent=exc.message;error(exc);}
-      finally{continuing=false;busy(false);continuationBusyReset();}
-    });busy(continuing);form.appendChild(actions);
-    form.appendChild(element('p','New linked run · existing goals and rental limits.','muted-line'));form.appendChild(status);
+      finally{clearInterval(continuationTimer);continuationTimer=null;continuationTick=null;continuing=false;busy(false);continuationBusyReset();}
+    });action.dataset.continuationAction='';busy(continuing);form.appendChild(actions);
+    form.appendChild(element('p',rebaseline?'New linked Queue entry · fresh baseline before candidate validation.':'New linked run · existing goals and rental limits.','muted-line'));form.appendChild(status);
   }
   function failureReason(row){return (row.failure||{}).reason||row.reason||row.last_error||'Failure reason was not recorded for this older run. See PBGui.log.';}
   function terminationReport(parent,row){
@@ -1727,7 +1757,7 @@
     var startBar = element('div', undefined, 'loop-start-bar'); form.appendChild(startBar);
     startBar.appendChild(element('span','Queue authorizes automatic config changes, jobs and AI usage.','muted-line'));var save=button(startBar,'Save',function(){saveDefinition(false);});save.id='loop-save';var cancel=button(startBar,'Cancel',function(){editorVisible=false;workflow.draft=null;persistWorkflow();editorLocation();renderWorkflow();});
     var start = element('button','Save & Queue','btn primary'); start.id = 'loop-start'; start.type = 'submit'; startBar.appendChild(start);
-    root.appendChild(element('p', '', 'loop-error')).id = 'loop-message';
+    var loopMessage=element('p', '', 'loop-error');loopMessage.id='loop-message';root.insertBefore(loopMessage,root.firstChild);
     makeReportDialog();
     form.addEventListener('submit', function (event) { event.preventDefault(); saveDefinition(true); });
     ['input','change'].forEach(function (event) { form.addEventListener(event, function () { formEdited = true; setupGeneration++; saveNavigation();saveDraft();byId('setup-source').textContent='Edited'; }); });
@@ -1741,8 +1771,8 @@
     selected = new URL(location.href).searchParams.get('loop_id') || workflow.selected || '';selectedDefinitions=new Set(workflow.config_selection||[]);selectedRuns=new Set(workflow.run_selection|| (selected?[selected]:[]));expanded=new Set(workflow.expanded||[]);syncContext();
     var reportUrl=new URL(location.href);reportView=['cycle','initial','run'].includes(reportUrl.searchParams.get('loop_view'))?reportUrl.searchParams.get('loop_view'):'';reportRound=/^\d{1,4}$/.test(reportUrl.searchParams.get('loop_cycle')||'')?Number(reportUrl.searchParams.get('loop_cycle')):0;reportTab=Object.keys(tabNames).includes(reportUrl.searchParams.get('loop_tab'))?reportUrl.searchParams.get('loop_tab'):'overview';diffOperation=/^[0-9a-f]{32}$/.test(reportUrl.searchParams.get('loop_variant')||'')?reportUrl.searchParams.get('loop_variant'):'';diffBaseline=/^(initial|[0-9a-f]{32})$/.test(reportUrl.searchParams.get('loop_compare')||'')?reportUrl.searchParams.get('loop_compare'):'';
     document.addEventListener('visibilitychange', function () { if (!document.hidden) { auxiliaryBlocked.clear();if (isLoopPanel()) loadOptions(true).catch(error); watch(); } }); window.addEventListener('hashchange', function () { if (isLoopPanel()) { loadOptions(true).catch(error); watch(); } });
-    window.addEventListener('pagehide', function (event) { saveLoopScroll();cancelLoopReads();recoveryActions.clear();if(reportWindow){if(event.persisted)reportWindow.cancel();else reportWindow.dispose();} stopped = true; if(rentalBillingRequest)rentalBillingRequest.abort();rentalBillingGeneration++;rentalBillingChecked=0;resetDiff();reportSignature=''; clearTimeout(timer); watchGeneration++; generation++; optionsGeneration++; });
-    window.addEventListener('pageshow', function (event) { if (event.persisted) { stopped = false;updateRecoveryFeedback();loopRenderStarted=performance.now();pollAgain=!!pollFlight;optionsReady=loadOptions(true);optionsReady.catch(error);watch(); } });
+    window.addEventListener('pagehide', function (event) { saveLoopScroll();cancelLoopReads();clearInterval(queueFeedbackTimer);queueFeedbackTimer=null;clearTimeout(queueFeedbackExpiry);queueFeedbackExpiry=null;clearInterval(continuationTimer);continuationTimer=null;recoveryActions.clear();if(reportWindow){if(event.persisted)reportWindow.cancel();else reportWindow.dispose();} stopped = true; if(rentalBillingRequest)rentalBillingRequest.abort();rentalBillingChecked=0;resetDiff();reportSignature=''; clearTimeout(timer); watchGeneration++; generation++; optionsGeneration++; });
+    window.addEventListener('pageshow', function (event) { if (event.persisted) { stopped = false;if(queueFeedback&&queueFeedback.pending)setQueueFeedback(queueFeedback.text,true);else setQueueFeedback('',false);if(continuing&&continuationTick){clearInterval(continuationTimer);continuationTimer=setInterval(continuationTick,1000);}updateRecoveryFeedback();loopRenderStarted=performance.now();pollAgain=!!pollFlight;optionsReady=loadOptions(true);optionsReady.catch(error);watch(); } });
     optionsReady = loadOptions(true);
     optionsReady.then(async function(){
       if(workflow.draft && new URL(location.href).searchParams.has('loop_edit')){var draft=workflow.draft;editorSource=draft.source;sourceDefaults=draft.defaults;sourceDigest=draft.digest || null;editingName=draft.editing_name;editingRevision=draft.revision;editingQueue=draft.queue_id||'';byId('name').value=draft.name;await loadSettings({settings:draft.settings});showEditor(false);}

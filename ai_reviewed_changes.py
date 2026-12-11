@@ -80,7 +80,22 @@ class ReviewedConfigChanges:
             return self.caps._digest(entries)
         before = fingerprint()
         if version == 'v9':
-            config = self.caps._optimizer_api(version).native.load(path)
+            from pb9_config import PB9ConfigError
+            from pb9_config_storage import inspect_pb9_config_revision, inspect_pb9_frozen_metadata
+
+            native = self.caps._optimizer_api(version).native
+            try:
+                config = native.load(path)
+            except PB9ConfigError as exc:
+                if exc.error_codes != ('native_config_rejected',):
+                    raise
+                # The rejected original is comparison evidence, never executable
+                # input. Keep its authored values visible in the review; the new
+                # candidate still passes native validation before proposal/save.
+                context = native.context(path)
+                revision = inspect_pb9_config_revision(path.name, context)['revision']
+                config = inspect_pb9_frozen_metadata(
+                    path.name, context, expected_revision=revision)['metadata']
         elif version == 'v8':
             from pb8_config import load_pb8_config
             config = load_pb8_config(path)

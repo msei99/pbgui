@@ -1,5 +1,7 @@
 # PBCoinData Service
 
+After reboot, a stale registration whose PID was reused by a protected root-owned native service can recover automatically when its old boot, local namespace scope and stable process lifetime prove it is unrelated. The proof binds either the kernel executable or a non-leader thread's kernel cgroup/Tgid to the exact active root system unit and its immutable native executable. This only retires old metadata; it never signals the reused PID or confirms a guard-protocol transition. Python interpreters, ambiguous invocations and conflicting/unknown owners remain blocked. Registrations with unconfirmed process ownership exit with status 78 so systemd does not enter an endless restart loop.
+
 
 PBCoinData is a background service that fetches CoinMarketCap (CMC) listings and metadata and builds exchange symbol mappings. These mappings power the dynamic coin filter logic used by PBRun (`ignored_coins.json` / `approved_coins.json`).
 
