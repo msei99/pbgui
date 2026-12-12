@@ -42,6 +42,12 @@ current policy independently. No background task or native job ownership is adde
 
 ## Local monitoring and checkpoint verification
 
+Native HIP-3 Loop backtests with neither an authored OHLCV source nor an authored
+materialized HLCV directory bind the managed Market Data root in their private
+native queue snapshot. This uses the same source as Loop shard verification and
+avoids PB9's unsupported implicit `xyz:` cache path. Existing user/config/evidence
+snapshots, authored sources, offline/archive policies and gap limits stay intact.
+
 PB9 Loop candidate import uses ordered native result batches of at most 32 records,
 also bounded by the existing helper request/response byte limits. A helper imports
 the selected native reader/loader once and applies the same canonical validation to

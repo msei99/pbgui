@@ -565,6 +565,13 @@ gespeichertes PBGui-Log nennen Börse, angefragte/normalisierte Kennung und eine
 begrenzte Kandidatenliste (oder `none`). Vorhandene Kerzendateien allein ersetzen
 kein fehlendes Mapping.
 
+Bei HIP-3-Loop-Baselines, Validierungen und reinen Nutzerberichten ohne explizites
+`ohlcv_source_dir` oder `hlcvs_data_dir` ergänzt PBGui seinen Market-Data-Datenpfad
+im privaten Backtest-Queue-Snapshot. PB9s impliziter lokaler Cache-Leser lehnt
+`xyz:`-Märkte ab; die explizite Quelle wählt den unterstützten Candle-Leser.
+Gespeicherte Configs und gesetzte Datenpfade bleiben erhalten, ebenso Offline-/
+Archiv-Einstellungen, Gap-Toleranz und die Coin-Kennungen mit DEX-Namensraum.
+
 Nach einem abgeschlossenen Optimizer liest PBGui die gespeicherten Kandidaten und
 prüft ihre nativen Configs in begrenzten Gruppen, bevor die KI auswählt. Dabei werden
 keine weiteren Backtests gestartet; CPU-Validierungen folgen erst nach der Auswahl.

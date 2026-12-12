@@ -9,6 +9,22 @@ from types import SimpleNamespace
 SERVICE = 'PB9Loop'
 
 
+def _requests_hip3_candles(value):
+    """Recognize explicit HIP-3 selectors, including dotted native scenario overrides."""
+    from PBCoinData import get_hyperliquid_hip3_alias
+    if isinstance(value, dict):
+        for key, child in value.items():
+            if (str(key).rsplit('.', 1)[-1] in {'approved_coins', 'always_include', 'coins'}
+                    and isinstance(child, list)
+                    and any(isinstance(coin, str) and get_hyperliquid_hip3_alias(coin, []) for coin in child)):
+                return True
+            if _requests_hip3_candles(child):
+                return True
+    elif isinstance(value, list):
+        return any(_requests_hip3_candles(child) for child in value)
+    return False
+
+
 class NativeBacktestLoopAPI:
     """Use the actual PB9 queue, process proofs and canonical config gateway."""
 
@@ -42,6 +58,16 @@ class NativeBacktestLoopAPI:
         config = body.get('config')
         if not isinstance(config, dict):
             raise ValueError('PB9 Loop backtest requires a native config')
+        backtest = config.get('backtest')
+        if (isinstance(backtest, dict) and not backtest.get('ohlcv_source_dir')
+                and not backtest.get('hlcvs_data_dir')
+                and _requests_hip3_candles([config.get('bot'), backtest])):
+            # PB9's implicit v2 cache reader declines xyz: markets. Use the
+            # same explicit managed source as the editor and Loop fingerprint,
+            # solely in this private queue input; retain authored data policies.
+            config = copy.deepcopy(config)
+            config['backtest']['ohlcv_source_dir'] = module._pbgui_data_path()
+            body = {**body, 'config': config}
         return module._enqueue(body, PB9CancelSignal(), loop_identity=body.get('loop_identity'))
 
     def _queue_status(self, record):

@@ -543,6 +543,13 @@ still block admission. The error and retained PBGui log identify the exchange,
 requested/normalized identifier and bounded candidate matches (or `none`).
 Existing candle files alone cannot replace a missing mapping.
 
+For a HIP-3 Loop baseline, validation or user-only report without either an
+explicit `ohlcv_source_dir` or `hlcvs_data_dir`, PBGui supplies its managed
+Market Data root in the private backtest queue snapshot. PB9's implicit local
+cache reader declines `xyz:` markets; the explicit source selects its supported
+managed-candle reader. Saved configs and authored data directories are preserved,
+as are offline/archive-fetch policies, gap tolerance and the namespaced coin IDs.
+
 Automatic training-date lookup passes the selected coins as inline native
 `bot.long/short.universe` lists and enables the sides selected by Direction.
 Changing Direction invalidates the previous automatic date lookup. PB8's
