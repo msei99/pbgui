@@ -689,12 +689,13 @@ def test_recovery_batch_never_exceeds_remaining_cpu_allowance(research):
 
 @pytest.mark.parametrize('provider', ['chatgpt', 'claude-code', 'opencode-go', 'opencode-zen'])
 def test_every_provider_must_address_measured_boundary_pressure(research, provider):
-    """The actual shared decision gate requires a response before accepting another paid trial."""
+    """All providers explain every edge without forced expansion or permission to repeat."""
     import json
     from pb8_loop_ai_v2 import validate_decision
     from pb8_loop_bounds import diagnose
     _, row, controller = research
     row['settings']['provider'] = provider
+    row['settings']['goals']['text'] = 'Keep base_qty_pct at or below 0.05; research other optimizer settings.'
     bounds = row['initial_config']['optimize'].setdefault('bounds', {}).setdefault('long', {})
     bounds.setdefault('strategy', {}).setdefault('ema_anchor', {})['base_qty_pct'] = [.001, .05]
     job = optimizer(row, controller, 'optimizer')
@@ -715,7 +716,7 @@ def test_every_provider_must_address_measured_boundary_pressure(research, provid
     with pytest.raises(ValueError, match='boundary_response'):
         validate_decision(row, 'evaluate', supplied, json.dumps(decision))
     variant['boundary_response'] = [{'id': r['id'], 'action': 'retain',
-                                    'reason': 'One measured seed does not establish repeatability'}
+                                    'reason': 'Respect the user maximum of 0.05 and test a distinct scoring'}
                                    for r in diagnosis['parameters']]
     assert validate_decision(row, 'evaluate', supplied, json.dumps(decision))['winner_operation'] == 'cpu'
     supplied['boundary_diagnostics'] = copy.deepcopy(diagnosis)
@@ -724,8 +725,16 @@ def test_every_provider_must_address_measured_boundary_pressure(research, provid
         signal.update(strength='repeated', incumbent_near=True, quality_basis='top_quartile_with_ties')
     row['stagnation'] = 1
     # The still-unrecorded current evaluation is the second stagnant evaluation.
-    with pytest.raises(ValueError, match='all relevant untested boundary'):
-        validate_decision(row, 'evaluate', supplied, json.dumps(decision))
+    assert validate_decision(row, 'evaluate', supplied, json.dumps(decision))['winner_operation'] == 'cpu'
+    missing_reason = copy.deepcopy(decision)
+    missing_reason['variants'][0]['boundary_response'][0]['reason'] = ' '
+    with pytest.raises(ValueError, match='reason'):
+        validate_decision(row, 'evaluate', supplied, json.dumps(missing_reason))
+    repeated = copy.deepcopy(decision)
+    repeated['variants'][0]['config'] = copy.deepcopy(job['config'])
+    repeated['variants'][0]['config']['optimize']['seed'] = None
+    with pytest.raises(ValueError, match='Unchanged optimizer settings'):
+        validate_decision(row, 'evaluate', supplied, json.dumps(repeated))
     row['history'] = [{'round': row['round']}]
     assert validate_decision(row, 'evaluate', supplied, json.dumps(decision))['winner_operation'] == 'cpu'
     row['history'] = []

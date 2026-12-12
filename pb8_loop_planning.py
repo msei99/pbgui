@@ -72,7 +72,8 @@ def planning_context(record, research=None):
             'basis': 'Best measured qualified fixed-budget trial under the existing ordered research criteria; '
                      'a planning reference, not proof of robust superiority. Unmeasured trials are unavailable.',
             'policy': 'Branch from measured successful settings. Do not inherit unsuccessful changes by default. '
-                      'Address relevant untested boundary signals together, not one endpoint per round. '
+                      'Address every boundary signal; consider coherent batches of untested endpoints, '
+                      'but retain user-constrained endpoints with an explanation. Expansion is never mandatory. '
                       'Change the scoring when required; choose its metrics and Pareto combination from the supported catalog. '
                       'No repetition, seed evaluation, population reuse or changed work budget.'}
 

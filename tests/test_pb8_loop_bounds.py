@@ -167,27 +167,25 @@ def test_tiny_bound_noise_is_not_an_adjustment():
         validate_response(record, report, variant)
 
 
-def test_testing_a_weak_signal_cannot_defer_sustained_incumbent_pressure():
-    """The required experiment must address a sustained signal, not an unrelated edge."""
+def test_sustained_pressure_does_not_force_an_unwanted_expansion():
+    """Even repeated pressure is a hypothesis; every retained edge still needs an honest response."""
     record, options, config = dataset()
     report = diagnose(record, options)
     weak = {**report['parameters'][0], 'id': 'weak', 'strength': 'single_trial', 'incumbent_near': False}
     report['parameters'].append(weak)
     variant = response(report, config)
     variant['boundary_response'][1]['action'] = 'verify'
-    with pytest.raises(ValueError, match='scoring-only'):
-        validate_response(record, report, variant)
+    validate_response(record, report, variant)
 
 
-def test_single_seed_can_be_retained_but_sustained_pressure_requires_a_test():
-    """A weak hypothesis needs explanation; repeated stagnant pressure cannot be ignored forever."""
+def test_single_and_repeated_pressure_allow_explained_retention():
+    """Stagnation never overrides a user constraint through mandatory outward expansion."""
     record, options, config = dataset(1)
     report = diagnose(record, options)
     validate_response(record, report, response(report, config))
     record, options, config = dataset()
     report = diagnose(record, options)
-    with pytest.raises(ValueError, match='scoring-only'):
-        validate_response(record, report, response(report, config))
+    validate_response(record, report, response(report, config))
     validate_response(record, report, response(report, config, 'verify'))
     variant = response(report, config, 'adjust')
     variant['config']['optimize']['bounds']['long']['strategy']['ema_anchor']['base_qty_pct'][1] = .12
@@ -338,8 +336,8 @@ def test_inward_contraction_cannot_satisfy_the_stagnation_gate(edge, fraction):
 
 @pytest.mark.parametrize('purpose', ['replicate', 'confirm'])
 @pytest.mark.parametrize('near', [True, False])
-def test_completed_verification_releases_stagnation_gate(purpose, near):
-    """A measured repeat resolves the forced test even when boundary pressure disappears."""
+def test_completed_verification_remains_evidence_for_retention(purpose, near):
+    """A completed historical verification remains available without authorizing another repeat."""
     record, options, config = dataset()
     source = record['jobs'][-2]
     source.update(status='cancelled', proxy_evaluations=100,
@@ -355,7 +353,7 @@ def test_completed_verification_releases_stagnation_gate(purpose, near):
 
 
 @pytest.mark.parametrize('problem', ['running', 'under_budget', 'complete_under_budget', 'failed', 'unverified', 'unqualified', 'different_bounds', 'missing_parameter'])
-def test_unfinished_or_unmeasured_repeat_does_not_release_gate(problem):
+def test_unfinished_or_unmeasured_repeat_does_not_manufacture_verification(problem):
     """Planning a repeat, interrupting it or changing its ranges cannot manufacture verification."""
     record, options, config = dataset()
     source = record['jobs'][2]
@@ -379,8 +377,7 @@ def test_unfinished_or_unmeasured_repeat_does_not_release_gate(problem):
         source['config']['optimize']['bounds']['long']['strategy']['ema_anchor']['base_qty_pct'][1] = .11
     report = diagnose(record, options)
     assert report['parameters'][0]['verification_count'] == 0
-    with pytest.raises(ValueError, match='scoring-only'):
-        validate_response(record, report, response(report, config))
+    validate_response(record, report, response(report, config))
 
 
 def test_zero_lower_edge_can_be_retained_without_crossing_zero():

@@ -96,21 +96,21 @@ def test_losing_expansion_cannot_be_extended_but_rebasing_remains_possible():
     validate_plan(record, variant, context)
 
 
-def test_all_untested_pressured_bounds_are_adjusted_in_one_batch():
-    """One adjusted endpoint plus another deferred endpoint is not a coherent bounds batch."""
+def test_recommended_batch_can_retain_user_constrained_endpoints():
+    """Answer every signal, while retaining any endpoint the user does not want expanded."""
     record, options, config = programme(expanded=False)
     for job in record['jobs']:
         target = job['config'] if job['kind'] == 'optimizer' else job['candidate']['config']
         target['optimize']['bounds']['long']['strategy']['ema_anchor']['offset'] = [.001, .1]
         target['bot']['long']['strategy']['ema_anchor']['offset'] = .099
     diagnosis = diagnose(record, options)
-    assert len([r for r in diagnosis['parameters'] if r['batch_required']]) == 2
+    assert len([r for r in diagnosis['parameters'] if r['batch_recommended']]) == 2
+    assert not any(r['batch_required'] for r in diagnosis['parameters'])
     variant = {'config': copy.deepcopy(record['jobs'][0]['config']), 'experiment': {'purpose': 'explore'},
                'boundary_response': [{'id': r['id'], 'action': 'adjust' if r['parameter'].endswith('base_qty_pct') else 'retain',
                                       'reason': 'Test the active pressure coherently'} for r in diagnosis['parameters']]}
     variant['config']['optimize']['bounds']['long']['strategy']['ema_anchor']['base_qty_pct'][1] = .13
-    with pytest.raises(ValueError, match='all relevant untested boundary'):
-        validate_response(record, diagnosis, variant)
+    validate_response(record, diagnosis, variant)
     variant['config']['optimize']['bounds']['long']['strategy']['ema_anchor']['offset'][1] = .13
     for response in variant['boundary_response']:
         response['action'] = 'adjust'
@@ -159,7 +159,8 @@ def test_other_budget_outward_trials_do_not_resolve_current_budget_pressure():
     record['optimizer_trials']['o1']['budget']['value'] = 50000
     diagnosis = diagnose(record, options)
     signal = diagnosis['parameters'][0]
-    assert signal['outward_test_count'] == 0 and signal['batch_required']
+    assert signal['outward_test_count'] == 0 and signal['batch_recommended']
+    assert not signal['batch_required']
 
 
 def test_positive_quantized_lower_edges_have_a_feasible_batch_adjustment():
@@ -172,7 +173,8 @@ def test_positive_quantized_lower_edges_have_a_feasible_batch_adjustment():
     diagnosis = diagnose(record, options)
     signal = next(r for r in diagnosis['parameters'] if r['parameter'].endswith('ema_span_0'))
     assert signal['edge'] == 'lower' and signal['minimum_adjustment'] == 19
-    assert signal['suggested_endpoint'] == 1 and signal['batch_required']
+    assert signal['suggested_endpoint'] == 1 and signal['batch_recommended']
+    assert not signal['batch_required']
     variant = {'config': copy.deepcopy(record['jobs'][0]['config']), 'experiment': {'purpose': 'explore'},
                'boundary_response': [{'id': r['id'], 'action': 'adjust', 'reason': 'Test every open endpoint'}
                                      for r in diagnosis['parameters']]}

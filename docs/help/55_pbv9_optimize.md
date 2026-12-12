@@ -456,6 +456,15 @@ a nonnegative cooldown weight can reach zero, never a negative value. Domain
 edges can be retained while testing a distinct optimizer hypothesis. A rejected
 proposal reports the affected parameter and expected movement for correction.
 
+For **every parameter and both endpoints**, outward expansion is optional, even
+after stagnation or while adjusting another bound. Each signal still needs an
+honest **adjust** or explained **retain** response. Respect user limits expressed
+in the goal text as well as typed controls; retain those endpoints and test other
+effective Bounds, Limits or Scoring. `batch_recommended` identifies a possible
+coherent experiment, never a compulsory change. Unchanged repeats, false claims
+of adjustment and hard config/metric violations remain rejected. Initial ranges
+remain tunable unless the user explicitly constrained them.
+
 The hard maximum TWE also limits boundary experiments, including a ceiling stored
 only in the reviewed Template. Near that ceiling, the suggested expansion stops
 at the ceiling; at the ceiling, retain the endpoint while testing another optimizer

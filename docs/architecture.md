@@ -321,15 +321,20 @@ explicit new user instruction.
   cannot define the reference. Bounds diagnosis uses that same executed reference.
   Reject further bounds-only widening that carries all changes of a worse descendant;
   allow rebasing with novel settings and explicitly opened Strategy/Scenario/HSL
-  alternatives. Address all relevant untested `batch_required` pressure endpoints
-  together whenever adjusting bounds, and after two stagnant evaluations. Retain
-  protected user ceilings, deliberate zero lower edges and reached positive step
+  alternatives. Answer every pressure endpoint with an honest adjustment or
+  explained retention. `batch_recommended` is a possible coherent experiment,
+  never mandatory; compatibility field `batch_required` is always false. Neither
+  stagnation nor another adjusted endpoint may force expansion of any parameter
+  over user intent, including requirements expressed only in goal text. Keep
+  independent hard config/metric validation and effective experiment novelty.
+  Initial ranges do not become hard limits merely because they are initial.
+  Retain protected user ceilings, deliberate zero lower edges and reached positive step
   floors. If a positive quantized lower edge cannot move 10% of the width without
   crossing zero, diagnose the move toward its positive step floor instead.
   Resolve hard exposure ceilings through the same reviewed-Template/typed-goal
   policy as config admission. Cap outward movement at the remaining safe range;
   endpoints at that ceiling (including admission's float tolerance) are protected
-  and exempt from mandatory batching. Do not suggest an expansion above the cap.
+  and may be retained. Do not suggest an expansion above the cap.
   Previously measured comparable outward tests may justify retention, without
   asserting causal harm or robust superiority. After three measured trials with
   unchanged scoring and two without improvement, require a genuinely different

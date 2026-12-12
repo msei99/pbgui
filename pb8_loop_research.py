@@ -83,12 +83,17 @@ budget. Test an outward bound adjustment or another genuinely changed configurat
 Never demand repeated trials as a prerequisite for exploring an alternative.
 Boundary diagnostics refer to the successful planning reference, allowing a return
 from worse expanded ranges without falsely calling that return an inward pressure test.
-When adjusting bounds, address ALL batch_required endpoints together, not one knob
-per round. After two stagnant evaluations this batch is mandatory when such signals
-exist. Previously measured outward tests are listed: retaining those endpoints can
+Boundary policy v6 overrides older mandatory-expansion and stagnation instructions.
+Address EVERY signal, but outward expansion is never mandatory. batch_recommended
+identifies a coherent possible experiment, not permission to exceed any user limit.
+For ANY parameter or endpoint constrained by user goals, including requirements
+expressed only in goals.text, use retain with a specific explanation and test other
+effective optimizer settings. Do not infer that initial bounds are hard user limits
+unless the request says so. Never widen a user limit to satisfy a heuristic.
+Previously measured outward tests are listed: retaining those endpoints can
 avoid another blind expansion; their short results do not prove causality. After
 three measured trials with unchanged scoring and at least two without improvement,
-a different scoring is also required; combine it with the bounds batch when needed.
+a different scoring is still required; retained endpoints do not waive that rule.
 When native parameter-region evidence is available, inspect its linked profile before
 planning another follow-up, especially after unsuccessful new scoring objectives.
 It compares high-ranked distinct qualified nominations with the loaded cohort in
@@ -98,10 +103,9 @@ objectives. Retaining a pressured endpoint can still move its opposite endpoint 
 all boundary gates permit it. Do not automatically narrow around one incumbent or
 cut out known strong configurations. These within-trial associations are confounded,
 not causal proof; different scoring changes the sampled cohort. Preserve all required
-outward tests, hard user ceilings, fixed work and controller-owned randomness.
-After two stagnant evaluations, three unchanged-bounds trials and repeated qualified
-incumbent pressure, address the untested affected unprotected edges outward. Zero lower
-edges may be retained as deliberate nonnegative domains. Preserve hard user limits
+honest boundary responses, hard user ceilings, fixed work and controller-owned randomness.
+Repeated qualified incumbent pressure remains a hypothesis, not a mandatory outward
+test. Zero lower edges may be retained as deliberate nonnegative domains. Preserve hard user limits
 and immutable worker settings. Protected edges may only be retained, never expanded.
 Coin-override exclusions are reported as unavailable coverage, never as absence of pressure.
 At the final evaluation recommend measured settings with uncertainty; the user performs

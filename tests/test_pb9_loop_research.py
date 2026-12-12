@@ -217,7 +217,8 @@ def test_native_boundary_batch_respects_authoritative_twe_ceiling(native_researc
     signal = next(item for item in diagnosis['parameters'] if item['parameter'] == path)
     capped = high != 1.95
     assert signal['protected'] is capped
-    assert signal['batch_required'] is not capped
+    assert signal['batch_recommended'] is not capped
+    assert not signal['batch_required']
     assert signal['suggested_endpoint'] <= 2
     if capped:
         assert signal['minimum_adjustment'] == 0
@@ -244,8 +245,7 @@ def test_native_boundary_batch_respects_authoritative_twe_ceiling(native_researc
         retained = copy.deepcopy(variant)
         next(item for item in retained['boundary_response'] if item['id'] == signal['id'])['action'] = 'retain'
         retained['config']['optimize']['bounds'][scope]['risk']['total_wallet_exposure_limit_ratio'][1] = high
-        with pytest.raises(ValueError, match='batch_required'):
-            validate_response(row, diagnosis, retained)
+        validate_response(row, diagnosis, retained)
     unsafe = copy.deepcopy(variant)
     unsafe['config']['optimize']['bounds'][scope]['risk']['total_wallet_exposure_limit_ratio'][1] = 2.12
     with pytest.raises(ValueError, match='ceiling'):
@@ -266,6 +266,68 @@ def test_native_portfolio_hsl_bounds_follow_effective_scope(native_research):
     ranges = active_ranges(config, row['settings']['goals'])
     assert 'portfolio.risk.hsl.drawdown_threshold_fraction' in ranges
     assert 'global.risk.hsl.drawdown_threshold_fraction' not in ranges
+
+
+@pytest.mark.parametrize('path,interval', [
+    ('global.strategy.ema_anchor.base_qty_fraction', [.01, .2]),
+    ('global.strategy.ema_anchor.ema_span_0_minutes', [100, 1000]),
+    ('portfolio.risk.loss_realization.memory_ema_span_minutes', [1000, 2000]),
+])
+@pytest.mark.parametrize('edge', ['lower', 'upper'])
+@pytest.mark.parametrize('legacy_diagnosis', [False, True])
+def test_any_native_user_constrained_endpoint_can_be_retained(native_research, path, interval, edge, legacy_diagnosis):
+    """Free-text limits on arbitrary strategy/risk parameters cannot force an unsafe expansion."""
+    from pb8_loop_bounds import diagnose, validate_response
+    row = create(native_research)
+    row['settings']['goals']['text'] = f'Keep {path} within {interval}; research other optimizer settings.'
+    row['stagnation'] = 100
+    row['rubric'] = [{'goal': 'gain', 'metrics': [METRIC], 'direction': 'max', 'target': None}]
+    config = row['initial_config']
+    parts = path.split('.')
+    bounds = config['optimize']['bounds']
+    for part in parts[:-1]:
+        bounds = bounds.setdefault(part, {})
+    bounds[parts[-1]] = interval[:]
+    trial = native_research.controller.job(row, 'optimizer', config, {}, 'Fixed user bounds',
+                                          experiment={'purpose': 'explore', 'budget_fraction': 1})
+    candidate = copy.deepcopy(config)
+    bot = candidate['bot']
+    for part in parts[:-1]:
+        bot = bot.setdefault(part, {})
+    bot[parts[-1]] = interval[edge == 'upper']
+    row['jobs'] = [trial, {'operation': 'cpu', 'kind': 'validation', 'status': 'complete',
+                         'candidate': {'optimizer_job': trial['operation'], 'config': candidate}}]
+    options = {'cpu': {'per_report': [{METRIC: .3}],
+                       'assessment': {'comparable': True, 'hard_targets_met': True, 'simulation_complete': True}}}
+    diagnosis = diagnose(row, options)
+    signal = next(item for item in diagnosis['parameters'] if item['parameter'] == path)
+    assert signal['edge'] == edge and signal['batch_recommended']
+    assert not signal['batch_required']
+    if legacy_diagnosis:
+        diagnosis['version'] = 5
+        signal['batch_required'] = True
+    before = copy.deepcopy(row)
+    variant = {'config': copy.deepcopy(config), 'experiment': {'purpose': 'explore', 'budget_fraction': 1},
+               'boundary_response': [{'id': item['id'], 'action': 'retain',
+                                      'reason': row['settings']['goals']['text']} for item in diagnosis['parameters']]}
+    variant['config']['optimize']['scoring'] = [{'metric': METRIC, 'goal': 'max', 'reducer': 'min'}]
+    validate_response(row, diagnosis, variant, stagnation_after=100)
+    assert experiment_plan(row, variant['config'], {}, variant['experiment'])['budget']['value'] == 16384
+    # Exercise the complete provider-independent decision gate, not just the
+    # boundary helper. No model, backend start or persistence is involved.
+    from pb8_loop_ai_v2 import validate_decision
+    variant.update(overrides={}, reason='Retain the user range and test a different scoring reducer')
+    reply = {'winner_operation': None, 'finish': False, 'reason': variant['reason'], 'variants': [variant],
+             'optimizer_assessment': {'criteria': [{'metric': METRIC, 'direction': 'max',
+                 'reducer': 'mean', 'reason': 'Independent training quality'}],
+                 'recommendations': [], 'reason': 'No completed optimizer trial recorded in this isolated fixture'}}
+    validated = validate_decision(row, 'evaluate', {'winner_options': {}, 'max_variants': 1,
+        'remaining_rounds': 1, 'optimizer_research': {}, 'boundary_diagnostics': diagnosis}, json.dumps(reply))
+    assert validated['variants'][0]['config']['optimize']['bounds'] == config['optimize']['bounds']
+    # Retention does not authorize repeating identical settings or cosmetic edits.
+    with pytest.raises(ValueError, match='Unchanged optimizer settings'):
+        experiment_plan(row, config, {}, variant['experiment'])
+    assert row == before
 
 
 def test_native_recommendation_tracks_optimizer_not_unchanged_bot_winner(native_research):

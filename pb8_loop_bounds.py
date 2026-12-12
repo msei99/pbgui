@@ -8,7 +8,7 @@ from pb8_loop_exploration import _tunable_ranges
 from pb8_loop_store import digest
 
 SERVICE = 'PB8LoopBounds'
-VERSION = 5
+VERSION = 6
 EDGE_FRACTION = .1
 EXPOSURE_PATHS = ('.risk.total_wallet_exposure_limit', '.risk.total_wallet_exposure_limit_ratio')
 
@@ -243,8 +243,12 @@ def diagnose(record, options, research=None):
                 tests.append(operation)
         row['outward_test_count'] = len(tests)
         row['outward_test_operations'] = tests[-3:]
-        row['batch_required'] = bool(planning and not tests and not row['protected']
-                                     and not row['zero_lower_edge'] and not positive_floor and not domain_boundary)
+        row['batch_recommended'] = bool(planning and not tests and not row['protected']
+                                        and not row['zero_lower_edge'] and not positive_floor and not domain_boundary)
+        # Pressure is evidence for a hypothesis, not authorization to widen a
+        # user-constrained search. Keep the old field explicitly false so older
+        # consumers cannot turn a recommendation into a mandatory adjustment.
+        row['batch_required'] = False
     bound_signature = digest(ranges)
     unchanged = 0
     for job in sorted(optimizers.values(), key=lambda j: j.get('round', -1), reverse=True):
@@ -271,7 +275,7 @@ def diagnose(record, options, research=None):
 
 
 def validate_response(record, diagnosis, variant, *, stagnation_after=None):
-    """Require a measured response; sustained pressure cannot be deferred by scoring changes forever."""
+    """Check honest boundary actions without forcing expansion over user requirements."""
     rows = diagnosis.get('parameters') or []
     if not rows:
         return
@@ -303,20 +307,9 @@ def validate_response(record, diagnosis, variant, *, stagnation_after=None):
         if source is None:
             raise ValueError('Boundary verification requires an owned optimizer source')
         source_ranges = active_ranges(source.get('executed_config') or source['config'], goals)
-    tests = False
-    sustained = False
-    batch = (record.get('optimizer_research_version') == 1 and diagnosis.get('version', 0) >= 3
-             and (any(r.get('action') == 'adjust' for r in by_id.values())
-                  or (record.get('stagnation', 0) if stagnation_after is None else stagnation_after) >= 2))
-    missing = [f"{r['parameter']} ({r['edge']}) -> {r.get('suggested_endpoint')}" for r in rows
-               if batch and r.get('batch_required') and by_id[r['id']]['action'] != 'adjust']
-    if missing:
-        raise ValueError('Address all relevant untested boundary signals together; adjust every batch_required endpoint, not one bound per round: ' + '; '.join(missing))
     for row in rows:
         response = by_id[row['id']]
         action = response['action']
-        if batch and row.get('batch_required') and action != 'adjust':
-            raise ValueError('Address all relevant untested boundary signals together; adjust every batch_required endpoint, not one bound per round')
         interval = proposed.get(row['parameter'])
         reference = source_ranges.get(row['parameter']) if source_ranges is not None else row['bounds']
         edge = 1 if row['edge'] == 'upper' else 0
@@ -343,16 +336,3 @@ def validate_response(record, diagnosis, variant, *, stagnation_after=None):
             raise ValueError('Boundary verify requires a controlled replicate or confirm experiment')
         if action == 'verify' and (reference is None or interval != reference):
             raise ValueError('Boundary verify must preserve the source bounds')
-        if not row['protected'] and reference is not None:
-            strong = (row['strength'] == 'repeated' and row['incumbent_near']
-                      and row['quality_basis'] == 'top_quartile_with_ties'
-                      and not (row['edge'] == 'lower' and row['bounds'][0] == 0)
-                      and not (record.get('optimizer_research_version') == 1 and row.get('outward_test_count', 0))
-                      and not row.get('positive_step_floor', False)
-                      and not row.get('native_domain_boundary', False)
-                      and not row.get('verification_count', 0))
-            sustained |= strong
-            tests |= strong and action in {'adjust', 'verify'}
-    stagnation = record.get('stagnation', 0) if stagnation_after is None else stagnation_after
-    if sustained and diagnosis.get('unchanged_bounds_trials', 0) >= 3 and stagnation >= 2 and not tests:
-        raise ValueError('Repeated boundary pressure after stagnation requires an adjust or controlled verify experiment, not another scoring-only deferral')

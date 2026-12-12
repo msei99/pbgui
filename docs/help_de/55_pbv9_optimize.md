@@ -490,6 +490,16 @@ An festen Domänengrenzen ist Beibehalten mit einer anderen Optimizer-Hypothese
 möglich. Abgelehnte Vorschläge nennen den Parameter und die erwartete Bewegung
 für eine gezielte Korrektur.
 
+Für **jeden Parameter und beide Endpunkte** ist eine Erweiterung freiwillig, auch
+nach Stillstand oder beim Anpassen eines anderen Bounds. Jedes Signal benötigt
+weiterhin ein ehrliches **adjust** oder begründetes **retain**. Nutzergrenzen im
+Zieltext gelten ebenso wie strukturierte Vorgaben: Diese Endpunkte bleiben
+bestehen; stattdessen werden andere wirksame Bounds, Limits oder Scorings getestet.
+`batch_recommended` bezeichnet einen möglichen zusammenhängenden Versuch und
+erzwingt keine Änderung. Unveränderte Wiederholungen, falsche Anpassungsbehauptungen
+und Verstöße gegen harte Config-/Metrik-Prüfungen werden weiterhin abgelehnt.
+Ausgangs-Bounds bleiben veränderbar, sofern der Nutzer sie nicht begrenzt hat.
+
 Die harte maximale TWE begrenzt auch Rand-Experimente, wenn die Grenze nur im
 geprüften Template gespeichert ist. Nahe der Grenze endet die vorgeschlagene
 Erweiterung dort; an der Grenze darf der Endpunkt bei einer anderen
