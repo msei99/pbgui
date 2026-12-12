@@ -565,6 +565,15 @@ gespeichertes PBGui-Log nennen Börse, angefragte/normalisierte Kennung und eine
 begrenzte Kandidatenliste (oder `none`). Vorhandene Kerzendateien allein ersetzen
 kein fehlendes Mapping.
 
+Bei einer allgemeinen Claude-Ablehnung des Evidence-/Decision-Vertrags kann die
+interne KI genau diese PB9-Loop-ID lesen. Detaillierte Run-Abfragen enthalten
+`ai_pause.details.rejections`, die letzten vier Claude-Ablehnungen,
+`last_ai_request`, den Evidence-Status und das im Loop konfigurierte Modell.
+Fehlende Pflichtseiten-Offsets, ungültiges JSON und Validator-Ablehnungen bleiben
+unterscheidbar; aus der allgemeinen Meldung allein folgt keine Ursache.
+Der Loop-bezogene Debug-Export enthält dieselben bereinigten Entscheidungsdaten,
+auch bei archivierten Läufen. Diese Lesezugriffe starten das Training nicht neu.
+
 Bei HIP-3-Loop-Baselines, Validierungen und reinen Nutzerberichten ohne explizites
 `ohlcv_source_dir` oder `hlcvs_data_dir` ergänzt PBGui seinen Market-Data-Datenpfad
 im privaten Backtest-Queue-Snapshot. PB9s impliziter lokaler Cache-Leser lehnt

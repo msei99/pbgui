@@ -79,7 +79,10 @@ def scrub(value, depth=0, metrics=False):
             continue
         if SECRET_KEY.search(key) and not (key in FIELDS and type(item) is int):
             continue
-        if metrics:
+        if key == 'loop_ai_diagnostics' and isinstance(item, dict):
+            from loop_ai_diagnostics import project_loop_ai_diagnostics
+            result[key] = project_loop_ai_diagnostics(item)
+        elif metrics:
             if type(item) in (int, float, bool) and (not isinstance(item, float) or math.isfinite(item)):
                 result[text(key)] = item
             elif isinstance(item, dict):
@@ -245,6 +248,7 @@ class Collector:
             if (owned and record.get('owner') not in (None, self.owner)) or record.get('loop_owner') not in (None, self.owner):
                 return
             self.records[text(label)] = scrub(record)
+            return record
         except ValueError:
             self.omitted.append({'source': text(label), 'reason': 'invalid JSON'})
 
@@ -264,10 +268,17 @@ def collect(root, owner, routes, *, loop_id=None, runtime_roots=None):
         data_areas = []
         collector.omitted.append({'source': 'data', 'reason': type(exc).__name__})
     if loop_id:
-        target = data / 'loop_optimizer' / owner / (loop_id + '.json')
-        if not collector.safe(target):
+        targets = [data / namespace / owner / (loop_id + '.json')
+                   for namespace in ('loop_optimizer', 'loop_optimizer_v9')]
+        targets = [path for path in targets if collector.safe(path)]
+        if not targets:
             raise FileNotFoundError('Loop not found for this user')
-        collector.state(target, 'selected_loop', owned=True, priority=True)
+        if len(targets) != 1:
+            raise ValueError('Loop identity is ambiguous across runtime generations')
+        target = targets[0]
+        selected_source = collector.state(target, 'selected_loop', owned=True, priority=True)
+        if selected_source is None:
+            raise FileNotFoundError('Loop not found for this user')
     selected = collector.records.get('selected_loop', {})
     if loop_id and selected.get('_loop_storage'):
         # New Loop manifests intentionally contain no historical arrays.
@@ -280,23 +291,31 @@ def collect(root, owner, routes, *, loop_id=None, runtime_roots=None):
                 raise ValueError('Loop ownership mismatch')
             archive = LoopArchive(target.parent, loop_id)
             reference = header['_loop_storage']['root']
-            details = archive.fields(reference, {'settings', 'reason', 'last_error', 'failure', 'ai_pause',
-                                                'ai_evidence_status', 'validation_count', 'rubric', 'best'})
+            from loop_ai_diagnostics import ARCHIVE_FIELDS
+            details = archive.fields(reference, ARCHIVE_FIELDS | {'reason', 'last_error', 'failure',
+                                                'validation_count', 'rubric', 'best'})
             jobs = archive.page(reference, 'jobs', 0, 2)
             tail = archive.page(reference, 'jobs', max(0, jobs['total'] - 98), 98)
             indexed = {job.get('operation', str(index)): job for index, job in enumerate(jobs['items'] + tail['items'])}
             history = archive.page(reference, 'history', 0, 1)
             history = archive.page(reference, 'history', max(0, history['total'] - 2), 2)
-            selected = scrub({**header, **details, 'jobs': list(indexed.values()), 'history': history['items']})
+            selected_source = {**header, **details, 'jobs': list(indexed.values()), 'history': history['items']}
+            selected = scrub(selected_source)
             collector.records['selected_loop'] = selected
         except (OSError, ValueError, KeyError) as exc:
             collector.omitted.append({'source': 'selected_loop/archive', 'reason': type(exc).__name__})
+    if loop_id:
+        from loop_ai_diagnostics import project_loop_ai_diagnostics
+        collector.records['selected_loop']['loop_ai_diagnostics'] = project_loop_ai_diagnostics(selected_source)
     for job in selected.get('jobs', []):
         if not isinstance(job, dict) or job.get('round') != selected.get('round') and job.get('kind') != 'baseline':
             continue
         backend = job.get('backend') or {}
         identifier = backend.get('id', '')
-        log_dir = 'optimizes_v8' if job.get('kind') == 'optimizer' else 'backtests_v8'
+        native = target.parent.parent.name == 'loop_optimizer_v9'
+        log_dir = ('optimizes_v8' if backend.get('execution') == 'vast' else
+                   'optimizes_v9' if native else 'optimizes_v8') if job.get('kind') == 'optimizer' else (
+                   'backtests_v9' if native else 'backtests_v8')
         if re.fullmatch(r'[a-f0-9-]{32,36}', str(identifier)):
             label = log_dir + '/' + ('vast_' if backend.get('execution') == 'vast' else '') + identifier + '.log'
             raw = collector.read(data / 'logs' / label, tail=True)
@@ -317,7 +336,7 @@ def collect(root, owner, routes, *, loop_id=None, runtime_roots=None):
                             except ValueError:
                                 collector.omitted.append({'source': name, 'reason': 'invalid JSON'})
     # Prioritize the selected loop and its full exact-comparison evidence.
-    for namespace in ('loop_optimizer', 'ai/conversations', 'ai/research'):
+    for namespace in ('loop_optimizer', 'loop_optimizer_v9', 'ai/conversations', 'ai/research'):
         folder = data / namespace / owner
         if folder.is_dir() and not folder.is_symlink():
             for path in sorted(folder.glob('*.json'), key=lambda p: p.stat().st_mtime, reverse=True)[:40]:
@@ -338,7 +357,7 @@ def collect(root, owner, routes, *, loop_id=None, runtime_roots=None):
         if path.name in {'job.json', 'state.json'}:
             collector.state(path, 'vast/' + path.relative_to(data / 'vast').as_posix(), owned=True)
     for area in data_areas:
-        if not area.is_dir() or area.name in {'logs', 'loop_optimizer', 'ai', 'ohlcv', 'coindata'}:
+        if not area.is_dir() or area.name in {'logs', 'loop_optimizer', 'loop_optimizer_v9', 'ai', 'ohlcv', 'coindata'}:
             continue
         for path in collector.walk(area, limit=1500):
             if path.name in {'status.json', 'state.json', 'health.json', 'manifest.json', 'summary.json',

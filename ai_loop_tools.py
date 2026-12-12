@@ -171,7 +171,8 @@ class AILoopTools:
             rows = [await self.caps._to_thread_uncancellable(runtime._controller.store.read, owner, loop_id)]
         rows = sorted(rows, key=lambda row: row.get('created_at', 0), reverse=True)[:100]
         summaries = await self.caps._to_thread_uncancellable(self.checked, self._summaries, rows, owner, bool(args.get('loop_id')))
-        return {'runs': summaries,
+        from pbgui_purefunc import PBGUI_VERSION
+        return {'runs': summaries, 'pbgui_version': PBGUI_VERSION, 'runtime': self.profile.version,
                 'pending_proposals': await self._pending(owner, conversation_id)}
 
     def _summaries(self, rows, owner, detailed):
@@ -252,6 +253,8 @@ class AILoopTools:
         if row.get('fingerprint_check'):
             result['fingerprint_check'] = diagnostic(row['fingerprint_check'])
         if detailed:
+            from loop_ai_diagnostics import project_loop_ai_diagnostics
+            result.update(project_loop_ai_diagnostics(row))
             jobs = [job for job in row.get('jobs', []) if not job.get('observer_only') and job.get('kind') != 'holdout']
             result['jobs'] = [{key: safe(job.get(key)) for key in
                 ('operation', 'name', 'kind', 'round', 'status', 'error', 'result_error', 'result_count', 'started')}
@@ -812,7 +815,7 @@ def tool_specs():
          'schema': schema({'job_id': {'type': 'string'}, 'blocked': {'type': 'boolean'}}, ['job_id', 'blocked']), 'effect': 'draft'},
         {'name': 'propose_ai_loop_gpu_replacement', 'description': 'Propose Replace GPU and continue loop for one owned Loop and its current GPU worker_id. Preserves the same Loop, objectives, frozen input and logical round. Review displays in-flight work loss, charged attempts, remaining budget/deadline and machine exclusion limited to this replacement chain. Does not change global Auto rent or reset limits. Requires explicit user approval. This is separate from propose_ai_loop_run replace, which replaces an entire Loop on the same rental.',
          'schema': schema({'loop_id': {'type': 'string'}, 'worker_id': {'type': 'string'}}, ['loop_id', 'worker_id']), 'effect': 'draft'},
-        {'name': 'get_ai_loop_runs', 'description': 'Read owned AI Loop run state, failure reasons and termination details from the backend. Supply loop_id for job operation IDs, errors and results. Use read_ai_loop_log for actual job log evidence; never ask the user to open/copy termination details.',
+        {'name': 'get_ai_loop_runs', 'description': 'Read owned AI Loop run state, failure reasons and termination details from the backend. Supply loop_id for job operation IDs and bounded decision diagnostics: ai_pause.details.rejections, claude_decision_rejections, last_ai_request, ai_evidence_status and ai_model (the configured Loop model, not the chat model). The response also identifies PBGui version and runtime. Inspect exact rejection kinds/messages before diagnosing a generic decision-contract pause; missing details are not evidence of context overflow or overly complex user goals. Prompts, model output and configs are excluded. Use read_ai_loop_log for actual job log evidence; never ask the user to open/copy termination details.',
          'schema': schema({'loop_id': {'type': 'string'}}, []), 'effect': 'read'},
         {'name': 'read_ai_loop_log', 'description': 'Read actual retained optimizer/backtest log text for an owned AI Loop job. Get operation from get_ai_loop_runs(loop_id). Starts with the last 32 KiB; pass returned next_before to read earlier chunks. Includes cloud collected logs or current mirrored logs. Read-only; no browser clicks required.',
          'schema': schema({'loop_id': {'type': 'string'}, 'operation': {'type': 'string'}, 'before': {'type': 'integer', 'minimum': 0}}, ['loop_id', 'operation']), 'effect': 'read'},

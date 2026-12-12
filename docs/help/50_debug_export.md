@@ -2,6 +2,17 @@
 
 About displays the installed PBGui version and API serial on this page as on other PBGui pages.
 
+## AI Loop decision diagnostics
+
+Loop-scoped collection supports both PB8 and PB9, including archived paused runs.
+The selected Loop includes bounded `loop_ai_diagnostics`: rejection kinds and
+validator/parser messages, missing required-page offsets, recent request status
+and the model configured for the Loop. The internal AI can also obtain these
+fields directly with its versioned run tool and an explicit Loop ID, together
+with the installed PBGui version. It does not need a Python workspace or shell.
+This evidence excludes model responses, prompts, configs, credentials and host
+paths; collection does not resume a Loop or change its settings/results.
+
 Open **Information → Debug export**. This is the common support entry point for every PBGui area: PB7/PB8 Run, Backtest, Optimize, AI Loops and chat transport, Vast workers, Jobs, Market/Coin Data, VPS/monitoring, Cluster, Services, Logging, DB Tools, dashboards, strategy/Pareto explorers, balance/limits and transfer/profit-sweep workflows. Registered API routes and service/native log sources are discovered automatically rather than requiring a separate collector for each page.
 
 Click **Collect debug report**. Depending on the selected attachment contents, the report includes versions, installed dependency versions, OS/Python/CPU/GPU and resource information, API serials, operational queue/runner/cache records, your own AI Loop and conversation/research metadata, quantitative native backtest analyses, local database health/schema metadata and bounded service/job log excerpts. It performs no rental, exchange or VPS request, starts no bot/job, and changes no configuration. GPU metadata uses a bounded local `nvidia-smi` query when available. No background debug mode remains running.

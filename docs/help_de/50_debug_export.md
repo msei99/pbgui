@@ -2,6 +2,17 @@
 
 About zeigt auf dieser Seite wie auf anderen PBGui-Seiten die installierte PBGui-Version und API-Serial an.
 
+## Diagnose von AI-Loop-Entscheidungen
+
+Die Loop-bezogene Sammlung unterstützt PB8 und PB9 einschließlich archivierter,
+pausierter Läufe. `loop_ai_diagnostics` enthält begrenzte Ablehnungsarten und
+Validator-/Parsermeldungen, Offsets fehlender Pflichtseiten, den letzten
+Anfragestatus und das im Loop konfigurierte Modell. Die interne KI erhält diese
+Felder auch direkt über ihr versionsgebundenes Run-Tool mit expliziter Loop-ID,
+zusammen mit der installierten PBGui-Version. Python-Workspace und Shell sind
+dafür nicht erforderlich. Modellantworten, Prompts, Configs, Zugangsdaten und
+Hostpfade bleiben ausgeschlossen. Die Sammlung verändert oder startet keinen Lauf.
+
 ## GitHub-Issue melden
 
 Wähle in der Sidebar **Report issue on GitHub**. PBGui übernimmt den vorhandenen Report. Falls noch keiner vorliegt, sammelt PBGui ihn automatisch. Der Issue-Dialog hat keinen zusätzlichen Collect-Button. Der Dialog nutzt anfangs die Browserfläche mit einem kleinen Rand. Beschreibung und öffentliche Vorschau/Anhangsauswahl stehen auf breiten Fenstern nebeneinander, bei wenig Platz untereinander. Kopf und Aktionsleiste bleiben sichtbar; der Inhalt scrollt bei Bedarf. Verschieben und Größenänderung bleiben möglich und werden gespeichert. Gib Titel und Fehlerbeschreibung ein; Schritte zum Nachstellen und erwartetes Verhalten sind optional. Prüfe die öffentliche Beschreibung unter **Public issue preview**. Die Diagnosedaten prüfst du in der vorhandenen **Report preview** auf der Debug-Export-Seite; der Issue-Dialog enthält keine zweite Diagnoseansicht. Passwörter, Kontodaten und andere private Angaben gehören nicht in die öffentliche Beschreibung.

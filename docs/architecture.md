@@ -42,6 +42,15 @@ current policy independently. No background task or native job ownership is adde
 
 ## Local monitoring and checkpoint verification
 
+Owner-scoped detailed Loop tools and support exports share a bounded decision
+diagnostic projection. Only rejection/parser/validator facts, required-page
+offsets, request bookkeeping and configured model identity cross this boundary;
+unknown nested objects, prompts, output text, configs, secrets and host paths do
+not. The support redactor preserves this approved subtree through a second pass.
+Selected support collection resolves PB8/PB9 storage without guessing on ID
+collisions and reads the same bounded fields from immutable archived snapshots.
+Read access introduces no job action, provider call, background owner or mutation.
+
 Native HIP-3 Loop backtests with neither an authored OHLCV source nor an authored
 materialized HLCV directory bind the managed Market Data root in their private
 native queue snapshot. This uses the same source as Loop shard verification and
