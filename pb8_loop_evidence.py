@@ -180,6 +180,11 @@ def decision_snapshot_stale(snapshot):
     """Reproject obsolete stage views without rewriting their immutable originals."""
     from pb8_loop_evaluation_evidence import PROJECTION_VERSION
     data = snapshot.get('data') or {}
+    if data.get('stage') == 'evaluate' and 'optimizer_research' in data.get('evidence', {}):
+        from pb8_loop_bounds import VERSION as BOUNDS_VERSION
+        diagnosis = data['evidence'].get('boundary_diagnostics') or {}
+        if diagnosis.get('version', 0) < BOUNDS_VERSION:
+            return True
     if 'optimizer_research' in data.get('evidence', {}):
         from pb8_loop_rng import VISIBILITY_VERSION
         if snapshot.get('required', {}).get('rng_visibility_version') != VISIBILITY_VERSION:

@@ -112,7 +112,7 @@ class LoopController:
         exclusions = copy.deepcopy(holdouts)
         await owned_thread(validate_change, {'settings': settings, 'initial_config': config, 'initial_overrides': overrides, 'holdouts': holdouts, 'training_exclusions': exclusions}, config, overrides)
         record = await owned_thread(self.store.create, owner, settings, config, overrides, fingerprint, holdouts, comparison, queued=queued, training_exclusions=exclusions,
-                                    optimizer_research_version=1 if self.profile.version == "v8" and settings['execution'] in {'gpu', 'vast'} else None)
+                                    optimizer_research_version=1 if settings['execution'] in {'gpu', 'vast'} else None)
         return record
 
     def action(self, owner, loop_id, action):

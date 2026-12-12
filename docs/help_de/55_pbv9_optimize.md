@@ -470,6 +470,48 @@ dazu passen. Validate prüft dies vor der Konfigurationsvorbereitung; Queue lehn
 Ein lokaler Vorbereitungsbericht kann Cloud-Eingaben mit abweichender
 Datensatzidentität ablehnen. Die native Prüfung wird nicht umgangen.
 
+Neue lokale GPU- und Vast-PB9-AI-Loops erforschen **Optimizer-Einstellungen für
+eine spätere tiefe Suche**. Jedes Experiment verändert wirksame Bounds, Limits
+oder Scoring bei gleichem freigegebenem Arbeitsbudget, neuer controllerseitiger
+Zufälligkeit und festen Hardware-Einstellungen. Eine bessere Bot-Config ist ein
+separates mögliches Ergebnis. Derselbe beste Bot beendet oder entwertet die
+Optimizer-Forschung für sich genommen nicht.
+
+Claudes strukturierter Entscheidungsvertrag enthält die separate Optimizer-Bewertung,
+das Experiment mit festem Arbeitsbudget und die Antworten auf Rand-Signale. Eine
+abgelehnte KI-Entscheidung erhält abgeschlossene Optimizer-Ergebnisse und
+CPU-Prüfungen. Nach Beheben der Ursache setzt Resume die Entscheidung fort,
+statt kostenpflichtige Optimizer-Arbeit zu wiederholen.
+
+Rand-Experimente verwenden die gemeldete Mindestbewegung und den vorgeschlagenen
+Endpunkt. Native PB9-Wertebereiche gehen einer pauschalen Erweiterung um 10 % vor:
+Eine nichtnegative Cooldown-Gewichtung darf null, aber nicht negativ werden.
+An festen Domänengrenzen ist Beibehalten mit einer anderen Optimizer-Hypothese
+möglich. Abgelehnte Vorschläge nennen den Parameter und die erwartete Bewegung
+für eine gezielte Korrektur.
+
+Ein API-Start kann zusätzlich `max_total_rental_budget_usd` als Gesamtgrenze der
+Vast-Mietfreigaben setzen. Jede Miete reserviert ihr volles Budget gegen diese
+Grenze, auch bei fehlgeschlagenen oder gelöschten Mieten. Ist sie ausgeschöpft,
+pausieren weitere Mieten; unbekannte Abrechnungsnachweise sperren sie ebenfalls.
+Dies ist eine vorsichtige Freigaberechnung, keine Anbieterrechnung. Ohne diese
+Angabe bleibt die gemeinsame Regel pro Miete bestehen. Gemeinsame
+Vast-Einstellungen werden nicht verändert.
+Unabhängige lokale CPU-Prüfungen der Trainingsfenster vergleichen die Versuche
+nach gemeinsamen erklärten Kriterien, gültigen Kandidaten und Messabdeckung.
+GPU-Fitness und Nutzerberichte für Holdout/Full belegen keine Optimizer-Qualität.
+Der PB8-Vertrag zur Übernahme exakter Worker-Nachweise gilt nicht automatisch
+für PB9-Vast-Ergebnisse.
+
+Im Bericht zeigt **Optimizer settings for deep search** die separaten Empfehlungen
+und **Work budget**. **Download optimizer recommendations** exportiert die
+gemessenen nativen PB9-Optimizer-Eingaben mit gelöschtem Seed statt des besten Bots.
+Kurze Versuche beweisen keine Leistung einer späteren tiefen Suche. Bereits
+gespeicherte, wartende, laufende oder abgeschlossene Loops behalten ihren bisherigen
+Entscheidungsvertrag. Erstelle einen neuen Lauf aus der gespeicherten Definition,
+um die Forschung zu nutzen. Recovery-Folgeläufe übernehmen den Vertrag ihres
+Elternlaufs und benötigen neue Trainingsnachweise.
+
 KI-Vorschläge und **AI Loop Template**, **AI Loops Config**, **AI Loops Queue**
 sowie **AI Loops Results** verwenden denselben Ablauf wie PB8 mit eigener
 PB9-Runtime. Die KI erhält die installierte PB9-Dokumentation und den nativen
@@ -514,6 +556,14 @@ Vorhandene Referenzdateien bleiben im Fingerprint enthalten. Fehlgeschlagene
 Prüfungen nennen die Planungsstufe und einen begrenzten Fehlergrund, etwa fehlende
 Mappings oder Historie. Sie legen keinen Queue-Eintrag an und starten alte Läufe
 nicht automatisch neu.
+
+Hyperliquid-HIP-3-Kennungen wie `xyz:BABA` werden demselben zugeordneten Markt
+wie `XYZ-BABA` zugewiesen. Der DEX-Namensraum bleibt erhalten: Einfaches `BABA`
+und BABA auf einem anderen DEX sind getrennte Märkte. Fehlende, widersprüchliche
+oder mehrdeutige Mappings sperren den Start weiterhin. Fehlermeldung und
+gespeichertes PBGui-Log nennen Börse, angefragte/normalisierte Kennung und eine
+begrenzte Kandidatenliste (oder `none`). Vorhandene Kerzendateien allein ersetzen
+kein fehlendes Mapping.
 
 Nach einem abgeschlossenen Optimizer liest PBGui die gespeicherten Kandidaten und
 prüft ihre nativen Configs in begrenzten Gruppen, bevor die KI auswählt. Dabei werden

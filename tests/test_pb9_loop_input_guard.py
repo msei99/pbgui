@@ -123,6 +123,40 @@ def test_changed_native_scenario_values_remain_noncomparable(native_inputs):
     assert not comparable(backend.fingerprint({}), before)
 
 
+@pytest.mark.parametrize('missing_mapping', [False, True])
+def test_native_hip3_fingerprint_uses_namespaced_mapping_and_retains_diagnostics(native_inputs, monkeypatch, missing_mapping):
+    """Exercise real alias/shard/value admission, including the logged pre-queue failure."""
+    import logging_helpers
+    backend, plans, _rows, mapping, sources, _candle = native_inputs
+    plan = copy.deepcopy(plans[0])
+    plan['backtest'].update(exchanges=['hyperliquid'], suite_enabled=False, scenarios=[])
+    plan['live']['approved_coins'] = {'long': ['xyz:BABA'], 'short': []}
+    plans[:] = [plan]
+    target_mapping = mapping.parent.parent / 'hyperliquid/mapping.json'
+    target_mapping.parent.mkdir()
+    rows = [{'coin': 'XYZ-BABA', 'base': 'XYZ-BABA', 'symbol': '110001',
+             'ccxt_symbol': 'XYZ-BABA/USDC:USDC', 'is_hip3': True, 'dex': 'xyz',
+             'quote': 'USDC', 'swap': True, 'linear': True}]
+    target_mapping.write_text(json.dumps([] if missing_mapping else rows))
+    target = sources[0].parent.parent.parent.parent / 'hyperliquid/1m/XYZ-BABA_USDC:USDC' / sources[0].name
+    target.parent.mkdir(parents=True)
+    target.write_bytes(sources[0].read_bytes())
+    logs = []
+    monkeypatch.setattr(logging_helpers, 'human_log', lambda *args, **kwargs: logs.append(kwargs))
+    if missing_mapping:
+        with pytest.raises(FingerprintUnavailable, match='hyperliquid/xyz:BABA') as error:
+            backend.fingerprint({})
+        detail = error.value.diagnostic
+        assert detail['stage'] == 'shard_selection' and detail['issue'] == 'market_unresolved'
+        assert detail['markets'][0]['candidate_count'] == 0
+        assert logs[-1]['meta'] == detail
+    else:
+        fingerprint = backend.fingerprint({})
+        assert fingerprint['data_status'] == 'verified_files'
+        assert len(fingerprint['files']) == 1
+        assert 'XYZ-BABA_USDC:USDC' in fingerprint['files'][0]['path']
+
+
 def test_available_optional_btc_remains_fingerprinted(native_inputs):
     """The optional policy does not discard reference inputs that actually exist."""
     backend, _plans, rows, mapping, _sources, candle = native_inputs

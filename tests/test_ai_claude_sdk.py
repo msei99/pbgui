@@ -15,7 +15,7 @@ from ai_claude_code import ClaudeCodeError, ClaudeRuntime
 @pytest.mark.parametrize('loop_name', ['asyncio', 'uvloop'])
 @pytest.mark.parametrize('output_kind', ['text', 'catalog', 'structured', 'structured_retry', 'structured_failure',
                                         'structured_missing', 'loop', 'loop_select', 'loop_bootstrap', 'loop_evaluate',
-                                        'loop_evaluate_windows', 'loop_evaluate_scenario'])
+                                        'loop_evaluate_windows', 'loop_evaluate_scenario', 'loop_evaluate_research'])
 def test_installed_sdk_routes_native_mcp_tool_without_real_account(tmp_path, monkeypatch, loop_name, output_kind):
     """The real native client must round-trip MCP into Python without user data or API billing."""
     full_catalog = output_kind == 'catalog'
@@ -54,6 +54,15 @@ def test_installed_sdk_routes_native_mcp_tool_without_real_account(tmp_path, mon
             _, schema_record = run_record(tmp_path / 'reviewed')
             schema_record['settings']['scenario_enabled'] = False
             structured_value['variants'][0]['config'] = copy.deepcopy(schema_record['initial_config'])
+        if output_kind == 'loop_evaluate_research':
+            schema_record['optimizer_research_version'] = 1
+            structured_value['optimizer_assessment'] = {
+                'criteria': structured_value['evaluation_criteria'], 'recommendations': [],
+                'reason': 'Synthetic research outcome, independent of the winning bot'}
+            structured_value['variants'] = [{'base_optimizer': 'initial',
+                'optimizer_patch': {'scoring': [{'metric': 'gain', 'goal': 'max'}]},
+                'experiment': {'purpose': 'explore', 'budget_fraction': 1},
+                'boundary_response': [], 'reason': 'Distinct synthetic scoring hypothesis'}]
         output_schema = _decision_schema({'session': SimpleNamespace(snapshot={'phase': stage, 'data': {'evidence': evidence}})},
                                          schema_record)
     factory = asyncio.new_event_loop if loop_name == 'asyncio' else pytest.importorskip('uvloop').new_event_loop

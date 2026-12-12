@@ -60,6 +60,52 @@ def benchmark_configs(source: dict, iterations: int, seed: int, *, gpu_adg_objec
     return cases
 
 
+def _hip3_row_aliases(row: dict) -> set[str]:
+    """Read only explicit qualified identities; never strip a DEX to its ticker."""
+    from PBCoinData import _normalize_hyperliquid_hip3_alias
+    return {alias for key in ('coin', 'base', 'symbol', 'ccxt_symbol')
+            if (alias := (_normalize_hyperliquid_hip3_alias(row.get(key))
+                          or _normalize_hyperliquid_hip3_alias(row.get(key), row)))}
+
+
+def _market_candidates(exchange: str, coin: str, rows: list) -> tuple[str, list]:
+    """Resolve native HIP-3 aliases through the same mapping as Market Data."""
+    alias = ''
+    if exchange == 'hyperliquid':
+        from PBCoinData import get_hyperliquid_hip3_alias, _normalize_hyperliquid_hip3_alias
+        alias = _normalize_hyperliquid_hip3_alias(coin) or get_hyperliquid_hip3_alias(coin, rows)
+    if alias:
+        return alias, [row for row in rows if isinstance(row, dict) and alias in _hip3_row_aliases(row)]
+    return coin, [row for row in rows if isinstance(row, dict) and row.get('coin') == coin]
+
+
+def _market_diagnostic(exchange: str, coin: str, normalized: str, candidates: list) -> dict:
+    """Retain bounded public market identities, excluding unrelated mapping contents."""
+    def label(value):
+        """Do not leak arbitrary mapping fields or control characters into diagnostics."""
+        return value if isinstance(value, str) and re.fullmatch(r'[A-Za-z0-9_:.+()/-]{1,160}', value) else '<invalid>'
+    return {'exchange': exchange, 'requested': label(coin), 'normalized': label(normalized),
+            'candidate_count': len(candidates),
+            'candidates': [{'coin': label(row.get('coin')), 'symbol': label(row.get('ccxt_symbol')),
+                            'quote': label(row.get('quote')), 'swap': row.get('swap') is True,
+                            'linear': row.get('linear') is True} for row in candidates[:8]]}
+
+
+class MarketResolutionError(ValueError):
+    """Expose only bounded, non-secret market evidence to the Loop admission guard."""
+
+    def __init__(self, message: str, markets: list[dict]):
+        """Preserve the existing error category plus actionable requested/candidate IDs."""
+        self.markets = markets[:16]
+        details = []
+        for item in self.markets:
+            candidates = ', '.join(row['symbol'] for row in item['candidates']) or 'none'
+            details.append(f"{item['exchange']}/{item['requested']} (normalized={item['normalized']}; "
+                           f"candidates={candidates}; count={item['candidate_count']})")
+        self.summary = '; '.join(details)[:3000]
+        super().__init__(message + ' ' + self.summary)
+
+
 def select_shards(config: dict, market_root: Path, mapping_root: Path, *, warmup_minutes=None,
                   require_btc_reference=True) -> list[tuple[Path, Path]]:
     """Export the suite's complete mapped market pool, including BTC and warmup.
@@ -91,7 +137,7 @@ def select_shards(config: dict, market_root: Path, mapping_root: Path, *, warmup
         traded_coins.update(context['coins'])
         exchanges.update(context['exchanges'])
     exchanges.update(sources.values())
-    selected, available = {}, {}
+    selected, available, diagnostics = {}, {}, {}
     for coin in coins:
         safe_component(coin)
     for exchange in sorted(exchanges):
@@ -110,15 +156,27 @@ def select_shards(config: dict, market_root: Path, mapping_root: Path, *, warmup
             if coin != 'BTC' and sources.get(coin, exchange) != exchange:
                 continue
             quote = quote_currency(exchange)
-            matches = [row for row in rows if isinstance(row, dict) and row.get("coin") == coin
-                       and row.get("quote") == quote and row.get("swap") is True and row.get("linear") is True]
+            normalized, candidates = _market_candidates(exchange, coin, rows)
+            detail = _market_diagnostic(exchange, coin, normalized, candidates)
+            diagnostics[exchange, coin] = detail
+            matches = [row for row in candidates if row.get("quote") == quote
+                       and row.get("swap") is True and row.get("linear") is True]
             if len(matches) > 1:
-                raise ValueError(f"Missing or ambiguous {quote} linear perpetual mapping: {exchange}/{coin}; refresh Market Data mappings")
+                raise MarketResolutionError(f"Missing or ambiguous {quote} linear perpetual mapping: {exchange}/{coin}; refresh Market Data mappings", [detail])
             if not matches:
                 continue  # Another candidate venue may supply this coin.
             symbol_value = matches[0].get('ccxt_symbol')
             if not isinstance(symbol_value, str):
-                raise ValueError(f"Invalid market symbol mapping: {exchange}/{coin}")
+                raise MarketResolutionError(f"Invalid market symbol mapping: {exchange}/{coin}", [detail])
+            if exchange == 'hyperliquid':
+                from PBCoinData import get_hyperliquid_hip3_alias
+                alias = get_hyperliquid_hip3_alias(coin, rows)
+                row = matches[0]
+                if alias and (get_hyperliquid_hip3_alias(symbol_value, [row]) != alias
+                              or _hip3_row_aliases(row) != {alias}
+                              or (row.get('dex') is not None
+                                  and str(row['dex']).lower() != alias.split('-', 1)[0].lower())):
+                    raise MarketResolutionError(f"Invalid market symbol mapping: {exchange}/{coin}", [detail])
             symbol = safe_component(symbol_value.replace("/", "_"))
             folder = market_root / CCXT_EXCHANGES[exchange] / "1m" / symbol
             shards = sorted(path for path in folder.glob("*")
@@ -145,7 +203,9 @@ def select_shards(config: dict, market_root: Path, mapping_root: Path, *, warmup
             if not candidates & available.get(coin, set()):
                 venues = ', '.join(sorted(candidates)) or ', '.join(context['exchanges'])
                 forced = f"; coin_sources requires {sources[coin]}" if coin in sources else ''
-                raise ValueError(f"{context['label']}: Missing or ambiguous mapped perpetual data for {coin} on {venues}{forced}. Check scenario exchanges, coin_sources and Market Data mappings.")
+                details = [diagnostics[exchange, coin] for exchange in sorted(candidates)
+                           if (exchange, coin) in diagnostics]
+                raise MarketResolutionError(f"{context['label']}: Missing or ambiguous mapped perpetual data for {coin} on {venues}{forced}. Check scenario exchanges, coin_sources and Market Data mappings.", details)
     return [(source, relative) for relative, source in sorted(selected.items())]
 
 

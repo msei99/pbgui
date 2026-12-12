@@ -106,6 +106,22 @@ def test_rebaseline_preview_and_idempotent_queued_child_preserve_parent(recovery
     assert parent==before
 
 
+@pytest.mark.parametrize('version', [None, 1])
+def test_rebaseline_preserves_parent_research_contract_without_fabricating_trials(recovery, version):
+    """New research recovery stays research; historical runs retain their old contract."""
+    env = recovery
+    if version is not None:
+        env.store.update(OWNER, env.parent['id'], lambda row: row.update(
+            optimizer_research_version=version, optimizer_trials={}))
+    response = execute(env, preview(env))
+    assert response.status_code == 201, response.text
+    child = env.store.read(OWNER, response.json()['id'])
+    assert child.get('optimizer_research_version') == version
+    assert not child.get('optimizer_trials')
+    assert child['status'] == 'queued' and not child['jobs']
+    assert child.get('optimizer_assessment') is None
+
+
 @pytest.mark.parametrize('change',['data','commit','settings','authorization','owner','live','collected'])
 def test_recovery_rejects_stale_or_unowned_reviews_without_creating_work(recovery,change):
     """Neither changed inputs nor a replay with another scope can create or launch a child."""

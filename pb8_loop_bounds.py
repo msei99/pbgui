@@ -8,7 +8,7 @@ from pb8_loop_exploration import _tunable_ranges
 from pb8_loop_store import digest
 
 SERVICE = 'PB8LoopBounds'
-VERSION = 3
+VERSION = 4
 EDGE_FRACTION = .1
 
 
@@ -28,6 +28,10 @@ def _leaf(value, path):
 
 def active_ranges(config, goals):
     """Exclude fixed parameters, disabled controllers and single-coin selection controls."""
+    from loop_runtime import native
+    if native(config):
+        from pb9_loop_policy import research_bounds
+        return research_bounds(config, goals)
     fixed = {str(p).removeprefix('bot.') for p in config.get('optimize', {}).get('fixed_params', [])}
     ranges = _tunable_ranges(config)
     strategy = config.get('live', {}).get('strategy_kind')
@@ -159,7 +163,8 @@ def diagnose(record, options, research=None):
             near = [r for r in good if (r[1] <= EDGE_FRACTION if edge == 'lower' else r[1] >= 1 - EDGE_FRACTION)]
             if not near:
                 continue
-            protected = (edge == 'upper' and path.endswith('.risk.total_wallet_exposure_limit')
+            protected = (edge == 'upper' and path.endswith(('.risk.total_wallet_exposure_limit',
+                                                           '.risk.total_wallet_exposure_limit_ratio'))
                          and _number(goals.get('max_twe')) and high >= goals['max_twe'])
             sources = {r[3]['operation'] for r in near}
             rows.append({'id': digest([path, low, high, edge]), 'parameter': path, 'bounds': [low, high],
@@ -186,10 +191,18 @@ def diagnose(record, options, research=None):
                 for item in group.get('per_trial_best') or []}
     tested_ranges = {operation: active_ranges(job.get('executed_config') or job['config'], goals)
                      for operation, job in optimizers.items() if operation in measured}
+    from loop_runtime import native
+    domains = {}
+    if native(reference):
+        from pb9_loop_policy import bound_domains
+        domains = bound_domains(reference)
     for row in rows:
         edge = 1 if row['edge'] == 'upper' else 0
         raw = _leaf(reference.get('optimize', {}).get('bounds', {}), row['parameter'])
         step = raw[2] if planning and isinstance(raw, list) and len(raw) > 2 and _number(raw[2]) and raw[2] > 0 else None
+        domain = domains.get(row['parameter']) or {}
+        if step is None and planning and _number(domain.get('step')):
+            step = domain['step']
         movement = .1 * (row['bounds'][1] - row['bounds'][0])
         # A broad positive quantized interval can have its lower edge less than
         # 10% of the width from zero. Offer its positive step floor instead of
@@ -197,6 +210,17 @@ def diagnose(record, options, research=None):
         positive_floor = bool(edge == 0 and step and 0 < row['bounds'][0] <= step)
         if edge == 0 and step and row['bounds'][0] > 0:
             movement = min(movement, max(0, row['bounds'][0] - step))
+        endpoint = row['bounds'][edge]
+        native_limit = domain.get('maximum' if edge else 'minimum')
+        exclusive = domain.get('exclusive_maximum' if edge else 'exclusive_minimum')
+        domain_boundary = False
+        if _number(native_limit) and not exclusive:
+            available = max(0, native_limit - endpoint if edge else endpoint - native_limit)
+            movement = min(movement, available)
+            domain_boundary = available == 0
+        row['native_domain'] = {key: domain[key] for key in
+            ('minimum', 'maximum', 'exclusive_minimum', 'exclusive_maximum') if key in domain}
+        row['native_domain_boundary'] = domain_boundary
         row['minimum_adjustment'] = movement
         row['suggested_endpoint'] = row['bounds'][edge] + (movement if edge else -movement)
         row['positive_step_floor'] = positive_floor
@@ -212,7 +236,7 @@ def diagnose(record, options, research=None):
         row['outward_test_count'] = len(tests)
         row['outward_test_operations'] = tests[-3:]
         row['batch_required'] = bool(planning and not tests and not row['protected']
-                                     and not row['zero_lower_edge'] and not positive_floor)
+                                     and not row['zero_lower_edge'] and not positive_floor and not domain_boundary)
     bound_signature = digest(ranges)
     unchanged = 0
     for job in sorted(optimizers.values(), key=lambda j: j.get('round', -1), reverse=True):
@@ -274,6 +298,10 @@ def validate_response(record, diagnosis, variant, *, stagnation_after=None):
     batch = (record.get('optimizer_research_version') == 1 and diagnosis.get('version', 0) >= 3
              and (any(r.get('action') == 'adjust' for r in by_id.values())
                   or (record.get('stagnation', 0) if stagnation_after is None else stagnation_after) >= 2))
+    missing = [f"{r['parameter']} ({r['edge']}) -> {r.get('suggested_endpoint')}" for r in rows
+               if batch and r.get('batch_required') and by_id[r['id']]['action'] != 'adjust']
+    if missing:
+        raise ValueError('Address all relevant untested boundary signals together; adjust every batch_required endpoint, not one bound per round: ' + '; '.join(missing))
     for row in rows:
         response = by_id[row['id']]
         action = response['action']
@@ -290,7 +318,8 @@ def validate_response(record, diagnosis, variant, *, stagnation_after=None):
         if action == 'adjust' and row['protected']:
             raise ValueError('Use retain or verify for a protected boundary')
         if action == 'adjust' and not changed:
-            raise ValueError('Boundary adjust must expand the pressured endpoint outward by the diagnosed minimum adjustment (10% or the positive quantization floor)')
+            raise ValueError('Boundary adjust must expand the pressured endpoint outward by the diagnosed minimum adjustment (10% or the positive quantization floor): '
+                             f"{row['parameter']} ({row['edge']}), reference={reference}, proposed={interval}, minimum={threshold}, suggested={row.get('suggested_endpoint')}")
         if row['protected'] and interval is not None and interval[1] > row['bounds'][1]:
             raise ValueError('Never expand a protected boundary beyond the user ceiling')
         if action == 'retain' and (interval is None) != (reference is None):
@@ -307,6 +336,7 @@ def validate_response(record, diagnosis, variant, *, stagnation_after=None):
                       and not (row['edge'] == 'lower' and row['bounds'][0] == 0)
                       and not (record.get('optimizer_research_version') == 1 and row.get('outward_test_count', 0))
                       and not row.get('positive_step_floor', False)
+                      and not row.get('native_domain_boundary', False)
                       and not row.get('verification_count', 0))
             sustained |= strong
             tests |= strong and action in {'adjust', 'verify'}

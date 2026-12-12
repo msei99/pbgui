@@ -80,10 +80,11 @@ def test_every_provider_rejects_ai_seed_selection(research, provider):
 
 def test_model_evidence_and_scalar_history_reads_cannot_reveal_seed_values(record):
     """Mask numeric seeds even in old signed snapshots, deltas and indexed scalar reads."""
+    from pb8_loop_bounds import VERSION as BOUNDS_VERSION
     store, row = record
     raw = {'stage': 'evaluate', 'initial_config': {'optimize': {'seed': 7654321}}, 'rubric': [],
            'variant_config_schema': {'properties': {'optimize': {'properties': {'seed': {'const': None}}}}},
-           'evidence': {'optimizer_research': {}, 'changes': {'set': [
+           'evidence': {'optimizer_research': {}, 'boundary_diagnostics': {'version': BOUNDS_VERSION}, 'changes': {'set': [
                {'path': ['optimize', 'seed'], 'value': 7654321}]}, 'winner_options': {},
                'large': {'seeds': list(range(5000))}, 'gain': 3.5}}
     before = copy.deepcopy(raw)

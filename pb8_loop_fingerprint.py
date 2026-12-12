@@ -21,6 +21,7 @@ class FingerprintUnavailable(ValueError):
 
 def planning_failure(exc, stage):
     """Describe failed input admission without exposing arbitrary exception/config contents."""
+    from setup.vast_gpu_benchmark.prepare import MarketResolutionError
     message = str(exc)
     issue, advice = 'input_planning_failed', 'Check the native data plan and local Market Data inputs.'
     if message.startswith('Missing Market Data mapping for '):
@@ -34,6 +35,9 @@ def planning_failure(exc, stage):
     elif message.startswith(('Missing or ambiguous ', 'Invalid market symbol mapping:')) or ': Missing or ambiguous mapped perpetual data for ' in message:
         issue, advice = 'market_unresolved', 'Required trading markets could not be resolved from Market Data mappings.'
     diagnostic = {'stage': stage, 'issue': issue}
+    if isinstance(exc, MarketResolutionError):
+        diagnostic['markets'] = exc.markets
+        advice += ' ' + exc.summary
     return FingerprintUnavailable('input_unavailable',
         f'PB9 training data could not be verified ({stage}: {issue}). {advice}', diagnostic=diagnostic)
 

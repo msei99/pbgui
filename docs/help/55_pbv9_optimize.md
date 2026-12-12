@@ -439,6 +439,42 @@ installation is not updated implicitly. An imported preparation report may rejec
 cloud inputs when their dataset identity differs; the worker never bypasses
 PB9's report verification.
 
+New Local GPU and Vast PB9 AI Loops research **optimizer settings for a later deep
+search**. Each experiment changes effective Bounds, Limits or Scoring at the same
+user-configured work budget, with fresh controller-owned randomness and fixed
+hardware settings. A better bot is a separate possible result; retaining the
+same best bot does not by itself stop or disqualify optimizer research.
+
+Claude's structured decision contract includes the separate optimizer assessment,
+fixed-budget experiment and boundary responses. A rejected AI decision retains
+completed optimizer results and CPU validations; resume continues the decision
+after correcting its cause rather than repeating paid optimizer work.
+
+Boundary experiments use the controller's reported minimum movement and suggested
+endpoint. Native PB9 field domains take precedence over a generic 10% expansion:
+a nonnegative cooldown weight can reach zero, never a negative value. Domain
+edges can be retained while testing a distinct optimizer hypothesis. A rejected
+proposal reports the affected parameter and expected movement for correction.
+
+An API start can additionally set `max_total_rental_budget_usd` for a total Vast
+rental authorization ceiling. Each rental reserves its full budget against this
+ceiling, including failed or deleted rentals. Exhausting it pauses further rentals;
+unknown accounting evidence also blocks another rental. This is conservative
+authorization accounting, not a provider invoice. Omitting it preserves the shared
+per-rental policy. It does not change shared Vast preferences.
+Independent local CPU training checks rank measured trials using common explained
+criteria, qualification and measurement coverage. GPU fitness and user-only
+Holdout/Full reports cannot establish optimizer quality. PB8's exact-artifact
+reuse contract is not assumed for PB9 Vast results.
+
+The report's **Optimizer settings for deep search** section shows the separate
+recommendations and **Work budget**. **Download optimizer recommendations** exports
+the measured native PB9 optimizer inputs with the seed cleared, rather than the
+winning bot. Short-run recommendations do not prove performance in a later deep
+search. Older saved/queued/running/completed Loops keep their original decision
+contract; create a new run from the saved definition to use research. Recovery
+children inherit their parent's contract and require fresh training evidence.
+
 AI suggestions and **AI Loop Template**, **AI Loops Config**, **AI Loops Queue**
 and **AI Loops Results** use the same workflow as PB8, bound to the PB9 runtime.
 **Queue Selected** immediately shows the AI selection/preparation step and elapsed
@@ -499,6 +535,13 @@ market's training/warmup history, remain mandatory. Existing reference shards
 remain part of the fingerprint. A failed admission reports its planning stage
 and a bounded issue such as missing mappings or history; it creates no queued
 run and does not automatically restart an older run.
+
+Hyperliquid HIP-3 identifiers such as `xyz:BABA` resolve to the same mapped
+market as `XYZ-BABA`. The DEX namespace is retained: plain `BABA` and another
+DEX's BABA are separate markets. Missing, conflicting or ambiguous mappings
+still block admission. The error and retained PBGui log identify the exchange,
+requested/normalized identifier and bounded candidate matches (or `none`).
+Existing candle files alone cannot replace a missing mapping.
 
 Automatic training-date lookup passes the selected coins as inline native
 `bot.long/short.universe` lists and enables the sides selected by Direction.

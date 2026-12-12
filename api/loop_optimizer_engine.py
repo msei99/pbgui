@@ -199,6 +199,7 @@ class LoopStart(BaseModel):
     ai_decision_token_limit: int | None = Field(default=None, gt=0, le=10**12)
     ai_decision_usd_limit: float | None = Field(default=None, gt=0, le=10**6, allow_inf_nan=False)
     ai_budget_confirmed: bool = False
+    max_total_rental_budget_usd: float | None = Field(default=None, ge=.1, le=1000, allow_inf_nan=False)
     authorization: bool = False
 
     @model_validator(mode='after')
@@ -207,6 +208,8 @@ class LoopStart(BaseModel):
         field = {'iters': self.run_iters, 'proxy': self.run_proxy, 'hours': self.run_hours}
         if self.max_rounds > self.max_runs:
             raise ValueError('Maximum completed rounds cannot exceed maximum optimizer attempts')
+        if self.max_total_rental_budget_usd is not None and self.execution != 'vast':
+            raise ValueError('A total rental budget applies only to Vast.ai Loops')
         if self.run_limit_mode != 'config' and field[self.run_limit_mode] is None:
             raise ValueError('Specify the chosen per-run limit')
         if self.run_limit_mode == 'proxy' and self.execution == 'cpu':
@@ -887,6 +890,8 @@ class LoopOptimizerEngine:
                 if not VastCredentialStore(CloudQueue().root).metadata()['configured']:
                     raise ValueError('Connect Vast.ai before starting a cloud loop')
                 settings['vast'] = RentalPreferences.model_validate(CloudQueue().read().get('gpu_preferences') or {}).model_dump()
+                if body.max_total_rental_budget_usd is not None:
+                    settings['vast']['budget'] = min(settings['vast']['budget'], body.max_total_rental_budget_usd)
                 rental_hours = settings['vast']['hours']
                 if 'hours' not in body.model_fields_set:
                     settings['hours'] = rental_hours
@@ -1683,6 +1688,8 @@ class LoopOptimizerEngine:
                     if waiting.get('rental_handover') and waiting['settings'].get('vast') != preferences:
                         raise ValueError('Vast preferences changed during handover; preserve the reviewed rental limits')
                     settings['vast'] = preferences
+                    if settings.get('max_total_rental_budget_usd') is not None:
+                        settings['vast']['budget'] = min(settings['vast']['budget'], settings['max_total_rental_budget_usd'])
                     if settings['hours'] > settings['vast']['hours'] or settings['parallel'] > settings['vast']['max_rentals']:
                         raise ValueError('Edit this waiting loop to fit the current Rental & Automation settings')
                 preferences = self.get_ai_chat_service().get_preferences(owner)

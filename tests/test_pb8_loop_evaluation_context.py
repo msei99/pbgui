@@ -13,6 +13,7 @@ from pb8_loop_evidence import (EvidenceSession, EvidenceStore, decision_snapshot
                                required_content, tokens)
 from pb8_loop_ai_policy import check_context
 from pb8_loop_ai_v2 import run_decision, validate_snapshot_budget
+from pb8_loop_bounds import VERSION as BOUNDS_VERSION
 from tests.test_pb8_loop_optimizer import record
 
 
@@ -29,6 +30,7 @@ def content(count=100):
         'rubric': [{'metrics': ['gain']}],
         'evidence': {'winner_options': options, 'best': {'operation': 'op0'},
                      'optimizer_research': {'groups': [], 'trials': {}, 'metric_coverage': {}},
+                     'boundary_diagnostics': {'version': BOUNDS_VERSION},
                      'evaluation_policy': {'mode': 'adaptive'}}}
 
 

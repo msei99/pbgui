@@ -60,7 +60,7 @@ def prepare(controller, owner, loop_id, settings, number=None):
         raise ValueError('Allow at least two validation backtests for a fresh baseline and candidate validation')
     identity = {key:fingerprint.get(key) for key in ('pb8','runtime','data','data_status','data_signature_version')}
     token = digest([owner, loop_id, number, parent['control_generation'], parent['fingerprint'],parent['ai_instructions'],
-                    parent.get('training_exclusions'),parent['holdouts'],
+                    parent.get('training_exclusions'),parent['holdouts'],parent.get('optimizer_research_version'),
                     settings, config, overrides, identity, candidates])
     preview = {'preview_digest':token, 'parent':loop_id, 'round':number,
                'candidate_count':len(candidates), 'source_commit':fingerprint['pb8'],
@@ -113,7 +113,8 @@ def create(controller, owner, prepared, expected):
                             'preview_digest':token,'fresh_baseline_required':True}}
             existing = store.create(owner,settings,prepared['config'],prepared['overrides'],actual,
                 prepared['holdouts'],prepared['comparison'],queued=True,
-                training_exclusions=parent.get('training_exclusions',[]) + parent['holdouts'], recovery=recovery)
+                training_exclusions=parent.get('training_exclusions',[]) + parent['holdouts'], recovery=recovery,
+                optimizer_research_version=parent.get('optimizer_research_version'))
         def link(row):
             """Link without altering the terminal source's results, comparison or fingerprint."""
             row.setdefault('rebaseline_children',{})[key] = {'id':existing['id'],'preview_digest':token}

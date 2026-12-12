@@ -511,6 +511,8 @@ class CloudQueue:
                         or not offer.get('num_gpus') == 1
                         or not gpu_name_matches(offer.get('gpu_name', ''), frozen.get('gpu_name', ''))):
                     raise VastError('Loop rental authorization or resource limits changed', 409)
+                from pb8_loop_rental_budget import require_rental_allowance
+                require_rental_allowance(self, loop, budget)
             if manual and any(row.get('awaiting_queue_start') for row in active_workers):
                 raise VastError('Start or end the reserved GPU rental before renting another', 409)
             if manual and any(row.get('offer_id') == offer.get('id') for row in active_workers):

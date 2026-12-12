@@ -1034,15 +1034,17 @@
     var assessment=row.optimizer_assessment;
     if(!assessment){parent.appendChild(element('p','Waiting for independent training measurements.','muted-line'));return;}
     var groups=assessment.groups||[],recommendations=assessment.recommendations||[];
-    reportTable(parent,['Rank / settings','Trials','Qualified / completed','Technical failures','Metric coverage','Successful trials','Proxy budget','Measured search quality','Uncertainty'],recommendations.map(function(item,index){
+    reportTable(parent,['Rank / settings','Trials','Qualified / completed','Technical failures','Metric coverage','Successful trials','Work budget','Measured search quality','Uncertainty'],recommendations.map(function(item,index){
       var group=groups.find(function(value){return (value.operations||[]).includes(item.operation);})||{};
       var values=(group.distribution||[]).map(function(value,i){var criterion=(assessment.criteria||[])[i]||{};return criterion.metric+' ('+criterion.reducer+'): '+Number(value.mean).toPrecision(6)+' · range '+Number(value.min).toPrecision(6)+'–'+Number(value.max).toPrecision(6);}).join('; ');
-      return [(index+1)+' · '+item.operation.slice(0,8),String(group.trial_count||0),String(group.qualified_count||0)+' / '+(group.validated_count||0),String(group.technical_failure_count||0),group.measurement_coverage==null?'Unavailable':(100*group.measurement_coverage).toFixed(0)+'%',group.successful_seed_rate==null?'Unavailable':(100*group.successful_seed_rate).toFixed(0)+'%',(group.budget||{}).mode==='proxy'?String(group.budget.value):'Configured limit',values||'Unavailable',group.uncertainty||'Unavailable'];
+      var work=group.budget||{},native=OPTIMIZE_VERSION==='v9',rate=group.successful_trial_rate==null?group.successful_seed_rate:group.successful_trial_rate;
+      var unit=work.mode==='hours'?'hours':native?'evaluations':work.mode==='proxy'?'proxy evaluations':'iterations';
+      return [(index+1)+' · '+item.operation.slice(0,8),String(group.trial_count||0),String(group.qualified_count||0)+' / '+(group.validated_count||0),String(group.technical_failure_count||0),group.measurement_coverage==null?'Unavailable':(100*group.measurement_coverage).toFixed(0)+'%',rate==null?'Unavailable':(100*rate).toFixed(0)+'%',work.value==null?'Unavailable':String(work.value)+' '+unit,values||'Unavailable',group.uncertainty||'Unavailable'];
     }));
     parent.appendChild(element('p',assessment.reason,'loop-analysis'));
     recommendations.forEach(function(item,index){parent.appendChild(element('p',(index+1)+'. '+item.reason,'loop-analysis'));});
     if(recommendations.length)button(parent,'Download optimizer recommendations',async function(){
-      try{var payload=await request('/'+row.id+'/optimizer-configs'),url=URL.createObjectURL(new Blob([JSON.stringify(payload,null,4)],{type:'application/json'})),link=element('a');link.href=url;link.download='pb8-optimizer-recommendations-'+row.id+'.json';link.click();setTimeout(function(){URL.revokeObjectURL(url);},1000);}catch(exc){error(exc);}
+      try{var payload=await request('/'+row.id+'/optimizer-configs'),url=URL.createObjectURL(new Blob([JSON.stringify(payload,null,4)],{type:'application/json'})),link=element('a');link.href=url;link.download=(OPTIMIZE_VERSION==='v9'?'pb9':'pb8')+'-optimizer-recommendations-'+row.id+'.json';link.click();setTimeout(function(){URL.revokeObjectURL(url);},1000);}catch(exc){error(exc);}
     });
   }
   function resultSummary(parent,row){

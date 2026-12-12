@@ -69,8 +69,11 @@ At evaluate, inspect /evaluation/bounds before planning a follow-up. Boundary di
 compare qualified CPU nominations with their actual executed bounds. Near-bound values
 are hypotheses, not proof that expansion helps; top-quartile ties and limited-trial evidence
 are explicit. Respond to EVERY signal in each next variant.boundary_response with
-{id,action:"adjust"|"retain",reason}. Adjust moves the pressured endpoint by at least
-10% of the reference range OUTWARD: raise an upper edge or lower a lower edge. For a
+{id,action:"adjust"|"retain",reason}. Adjust moves the pressured endpoint OUTWARD
+by the controller's minimum_adjustment (normally 10% of the reference range):
+raise an upper edge or lower a lower edge. Native field-domain limits can reduce
+this movement; use suggested_endpoint and never leave native_domain. At a
+native_domain_boundary use retain and explain a distinct optimizer experiment. For a
 positive quantized lower edge where that would cross zero, use the diagnosed
 minimum_adjustment/suggested_endpoint toward the positive step floor instead.
 At that floor retain is allowed; never invent negative spans/sizes to meet a gate. Inward
@@ -130,8 +133,10 @@ def search_settings(config, overrides):
                 values.pop(key, None)
 
     remove_variables(optimize.get('bounds') or {}, bot)
+    from loop_runtime import native
     return {'optimize': optimize, 'fixed_bot': bot, 'overrides': overrides,
-            'strategy': (config.get('live') or {}).get('strategy_kind')}
+            'strategy': ((config.get('bot', {}).get('portfolio') or {}).get('strategy_kind') if native(config)
+                         else (config.get('live') or {}).get('strategy_kind'))}
 
 
 def signature(config, overrides):
@@ -141,11 +146,13 @@ def signature(config, overrides):
 
 def experiment_signature(record, config):
     """Count active Bounds/Limits/Scoring and only explicitly opened user freedoms."""
+    from loop_runtime import native
     settings = record['settings']
     goals = settings.get('goals') or {}
     direction = configured_direction(config)
     sides = {'long', 'short'} if direction == 'both' else {direction}
-    strategy = config.get('live', {}).get('strategy_kind', 'trailing_martingale')
+    from pb8_loop_store import _optimizer_strategy_kind
+    strategy = _optimizer_strategy_kind(config)
     optimize = config.get('optimize') or {}
     fixed = {str(path).removeprefix('bot.') for path in optimize.get('fixed_params') or []}
     fixed.update(str(path).removeprefix('bot.') for path in optimize.get('fixed_runtime_overrides') or {})
@@ -183,14 +190,22 @@ def experiment_signature(record, config):
                 if '.forager.' in name and len(goals.get('coins') or []) == 1:
                     continue
                 bounds[name] = value[:2]
-    visit(config.get('optimize', {}).get('bounds') or {})
+    if native(config):
+        from pb9_loop_policy import research_bounds
+        bounds = research_bounds(config, goals, include_fixed=True)
+    else:
+        visit(config.get('optimize', {}).get('bounds') or {})
     state = {'bounds': bounds, 'scoring': _scoring(config), 'limits': _limits(config)}
     if settings.get('strategy_enabled'):
         state['strategy'] = strategy
     if settings.get('scenario_enabled'):
         state['scenarios'] = scenario_state(config)['backtest']
     if settings.get('hsl_mode') == 'auto':
-        state['hsl'] = {side: bool(config.get('bot', {}).get(side, {}).get('hsl', {}).get('enabled')) for side in sides}
+        if native(config):
+            from pb9_loop_policy import research_hsl
+            state['hsl'] = research_hsl(config)
+        else:
+            state['hsl'] = {side: bool(config.get('bot', {}).get(side, {}).get('hsl', {}).get('enabled')) for side in sides}
     def canonical(value):
         """Equivalent numeric spellings cannot disguise an unchanged experiment."""
         if isinstance(value, dict):

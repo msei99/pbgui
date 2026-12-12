@@ -26,8 +26,10 @@ excluded from AI decisions, optimizer recommendations and learned evidence.
 
 
 def enabled(record):
-    """Only versioned Vast research Loops adopt direct native CPU evidence."""
+    """Only the verified PB8 Vast contract supplies reusable exact CPU evidence."""
+    from loop_runtime import native
     return (record.get('optimizer_research_version') == 1
+            and not native(record.get('initial_config'))
             and record.get('settings', {}).get('execution') == 'vast' and not local_fallback(record))
 
 

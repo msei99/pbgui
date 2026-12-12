@@ -20,6 +20,8 @@ def _decision_schema(active, record):
     properties = {'reason': {**text, 'minLength': 1}, 'knowledge': text,
                   'knowledge_hypothesis': text, 'jev_needed': {'type': 'boolean'}}
     required = ['reason']
+    from pb8_loop_research import enabled as research_enabled
+    research = research_enabled(record)
     if stage == 'interpret':
         properties['rubric'] = {'type': 'array', 'minItems': 1, 'maxItems': 24, 'items': {
             'type': 'object', 'properties': {'goal': text,
@@ -39,6 +41,28 @@ def _decision_schema(active, record):
         properties['variants'] = {'type': 'array', 'items': {'type': 'object',
             'properties': {'config': config, 'overrides': {'type': 'object'}, 'reason': {**text, 'minLength': 1}},
             'required': ['config', 'overrides', 'reason'], 'additionalProperties': False}}
+        if research:
+            variant = properties['variants']['items']
+            variant['properties'].update(
+                experiment={'type': 'object', 'properties': {
+                    'purpose': {'const': 'explore'}, 'source_operation': {'type': 'null'},
+                    'budget_fraction': {'const': 1}},
+                    'required': ['purpose', 'budget_fraction'], 'additionalProperties': False},
+                boundary_response={'type': 'array', 'items': {'type': 'object',
+                    'properties': {'id': text, 'action': {'enum': ['adjust', 'retain']},
+                                   'reason': {**text, 'minLength': 1}},
+                    'required': ['id', 'action', 'reason'], 'additionalProperties': False}},
+                base_optimizer={'type': 'string', 'enum': ['initial', *[
+                    job['operation'] for job in record.get('jobs', []) if job['kind'] == 'optimizer']]},
+                optimizer_patch={'type': 'object', 'minProperties': 1, 'properties': {
+                    'bounds': {'type': 'object'}, 'limits': {'type': 'array', 'items': {'type': 'object'}},
+                    'scoring': {'type': 'array', 'items': {'type': 'object'}}}, 'additionalProperties': False})
+            variant['required'] = ['reason', 'experiment', 'boundary_response']
+            variant['oneOf'] = [
+                {'required': ['config', 'overrides'], 'not': {'anyOf': [
+                    {'required': ['base_optimizer']}, {'required': ['optimizer_patch']}]}},
+                {'required': ['base_optimizer', 'optimizer_patch'], 'not': {'anyOf': [
+                    {'required': ['config']}, {'required': ['overrides']}]}}]
         required.append('variants')
         if stage == 'evaluate':
             properties.update(winner_operation={'type': ['string', 'null'],
@@ -49,13 +73,29 @@ def _decision_schema(active, record):
                         'direction': {'type': 'string', 'enum': ['min', 'max']},
                         'reducer': {'type': 'string', 'enum': ['mean', 'min', 'max', 'median']}, 'reason': text},
                     'required': ['metric', 'direction', 'reducer', 'reason'], 'additionalProperties': False}},
-                candidate_assessments={'type': 'object', 'additionalProperties': text})
+                candidate_assessments={'type': 'object', 'additionalProperties': text},
+                candidate_assessment_policy={'type': 'object', 'properties': {
+                    'scope': {'const': 'all_training_candidates'}, 'reason': {**text, 'minLength': 1}},
+                    'required': ['scope', 'reason'], 'additionalProperties': False})
             required.extend(['winner_operation', 'finish'])
+            if research:
+                criterion = properties['evaluation_criteria']['items']
+                properties['optimizer_assessment'] = {'type': 'object', 'properties': {
+                    'criteria': {'type': 'array', 'minItems': 1, 'maxItems': 6, 'items': criterion},
+                    'recommendations': {'type': 'array', 'maxItems': 3, 'items': {'type': 'object',
+                        'properties': {'operation': text, 'reason': {**text, 'minLength': 1}},
+                        'required': ['operation', 'reason'], 'additionalProperties': False}},
+                    'reason': {**text, 'minLength': 1}},
+                    'required': ['criteria', 'recommendations', 'reason'], 'additionalProperties': False}
+                required.append('optimizer_assessment')
             if (evidence.get('evaluation_policy') or {}).get('mode') == 'adaptive':
-                required.extend(['evaluation_criteria', 'candidate_assessments'])
+                required.append('evaluation_criteria')
     else:
         raise ValueError('Unsupported Claude Loop decision stage')
-    return {'type': 'object', 'properties': properties, 'required': required, 'additionalProperties': False}
+    schema = {'type': 'object', 'properties': properties, 'required': required, 'additionalProperties': False}
+    if stage == 'evaluate' and (evidence.get('evaluation_policy') or {}).get('mode') == 'adaptive':
+        schema['anyOf'] = [{'required': ['candidate_assessments']}, {'required': ['candidate_assessment_policy']}]
+    return schema
 
 
 async def claude_dialog(ai, record, content, output_tokens, active):

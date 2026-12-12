@@ -137,6 +137,16 @@ authorization cache; subsequent calls validate their own inputs again.
 
 ## AI optimizer research invariants — mandatory
 
+New PB8 and PB9 Local GPU/Vast Loops use the versioned optimizer-research
+contract. Research recommendations and the best bot are separate persisted
+outputs. Native PB9 experiment identity and boundary diagnosis use effective
+Global/Portfolio/active-side bounds, sparse inheritance, fixed pins, strategy
+and controller activation; inactive or shadowed changes cannot authorize repeats.
+PB9 retains independent local CPU training qualification for both GPU and Vast:
+the PB8 worker's exact-artifact reuse protocol cannot establish native PB9 proof.
+Existing runs retain their saved contract, including explicit re-baseline children;
+new research children do not manufacture measured trials from historical proposals.
+
 Training decisions take priority over user-only report preparation. Research
 select/evaluate transitions must not await starting Holdout/Full Time Range
 jobs; schedule these during the next active optimizer or terminal collection.

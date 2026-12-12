@@ -236,3 +236,25 @@ def test_opencode_context_counts_whole_replayed_history():
     with pytest.raises(LoopAIPause) as error:
         check_context({'messages': [{'content': '0123456789' * 100000}]}, profile(), 32768)
     assert error.value.reason == 'context_budget'
+
+
+@pytest.mark.parametrize('obsolete', ['version', 'missing'])
+def test_old_boundary_diagnostics_reproject_without_rewriting_the_snapshot(obsolete):
+    """Resume cannot reuse an impossible pre-domain-floor boundary instruction."""
+    import copy
+    from pb8_loop_evidence import decision_snapshot_stale
+    from pb8_loop_bounds import VERSION
+    from pb8_loop_evaluation_evidence import PROJECTION_VERSION
+    from pb8_loop_rng import VISIBILITY_VERSION
+    snapshot={'data':{'stage':'evaluate','evidence':{'optimizer_research':{},
+              'boundary_diagnostics':{'version':VERSION}}}, 'required':{
+              'rng_visibility_version':VISIBILITY_VERSION,'optimizer_source_version':2,
+              'evaluation_projection_version':PROJECTION_VERSION}}
+    assert not decision_snapshot_stale(snapshot)
+    if obsolete == 'missing':
+        snapshot['data']['evidence'].pop('boundary_diagnostics')
+    else:
+        snapshot['data']['evidence']['boundary_diagnostics']['version']=VERSION-1
+    original=copy.deepcopy(snapshot)
+    assert decision_snapshot_stale(snapshot)
+    assert snapshot==original

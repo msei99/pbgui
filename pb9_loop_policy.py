@@ -11,6 +11,101 @@ POSITION = 'max_positions'
 EXPOSURE = 'total_wallet_exposure_limit_ratio'
 
 
+def research_control(config, scope, path):
+    """Resolve a sparse controller leaf with the same side-before-shared pin precedence."""
+    runtime = config.get('optimize', {}).get('fixed_runtime_overrides') or {}
+    for source in ((scope, 'global') if scope in {'long', 'short'} else (scope,)):
+        key = 'bot.' + source + '.' + path
+        value = config.get('bot', {}).get(source) or {}
+        for part in path.split('.'):
+            value = value.get(part) if isinstance(value, dict) else None
+        value = runtime.get(key, value)
+        if value is not None:
+            return value
+    return None
+
+
+def research_hsl(config):
+    """Describe the selected native HSL scope without legacy aliases or inactive sides."""
+    scope = research_control(config, 'portfolio', 'risk.hsl.scope') or 'coin'
+    selected = direction(config)
+    owners = ['portfolio'] if scope == 'portfolio' else [
+        side for side in ('long', 'short') if selected in {'both', side}]
+    return {'scope': scope, 'enabled': {
+        owner: research_control(config, owner, 'risk.hsl.enabled') is True for owner in owners}}
+
+
+def research_bounds(config, goals, *, include_fixed=False):
+    """Identify effective native bounds without rewarding shadowed or inactive edits."""
+    optimize, bot = config.get('optimize') or {}, config.get('bot') or {}
+    tree = optimize.get('bounds') or {}
+    runtime = optimize.get('fixed_runtime_overrides') or {}
+    fixed = {str(path).removeprefix('bot.') for path in optimize.get('fixed_params') or []}
+    fixed.update(str(path).removeprefix('bot.') for path in runtime)
+    selected = direction(config)
+    sides = [side for side in ('long', 'short') if selected in {'both', side}]
+    strategy = (bot.get('portfolio') or {}).get('strategy_kind')
+    hsl_scope = research_control(config, 'portfolio', 'risk.hsl.scope') or 'coin'
+
+    def leaf(value, path):
+        """Missing sparse side leaves inherit; no default numeric value is invented."""
+        for part in path.split('.'):
+            if not isinstance(value, dict):
+                return None
+            value = value.get(part)
+        return value
+
+    def effective(scope, path):
+        """Controller activation follows explicit runtime pins and native inheritance."""
+        return research_control(config, scope, path)
+
+    def matches(path, selectors):
+        """Containing fixed pins also shadow each child bound."""
+        return any(path == item or path.startswith(item + '.') for item in selectors)
+
+    def consumers(scope, tail):
+        """A shared bound matters only when an active side still inherits it."""
+        if scope == 'portfolio':
+            return ['portfolio']
+        if scope != 'global':
+            return [scope] if scope in sides else []
+        return [side for side in sides if leaf(bot.get(side) or {}, tail) is None
+                and leaf(tree.get(side) or {}, tail) is None
+                and not matches(side + '.' + tail, fixed)]
+
+    result = {}
+
+    def visit(node, prefix=''):
+        """Keep native parameter paths and endpoints; quantization is not a new experiment."""
+        for key, value in node.items():
+            path = prefix + '.' + key if prefix else key
+            if isinstance(value, dict):
+                visit(value, path)
+                continue
+            if (not isinstance(value, list) or len(value) < 2
+                    or any(type(x) not in (int, float) or not math.isfinite(x) for x in value[:2])
+                    or value[1] < value[0] or value[1] == value[0] and not include_fixed):
+                continue
+            scope, _, tail = path.partition('.')
+            owners = consumers(scope, tail)
+            if not owners or matches(path, fixed) or tail.endswith(('.max_positions', '.hsl.enabled')):
+                continue
+            if tail.startswith('strategy.') and not tail.startswith('strategy.' + str(strategy) + '.'):
+                continue
+            if tail.startswith('forager.') and len(goals.get('coins') or []) == 1:
+                continue
+            if tail.startswith('risk.hsl.'):
+                owners = [owner for owner in owners if (owner == 'portfolio') == (hsl_scope == 'portfolio')
+                          and effective(owner, 'risk.hsl.enabled') is True]
+            for controller in ('unstuck', 'position_exposure_enforcer', 'total_exposure_enforcer'):
+                if tail.startswith('risk.' + controller + '.'):
+                    owners = [owner for owner in owners if effective(owner, 'risk.' + controller + '.enabled') is True]
+            if owners:
+                result[path] = value[:2]
+    visit(tree)
+    return result
+
+
 def direction(config):
     """Resolve enabled native sides using inherited risk and active search ranges."""
     active = []
@@ -280,6 +375,24 @@ def validate_change(record, config, overrides):
     from ai_loop_search_limits import exposure_ceiling, validate_exposure_ceiling
     validate_exposure_ceiling(config, exposure_ceiling(record['settings']))
     validate_cloud_loop_config(config, record['settings']['execution'])
+
+
+def bound_domains(config):
+    """Read native numeric domains and optimizer steps without inventing parameter floors."""
+    from loop_runtime import LoopRuntime
+    metadata = LoopRuntime('v9').api().native.metadata()
+    fields = {'.'.join(item['path'][1:]): item.get('domain') or {}
+              for item in metadata.get('fields', []) if item.get('path', [None])[0] == 'bot'}
+    catalog = metadata.get('bound_catalog') or {}
+    result = {}
+    for path in research_bounds(config, {}, include_fixed=True):
+        inherited = 'global.' + path.split('.', 1)[1] if path.startswith(('long.', 'short.')) else path
+        domain = dict(fields.get(path) or fields.get(inherited) or {})
+        interval = catalog.get(path) or catalog.get(inherited) or []
+        if len(interval) > 2 and type(interval[2]) in (int, float) and interval[2] > 0:
+            domain['step'] = interval[2]
+        result[path] = domain
+    return result
 
 
 def metric_contract():
