@@ -182,6 +182,78 @@ def test_native_boundary_pressure_keeps_user_exposure_ceiling_protected(native_r
     assert signals and all(item['protected'] and item['retention_basis'] == 'user_ceiling' for item in signals)
 
 
+@pytest.mark.parametrize('ceiling_source', ['goals', 'reviewed_template'])
+@pytest.mark.parametrize('high', [2, 1.95, 2 - 1e-13])
+@pytest.mark.parametrize('scope', ['global', 'long'])
+def test_native_boundary_batch_respects_authoritative_twe_ceiling(native_research, ceiling_source, high, scope):
+    """A pressured TWE endpoint at/near its ceiling never requires an unsafe batch expansion."""
+    from ai_loop_search_limits import validate_exposure_ceiling
+    from pb8_loop_bounds import diagnose, validate_response
+    from tests.test_ai_loop_windows import plan, request
+    row = create(native_research)
+    if ceiling_source == 'goals':
+        row['settings']['goals']['max_twe'] = 2
+    else:
+        text = request(dict(plan(), max_twe=2))['text']
+        row['settings']['source'] = {'loop_request': {'window_request': text}}
+        assert 'max_twe' not in row['settings']['goals']
+    row['stagnation'] = 2
+    row['rubric'] = [{'goal': 'gain', 'metrics': [METRIC], 'direction': 'max', 'target': None}]
+    config = row['initial_config']
+    path = scope + '.risk.total_wallet_exposure_limit_ratio'
+    config['optimize']['bounds'].setdefault(scope, {}).setdefault('risk', {})['total_wallet_exposure_limit_ratio'] = [.8, high]
+    trial = native_research.controller.job(row, 'optimizer', config, {}, 'Exposure bounds',
+                                          experiment={'purpose': 'explore', 'budget_fraction': 1})
+    candidate = copy.deepcopy(config)
+    candidate['bot'].setdefault(scope, {}).setdefault('risk', {})['total_wallet_exposure_limit_ratio'] = high
+    # Another pressured endpoint triggers batching even without stagnation.
+    candidate['bot']['global']['strategy']['ema_anchor']['base_qty_fraction'] = .2
+    row['jobs'] = [trial, {'operation': 'cpu', 'kind': 'validation', 'status': 'completed',
+                         'candidate': {'optimizer_job': trial['operation'], 'config': candidate}}]
+    before = copy.deepcopy(row)
+    diagnosis = diagnose(row, {'cpu': {'per_report': [{METRIC: .3}],
+                                      'assessment': {'comparable': True, 'hard_targets_met': True,
+                                                     'simulation_complete': True}}})
+    signal = next(item for item in diagnosis['parameters'] if item['parameter'] == path)
+    capped = high != 1.95
+    assert signal['protected'] is capped
+    assert signal['batch_required'] is not capped
+    assert signal['suggested_endpoint'] <= 2
+    if capped:
+        assert signal['minimum_adjustment'] == 0
+        assert signal['retention_basis'] == 'user_ceiling'
+    else:
+        assert signal['minimum_adjustment'] == pytest.approx(2 - high)
+        assert signal['suggested_endpoint'] == 2
+    variant = {'config': copy.deepcopy(config), 'experiment': {'purpose': 'explore'},
+               'boundary_response': []}
+    for item in diagnosis['parameters']:
+        target = variant['config']['optimize']['bounds']
+        parts = item['parameter'].split('.')
+        for part in parts[:-1]:
+            target = target[part]
+        if not item['protected']:
+            target[parts[-1]][1 if item['edge'] == 'upper' else 0] = item['suggested_endpoint']
+        variant['boundary_response'].append({'id': item['id'],
+            'action': 'retain' if item['protected'] else 'adjust',
+            'reason': 'Respect the hard ceiling while testing the remaining admissible range'})
+    validate_response(row, diagnosis, variant)
+    validate_exposure_ceiling(variant['config'], 2)
+    assert row == before  # Diagnosis and the decision gate never rewrite completed jobs.
+    if not capped:
+        retained = copy.deepcopy(variant)
+        next(item for item in retained['boundary_response'] if item['id'] == signal['id'])['action'] = 'retain'
+        retained['config']['optimize']['bounds'][scope]['risk']['total_wallet_exposure_limit_ratio'][1] = high
+        with pytest.raises(ValueError, match='batch_required'):
+            validate_response(row, diagnosis, retained)
+    unsafe = copy.deepcopy(variant)
+    unsafe['config']['optimize']['bounds'][scope]['risk']['total_wallet_exposure_limit_ratio'][1] = 2.12
+    with pytest.raises(ValueError, match='ceiling'):
+        validate_response(row, diagnosis, unsafe)
+    with pytest.raises(ValueError, match='ceiling'):
+        validate_exposure_ceiling(unsafe['config'], 2)
+
+
 def test_native_portfolio_hsl_bounds_follow_effective_scope(native_research):
     """Runtime-pinned native scope excludes unused shared HSL settings from exploration."""
     row = create(native_research)

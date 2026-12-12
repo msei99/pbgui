@@ -456,6 +456,14 @@ a nonnegative cooldown weight can reach zero, never a negative value. Domain
 edges can be retained while testing a distinct optimizer hypothesis. A rejected
 proposal reports the affected parameter and expected movement for correction.
 
+The hard maximum TWE also limits boundary experiments, including a ceiling stored
+only in the reviewed Template. Near that ceiling, the suggested expansion stops
+at the ceiling; at the ceiling, retain the endpoint while testing another optimizer
+hypothesis. After installing this correction and restarting the API, **Resume**
+rebuilds outdated boundary instructions for a paused decision. Completed optimizer
+results and CPU validations are retained; no new Loop or re-baseline is needed
+for this decision-rule conflict.
+
 An API start can additionally set `max_total_rental_budget_usd` for a total Vast
 rental authorization ceiling. Each rental reserves its full budget against this
 ceiling, including failed or deleted rentals. Exhausting it pauses further rentals;

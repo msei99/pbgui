@@ -8,8 +8,9 @@ from pb8_loop_exploration import _tunable_ranges
 from pb8_loop_store import digest
 
 SERVICE = 'PB8LoopBounds'
-VERSION = 4
+VERSION = 5
 EDGE_FRACTION = .1
+EXPOSURE_PATHS = ('.risk.total_wallet_exposure_limit', '.risk.total_wallet_exposure_limit_ratio')
 
 
 def _number(value):
@@ -94,6 +95,8 @@ def diagnose(record, options, research=None):
     anchor = optimizers.get(planning.get('reference_operation'), latest)
     reference = anchor.get('executed_config') or anchor['config']
     goals = record.get('settings', {}).get('goals') or {}
+    from ai_loop_search_limits import exposure_ceiling
+    ceiling = exposure_ceiling(record.get('settings') or {})
     ranges = active_ranges(reference, goals)
     criteria = _criteria(record)
     candidates = []
@@ -163,9 +166,8 @@ def diagnose(record, options, research=None):
             near = [r for r in good if (r[1] <= EDGE_FRACTION if edge == 'lower' else r[1] >= 1 - EDGE_FRACTION)]
             if not near:
                 continue
-            protected = (edge == 'upper' and path.endswith(('.risk.total_wallet_exposure_limit',
-                                                           '.risk.total_wallet_exposure_limit_ratio'))
-                         and _number(goals.get('max_twe')) and high >= goals['max_twe'])
+            protected = (edge == 'upper' and path.endswith(EXPOSURE_PATHS) and ceiling is not None
+                         and (high >= ceiling or math.isclose(high, ceiling, rel_tol=1e-12)))
             sources = {r[3]['operation'] for r in near}
             rows.append({'id': digest([path, low, high, edge]), 'parameter': path, 'bounds': [low, high],
                          'edge': edge, 'qualified_count': len(measured), 'good_count': len(good),
@@ -218,6 +220,12 @@ def diagnose(record, options, research=None):
             available = max(0, native_limit - endpoint if edge else endpoint - native_limit)
             movement = min(movement, available)
             domain_boundary = available == 0
+        # Use the same authoritative safety ceiling as config admission. A
+        # reviewed Template need not duplicate it in model-authored goals.
+        # Near the ceiling, test only the remaining admissible range; at the
+        # ceiling, retain it instead of demanding an impossible batch expansion.
+        if edge and row['parameter'].endswith(EXPOSURE_PATHS) and ceiling is not None:
+            movement = min(movement, 0 if row['protected'] else max(0, ceiling - endpoint))
         row['native_domain'] = {key: domain[key] for key in
             ('minimum', 'maximum', 'exclusive_minimum', 'exclusive_maximum') if key in domain}
         row['native_domain_boundary'] = domain_boundary
@@ -280,6 +288,8 @@ def validate_response(record, diagnosis, variant, *, stagnation_after=None):
     if set(by_id) != {r['id'] for r in rows}:
         raise ValueError('Boundary response IDs must match the measured signals')
     goals = record.get('settings', {}).get('goals') or {}
+    from ai_loop_search_limits import exposure_ceiling
+    ceiling = exposure_ceiling(record.get('settings') or {})
     proposed = active_ranges(variant['config'], goals)
     experiment = variant.get('experiment') or {}
     if record.get('optimizer_research_version') == 1 and (
@@ -322,6 +332,9 @@ def validate_response(record, diagnosis, variant, *, stagnation_after=None):
                              f"{row['parameter']} ({row['edge']}), reference={reference}, proposed={interval}, minimum={threshold}, suggested={row.get('suggested_endpoint')}")
         if row['protected'] and interval is not None and interval[1] > row['bounds'][1]:
             raise ValueError('Never expand a protected boundary beyond the user ceiling')
+        if (row['parameter'].endswith(EXPOSURE_PATHS) and ceiling is not None and interval is not None
+                and interval[1] > ceiling and not math.isclose(interval[1], ceiling, rel_tol=1e-12)):
+            raise ValueError('Never expand an exposure boundary beyond the user ceiling')
         if action == 'retain' and (interval is None) != (reference is None):
             raise ValueError('Boundary retain must preserve the reference endpoint')
         if action == 'retain' and interval is not None and interval[edge] != reference[edge]:

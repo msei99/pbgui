@@ -326,6 +326,10 @@ explicit new user instruction.
   protected user ceilings, deliberate zero lower edges and reached positive step
   floors. If a positive quantized lower edge cannot move 10% of the width without
   crossing zero, diagnose the move toward its positive step floor instead.
+  Resolve hard exposure ceilings through the same reviewed-Template/typed-goal
+  policy as config admission. Cap outward movement at the remaining safe range;
+  endpoints at that ceiling (including admission's float tolerance) are protected
+  and exempt from mandatory batching. Do not suggest an expansion above the cap.
   Previously measured comparable outward tests may justify retention, without
   asserting causal harm or robust superiority. After three measured trials with
   unchanged scoring and two without improvement, require a genuinely different

@@ -490,6 +490,14 @@ An festen Domänengrenzen ist Beibehalten mit einer anderen Optimizer-Hypothese
 möglich. Abgelehnte Vorschläge nennen den Parameter und die erwartete Bewegung
 für eine gezielte Korrektur.
 
+Die harte maximale TWE begrenzt auch Rand-Experimente, wenn die Grenze nur im
+geprüften Template gespeichert ist. Nahe der Grenze endet die vorgeschlagene
+Erweiterung dort; an der Grenze darf der Endpunkt bei einer anderen
+Optimizer-Hypothese beibehalten werden. Nach Installation dieser Korrektur und
+API-Neustart erstellt **Resume** veraltete Rand-Anweisungen für eine pausierte
+Entscheidung neu. Abgeschlossene Optimizer-Ergebnisse und CPU-Prüfungen bleiben
+erhalten; dieser Regelkonflikt erfordert weder eine neue Loop noch Re-baseline.
+
 Ein API-Start kann zusätzlich `max_total_rental_budget_usd` als Gesamtgrenze der
 Vast-Mietfreigaben setzen. Jede Miete reserviert ihr volles Budget gegen diese
 Grenze, auch bei fehlgeschlagenen oder gelöschten Mieten. Ist sie ausgeschöpft,

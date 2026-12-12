@@ -222,7 +222,8 @@ def test_resume_reprojects_obsolete_evaluation_without_touching_signed_snapshot(
     assert not decision_snapshot_stale(frozen(raw))
 
 
-def test_old_evaluation_snapshot_is_refrozen_before_dispatch_with_same_raw_digest(record, monkeypatch):
+@pytest.mark.parametrize('obsolete', ['evaluation_projection', 'boundary_policy'])
+def test_old_evaluation_snapshot_is_refrozen_before_dispatch_with_same_raw_digest(record, monkeypatch, obsolete):
     """Projection upgrades require a new signed snapshot, not rewriting or dispatching old evidence."""
     store, row = record
     row['optimizer_research_version'] = 1
@@ -241,7 +242,10 @@ def test_old_evaluation_snapshot_is_refrozen_before_dispatch_with_same_raw_diges
     with pytest.raises(Boundary):
         asyncio.run(run_decision(ai, row, 'evaluate', evidence))
     required, raw, history = captured[0]
-    required.pop('evaluation_projection_version')
+    if obsolete == 'evaluation_projection':
+        required.pop('evaluation_projection_version')
+    else:
+        raw['evidence']['boundary_diagnostics']['version'] = BOUNDS_VERSION - 1
     snapshot = original_create(EvidenceStore(store), row, required, raw, history)
     saved = store.update(row['owner'], row['id'], lambda r: r.update(
         optimizer_research_version=1, ai_snapshot_id=snapshot['id'], ai_snapshot_stage='evaluate',
@@ -250,6 +254,7 @@ def test_old_evaluation_snapshot_is_refrozen_before_dispatch_with_same_raw_diges
         asyncio.run(run_decision(ai, saved, 'evaluate', evidence))
     assert captured[1][1]['input_digest'] == raw['input_digest']
     assert captured[1][0]['evaluation_projection_version'] == PROJECTION_VERSION
+    assert captured[1][1]['evidence']['boundary_diagnostics']['version'] == BOUNDS_VERSION
     assert EvidenceStore(store).load(row['owner'], snapshot['id']) == snapshot
 
 

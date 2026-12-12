@@ -130,6 +130,33 @@ def test_hard_caps_can_be_retained_but_not_expanded():
         validate_response(record, report, variant)
 
 
+@pytest.mark.parametrize('ceiling_source', ['goals', 'reviewed_template'])
+def test_legacy_exposure_expansion_stops_at_the_reviewed_ceiling(ceiling_source):
+    """The shared PB8 gate can test the remaining safe range without crossing its TWE cap."""
+    from tests.test_ai_loop_windows import plan, request
+    record, options, config = dataset(1)
+    if ceiling_source == 'reviewed_template':
+        record['settings']['goals'].pop('max_twe')
+        text = request(dict(plan(), max_twe=8))['text']
+        record['settings']['source'] = {'loop_request': {'window_request': text}}
+    config['optimize']['bounds']['long']['risk']['total_wallet_exposure_limit'][1] = 7.95
+    record['jobs'][0]['config'] = copy.deepcopy(config)
+    record['jobs'][1]['candidate']['config']['bot']['long']['risk']['total_wallet_exposure_limit'] = 7.95
+    record['jobs'][1]['candidate']['config']['bot']['long']['strategy']['ema_anchor']['base_qty_pct'] = .05
+    diagnosis = diagnose(record, options)
+    assert len(diagnosis['parameters']) == 1
+    signal = diagnosis['parameters'][0]
+    assert signal['suggested_endpoint'] == 8
+    assert signal['minimum_adjustment'] == pytest.approx(.05)
+    variant = response(diagnosis, config, 'adjust')
+    interval = variant['config']['optimize']['bounds']['long']['risk']['total_wallet_exposure_limit']
+    interval[1] = 8
+    validate_response(record, diagnosis, variant)
+    interval[1] = 8.1
+    with pytest.raises(ValueError, match='ceiling'):
+        validate_response(record, diagnosis, variant)
+
+
 def test_tiny_bound_noise_is_not_an_adjustment():
     """A negligible endpoint edit cannot satisfy the adaptive experiment contract."""
     record, options, config = dataset(1)
