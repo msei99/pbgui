@@ -19,6 +19,7 @@ from typing import Any, Callable, Iterable
 from fastapi import HTTPException
 
 from file_lock import advisory_file_lock
+from live_bundle_files import publish_staged_bundle, validate_target as validate_target_value
 from secure_files import ensure_private_directory_tree, secure_private_file
 
 
@@ -57,13 +58,10 @@ def validate_name(name: str) -> str:
 def validate_target(hostname: Any) -> str:
     """Validate an exact enabled_on target without normalizing it silently."""
 
-    if not isinstance(hostname, str) or hostname != hostname.strip():
-        raise HTTPException(status_code=400, detail="Invalid enabled_on target")
-    if not hostname or hostname in {".", ".."} or any(char in hostname for char in ("/", "\\", "\x00")):
-        raise HTTPException(status_code=400, detail="Invalid enabled_on target")
-    if any(ord(char) < 32 for char in hostname):
-        raise HTTPException(status_code=400, detail="Invalid enabled_on target")
-    return hostname
+    try:
+        return validate_target_value(hostname)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
 
 
 def validate_backup_id(backup_id: Any) -> str:
@@ -198,29 +196,3 @@ def snapshot_bundle_unlocked(
         retain(instance_root)
     store.log(store.service, f"Backed up {label} live instance '{name}' as version {version}", level="INFO")
     return str(version)
-
-
-def publish_staged_bundle(stage_dir: Path, target_dir: Path, *, generation_prefix: str, label: str,
-                          on_publish=None) -> None:
-    """Atomically replace one complete live bundle, restoring on placement failure."""
-    previous_dir = target_dir.parent / f"{generation_prefix}-old-{uuid.uuid4().hex}"
-    moved_previous = False
-    placed = False
-    try:
-        if target_dir.exists():
-            if target_dir.is_symlink() or not target_dir.is_dir():
-                raise OSError(f"{label} target directory is unsafe")
-            os.replace(target_dir, previous_dir)
-            moved_previous = True
-        os.replace(stage_dir, target_dir)
-        placed = True
-        if on_publish is not None:
-            on_publish()
-    except Exception:
-        if placed:
-            shutil.rmtree(target_dir)
-        if moved_previous and previous_dir.is_dir() and not target_dir.exists():
-            os.replace(previous_dir, target_dir)
-        raise
-    if moved_previous:
-        shutil.rmtree(previous_dir, ignore_errors=True)

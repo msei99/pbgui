@@ -2,6 +2,8 @@
 import copy
 import json
 from pathlib import Path
+import subprocess
+import sys
 
 import pytest
 
@@ -161,6 +163,58 @@ def test_native_materialization_is_private_complete_and_pb8_independent(cluster)
     backups = list((cluster.parent / 'backup/v9/fixture').iterdir())
     assert len(backups) == 1 and backups[0].stat().st_mode & 0o777 == 0o700
     assert json.loads((backups[0] / 'pbgui.json').read_text())['version'] == 1
+
+
+@pytest.mark.parametrize('control_update', [False, True])
+def test_native_materialization_does_not_import_web_api(cluster, control_update):
+    """A fresh VPS process can place bundles and safe controls without web dependencies."""
+    def initial_metadata(native, gui):
+        """Match the explicit metadata authored by the native Run API."""
+        gui['note'] = ''
+
+    _upsert(cluster, change=initial_metadata)
+    script = '''
+import importlib.abc
+import json
+from pathlib import Path
+import sys
+
+class RejectWebImports(importlib.abc.MetaPathFinder):
+    """Make installed developer dependencies unavailable like the minimal VPS profile."""
+    def find_spec(self, fullname, path=None, target=None):
+        """Reject API modules even when their packages exist in the developer environment."""
+        if fullname.split('.')[0] in {'api', 'fastapi', 'starlette', 'pydantic'}:
+            raise ModuleNotFoundError('Web API import forbidden in VPS worker: ' + fullname)
+
+sys.meta_path.insert(0, RejectWebImports())
+import cluster_sync_command as sync
+from tests.test_pb9_run_cluster import _upsert, NODE_A
+root = Path(sys.argv[1])
+sync._pb8_materialization_blockers = lambda *args, **kwargs: []
+sync._pb9_process_references = lambda path: False
+sync.run_command(root, NODE_A, 'materialize-v9')
+target = root.parent / 'run_v9/fixture'
+assert (target / 'config.json').is_file()
+assert (target / 'pbgui.json').is_file()
+if sys.argv[2] == 'True':
+    def control(native, gui):
+        """Change only risk-reducing modes while preserving all other authored policy."""
+        gui['note'] = ''
+        native['live']['modes'] = {'long':'graceful_stop', 'short':'graceful_stop'}
+    _upsert(root, version=2, parent=1, change=control)
+    import master_update_lock
+    master_update_lock.pb9_update_active = lambda path: True
+    result = sync.run_command(root, NODE_A, 'materialize-v9')
+    assert not result['materialization_pending']
+    assert json.loads((target / 'pbgui.json').read_text())['version'] == 2
+    assert json.loads((target / 'config.json').read_text())['live']['modes']['long'] == 'graceful_stop'
+assert not any(name.split('.')[0] in {'api','fastapi','starlette','pydantic'} for name in sys.modules)
+'''
+    result = subprocess.run(
+        [sys.executable, '-B', '-c', script, str(cluster), str(control_update)],
+        cwd=Path(__file__).resolve().parents[1], capture_output=True, text=True, timeout=30,
+    )
+    assert result.returncode == 0, result.stderr or result.stdout
 
 
 @pytest.mark.parametrize('problem', ['wrong_account', 'wrong_host', 'version', 'not_managed', 'external'])

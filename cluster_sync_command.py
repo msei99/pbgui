@@ -1643,12 +1643,12 @@ def _pb9_process_references(target: Path) -> bool:
 
 def _pb9_safe_control_update(cluster_root: Path, target: Path, row: dict[str, Any]) -> bool:
     """Allow only existing-policy risk controls while deferring ordinary Cluster writes."""
-    from api.v9_instances import _read_bundle
+    from live_bundle_files import read_pb9_bundle
     from master_update_lock import safe_pb9_mode_change
     if row.get('action') != 'update':
         return False
     try:
-        old_native, old_gui = _read_bundle(target)
+        old_native, old_gui = read_pb9_bundle(target)
         blobs = ClusterPaths.from_root(cluster_root).config_blobs
         files = {item['name']: item for item in row['files'] if item.get('action') != 'remove'}
         if set(files) != {'config.json', 'pbgui.json'}:
@@ -1664,7 +1664,7 @@ def _pb9_safe_control_update(cluster_root: Path, target: Path, row: dict[str, An
 
 def _publish_pb9_bundle(cluster_root: Path, target: Path, row: dict[str, Any]) -> dict[str, Any]:
     """Use the Run API's complete-bundle publisher with a private recovery copy."""
-    from api.live_bundle_store import publish_staged_bundle
+    from live_bundle_files import publish_staged_bundle
     from secure_files import ensure_private_directory_tree
 
     stage = target.parent / f".pbgui-v9-stage-{uuid.uuid4().hex}"
@@ -3255,7 +3255,7 @@ def _build_materialize_pb8_plan(
 def _validate_pb9_materialize_bundle(blobs: Path, row: dict[str, Any], *, cluster_root: Path) -> None:
     """Require the native account and exact sidecar version before staging any PB9 file."""
     from pb9_config_helper import check_inline_config
-    from api.live_bundle_store import validate_target
+    from live_bundle_files import validate_target
 
     files = {item["name"]: item for item in row["files"] if item.get("action") != "remove"}
     if set(files) != {"config.json", "pbgui.json"}:

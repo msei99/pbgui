@@ -45,6 +45,15 @@ from api.live_bundle_store import (
     validate_target as _validate_target,
 )
 from file_lock import advisory_file_lock
+from live_bundle_files import (
+    BundleFileError as _BundleError,
+    MAX_PB9_CONFIG_FILE_BYTES as _MAX_CONFIG_FILE_BYTES,
+    MAX_PB9_SIDECAR_BYTES as _MAX_SIDECAR_BYTES,
+    MAX_PB9_NOTE_LENGTH as _MAX_NOTE_LENGTH,
+    checked_pb9_sidecar as _checked_sidecar,
+    read_json as _read_json,
+    read_pb9_bundle as _read_bundle,
+)
 from master_update_lock import MasterUpdateBusyError, pb9_update_active, require_runtime_update_idle, safe_pb9_mode_change
 from logging_helpers import human_log as _log
 from pb9_config import (
@@ -73,10 +82,7 @@ _FORCED_MODES = {
     "normal": None,
 }
 _MAX_BODY_BYTES = MAX_DOCUMENT_BYTES
-_MAX_CONFIG_FILE_BYTES = 8 * 1024 * 1024
-_MAX_SIDECAR_BYTES = 64 * 1024
 _MAX_LOG_BYTES = 2 * 1024 * 1024
-_MAX_NOTE_LENGTH = 2000
 _DRAFT_TTL_SECONDS = 300
 _MAX_DRAFTS = 100
 _LIST_TTL_SECONDS = 1.0
@@ -94,10 +100,6 @@ _list_guard = threading.Lock()
 _list_generation = 0
 _list_snapshot: tuple[str, float, list[dict[str, Any]]] | None = None
 _logged_list_errors: dict[str, str] = {}
-
-
-class _BundleError(ValueError):
-    """Carry a fixed, path-free reason why a stored bundle is unusable."""
 
 
 class _NoStoreRoute(APIRoute):
@@ -205,41 +207,6 @@ def _read_lock():
         yield root
 
 
-def _read_json(path: Path, limit: int) -> Any:
-    """Read one bounded regular JSON file without following a final symlink."""
-    def reject_constant(value):
-        """Stored bundles are strict JSON; NaN/Infinity never reach the editor."""
-        raise ValueError("Nonfinite JSON constant")
-
-    descriptor = os.open(path, os.O_RDONLY | _NOFOLLOW | _NONBLOCK)
-    with os.fdopen(descriptor, "rb") as handle:
-        if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
-            raise _BundleError("A PB9 bundle file is not a regular file")
-        data = handle.read(limit + 1)
-    if len(data) > limit:
-        raise _BundleError("A PB9 bundle file exceeds its size limit")
-    return json.loads(data.decode("utf-8"), parse_constant=reject_constant)
-
-
-def _checked_sidecar(raw: Any) -> dict[str, Any]:
-    """Return owned runtime metadata and bounded non-secret editor preferences."""
-    if not isinstance(raw, dict) or raw.get("runtime") != "pb9":
-        raise _BundleError("pbgui.json must declare the pb9 runtime")
-    version = raw.get("version")
-    if type(version) is not int or version < 1:
-        raise _BundleError("pbgui.json requires a positive integer version")
-    note = raw.get("note", "")
-    if not isinstance(note, str) or len(note) > _MAX_NOTE_LENGTH:
-        raise _BundleError("pbgui.json has an invalid note")
-    try:
-        enabled_on = _validate_target(raw.get("enabled_on"))
-    except HTTPException:
-        raise _BundleError("pbgui.json has an invalid enabled_on target") from None
-    return {"runtime": "pb9", "version": version, "enabled_on": enabled_on, "note": note,
-            **({"cluster_managed": True} if raw.get("cluster_managed") is True else {}),
-            **_filter_preferences(raw)}
-
-
 def _filter_preferences(raw: dict) -> dict:
     """Keep Run and Backtest filter validation identical."""
     from pb9_gui_preferences import filter_preferences
@@ -247,16 +214,6 @@ def _filter_preferences(raw: dict) -> dict:
         return filter_preferences(raw)
     except ValueError as exc:
         raise _BundleError(str(exc)) from None
-
-
-def _read_bundle(directory: Path) -> tuple[dict[str, Any], dict[str, Any]]:
-    """Read authored native source and its sidecar; never invoke native code."""
-    if directory.is_symlink() or not directory.is_dir():
-        raise _BundleError("The PB9 bundle directory is missing or unsafe")
-    native = _read_json(directory / "config.json", _MAX_CONFIG_FILE_BYTES)
-    if not isinstance(native, dict) or "pbgui" in native:
-        raise _BundleError("config.json must be a native PB9 object without PBGui metadata")
-    return native, _checked_sidecar(_read_json(directory / _SIDECAR, _MAX_SIDECAR_BYTES))
 
 
 def _bundle_http_error(action: str, exc: Exception) -> HTTPException:
