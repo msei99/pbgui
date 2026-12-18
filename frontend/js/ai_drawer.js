@@ -986,7 +986,7 @@
       setBusy(!!conversation.busy, conversation);
       var retry = root.querySelector('.pai-retry');
       retry.hidden = !conversation.last_error || !state.retryMessages[id] || conversation.busy;
-      setStatus(state.selectionSaveError || conversation.last_error || (!conversation.busy && conversation.analysis_only ? 'Analysis only' : ''), !!state.selectionSaveError || !!conversation.last_error);
+      setStatus(state.selectionSaveError || conversation.last_error || (!conversation.busy && conversation.pending_jobs ? 'Waiting for jobs. This chat will continue automatically.' : '') || (!conversation.busy && conversation.analysis_only ? 'Analysis only' : ''), !!state.selectionSaveError || !!conversation.last_error);
       if (!state.selectionDirty && !state.savedSelection) {
         state.profile = conversation.chatgpt_profile || 'default';
         var providerValue = conversation.provider === 'chatgpt' ? 'chatgpt:' + state.profile : conversation.provider;
@@ -1005,7 +1005,9 @@
       var pendingPageAction = uiActions.some(function (action) {
         return action && action.type === 'page.perform_action';
       });
-      if (conversation.busy || pendingPageAction) schedulePoll(id); else stopPoll();
+      if (conversation.busy || pendingPageAction) schedulePoll(id);
+      else if (conversation.pending_jobs) scheduleJobPoll(id, conversation.revision);
+      else stopPoll();
       if (!conversation.busy && !conversation.last_error) delete state.retryMessages[id];
       var summary = state.conversations.find(function (item) { return item.conversation_id === id; });
       if (summary) Object.assign(summary, conversation);
@@ -1076,7 +1078,6 @@
     var choices = Array.isArray(payload.choices) ? payload.choices : [];
     if (!choices.length) return;
     var box = root.querySelector('.pai-messages');
-    Array.from(box.querySelectorAll('.pai-inline-choices')).forEach(function (item) { item.remove(); });
     var existing = box.querySelector('.pai-quick-replies');
     if (existing) existing.remove();
     var row = el('div', 'pai-message assistant pai-quick-replies');
@@ -1130,7 +1131,6 @@
       row.dataset.messageIndex = String(index);
       var bubble = el('div', 'pai-bubble', message.content || '');
       if (message.role !== 'user') window.PBGuiAIMessageView.render(bubble, message.content || '');
-      if (message.role !== 'user') appendDetectedQuickReplies(bubble, message.content || '');
       (message.images || []).forEach(function (image, imageIndex) {
         var preview = document.createElement('img');
         preview.className = 'pai-chat-image'; preview.alt = 'Attached image ' + (imageIndex + 1);
@@ -1148,35 +1148,6 @@
       if (index === activityAfter) box.appendChild(activityNode);
     });
     box.scrollTop = box.scrollHeight;
-  }
-
-  function detectedQuickReplies(text) {
-    var value = String(text || '');
-    if (!/(soll ich|möchtest du|welche option|choose|should i|would you like)/i.test(value)) return [];
-    var choices = [];
-    value.split('\n').forEach(function (line) {
-      var match = line.match(/^\s*\d+[.)]\s*(?:\*\*)?(.+?)(?:\*\*)?\s*$/);
-      if (!match) return;
-      var choice = match[1].replace(/\*\*/g, '').trim();
-      if (choice && choices.length < 5) choices.push(choice);
-    });
-    return choices.length >= 2 ? choices : [];
-  }
-
-  function appendDetectedQuickReplies(bubble, text) {
-    var choices = detectedQuickReplies(text);
-    if (!choices.length) return;
-    var options = el('div', 'pai-quick-options pai-inline-choices');
-    choices.forEach(function (choice) {
-      var label = choice.length > 80 ? choice.slice(0, 77) + '...' : choice;
-      var button = el('button', '', label); button.type = 'button'; button.title = choice;
-      button.addEventListener('click', function () { sendMessage(choice); });
-      options.appendChild(button);
-    });
-    var custom = el('button', '', 'Write your own answer…'); custom.type = 'button';
-    custom.addEventListener('click', function () { root.querySelector('textarea').focus(); });
-    options.appendChild(custom);
-    bubble.appendChild(options);
   }
 
   function renderReasoningSummary(summary) {
@@ -1243,7 +1214,7 @@
     }
   }
 
-  function proposalActionLabel(action) {
+  function proposalActionLabel(action, version) {
     if (action === 'publish_github_issue') return 'Publish GitHub issue';
     if (action === 'save_ai_loop_config') return 'Save AI Loop definition';
     if (action === 'run_ai_loop') return 'Run AI Loop';
@@ -1256,7 +1227,7 @@
     if (action === 'save_and_queue') return 'Save PB8 config and add to queue';
     if (action === 'queue') return 'Add PB8 config to optimizer queue';
     if (action === 'start_optimize_queue') return 'Start local PB8 optimizer queue jobs';
-    if (action === 'queue_backtests') return 'Queue PB8 backtests';
+    if (action === 'queue_backtests') return version === 'v9' ? 'Queue PB9 backtests' : 'Queue PB8 backtests';
     if (action === 'create_dashboard') return 'Create PBGui dashboard';
     if (action === 'save_dashboard_layout') return 'Save PBGui dashboard layout';
     if (action === 'python_analysis') return 'Run sandboxed Python analysis';
@@ -1283,6 +1254,17 @@
     if (preview.action === 'jev_analysis') return String(preview.version || '') + ' ' + String(preview.run_name || '') + ' - ' + String(preview.candidate_count || 0) + ' candidates assessed - ' + (preview.max_candidates == null ? 'Jev decides how many to mark' : 'mark at most ' + String(preview.max_candidates)) + ' - USD ' + String(preview.max_cost_usd || '') + ' maximum';
     if (preview.action === 'python_analysis') return String(preview.code_bytes || 0) + ' bytes of code - ' + String((preview.input_summary || {}).bytes || 0) + ' bytes of sanitized JSON input';
     if (preview.action === 'queue_backtests') {
+      if (preview.kind === 'training_baseline') {
+        return preview.source_name + ' · 1 local CPU suite · ' + preview.training_windows.length +
+          ' training windows from ' + preview.optimizer_name + ' · no Holdout or Full Time Range' +
+          (preview.may_start_immediately ? ' · may start immediately' : ' · queue autostart off');
+      }
+      if (preview.version === 'v9' && preview.variants) {
+        var warnings = preview.variants.filter(function(item) { return item.warning; }).length;
+        return preview.source_name + ' · ' + preview.job_count + ' local variants vs original' +
+          (warnings ? ' · Warning: ' + warnings + ' outside optimizer bounds' : '') +
+          (preview.may_start_immediately ? ' · may start immediately' : ' · queue autostart off');
+      }
       if (preview.source_resource) return String(preview.source_name || 'Backtest result') + ' · ' +
         String(preview.start_date || '') + ' → ' + String(preview.end_date || '') + ' · ' +
         String(preview.job_count || 0) + ' separate jobs · ' + (preview.exchanges || []).join(', ') +
@@ -1443,11 +1425,18 @@
         if (selectedConversation !== state.current || !card.isConnected) return;
         proposal = reviewed.proposal;
         reviewToken = reviewed.review_token;
-      } catch (error) { setStatus(error.message, true); return; }
+      } catch (error) {
+        if (selectedConversation === state.current && card.isConnected) {
+          setStatus(error.message, true);
+          reconcileProposals(selectedConversation);
+        }
+        return;
+      }
     }
     var preview = proposal.preview || {}, overlay = document.querySelector('.pai-review-overlay'), content = overlay.querySelector('.pai-review-content'), actions = overlay.querySelector('.pai-review-actions');
+    overlay.dataset.proposalId = proposal.proposal_id;
     content.textContent = ''; actions.textContent = '';
-    content.appendChild(el('h3', '', proposalActionLabel(preview.action) + (preview.name ? ': ' + String(preview.name) : '')));
+    content.appendChild(el('h3', '', proposalActionLabel(preview.action, preview.version) + (preview.name ? ': ' + String(preview.name) : '')));
     content.appendChild(el('div', 'pai-proposal-detail', proposalDetail(preview)));
     if (preview.action === 'publish_github_issue') {
       content.appendChild(el('h4', '', preview.title));
@@ -1479,6 +1468,7 @@
   }
 
   function renderProposals(proposals) {
+    clearTimeout(state.proposalExpiryTimer);
     var list = root.querySelector('.pai-proposals');
     list.textContent = '';
     (proposals || []).forEach(function (proposal) {
@@ -1486,8 +1476,24 @@
       var preview = proposal.preview || {};
       var card = el('div', 'pai-proposal');
       var main = el('div', 'pai-proposal-main');
-      main.appendChild(el('div', 'pai-proposal-title', proposalActionLabel(preview.action) + (preview.name ? ': ' + String(preview.name) : '')));
+      main.appendChild(el('div', 'pai-proposal-title', proposalActionLabel(preview.action, preview.version) + (preview.name ? ': ' + String(preview.name) : '')));
       main.appendChild(el('div', 'pai-proposal-detail', proposalDetail(preview)));
+      if (preview.action === 'reviewed_config_change' && Number.isFinite(proposal.expires_in_seconds)) {
+        var delay = Math.max(0, Math.ceil(proposal.expires_in_seconds * 1000));
+        main.appendChild(el('div', 'pai-proposal-detail', 'Expires at ' + new Date(Date.now() + delay).toLocaleTimeString()));
+        state.proposalExpiryTimer = setTimeout(function () {
+          if (!state.open || state.current !== proposal.conversation_id || !card.isConnected ||
+              state.resolvingProposalIds.has(proposal.proposal_id)) return;
+          var message = 'Config proposal expired. Ask the assistant to prepare it again.';
+          var overlay = document.querySelector('.pai-review-overlay');
+          if (overlay && !overlay.hidden && overlay.dataset.proposalId === proposal.proposal_id) {
+            overlay.querySelector('.pai-review-actions').textContent = message;
+          }
+          card.remove();
+          setStatus(message, true);
+          reconcileProposals(state.current);
+        }, delay + 100);
+      }
       card.appendChild(main);
       var actions = el('div', 'pai-proposal-actions');
       var reject = el('button', '', 'Reject');
@@ -1524,7 +1530,7 @@
         : 'Apply ' + String(preview.changed_count || 0) + ' reviewed changes. ' + (preview.may_start_immediately ? 'Queue autostart is enabled; this may start immediately. ' : '') + 'Proposal integrity is verified before execution.';
       var confirmed = await confirmAction({
         title: 'Approve PBGui action',
-        message: proposalActionLabel(preview.action) + ' ' + String(preview.name || ''),
+        message: proposalActionLabel(preview.action, preview.version) + ' ' + String(preview.name || ''),
         detail: approvalDetail,
         confirmText: preview.action === 'save_ai_loop_config' ? 'Save definition' : 'Approve'
       });
@@ -1565,6 +1571,8 @@
         setStatus(result.error?.message || 'Host action outcome is unconfirmed. Read its status; do not repeat approval.', true);
       } else if (continuationStatus === 'queued' || continuationStatus === 'running') {
         setStatus('Approved action completed. Continuing requested workflow...', false);
+        await loadConversation(conversationId);
+      } else if (continuationStatus === 'watching' || continuationStatus === 'registered') {
         await loadConversation(conversationId);
       } else if (continuationStatus === 'blocked') {
         setStatus(result.continuation.message || 'Config saved, but this chat cannot continue with actions. Use New.', true);
@@ -1825,6 +1833,26 @@
     } catch (error) { setStatus(error.message, true); }
   }
 
+  function scheduleJobPoll(id, revision) {
+    stopPoll();
+    var generation = state.pollGeneration;
+    function current() { return state.open && id === state.current && generation === state.pollGeneration; }
+    state.poll = setTimeout(async function tick() {
+      if (!current()) return;
+      try {
+        var update = await api('/conversations/' + encodeURIComponent(id) + '/activity');
+        if (!current()) return;
+        if (update.busy || !update.pending_jobs || update.revision !== revision) {
+          await loadConversation(id);
+          return;
+        }
+      } catch (error) {
+        if (current()) setStatus(error.message, true);
+      }
+      if (current()) state.poll = setTimeout(tick, 5000);
+    }, 5000);
+  }
+
   function schedulePoll(conversationId) {
     stopPoll();
     var generation = state.pollGeneration;
@@ -1859,6 +1887,7 @@
   function closeDrawer() {
     if (!root) return;
     state.open = false;
+    clearTimeout(state.proposalExpiryTimer);
     if (state.workTimer) clearInterval(state.workTimer);
     state.workTimer = null;
     closeProposalReview();

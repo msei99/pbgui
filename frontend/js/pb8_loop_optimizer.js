@@ -54,6 +54,7 @@
     document.querySelectorAll('[data-loop-result]').forEach(function(node){node.disabled=false;node.textContent='Results';node.removeAttribute('aria-busy');});
   }
   function cancelLoopReads(keepOptions) {
+    clearTimeout(studyTimer);studyTimer=null;studyGeneration++;if(studyRequest)studyRequest.abort();studyRequest=null;
     detailQueue=[];
     detailFlights.forEach(function(flight){flight.controller.abort();});
     auxiliaryFlights.forEach(function(flight){flight.controller.abort();});auxiliaryFlights.clear();
@@ -72,6 +73,7 @@
   var selectedDefinitions = new Set(), selectedRuns = new Set(), expanded = new Set();
   var logGeneration=0, logOpening=false, logRun='', logOperation='';
   var rentalSnapshots=new Map(), rentalBusy=false;
+  var studyTimer=null,studyRequest=null,studyGeneration=0;
   var rentalBudgetKey='', rentalBillingKey='', rentalBillingChecked=0, rentalBillingGeneration=0, rentalBillingRequest=null;
   var workflow = savedWorkflow();
   var knowledgeEntries=[], knowledgeLoaded=false, knowledgeError='', knowledgeSignature='';
@@ -122,6 +124,10 @@
     byId('direction').value = goals.direction || 'config';
     byId('hsl-mode').value = settings.hsl_mode || 'auto';
     byId('historical-advice').checked=settings.historical_advice!==false;
+    byId('research-mode').value=settings.research_mode||'adaptive';
+    [['study-combinations','study_combination_trials',3],['study-finalists','study_finalists',2],['study-repetitions','study_repetitions',3]].forEach(function(pair){byId(pair[0]).value=settings[pair[1]]==null?pair[2]:settings[pair[1]];});
+    byId('startup-replace').checked=settings.auto_startup_replacement===true;
+    byId('startup-limit').value=settings.startup_replacement_limit==null?5:settings.startup_replacement_limit;
     [['ai-token-limit','ai_decision_token_limit'],['ai-usd-limit','ai_decision_usd_limit'],['ai-decision-time','decision_timeout_seconds'],['ai-call-time','model_call_timeout_seconds']].forEach(function(pair){byId(pair[0]).value=settings[pair[1]]==null?'':settings[pair[1]];});
     byId('ai-confirm').checked=settings.ai_budget_confirmed===true;
     byId('coins').value = (goals.coins || []).join(', ');
@@ -152,7 +158,7 @@
     return true;
   }
   function defaultSettings(name, execution) {
-    return {config_name:name,execution:execution || 'cpu',scenario_enabled:false,strategy_enabled:false,hsl_mode:'auto',goals:{coins:[],direction:'config',positions:null,max_twe:null,positions_by_side:{},presets:['gain','drawdown','uptrend'],targets:{},text:''},run_limit_mode:'config',run_iters:null,run_proxy:null,run_hours:null,max_runs:10,hours:options.vast ? options.vast.hours : 24,parallel:1,max_validations:30,patience:3};
+    return {config_name:name,execution:execution || 'cpu',auto_startup_replacement:false,startup_replacement_limit:5,scenario_enabled:false,strategy_enabled:false,hsl_mode:'auto',goals:{coins:[],direction:'config',positions:null,max_twe:null,positions_by_side:{},presets:['gain','drawdown','uptrend'],targets:{},text:''},run_limit_mode:'config',run_iters:null,run_proxy:null,run_hours:null,max_runs:10,hours:options.vast ? options.vast.hours : 24,parallel:1,max_validations:30,patience:3};
   }
   function editorLocation() {
     var url=new URL(location.href); if(editorVisible)url.searchParams.set('loop_edit',byId('name').value || 'new');else url.searchParams.delete('loop_edit');history.replaceState(null,'',url);
@@ -169,7 +175,7 @@
   }
   function showEditor(activate) {
     editorVisible=true; byId('form').hidden=false; byId('config-list').hidden=true;
-    byId('config').disabled=false;if(activate!==false)selectPanel('loops-config'); editorLocation(); renderWorkflow();
+    byId('config').disabled=false;if(activate!==false)selectPanel('loops-config'); editorLocation(); renderWorkflow();scheduleStudyPreview();
   }
   async function newDefinition() {
     var token=++editorGeneration,navigation=state.navigationSeq;editorLoading=true;editorVisible=false;syncContext();syncStart();
@@ -335,6 +341,9 @@
   }
   function grid(parent) { var row = element('div', undefined, 'form-row cols-8 loop-grid'); parent.appendChild(row); return row; }
   function executionSummary() {
+    syncStudyControls();
+    var cloud=byId('execution').value==='vast',startup=byId('startup-replace'),startupLimit=byId('startup-limit');
+    if(startup){startup.closest('.form-group').hidden=!cloud;startup.disabled=!cloud;startupLimit.closest('.form-group').hidden=!cloud;startupLimit.disabled=!cloud||!startup.checked;}
     var patience=byId('patience'),research=['gpu','vast'].includes(byId('execution').value);
     if(patience){patience.disabled=research;patience.closest('.form-group').querySelector('label').textContent=research?'Cycles without improvement · CPU only':'Cycles without improvement';}
     if (!options.vast) return;
@@ -344,6 +353,80 @@
     syncRunLimit();
     byId('resources').textContent = target === 'vast' ? (options.vast.gpu_name || 'Matching GPU') + ' · $' + options.vast.budget + ' per rental · up to ' + options.vast.max_rentals + ' GPUs · ' + options.vast.hours + ' h maximum'
       : target === 'gpu' ? (options.gpu_available ? 'Compatible local GPU' : options.gpu_reason) : '';
+  }
+  function syncStudyControls() {
+    var mode=byId('research-mode');if(!mode)return;
+    var supported=!!options.scoring_study_supported&&optimizeEditorAdapter.isV9,active=supported&&mode.value==='scoring_study';
+    mode.closest('.form-group').hidden=!supported;mode.options[1].disabled=byId('execution').value==='cpu';
+    byId('study-controls').hidden=!active;byId('study-preview').hidden=!active;
+    ['study-combinations','study-finalists','study-repetitions'].forEach(function(key){byId(key).disabled=!active;});
+    scheduleStudyPreview();
+  }
+  function renderStudy(parent,study,preview) {
+    if(!study){parent.appendChild(element('p','No scoring study is available.','muted-line'));return;}
+    parent.appendChild(element('p',(preview?'Plan: ':'')+study.completed_trials+'/'+study.required_trials+' experiments · '+study.stage+(study.skipped_trials?' · '+study.skipped_trials+' without qualified finalists':'')+(preview?' · CPU allowance required: '+study.required_validations:''),'muted-line'));
+    if(study.incomplete_reason)parent.appendChild(element('p',study.incomplete_reason,'loop-error'));
+    if(preview&&!study.fits_allowance)parent.appendChild(element('p','Increase maximum rounds/attempts and CPU validations to cover this plan.','loop-error'));
+    reportTable(parent,['Experiment','Phase','Status','Scoring'],(study.experiments||[]).map(function(row){return [row.id,row.stage,row.status,(row.scoring||[]).map(function(s){return s.metric+' '+s.goal+' ('+s.reducer+')';}).join(' + ')||'Chosen after coverage'];}));
+    if((study.excluded_metrics||[]).length)reportTable(parent,['Excluded metric','Reason'],study.excluded_metrics.map(function(row){return [row.metric,row.reason];}));
+    if(!preview&&(study.confirmation_groups||[]).length){
+      parent.appendChild(element('h4','Common CPU training comparison'));
+      reportTable(parent,['Settings group','Trials','Successful trials','Qualified / validated','Qualified trial means','Coverage'],study.confirmation_groups.map(function(g){return [g.id.slice(0,12),g.trial_count,g.successful_trials==null?'Unavailable':g.successful_trials+' / '+g.trial_count,g.qualified_count+' / '+g.validated_count,(g.distribution||[]).map(function(d,i){return ((study.criteria||[])[i]||{}).metric+': '+numeric(d.mean)+' ['+numeric(d.min)+'–'+numeric(d.max)+']';}).join('; '),g.measurement_coverage==null?'Unavailable':numeric(g.measurement_coverage)];}));
+    }
+  }
+  function confirmationControls(parent,row,key) {
+    var form=element('div');form.dataset.continuationKey=key;parent.appendChild(form);
+    form.appendChild(element('h4','Further confirmation runs'));
+    var choices=row.scoring_study.confirmation_options||[],saved=(workflow.confirmations||{})[row.id]||{},chosen=new Set((saved.operations||[]).filter(function(op){return choices.some(function(c){return c.operation===op;});}));
+    var table=reportTable(form,['Scoring settings','Existing trials','Source round'],choices.map(function(c){return [c.scoring.map(function(s){return s.metric+' '+s.goal+' ('+s.reducer+')';}).join(' + '),c.existing_trials,c.source_round==null?'Historical':c.source_round+1];}));
+    var inputs=element('div',undefined,'form-row cols-8 loop-grid');form.appendChild(inputs);
+    var total=field(inputs,'confirm-total','Total runs per setting','number',saved.total||3,{min:2,max:20,step:1},2);
+    var hours=field(inputs,'confirm-hours','New loop hours','number',saved.hours||'',{min:.1,max:168,step:'any'},2);
+    var budget=field(inputs,'confirm-budget','New total rental budget USD','number',saved.budget||'',{min:.1,max:1000,step:'any'},2);
+    budget.closest('.form-group').hidden=row.settings.execution!=='vast';
+    var attempts=field(inputs,'confirm-attempts','Maximum attempts · optional','number',saved.attempts||'',{min:1,max:200,step:1},2);
+    var validations=field(inputs,'confirm-validations','CPU checks · optional','number',saved.validations||'',{min:1,max:1000,step:1},2);
+    var status=element('p','','muted-line');form.appendChild(status);
+    function persist(){var entries=Object.entries(workflow.confirmations||{}).filter(function(p){return p[0]!==row.id;}).slice(-15);entries.push([row.id,{operations:Array.from(chosen),total:total.value,hours:hours.value,budget:budget.value,attempts:attempts.value,validations:validations.value}]);workflow.confirmations=Object.fromEntries(entries);persistWorkflow();paint();}
+    function paint(){var n=choices.filter(function(c){return chosen.has(c.operation);}).reduce(function(sum,c){return sum+Math.max(0,Number(total.value)-c.existing_trials);},0);status.textContent=chosen.size+' settings · '+n+' additional runs · '+(n?1+4*n:0)+' CPU checks required';queue.disabled=continuing||!n||!hours.value||(row.settings.execution==='vast'&&!budget.value);}
+    var queue=button(form,'Review & queue confirmations',async function(){
+      if(continuing)return;continuing=true;queue.disabled=true;var navigation=state.navigationSeq;
+      function current(){return form.isConnected&&reportOverlay.classList.contains('is-open')&&navigation===state.navigationSeq;}
+      try {
+        status.textContent='Verifying source data and historical trials…';
+        var payload={operations:Array.from(chosen),total_trials:Number(total.value),hours:Number(hours.value),selection:await PBGuiAI.ensureSelection()};
+        if(row.settings.execution==='vast')payload.total_rental_budget_usd=Number(budget.value);
+        if(attempts.value)payload.max_attempts=Number(attempts.value);
+        if(validations.value)payload.max_validations=Number(validations.value);
+        var preview=await request('/'+row.id+'/confirmation-preview',payload,null,{readOnly:true,timeout:180000});if(!current())return;
+        var accepted=await PBGuiDialogs.confirm({title:'Queue confirmation runs?',message:preview.additional_trials+' new runs; '+preview.required_validations+' CPU checks including a fresh baseline. '+preview.selected_settings.map(function(s){return s.existing_trials+' historical trials credited';}).join('; ')+'. New total rental budget: '+(preview.settings.max_total_rental_budget_usd==null?'Local GPU':'$'+preview.settings.max_total_rental_budget_usd)+'. Source study and its results remain unchanged. Start Selected is separate.',confirmText:'Queue confirmations'});
+        if(!accepted||!current())return;
+        payload.authorization=true;payload.preview_digest=preview.preview_digest;status.textContent='Queueing reviewed confirmations…';
+        var child=await request('/'+row.id+'/confirmations',payload);
+        if(current()){closeReport();selected=child.id;selectedRuns=new Set([child.id]);expanded.add(child.id);persistWorkflow();var url=new URL(location.href);url.searchParams.set('loop_id',child.id);history.replaceState(null,'',url);selectPanel('loops-queue');}
+        await poll();
+      } catch(exc){if(current()){status.className='loop-error';status.textContent=exc.message;}error(exc);}
+      finally{continuing=false;if(form.isConnected)paint();}
+    });queue.dataset.continuationAction='';
+    Array.from(table.tBodies[0].rows).forEach(function(tr,i){var option=choices[Number(tr.dataset.reportIndex)];tr.dataset.selection=option.operation;tableSelection(tr,option.operation,function(){return chosen;},function(){},persist,true);});
+    [total,hours,budget,attempts,validations].forEach(function(input){input.addEventListener('input',persist);});paint();
+  }
+  function scheduleStudyPreview() {
+    clearTimeout(studyTimer);studyTimer=null;var token=++studyGeneration;
+    if(studyRequest)studyRequest.abort();studyRequest=null;
+    var host=byId('study-preview'),mode=byId('research-mode');
+    if(!host||!mode||!editorVisible||!options.scoring_study_supported||mode.value!=='scoring_study')return;
+    studyTimer=setTimeout(async function(){
+      studyTimer=null;var controller=new AbortController();studyRequest=controller;
+      host.replaceChildren(element('p','Preparing experiment plan…','muted-line'));
+      try {
+        var settings=body();delete settings.authorization;
+        var result=await request('/study-preview',{settings:settings,source:editorSource||{kind:'config',id:settings.config_name},source_digest:sourceDigest},'POST',{readOnly:true,signal:controller.signal,timeout:60000});
+        if(token!==studyGeneration||!editorVisible)return;
+        host.replaceChildren();renderStudy(host,result.study,true);
+      } catch(exc){if(token===studyGeneration&&!controller.signal.aborted)host.replaceChildren(element('p',exc.message,'loop-error'));}
+      finally {if(token===studyGeneration)studyRequest=null;}
+    },350);
   }
   function choices(input, values, previous) {
     input.replaceChildren(); values.forEach(function (row) { var option = element('option', row.label || row.id); option.value = row.id; option.disabled = Boolean(row.disabled); input.appendChild(option); });
@@ -411,11 +494,12 @@
     ['gain', 'drawdown', 'uptrend', 'consistency', 'trades', 'robustness'].forEach(function (name) { if (byId(name).checked) { presets.push(name); var target = number(name + '-target', null); if (target !== null) targets[name] = target; } });
     var sides = {}, total = number('positions', null);
     if (byId('direction').value === 'both' && (byId('long').value !== '' || byId('short').value !== '')) { sides = {long: number('long', 0), short: number('short', 0)}; if (total === null) total = sides.long + sides.short; }
-    return {config_name: byId('config').value, execution: byId('execution').value, scenario_enabled: byId('scenario').checked, strategy_enabled: byId('strategy').checked, hsl_mode: byId('hsl-mode').value,
+    return Object.assign({config_name: byId('config').value, execution: byId('execution').value, scenario_enabled: byId('scenario').checked, strategy_enabled: byId('strategy').checked, hsl_mode: byId('hsl-mode').value,
       goals: {coins: byId('coins').value.split(/[\s,;]+/).filter(Boolean), direction: byId('direction').value, positions: total, max_twe: number('max-twe', null), positions_by_side: sides, presets: presets, targets: targets, text: byId('goals').value},
       run_limit_mode: byId('run-mode').value, run_iters: byId('run-mode').value === 'iters' ? number('run-iters', null) : null, run_proxy: byId('run-mode').value === 'proxy' ? number('run-proxy', null) : null, run_hours: byId('run-mode').value === 'hours' ? number('run-hours', null) : null,
       max_rounds: number('rounds', null), max_runs: number('runs', 10), hours: number('hours', 24), parallel: number('parallel', 1), max_validations: number('validations', 30), patience: number('patience', 3),
-      jev_enabled:jevEnabled,historical_advice:byId('historical-advice').checked,decision_timeout_seconds:number('ai-decision-time',null),model_call_timeout_seconds:number('ai-call-time',null),ai_decision_token_limit:number('ai-token-limit',null),ai_decision_usd_limit:number('ai-usd-limit',null),ai_budget_confirmed:byId('ai-confirm').checked,authorization: true};
+      auto_startup_replacement:byId('execution').value==='vast'&&byId('startup-replace').checked,startup_replacement_limit:number('startup-limit',5),
+      jev_enabled:jevEnabled,historical_advice:byId('historical-advice').checked,decision_timeout_seconds:number('ai-decision-time',null),model_call_timeout_seconds:number('ai-call-time',null),ai_decision_token_limit:number('ai-token-limit',null),ai_decision_usd_limit:number('ai-usd-limit',null),ai_budget_confirmed:byId('ai-confirm').checked,authorization: true},options.scoring_study_supported?{research_mode:byId('research-mode').value,study_combination_trials:number('study-combinations',3),study_finalists:number('study-finalists',2),study_repetitions:number('study-repetitions',3)}:{});
   }
   function select(id) {
     if (selected !== id) { cancelResultTarget();setupGeneration++; closeReport(); }
@@ -426,7 +510,7 @@
   var reportSignature = '', reportSuspended=false, diffRequest, diffGeneration = 0, diffOperation = '', diffBaseline = '', reportReturnFocus,reportReturnKey='';
   var trainingGainCache=null;
   var diffState=null;
-  var tabNames = {overview:'Overview', goals:'Goals', backtests:'Backtests', performance:'User evaluation', changes:'Changes', analysis:'AI analysis'};
+  var tabNames = {overview:'Overview', goals:'Goals', backtests:'Backtests', performance:'User evaluation', experiments:'Experiments', changes:'Changes', analysis:'AI analysis'};
   function numeric(value) { return typeof value === 'number' && Number.isFinite(value) ? Number(value.toPrecision(6)).toLocaleString() : '—'; }
   function duration(value) { if (value === null || value === undefined) return '—'; value=Math.max(0,Math.floor(value)); return Math.floor(value/3600)+'h '+Math.floor(value%3600/60)+'m '+value%60+'s'; }
   function dateText(value) { return value ? new Date(value*1000).toLocaleString() : 'Not recorded'; }
@@ -641,12 +725,19 @@
   }
   function userEvaluation(parent,run,round) {
     var compareActions=element('div',undefined,'panel-toolbar');parent.appendChild(compareActions);
-    ['observer_holdout','observer_full_range'].forEach(function(kind){var control=button(compareActions,kind==='observer_holdout'?'Compare all Holdouts':'Compare all Full Time Ranges',function(){openEvaluationComparison(run,kind);});control.disabled=!hasEvaluationResults(run,kind);});
     parent.appendChild(element('p','Automatic backtests for your evaluation. These results are excluded from AI, JEV, goal scores, stopping decisions and learned knowledge.','muted-line'));
     parent.appendChild(element('p','Both report kinds evaluate eligible comparison candidates. The displayed result follows the CPU training winner, including the unchanged start. Historical runs may retain an earlier Holdout selection.','muted-line'));
     var jobs=(run.observer_jobs||[]).filter(function(job){return round==null||job.round===round;}).sort(function(a,b){return a.round-b.round||a.kind.localeCompare(b.kind);});
     var viewKey=run.id+':'+(round==null?'all':round),views=workflow.evaluation_views||{},saved=views[viewKey]||{};
     var chosen=new Set((Array.isArray(saved.selected)?saved.selected:[]).filter(function(operation){return jobs.some(function(job){return job.operation===operation&&evaluationComparable(job);});}));
+    var comparableJobs=new Map(jobs.filter(evaluationComparable).map(function(job){return [job.operation,job];}));
+    function selectedOfKind(kind){return Array.from(chosen).filter(function(operation){var job=comparableJobs.get(operation);return job&&job.kind===kind;});}
+    var kindComparisons=['observer_holdout','observer_full_range'].map(function(kind){
+      var label=kind==='observer_holdout'?'Compare selected Holdouts':'Compare selected Full Time Ranges';
+      var control=button(compareActions,label,function(){openEvaluationComparison(run,'selected',selectedOfKind(kind));});
+      control.id='loop-evaluation-compare-'+kind;
+      return {kind:kind,label:label,control:control};
+    });
     function saveView(){var entries=Object.entries(views).filter(function(pair){return pair[0]!==viewKey;}).slice(-31);entries.push([viewKey,{hide_duplicates:!!saved.hide_duplicates,selected:Array.from(chosen)}]);workflow.evaluation_views=Object.fromEntries(entries);persistWorkflow();}
     var tools=element('div',undefined,'panel-toolbar'),label=element('label',undefined,'chk-row'),hide=element('input');hide.type='checkbox';hide.id='loop-evaluation-deduplicate';hide.checked=!!saved.hide_duplicates;label.appendChild(hide);label.appendChild(element('span','Filter out duplicates'));tools.appendChild(label);
     hide.addEventListener('change',function(){saved.hide_duplicates=hide.checked;saveView();reportSignature='';updateReport();});
@@ -674,7 +765,7 @@
       }catch(error){if(current())toast(error.message||String(error),'err');}
       finally{selectedChanged();}
     });deepSearch.id='loop-evaluation-deep-search';
-    function selectedChanged(){saveView();compareSelected.disabled=chosen.size<2;compareSelected.textContent='Compare selected ('+chosen.size+')';deepSearch.disabled=chosen.size!==1;}
+    function selectedChanged(){saveView();compareSelected.disabled=chosen.size<2;compareSelected.textContent='Compare selected ('+chosen.size+')';deepSearch.disabled=chosen.size!==1;kindComparisons.forEach(function(item){var count=selectedOfKind(item.kind).length;item.control.disabled=count<2;item.control.textContent=item.label+' ('+count+')';});}
     selectedChanged();parent.appendChild(tools);
     if(saved.hide_duplicates){var seen=new Set();jobs=jobs.filter(function(job,index){var key=job.kind+':'+(job.operation||job.name||String(index));if(seen.has(key))return false;seen.add(key);return true;});}
     if(!jobs.length){parent.appendChild(element('p',run.observer_enabled?'User evaluations are queued after the start comparison and each round’s exact comparison.':'No automatic user evaluations were recorded for this older run.','muted-line'));return;}
@@ -778,16 +869,20 @@
     var rebaseline=(row.rebaseline_rounds||[]).length>0&&(reportView==='run'||reportView==='cycle'&&row.rebaseline_rounds.includes(continueRound));
     var continueKey=(rebaseline||reportView==='run'&&row.best||reportView==='cycle'&&canContinueRound(cycle))?JSON.stringify([row.id,reportView,continueRound,rebaseline]):'';
     var controls=reportBody.firstElementChild;
+    if(row.scoring_study)continueKey='';
+    var confirms=reportView==='run'&&reportTab==='experiments'&&row.ended&&row.scoring_study&&(row.scoring_study.confirmation_options||[]).length;
+    if(confirms)continueKey='confirm:'+row.id;
     if(!continueKey||!controls||controls.dataset.continuationKey!==continueKey)controls=null;
     // Keep the live form attached: removing/reinserting even the same input loses focus.
     Array.from(reportBody.childNodes).forEach(function(node){if(node!==controls&&!(diffCycle&&diffState&&node===diffState.container))node.remove();});
-    if(continueKey&&!controls){continuationControls(reportBody,row,continueRound,continueKey,rebaseline);reportBody.prepend(reportBody.lastElementChild);}
+    if(continueKey&&!controls){if(confirms)confirmationControls(reportBody,row,continueKey);else continuationControls(reportBody,row,continueRound,continueKey,rebaseline);reportBody.prepend(reportBody.lastElementChild);}
     if(reportTab==='analysis')button(reportBody,'View instructions',function(){closeReport();PBGuiLoopInstructions.openRun(row.id);});
     if(reportView==='run'&&reportTab==='overview')resultSummary(reportBody,row);
     reportTitle.textContent=reportView==='cycle'?'Round '+(reportRound+1)+' · '+cycle.status:reportView==='initial'?'Initial result evaluation':'Loop details';
-    reportTabs.querySelectorAll('button').forEach(function(item){item.hidden=false;var selectedTab=item.dataset.tab===reportTab;item.classList.toggle('selected',selectedTab);item.setAttribute('aria-selected',String(selectedTab));item.tabIndex=selectedTab?0:-1;});
+    reportTabs.querySelectorAll('button').forEach(function(item){item.hidden=item.dataset.tab==='experiments'&&!row.scoring_study;var selectedTab=item.dataset.tab===reportTab;item.classList.toggle('selected',selectedTab);item.setAttribute('aria-selected',String(selectedTab));item.tabIndex=selectedTab?0:-1;});
     reportBody.setAttribute('aria-labelledby','loop-report-tab-'+reportTab);
     if(reportTab==='performance')userEvaluation(reportBody,row,reportView==='cycle'?reportRound:reportView==='initial'?-1:null);
+    else if(reportTab==='experiments')renderStudy(reportBody,row.scoring_study);
     else if(reportView==='run'&&reportTab==='changes')renderDiff(row,diffCycle,comparison);
     else if(reportView==='run'&&reportTab==='backtests')trainingBacktests(reportBody,row,null);
     else if(reportView==='cycle'){
@@ -1206,6 +1301,8 @@
       ' · $'+Number(rental.price_hour_usd).toFixed(4)+'/hour'+
       (rental.pending?' · Awaiting worker confirmation…':'')+(rental.error?' · '+rental.error:'');
     if(run.gpu_replacement)status.textContent='GPU replacement · '+run.gpu_replacement.step+' · '+run.gpu_replacement.reason;
+    var watchdog=run.startup_watchdog,watchStatus=byId('startup-status');
+    if(watchStatus){watchStatus.hidden=!watchdog||!watchdog.enabled;watchStatus.textContent=watchdog&&watchdog.enabled?'Startup replacements '+watchdog.used+'/'+watchdog.limit+' · '+(watchdog.reason||'Enabled; no stalled image download')+(watchdog.stalled_seconds?' · No progress '+duration(watchdog.stalled_seconds):''):'';}
     extend.disabled=rentalBusy||!rental||!rental.can_extend||rental.pending||!!run.gpu_replacement;
     if(rental){extend.textContent=rental.loop_deadline+Number(byId('rental-minutes').value)*60<=rental.deadline?'Extend loop':'Extend rental & loop';extend.title='Use existing rental time first; extend the rental only when needed. Latest budget-limited rental end: '+dateText(rental.maximum_deadline);}
     var budget=byId('rental-budget'),save=byId('rental-budget-save'),cost=byId('rental-cost');
@@ -1662,6 +1759,7 @@
     rentalPanel.appendChild(element('strong','','muted-line')).id='loop-rental-summary';
     var rentalStatus=element('span','','muted-line');rentalStatus.id='loop-rental-status';rentalStatus.setAttribute('role','status');rentalStatus.style.flexBasis='100%';rentalPanel.appendChild(rentalStatus);
     var rentalCost=element('span','','muted-line');rentalCost.id='loop-rental-cost';rentalCost.setAttribute('role','status');rentalCost.style.flexBasis='100%';rentalPanel.appendChild(rentalCost);
+    var startupStatus=element('span','','muted-line');startupStatus.id='loop-startup-status';startupStatus.setAttribute('role','status');startupStatus.style.flexBasis='100%';startupStatus.hidden=true;rentalPanel.appendChild(startupStatus);
     var budgetLabel=element('label','Budget $');budgetLabel.htmlFor='loop-rental-budget';rentalPanel.appendChild(budgetLabel);
     var rentalBudget=element('input',undefined,'panel-input');rentalBudget.id='loop-rental-budget';rentalBudget.type='number';rentalBudget.min='0.1';rentalBudget.max='100';rentalBudget.step='0.01';rentalBudget.style.width='90px';rentalPanel.appendChild(rentalBudget);
     var budgetSave=button(rentalPanel,'Save budget',saveRentalBudget);budgetSave.id='loop-rental-budget-save';budgetSave.title='Recalculate the rental end after worker confirmation. Loop time stays unchanged.';
@@ -1734,6 +1832,16 @@
     row = grid(goals); field(row, 'goals', 'Additional goals and priorities', 'textarea', '', {maxlength:8000, placeholder:'Describe additional objectives or priorities…'}, 8);
 
     var limits = section(form, 'Run limits'); row = grid(limits);
+    var researchMode=field(row,'research-mode','Research mode','select',undefined,undefined,4);
+    choices(researchMode,[{id:'adaptive',label:'Adaptive search'},{id:'scoring_study',label:'Scoring comparison (PB9)'}]);
+    researchMode.closest('.form-group').hidden=true;
+    row=grid(limits);row.id='loop-study-controls';row.hidden=true;
+    field(row,'study-combinations','Additional scoring combinations','number',3,{min:1,max:30,step:1});
+    field(row,'study-finalists','Settings to confirm','number',2,{min:1,max:5,step:1});
+    field(row,'study-repetitions','Total runs per finalist','number',3,{min:2,max:10,step:1});
+    var studyPreview=element('div');studyPreview.id='loop-study-preview';studyPreview.hidden=true;limits.appendChild(studyPreview);
+    researchMode.addEventListener('change',function(){if(researchMode.value==='scoring_study'){byId('scenario').checked=false;byId('strategy').checked=false;byId('parallel').value=1;}syncStudyControls();});
+    row=grid(limits);
     var runMode = field(row, 'run-mode', 'Limit per optimizer run', 'select', undefined, undefined, 4);
     choices(runMode, [{id:'config', label:'Use config'}, {id:'iters', label:optimizeEditorAdapter.isV9 ? 'Native completed candidates (iters)' : 'Iterations (iters)'}, {id:'proxy', label:optimizeEditorAdapter.isV9 ? 'Completed GPU candidates (controller quota)' : 'GPU proxy evaluations'}, {id:'hours', label:'Hours'}]);
     field(row, 'run-iters', optimizeEditorAdapter.isV9 ? 'Native candidates per run' : 'Iterations per run', 'number', 100000, {min:1, max:10000000, step:1}, 4);
@@ -1747,6 +1855,11 @@
     field(row, 'patience', 'Cycles without improvement', 'number', 3, {min:1, max:100});
     row = grid(limits);
     field(row, 'validations', optimizeEditorAdapter.isV9 ? 'Independent training backtests (total)' : 'CPU training validation budget', 'number', 30, {min:1, max:1000}, 4);
+    row=grid(limits);
+    var startupReplace=field(row,'startup-replace','Automatically replace stalled image downloads','checkbox',undefined,undefined,4);
+    var startupLabel=startupReplace.closest('.form-group').querySelector('label');startupLabel.dataset.tip='After 5 minutes without verified image download progress, end this rental and retry on another machine. Existing budget, deadline and attempt limits still apply.';startupLabel.tabIndex=0;
+    startupReplace.addEventListener('change',executionSummary);
+    field(row,'startup-limit','Maximum automatic startup replacements','number',5,{min:1,max:5,step:1},4);
 
     var aiEvidence=section(form,'AI evidence and limits');row=grid(aiEvidence);
     field(row,'historical-advice','Use historical optimizer advice','checkbox',undefined,undefined,4).checked=true;
@@ -1762,7 +1875,7 @@
     var loopMessage=element('p', '', 'loop-error');loopMessage.id='loop-message';root.insertBefore(loopMessage,root.firstChild);
     makeReportDialog();
     form.addEventListener('submit', function (event) { event.preventDefault(); saveDefinition(true); });
-    ['input','change'].forEach(function (event) { form.addEventListener(event, function () { formEdited = true; setupGeneration++; saveNavigation();saveDraft();byId('setup-source').textContent='Edited'; }); });
+    ['input','change'].forEach(function (event) { form.addEventListener(event, function () { formEdited = true; setupGeneration++; saveNavigation();saveDraft();byId('setup-source').textContent='Edited';scheduleStudyPreview(); }); });
     byId('config').addEventListener('change', function () { editorSource=null;sourceDefaults=null;sourceDigest=null;loadOptions().then(saveDraft).catch(error); });
     byId('coins').addEventListener('input', showConfigValues); byId('positions').addEventListener('input', showConfigValues);
     window.addEventListener('pbgui:ai-action-completed', function () { if (isLoopPanel()) loadOptions(true).catch(error); });

@@ -55,13 +55,19 @@
         - needs_become | bool
         - sudo_probe.rc | default(0) != 0
 
-    - name: update apt cache and upgrade packages
-      apt:
-        update_cache: true
-        cache_valid_time: 0
-        upgrade: dist
-        autoremove: true
+    - name: Install Linux updates with Ubuntu security mirror recovery
       become: "{{ needs_become | bool }}"
+      block:
+        - name: update apt cache and upgrade packages
+          apt:
+            update_cache: true
+            cache_valid_time: 0
+            upgrade: dist
+            autoremove: true
+            lock_timeout: 300
+            force_apt_get: true
+      rescue:
+        - ansible.builtin.import_tasks: tasks/ubuntu_security_retry.yml
 
     - name: refresh monitor package status after Linux update
       command:
@@ -70,7 +76,15 @@
           - "{{ pbgdir }}/setup/refresh_package_status.py"
           - --pbgdir
           - "{{ pbgdir }}"
+          - --summary
+      register: package_probe
       changed_when: false
+      when: not ansible_check_mode
+
+    - ansible.builtin.import_tasks: tasks/linux_update_verify.yml
+      vars:
+        package_check_dir: "{{ pbgdir }}"
+        package_update_become: "{{ needs_become | bool }}"
 
     - name: check if reboot is required
       stat:

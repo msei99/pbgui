@@ -989,6 +989,19 @@ class JobStore:
                     raise VastError('Invalid native calibration plan; no GPU rented', 422) from exc
             if state["rental_state"] != "none":
                 return state  # Start retries never create another rental.
+            intent = self.read(identifier, "intent.json")
+            if intent.get('accepted_at') is not None:
+                # Recover the same accepted contract identity and absolute limits;
+                # never select a fresh offer or restart its paid time allowance.
+                accepted_offer = intent['offer']
+                self.update(identifier, status='provisioning', rental_state='creation_pending',
+                            deadline=intent['deadline'], budget_usd=intent['budget_usd'],
+                            price_hour_usd=accepted_offer['price_hour_usd'], offer_id=accepted_offer['id'],
+                            gpu_name=accepted_offer.get('gpu_name'), started_at=intent['accepted_at'],
+                            allocated_cpus=min(64, int(accepted_offer['cpu_cores'])))
+                self.launch_service(identifier, 'guard')
+                self.launch_service(identifier, 'run')
+                return self.read(identifier)
             if (number(offer.get("cpu_cores")) or 0) < state["workers"]:
                 raise VastError("Offer CPU allocation is below the requested worker count", 422)
             if state["status"] != "ready" or self.read(identifier, "control.json")["stop"]:
@@ -996,8 +1009,13 @@ class JobStore:
             if state.get('kind') != 'worker':
                 from vast_ohlcv_integrity import require_manifest_proof
                 require_manifest_proof(self, identifier)
-            active = [row for row in self.list() if row['id'] != identifier
-                      and row['rental_state'] not in ('none', 'deletion_verified')]
+            from vast_pool import rental_reservations, rental_limit, RentalCapacityUnavailable
+            active = [row for row in rental_reservations(self) if row['id'] != identifier]
+            scope = intent.get('job_authorization')
+            if scope and any((row.get('job_handover') or {}).get('id') == scope.get('id')
+                             and (row.get('job_handover') or {}).get('status') in {'reserved', 'renewing', 'committed'}
+                             for row in active):
+                raise RentalCapacityUnavailable('This approved optimizer already has a same-GPU handover reservation', 409)
             from vast_queue import CloudQueue
             from vast_pool import MAX_RENTALS, pool_limit
             queue_state = CloudQueue(self).read()
@@ -1014,8 +1032,11 @@ class JobStore:
                      else 1)
             if replacement_limits is not None:
                 limit = min(MAX_RENTALS, replacement_limits['max_rentals'])
+            if state.get('kind') == 'worker':
+                limit = (rental_limit(queue_state, intent['job_authorization'])
+                         if intent.get('job_authorization') else min(limit, rental_limit(queue_state)))
             if len(active) >= limit:
-                raise VastError("Finish the existing rental and cleanup first", 409)
+                raise RentalCapacityUnavailable("Waiting for a free GPU rental slot and verified cleanup", 409)
             from vast_image import require_public_image
             image = intent.get("image")
             authorized_revision = SUPPORTED_RENTAL_IMAGE_REVISIONS.get(image) if isinstance(image, str) else None

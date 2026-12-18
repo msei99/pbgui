@@ -765,9 +765,20 @@ async def approve_proposal(
             return _json(result)  # Research-derived changes never restore action permissions.
         if result.get("status") == "executed" or (result.get('action') == 'vast_host_block' and result.get('status') == 'failed'):
             chat_service = get_ai_chat_service()
+            from ai_job_followups import subscription
+            watch = subscription(proposal_id, result)
+            if watch:
+                try:
+                    registered = await chat_service.watch_jobs(_owner(session), body.conversation_id, proposal_id, watch)
+                    if not registered or watch["kind"] == "baseline":
+                        result = dict(result, continuation={"status": "watching" if registered else "registered"})
+                        return _json(result)
+                except Exception as exc:
+                    _log(SERVICE, f"Job notification unavailable: {type(exc).__name__}", level="WARNING")
+                    watch = None
             continuation_result = {
                 key: result.get(key)
-                for key in ("proposal_id", "status", "action", "name", "version", "kind", "mode", "queued_count", "template", "jev_result", "issue_url", "review_id", "publication_status")
+                for key in ("proposal_id", "status", "action", "name", "version", "kind", "mode", "names", "queued_count", "template", "jev_result", "issue_url", "review_id", "publication_status")
                 if result.get(key) is not None
             }
             if result.get('action') == 'run_vast_optimizer':
@@ -793,6 +804,13 @@ async def approve_proposal(
                     "prepare the separately reviewed Vast proposal if requested. Config approval does not "
                     "authorize queueing, job execution, a paid rental or changes to shared rental settings."
                 )
+            elif result.get('kind') == 'training_baseline':
+                continuation_guidance = (
+                    "Call get_pb9_training_baseline once with the returned proposal_id. Automatic monitoring "
+                    "is unavailable. Report the actual status. Only on completion "
+                    "show each training window, worst metrics and requested limits. Do not start other jobs, "
+                    "save configs or rent GPUs."
+                )
             elif result.get('action') == 'run_vast_optimizer':
                 continuation_guidance = (
                     "Use the returned job_id and version with get_vast_optimizer_job to check the actual "
@@ -807,6 +825,11 @@ async def approve_proposal(
                 )
             else:
                 continuation_guidance = "Use the completed action result to continue the user's request."
+            if watch:
+                continuation_guidance += (
+                    " PBGui monitors this job batch and will automatically resume this chat when it ends. "
+                    "Do not poll or ask the user to send another message to check completion."
+                )
             continuation_message = (
                 ("An approved PBGui host action failed or could not be confirmed. Explain its error and current verification; do not repeat a mutation. "
                  if result.get('action') == 'vast_host_block' and result.get('status') == 'failed'

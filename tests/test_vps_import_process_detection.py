@@ -2798,7 +2798,7 @@ def test_linux_update_playbooks_refresh_package_cache_before_finishing() -> None
     remote_playbook = Path("vps-update.yml").read_text(encoding="utf-8")
     local_playbook = Path("master-update-linux.yml").read_text(encoding="utf-8")
 
-    assert "setup/refresh_package_status.py --pbgdir {{ install_dir }}/pbgui" in remote_playbook
+    assert "setup/refresh_package_status.py --pbgdir {{ (install_dir ~ '/pbgui') | quote }} --verify" in remote_playbook
     assert '"{{ pbgdir }}/setup/refresh_package_status.py"' in local_playbook
 
 
@@ -2809,7 +2809,8 @@ def test_linux_update_always_refreshes_system_indexes(playbook: str) -> None:
     upgrades = [
         task["apt"]
         for play in plays
-        for task in play.get("tasks", [])
+        for outer in play.get("tasks", [])
+        for task in outer.get("block", [outer])
         if task.get("apt", {}).get("upgrade") == "dist"
     ]
     assert len(upgrades) == 1

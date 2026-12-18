@@ -5,6 +5,8 @@ Die KI kann beim Lesen denselben offiziellen Converter automatisch für eine val
 
 ## Release-Migration und GPU-Ergebnisse
 
+Für feste Ordergrößen-Suchgrenzen im AI Loop die exakten numerischen Angaben in den Originalauftrag schreiben, z. B. `base_qty_fraction <= 0.10; entry_qty_exposure_coefficient <= 0.75`. Der Vorschlag zeigt `protected_search_constraints`. Native EMA-Anchor-Seeds, Bounds, Runtime-Pins und alle Coin-/Szenario-Overrides werden vor der Arbeit geprüft. Anfängliche Bounds können innerhalb der freigegebenen Grenzen wachsen; die Grenzdiagnose verlangt keine Überschreitung. Parameterbruchteile werden dadurch nicht zu Kontomargin-Grenzen; allgemeine Wünsche werden nicht automatisch festgeschrieben.
+
 **Migrate** bei einer gespeicherten älteren PB9-Konfiguration oder **V9** bei
 PB8-Konfigurationen/Pareto-Dateien zeigt den offiziellen Konverter, ohne das
 Original zu ändern. Ein aktives altes Verlustlimit kann eine ausdrücklich
@@ -509,9 +511,14 @@ Entscheidung neu. Abgeschlossene Optimizer-Ergebnisse und CPU-Prüfungen bleiben
 erhalten; dieser Regelkonflikt erfordert weder eine neue Loop noch Re-baseline.
 
 Ein API-Start kann zusätzlich `max_total_rental_budget_usd` als Gesamtgrenze der
-Vast-Mietfreigaben setzen. Jede Miete reserviert ihr volles Budget gegen diese
+Vast-Mietfreigaben setzen. Normale Mieten reservieren ihr volles Budget gegen diese
 Grenze, auch bei fehlgeschlagenen oder gelöschten Mieten. Ist sie ausgeschöpft,
 pausieren weitere Mieten; unbekannte Abrechnungsnachweise sperren sie ebenfalls.
+Bei einem ausdrücklich freigegebenen GPU-Ersatz im selben Loop müssen die Kosten
+der bestätigt gelöschten Kette einschließlich konservativer Transferreserven und
+Abrechnung plus Ersatzbudget unter der unveränderten Gesamtkappe bleiben. Derselbe
+Nachfolger wird nur einmal gezählt; unbekannte Kosten und fremde Reservierungen
+bleiben sperrend. Zusätzliches Gesamtbudget wird daraus nicht abgeleitet.
 Dies ist eine vorsichtige Freigaberechnung, keine Anbieterrechnung. Ohne diese
 Angabe bleibt die gemeinsame Regel pro Miete bestehen. Gemeinsame
 Vast-Einstellungen werden nicht verändert.
@@ -747,7 +754,16 @@ und Scoring; die Auswahl bleibt beim Neuladen erhalten.
 
 **Backtests** zeigt die unabhängigen Trainingsvergleiche. **User evaluation**
 enthält die automatisch gestarteten Holdout- und Full-Time-Range-Berichte,
-ihre Resultate und den Vergleich ausgewählter oder aller Berichte. Einzelne
+ihre Resultate und den Vergleich ausgewählter Berichte. **Compare selected Holdouts**
+und **Compare selected Full Time Ranges** vergleichen nur markierte abgeschlossene
+Berichte des jeweiligen Typs in der aktuellen Lauf- oder Rundenansicht. Die Knöpfe
+zeigen die Anzahl und benötigen mindestens zwei Berichte. **Compare selected**
+erlaubt auch gemischte Berichtstypen. In der Sidebar bleiben **Compare all Holdouts**
+und **Compare all Full Time Ranges** für den gesamten Lauf erhalten. Die Auswahl
+bleibt bei automatischen Updates, Neuladen und Rückkehr aus Backtest Compare erhalten.
+Der Vergleich lädt nur die angeforderten Auswertungen und öffnet deren Kurven direkt;
+andere Backtest-Ergebnisse werden nicht geladen. Beim Überfahren erscheint nur
+der vollständige Name und Wert der nächstgelegenen Kurve. Einzelne
 Jobs erscheinen auch beim Aufklappen einer Runde in der Haupttabelle.
 **Open as backtest** öffnet den gewählten Kandidaten mit seinem exakten Zeitraum
 als ungespeicherten Backtest-Entwurf. Dort prüfen und starten; die Aktion selbst
@@ -798,3 +814,34 @@ Zahlen in dieser Tabelle verwenden die Browsereinstellung für Tausender- und De
 ### Zuordnung lokaler Prozesse
 
 Neue Linux-Jobs bleiben nach Änderungen der Systemzeit korrekt zugeordnet. Verhindern ältere Records mit ausschließlich Zeitstempel oder nicht lesbare Prozessdaten eine sichere Prüfung, zeigt PBGui den Job weiterhin an und reserviert seine Kapazität. Stoppen, Neustarten und Löschen können dann wegen ungeklärter Prozesszuordnung mit HTTP 409 gesperrt sein. Ownership-Dateien nicht zur Umgehung löschen; den genauen Queue-Dateinamen behalten und die Prozessdiagnose prüfen. Bereits laufende alte Jobs erhalten keinen nachträglich erfundenen Kernel-Nachweis.
+
+## Automatischer Ersatz bei hängendem Image-Download
+
+Unter **AI Loops Config → Edit Selected → Run limits** kannst du **Automatically replace stalled image downloads** aktivieren und **Maximum automatic startup replacements** wählen (1–5, Vorgabe 5). Bestehende Loops behalten die Option aus, bis sie ausdrücklich aktiviert wird. Die Richtlinie steht in der gespeicherten Definition und ihrer Freigabevorschau.
+
+Nach fünf Minuten nachgewiesenem Stillstand verwendet PBGui den bestehenden Ablauf **Replace GPU and continue loop**: verfügbare Ergebnisse einsammeln, die eigene Miete beenden, das Löschen beim Anbieter bestätigen, die Maschine für diese Ersatzkette ausschließen und einen passenden Nachfolger vorbereiten/mieten. Bytes und abgeschlossene Docker-Layer zählen als Fortschritt; wechselnde Retry-Countdowns nicht. Fehlende/veraltete Nachweise und lange Beobachtungslücken erlauben keinen Ersatz. Überwacht wird nur der Image-Download, nicht die Geschwindigkeit oder GPU-Auslastung eines laufenden Optimizers.
+
+Der Mietbereich und die interne KI zeigen den beobachteten Status und verbrauchte/maximale automatische Wechsel. Der Zähler überlebt API-Neustarts und Pause/Resume. Mietbudgets, Gesamtkostenobergrenze, Deadline und Optimizer-Versuchslimit bleiben unverändert; deshalb sind eventuell weniger als fünf Wechsel möglich. Maschinen werden nicht automatisch global gesperrt. Nach Verbrauch der Freigabe beendet PBGui die hängende Miete und pausiert nach bestätigtem Löschen. **Resume Selected** erlaubt einen ausdrücklichen manuellen Versuch innerhalb der verbleibenden Grenzen und setzt den automatischen Zähler nicht zurück.
+
+## Scoring-Vergleichsstudien (PB9)
+
+Für einen neuen PB9-Loop wählst du nach Local GPU oder Vast.ai **AI Loops Config → New Config / Edit Selected → Run limits → Research mode → Scoring comparison (PB9)**. Bestehende Läufe behalten Adaptive search; das Ändern einer Definition stellt keinen aktiven Lauf um. Die Option erscheint nach dem API-Neustart mit dem neuen Code. Einen aktuellen Lauf kannst du vorher beenden lassen.
+
+Der Versuchsplan aktualisiert sich automatisch anhand der gewählten Ausgangs-Config und des installierten nativen Metrikkatalogs. Jede geeignete Metrik wird berücksichtigt; Ausschlüsse werden begründet, etwa ausdrücklich ausgeschaltetes HSL, inaktive Richtungen und Completion als Gültigkeitsbedingung. Das ursprüngliche Scoring ist die Basis. Die breiten Tests verwenden einen gemeinsamen CAGR-/Ulcer-Anker für das schlechteste Trainingsfenster und je eine zusätzliche Metrik; die Richtungen kommen aus dem nativen Katalog. Danach schlägt die KI die freigegebene Zahl neuer Zweier-/Dreierkombinationen vor. Schließlich fixiert der Controller die gemessenen Finalisten und wiederholt deren Einstellungen mit unabhängig erzeugten Zufallsstarts. **Total runs per finalist** enthält bereits den ersten Versuch. Geplante Bestätigungen sind keine GPU-Ersatzversuche oder allgemeine Wiederholungserlaubnis.
+
+Bounds, Filter, Strategie, Fenster, Overrides und Arbeit pro Optimizer-Lauf bleiben während der Studie fest. Kürzere Vorläufe, Seed-Auswahl und Wiederverwendung von Populationen sind nicht erlaubt. Die gemeinsamen CPU-Prioritäten bleiben fest: CAGR im schlechtesten Fenster, maximaler Drawdown, zeitgewichtete Fill-Lücke, Ulcer und Erholungszeit. Pro Versuch werden bis zu vier unterschiedliche nominierte Kandidaten unabhängig auf der CPU geprüft; die tatsächliche Abdeckung bleibt sichtbar. Vor Speichern/Einreihen müssen Runden-/Versuchslimit und CPU-Prüfbudget den vollständigen Plan einschließlich Basisprüfung abdecken. Mietgeld, Laufzeit und Versuchslimit steigen niemals stillschweigend. Technische Wiederherstellung kann diese Grenzen dennoch verbrauchen; der Plan bleibt dann ausdrücklich unvollständig. Fehlende/ungeeignete Ergebnisse zählen nicht als Null oder erfolgreiche Bestätigung. Weniger geeignete Finalisten werden offen ausgewiesen.
+
+Unter **AI Loops Queue / Results → Open → Experiments** siehst du geplante, aktive, ausgewertete und zu wiederholende technische Versuche, ihre Scoring-Kombinationen, Ausschlüsse und gemeinsame CPU-Messwerte/Verteilungen. Statusänderungen erscheinen automatisch; Browser-Neuladen stellt Tab und gewählten Lauf wieder her. Holdout und Full Time Range bleiben reine Nutzerberichte und beeinflussen Auswahl und Bewertung der Studie nicht. Wenige wiederholte Versuche mit festem Budget beweisen keine spätere Leistung bei langer Optimierung.
+
+Nach der Studie erstellst du aus empfohlenen Optimizer-Einstellungen eine neu geprüfte Definition mit **Adaptive search**, um Bounds/Limits zu untersuchen. Allgemeines Continue/Re-baseline wechselt eine fertige Studie nicht in ein anderes Versuchsprogramm. Die Studie nutzt vorhandene Queue, Runner, Pause/Resume, GPU-Ersatz und Mietschutzmechanismen; es gibt keinen zusätzlichen Supervisor.
+
+
+### Weitere Bestätigungsläufe
+
+Öffne bei einer abgeschlossenen Studie **PB9 → Optimize → AI Loops Results → Open → Experiments**. Unter **Further confirmation runs** wählst du Scoring-Zeilen per Klick oder Ziehen aus und trägst **Total runs per setting**, **New loop hours** sowie für Vast ein **New total rental budget USD** ein. Bereits verifizierte abgeschlossene Versuche zählen zum Gesamtziel, auch vollständige Versuche ohne zulässigen Kandidaten. Sortino mit einem vorhandenen Versuch braucht beispielsweise zwei weitere für insgesamt drei; eine ausgewählte Recovery-Kontrolle mit drei vorhandenen Versuchen braucht keinen neuen GPU-Lauf. Optionale Grenzen für Versuche und CPU-Prüfungen erlauben eine ausdrücklich geprüfte Fehlerreserve.
+
+**Review & queue confirmations** prüft die ursprüngliche Runtime und Trainingsdaten. Die Vorschau zeigt angerechnete Versuche, zusätzliche Runden, eine neue Ausgangsprüfung plus bis zu vier CPU-Kandidaten pro neuem Versuch und das eigene zusätzliche Mietbudget. Die Freigabe erzeugt einen verknüpften wartenden Lauf. Erst **AI Loops Queue → Start Selected** erlaubt die Ausführung. Quell-Config, Bounds/Limits, Overrides, Fenster, Arbeitsbudget, Zielregeln, gemeinsame CPU-Kriterien und Anweisungen bleiben gleich. Die Katalogabdeckung wird nicht wiederholt, die alte Studie nicht verändert. Geänderte Runtime oder Daten erfordern eine neue Studie statt der Vermischung unvergleichbarer Messungen. Historische Jobs bleiben Vergleichsreferenzen und werden weder gestartet noch vom neuen Lauf beendet.
+
+Die interne KI liest `get_pb9_ai_loop_runs` → `scoring_study.confirmation_options`, prüft mit `get_pb9_ai_loop_confirmation_preview` und erstellt den Vorschlag mit `propose_pb9_ai_loop_confirmation`. Verwendet werden Operation-IDs der Optimizer-Einstellungen, keine IDs von CPU-Prüfungen oder Full-Range-Ergebnissen. Der Vorschlag reiht nur ein; der Start braucht eine eigene Freigabe über das bestehende Laufwerkzeug. Die ursprünglichen Handelsziele müssen dafür nicht erneut formuliert oder ersetzt werden. Für Vast ist ein neues Gesamtmietbudget nötig; alte Freigaben werden nicht übernommen.
+
+Die gemeinsame Trainingsauswertung zeigt erfolgreiche und abgeschlossene Versuche getrennt. Mittelwerte und Spannen beziehen sich nur auf zulässige Versuchssieger. Zwei Wiederholungen ohne zulässigen Kandidaten sind keine Nullmessungen und bestätigen keinen einzelnen starken Treffer. Holdout/Full Range bleiben Nutzerberichte; eine manuelle Auswahl zur weiteren Prüfung macht ihre Werte nicht zur autonomen Rangfolge. Auswahl, Eingaben und Experiments-Tab bleiben bei automatischen Aktualisierungen und Browser-Neuladen erhalten.

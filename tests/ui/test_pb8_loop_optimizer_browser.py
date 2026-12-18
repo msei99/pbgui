@@ -24,6 +24,8 @@ def test_gpu_replacement_review_wait_reload_and_guide(viewport_width, sidebar_wi
     run = dict(id=loop_id, name='Isolated replacement', status='running', phase='optimize', round=0,
         created_at=1000, settings={'config_name':'fixture','execution':'vast'}, jobs=[],
         history=[], observer_enabled=False, ended=False, cycles=[], control_generation=0)
+    run['startup_watchdog'] = dict(enabled=True, used=2, limit=5, stalled_seconds=90,
+        reason='Watching image download bytes and completed layers')
     rental = dict(worker_id=worker_id, deadline=2000007200, loop_deadline=2000000000, budget_usd=2,
         price_hour_usd=.08, maximum_deadline=2000010000, can_extend=True, can_edit_budget=True)
     mutations, errors = [], []
@@ -51,7 +53,8 @@ def test_gpu_replacement_review_wait_reload_and_guide(viewport_width, sidebar_wi
                 elif path == '/api/optimize-v8/loops/configs'.replace('v8', runtime).replace('PB8', 'PB' + runtime[1:]).replace('43_pbv', '55_pbv' if runtime == 'v9' else '43_pbv'):
                     route.fulfill(json={'configs':[]})
                 elif path == '/api/optimize-v8/loops/options'.replace('v8', runtime).replace('PB8', 'PB' + runtime[1:]).replace('43_pbv', '55_pbv' if runtime == 'v9' else '43_pbv'):
-                    route.fulfill(json={'configs':['fixture'],'profiles':[],'providers':{},'presets':[]})
+                    route.fulfill(json={'configs':['fixture'],'profiles':[],'providers':{},'presets':[],
+                        'vast_connected':True,'vast':{'hours':16,'budget':5,'max_rentals':1}})
                 elif path == '/api/optimize-v8/loops/'.replace('v8', runtime).replace('PB8', 'PB' + runtime[1:]).replace('43_pbv', '55_pbv' if runtime == 'v9' else '43_pbv')+loop_id+'/rental':
                     route.fulfill(json={'rental':rental})
                 elif path.endswith('/rental/replace-preview'):
@@ -88,6 +91,20 @@ def test_gpu_replacement_review_wait_reload_and_guide(viewport_width, sidebar_wi
                 'Native completed candidates (iters)' if runtime == 'v9' else 'Iterations (iters)')
             browser_api.expect(page.locator('label[for="loop-run-proxy"]')).to_have_text(
                 'Completed GPU candidates per run' if runtime == 'v9' else 'Proxy evaluations per run')
+            browser_api.expect(page.locator('#loop-startup-replace')).not_to_be_visible()
+            page.locator('#loop-execution').select_option('vast')
+            browser_api.expect(page.locator('#loop-startup-replace')).to_be_visible()
+            browser_api.expect(page.locator('#loop-startup-replace')).not_to_be_checked()
+            browser_api.expect(page.locator('#loop-startup-limit')).to_have_value('5')
+            browser_api.expect(page.locator('#loop-startup-limit')).to_be_disabled()
+            page.locator('#loop-startup-replace').check()
+            browser_api.expect(page.locator('#loop-startup-limit')).to_be_enabled()
+            page.locator('#loop-startup-limit').fill('4')
+            page.reload()
+            browser_api.expect(page.locator('#loop-startup-replace')).to_be_checked()
+            browser_api.expect(page.locator('#loop-startup-limit')).to_have_value('4')
+            page.locator('#loop-execution').select_option('cpu')
+            browser_api.expect(page.locator('#loop-startup-replace')).not_to_be_visible()
             page.locator('#loop-form').get_by_role('button', name='Cancel', exact=True).click()
             page.locator('.sb-section[data-panel="loops-queue"]').click()
             page.get_by_role('textbox', name='Search AI Loops queue').fill('Isolated')
@@ -97,6 +114,7 @@ def test_gpu_replacement_review_wait_reload_and_guide(viewport_width, sidebar_wi
             page.locator('#loop-rental-minutes').fill('17')
             replace = page.locator('#loop-rental-replace')
             browser_api.expect(replace).to_be_enabled()
+            browser_api.expect(page.locator('#loop-startup-status')).to_contain_text('2/5')
             replace.click()
             browser_api.expect(page.locator('#pbgui-dialog-title')).to_have_text('Replace GPU and continue loop?')
             message = page.locator('#pbgui-dialog-message').text_content()
@@ -120,6 +138,7 @@ def test_gpu_replacement_review_wait_reload_and_guide(viewport_width, sidebar_wi
             page.reload()
             browser_api.expect(page.locator('#loop-rental-status')).to_contain_text('Waiting for confirmed provider deletion')
             assert page.url == before
+            browser_api.expect(page.locator('#loop-startup-status')).to_contain_text('2/5')
             browser_api.expect(page.get_by_role('textbox', name='Search AI Loops queue')).to_have_value('Isolated')
             browser_api.expect(page.locator('#loop-rental-minutes')).to_have_value('17')
             browser_api.expect(page.locator(main)).to_have_class('selected')
@@ -1128,23 +1147,17 @@ def test_pb8_loop_navigation_setup_polling_and_restore(viewport_width=1200, capa
             assert 'loop_tab=performance' in target['loop_return'][0]
             page.goto('http://pbgui.test'+target['loop_return'][0])
             page.wait_for_selector('#loop-report-tab-performance[aria-selected="true"]')
-            for label,kind in [('Compare all Holdouts','observer_holdout'),('Compare all Full Time Ranges','observer_full_range')]:
-                control=page.locator('#loop-report-body').get_by_role('button',name=label,exact=True)
-                if kind=='observer_full_range':
-                    assert control.is_disabled()
-                    loops[0]['observer_jobs'][-1].update(status='complete',display_status='complete',simulation_complete=True,
-                                                        report_done=True,metrics={'gain':3,'drawdown':.3},ended_at=1050)
-                    page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
-                    page.wait_for_function("Array.from(document.querySelectorAll('#loop-report-body button')).some(button=>button.textContent==='Compare all Full Time Ranges'&&!button.disabled)")
-                assert control.is_enabled()
-                control.click()
-                page.wait_for_url('**/api/backtest-v8/main_page?**')
-                compare_target=parse_qs(urlparse(page.url).query)
-                assert compare_target['result_loop']==['a'*32]
-                assert compare_target['result_evaluation']==[kind]
-                assert 'result_compare' not in compare_target
-                page.goto('http://pbgui.test'+compare_target['loop_return'][0])
-                page.wait_for_selector('#loop-report-tab-performance[aria-selected="true"]')
+            for kind in ('observer_holdout','observer_full_range'):
+                control=page.locator('#loop-evaluation-compare-'+kind)
+                assert control.is_disabled() and control.inner_text().endswith('(0)')
+            loops[0]['observer_jobs'][-1].update(status='complete',display_status='complete',simulation_complete=True,
+                                                report_done=True,metrics={'gain':3,'drawdown':.3},ended_at=1050)
+            page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+            page.wait_for_function("Array.from(document.querySelectorAll('#loop-report-body tbody tr')).some(row=>row.textContent.includes('Full Time Range')&&row.textContent.includes('complete'))")
+            # Completing a report must not select it or enable a compare-all action.
+            for kind in ('observer_holdout','observer_full_range'):
+                assert page.locator('#loop-evaluation-compare-'+kind).is_disabled()
+            assert page.locator('#loop-report-body').get_by_role('button',name='Compare all Full Time Ranges',exact=True).count()==0
             page.locator('#loop-report-close').click()
             page.locator('#loop-queue-compare-observer_holdout').click()
             page.wait_for_url('**/api/backtest-v8/main_page?**')
@@ -1909,3 +1922,156 @@ def test_loop_config_actions_wait_for_loaded_selection(loop_sort_browser, first_
         page.unroute('**/api/optimize-v8/loops/configs', hold_definitions)
         while state['pending']:
             state['pending'].pop(0).abort()
+
+
+@pytest.mark.parametrize('loop_sort_browser', ['v9'], indirect=True)
+@pytest.mark.parametrize('width,sidebar', [(700,160),(1200,420)])
+def test_scoring_study_plan_draft_live_experiments_and_restore(loop_sort_browser, width, sidebar):
+    """Real PB9 shell, source-bound preview, draft restore and automatically updated study table."""
+    browser_api = __import__('browser_driver')
+    page, definitions, runs, _ = loop_sort_browser
+    page.set_viewport_size({'width':width,'height':900})
+    page.evaluate('(value)=>localStorage.setItem("pbgui.sidebar.width",String(value))', sidebar)
+    captures, saves, errors = [], [], []
+    page.on('pageerror', lambda exc: errors.append(str(exc)))
+    study = {'version':1,'stage':'coverage','required_trials':24,'required_validations':97,
+        'completed_trials':0,'fits_allowance':True,'eligible_metrics':['cagr_fraction_strategy_equity'],
+        'excluded_metrics':[{'metric':'hsl_triggers_per_year','reason':'HSL is explicitly disabled'}],
+        'criteria':[], 'experiments':[{'id':'baseline','stage':'coverage','status':'planned',
+            'scoring':[{'metric':'cagr_fraction_strategy_equity','goal':'max','reducer':'min'}]}],
+        'confirmation_groups':[]}
+    def options(route):
+        """Advertise only fixture capabilities; the live API and credentials are unreachable."""
+        route.fulfill(json={'configs':['fixture'],'profiles':[],'providers':{},'presets':[],
+            'gpu_available':True,'vast_connected':True,'scoring_study_supported':True,
+            'vast':{'hours':16,'budget':5,'max_rentals':1}})
+    def preview(route):
+        """Record source/settings while returning a deterministic read-only plan."""
+        captures.append(route.request.post_data_json)
+        route.fulfill(json={'study':study})
+    def save(route):
+        """Intercept the reviewed save; no queue/start/rental action is available."""
+        body = route.request.post_data_json
+        saves.append(body)
+        row = {'name':'Study fixture','revision':1,'settings':body['settings'],
+               'source':body['source'],'bundle_digest':'a'*64,'config_defaults':{},
+               'scoring_study_preview':study,'updated_at':1000,'created_at':1000}
+        definitions.append(row)
+        route.fulfill(json=row)
+    page.route('**/api/optimize-v9/loops/options*',options)
+    page.route('**/api/optimize-v9/loops/study-preview',preview)
+    page.route('**/api/optimize-v9/loops/configs/Study%20fixture',save)
+    page.reload()
+    page.locator('.sb-section[data-panel="loops-config"]').click()
+    page.locator('#loop-new-config').click()
+    page.locator('#loop-name').fill('Study fixture')
+    page.locator('#loop-execution').select_option('gpu')
+    page.locator('#loop-research-mode').select_option('scoring_study')
+    page.locator('#loop-rounds').fill('25')
+    page.locator('#loop-runs').fill('25')
+    page.locator('#loop-validations').fill('100')
+    page.locator('#loop-goals').fill('Keep this exact user request')
+    page.locator('#loop-study-combinations').fill('4')
+    browser_api.expect(page.locator('#loop-study-preview')).to_contain_text('baseline')
+    assert captures[-1]['settings']['research_mode']=='scoring_study'
+    assert captures[-1]['source']=={'kind':'config','id':'fixture'}
+    assert not saves
+    page.reload()
+    browser_api.expect(page.locator('#loop-research-mode')).to_have_value('scoring_study')
+    browser_api.expect(page.locator('#loop-study-combinations')).to_have_value('4')
+    browser_api.expect(page.locator('#loop-goals')).to_have_value('Keep this exact user request')
+    browser_api.expect(page.locator('#loop-study-preview')).to_contain_text('97')
+    assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
+    page.locator('#loop-save').click()
+    browser_api.expect(page.locator('#loop-form')).not_to_be_visible()
+    assert len(saves)==1 and saves[0]['settings']['study_combination_trials']==4
+    run = next(r for r in runs if not r['ended'])
+    run['settings'].update(execution='gpu',research_mode='scoring_study')
+    run['scoring_study']=study
+    page.locator('.sb-section[data-panel="loops-queue"]').click()
+    page.locator('#loops-queue-table tr[data-key="'+run['id']+'"]').get_by_role('button',name='Open',exact=True).click()
+    page.locator('#loop-report-tab-experiments').click()
+    browser_api.expect(page.locator('#loop-report-body')).to_contain_text('HSL is explicitly disabled')
+    study['completed_trials']=1;study['experiments'][0]['status']='evaluated'
+    page.evaluate('document.dispatchEvent(new Event("visibilitychange"))')
+    browser_api.expect(page.locator('#loop-report-body')).to_contain_text('1/24')
+    url = page.url
+    page.reload()
+    browser_api.expect(page.locator('#loop-report-tab-experiments')).to_have_attribute('aria-selected','true')
+    browser_api.expect(page.locator('#loop-report-body')).to_contain_text('evaluated')
+    assert page.url==url
+    assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
+    page.locator('#loop-report-close').click()
+    context_url = page.url
+    page.locator('#pbgui-guide-btn').click()
+    page.wait_for_selector('#pbgui-shared-help-ovl.visible')
+    assert page.url==context_url
+    page.locator('#pbgui-shared-help-close').click()
+    assert not errors,errors
+
+
+@pytest.mark.parametrize('loop_sort_browser', ['v9'], indirect=True)
+@pytest.mark.parametrize('width,sidebar', [(700,160),(1200,420)])
+def test_selected_scoring_confirmations_review_restore_and_queue(loop_sort_browser,width,sidebar):
+    """Real menu/report controls preserve drafts and queue only the reviewed missing repeats."""
+    import copy
+    browser_api=__import__('browser_driver')
+    page,definitions,runs,_=loop_sort_browser
+    run=next(r for r in runs if r['ended']);run['settings'].update(execution='vast',research_mode='scoring_study')
+    scoring=[{'metric':'cagr_fraction_strategy_equity','goal':'max','reducer':'min'},
+             {'metric':'ulcer_index_fraction_strategy_equity','goal':'min','reducer':'max'}]
+    run['scoring_study']={'version':1,'stage':'complete','completed_trials':25,'required_trials':25,
+        'experiments':[],'excluded_metrics':[],'confirmation_groups':[],
+        'confirmation_options':[{'operation':'1'*32,'group':'a'*64,'scoring':scoring,
+            'existing_trials':1,'source_round':5},{'operation':'2'*32,'group':'b'*64,
+            'scoring':scoring+[{'metric':'peak_recovery_max_days_strategy_equity','goal':'min','reducer':'max'}],
+            'existing_trials':3,'source_round':1}]}
+    original=copy.deepcopy(run);previews=[];queued=[];errors=[]
+    page.on('pageerror',lambda exc:errors.append(str(exc)))
+    page.set_viewport_size({'width':width,'height':900})
+    page.evaluate('(value)=>localStorage.setItem("pbgui.sidebar.width",String(value))',sidebar)
+    def preview(route):
+        """No native or provider access is available to this fixture preview."""
+        previews.append(route.request.post_data_json)
+        route.fulfill(json={'additional_trials':2,'required_validations':9,'preview_digest':'c'*64,
+            'selected_settings':run['scoring_study']['confirmation_options'],
+            'settings':{'max_total_rental_budget_usd':1}})
+    def queue(route):
+        """Commit only a synthetic waiting child; do not start or rent."""
+        queued.append(route.request.post_data_json)
+        child=copy.deepcopy(run);child.update(id='f'*32,name='Confirmation fixture',status='queued',ended=False,phase='interpret',round=0,jobs=[],observer_jobs=[],history=[],cycles=[])
+        runs.append(child);route.fulfill(json=child)
+    page.route('**/api/optimize-v9/loops/'+run['id']+'/confirmation-preview',preview)
+    page.route('**/api/optimize-v9/loops/'+run['id']+'/confirmations',queue)
+    page.reload()
+    page.locator('.sb-section[data-panel="loops-results"]').click()
+    page.locator('#loops-results-table tr[data-key="'+run['id']+'"]').get_by_role('button',name='Open',exact=True).click()
+    page.locator('#loop-report-tab-experiments').click()
+    table=page.locator('#loop-report-body table').first
+    table.get_by_role('button',name='Existing trials',exact=True).click()
+    table.get_by_role('button',name='Existing trials ↑',exact=True).click()
+    table.locator('tbody tr').nth(1).click()
+    browser_api.expect(page.locator('#loop-report-body')).to_contain_text('2 additional runs')
+    table.locator('tbody tr').nth(0).click()
+    page.locator('#loop-confirm-hours').fill('2')
+    page.locator('#loop-confirm-budget').fill('1')
+    browser_api.expect(page.get_by_role('button',name='Review & queue confirmations',exact=True)).to_be_enabled()
+    page.reload()
+    browser_api.expect(page.locator('#loop-report-tab-experiments')).to_have_attribute('aria-selected','true')
+    browser_api.expect(page.locator('#loop-confirm-budget')).to_have_value('1')
+    assert page.locator('#loop-report-body table').first.locator('tbody tr.selected').count()==2
+    browser_api.expect(page.locator('#loop-report-body')).to_contain_text('2 additional runs')
+    page.evaluate("window.PBGuiAI.ensureSelection=async()=>({provider:'chatgpt',model:'fixture',profile:'default',effort:''})")
+    page.get_by_role('button',name='Review & queue confirmations',exact=True).click()
+    browser_api.expect(page.locator('#pbgui-dialog-ovl')).to_have_class(re.compile('visible'))
+    assert not queued
+    browser_api.expect(page.locator('#pbgui-dialog-ovl')).to_contain_text('9 CPU checks')
+    page.get_by_role('button',name='Queue confirmations',exact=True).click()
+    browser_api.expect(page.locator('#loops-queue-table')).to_contain_text('Confirmation fixture')
+    assert len(previews)==len(queued)==1
+    assert set(queued[0]['operations'])=={'1'*32,'2'*32}
+    assert queued[0]['authorization'] is True and queued[0]['preview_digest']=='c'*64
+    assert queued[0]['total_rental_budget_usd']==1
+    assert run==original
+    assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
+    assert not errors,errors

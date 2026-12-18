@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+from collections import OrderedDict
 from contextlib import contextmanager
 import csv
 import datetime as dt
@@ -31,13 +32,13 @@ from api.pb9_migration import (carry_comparison_reference, config_comparison_ref
                                validate_comparison_reference, resolve_comparison_reference)
 from api.page_templates import render_page_urls, script_json
 from api.v9_instances import _NoStoreRoute, _run, _paths, _native_http_error
-from backtest_result_index import load_indexed_results, invalidate_result, bounded_result_page
+from backtest_result_index import load_indexed_results, invalidate_results, bounded_result_page
 from backtest_result_discovery import discover_result_paths, ResultDiscoveryUnavailable
 from backtest_autostart import BacktestQueueWorker, claim_backtest_slot, publish_backtest_process, release_backtest_slot
 from file_lock import advisory_file_lock
 from logging_helpers import human_log as _log
 from pb9_config import PB9ConfigError, PB9CancelSignal, get_pb9_editor_metadata, validate_pb9_backtest_config
-from pb9_config_helper import check_inline_config
+from pb9_config_helper import check_inline_config, incompatible_pb9_layout
 from pb9_backtest_runtime import launch_environment, source_identity, require_cached_market_metadata
 from api.backtest_v8 import _launch_backtest_runner
 from pb9_runtime import inspect_pb9_runtime
@@ -53,6 +54,8 @@ SERVICE = "BacktestV9"
 router = APIRouter(route_class=_NoStoreRoute)
 _LOCK = threading.RLock()
 _drafts = {}
+_result_snapshots = OrderedDict()
+_snapshot_lock = threading.Lock()
 _POLICY_LOCK = threading.RLock()
 _QUEUE_SETTINGS_VIEW = {}
 _QUEUE_SETTINGS_SECTION = "backtest_v9"
@@ -512,6 +515,52 @@ def _result(path):
     return result
 
 
+def _delete_results(paths, cancel, *, single=False):
+    """Move only verified result directories and retain per-item failures."""
+    if (not isinstance(paths, list) or not 1 <= len(paths) <= 200
+            or any(not isinstance(path, str) or not path or len(path) > 4096 for path in paths)
+            or len(set(paths)) != len(paths)):
+        raise HTTPException(422, 'Expected 1 to 200 distinct result paths')
+    moved, failures = [], []
+    with _LOCK, _storage_lock():
+        root, trash = _root('results'), _root('trash')
+        ensure_private_directory(trash)
+        try:
+            for index, path in enumerate(paths):
+                if cancel.is_set():
+                    raise PB9ConfigError('helper_cancelled')
+                try:
+                    if '..' in Path(path).parts:
+                        raise HTTPException(422, 'Invalid result path')
+                    directory = _result(path)
+                    parts = directory.relative_to(root).parts
+                    marker = directory / 'analysis.json'
+                    if len(parts) < 3 or marker.is_symlink() or not marker.is_file():
+                        raise HTTPException(422, 'Expected a PB9 result directory')
+                    try:
+                        running = _job_status(parts[1])[0] == 'running'
+                    except HTTPException as exc:
+                        if exc.status_code != 404:
+                            raise
+                        running = False
+                    if running:
+                        raise HTTPException(409, 'Stop the PB9 job before deleting its results')
+                    os.replace(directory, _safe(trash, 'result-' + uuid.uuid4().hex))
+                    moved.append(directory)
+                except HTTPException as exc:
+                    if single:
+                        raise
+                    failures.append({'index': index, 'status': exc.status_code})
+                except (OSError, RuntimeError, ValueError) as exc:
+                    _log(SERVICE, f'PB9 result move failed: {type(exc).__name__}', level='ERROR')
+                    if single:
+                        raise HTTPException(500, 'PB9 result move failed') from None
+                    failures.append({'index': index, 'status': 500})
+        finally:
+            invalidate_results('v9', moved)
+    return {'deleted': len(moved), 'failures': failures}
+
+
 def _result_config_view(document):
     """Translate structural record errors only at the authenticated API boundary."""
     try:
@@ -546,6 +595,37 @@ def _read_result(path):
 def _equity_arrays(directory):
     """Use the shared bounded native reader for local and archived charts."""
     return load_equity_arrays(_safe(directory, 'balance_and_equity.npz'))
+
+
+def _result_page_paths(root, search_root, owner, snapshot):
+    """Freeze discovery order per authenticated page sequence, never the metrics."""
+    identity = (owner, root, search_root)
+    if snapshot and snapshot != 'new' and not re.fullmatch(r'[0-9a-f]{32}', snapshot):
+        raise HTTPException(422, 'Invalid result page snapshot')
+    with _snapshot_lock:
+        now = time.monotonic()
+        for key, (_, expires, _) in list(_result_snapshots.items()):
+            if expires <= now:
+                del _result_snapshots[key]
+        if snapshot and snapshot != 'new':
+            cached = _result_snapshots.get(snapshot)
+            if not cached or cached[0] != identity:
+                raise HTTPException(409, 'Result list expired')
+            _result_snapshots[snapshot] = (identity, now + 60, cached[2])
+            _result_snapshots.move_to_end(snapshot)
+            return cached[2], snapshot
+    try:
+        paths = tuple(discover_result_paths(root, search_root)) if root.is_dir() else ()
+    except ResultDiscoveryUnavailable as exc:
+        raise HTTPException(503, str(exc)) from None
+    if snapshot != 'new' or len(paths) > 40000:
+        return paths, None
+    token = uuid.uuid4().hex
+    with _snapshot_lock:
+        while len(_result_snapshots) >= 8 or sum(len(row[2]) for row in _result_snapshots.values()) + len(paths) > 40000:
+            _result_snapshots.popitem(last=False)
+        _result_snapshots[token] = (identity, time.monotonic() + 60, paths)
+    return paths, token
 
 
 def _summaries(paths):
@@ -597,13 +677,50 @@ def _archive_data_paths(config):
     return config
 
 
-def _result_source(directory):
-    """Preserve result-owned authored input instead of a normalized legacy projection."""
+def _result_source_path(directory):
+    """Use the same authored file for rebacktest, preview and review."""
     for filename in ('pbgui.source.json', 'config.original.json', 'config.json'):
         path = _safe(directory, filename)
         if path.exists():
-            return _result_config_view(_read(path))
+            return path
     raise HTTPException(404, 'PB9 result source is unavailable')
+
+
+def _result_source(directory):
+    """Preserve result-owned authored input instead of a normalized legacy projection."""
+    return _result_config_view(_read(_result_source_path(directory)))
+
+
+_OLD_DISTANCE = re.compile(
+    r'(?:^|[._])(?:offset_(?:fraction|log_range_1[hm]_coefficient)'
+    r'|(?:threshold|retracement)_(?:base_fraction|(?:log_range_1[hm]|exposure_ratio)_coefficient))$'
+)
+
+
+def _has_old_distance(node):
+    """Recognize pre-additive strategy keys, dotted/flat bounds and fixed selectors."""
+    if isinstance(node, dict):
+        return any(_OLD_DISTANCE.search(key) or _has_old_distance(value)
+                   or (key == 'fixed_params' and isinstance(value, list)
+                       and any(isinstance(item, str) and _OLD_DISTANCE.search(item) for item in value))
+                   for key, value in node.items() if key != 'pbgui')
+    if isinstance(node, list):
+        return any(_has_old_distance(item) for item in node)
+    return False
+
+
+def _result_needs_review(source, cancel):
+    """Keep valid older runtimes working and avoid helper calls for current results."""
+    if incompatible_pb9_layout(source):
+        return True
+    if _has_old_distance(source):
+        try:
+            _native(source, cancel)
+        except PB9ConfigError as exc:
+            if exc.error_codes == ('native_config_rejected',):
+                return True
+            raise
+    return False
 
 
 def _result_optimize_preset(body, cancel):
@@ -821,11 +938,10 @@ def _operation(operation, cancel, payload=None):
             if _root('configs').is_dir():
                 for path in sorted(_root('configs').glob('*/config.json')):
                     config = _read(_cfg_path(path.parent.name))
-                    from pb9_config_helper import incompatible_pb9_layout, INCOMPATIBLE_PB9_MESSAGE
                     incompatible = incompatible_pb9_layout(config)
                     bt, bot = config.get('backtest', {}), config.get('bot', {})
                     results.append({'name': path.parent.name, 'invalid': incompatible,
-                        'config_error': INCOMPATIBLE_PB9_MESSAGE if incompatible else '', 'exchanges': bt.get('exchanges', []),
+                        'config_error': 'Retired PB9 risk layout. Use Migrate to review a copy.' if incompatible else '', 'exchanges': bt.get('exchanges', []),
                         'strategy': bot.get('portfolio', {}).get('strategy_kind', ''), 'coins': _configured_coins_count(config),
                         'twe_long': _side_risk(config, 'long').get('total_wallet_exposure_limit_ratio', 0),
                         'twe_short': _side_risk(config, 'short').get('total_wallet_exposure_limit_ratio', 0), 'start_date': bt.get('start_date'), 'end_date': bt.get('end_date'),
@@ -972,16 +1088,18 @@ def _operation(operation, cancel, payload=None):
             if offset < 0 or not 0 <= limit <= 100:
                 raise HTTPException(422, 'Invalid result page')
             search_root = _safe(root, _name(args['name'])) if args.get('name') else root
-            try:
-                paths = [Path(path) for path in discover_result_paths(root, search_root)] if root.is_dir() else []
-            except ResultDiscoveryUnavailable as exc:
-                raise HTTPException(503, str(exc)) from None
+            paths, snapshot = _result_page_paths(root, search_root, args.get('owner'), args.get('snapshot'))
+            page = paths[offset:offset + (limit or 100)]
+            if snapshot and args.get('snapshot') != 'new':
+                # A file or parent may have been removed or replaced since discovery.
+                if any(not _safe(root, path).is_file() for path in page):
+                    raise HTTPException(409, 'Result list changed')
             discovered = time.monotonic()
             # Publish small complete pages, including on a completely cold index.
             # The existing browser/AI reader follows next_offset until all rows
             # arrive. Keep curve decompression bounded without omitting its checks
             # or substituting estimates for gain, ADG and final balances.
-            selected = bounded_result_page('v9', paths[offset:offset + (limit or 100)],
+            selected = bounded_result_page('v9', page,
                 max_missing=_RESULT_PAGE_COLD_SIZE, max_equity_bytes=_RESULT_PAGE_EQUITY_BYTES)
             def check_result_read():
                 """Let cancelled reads release generation-owned build admission promptly."""
@@ -1002,6 +1120,7 @@ def _operation(operation, cancel, payload=None):
                 'discovery_seconds': round(discovered - started, 3),
                 'duration_seconds': round(time.monotonic() - started, 3)})
             return {'results': items, 'pagination': {
+                **({'snapshot': snapshot} if snapshot else {}),
                 'total': len(paths), 'offset': offset, 'limit': limit, 'returned': len(selected),
                 'has_more': offset + len(selected) < len(paths), 'next_offset': offset + len(selected)}}
         if operation == 'bt9_compare_source':
@@ -1029,25 +1148,16 @@ def _operation(operation, cancel, payload=None):
         if operation == 'bt9_result_config':
             directory = _read_result(args['path'])
             source = _result_source(directory)
+            if args.get('for_backtest') and _result_needs_review(source, cancel):
+                return {'migration_required': True}
             reference = _result_reference(directory)
             if reference:
                 source.setdefault('pbgui', {})['comparison_reference'] = reference
             return source
+        if operation == 'bt9_delete_results':
+            return _delete_results(body.get('paths'), cancel)
         if operation == 'bt9_delete_result':
-            with _LOCK, _storage_lock():
-                directory = _result(args['path'])
-                parts = directory.relative_to(_root('results')).parts
-                if len(parts) > 1:
-                    try:
-                        if _job_status(parts[1])[0] == 'running':
-                            raise HTTPException(409, 'Stop the PB9 job before deleting its results')
-                    except HTTPException as exc:
-                        if exc.status_code != 404:
-                            raise
-                trash = _root('trash')
-                ensure_private_directory(trash)
-                os.replace(directory, _safe(trash, 'result-' + uuid.uuid4().hex))
-                invalidate_result('v9', directory)
+            _delete_results([args['path']], cancel, single=True)
             return {'ok': True}
         if operation == 'bt9_clear_finished':
             count = 0
@@ -1083,7 +1193,7 @@ def _operation(operation, cancel, payload=None):
 
 async def _call(request, operation, args=None, *, body=False):
     """Keep requests under the same bounded, shutdown-owned PB9 executor."""
-    allowed = frozenset(args or {}) | ({'snapshot'} if operation == 'results' else set())
+    allowed = frozenset({'name', 'offset', 'limit', 'snapshot'} if operation == 'results' else (args or {}))
     return await _run(request, 'bt9_' + operation, args or {}, with_body=body, query=allowed)
 
 
@@ -1301,7 +1411,7 @@ async def prepare(request: Request, session: SessionToken = Depends(require_auth
 
 @router.post('/migrate-v8/preview')
 async def migrate_v8_preview(request: Request, session: SessionToken = Depends(require_auth)):
-    """Review the official conversion of a saved PB8 config or local result."""
+    """Review the conversion of a saved config or managed backtest result."""
     return await _call(request, 'migrate_preview', {'owner': session.user_id}, body=True)
 
 
@@ -1443,15 +1553,23 @@ async def delete_job(job: str, request: Request, session: SessionToken = Depends
 
 
 @router.get('/results')
-async def results(request: Request, name: str = '', offset: int = 0, limit: int = 100, session: SessionToken = Depends(require_auth)):
+async def results(request: Request, name: str = '', offset: int = 0, limit: int = 100, snapshot: str = '',
+                  session: SessionToken = Depends(require_auth)):
     """Page native results using the shared persistent result index."""
-    return await _call(request, 'results', {'name': name, 'offset': offset, 'limit': limit})
+    return await _call(request, 'results', {'name': name, 'offset': offset, 'limit': limit,
+                                            'snapshot': snapshot, 'owner': session.user_id})
 
 
 @router.post('/results/optimize-preset/build')
 async def build_result_optimize_preset(request: Request, session: SessionToken = Depends(require_auth)):
     """Keep native preset construction under the bounded PB9 request owner."""
     return await _call(request, 'result_optimize_preset', body=True)
+
+
+@router.post('/results/delete-batch')
+async def delete_results(request: Request, session: SessionToken = Depends(require_auth)):
+    """Delete a bounded batch under the same request owner as single deletes."""
+    return await _call(request, 'delete_results', body=True)
 
 
 @router.delete('/results')
@@ -1489,9 +1607,10 @@ async def result_price(path: str, request: Request, exchange: str = Query(...), 
 
 
 @router.get('/results/config')
-async def result_config(path: str, request: Request, session: SessionToken = Depends(require_auth)):
+async def result_config(path: str, request: Request, session: SessionToken = Depends(require_auth),
+                        for_backtest: bool = False):
     """Return the authored config for a deliberate rebacktest."""
-    return await _call(request, 'result_config', {'path': path})
+    return await _call(request, 'result_config', {'path': path, 'for_backtest': for_backtest})
 
 
 @router.get('/results/files')
@@ -1559,6 +1678,8 @@ async def shutdown():
     with _POLICY_LOCK:
         _QUEUE_SETTINGS_VIEW.clear()
     await _worker.stop()
+    with _snapshot_lock:
+        _result_snapshots.clear()
     _queue_index.close()
     with _LOCK:
         _drafts.clear()

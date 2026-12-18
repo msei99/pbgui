@@ -51,6 +51,34 @@ def poll_cloud(page):
         page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
 
 
+@pytest.mark.parametrize('cloud_page', ['v8', 'v9'], indirect=True)
+def test_approved_queue_status_updates_preserve_selection_and_disable_duplicate_start(cloud_page):
+    """Real Queue badges distinguish waiting/setup/computing through automatic polling."""
+    page, data, calls, _, _ = cloud_page
+    job = data['jobs'][0]
+    job.update(status='ready', lease_id=None, rental_state='none', execution_phase='waiting_capacity',
+               approved_start={'id': 'b' * 32}, start_error=None)
+    data['worker'] = None
+    data['queue']['paused'] = True
+    page.reload()
+    row = page.locator('tr[data-cloud-id="' + job['id'] + '"]')
+    page.wait_for_function("document.querySelector('#rows .badge')?.textContent === 'Waiting for GPU slot'")
+    assert row.locator('[title="Start"]').count() == 0
+    assert row.locator('[title="Stop"]').is_enabled()
+    row.locator('[title="Open log"]').click()
+    assert page.locator('#start-job').is_hidden()
+    for phase, expected in [('approval_required', 'Start approval required'),
+                            ('waiting_handover', 'Preparing same-GPU handover'),
+                            ('waiting_offer', 'Waiting for GPU offer'),
+                            ('provisioning', 'Setting up GPU rental'),
+                            ('optimizing', 'Optimizer running'), ('blocked', 'Start blocked')]:
+        job.update(execution_phase=phase, status='running' if phase == 'optimizing' else 'ready')
+        poll_cloud(page)
+        page.wait_for_function('(label)=>document.querySelector("#rows .badge")?.textContent === label', expected)
+        assert page.evaluate('state.cloudLogId') == job['id']
+    assert not any(method == 'POST' and url.endswith('/start') for method, url in calls)
+
+
 @pytest.mark.parametrize('entry', ['row', 'detail'])
 @pytest.mark.parametrize('accept', [False, True])
 def test_manual_single_job_start_reviews_costs_and_keeps_other_jobs_paused(cloud_page, entry, accept):

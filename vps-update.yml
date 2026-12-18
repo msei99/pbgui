@@ -21,18 +21,35 @@
         var: ansible_facts
       tags: debug,never
 
-    - name: update server
-      apt:
-        update_cache: yes
-        upgrade: dist
-        cache_valid_time: 0
-        autoremove: yes
-        autoclean: yes
-        clean: yes
-        force_apt_get: yes
-        lock_timeout: 300
+    - name: Install Linux updates with Ubuntu security mirror recovery
       become: yes
-      register: update_result
+      block:
+        - name: update server
+          apt:
+            update_cache: yes
+            upgrade: dist
+            cache_valid_time: 0
+            autoremove: yes
+            autoclean: yes
+            clean: yes
+            force_apt_get: yes
+            lock_timeout: 300
+          register: update_result
+      rescue:
+        - ansible.builtin.import_tasks: tasks/ubuntu_security_retry.yml
+
+    - name: Check remaining Linux updates before reboot
+      ansible.builtin.script:
+        cmd: "setup/refresh_package_status.py --pbgdir {{ (install_dir ~ '/pbgui') | quote }} --summary"
+        executable: /usr/bin/python3
+      register: package_probe
+      changed_when: false
+      when: not ansible_check_mode
+
+    - ansible.builtin.import_tasks: tasks/linux_update_verify.yml
+      vars:
+        package_check_dir: "{{ install_dir }}/pbgui"
+        package_update_become: true
 
     - name: clean apt package cache
       apt:
@@ -57,6 +74,7 @@
       when: reboot_required_file.stat.exists == true
 
     - name: Reboot if required
+      register: linux_reboot
       reboot:
         msg: "Rebooting machine in 5 seconds"
       when:
@@ -66,8 +84,9 @@
 
     - name: refresh monitor package status after Linux update and optional reboot
       ansible.builtin.script:
-        cmd: "setup/refresh_package_status.py --pbgdir {{ install_dir }}/pbgui"
+        cmd: "setup/refresh_package_status.py --pbgdir {{ (install_dir ~ '/pbgui') | quote }} --verify"
         executable: python3
+      when: not ansible_check_mode and linux_reboot is changed
       register: package_status_refresh
       changed_when: false
     

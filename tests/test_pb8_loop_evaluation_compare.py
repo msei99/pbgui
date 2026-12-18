@@ -2,6 +2,7 @@
 
 from javascript_checks import run_javascript
 from pathlib import Path
+import pytest
 
 
 def test_observer_summary_typed_progress_and_legacy_fallback():
@@ -41,7 +42,8 @@ assert.match(observerSummary(run,0,'observer_full_range'),/No complete Full Time
     assert result.returncode == 0, result.stdout + result.stderr
 
 
-def test_loop_comparison_ignores_stale_owner_and_result_responses():
+@pytest.mark.parametrize('runtime', ['v8', 'v9'])
+def test_loop_comparison_ignores_stale_owner_and_result_responses(runtime):
     """Late replies cannot overwrite a newer panel, run or comparison request."""
     root=Path(__file__).resolve().parents[1]
     source=(root/'frontend/v7_backtest.html').read_text()
@@ -49,7 +51,7 @@ def test_loop_comparison_ignores_stale_owner_and_result_responses():
     script=r"""
 const assert=browserAssert;
 let location={href:'http://pbgui.test/nested/api/backtest-v8/main_page?panel=results&result_loop='+'a'.repeat(32)+'&result_evaluation=observer_holdout&result_compare=1'};
-let window={location,addEventListener(){}},backtestEditorAdapter={isV8:true},API_BASE='/nested/api/backtest-v8';
+let window={location,addEventListener(){}},backtestEditorAdapter={version:'RUNTIME',isV8:'RUNTIME'==='v8'},API_BASE='/nested/api/backtest-v8';
 let _resultsLoadGeneration=0,_resultsEmptyRetryTimer=null,currentPanel='results',results=['old'];
 let nodes={'results-list':{textContent:''}},document={getElementById:id=>nodes[id]};
 let resolve,requests=0;
@@ -67,9 +69,10 @@ function toast(){throw Error('stale error shown');}
  location.href=location.href.replace('b'.repeat(32),'a'.repeat(32));first=loadLoopEvaluationResults(selection,'',{});_resultsLoadGeneration++;resolve({observer_jobs:[]});await first;
  for(const value of ['../secrets','a'.repeat(31)]){let url=new URL(location.href);url.searchParams.set('result_loop',value);assert.equal(loopEvaluationSelection(url),null);}
  let url=new URL(location.href);url.searchParams.set('result_evaluation','optimizer');assert.equal(loopEvaluationSelection(url),null);
- backtestEditorAdapter.isV8=false;assert.equal(loopEvaluationSelection(),null);
+ backtestEditorAdapter.isV8=false;backtestEditorAdapter.version='v7';assert.equal(loopEvaluationSelection(),null);
 })().catch(error=>{console.error(error);testResult.exitCode=1;});
 """
+    script=script.replace('RUNTIME',runtime).replace('backtest-v8','backtest-'+runtime).replace('optimize-v8','optimize-'+runtime)
     completed=run_javascript(['-e',script],cwd=root,capture_output=True,text=True,timeout=10)
     assert completed.returncode==0,completed.stdout+completed.stderr
 

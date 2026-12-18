@@ -63,6 +63,20 @@ def _decision_schema(active, record):
                     {'required': ['base_optimizer']}, {'required': ['optimizer_patch']}]}},
                 {'required': ['base_optimizer', 'optimizer_patch'], 'not': {'anyOf': [
                     {'required': ['config']}, {'required': ['overrides']}]}}]
+            from pb9_scoring_study import enabled as study_enabled, progress as study_progress
+            if study_enabled(record):
+                view = (evidence.get('optimizer_research') or {}).get('scoring_study') or study_progress(record)
+                slots = view['available_slots']
+                variant['properties']['experiment'] = {'type': 'object', 'properties': {
+                    'purpose': {'enum': ['explore', 'confirm']},
+                    'study_slot': {'type': 'string', **({'enum': [s['id'] for s in slots]} if slots else {})},
+                    'source_operation': {'type': ['string', 'null']}, 'budget_fraction': {'const': 1}},
+                    'required': ['purpose', 'study_slot', 'budget_fraction'], 'additionalProperties': False}
+                variant['properties']['base_optimizer'] = {'const': 'initial'}
+                variant['properties']['optimizer_patch'] = {'type': 'object', 'properties': {
+                    'scoring': {'type': 'array', 'items': {'type': 'object'}}},
+                    'required': ['scoring'], 'additionalProperties': False}
+                variant['required'] = ['reason', 'experiment']
         required.append('variants')
         if stage == 'evaluate':
             properties.update(winner_operation={'type': ['string', 'null'],

@@ -106,7 +106,7 @@ _DISPLAY_FIELDS = frozenset({
     'rubric', 'history', 'bootstrap', 'ai_calls', 'ai_tokens_reserved', 'ai_usd_reserved',
     'jev_usd_reserved', 'validation_count', 'holdout_used', 'deadline', 'rental_handover',
     'ai_pause', 'knowledge_summary', 'ai_evidence_status', 'bootstrap_evidence_preview',
-    'ai_preview', 'control_generation', 'gpu_replacements', 'gpu_replacement_id',
+    'ai_preview', 'control_generation', 'gpu_replacements', 'gpu_replacement_id', 'startup_watchdog', 'scoring_study', 'optimizer_trials',
     'initial_config', 'initial_overrides', 'interrupted_ai', 'pending_ai', 'settings', 'fingerprint',
     'jobs', 'observations', 'observer_jobs', 'observer_enabled', 'observer_holdouts',
     'training_exclusions', 'holdouts', 'final_holdout_policy', 'final_validation_status',
@@ -118,7 +118,7 @@ _DISPLAY_FIELDS = frozenset({
 
 _OVERVIEW_FIELDS = frozenset({
     'id', 'owner', 'status', 'phase', 'round', 'created_at', 'started_at', 'updated_at',
-    'deadline', 'settings', 'control_generation', 'reason', 'last_error',
+    'deadline', 'settings', 'control_generation', 'reason', 'last_error', 'startup_watchdog',
 })
 
 
@@ -194,6 +194,12 @@ class LoopStart(BaseModel):
     patience: int = Field(default=3, ge=1, le=100)
     jev_enabled: bool = True
     historical_advice: bool = True
+    research_mode: Literal['adaptive', 'scoring_study'] = 'adaptive'
+    study_combination_trials: int = Field(default=3, ge=1, le=30, strict=True)
+    study_finalists: int = Field(default=2, ge=1, le=5, strict=True)
+    study_repetitions: int = Field(default=3, ge=2, le=10, strict=True)
+    auto_startup_replacement: bool = False
+    startup_replacement_limit: int = Field(default=5, ge=1, le=5, strict=True)
     decision_timeout_seconds: float | None = Field(default=None, gt=0, le=604800, allow_inf_nan=False)
     model_call_timeout_seconds: float | None = Field(default=None, gt=0, le=604800, allow_inf_nan=False)
     ai_decision_token_limit: int | None = Field(default=None, gt=0, le=10**12)
@@ -208,8 +214,13 @@ class LoopStart(BaseModel):
         field = {'iters': self.run_iters, 'proxy': self.run_proxy, 'hours': self.run_hours}
         if self.max_rounds > self.max_runs:
             raise ValueError('Maximum completed rounds cannot exceed maximum optimizer attempts')
+        if self.research_mode == 'scoring_study' and (self.execution == 'cpu' or self.parallel != 1
+                or self.scenario_enabled or self.strategy_enabled or self.run_limit_mode == 'hours'):
+            raise ValueError('Scoring comparison requires GPU/Vast, parallel=1, fixed strategy/windows and a fixed candidate budget')
         if self.max_total_rental_budget_usd is not None and self.execution != 'vast':
             raise ValueError('A total rental budget applies only to Vast.ai Loops')
+        if self.auto_startup_replacement and self.execution != 'vast':
+            raise ValueError('Automatic startup replacement applies only to Vast.ai Loops')
         if self.run_limit_mode != 'config' and field[self.run_limit_mode] is None:
             raise ValueError('Specify the chosen per-run limit')
         if self.run_limit_mode == 'proxy' and self.execution == 'cpu':
@@ -337,6 +348,20 @@ class LoopRebaseline(LoopContinue):
     preview_digest: str | None = Field(default=None, pattern=r'^[a-f0-9]{64}$')
 
 
+class LoopConfirm(BaseModel):
+    """Review explicit settings and fresh limits for an owned confirmation-only child."""
+    model_config = ConfigDict(extra='forbid')
+    operations: list[str] = Field(min_length=1, max_length=8)
+    total_trials: int = Field(default=3, ge=2, le=20, strict=True)
+    max_attempts: int | None = Field(default=None, ge=1, le=200, strict=True)
+    max_validations: int | None = Field(default=None, ge=1, le=1000, strict=True)
+    hours: float = Field(ge=.1, le=168, allow_inf_nan=False)
+    total_rental_budget_usd: float | None = Field(default=None, ge=.1, le=1000, allow_inf_nan=False)
+    selection: dict = Field(default_factory=dict)
+    preview_digest: str | None = Field(default=None, pattern=r'^[a-f0-9]{64}$')
+    authorization: bool = Field(default=False, strict=True)
+
+
 class LoopOptimizerEngine:
     """Share loop routes with independent runtime, lifecycle and owner-scoped state."""
 
@@ -357,6 +382,7 @@ class LoopOptimizerEngine:
         self.Literal = Literal
         self.LoopAIPause = LoopAIPause
         self.LoopAction = LoopAction
+        self.LoopConfirm = LoopConfirm
         self.LoopContinue = LoopContinue
         self.LoopController = LoopController
         self.LoopDeepSearch = LoopDeepSearch
@@ -428,6 +454,7 @@ class LoopOptimizerEngine:
         self.router.get('')(self.list_loops)
         self.router.post('', status_code=201)(self.start_loop)
         self.router.post('/sources')(self.loop_source)
+        self.router.post('/study-preview')(self.study_preview)
         self.router.get('/configs')(self.loop_configs)
         self.router.put('/configs/{name}')(self.save_loop_config)
         self.router.delete('/configs/{name}')(self.delete_loop_config)
@@ -458,6 +485,8 @@ class LoopOptimizerEngine:
         self.router.post('/{loop_id}/handover')(self.handover_loop)
         self.router.post('/{loop_id}/ai-preview')(self.ai_execution_preview)
         self.router.post('/{loop_id}/continue')(self.continue_loop)
+        self.router.post('/{loop_id}/confirmation-preview')(self.confirmation_preview)
+        self.router.post('/{loop_id}/confirmations')(self.queue_confirmations)
         self.router.post('/{loop_id}/rebaseline-preview')(self.rebaseline_preview)
         self.router.post('/{loop_id}/rebaseline')(self.rebaseline_loop)
         self.router.post('/{loop_id}/retry-holdout')(self.retry_holdout)
@@ -490,8 +519,10 @@ class LoopOptimizerEngine:
                         rows.append((cached[1], cached[2]))
                         continue
                 row = store.read(owner, path.stem, fields=self._OVERVIEW_FIELDS,
-                                 settings_fields={'config_name', 'loop_name', 'execution'})
-                value = {name: value for name, value in row.items() if name not in {'owner', '_view_revision'}} | {
+                                 settings_fields={'config_name', 'loop_name', 'execution', 'auto_startup_replacement', 'startup_replacement_limit'})
+                from pb8_loop_startup_watchdog import projection as startup_projection
+                value = {name: value for name, value in row.items() if name not in {'owner', '_view_revision', 'startup_watchdog'}} | {
+                    'startup_watchdog': startup_projection(row),
                     'view_revision': row['_view_revision'], 'summary_only': True,
                     'name': row['settings'].get('loop_name') or row['settings']['config_name'],
                     'ended': row['status'] in self.TERMINAL, 'deletable': False,
@@ -759,6 +790,8 @@ class LoopOptimizerEngine:
         best = row.get('best')
         from pb8_loop_observer import observer_selections, observer_summaries
         from pb9_loop_rebaseline import eligible as rebaseline_eligible
+        from pb8_loop_startup_watchdog import projection as startup_projection
+        from pb9_scoring_study import progress as study_progress
         return {key: row.get(key) for key in ('id', 'status', 'phase', 'round', 'created_at', 'started_at', 'updated_at', 'reason',
                 'last_error', 'failure', 'termination_details', 'fingerprint_check', 'holdout_retryable', 'stop_reason', 'continuation', 'interpretation', 'rubric', 'history', 'bootstrap', 'ai_calls', 'ai_tokens_reserved',
                 'ai_usd_reserved', 'jev_usd_reserved', 'validation_count', 'holdout_used', 'deadline', 'rental_handover',
@@ -766,6 +799,8 @@ class LoopOptimizerEngine:
                 'optimizer_research_version', 'optimizer_assessment', 'validation_recovery', 'decision_repair',
                 'native_training_version', 'native_training_round', 'native_training_summary', 'native_training_retry', 'native_training_fallback')} | {
             'gpu_replacement': self._replacement_projection(row),
+            'startup_watchdog': startup_projection(row),
+            'scoring_study': study_progress(row),
             'initial_snapshot_digest': self.digest({'config': row['initial_config'], 'overrides': row['initial_overrides']}),
             'name': row['settings'].get('loop_name') or row['settings']['config_name'],
             'has_interrupted_ai': bool(row.get('interrupted_ai') or (row['status'] == 'paused' and row.get('pending_ai'))),
@@ -842,6 +877,7 @@ class LoopOptimizerEngine:
             return self.JSONResponse({'configs': configs, 'config_name': selected_name, 'config_defaults': defaults, 'missing_config': missing,
                                  'bundle_digest': self.digest({'config': bundle['config'], 'override_configs': bundle.get('override_configs') or {}}) if bundle else None,
                                  'gpu_available': gpu_available, 'gpu_reason': gpu_reason,
+                                 'scoring_study_supported': self.profile.native,
                                  'vast': vast, 'vast_connected': VastCredentialStore(queue.root).metadata().get('configured', False),
                                  'presets': sorted(self.PRESETS)}, headers={'Cache-Control': 'no-store'})
         except Exception as exc:
@@ -974,7 +1010,30 @@ class LoopOptimizerEngine:
     def _definition_projection(self, row):
         """Return editor settings, source identity and defaults without raw configs."""
         return {key: row[key] for key in ('name', 'revision', 'created_at', 'updated_at', 'settings', 'source')} | {
-            'config_defaults': self.config_defaults(row['bundle']['config']), 'bundle_digest': self.digest(row['bundle'])}
+            'config_defaults': self.config_defaults(row['bundle']['config']), 'bundle_digest': self.digest(row['bundle']),
+            'scoring_study_preview': self._study_preview(row['settings'], row['bundle'])}
+
+    def _study_preview(self, settings, bundle):
+        """Read native metadata only for explicit PB9 study drafts."""
+        if settings.get('research_mode') != 'scoring_study':
+            return None
+        if not self.profile.native:
+            raise ValueError('Scoring comparison is supported for PB9 only')
+        from pb9_scoring_study import preview
+        return preview(settings, bundle['config'], bundle.get('override_configs') or {}, self.profile.api().native.metadata())
+
+    async def study_preview(self, body: LoopDefinitionSave, session: SessionToken = Depends(require_auth)):
+        """Review a source-bound study without saving, allocating jobs or renting."""
+        try:
+            bundle, name, _, _ = await self.owned_thread(self._source_bundle, body.source, session)
+            if body.source_digest and body.source_digest != self.digest(bundle):
+                raise self.HTTPException(409, 'Starting snapshot changed; reopen this Loop draft')
+            settings = self.LoopStart.model_validate(dict(body.settings, config_name=name,
+                provider='chatgpt', model='study-preview')).model_dump()
+            result = await self.owned_thread(self._study_preview, settings, bundle)
+            return self.JSONResponse({'study': result}, headers={'Cache-Control': 'no-store'})
+        except Exception as exc:
+            raise self._error(exc) from exc
 
     async def loop_source(self, body: LoopSource, session: SessionToken = Depends(require_auth)):
         """Open an unsaved loop draft from the selected native snapshot."""
@@ -991,7 +1050,8 @@ class LoopOptimizerEngine:
         """List named loop definitions belonging to the signed-in owner."""
         try:
             rows = await self.asyncio.to_thread(self._controller.store.definitions, self._owner(session))
-            return self.JSONResponse({'configs': [self._definition_projection(row) for row in rows]}, headers={'Cache-Control': 'no-store'})
+            projected = await self.owned_thread(lambda: [self._definition_projection(row) for row in rows])
+            return self.JSONResponse({'configs': projected}, headers={'Cache-Control': 'no-store'})
         except Exception as exc:
             raise self._error(exc) from exc
 
@@ -1013,12 +1073,19 @@ class LoopOptimizerEngine:
                     raise ValueError('Loop duration and concurrency must fit Rental & Automation')
             owner = self._owner(session)
             prepared = None
+            prepared_study = None
             if body.queue_id:
                 waiting = await self.asyncio.to_thread(self._controller.store.read, owner, body.queue_id)
                 if waiting['status'] != 'queued' or waiting['jobs']:
                     raise ValueError('Only a waiting loop can be edited; this run has already started')
+                if (waiting.get('scoring_study') or {}).get('kind')=='confirmations':
+                    raise ValueError('Confirmation inputs and limits are fixed; prepare a newly reviewed follow-up')
                 prepared = await self.asyncio.to_thread(self._controller.backend.initial, config_name, validated, bundle)
-            row = await self.asyncio.to_thread(self._controller.store.save_definition, owner, name, validated, bundle, source, body.revision)
+                if validated.get('research_mode') == 'scoring_study':
+                    from pb9_scoring_study import build
+                    native_meta = await self.owned_thread(self.profile.api().native.metadata)
+                    prepared_study = build(validated, prepared[0], prepared[1], native_meta)
+            row = await self.owned_thread(self._controller.store.save_definition, owner, name, validated, bundle, source, body.revision)
             if body.queue_id:
                 def refresh(current):
                     if current['status'] != 'queued' or current['jobs'] or current['control_generation'] != waiting['control_generation']:
@@ -1026,10 +1093,17 @@ class LoopOptimizerEngine:
                     current['settings'] = dict(current['settings'], **validated, loop_name=name, definition_name=name, source=source)
                     config, overrides, fingerprint, holdouts, comparison = prepared
                     current.update(initial_config=config, initial_overrides=overrides, fingerprint=fingerprint, holdouts=holdouts, comparison=comparison)
+                    if prepared_study:
+                        from pb9_scoring_study import CRITERIA
+                        current['scoring_study'] = self.copy.deepcopy(prepared_study)
+                        current['optimizer_assessment'] = {'criteria': self.copy.deepcopy(CRITERIA), 'groups': [], 'recommendations': []}
+                    else:
+                        current.pop('scoring_study', None)
                     current.pop('worker_runtime', None)
                     current['control_generation'] += 1
                 await self.asyncio.to_thread(self._controller.store.update, owner, body.queue_id, refresh)
-            return self.JSONResponse(self._definition_projection(row), headers={'Cache-Control': 'no-store'})
+            projected = await self.owned_thread(self._definition_projection, row)
+            return self.JSONResponse(projected, headers={'Cache-Control': 'no-store'})
         except Exception as exc:
             raise self._error(exc) from exc
 
@@ -1697,6 +1771,18 @@ class LoopOptimizerEngine:
                 await self._controller.ai.preflight(owner, settings)
                 bundle = {'config': waiting['initial_config'], 'override_configs': waiting['initial_overrides']}
                 config, overrides, fingerprint, holdouts, comparison = await self.asyncio.to_thread(self._controller.backend.initial, settings['config_name'], settings, bundle)
+                if (waiting.get('scoring_study') or {}).get('kind')=='confirmations':
+                    from pb9_scoring_confirmation import retained_digest
+                    from pb9_scoring_study import frozen
+                    from pb8_loop_store import apply_run_limit
+                    from pb8_loop_fingerprint import comparable
+                    retained_digest(waiting)
+                    if (not comparable(fingerprint,waiting['fingerprint'])
+                            or frozen(apply_run_limit(settings,config),overrides)!=waiting['scoring_study']['frozen_digest']
+                            or comparison!=waiting['comparison']):
+                        raise ValueError('Confirmation inputs changed since review; no historical trials can be reused')
+                    # Native preparation must not rewrite the reviewed source or exclusions.
+                    config=waiting['initial_config'];overrides=waiting['initial_overrides']
                 exclusions = self.copy.deepcopy(holdouts)
                 used = self._controller.store.knowledge(owner)['used_holdouts']
                 holdouts = [window for window in holdouts if not any(item.get('start_date', '') <= window['end_date'] and window['start_date'] <= item.get('end_date', '') for item in used)]
@@ -1793,12 +1879,44 @@ class LoopOptimizerEngine:
         except Exception as exc:
             raise self._error(exc) from exc
 
+    async def _confirmation_prepared(self, loop_id, body, session=None, *, owner=None):
+        """One owned, joined read path shared by UI previews and approved AI proposals."""
+        if not self.profile.native:
+            raise ValueError('Scoring confirmations are available for PB9 only')
+        if not set(body.selection) <= {'provider','model','profile','effort','service_tier'}:
+            raise ValueError('Invalid shared AI selection')
+        from pb9_scoring_confirmation import prepare
+        return await self.owned_thread(prepare,self._controller,owner or self._owner(session),loop_id,body)
+
+    async def confirmation_preview(self, loop_id: str, body: LoopConfirm, session: SessionToken = Depends(require_auth)):
+        """Review historical credit and new limits without creating work or renting."""
+        try:
+            prepared=await self._confirmation_prepared(loop_id,body,session)
+            return self.JSONResponse(prepared['preview'],headers={'Cache-Control':'no-store'})
+        except Exception as exc:
+            raise self._error(exc) from exc
+
+    async def queue_confirmations(self, loop_id: str, body: LoopConfirm, session: SessionToken = Depends(require_auth)):
+        """Queue the explicitly reviewed child; starting remains a separate action."""
+        try:
+            if not body.authorization or not body.preview_digest:
+                raise ValueError('Review and authorize a confirmation preview first')
+            prepared=await self._confirmation_prepared(loop_id,body,session)
+            await self._controller.ai.preflight(self._owner(session),prepared['settings'])
+            from pb9_scoring_confirmation import create
+            child=await self.owned_thread(create,self._controller,self._owner(session),prepared,body.preview_digest)
+            return self.JSONResponse(self.projection(child),status_code=201,headers={'Cache-Control':'no-store'})
+        except Exception as exc:
+            raise self._error(exc) from exc
+
     async def _rebaseline_prepared(self, loop_id, body, session):
         """Validate one owner, the selected local runtime and fresh resource limits."""
         if not self.profile.native:
             raise ValueError('Re-baseline is available for local PB9 GPU Loops')
         owner = self._owner(session)
         parent = await self.asyncio.to_thread(self._controller.store.read,owner,loop_id)
+        if parent.get('scoring_study'):
+            raise ValueError('Scoring studies retain their reviewed experiment plan; create a newly reviewed definition to re-baseline')
         if not set(body.selection) <= {'provider','model','profile','effort','service_tier'}:
             raise ValueError('Invalid shared AI selection')
         raw = {key:value for key,value in parent['settings'].items() if key in self.LoopStart.model_fields and key != 'authorization'}
@@ -1845,6 +1963,8 @@ class LoopOptimizerEngine:
             if not set(body.selection) <= {'provider', 'model', 'profile', 'effort', 'service_tier'}:
                 raise ValueError('Invalid shared AI selection')
             row = await self.asyncio.to_thread(self._controller.store.read, self._owner(session), loop_id)
+            if row.get('scoring_study'):
+                raise ValueError('Create a newly reviewed definition from the recommended optimizer settings; use Adaptive search for the subsequent bounds search')
             checkpoint = row.get('best')
             if body.round is not None:
                 history = next((entry for entry in row['history'] if entry['round'] == body.round), {})

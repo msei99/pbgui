@@ -28,7 +28,7 @@ import urllib.request
 
 from file_lock import advisory_file_lock
 from vast_snapshot import bounded_lock, snapshot_method, snapshot_import, check_work
-from secure_files import atomic_write_private_text, ensure_private_directory
+from secure_files import atomic_write_private_text, ensure_private_directory, read_regular_file_nofollow
 from vast_jobs import PROJECT, JobStore, digest, write_json, job_id
 from vast_provider import NoRedirect, VastClient, VastError, positive_id
 from setup.vast_gpu_benchmark.cloud_worker import safe_path
@@ -314,20 +314,46 @@ class WorkerConnection:
 
     def native_convergence_snapshot(self) -> dict:
         """Read PB9 objectives and their counter from the same result prefix."""
+        checkpoint_path = self.directory / 'native-convergence-checkpoint.json'
+        with bounded_lock(checkpoint_path, timeout=35, check=check_work):
+            checkpoint = None
+            if checkpoint_path.exists():
+                if checkpoint_path.stat().st_size > 16 * 1024**2:
+                    raise VastError('Native convergence checkpoint exceeds its limit')
+                try:
+                    saved = json.loads(read_regular_file_nofollow(checkpoint_path, self.store.root))
+                    if saved.get('lease_id') == self.lease_id and saved.get('remote_root') == self.remote_root:
+                        checkpoint = saved.get('checkpoint')
+                except (ValueError, AttributeError):
+                    # A fresh scan receives a new source epoch, so stale quality
+                    # history cannot trigger a stop after private-cache recovery.
+                    checkpoint = None
+            result = self._native_convergence_chunk(checkpoint)
+            saved = {'lease_id': self.lease_id, 'remote_root': self.remote_root,
+                     'checkpoint': result.pop('checkpoint')}
+            atomic_write_private_text(checkpoint_path, json.dumps(saved, allow_nan=False, indent=4) + '\n')
+            return result
+
+    def _native_convergence_chunk(self, checkpoint) -> dict:
+        """Bound one read pass; exchange only private checkpoint state over stdin."""
         import inspect
         from vast_native_snapshot import native_result_snapshot
         script = inspect.getsource(native_result_snapshot) + (
-            '\nimport json,pathlib\n'
+            '\nimport json,pathlib,sys\n'
             'root=pathlib.Path(' + repr(self.remote_root) + ')/"output"\n'
             'files=list(root.glob("optimize_results/*/all_results.bin"))\n'
             'assert len(files)==1\n'
-            'print(json.dumps(native_result_snapshot(files[0]),allow_nan=False))\n'
+            'checkpoint=json.load(sys.stdin)\n'
+            'print(json.dumps(native_result_snapshot(files[0],checkpoint,incremental=True),allow_nan=False))\n'
         )
-        raw = self.command('/usr/local/bin/python -c ' + shlex.quote(script), timeout=60,
-                           max_output=16 * 1024 * 1024)
+        with tempfile.TemporaryFile() as input_stream:
+            input_stream.write(json.dumps(checkpoint, allow_nan=False).encode())
+            input_stream.seek(0)
+            raw = self.command('/usr/local/bin/python -c ' + shlex.quote(script), timeout=30,
+                               stdin=input_stream, max_output=16 * 1024 * 1024)
         try:
             result = json.loads(raw)
-            if (not isinstance(result, dict) or set(result) != {'basis', 'exact_completed', 'points'}
+            if (not isinstance(result, dict) or set(result) != {'basis', 'exact_completed', 'points', 'source_id', 'scan', 'checkpoint'}
                     or result['basis'] != 'native_records_v1' or type(result['exact_completed']) is not int
                     or not 0 <= result['exact_completed'] <= 2**53 - 1
                     or not isinstance(result['points'], list) or len(result['points']) > 100_000):
@@ -337,6 +363,19 @@ class WorkerConnection:
                    or any(type(value) not in (int, float) or not math.isfinite(value) for value in point)
                    for point in result['points']):
                 raise ValueError('Invalid result objectives')
+            scan, saved = result['scan'], result['checkpoint']
+            if (not isinstance(scan, dict) or type(scan.get('complete')) is not bool
+                    or any(type(scan.get(key)) is not int or scan[key] < 0 for key in ('offset', 'target_bytes'))
+                    or scan['offset'] > scan['target_bytes']
+                    or not isinstance(result['source_id'], str)
+                    or not re.fullmatch('[0-9a-f]{32}', result['source_id'])
+                    or not isinstance(saved, dict) or saved.get('version') != 1
+                    or saved.get('source_id') != result['source_id']
+                    or saved.get('offset') != scan['offset']
+                    or saved.get('observed_size') != scan['target_bytes']
+                    or saved.get('count') != result['exact_completed']
+                    or saved.get('points') != result['points']):
+                raise ValueError('Invalid native checkpoint evidence')
             return result
         except (KeyError, TypeError, ValueError):
             raise VastError('Invalid coherent PB9 convergence snapshot') from None

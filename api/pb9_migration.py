@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+from contextlib import nullcontext
 import hashlib
 import json
 import os
@@ -15,7 +16,8 @@ import uuid
 from fastapi import HTTPException
 from file_lock import advisory_file_lock
 from pb9_config import migrate_pb8_config_to_pb9
-from pb9_config_helper import _HelperError, check_migration_input, migration_file_references
+from pb9_config_helper import (_HelperError, check_migration_input, incompatible_pb9_layout,
+                               migration_file_references)
 
 SERVICE = 'PB9Config'  # Shared Tier-3 config log owner.
 _LIMIT = 1024 * 1024 - 8192
@@ -51,7 +53,7 @@ def _read(path, root, *, decode=True, limit=_LIMIT):
                 break
             raw.extend(chunk)
         if len(raw) > limit:
-            raise HTTPException(413, 'PB8 migration file exceeds its size limit')
+            raise HTTPException(413, 'Migration file exceeds its size limit')
         if not decode:
             return bytes(raw)
         value = json.loads(raw, parse_constant=lambda _: (_ for _ in ()).throw(ValueError('nonfinite')))
@@ -59,7 +61,7 @@ def _read(path, root, *, decode=True, limit=_LIMIT):
     except HTTPException:
         raise
     except (OSError, ValueError, UnicodeError, RecursionError) as exc:
-        raise HTTPException(422, 'PB8 source must contain regular JSON files without symbolic links') from exc
+        raise HTTPException(422, 'Migration source must contain regular JSON files without symbolic links') from exc
     finally:
         for descriptor in reversed(descriptors):
             os.close(descriptor)
@@ -68,7 +70,7 @@ def _read(path, root, *, decode=True, limit=_LIMIT):
 def _clean(value, depth=0):
     """Remove GUI/result helper metadata from the disposable migration copy only."""
     if depth > 64:
-        raise HTTPException(422, 'PB8 migration source nesting exceeds 64 levels')
+        raise HTTPException(422, 'Migration source nesting exceeds 64 levels')
     if isinstance(value, dict):
         return {key: _clean(item, depth + 1) for key, item in value.items() if key not in _METADATA and key != 'base_config_path'}
     if isinstance(value, list):
@@ -99,26 +101,42 @@ def _optimize_source(kind, value, generation='pb8'):
 
 
 def source_snapshot(selection, *, with_preferences=False, target='backtest'):
-    """Resolve one saved config or local PB8 result through the existing PB8 boundaries."""
+    """Resolve one saved config or managed result through its generation's reader."""
     from api import backtest_v8 as pb8
     if target not in _TARGETS:
         raise HTTPException(422, 'Unknown PB9 migration target')
     if (not isinstance(selection, dict) or not {'source_type', 'source'} <= set(selection)
             or set(selection) - {'source_type', 'source', 'source_generation', 'migration_options'}
             or not isinstance(selection['source'], str)):
-        raise HTTPException(422, 'Select a saved PB8 config or local PB8 result')
+        raise HTTPException(422, 'Select a saved config or a supported backtest result')
     kind, value = selection['source_type'], selection['source']
     generation = selection.get('source_generation', 'pb8')
-    if generation not in {'pb8', 'pb9'} or generation == 'pb9' and kind != 'config':
-        raise HTTPException(422, 'Select a saved PB8 source or a saved PB9 config')
+    pb9_result = generation == 'pb9' and target == 'backtest' and kind == 'result'
+    if generation not in ('pb8', 'pb9') or (generation == 'pb9' and kind != 'config' and not pb9_result):
+        raise HTTPException(422, 'Select a supported saved config or backtest result')
     lock = None
     if target == 'optimize':
         path, root, name, lock = _optimize_source(kind, value, generation)
     elif generation == 'pb9':
         from api import backtest_v9
-        name = backtest_v9._name(value)
-        root = backtest_v9._root('configs')
-        path = backtest_v9._safe(root, name + '.json')
+        if pb9_result:
+            directory = backtest_v9._read_result(value)
+            path = backtest_v9._result_source_path(directory)
+            root = backtest_v9._root('results')
+            if directory.is_relative_to(root):
+                name = next(iter(directory.relative_to(root).parts), 'backtest')
+            else:
+                from api.backtest_v7 import _archives_dir
+                root = Path(_archives_dir()).absolute()
+                name = directory.parent.parent.name
+            lock = nullcontext  # Never create a lock file in an archive or result.
+        else:
+            name = backtest_v9._name(value)
+            root = backtest_v9._root('configs')
+            path = backtest_v9._cfg_path(name)
+            if not path.exists():
+                path = backtest_v9._safe(root, name + '.json')
+            lock = backtest_v9._storage_lock
     elif kind == 'config':
         name = pb8._validate_name(value)
         path = pb8._config_file(name)
@@ -130,12 +148,14 @@ def source_snapshot(selection, *, with_preferences=False, target='backtest'):
                      if (directory / name).exists()), directory / 'config.json')
         name = directory.relative_to(root.resolve()).parts[0]
     else:
-        raise HTTPException(422, 'Select a saved PB8 config or local PB8 result')
+        raise HTTPException(422, 'Select a saved config or a supported backtest result')
     if not root.is_dir():
-        raise HTTPException(404, 'PB8 source not found')
-    # Same writer lock as PB8 config persistence, without its recovery/write path.
+        raise HTTPException(404, 'Migration source not found')
+    # Use the source writer's lock for saved configs, without its recovery/write path.
     with (lock() if lock is not None else advisory_file_lock(root / '.write')):
         document, raw = _read(path, root)
+        if pb9_result:
+            document = backtest_v9._result_config_view(document)
         preferences = {}
         if with_preferences:
             from pb9_gui_preferences import backtest_preferences
@@ -146,12 +166,14 @@ def source_snapshot(selection, *, with_preferences=False, target='backtest'):
                 raise HTTPException(422, str(exc)) from None
         config = _clean(document)
         if not isinstance(config, dict):
-            raise HTTPException(422, 'Expected a PB8 config object')
+            raise HTTPException(422, 'Expected a configuration object')
         if target == 'optimize' and kind == 'pareto':
             config = {key: config[key] for key in _AUTHORED_SECTIONS if key in config}
         files, originals = {}, {path.name: raw}
         try:
             pending = migration_file_references(config)
+            if pending and pb9_result:
+                raise HTTPException(422, 'PB9 result migration requires inline coin lists and overrides')
             while pending:
                 filename = pending.pop()
                 if filename in files:
@@ -161,7 +183,7 @@ def source_snapshot(selection, *, with_preferences=False, target='backtest'):
                 payload, original = _read(path.parent / filename, root)
                 originals[filename] = original
                 if sum(map(len, originals.values())) > _LIMIT:
-                    raise HTTPException(413, 'PB8 migration bundle exceeds 1 MiB')
+                    raise HTTPException(413, 'Migration bundle exceeds 1 MiB')
                 files[filename] = _clean(payload)
                 pending.update(migration_file_references(files[filename]) - files.keys())
             bundle = {'config': config, 'files': files}
@@ -177,13 +199,17 @@ def source_snapshot(selection, *, with_preferences=False, target='backtest'):
             raise HTTPException(422, message) from None
     fingerprint = hashlib.sha256(json.dumps({name: hashlib.sha256(raw).hexdigest() for name, raw in sorted(originals.items())}).encode()).hexdigest()
     name = re.sub(r'[^A-Za-z0-9_. -]', '_', str(name)).strip(' ._') or target
-    result = (bundle, fingerprint, name[:112] + '_v9')
+    suffix = '_migrated' if generation == 'pb9' and target == 'backtest' and name.lower().endswith('_v9') else '_v9'
+    result = (bundle, fingerprint, name[:min(112, 120 - len(suffix))] + suffix)
     return (*result, preferences) if with_preferences else result
 
 
 def preview(body, owner, paths, cancel, target='backtest'):
     """Create a bounded owner-bound proposal, never a saved config or queue job."""
     bundle, fingerprint, name, preferences = source_snapshot(body, with_preferences=True, target=target)
+    if (target == 'backtest' and body.get('source_generation') == 'pb9'
+            and incompatible_pb9_layout(bundle['config'])):
+        bundle['review_backtest_risk'] = True
     native = migrate_pb8_config_to_pb9(bundle, paths['pb9dir'], paths['pb9venv'],
               {key: value for key, value in paths.items() if not key.startswith('pb9')}, cancel_event=cancel)
     proposal = native['migration']
@@ -230,7 +256,8 @@ def reviewed(body, owner, runtime, target='backtest'):
         raise HTTPException(404, 'Migration review expired or not owned by this user')
     _, fingerprint, _ = source_snapshot(item['selection'], target=target)
     if fingerprint != item['fingerprint']:
-        raise HTTPException(409, 'PB8 source changed; create a new migration preview')
+        generation = item['selection'].get('source_generation', 'pb8').upper()
+        raise HTTPException(409, f'{generation} source changed; create a new migration preview')
     if any(item['source'].get(key) != runtime.get(key) for key in ('commit', 'config_schema', 'package_version')):
         raise HTTPException(409, 'PB9 converter changed; create a new migration preview')
     if item.get('comparison_reference'):

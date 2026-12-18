@@ -332,8 +332,12 @@ class LoopBackend:
             if not operation or operation.get('successor') != job['operation']:
                 raise ValueError('Only the reserved GPU replacement successor may be prepared')
             self.verify_replacement_input(record, job)
+        from pb9_scoring_study import validate_job
+        validate_job(record, job)
         validate_hsl_policy(record, config, overrides)
         if job['kind'] in {'optimizer', 'baseline', 'validation'}:
+            from ai_loop_search_constraints import validate_search_constraints
+            validate_search_constraints(record['settings'], config)
             from ai_loop_search_limits import exposure_ceiling, validate_exposure_ceiling
             validate_exposure_ceiling(config, exposure_ceiling(record['settings']))
         if job['kind'] == 'optimizer':

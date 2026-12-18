@@ -237,6 +237,14 @@ def source_job(record, operation):
     source = next((job for job in record.get('jobs', []) if job.get('kind') == 'optimizer'
                    and job.get('operation') == operation and job.get('research')), None)
     if source is None:
+        reference=(record.get('scoring_study') or {}).get('reference_sources',{}).get(operation)
+        trial=(record.get('scoring_study') or {}).get('reference_trials',{}).get(operation)
+        if reference and trial:
+            config=copy.deepcopy(record['initial_config']);config['optimize']['scoring']=copy.deepcopy(reference['scoring'])
+            source={'operation':operation,'kind':'optimizer','config':config,'overrides':copy.deepcopy(record['initial_overrides']),
+                    'research':{k:copy.deepcopy(trial[k]) for k in ('purpose','signature','budget') if k in trial},
+                    'research_verification':{'status':'verified'}}
+    if source is None:
         raise ValueError('Research repetition requires an owned optimizer source_operation')
     return source
 
@@ -259,11 +267,15 @@ def source_config(record, source):
 def resolve_variant(record, variant):
     """Historical inputs remain readable, but cannot authorize another unchanged trial."""
     if enabled(record) and isinstance(variant, dict):
+        from pb9_scoring_study import enabled as study_enabled
+        study = study_enabled(record)
         experiment = variant.get('experiment') or {}
-        if isinstance(experiment, dict) and experiment.get('purpose') in {'replicate', 'confirm'}:
+        if not study and isinstance(experiment, dict) and experiment.get('purpose') in {'replicate', 'confirm'}:
             raise ValueError('Replicate and confirm experiments are forbidden; provide a changed complete optimizer config at the fixed user budget')
         if 'optimizer_patch' in variant or 'base_optimizer' in variant:
             patch = variant.get('optimizer_patch')
+            if study and (variant.get('base_optimizer') != 'initial' or not isinstance(patch, dict) or set(patch) != {'scoring'}):
+                raise ValueError('Scoring study patches use initial and replace only scoring')
             if ('config' in variant or 'overrides' in variant or not isinstance(patch, dict) or not patch
                     or set(patch) - {'bounds', 'limits', 'scoring'}):
                 raise ValueError('Optimizer patch accepts only bounds, limits and scoring; omit config and overrides')
@@ -338,6 +350,12 @@ def _merge_bounds(original, patch):
 
 def patch_contract(record, references, research=None):
     """Offer one bounded source identity and exact control paths, never seed/worker data."""
+    from pb9_scoring_study import enabled as study_enabled
+    if study_enabled(record):
+        return {'version': 3, 'preferred_variant': {'base_optimizer': 'initial',
+                'optimizer_patch': {'scoring': 'Complete scoring list from an available study slot'}},
+                'source_controls': {'scoring': '/data/initial_config/optimize/scoring'},
+                'rules': 'Only scoring may change. Use the available study_slot and purpose. Confirmation is allowed only in planned slots; all budgets and other inputs remain fixed.'}
     from pb8_loop_planning import planning_context
     planning = planning_context(record, research)
     base = planning.get('reference_operation', 'initial')
@@ -379,6 +397,9 @@ def experiment_plan(record, config, overrides, experiment=None):
             and config.get('optimize', {}).get('iters') != record['initial_config'].get('optimize', {}).get('iters')):
         raise ValueError('The user-configured per-run iteration budget is fixed')
     config = apply_run_limit(record['settings'], config)
+    from pb9_scoring_study import enabled as study_enabled, validate_experiment
+    if study_enabled(record):
+        return validate_experiment(record, config, overrides, experiment)
     metrics = [entry['metric'] for entry in _scoring(config)]
     if len(metrics) != len(set(metrics)):
         raise ValueError('PB8 removes repeated scoring metrics even with different reducers; use distinct metrics')
@@ -434,7 +455,8 @@ def trial_records(record, observations=(), criteria=None, report_loader=None, re
     """Store report identities/catalogues and a small cache for the current criteria."""
     criteria = criteria if criteria is not None else (record.get('optimizer_assessment') or {}).get('criteria') or []
     wanted = {c['metric'] for c in criteria}
-    trials = copy.deepcopy(record.get('optimizer_trials') or {})
+    trials = copy.deepcopy((record.get('scoring_study') or {}).get('reference_trials') or {})
+    trials.update(copy.deepcopy(record.get('optimizer_trials') or {}))
     jobs = record.get('jobs', [])
     checks = {j['operation']: j for j in jobs if j['kind'] == 'validation' and not j.get('observer_only') and not j.get('diagnostic_only')}
     exact = {o['operation']: o for o in observations if not o.get('observer_only')}
@@ -626,13 +648,15 @@ def evidence(record, observations=()):
         group['measured_trial_count'] = original['measured_seed_count']
         group['successful_trial_rate'] = original['successful_seed_rate']
         groups.append(group)
-    return {'version': VERSION, 'trials': summaries, 'groups': groups,
+    from pb9_scoring_study import progress as study_progress
+    study = study_progress({**record, 'observations': observations, 'optimizer_trials': trials})
+    return {'version': VERSION, 'trials': summaries, 'groups': groups, **({'scoring_study': study} if study else {}),
             'available_metrics': sorted(k for k, v in coverage.items() if v['available']),
             'metric_coverage': coverage,
             'previous_assessment': {k: copy.deepcopy(v) for k, v in previous.items() if k != 'groups'},
             'seed_policy': 'Fresh random controller-owned execution detail; never an AI evaluation axis', 'fixed_budget': budget(record),
-            'experiment_policy': 'Changed effective settings only: Bounds/Limits/Scoring plus explicitly opened user freedoms',
-            'confirmation': 'Replicate, confirm, shorter screening and longer runs are forbidden; use the exact user budget',
+            'experiment_policy': 'Fixed-input scoring study; follow available slots' if study else 'Changed effective settings only: Bounds/Limits/Scoring plus explicitly opened user freedoms',
+            'confirmation': 'Only planned confirm slots at the exact user budget' if study else 'Replicate, confirm, shorter screening and longer runs are forbidden; use the exact user budget',
             'selection_bias': 'CPU outcomes cover selected nominations, not the entire proxy population'}
 
 
@@ -641,6 +665,8 @@ def validate_assessment(record, observations, assessment, report_loader=None, al
     if not isinstance(assessment, dict) or not isinstance(assessment.get('reason'), str) or not assessment['reason'].strip():
         raise ValueError('Explain optimizer_assessment separately from the bot winner')
     criteria = assessment.get('criteria')
+    from pb9_scoring_study import validate_criteria
+    validate_criteria(record, criteria)
     if not isinstance(criteria, list) or not 1 <= len(criteria) <= 6:
         raise ValueError('Optimizer research requires 1-6 ordered measurable criteria')
     for criterion in criteria:
@@ -722,6 +748,8 @@ def recommendation_configs(record):
     for recommendation in recommendations:
         job = next((j for j in record['jobs'] if j['kind'] == 'optimizer'
                     and j['operation'] == recommendation['operation']), None)
+        if job is None and (record.get('scoring_study') or {}).get('kind')=='confirmations':
+            job=source_job(record,recommendation['operation'])
         if job is None or job.get('research_verification', {}).get('status') != 'verified':
             raise HTTPException(409, 'Recommended optimizer evidence is no longer available')
         config = copy.deepcopy(job.get('executed_config') or job['config'])

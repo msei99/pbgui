@@ -21,6 +21,188 @@ RETENTION = 24 * 60 * 60
 MAX_REVIEWS = 512
 
 
+def pending_authorized(queue) -> list[dict]:
+    """Discover explicitly approved, unfinished starts after process/API restarts."""
+    return sorted((row for row in queue.store.list()
+                   if row.get('approved_start') and row.get('start_dispatch') in
+                   {'waiting_capacity', 'waiting_offer', 'waiting_handover', 'starting'} and row.get('status') in {'ready', 'cancelled'}
+                   and not row.get('lease_id') and not row.get('deleted_at')),
+                  key=lambda row: (row.get('created_at', 0), row['id']))
+
+
+def _waiting_worker(scope: dict, phase: str) -> dict:
+    """Return an explicit unpaid acknowledgement, without publishing a fake rental."""
+    return {'id': single_job_worker_id(scope['id']), 'status': 'ready',
+            'rental_state': 'none', 'execution_phase': phase}
+
+
+def submit_authorized(queue, scope: dict) -> dict:
+    """Durably accept one paid-job approval and arrange its bounded automatic start."""
+    from vast_queue import validated_job_authorization, check_job_rental_settings
+    from vast_pool import launch_pool
+    scope = validated_job_authorization(scope)
+    with advisory_file_lock(queue.root / ('.authorized-start-' + scope['id'])):
+        with advisory_file_lock(queue.root / '.queue-lock'):
+            row = queue.store.read(scope['job_id'])
+            if row.get('approved_start') is not None:
+                if row['approved_start'] != scope:
+                    raise VastError('Optimizer already belongs to another approved start', 409)
+            else:
+                check_job_rental_settings(queue, scope)
+                control = queue.store.read(row['id'], 'control.json')
+                if (row.get('status') != 'ready' or row.get('lease_id') or control.get('stop')
+                        or control.get('cleanup') or row.get('rental_authorization_id') != scope['id']):
+                    raise VastError('Approved optimizer is no longer ready to queue', 409)
+                # The existing detached scheduler owns retry/recovery. A launch
+                # failure must not publish a successfully accepted waiting job.
+                try:
+                    launch_pool(queue)
+                except VastError as exc:
+                    queue.store.update(row['id'], start_dispatch='blocked', start_error=str(exc))
+                    raise
+                queue.store.update(row['id'], approved_start=scope,
+                                   start_dispatch='waiting_capacity', start_error=None)
+        return dispatch_authorized(queue, scope)
+
+
+def dispatch_authorized(queue, scope: dict) -> dict:
+    """Try one exact approval; capacity/offer waits remain durable and unpaid."""
+    from vast_queue import check_job_rental_settings, validated_job_authorization
+    from vast_pool import (select_offer, rental_limit, rental_reservations,
+                           RentalCapacityUnavailable, RentalOfferUnavailable)
+    scope = validated_job_authorization(scope)
+    store = queue.store
+    with advisory_file_lock(queue.root / ('.authorized-start-' + scope['id'])):
+        row = store.read(scope['job_id'])
+        from vast_job_handover import find_or_reserve, advance
+        reserved = find_or_reserve(queue, scope)
+        if reserved:
+            if (reserved.get('job_handover') or {}).get('status') != 'committed':
+                store.update(row['id'], handover_worker_id=reserved['id'], start_dispatch='waiting_handover')
+                advance(queue, reserved['id'])
+                reserved = store.read(reserved['id'])
+            if (reserved.get('job_handover') or {}).get('status') == 'committed':
+                store.update(row['id'], rental_worker_id=reserved['id'], handover_worker_id=None,
+                             rental_allocation=reserved['rental_segment'], start_dispatch='accepted', start_error=None)
+                return reserved
+            if (reserved.get('job_handover') or {}).get('status') == 'cancelled':
+                return _waiting_worker(scope, 'blocked')
+            return dict(reserved, execution_phase='waiting_handover')
+        if row.get('handover_worker_id'):
+            previous = store.read(job_id(row['handover_worker_id']))
+            if previous.get('rental_state') != 'deletion_verified':
+                return dict(previous, execution_phase='waiting_handover')
+            store.update(row['id'], handover_worker_id=None, start_dispatch='waiting_capacity')
+        worker_id = job_id(row.get('rental_worker_id') or single_job_worker_id(scope['id']))
+        if (store.root / 'jobs' / worker_id).exists():
+            worker = store.read(worker_id)
+            from vast_deadline import effective_intent
+            intent = effective_intent(store, worker_id, store.read(worker_id, 'intent.json'))
+            if (row.get('status') in {'completed', 'failed', 'cancelled'}
+                    and (row.get('rental_allocation') or {}).get('id') == scope['id']):
+                return worker  # An older segment remains accepted after later jobs reuse this lease.
+            if intent.get('job_authorization') != scope:
+                raise VastError('Worker belongs to another approved optimizer', 409)
+            if worker['rental_state'] != 'none' or intent.get('accepted_at') is not None:
+                if worker['rental_state'] == 'none':
+                    worker = store.start(worker_id, intent['offer'], scope['hours'], scope['budget'])
+                store.update(row['id'], start_dispatch='accepted', start_error=None)
+                return worker
+        if row.get('start_dispatch') == 'blocked':
+            return _waiting_worker(scope, 'blocked')
+        try:
+            with advisory_file_lock(queue.root / '.queue-lock'):
+                check_job_rental_settings(queue, scope)
+                control = store.read(row['id'], 'control.json')
+                if (row.get('approved_start') != scope or row.get('status') != 'ready'
+                        or row.get('lease_id') or row.get('rental_authorization_id') != scope['id']
+                        or row.get('deleted_at') or control.get('stop') or control.get('cleanup')):
+                    raise VastError('Approved optimizer was stopped or changed before rental', 409)
+                if len(rental_reservations(store)) >= rental_limit(queue.read(), scope):
+                    raise RentalCapacityUnavailable('Waiting for a free GPU rental slot and verified cleanup', 409)
+            # No provider lookup while all paid slots are occupied.
+            offer = select_offer(queue, scope['settings'], job_authorization=scope)
+            worker = queue.start(offer, scope['hours'], scope['budget'], 0, job_authorization=scope)
+        except Exception as exc:
+            message = str(exc) if isinstance(exc, VastError) else 'Approved optimizer start failed; inspect the job before a new approval'
+            if isinstance(exc, RentalCapacityUnavailable):
+                phase = 'waiting_capacity'
+            elif isinstance(exc, RentalOfferUnavailable) or isinstance(exc, VastError) and exc.status in (429, 502, 503, 504):
+                phase = 'waiting_offer'
+            else:
+                phase = 'blocked'
+            # An accepted/uncertain worker remains authoritative even if local
+            # service startup failed; it must never be labelled as unpaid waiting.
+            if (store.root / 'jobs' / worker_id).exists():
+                worker = store.read(worker_id)
+                intent = store.read(worker_id, 'intent.json')
+                if worker['rental_state'] != 'none' or intent.get('accepted_at') is not None:
+                    store.update(row['id'], start_dispatch='accepted', start_error=message)
+                    return worker
+            store.update(row['id'], start_dispatch=phase, start_error=message)
+            if phase == 'blocked':
+                _log(SERVICE, 'Approved optimizer start blocked: ' + message, level='WARNING')
+            return _waiting_worker(scope, phase)
+        if worker['id'] != single_job_worker_id(scope['id']):
+            waiting = worker.get('execution_phase') == 'waiting_handover'
+            store.update(row['id'], handover_worker_id=worker['id'] if waiting else None,
+                         rental_worker_id=None if waiting else worker['id'],
+                         start_dispatch='waiting_handover' if waiting else 'accepted', start_error=None)
+        else:
+            store.update(row['id'], start_dispatch='accepted', start_error=None)
+        return worker
+
+
+def resume_authorized(queue) -> dict | None:
+    """Use the existing persistent scheduler without enabling global Auto rent."""
+    from vast_queue import validated_job_authorization
+    for row in pending_authorized(queue):
+        try:
+            scope = validated_job_authorization(row['approved_start'])
+            if scope['job_id'] != row['id']:
+                raise VastError('Approved start belongs to another optimizer', 409)
+        except VastError as exc:
+            queue.store.update(row['id'], start_dispatch='blocked', start_error=str(exc))
+            _log(SERVICE, 'Persisted optimizer approval is invalid', level='WARNING')
+            continue
+        result = dispatch_authorized(queue, scope)
+        if result['rental_state'] != 'none' and result.get('execution_phase') != 'waiting_handover':
+            return result
+    return None
+
+
+def execution_status(queue, row: dict, *, by_id: dict | None = None) -> dict:
+    """Join job and its exact rental; a child's rental_state alone is not evidence."""
+    worker = None
+    identifier = row.get('lease_id') or row.get('rental_worker_id') or row.get('handover_worker_id')
+    if not identifier and row.get('rental_authorization_id'):
+        identifier = single_job_worker_id(row['rental_authorization_id'])
+    if identifier:
+        if by_id is not None:
+            worker = by_id.get(identifier)
+        elif (queue.root / 'jobs' / identifier).exists():
+            worker = queue.store.read(identifier)
+    elif row.get('rental_state') not in (None, 'none'):
+        worker = row  # Legacy standalone jobs own their rental directly.
+    phase = row.get('status')
+    if phase == 'ready':
+        phase = ('waiting_handover' if row.get('start_dispatch') == 'waiting_handover' else
+                 'provisioning' if worker and worker.get('rental_state') not in ('none', 'deletion_verified')
+                 else row.get('start_dispatch') or 'queued')
+        if phase in {'starting', 'accepted'}:
+            phase = ('provisioning' if worker and worker.get('rental_state') not in ('none', 'deletion_verified')
+                     else 'blocked')
+        elif phase == 'queued' and row.get('rental_authorization_id') and not row.get('approved_start'):
+            phase = 'approval_required'
+    elif phase == 'running':
+        phase = 'optimizing'
+    return {'execution_phase': phase, 'optimizer_running': row.get('status') == 'running',
+            'worker_id': worker['id'] if worker else None,
+            'worker_status': worker.get('status') if worker else None,
+            'worker_rental_state': worker.get('rental_state') if worker else 'none',
+            'start_error': row.get('start_error') or (worker.get('error') if worker else None)}
+
+
 def _digest(value: dict) -> str:
     """Fingerprint public review data and private frozen input without exposing paths."""
     try:
@@ -136,7 +318,8 @@ def prepare_replacement(queue, worker: dict) -> dict:
     """Freeze one replacement start at the explicit Replace action, before stopping."""
     from vast_queue import check_job_rental_settings, validated_job_authorization
     scope = validated_job_authorization(worker['job_authorization'])
-    if queue.store.read(worker['id'], 'intent.json').get('job_authorization') != scope:
+    from vast_deadline import effective_intent
+    if effective_intent(queue.store, worker['id'], queue.store.read(worker['id'], 'intent.json')).get('job_authorization') != scope:
         raise VastError('Single-job rental authorization changed', 409)
     check_job_rental_settings(queue, scope)
     identifier = worker.get('active_job')

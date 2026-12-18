@@ -67,6 +67,7 @@ def test_live_handover_preserves_deadline_and_optimizer(rental_guard):
     assert state['max_deadline'] == request['expected'] + 3600
     old.wait(timeout=5)
     assert optimizer.poll() is None
+
     assert (root / 'worker.py').read_bytes() == original_worker
     assert (root / 'deadline-guard-v2.py').stat().st_mode & 0o777 == 0o600
     again = migration.migrate(root, request)
@@ -84,12 +85,64 @@ def test_live_handover_preserves_deadline_and_optimizer(rental_guard):
     assert optimizer.poll() is None
 
 
+def test_new_job_renews_full_window_beyond_original_guard_horizon(rental_guard):
+    """A separately approved next job gets a fresh guard ceiling on the same instance."""
+    root, request, old, optimizer, new_pids = rental_guard
+    now = time.time()
+    request.update(renewal_id='c'*32, renewal_started_at=now,
+                   renewal_deadline=now+16*3600, hard_deadline=now+16*3600)
+    renewed = migration.migrate(root, request)
+    new_pids.append(renewed['guard_pid'])
+    assert renewed['deadline'] == request['renewal_deadline']
+    assert renewed['hard_deadline'] == request['renewal_deadline']
+    assert renewed['renewal_id'] == 'c'*32
+    old.wait(timeout=5)
+    replayed = migration.migrate(root, request)
+    assert replayed['guard_pid'] == renewed['guard_pid']
+    # A second job also renews a protocol-3 guard, retaining the same physical
+    # container identity and leaving the unrelated optimizer process untouched.
+    second = dict(request, renewal_id='d'*32, expected=renewed['deadline'],
+                  renewal_started_at=now+1, renewal_deadline=now+20*3600, hard_deadline=now+20*3600)
+    twice = migration.migrate(root, second)
+    new_pids.append(twice['guard_pid'])
+    assert twice['deadline'] == second['renewal_deadline']
+    assert twice['guard_pid'] != renewed['guard_pid']
+    assert twice['instance_id'] == renewed['instance_id']
+    assert optimizer.poll() is None
+
+
 @pytest.mark.parametrize('failure', ['exit', 'timeout', 'syntax'])
 def test_failed_replacement_resumes_original_guard(rental_guard, monkeypatch, failure):
     """A failed child must not leave the old guard stopped or change its deadline."""
     root, request, old, optimizer, _ = rental_guard
     before = json.loads((root / 'guard.json').read_text())
     request['source'] = {'exit': 'raise SystemExit(1)', 'timeout': 'import time; time.sleep(60)', 'syntax': 'invalid syntax!'}[failure]
+    request['sha256'] = hashlib.sha256(request['source'].encode()).hexdigest()
+    monkeypatch.setattr(migration, 'READY_TIMEOUT', .1)
+    with pytest.raises((ValueError, SyntaxError)):
+        migration.migrate(root, request)
+    assert old.poll() is None and optimizer.poll() is None
+    assert json.loads((root / 'guard.json').read_text()) == before
+
+    until = time.monotonic() + 2
+    while time.monotonic() < until:
+        status = (Path('/proc')/str(old.pid)/'stat').read_text().rpartition(')')[2].split()[0]
+        if status not in ('T', 't'):
+            break
+        time.sleep(.01)
+    assert status not in ('T', 't')
+
+
+@pytest.mark.parametrize('failure', ['exit', 'timeout', 'syntax'])
+def test_failed_renewal_restores_exact_previous_limits(rental_guard, monkeypatch, failure):
+    """Fresh job allowances are never left half-published after a failed guard replacement."""
+    root, request, old, optimizer, _ = rental_guard
+    before = json.loads((root / 'guard.json').read_text())
+    now = time.time()
+    request.update(renewal_id='e'*32, renewal_started_at=now,
+                   renewal_deadline=now+16*3600, hard_deadline=now+16*3600)
+    request['source'] = {'exit': 'raise SystemExit(1)', 'timeout': 'import time; time.sleep(60)',
+                         'syntax': 'invalid syntax!'}[failure]
     request['sha256'] = hashlib.sha256(request['source'].encode()).hexdigest()
     monkeypatch.setattr(migration, 'READY_TIMEOUT', .1)
     with pytest.raises((ValueError, SyntaxError)):

@@ -1,5 +1,25 @@
 # PB9 Backtest
 
+For a local PB9 baseline, select a standalone result and tell PBGui AI which saved optimizer config supplies the training dates. Review the date-only train_ windows before approving one suite. Autostart may run it immediately. Holdout and full-range reports are excluded. The chat can read each completed window and suggest a common drawdown ceiling from the worst window plus a requested margin, subject to your cap. This leaves optimizer settings unchanged.
+
+Ask PBGui AI to test 1–12 changes to a selected standalone PB9 result. Each local backtest changes one existing numeric strategy, risk or entry cooldown value. Review the old and new values and any optimizer-bound warnings before approving the batch. Queue autostart may start jobs immediately. Stay on Queue to compare completed variants with the original automatically. The original and search bounds remain unchanged.
+
+## Result filters
+
+PB9 shows the first page while loading the remaining results. When updating an existing list, it keeps the rows visible until the new list is ready.
+
+**Delete Selected** processes PB9 results in batches of up to 200. The dialog shows progress. After partial failures, check the automatically updated list before retrying.
+
+In **Results**, open **Filters** to edit result time, scope and numeric rules. Changes take effect immediately. **Close** or **Esc** collapses the controls and keeps the filters. Each active condition appears in the toolbar, including conditions set by the AI. Click a chip to remove just that condition. **+N more** opens the full list when space is tight. On small screens, open **Actions** for selection and pinning.
+
+Use **Add metric filter** to combine up to eight conditions with AND, for example **Gain > 5** and **Worst DD Strategy <= 0.25**. The metric menu follows the visible numeric columns; an active condition remains available if its column is hidden. Values use the table's raw units: Gain is a factor (5 means 5×) and drawdown is a fraction (0.25 means 25%). Empty thresholds are ignored; a missing metric does not count as zero.
+
+**Result time** filters the result's modification time, not its backtest start/end dates. Choose the last 24 hours, 2 days or 7 days, or inclusive **From/To** calendar dates. Rolling windows update automatically. **Scope** matches result labels/names/paths for training windows, holdout or combined/full-range reports; it does not independently verify a report's training role. The count shows the matching results. **Select All**, **Compare** and **Add to Archive** use the visible rows. **Reset filters** clears thresholds, dates, scope, config and name while retaining the selected PB version. Filters survive reloads in the current browser tab and remain separate for explicit Loop/comparison destinations.
+
+The internal AI can apply numeric and time filters in one page action and receives a compact confirmation with the applied state and matching/loaded counts. It does not need to discover dynamically added filter controls. Unspecified filters, selections and navigation context stay in place.
+
+If shared OHLCV files change during native preparation, PBGui automatically retries that preparation up to three times, after 1, 2 and 4 seconds. The job log shows each retry. Completed scenarios remain intact and the native consistency check stays enabled. Constant changes can still end the job with an explicit source-change error; other errors and cancellation are not retried.
+
 Queue status updates automatically as job files change. Running jobs and launch
 approval still use current native process evidence. Missing file notifications fall
 back to full file checks; an automatic check at least every 30 seconds also detects
@@ -114,6 +134,8 @@ Open the balance/equity chart with its eye action. **Price (PBGui MarketData)** 
 
 ## Compare PB7, PB8 and PB9
 
+Hover over a curve to see only that nearest curve's full name, date and value.
+
 PB9 extends the existing **Compare** view. Under **Results**, choose PB7, PB8, PB9 or **All**, select at least two rows and press **Compare**. Each result loads its own version's equity CSV; the existing chart overlays equity and balance on a shared UTC axis. Different metric formulas are not converted into matching scores. The version filter, selected rows and open comparison are restored on reload.
 
 New conversions from a local PB8 **result** retain a PBGui comparison reference through the draft, saved config, queue and final result. Use the result-row **Compare with PB8 source** action to select that exact pair and open the same chart directly. The reference remains available after queue cleanup. It identifies a comparison target; it does not assert that edited PB9 parameters are equivalent to PB8. If the original is removed or its config/analysis changes, the direct comparison reports that instead of guessing another result. Native bot parameters remain separate from this GUI metadata.
@@ -134,6 +156,10 @@ Offline mode uses cached public exchange/inception metadata. With offline disabl
 
 
 ## Shared Archive
+
+Use the eye icon to open charts for an archived backtest. The archive keeps its own charts separate from **Results** and restores them by result when you sort the table or reload the page.
+
+Interactive result and comparison charts automatically fill the available width when shown again or when the sidebar or browser size changes. Zoom, logarithmic scale and the chosen chart height are preserved during width adjustments.
 
 **Add to Archive** under Results exports the selected PB9 result to the existing own archive configured in **Archive → Setup**. PB7, PB8 and PB9 share the same archive list, transactions, versioned layout and manifests. Native config/source/provenance, NPZ equity, fills and report files are retained as result artifacts; candle data is not copied. Export does not push Git changes or start a job.
 
@@ -169,6 +195,18 @@ preserved unchanged. Removing them is not required. Before enabling an instance,
 use a reviewed config in the current native schema and re-backtest it. PBGui does
 not silently convert risk policy. Old result charts and metrics remain readable;
 launching their old configuration is blocked.
+
+The migration preview also covers retired EMA Anchor and Trailing Martingale
+distance fields, even when the risk layout is already current.
+
+To try an older PB9 backtest again, select **one** result in **Results** or
+**Archive** and choose **Backtest**. For a saved backtest config, choose
+**Migrate** in **Configs**. Review the risk and distance changes, then choose
+**Open PB9 draft** to edit an unsaved copy. **Cancel** leaves the original
+untouched. Neither action queues a job. If PB9 cannot translate conflicting
+policies or legacy overrides, rebuild those settings in the current template.
+Save under a new name and re-backtest. Changes to unstuck sizing and shared
+loss memory can change the result.
 
 Directional HSL and Unstuck settings are under `bot.<scope>.risk`. Portfolio HSL
 is under `bot.portfolio.risk.hsl`. The shared realized-loss memory is configured

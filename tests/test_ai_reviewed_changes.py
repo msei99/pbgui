@@ -326,3 +326,22 @@ def test_file_overrides_are_not_silently_dropped_from_drafts(env):
             await propose(caps, kind='run')
         assert not caps.proposals and not writes
     asyncio.run(run())
+
+
+def test_expired_config_card_releases_chat_after_reload(env):
+    """Expired reviews cannot block another proposal or revive on restart."""
+    caps, _, writes = env
+
+    async def run():
+        item = await propose(caps)
+        card, = await caps.list_proposals(OWNER, CID)
+        assert 0 < card["expires_in_seconds"] <= 600
+        caps.proposals[item["proposal_id"]].created_at = time.time() - 601
+        assert not await caps.list_proposals(OWNER, CID)
+        caps.proposals.clear()
+        caps.loaded_proposal_owners.clear()
+        assert not await caps.list_proposals(OWNER, CID)
+        assert (await propose(caps))["proposal_id"] != item["proposal_id"]
+        assert not writes
+
+    asyncio.run(run())

@@ -808,6 +808,10 @@ class LoopStore:
         validate_cloud_loop_config(apply_run_limit(settings, bundle['config']), settings['execution'])
         from ai_loop_search_limits import exposure_ceiling, validate_exposure_ceiling
         validate_exposure_ceiling(bundle['config'], exposure_ceiling({**settings, 'source': source}))
+        if settings.get('research_mode') == 'scoring_study':
+            from pb9_scoring_study import build
+            from loop_runtime import LoopRuntime
+            build(settings, bundle['config'], bundle.get('override_configs') or {}, LoopRuntime('v9').api().native.metadata())
         path = self.definition_path(owner, name)
         with advisory_file_lock(path):
             previous = self.definition(owner, name) if path.exists() else None
@@ -1179,7 +1183,7 @@ class LoopStore:
                 raise LoopDeletionConflict('Stop this loop and wait for its jobs to finish collecting before deleting it.')
             path.unlink()
 
-    def create(self, owner, settings, config, overrides, fingerprint, holdouts, comparison, queued=False, training_exclusions=None, optimizer_research_version=None, recovery=None):
+    def create(self, owner, settings, config, overrides, fingerprint, holdouts, comparison, queued=False, training_exclusions=None, optimizer_research_version=None, recovery=None, scoring_study=None, study_rubric=None, study_instructions=None):
         """Create a durable run; chat-bound runs use reviewed default instructions only."""
         if recovery is not None and (not queued or set(recovery) != {'rubric','interpretation','candidates','rebaseline','ai_instructions'}
                 or not isinstance(recovery['candidates'],list) or not recovery['candidates']):
@@ -1206,6 +1210,22 @@ class LoopStore:
                   'baseline_required': True, 'validation_count': 0, 'holdout_used': False, 'pending_ai': None, 'errors': 0}
         if optimizer_research_version is not None:
             record.update(optimizer_research_version=optimizer_research_version, optimizer_trials={})
+        if settings.get('research_mode') == 'scoring_study':
+            from pb9_scoring_study import VERSION, CRITERIA, frozen
+            if (optimizer_research_version != 1 or not isinstance(scoring_study, dict)
+                    or scoring_study.get('version') != VERSION
+                    or scoring_study.get('frozen_digest') != frozen(apply_run_limit(settings, config), overrides)):
+                raise ValueError('Scoring study requires a verified plan before run creation')
+            record.update(scoring_study=bounded_json(scoring_study),
+                          optimizer_assessment={'criteria': copy.deepcopy(CRITERIA), 'recommendations': [], 'groups': [],
+                                                'reason': 'Fixed scoring-study evaluation contract'})
+        if (scoring_study or {}).get('kind') == 'confirmations':
+            if not study_rubric or not study_instructions:
+                raise ValueError('Confirmation runs require the frozen source rubric and instructions')
+            record.update(rubric=bounded_json(study_rubric), ai_instructions=bounded_json(study_instructions),
+                          optimizer_trials=bounded_json(scoring_study['reference_trials']))
+            from pb8_loop_research import summarize
+            record['optimizer_assessment']['groups'] = summarize(record['optimizer_trials'],scoring_study['criteria'])
         from ai_loop_windows import bound_plan
         plan = bound_plan(settings)
         record.update(observer_enabled=True, observer_jobs=[],

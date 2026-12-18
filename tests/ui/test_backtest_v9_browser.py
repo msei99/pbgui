@@ -1040,6 +1040,78 @@ def test_queue_settings_reuses_pb8_dialog_and_preserves_dirty_edits(backtest):
     assert backtest.errors == backtest.unexpected == []
 
 
+def test_archive_charts_are_independent_of_open_result_charts(backtest):
+    """An open local result must not capture plots or controls for the same archive row index."""
+    page = backtest.page
+    local = dict(path='local/combined/result', config_name='local', result_name='result',
+                 backtest_version='v9', config_version='v9.0.0', coins=['HYPE'], coins_text='HYPE',
+                 exchange_dir='combined', exchanges=['bybit', 'hyperliquid'], strategy='ema_anchor',
+                 start_date='2025-01-01', end_date='2025-01-02')
+    backtest.archives = [dict(name='own', is_own=True, results=2)]
+    backtest.archive_results = [
+        dict(local, config_name=name, path=f'/archive-fixture/own/pbgui/configs/v9.0.0/backtests/{name}/combined/result')
+        for name in ('first', 'second')
+    ]
+
+    def results(route):
+        """Provide distinct equity values to detect plots drawn in a hidden panel."""
+        url = urlparse(route.request.url)
+        if url.path.endswith('/results'):
+            route.fulfill(json={'results': [local], 'pagination': {'has_more': False, 'total': 1}})
+        elif url.path.endswith('/equity'):
+            equity = 1100 if parse_qs(url.query)['path'][0] == local['path'] else 1300
+            route.fulfill(content_type='text/csv', body='timestamp,usd_total_balance,usd_total_equity\n'
+                          f'2025-01-01T00:00:00Z,1000,1000\n2025-01-02T00:00:00Z,1050,{equity}\n')
+        elif url.path.endswith('/fills'):
+            route.fulfill(content_type='text/csv', body='timestamp,symbol,pnl,fee_paid,balance,psize,pprice,type\n'
+                          '2025-01-01T00:00:00Z,HYPE,0,0,1000,1,10,entry_long\n'
+                          '2025-01-02T00:00:00Z,HYPE,10,0,1010,0,0,close_long\n')
+        elif url.path.endswith('/price'):
+            route.fulfill(json={'available': True, 'coin': 'HYPE', 'exchange': parse_qs(url.query)['exchange'][0],
+                                'time': ['2025-01-01T00:00:00Z', '2025-01-02T00:00:00Z'], 'close': [10, 11]})
+        else:
+            route.fulfill(json={})
+
+    page.route('**/api/backtest-v9/results**', results)
+    page.locator('#sidebar-editor button[onclick="closeEditor()"]').click()
+    page.locator('#sidebar [data-panel="results"]').click()
+    page.locator('#results-list .icon-btn[data-action="view"]').click()
+    local_charts = page.locator('#results-charts .js-plotly-plot')
+    expect(local_charts).to_have_count(4)
+    page.locator('#sidebar [data-panel="archive"]').click()
+    page.locator('#archive-list-container tbody tr').dblclick()
+    views = page.locator('#archive-results-table .icon-btn[data-action="view"]')
+    views.first.click()
+    archived = page.locator('#archive-charts .js-plotly-plot')
+    expect(archived).to_have_count(4)
+    assert archived.first.evaluate('el => el.data[0].y.at(-1)') == 1300
+    page.locator('#archive-charts select[id^="price-market-"]').select_option('hyperliquid|HYPE')
+    page.wait_for_function("""document.querySelector('#archive-charts .js-plotly-plot').data
+                           .some(t => t.name === 'hyperliquid / HYPE close')""")
+    page.locator('#archive-charts select[id^="twe-res-"]').select_option('60')
+    assert archived.last.evaluate('el => el.data[0].x.length') == 25
+    expect(page.locator('#price-market-0')).to_have_value('bybit|HYPE')
+    expect(page.locator('#twe-res-0')).to_have_value('1440')
+    assert local_charts.first.evaluate('el => el.data[0].y.at(-1)') == 1100
+    page.locator('#archive-charts .chart-close-btn').first.click()
+    expect(archived).to_have_count(0)
+    expect(page.locator('#archive-results-table .icon-btn.active')).to_have_count(0)
+    expect(page.locator('#results-list .icon-btn.active')).to_have_count(1)
+    views.last.click()
+    expect(archived).to_have_count(4)
+    expect(page.locator('#archive-charts .chart-wrap')).to_have_count(4)
+    page.locator('#archive-results-table th[title="Sort by Backtest Name"]').click()
+    expect(page.locator('#archive-results-table tbody tr:first-child .icon-btn.active')).to_have_count(1)
+    expect(archived).to_have_count(4)
+    page.reload()
+    expect(archived).to_have_count(4)
+    assert 'second/' in archived.first.evaluate('el => el.layout.title.text')
+    page.locator('#sidebar [data-panel="results"]').click()
+    expect(local_charts).to_have_count(4)
+    assert local_charts.first.evaluate('el => el.data[0].y.at(-1)') == 1100
+    assert backtest.errors == backtest.unexpected == []
+
+
 def test_native_archive_reuses_shared_view_charts_and_version_owned_requeue(backtest):
     """Native archive rows reuse charts, retain navigation and requeue through PB9 only."""
     page = backtest.page
@@ -1215,6 +1287,54 @@ def test_archive_reload_restores_search_coin_config_and_selected_row(backtest):
     expect(page.locator('#archive-results-table tbody tr.selected')).to_have_count(0)
     expect(page.locator('#arc-results-filter')).to_have_value('hype')
     assert backtest.errors==backtest.unexpected==[]
+
+
+@pytest.mark.parametrize('archive', [False, True])
+def test_retired_pb9_backtest_reviews_a_copy_before_editing(backtest, archive):
+    """Opening a legacy result offers a cancellable review and never saves or queues."""
+    page, _, _, result = _comparison_fixture(backtest, linked=False)
+    calls = []
+    report = {'risk_changes': [{'path': 'bot.long.unstuck.close_fraction', 'old': .07}],
+              'warnings': ['Review unstuck sizing'], 'changes': []}
+
+    def source(route):
+        """The interactive request explicitly opts into the migration indicator."""
+        assert parse_qs(urlparse(route.request.url).query)['for_backtest'] == ['true']
+        route.fulfill(json={'migration_required': True})
+
+    def review(route):
+        """Use the actual shared review dialog with a disposable proposal."""
+        calls.append(route.request.post_data_json)
+        if route.request.url.endswith('/preview'):
+            route.fulfill(json={'status': 'ready', 'review_id': 'review', 'report': report})
+        else:
+            route.fulfill(json={'draft_id': 'copy', 'suggested_name': 'hype_migrated'})
+
+    page.route('**/api/backtest-v9/results/config?*', source)
+    page.route('**/api/backtest-v9/migrate-v8/**', review)
+    page.route('**/api/backtest-v9/optimize-draft/copy', lambda route: route.fulfill(
+        json={'config': backtest.config, 'migration_report': report}))
+    if archive:
+        backtest.archives = [{'name': 'own', 'is_own': True, 'results': 1}]
+        backtest.archive_results = [result]
+        page.locator('#sidebar [data-panel="archive"]').click()
+        page.locator('#archive-list-container tbody tr').dblclick()
+        page.locator('#archive-results-table tbody tr').first.click()
+        button = page.locator('#archive-btn-rebacktest')
+    else:
+        page.locator('#results-list tr[data-path="'+result['path']+'"]').click()
+        button = page.locator('button[onclick="rebacktestSelected()"]')
+    button.click()
+    expect(page.locator('#pbgui-dialog-detail')).to_contain_text('bot.long.unstuck.close_fraction')
+    expect(page.locator('#pbgui-dialog-message')).to_contain_text('original stays unchanged')
+    page.locator('#pbgui-dialog-cancel').click()
+    assert calls == [{'source_generation': 'pb9', 'source_type': 'result', 'source': result['path']}]
+    button.click()
+    page.locator('#pbgui-dialog-accept').click()
+    expect(page.locator('#cfg-name')).to_have_value('hype_migrated')
+    expect(page.locator('#bt9-migration-report')).to_contain_text('Review unstuck sizing')
+    assert calls[-1] == {'review_id': 'review'}
+    assert backtest.saved == backtest.queued == backtest.archive_queued == backtest.errors == []
 
 
 def test_native_result_opens_shared_native_optimize_draft(backtest):
@@ -1479,3 +1599,63 @@ def test_backtest_recovery_never_stores_credential_bearing_raw_config(backtest):
       return sessionStorage.getItem(backtestDraftStorageKey());
     }""")
     assert result is None and backtest.saved==[]
+
+
+def test_native_result_batch_delete_shows_progress_and_reloads_after_partial_failure(backtest):
+    """Double submission is ignored and failed results remain visible."""
+    page, _, _, result = _comparison_fixture(backtest, linked=False)
+    rows = [dict(result, path=result['path'] + str(i)) for i in range(202)]
+    batches = []
+
+    def native_results(route):
+        """Expose only synthetic PB9 rows and intercept every delete."""
+        if route.request.method == 'POST':
+            paths = route.request.post_data_json['paths']
+            batches.append(paths)
+            rows[:] = [row for row in rows if row['path'] not in paths[1:]]
+            route.fulfill(json={'deleted': len(paths) - 1, 'failures': [{'index': 0, 'status': 409}]})
+        else:
+            route.fulfill(json={'results': rows, 'pagination': {'has_more': False, 'total': len(rows)}})
+
+    page.route('**/api/backtest-v9/results*', native_results)
+    page.route('**/api/backtest-v9/results/delete-batch', native_results)
+    page.locator('#results-version-filter').select_option('both')
+    expect(page.locator('#results-list tr[data-path]')).to_have_count(203)
+    page.evaluate("""() => {
+        setSelectedResults(results.filter(row => row.backtest_version === 'v9').map(row => row.path));
+        deleteSelectedResults();
+        const button = document.getElementById('modal-btn-1');
+        button.click();
+        button.click();
+        if (!button.disabled || !document.getElementById('delete-progress').textContent.includes('of 202'))
+            throw new Error('Missing progress or duplicate protection');
+    }""")
+    expect(page.locator('#results-list tr[data-path]')).to_have_count(3)
+    assert list(map(len, batches)) == [200, 2]
+    assert backtest.errors == backtest.unexpected == []
+
+
+def test_pb9_ai_variant_comparison(backtest):
+    """A local AI batch opens the original plus the exact completed variant."""
+    page, calls, _, source = _comparison_fixture(backtest, linked=False)
+    expect(page.locator('#results-list tr[data-path]')).to_have_count(1)
+    source['resource'] = 'pbgui://backtest/v9/' + 'c' * 32
+    job = '11111111-1111-4111-8111-111111111111'
+    variant = dict(source, path=f'ai_variant/{job}/combined/test', config_name='ai_variant',
+                   resource='pbgui://backtest/v9/' + 'd' * 32)
+    page.route('**/api/backtest-v9/results?offset=*', lambda route: route.fulfill(
+        json={'results': [source, variant], 'pagination': {'total': 2, 'has_more': False}}))
+    page.evaluate("""([resource, filename]) => {
+      queueItems = [{filename, name:'ai_variant', status:'running'}];
+      window.dispatchEvent(new CustomEvent('pbgui:ai-backtest-compare-request', {
+        detail: {version:'v9',source_resource:resource,filenames:[filename],created_at:Date.now()}
+      }));
+    }""", [source['resource'], job])
+    assert page.evaluate('currentPanel') == 'queue'
+    page.evaluate("queueItems[0].status='complete'; maybeOpenAIQueueCompare()")
+    expect(page.locator('#compare-chart-div .legendtext')).to_have_count(4)
+    expect(page.locator('#results-list tr.selected')).to_have_count(2)
+    assert calls.count('/api/backtest-v9/results/equity') == 2
+    page.reload()
+    expect(page.locator('#compare-chart-div .legendtext')).to_have_count(4)
+    assert backtest.errors == [] and backtest.unexpected == []

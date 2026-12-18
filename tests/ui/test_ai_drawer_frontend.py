@@ -77,7 +77,7 @@ def _run_host_resolution(result, lost):
 def test_nav_lazy_loads_the_versioned_global_ai_drawer() -> None:
     """Every authenticated top-level page should receive one isolated drawer loader."""
     assert 'id="pbgui-ai-btn"' in NAV
-    assert "/app/js/ai_drawer.js?v=106" in NAV
+    assert "/app/js/ai_drawer.js?v=110" in NAV
     assert "/app/js/ai_usage.js?v=3" in NAV
     assert "/app/js/jev_transfer_preview.js?v=2" in NAV
     assert "jev_preview_id: jevPreviewId || null" in DRAWER
@@ -189,6 +189,8 @@ def test_drawer_uses_cookie_auth_persistent_history_and_detached_turns() -> None
     assert "credentials: 'same-origin'" in NAV
     assert "chat.quick_replies" in DRAWER
     assert "renderQuickReplies" in DRAWER
+    assert "appendDetectedQuickReplies" not in DRAWER
+    assert "preview.kind === 'training_baseline'" in DRAWER
     assert "Jev decides how many to mark" in DRAWER
     assert "Write your own answer…" in DRAWER
     quick_reply = DRAWER.split("function renderQuickReplies", 1)[1].split("function renderMessages", 1)[0]
@@ -246,3 +248,40 @@ def test_drawer_renders_untrusted_values_as_text_and_has_explicit_close() -> Non
     assert "html.pbgui-ai-drawer-pinned body" in CSS
     assert ".pai-head .pai-pin" in CSS
     assert ".pai-proposal" in CSS
+
+
+def test_config_expiry_only_clears_the_current_card():
+    """Expiry disables the open review and never affects another chat."""
+    function = DRAWER[DRAWER.index('function renderProposals('):DRAWER.index('async function resolveProposal(')]
+    script = """
+    const state = {open:true, current:'chat', resolvingProposalIds:new Set()};
+    let expire, delay, reads = 0, message;
+    const setTimeout = (fn, ms) => {expire = fn; delay = ms;};
+    const clearTimeout = () => {};
+    const reconcileProposals = () => reads++;
+    const setStatus = text => message = text;
+    const proposalDetail = () => '', proposalActionLabel = () => 'Review';
+    const el = (tag, cls, text) => {
+      const node = document.createElement(tag);
+      node.className = cls;
+      node.textContent = text || '';
+      return node;
+    };
+    const root = document.body;
+    root.innerHTML = '<div class="pai-proposals"></div><div class="pai-review-overlay" data-proposal-id="p"><div class="pai-review-actions"><button>Approve</button></div></div>';
+    FUNCTION
+    renderProposals([{proposal_id:'p', conversation_id:'chat', expires_in_seconds:5,
+                      preview:{action:'reviewed_config_change'}}]);
+    browserAssert.equal(delay, 5100);
+    state.current = 'other';
+    expire();
+    browserAssert.equal(reads, 0);
+    browserAssert.equal(root.querySelectorAll('.pai-proposal').length, 1);
+    state.current = 'chat';
+    expire();
+    browserAssert.equal(reads, 1);
+    browserAssert.equal(root.querySelectorAll('.pai-proposal, .pai-review-actions button').length, 0);
+    browserAssert.equal(message.includes('expired'), true);
+    """.replace('FUNCTION', function)
+    result = run_javascript(['-e', script], cwd=ROOT, text=True, capture_output=True, check=False, timeout=10)
+    assert result.returncode == 0, result.stderr

@@ -19,6 +19,7 @@ from vast_jobs import IMAGE, REVISION, JobStore
 from vast_provider import VastError
 from vast_queue import CloudQueue
 from tests.test_pb8_loop_optimizer import OWNER, config, settings, valid_gpu_config
+from tests.test_pb9_ai_loops import native_config
 
 WORKER, NATIVE, PREDECESSOR, OPERATION = ('d' * 32, 'b' * 32, 'c' * 32, 'e' * 32)
 
@@ -152,8 +153,27 @@ def test_no_successor_or_rental_before_two_confirmed_absence_checks(environment)
         assert len(current['jobs']) == 1
 
 
-def test_preserved_retry_and_successful_same_round_recovery(environment, monkeypatch):
+@pytest.mark.parametrize('runtime', ['pb8', 'pb9'])
+@pytest.mark.parametrize('reconstruct', [False, True])
+def test_preserved_retry_and_successful_same_round_recovery(environment, monkeypatch, native_config, runtime, reconstruct):
     """A new physical attempt copies seed, overrides, windows and original archive budget."""
+    loops, queue, original, backend = environment
+    original = loops.update(OWNER, original['id'], lambda row: row['settings'].update(max_total_rental_budget_usd=3))
+    environment = loops, queue, original, backend
+    if runtime == 'pb9':
+        loops, queue, original, backend = environment
+        def native(row):
+            """Use a real native schema fixture before the immutable review is frozen."""
+            row['initial_config'] = copy.deepcopy(native_config)
+            row['jobs'][0]['config'] = copy.deepcopy(native_config)
+            row['jobs'][0]['overrides'] = {}
+        original = loops.update(OWNER, original['id'], native)
+        intent = queue.store.read(WORKER, 'intent.json')
+        profile = {'population_size': 128, 'batch_size': 64, 'max_dispatch_candidate_bars': 1000000}
+        intent.update(rental_gpu_profile=profile, rental_job_gpu_profiles={NATIVE: profile})
+        from vast_jobs import write_json
+        write_json(queue.store.directory(WORKER) / 'intent.json', intent)
+        environment = loops, queue, original, backend
     service, row, _ = advance_to_capacity(environment)
     loops, queue, original, backend = environment
     row = service.step(row)
@@ -167,23 +187,41 @@ def test_preserved_retry_and_successful_same_round_recovery(environment, monkeyp
              'cuda_max_good': 13, 'gpu_name': 'Fixture GPU', 'vram_gb': 24, 'ram_gb': 64,
              'cpu_cores': 16, 'tflops': 100, 'gpu_max_power_watts': 500,
              'disk_gb': 80, 'reliability': 1, 'verified': True}
-    monkeypatch.setattr('vast_pool.select_offer', lambda *_: offer)
+    selected = []
+    def select(scoped, limits, *, runtime):
+        """A native successor must not fall back to the shared PB8 image selection."""
+        selected.append(runtime)
+        return offer
+    monkeypatch.setattr('vast_pool.select_offer', select)
     rentals = []
     def rent(scoped, chosen, hours, budget, idle_seconds, **kwargs):
         """Publish a single ambiguous provider reservation without renting anything."""
         authorization = kwargs['replacement_authorization']
+        assert kwargs['runtime'] == runtime
         validate_rental_authorization(scoped, loops.read(OWNER, row['id']), authorization, offer=chosen)
+        from pb8_loop_rental_budget import require_rental_allowance
+        require_rental_allowance(scoped, loops.read(OWNER, row['id']), budget, replacement_authorization=authorization)
         rentals.append(authorization['worker_id'])
-        queue.store.publish({'id': authorization['worker_id'], 'kind': 'worker', 'status': 'provisioning',
-            'rental_state': 'creation_pending', 'loop_id': row['id'], 'loop_owner': OWNER,
-            'created_at': time.time()}, intent={'gpu_replacement': authorization})
+        if (queue.store.root / 'jobs' / authorization['worker_id']).is_dir():
+            queue.store.update(authorization['worker_id'], status='provisioning', rental_state='creation_pending')
+        else:
+            queue.store.publish({'id': authorization['worker_id'], 'kind': 'worker', 'status': 'provisioning',
+                'rental_state': 'creation_pending', 'loop_id': row['id'], 'loop_owner': OWNER,
+                'created_at': time.time()}, intent={'id': authorization['worker_id'], 'budget_usd': budget,
+                                                   'gpu_replacement': authorization})
         assert budget < 3 and hours < 3.01
     monkeypatch.setattr(CloudQueue, 'start', rent)
     row = service.step(row)
+    assert selected == [runtime]
+    if reconstruct:
+        queue.store.update(rentals[0], rental_state='none')
+        row = loops.update(OWNER, row['id'], lambda current: open_replacement(current).update(step='rent'))
+        row = service.step(row)
+        assert len(rentals) == 2 and len(set(rentals)) == 1
     # Recreate owners as an API restart, then reconcile the same paid identity.
     service = GPUReplacement(LoopStore(loops.root), queue, backend)
     row = service.step(service.store.read(OWNER, row['id']))
-    assert len(rentals) == 1 and row['status'] == 'replacing_gpu'
+    assert len(set(rentals)) == 1 and row['status'] == 'replacing_gpu'
     queue.store.update(rentals[0], rental_state='active', host_machine_id=202)
     row = service.step(row)
     assert row['status'] == 'running' and row['round'] == original['round'] and len(row['history']) == 0
@@ -241,7 +279,7 @@ def test_limits_provider_error_and_deadline_remain_recoverable(environment, monk
     row = loops.update(OWNER, row['id'], lambda current: (current['settings'].update(max_runs=4), open_replacement(current).update(retry_at=0)))
     row = service.step(row)
     row = service.step(row)
-    monkeypatch.setattr('vast_pool.select_offer', lambda *_: (_ for _ in ()).throw(VastError('No eligible offer; waiting', 409)))
+    monkeypatch.setattr('vast_pool.select_offer', lambda *_, **kwargs: (_ for _ in ()).throw(VastError('No eligible offer; waiting', 409)))
     row = service.step(row)
     assert row['status'] == 'replacing_gpu' and 'No eligible offer' in row['reason']
     assert open_replacement(row)['error']['step'] == 'rent'
@@ -963,6 +1001,77 @@ def authorized_lease(environment):
     return service, row, intent
 
 
+def test_total_cap_settles_only_the_exact_approved_replacement_chain(environment):
+    """One approved chain uses old bounded costs plus its successor, not two full budgets."""
+    from pb8_loop_rental_budget import require_rental_allowance
+    from pb8_loop_evidence import LoopAIPause
+    service, row, intent = authorized_lease(environment)
+    loops, queue, _, _ = environment
+    row = loops.update(OWNER, row['id'], lambda current: current['settings'].update(max_total_rental_budget_usd=3))
+    authorization = intent['gpu_replacement']
+    with pytest.raises(LoopAIPause, match='Total rental authorization'):
+        require_rental_allowance(queue, row, authorization['budget'])
+    require_rental_allowance(queue, row, authorization['budget'], replacement_authorization=authorization)
+    assert loops.read(OWNER, row['id'])['settings']['max_total_rental_budget_usd'] == 3
+
+
+@pytest.mark.parametrize('problem', ['other_reservation', 'lower_total_cap', 'old_not_deleted',
+    'unknown_old_transfer', 'changed_successor_intent', 'stale_generation', 'wrong_requested_budget'])
+def test_replacement_settlement_keeps_all_financial_and_authority_guards(environment, problem):
+    """Cost settlement is not a bypass for unknown obligations, stale consent or new spending."""
+    from pb8_loop_rental_budget import require_rental_allowance
+    from pb8_loop_evidence import LoopAIPause
+    from vast_jobs import write_json
+    service, row, intent = authorized_lease(environment)
+    loops, queue, _, _ = environment
+    row = loops.update(OWNER, row['id'], lambda current: current['settings'].update(max_total_rental_budget_usd=3))
+    authorization = intent['gpu_replacement']
+    budget = authorization['budget']
+    if problem == 'other_reservation':
+        queue.store.publish({'id': '9' * 32, 'kind': 'worker', 'rental_state': 'deletion_verified',
+            'loop_id': row['id'], 'loop_owner': OWNER}, intent={'id': '9' * 32, 'budget_usd': .1})
+    elif problem == 'lower_total_cap':
+        row['settings']['max_total_rental_budget_usd'] = .5
+    elif problem == 'old_not_deleted':
+        queue.store.update(WORKER, rental_state='active')
+    elif problem == 'unknown_old_transfer':
+        old = queue.store.read(WORKER, 'intent.json')
+        old.pop('transfer_reserve_usd')
+        write_json(queue.store.directory(WORKER) / 'intent.json', old)
+    elif problem == 'changed_successor_intent':
+        changed = copy.deepcopy(intent)
+        changed['gpu_replacement']['operation_id'] = 'f' * 32
+        write_json(queue.store.directory(intent['id']) / 'intent.json', changed)
+    elif problem == 'stale_generation':
+        row['control_generation'] += 1
+    else:
+        budget -= .01
+    with pytest.raises((VastError, LoopAIPause)):
+        require_rental_allowance(queue, row, budget, replacement_authorization=authorization)
+
+
+@pytest.mark.parametrize('error_kind', ['budget', 'input', 'unexpected'])
+def test_replacement_wait_retains_actionable_known_reason(environment, monkeypatch, error_kind):
+    """Known pause codes survive infrastructure retries; unknown exception text stays private."""
+    from pb8_loop_evidence import LoopAIPause
+    from pb8_loop_fingerprint import FingerprintUnavailable
+    service, row, _ = begin(environment)
+    failure = (LoopAIPause('rental_budget_exhausted', 'Total rental authorization limit reached') if error_kind == 'budget'
+               else FingerprintUnavailable('input_unavailable', 'Training input is temporarily unavailable') if error_kind == 'input'
+               else RuntimeError('PRIVATE_FAILURE_CONTENT'))
+    def fail(record):
+        """Model a failed retry without stopping any runtime process."""
+        raise failure
+    monkeypatch.setattr(service, '_step', fail)
+    result = service.step(row)
+    error = open_replacement(result)['error']
+    if error_kind == 'unexpected':
+        assert 'PRIVATE' not in result['reason'] and 'code' not in error
+    else:
+        assert result['reason'] == str(failure)
+        assert error['code'] == ('rental_budget_exhausted' if error_kind == 'budget' else 'input_unavailable')
+
+
 @pytest.mark.parametrize('timing', ['before_reservation', 'after_reservation', 'during_fingerprint'])
 def test_paid_create_rechecks_confirmed_transfer_costs_and_retains_reservation(environment, monkeypatch, timing):
     """A fresh guard cannot spend a reservation made before increased chain transfer obligations."""
@@ -1455,7 +1564,7 @@ def test_storage_failure_at_rent_reservation_prevents_any_paid_effect(environmen
     from pb8_loop_storage import LoopStorageError
     service, row, _ = reserved_successor(environment)
     loops, queue, _, _ = environment
-    monkeypatch.setattr('vast_pool.select_offer', lambda *_: {'id': 999, 'machine_id': 202})
+    monkeypatch.setattr('vast_pool.select_offer', lambda *_, **kwargs: {'id': 999, 'machine_id': 202})
     monkeypatch.setattr(CloudQueue, 'start', lambda *_args, **_kwargs: pytest.fail('Reservation was not durable'))
     write = loops.write
     def fail_reservation(current):
@@ -1786,7 +1895,7 @@ def test_real_queue_and_job_start_use_bound_remaining_authorization_without_glob
         import shutil
         shutil.rmtree(queue.store.directory(worker_id))
         row = service.change(row, lambda current, op: op.update(reservation=None))
-        monkeypatch.setattr('vast_pool.select_offer', lambda *_: intent['offer'])
+        monkeypatch.setattr('vast_pool.select_offer', lambda *_, **kwargs: intent['offer'])
     intent.update(bundle_bytes=0, job_count=1)
     if reconstruct:
         write_json(queue.store.directory(worker_id) / 'intent.json', intent)

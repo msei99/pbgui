@@ -149,7 +149,8 @@ def test_native_completed_log_updates_only_pb9_controller_progress(queue, tmp_pa
 
 
 @pytest.mark.parametrize('kind', ['optimizer', 'calibration'])
-def test_native_log_progress_drives_partial_collection_and_convergence(queue, tmp_path, monkeypatch, kind):
+@pytest.mark.parametrize('catching_up', [False, True])
+def test_native_log_progress_drives_partial_collection_and_convergence(queue, tmp_path, monkeypatch, kind, catching_up):
     """An older worker reporting zero still reaches backups and stagnation checks for PB9."""
     import vast_jobs
     monkeypatch.setattr(vast_jobs, 'PROJECT', tmp_path)
@@ -169,7 +170,8 @@ def test_native_log_progress_drives_partial_collection_and_convergence(queue, tm
     remote = SimpleNamespace(bootstrap=lambda _:None, remote_root='/work/test',
         operation=lambda action:{'started':True, 'finished':False, 'exact_completed':0, 'gpu_candidates':0},
         command=lambda *a, **kw:raw, collect=lambda final, **kw:collected.append(final),
-        native_convergence_snapshot=lambda:{'basis':'native_records_v1', 'points':[[1,1]], 'exact_completed':4200})
+        native_convergence_snapshot=lambda:{'basis':'native_records_v1', 'points':[[1,1]], 'exact_completed':4200,
+            **({'scan': {'complete':False, 'offset':100, 'target_bytes':200}} if catching_up else {})})
     monkeypatch.setattr(runner, 'WorkerConnection', lambda *a, **kw:remote)
     monkeypatch.setattr(runner, 'import_results', lambda *a, **kw:{})
 
@@ -178,11 +180,19 @@ def test_native_log_progress_drives_partial_collection_and_convergence(queue, tm
 
     def observe(store, ident, points, exact, **kwargs):
         """The coherent snapshot wins over the independent, lagging live counter."""
+        assert not catching_up
         assert store.read(ident)['exact_completed'] == 3968
         assert exact == 4200 and kwargs['snapshot_basis'] == 'native_records_v1'
         raise Observed()
 
     monkeypatch.setattr('vast_convergence.observe_points', observe)
+    if catching_up:
+        def suspend(store, ident, *, scan):
+            """A partially reconstructed prefix cannot consume patience or stop a job."""
+            assert scan == {'complete':False, 'offset':100, 'target_bytes':200}
+            assert not store.read(ident, 'control.json').get('stop')
+            raise Observed()
+        monkeypatch.setattr('vast_convergence.suspend_native_observation', suspend)
     if kind == 'calibration':
         monkeypatch.setattr(runner.time, 'sleep', lambda _: (_ for _ in ()).throw(Observed()))
     with pytest.raises(Observed):

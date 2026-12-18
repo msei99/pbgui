@@ -291,3 +291,57 @@ def test_native_ai_loop_window_parameters_require_the_original_review(environmen
                                  'start_date': '2024-01-01', 'end_date': '2024-01-02'}]}})
         assert not writes
     asyncio.run(run())
+
+
+@pytest.mark.parametrize('case', ['save', 'stale', 'rollback', 'duplicate', 'existing'])
+def test_native_optimizer_batch_review(environment, case):
+    """A single ticket covers all variants, with stale-target and partial-save protection."""
+    caps, api, config, path, writes = environment
+    names = ['dd30', 'dd35', 'dd40', 'dd45']
+    base = caps._sanitize_config(config)
+    base['optimize']['limits'] = [{'metric': 'drawdown_max_fraction_strategy_equity', 'value': 0.30}]
+    extras = [{'name': name, 'optimize_changes': {'limits': [
+        {**base['optimize']['limits'][0], 'value': int(name[2:]) / 100}]}} for name in names[1:]]
+    if case in ('duplicate', 'existing'):
+        extras[-1]['name'] = 'DD30' if case == 'duplicate' else 'fixture'
+
+    async def run():
+        """Exercise dispatch, review and approval with isolated bundle writes."""
+        request = caps.dispatch(OWNER, CID, 'propose_pb9_optimizer_config',
+                                {'name': names[0], 'config': base, 'additional_configs': extras})
+        if case in ('duplicate', 'existing'):
+            with pytest.raises(AICapabilityError):
+                await request
+            assert not writes
+            return
+        receipt = await request
+        item = caps.proposals[receipt['proposal_id']]
+        reviewed = await caps.reviewed_changes.review(OWNER, item.id, CID, item.payload_digest)
+        assert not writes
+        assert item.preview['names'] == names
+        assert 'relative to dd30' in item.preview['effect']
+        assert any(row['path'].startswith('dd45.optimize.limits') for row in item.preview['changes'])
+        assert not any(row['path'].startswith('dd45.bot.') for row in item.preview['changes'])
+        assert all(any(row['path'].startswith(name + '.') for row in item.preview['changes']) for name in names)
+        if case == 'stale':
+            api._config_file(names[-1]).parent.mkdir()
+        if case == 'rollback':
+            save = api._save_config_bundle
+
+            def fail_after_save(name, value, **kwargs):
+                """Simulate post-publication failure on the second bundle."""
+                save(name, value, **kwargs)
+                if name == names[1]:
+                    raise OSError('simulated cache failure')
+            api._save_config_bundle = fail_after_save
+        approval = caps.approve(OWNER, item.id, item.payload_digest, CID, review_token=reviewed['review_token'])
+        if case in ('stale', 'rollback'):
+            with pytest.raises((AICapabilityError, OSError)):
+                await approval
+            assert len(writes) == (0 if case == 'stale' else 2)
+            assert not any(api._config_file(name).exists() for name in names)
+            return
+        result = await approval
+        assert result['names'] == names
+        assert [api.native.load(p)['optimize']['limits'][0]['value'] for p in writes] == [.3, .35, .4, .45]
+    asyncio.run(run())

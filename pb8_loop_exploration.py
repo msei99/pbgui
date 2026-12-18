@@ -234,6 +234,10 @@ def evaluated_stagnation(record, winner_operation):
 
 def exploration_policy(record):
     """Describe the next experiment relative to the last actual optimizer input."""
+    from pb9_scoring_study import enabled as study_enabled, progress as study_progress
+    if study_enabled(record):
+        return {'mode': 'scoring_study', 'allowed_approaches': ['scoring'],
+                'study': study_progress(record), 'minimum_material_bound_changes': 0}
     jobs = [job for job in record.get('jobs', []) if job.get('kind') == 'optimizer']
     reference_job = max(enumerate(jobs), key=lambda item: (item[1].get('round', -1), item[0]))[1] if jobs else None
     reference = ((reference_job.get('executed_config') or reference_job.get('config'))

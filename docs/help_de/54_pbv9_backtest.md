@@ -1,5 +1,25 @@
 # PB9 Backtest
 
+Wähle für einen lokalen PB9-Basistest ein einzelnes Ergebnis und nenne der KI die gespeicherte Optimizer-Config mit den Trainingsdaten. Prüfe vor der Freigabe die train_-Fenster mit reinen Datumsangaben. Bei aktivem Autostart kann die Suite sofort laufen. Holdout und Gesamtzeitraum bleiben ausgeschlossen. Die KI kann alle abgeschlossenen Fenster auswerten und aus dem höchsten Drawdown plus deinem Aufschlag eine gemeinsame Grenze bis zu deinem Höchstwert vorschlagen. Die Optimizer-Einstellungen bleiben unverändert.
+
+Wähle ein einzelnes PB9-Ergebnis außerhalb einer Suite und bitte die KI, 1–12 Änderungen zu testen. Jeder lokale Backtest ändert am Original genau einen Zahlenwert für Strategie, Risiko oder Einstiegspause. Prüfe vor der gemeinsamen Freigabe die alten und neuen Werte sowie Warnungen zu Optimizer-Grenzen. Bei aktivem Autostart können die Jobs sofort starten. Bleib in der Queue, damit sich der Vergleich der fertigen Varianten mit dem Original automatisch öffnet. Original und Suchgrenzen bleiben unverändert.
+
+## Ergebnisfilter
+
+PB9 zeigt beim ersten Laden bereits die erste Ergebnisseite. Bei einer Aktualisierung bleibt die bisherige Tabelle sichtbar, bis die neue Liste vollständig geladen ist.
+
+**Delete Selected** verarbeitet PB9-Ergebnisse in Paketen von bis zu 200 und zeigt den Fortschritt an. Prüfe bei Teilfehlern vor einem neuen Versuch die automatisch aktualisierte Liste.
+
+Öffne unter **Results** den Bereich **Filters** für Zeitraum, Ergebnistyp und Zahlenfilter. Änderungen wirken sofort. **Close** oder **Esc** klappt die Eingaben zu und behält die Filter bei. Die Leiste zeigt aktive Bedingungen an, auch wenn die KI sie gesetzt hat. Ein Klick auf einen Filter entfernt genau diese Bedingung. Bei wenig Platz öffnet **+N more** die vollständige Liste. Auf schmalen Bildschirmen findest du Auswahl und Anheften unter **Actions**.
+
+Mit **Add metric filter** lassen sich bis zu acht Bedingungen per UND kombinieren, etwa **Gain > 5** und **Worst DD Strategy <= 0.25**. Das Metrikmenü folgt den sichtbaren Zahlenspalten; aktive Bedingungen bleiben erhalten, wenn ihre Spalte ausgeblendet wird. Die Werte entsprechen den Rohwerten der Tabelle: Gain ist ein Faktor (5 bedeutet 5×), Drawdown ein Anteil (0.25 bedeutet 25 %). Leere Grenzwerte werden ignoriert; fehlende Messwerte zählen nicht als null.
+
+**Result time** verwendet den Änderungszeitpunkt des Ergebnisses, nicht die Start-/Enddaten seines Backtests. Wähle die letzten 24 Stunden, 2 oder 7 Tage oder einschließlich geltende **From/To**-Kalendertage. Gleitende Zeitfenster aktualisieren sich automatisch. **Scope** erkennt Trainingsfenster, Holdout oder Combined/Full Range anhand von Bezeichnung, Name und Pfad; die tatsächliche Trainingsrolle wird damit nicht unabhängig geprüft. Der Zähler zeigt passende Ergebnisse. **Select All**, **Compare** und **Add to Archive** verwenden die sichtbaren Zeilen. **Reset filters** löscht Grenzwerte, Datumsbereich, Scope, Config und Namenssuche; die PB-Version bleibt erhalten. Die Filter überstehen Neuladen im aktuellen Browser-Tab und bleiben für ausdrückliche Loop-/Vergleichsziele getrennt.
+
+Die interne KI kann Zahlen- und Zeitfilter gemeinsam setzen und erhält eine kompakte Bestätigung mit angewendetem Zustand und Treffer-/Ladezahl. Dynamisch erzeugte Eingabefelder muss sie dafür nicht einzeln suchen. Nicht genannte Filter, Auswahl und Navigation bleiben erhalten.
+
+Ändern sich gemeinsame OHLCV-Dateien während der nativen Vorbereitung, wiederholt PBGui nur diese Vorbereitung automatisch bis zu dreimal, nach 1, 2 und 4 Sekunden. Das Job-Log zeigt jeden Versuch. Fertige Szenarien bleiben erhalten und die native Konsistenzprüfung bleibt aktiv. Bei dauernden Änderungen endet der Job weiterhin mit einem ausdrücklichen Datenänderungsfehler; andere Fehler und Abbrüche werden nicht wiederholt.
+
 Der Queue-Status aktualisiert sich automatisch bei Änderungen an den Jobdateien.
 Laufende Jobs und Startfreigaben verwenden weiterhin aktuelle native Prozessnachweise.
 Fehlende Dateiereignisse führen zu vollständigen Dateiprüfungen. Ein automatischer
@@ -125,6 +145,8 @@ Fehlen Offline-Marktmetadaten, bleibt der Job mit einer konkreten Meldung in der
 
 PB9 erweitert die bestehende Ansicht **Compare**. Wähle unter **Results** PB7, PB8, PB9 oder **All**, markiere mindestens zwei Zeilen und drücke **Compare**. Jedes Ergebnis lädt seine eigene versionsgerechte Equity-CSV; das bestehende Diagramm überlagert Equity und Balance auf einer gemeinsamen UTC-Achse. Unterschiedlich definierte Metriken werden nicht in vermeintlich gleiche Scores umgerechnet. Versionsfilter, Auswahl und geöffneter Vergleich bleiben beim Neuladen erhalten.
 
+Beim Überfahren einer Kurve erscheint nur der vollständige Name, das Datum und der Wert dieser nächstgelegenen Kurve.
+
 Neue Konvertierungen aus einem lokalen PB8-**Ergebnis** behalten eine PBGui-Vergleichsreferenz über Entwurf, gespeicherte Konfiguration und Queue bis zum fertigen Ergebnis. **Compare with PB8 source** in der Ergebniszeile wählt dieses konkrete Paar und öffnet dasselbe Diagramm direkt. Die Referenz bleibt nach Entfernen des Queue-Eintrags erhalten. Sie bezeichnet das Vergleichsziel und bestätigt keine Gleichwertigkeit nachträglich geänderter PB9-Parameter. Wurde das Original entfernt oder seine Konfiguration/Analyse geändert, meldet der direkte Vergleich dies, statt ein anderes Ergebnis zu erraten. Diese GUI-Metadaten bleiben von den nativen Bot-Parametern getrennt.
 
 Ältere PB9-Läufe und Konvertierungen aus gespeicherten Konfigurationen ohne konkretes Ergebnis lassen sich über die normale manuelle Compare-Auswahl vergleichen. Dafür ist kein neuer Backtest nötig; Ergebnis- und Candle-Daten werden nicht verändert.
@@ -143,6 +165,10 @@ Offline werden öffentliche Börsen-/Inception-Metadaten aus vorhandenen Caches 
 
 
 ## Gemeinsames Archiv
+
+Mit dem Augensymbol öffnest du die Diagramme eines archivierten Backtests. Das Archiv verwaltet sie getrennt von **Results**. Beim Sortieren und Neuladen bleiben die Diagramme dem jeweiligen Ergebnis zugeordnet.
+
+Interaktive Ergebnis- und Vergleichsdiagramme nutzen beim erneuten Einblenden sowie nach Änderungen der Seitenleisten- oder Browsergröße automatisch die verfügbare Breite. Zoom, logarithmische Skala und gewählte Diagrammhöhe bleiben bei Breitenanpassungen erhalten.
 
 **Add to Archive** unter Results exportiert ausgewählte PB9-Ergebnisse in das bestehende eigene Archiv aus **Archive → Setup**. PB7, PB8 und PB9 verwenden dieselbe Archivliste, Transaktionen, versionierte Struktur und Manifeste. Native Konfiguration, Originalquelle, Herkunftsnachweis, NPZ-Equity, Fills und Berichte bleiben als Ergebnisdateien erhalten; Candle-Daten werden nicht kopiert. Export startet keinen Auftrag und führt keinen Git-Push aus.
 
@@ -179,6 +205,20 @@ nötig. Vor dem Aktivieren eine geprüfte Config im aktuellen nativen Schema
 verwenden und erneut backtesten. PBGui stellt keine Risikopolicy stillschweigend
 um. Alte Ergebnischarts und Metriken bleiben lesbar; das Starten ihrer alten
 Konfiguration ist gesperrt.
+
+Die Vorschau erfasst auch veraltete Abstandsparameter von EMA Anchor und
+Trailing Martingale, selbst wenn das Risikolayout bereits aktuell ist.
+
+Um einen alten PB9-Backtest erneut zu testen, wähle in **Results** oder
+**Archive** genau ein Ergebnis und klicke auf **Backtest**. Bei einer
+gespeicherten Backtest-Config wählst du **Migrate** unter **Configs**.
+Prüfe die Änderungen an Risiko und Einstiegsabständen. **Open PB9 draft**
+öffnet eine ungespeicherte Kopie. **Cancel** bricht die Vorschau ab.
+Das Original bleibt in beiden Fällen erhalten und die Queue unverändert.
+Bei widersprüchlichen Regeln oder nicht unterstützten alten Overrides musst
+du die betreffenden Einstellungen in der aktuellen Vorlage neu anlegen.
+Speichere die Kopie unter einem neuen Namen und teste sie erneut. Die neue
+Unstuck-Ordergröße und der gemeinsame Verlustspeicher können das Ergebnis verändern.
 
 HSL und Unstuck liegen je Scope unter `bot.<scope>.risk`, Portfolio-HSL unter
 `bot.portfolio.risk.hsl`. Der gemeinsame Speicher für realisierte Verluste wird

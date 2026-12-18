@@ -58,7 +58,7 @@ def test_pb8_exposes_read_only_legacy_results_panel() -> None:
     page = (ROOT / "frontend" / "v7_backtest.html").read_text(encoding="utf-8")
     adapter = (ROOT / "frontend" / "js" / "backtest_editor_adapter.js").read_text(encoding="utf-8")
 
-    assert "/app/js/backtest_editor_adapter.js?v=22" in page
+    assert "/app/js/backtest_editor_adapter.js?v=23" in page
     assert "items.push({ panel: 'legacy'" in adapter
     assert "initialPanels: ['configs', 'queue', 'results', 'archive', 'legacy']" in adapter
     assert "rebacktestSelectedLegacy" in adapter
@@ -736,8 +736,8 @@ def test_v7_and_v8_share_the_same_backtest_shell() -> None:
     adapter_source = (ROOT / "frontend" / "js" / "backtest_editor_adapter.js").read_text(encoding="utf-8")
 
     assert '/app/css/backtest_shell.css?v=9' in v7_source
-    assert '/app/js/backtest_shell.js?v=5' in v7_source
-    assert '/app/js/backtest_editor_adapter.js?v=22' in v7_source
+    assert '/app/js/backtest_shell.js?v=7' in v7_source
+    assert '/app/js/backtest_editor_adapter.js?v=23' in v7_source
     assert "PBGuiBacktestShell.upgradeLegacy" in v7_source
     assert "PBGuiBacktestEditorAdapter.create(BACKTEST_VERSION)" in v7_source
     assert "sideConfig.risk" in adapter_source
@@ -810,6 +810,7 @@ def test_panel_navigation_closes_config_editor_sidebar_outside_configs() -> None
           PBGuiEditorShared: {{clearFixedValidationStatus() {{}}}}}};
         const document = {{getElementById() {{ return {{style: {{}}}}; }}}};
         const backtestShell = {{selectPanel(id) {{ selected.push(id); }}}};
+        let rebacktestRequest = 0;
         let currentPanel = 'configs';
         let editingConfig = null;
         let _resultsEmptyRetryTimer = null, _resultsEmptyRetryCount = 0, _resultsLoadGeneration = 0, _resultsReadController = null;
@@ -1295,6 +1296,7 @@ def test_ai_queue_batch_waits_for_exact_jobs_then_opens_results_compare() -> Non
         f"""
         const assert = browserAssert;
         const backtestEditorAdapter = {{isV8:true}};
+        const currentPanel='queue';
         const AI_BACKTEST_COMPARE_KEY = 'pbgui:ai:backtest_compare:v1';
         let aiQueueCompareRequest = null, aiQueueCompareOpening = false, aiQueueCompareRetryCount = 0, aiQueueCompareRetryTimer = null;
         const stored = new Map();
@@ -1340,6 +1342,20 @@ def test_ai_queue_batch_waits_for_exact_jobs_then_opens_results_compare() -> Non
           assert.deepEqual(compared, selected);
           assert.equal(stored.has(AI_BACKTEST_COMPARE_KEY), false);
           assert.match(toastMessage, /Opened Results Compare for 2 completed backtests/);
+          window.PBGuiBacktestV9 = {{rememberComparison:()=>{{}}}};
+          backtestEditorAdapter.version='v9';
+          const source_resource='pbgui://backtest/v9/'+'a'.repeat(32);
+          results.push({{path:'original',resource:source_resource}},
+                       {{path:'candidate/job-10/combined/a',config_name:'candidate'}},
+                       {{path:'candidate/job-1/combined/b',config_name:'candidate'}});
+          queueItems[0].status='running';
+          assert.equal(storeAIQueueCompareRequest({{version:'v9',source_resource,filenames:['job-1'],created_at:Date.now()}}),true);
+          maybeOpenAIQueueCompare();
+          assert.deepEqual(compared,['path-1','path-2']);
+          queueItems[0].status='complete';
+          maybeOpenAIQueueCompare();
+          await new Promise(resolve => setImmediate(resolve));
+          assert.deepEqual(compared,['original','candidate/job-1/combined/b']);
         }})().catch(error => {{ console.error(error); finishTest(1); }});
         """
     )
@@ -1399,7 +1415,7 @@ def test_v8_backtest_result_can_open_pb8_optimize() -> None:
     assert "'/api/optimize-' + version + '/main_page?opt_draft_id='" in adapter
     unsupported = adapter.split("var unsupported =", 1)[1].split("];", 1)[0]
     assert "'optimizeFromResult'" not in unsupported
-    assert "/app/js/backtest_editor_adapter.js?v=22" in page
+    assert "/app/js/backtest_editor_adapter.js?v=23" in page
 
     function = _extract_function(adapter, 'resultOptimizeAction')
     script = textwrap.dedent(f"""

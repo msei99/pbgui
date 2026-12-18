@@ -60,6 +60,8 @@ def test_large_result_load_batches_table_rebuilds_but_keeps_all_rows(failure, ve
     function _applyResultsData(items){results=items;paints.push(items.length);return items;}
     function apiFetchFrom(base,path,options){
       const offset=Number(new URL('http://fixture'+path).searchParams.get('offset'));
+      const snapshot=new URL('http://fixture'+path).searchParams.get('snapshot');
+      assert.equal(snapshot, offset ? 'a'.repeat(32) : 'new');
       requests.push(offset);
       if(offset===pageSize && failure!=='none' && (!failed || failure==='unavailable')) {
         failed=true;const error=new Error('fixture failure');
@@ -86,6 +88,12 @@ def test_large_result_load_batches_table_rebuilds_but_keeps_all_rows(failure, ve
       if(failure!=='none')assert.equal(requests[1],requests[2]);
       assert.deepEqual(notices,[]);
       assert.equal(paints[0],pageSize);assert.equal(paints[paints.length-1],2500);
+      if(selectedResultsVersion()==='v9'){
+        assert.deepEqual(paints,[pageSize,2500]);
+        paints=[];
+        await loadResults('',{keepVisible:true});
+        assert.deepEqual(paints,[2500]);
+      }
       assert.ok(paints.length<=6,'Large lists need a few table updates, not one per network page');
       assert.equal(_resultsReadController,null);
       assert.equal(backtestReads.size,0);

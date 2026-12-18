@@ -1,0 +1,19 @@
+---
+- name: Check for an Ubuntu security package mirror miss before retrying
+  vars:
+    apt_message: "{{ ansible_failed_result.msg | default('') }}"
+    package_miss: 'E: Failed to fetch https?://security\.ubuntu\.com/ubuntu/pool/\S+\.deb\s+404\b'
+  ansible.builtin.assert:
+    that:
+      - not ansible_check_mode
+      - apt_message is search('dist-upgrade')
+      - not (ansible_failed_result.changed | default(false) | bool)
+      - apt_message is search(package_miss)
+      - "'E:' not in (apt_message | regex_replace(package_miss, '') | regex_replace('E: Unable to fetch some archives', ''))"
+    fail_msg: "{{ apt_message | default('Linux update failed', true) }}"
+
+- name: Retry Ubuntu security downloads and upgrade once via archive.ubuntu.com
+  ansible.builtin.script: "{{ playbook_dir }}/setup/ubuntu_security_retry.py"
+  args:
+    executable: /usr/bin/python3
+  register: update_result

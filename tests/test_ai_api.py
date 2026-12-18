@@ -630,3 +630,20 @@ def test_approved_github_issue_url_is_forwarded_to_original_chat(monkeypatch) ->
     response=asyncio_run(ai_api.approve_proposal('a'*32,ai_api.ProposalDecisionRequest(
         payload_digest='sha256:'+'b'*64,conversation_id='c'*32),SimpleNamespace(user_id='owner')))
     assert json_body(response)['continuation']['status']=='queued'
+
+
+def test_training_baseline_continuation(monkeypatch):
+    """Forward only the approved suite identity and bounded follow-up instructions."""
+    from unittest.mock import AsyncMock
+    receipt = dict(status='executed', action='queue_backtests', version='v9', kind='training_baseline',
+                   proposal_id='a' * 32, queued_count=1, private_path='never-forward')
+    chat = AsyncMock()
+    chat.start_turn.return_value = {'status': 'queued'}
+    monkeypatch.setattr(ai_api, 'get_ai_chat_service', lambda: chat)
+    monkeypatch.setattr(ai_api, 'get_ai_capability_service',
+                        lambda: SimpleNamespace(approve=AsyncMock(return_value=receipt)))
+    asyncio_run(ai_api.approve_proposal('a' * 32, ai_api.ProposalDecisionRequest(
+        payload_digest='sha256:' + 'b' * 64, conversation_id='c' * 32), SimpleNamespace(user_id='owner')))
+    message = chat.start_turn.await_args.args[2]
+    assert 'get_pb9_training_baseline' in message and 'a' * 32 in message
+    assert 'never-forward' not in message and 'Do not start other jobs' in message

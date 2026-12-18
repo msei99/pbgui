@@ -66,6 +66,10 @@ def verify_objective_config(plan, config):
 
 def validate_template_rubric(record, config, rubric=None):
     """Validate interpreted and restored preferences before any GPU job or decision."""
+    from ai_loop_hard_constraints import validate_hard_cpu_constraints
+    validate_hard_cpu_constraints(record, config, rubric)
+    from ai_loop_search_constraints import validate_search_constraints
+    validate_search_constraints(record.get('settings') or {}, config)
     from ai_loop_windows import bound_plan
     plan = bound_plan(record.get('settings', {}))
     if plan is None or record['settings'].get('execution') not in {'gpu', 'vast'}:

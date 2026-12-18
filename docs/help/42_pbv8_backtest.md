@@ -1,5 +1,7 @@
 # PBv8 Backtest
 
+Open **Results → Filters** for numeric AND conditions (**Add metric filter**), result-time presets/custom dates and name/path-based result scopes. Click a filter chip to remove it or **+N more** to see all rules. Conditions use the raw table values, including Gain factors and drawdown fractions. Empty thresholds are ignored; missing metrics are excluded by active numeric conditions. Filters survive tab reloads; **Reset filters** clears them without changing the selected PB version. Selection, comparison and archive export use visible rows. See [Result filters](54_pbv9_backtest.md#result-filters) for the shared controls and date semantics.
+
 Queue status updates automatically as job files change. Running jobs and start/delete
 checks always use current process evidence. If file notifications are unavailable,
 PBGui uses full file checks. An automatic check at least every 30 seconds also catches
@@ -135,6 +137,10 @@ The Results toolbar includes a persistent **Columns** picker. **Start Date** and
 Panel navigation synchronously closes the Config editor sidebar before showing Results, Queue, Archive, or Refine actions, so delayed editor state cannot leave the wrong sidebar attached to the active panel.
 
 ## Archive
+
+Use the eye icon to open charts for an archived backtest. The archive keeps its own charts separate from **Results** and restores them by result when you sort the table or reload the page.
+
+Interactive result and comparison charts automatically fill the available width when shown again or when the sidebar or browser size changes. Zoom, logarithmic scale and the chosen chart height are preserved during width adjustments.
 
 Archive Backtests have their own persistent **Columns** selection, so an archive-specific layout does not alter local Results.
 

@@ -43,6 +43,21 @@ def guard_state(root, request):
             or state.get('deadline_protocol') not in (1, 2, 3)):
         raise ValueError('Guard identity or protocol mismatch')
     deadline, maximum, hard = state.get('deadline'), state.get('max_deadline'), request['hard_deadline']
+    renewal = request.get('renewal_id')
+    if renewal is not None:
+        started, target = request.get('renewal_started_at'), request.get('renewal_deadline')
+        if (not re.fullmatch(r'[a-f0-9]{32}', str(renewal))
+                or any(type(value) not in (int, float) or not math.isfinite(value)
+                       for value in (started, target, hard, deadline, maximum))
+                or not 0 < started <= time.time() + 5 or not started + 900 <= target <= started + 86400
+                or hard != target):
+            raise ValueError('Invalid renewed guard limits')
+        if state.get('renewal_id') == renewal:
+            if deadline != target or maximum != target or state.get('hard_deadline') != target:
+                raise ValueError('Renewed guard limits changed')
+        elif deadline != request['expected'] or not time.time() + 600 < deadline <= maximum:
+            raise ValueError('Old guard deadline changed or renewal window is too short')
+        return state
     if (any(type(value) not in (int, float) or not math.isfinite(value) for value in (deadline, maximum, hard))
             or deadline != request['expected'] or not time.time() + 600 < deadline <= maximum <= hard
             or hard > time.time() + 86400):
@@ -117,10 +132,12 @@ def migrate(root, request):
         request_path = root / 'deadline-request.json'
         archive_path = root / '.deadline-request-before-upgrade.json'
         try:
+            renewal = request.get('renewal_id')
             if state['deadline_protocol'] in (2, 3):
                 if state.get('guard_pid') != pid:
                     raise ValueError('Replacement guard identity cannot be verified')
-                return state
+                if renewal is None or state.get('renewal_id') == renewal:
+                    return state
             candidate = root / 'deadline-guard-v2.py'
             publish(candidate, request['source'])
             # Compile before suspending the owner. Its original file remains untouched.
@@ -144,9 +161,16 @@ def migrate(root, request):
                 # A rejected protocol-1 request might become valid under protocol 2.
                 os.replace(request_path, archive_path)
                 archived_request = True
-            env.update(PBGUI_WORKDIR=str(root), PBGUI_DEADLINE=str(state['deadline']),
-                       PBGUI_MAX_DEADLINE=str(state['max_deadline']),
-                       PBGUI_HARD_DEADLINE=str(min(request['hard_deadline'], state.get('hard_deadline', request['hard_deadline']))))
+            next_state = state
+            if renewal is not None:
+                target = request['renewal_deadline']
+                next_state = dict(state, deadline=target, max_deadline=target, hard_deadline=target,
+                                  renewal_id=renewal, request_id=renewal, rejected_request_id=None)
+                publish(root / 'guard.json', next_state)
+            env.update(PBGUI_WORKDIR=str(root), PBGUI_DEADLINE=str(next_state['deadline']),
+                       PBGUI_MAX_DEADLINE=str(next_state['max_deadline']),
+                       PBGUI_HARD_DEADLINE=str(next_state.get('hard_deadline', request['hard_deadline'])
+                           if renewal is not None else min(request['hard_deadline'], state.get('hard_deadline', request['hard_deadline']))))
             child = subprocess.Popen([sys.executable, str(candidate), 'guard'], env=env,
                                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                      stderr=subprocess.DEVNULL, start_new_session=True)

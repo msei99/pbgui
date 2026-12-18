@@ -70,7 +70,8 @@ def startup() -> None:
     from vast_job_runner import recover_cancelled_empty_results
     recover_cancelled_empty_results(queue.store)
     _reconcile_pool_consent(queue)
-    if (queue.read().get('pool_enabled') or queue.read().get('calibration_watch')
+    from vast_single_job import pending_authorized
+    if (queue.read().get('pool_enabled') or queue.read().get('calibration_watch') or pending_authorized(queue)
             or any((worker.get('single_job_replacement') or {}).get('status') == 'pending'
                    for worker in queue.workers(active_only=False))):
         try:
@@ -1137,7 +1138,7 @@ def _rental_details(store, identifier):
     intent = store.read(identifier, 'intent.json')
     state_path = store.directory(identifier) / 'state.json'
     state = store.read(identifier) if state_path.is_file() else {}
-    if (state.get('deadline_confirmed') or state.get('transfer_reserve_confirmed') is not None
+    if (state.get('rental_segment') or state.get('deadline_confirmed') or state.get('transfer_reserve_confirmed') is not None
             or state.get('budget_confirmed') is not None):
         from vast_deadline import effective_intent
         intent = effective_intent(store, identifier, intent)
@@ -1161,7 +1162,7 @@ def _run_cost_estimate(row, rental, now):
     started = row.get('setup_started_at')
     if started is None:
         return None
-    end = min(now, rental.get('deadline') or now)
+    end = min(now, rental.get('deadline') or now, rental.get('accounted_until') or now)
     if row.get('status') in ('failed', 'cancelled', 'completed'):
         end = min(end, row.get('updated_at') or end)
     compute = max(0, end - started) / 3600 * (offer.get('price_hour_usd') or 0)
@@ -1309,6 +1310,8 @@ def _jobs(response: Response, session: SessionToken, *, runtime: str | None = No
                         estimate = current
             row = dict(row, estimated_coin_candles=estimate, exchange=', '.join(queue.store.exchanges(row)),
                        has_log=log.is_file() and not log.is_symlink(), can_delete=can_remove_job(row, by_id.get(row.get('lease_id'), worker)))
+            from vast_single_job import execution_status
+            row.update(execution_status(queue, row, by_id=by_id))
             row.update(availability(queue.store, row, collect_owners))
             is_terminal = row.get('status') in _TERMINAL_JOB_STATES
             # Stop requests are moot once a job has finished; skip the control file read.
@@ -1326,7 +1329,7 @@ def _jobs(response: Response, session: SessionToken, *, runtime: str | None = No
                     row['image_progress'] = image_layer_progress(text, row.get('image_progress'), image=image)
                 except OSError:
                     _log(SERVICE, 'Provisioning progress snapshot unavailable', level='WARNING')
-            lease = row.get('lease_id')
+            lease = row.get('lease_id') or row.get('worker_id')
             if lease:
                 if lease not in rentals:
                     try:
@@ -1340,7 +1343,11 @@ def _jobs(response: Response, session: SessionToken, *, runtime: str | None = No
                         unreadable.setdefault(lease, {'id': lease, 'category': 'record_unreadable'})
                         rentals[lease] = None
                 row['rental'] = rentals[lease]
-                row['cost_estimate'] = _run_cost_estimate(row, rentals[lease], time.time()) if rentals[lease] else None
+                allocation = row.get('rental_allocation')
+                if allocation and row['rental'] and row.get('status') in _TERMINAL_JOB_STATES:
+                    row['rental'] = {**row['rental'], **{key: allocation[key] for key in
+                        ('deadline', 'budget_usd', 'transfer_reserve_usd', 'accounted_until') if key in allocation}}
+                row['cost_estimate'] = _run_cost_estimate(row, row['rental'], time.time()) if row['rental'] else None
             if isinstance(row.get('throughput'), dict):
                 row['throughput'] = {key: value for key, value in row['throughput'].items() if key != 'samples'}
             if row['has_log'] and len(rows) < 100 and (not is_terminal or not row.get('throughput')):

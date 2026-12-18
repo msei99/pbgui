@@ -59,7 +59,11 @@ def main(argv: list[str] | None = None, *, runtime: str = "v8") -> int:
             runtime_lease.release()
         try:
             try:
-                result = asyncio.run(backtest_module.main())
+                if runtime == 'v9':
+                    from pb9_backtest_retry import run_backtest
+                    result = asyncio.run(run_backtest(backtest_module))
+                else:
+                    result = asyncio.run(backtest_module.main())
                 returncode = int(result) if isinstance(result, int) else 0
             except SystemExit as exc:
                 returncode = int(exc.code) if isinstance(exc.code, int) else (0 if exc.code is None else 1)

@@ -393,6 +393,8 @@ def _write_loop_state(loop_state: dict[str, dict[str, Any]], name: str, interval
             "last_ok": previous.get("last_ok", 0) if error else time.time(),
             "last_error": str(error or ""),
         }
+        if error and name == "package_status":
+            loop_state[name]["last_error_at"] = time.time()
 
 
 def _collector_status_snapshot(loop_state: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:

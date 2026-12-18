@@ -97,6 +97,8 @@ def diagnose(record, options, research=None):
     goals = record.get('settings', {}).get('goals') or {}
     from ai_loop_search_limits import exposure_ceiling
     ceiling = exposure_ceiling(record.get('settings') or {})
+    from ai_loop_hard_constraints import required_search_constraints, search_ceiling_for_path
+    search_constraints = required_search_constraints(record.get('settings') or {}, reference)
     ranges = active_ranges(reference, goals)
     criteria = _criteria(record)
     candidates = []
@@ -166,8 +168,10 @@ def diagnose(record, options, research=None):
             near = [r for r in good if (r[1] <= EDGE_FRACTION if edge == 'lower' else r[1] >= 1 - EDGE_FRACTION)]
             if not near:
                 continue
-            protected = (edge == 'upper' and path.endswith(EXPOSURE_PATHS) and ceiling is not None
-                         and (high >= ceiling or math.isclose(high, ceiling, rel_tol=1e-12)))
+            bound_ceiling = (ceiling if path.endswith(EXPOSURE_PATHS)
+                             else search_ceiling_for_path(search_constraints, path))
+            protected = (edge == 'upper' and bound_ceiling is not None
+                         and (high >= bound_ceiling or math.isclose(high, bound_ceiling, rel_tol=1e-12)))
             sources = {r[3]['operation'] for r in near}
             rows.append({'id': digest([path, low, high, edge]), 'parameter': path, 'bounds': [low, high],
                          'edge': edge, 'qualified_count': len(measured), 'good_count': len(good),
@@ -176,6 +180,7 @@ def diagnose(record, options, research=None):
                          'nearest_distance_fraction': min(r[1] if edge == 'lower' else 1 - r[1] for r in near),
                          'incumbent_near': any(r[0] == (record.get('best') or {}).get('operation') for r in near),
                          'protected': protected,
+                         'user_ceiling': bound_ceiling,
                          'zero_lower_edge': edge == 'lower' and low == 0,
                          'verification_count': len(verified_sources),
                          'retention_basis': ('user_ceiling' if protected else
@@ -224,8 +229,8 @@ def diagnose(record, options, research=None):
         # reviewed Template need not duplicate it in model-authored goals.
         # Near the ceiling, test only the remaining admissible range; at the
         # ceiling, retain it instead of demanding an impossible batch expansion.
-        if edge and row['parameter'].endswith(EXPOSURE_PATHS) and ceiling is not None:
-            movement = min(movement, 0 if row['protected'] else max(0, ceiling - endpoint))
+        if edge and row.get('user_ceiling') is not None:
+            movement = min(movement, 0 if row['protected'] else max(0, row['user_ceiling'] - endpoint))
         row['native_domain'] = {key: domain[key] for key in
             ('minimum', 'maximum', 'exclusive_minimum', 'exclusive_maximum') if key in domain}
         row['native_domain_boundary'] = domain_boundary
@@ -295,6 +300,8 @@ def validate_response(record, diagnosis, variant, *, stagnation_after=None):
     from ai_loop_search_limits import exposure_ceiling
     ceiling = exposure_ceiling(record.get('settings') or {})
     proposed = active_ranges(variant['config'], goals)
+    from ai_loop_search_constraints import validate_search_constraints
+    validate_search_constraints(record.get('settings') or {}, variant['config'])
     experiment = variant.get('experiment') or {}
     if record.get('optimizer_research_version') == 1 and (
             experiment.get('purpose') in {'replicate', 'confirm'}

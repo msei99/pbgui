@@ -1,0 +1,19 @@
+---
+- name: Resolve remaining APT changes once using fresh isolated package indexes
+  vars:
+    package_counts: "{{ package_probe.stdout_lines | last | from_json }}"
+  when:
+    - not ansible_check_mode
+    - package_counts.remaining | int > 0
+  block:
+    - name: Install outstanding packages from independently refreshed signed indexes
+      become: "{{ package_update_become | bool }}"
+      ansible.builtin.script:
+        cmd: "{{ playbook_dir }}/setup/ubuntu_security_retry.py --reconcile {{ 'security' if package_counts.security_updates | int > 0 else 'original' }}"
+        executable: /usr/bin/python3
+
+    - name: Verify all selected Linux updates were installed
+      ansible.builtin.script:
+        cmd: "{{ playbook_dir }}/setup/refresh_package_status.py --pbgdir {{ package_check_dir | quote }} --verify"
+        executable: /usr/bin/python3
+      changed_when: false

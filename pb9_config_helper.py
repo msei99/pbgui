@@ -365,7 +365,7 @@ def migration_file_references(config):
 def check_migration_input(envelope):
     """Validate the complete bounded migration bundle before starting native code."""
     if (not isinstance(envelope, dict) or not {'config', 'files'} <= set(envelope)
-            or set(envelope) - {'config', 'files', 'migration_options'}):
+            or set(envelope) - {'config', 'files', 'migration_options', 'review_backtest_risk'}):
         raise _HelperError('invalid_request')
     migration_options(envelope.get('migration_options', {}))
     config, files = envelope['config'], envelope['files']
@@ -373,6 +373,10 @@ def check_migration_input(envelope):
             or config['config_version'] not in {'v8.0.0', 'v8.1.0', 'v8.6.0', 'v9.0.0'}):
         raise _HelperError('config_version_mismatch')
     if not isinstance(files, dict) or len(files) > 32:
+        raise _HelperError('invalid_request')
+    if 'review_backtest_risk' in envelope and (
+            envelope['review_backtest_risk'] is not True or config['config_version'] != 'v9.0.0'
+            or not incompatible_pb9_layout(config)):
         raise _HelperError('invalid_request')
     required = migration_file_references(config)
     for name, document in files.items():
@@ -416,11 +420,86 @@ def migration_options(raw):
     return result
 
 
+def _review_backtest_risk(config, src):
+    """Apply PB9's own risk translation only to unambiguous pre-2318 backtest trees."""
+    try:
+        migration = importlib.import_module('config.migrations.released_v8_risk')
+    except ImportError as exc:
+        raise ValueError('This PB9 checkout lacks the risk converter. Install the recommended PB9 version.') from exc
+    _module_path(migration, src)
+    if not callable(getattr(migration, 'finalize_released_risk', None)):
+        raise ValueError('This PB9 checkout does not support risk migration.')
+    # The released converter also normalizes patches and drops old portfolio
+    # sections. Reject mixed authority or unknown fields before it can do so.
+    remaining = deepcopy(config)
+    for path in (('bot',), ('optimize', 'bounds')):
+        tree = remaining
+        for part in path:
+            tree = tree.get(part, {}) if isinstance(tree, dict) else {}
+        if not isinstance(tree, dict):
+            raise ValueError('Expected nested PB9 bot and optimizer bounds.')
+        for scope in ('global', 'long', 'short', 'portfolio'):
+            owner = tree.get(scope, {})
+            if not isinstance(owner, dict):
+                raise ValueError(f'Invalid PB9 {scope} policy.')
+            for group in ('hsl', 'unstuck', 'loss_gate') if scope == 'portfolio' else ('hsl', 'unstuck'):
+                if group not in owner:
+                    continue
+                old = owner.pop(group)
+                risk = owner.get('risk', {})
+                portfolio_memory = scope == 'portfolio' and group != 'hsl'
+                target = 'loss_realization' if portfolio_memory else group
+                if not isinstance(old, dict) or not isinstance(risk, dict) or target in risk:
+                    raise ValueError(f'Conflicting or invalid {scope}.{group} policy. Review it manually.')
+                if portfolio_memory:
+                    allowed = {'memory_ema_span_minutes'}
+                    if group == 'loss_gate':
+                        allowed.add('max_drawdown_fraction')
+                    if set(old) - allowed:
+                        raise ValueError(f'Unsupported portfolio.{group} fields. Review the loss policy manually.')
+    if incompatible_pb9_layout(remaining):
+        raise ValueError('Retired risk selectors in overrides or fixed parameters require manual review.')
+    candidate = deepcopy(config)
+    changes = []
+
+    def record(path, old, new, reason):
+        """Keep the preview small while showing retired sizing and gate values."""
+        item = {'path': path, 'reason': reason}
+        if path.endswith(('.close_fraction', '.max_drawdown_fraction')):
+            item.update(old=old, new=new)
+        elif path.endswith(('.hsl', '.unstuck')):
+            parent, group = path.rsplit('.', 1)
+            item['new_path'] = f'{parent}.risk.{group}'
+        changes.append(item)
+
+    migration.finalize_released_risk(candidate, record)
+    if incompatible_pb9_layout(candidate):
+        raise ValueError('Unresolved legacy risk fields. Review the policy in the current PB9 template.')
+    for path, original, converted in (
+            ('bot', config.get('bot', {}), candidate.get('bot', {})),
+            ('optimize.bounds', config.get('optimize', {}).get('bounds', {}),
+             candidate.get('optimize', {}).get('bounds', {}))):
+        if {'unstuck', 'loss_gate'} & original.get('portfolio', {}).keys():
+            changes.append({'path': path + '.portfolio.risk.loss_realization',
+                            'reason': 'Shared realized-loss memory for unstuck and loss gate',
+                            'new': converted.get('portfolio', {}).get('risk', {}).get('loss_realization')})
+    return candidate, changes
+
+
 def _migrate_v8(envelope, src, schema_version):
     """Run the official converter once in a private, disposable file context."""
     check_migration_input(envelope)
     converter = importlib.import_module('tools.migrate_config_v9')
     module_file = _module_path(converter, src)
+    risk_changes = []
+    if envelope.get('review_backtest_risk'):
+        try:
+            if envelope['files']:
+                raise ValueError('Legacy risk migration requires inline backtest inputs.')
+            candidate, risk_changes = _review_backtest_risk(envelope['config'], src)
+            envelope = {**envelope, 'config': candidate}
+        except (ValueError, TypeError, KeyError, OverflowError, AttributeError) as exc:
+            return {'status': 'blocked', 'message': str(exc)[:1000]}, module_file
     with tempfile.TemporaryDirectory(prefix='pbgui-v8-v9-') as directory:
         root = Path(directory)
         for name, document in envelope['files'].items():
@@ -451,6 +530,9 @@ def _migrate_v8(envelope, src, schema_version):
                       'mode': 'best_effort', 'changes': result.changes, 'warnings': list(result.warnings),
                       'decisions': migration_options(envelope.get('migration_options', {})),
                       'requires_rebacktest': True, 'requires_fresh_optimization': True}
+            if risk_changes:
+                report = {'risk_changes': risk_changes, **report}
+                report['warnings'].insert(0, 'PB9 removed unstuck close sizing. Review risk settings and re-backtest. Historical performance may differ.')
             _require_json_value(report)
             return {'status': 'ready', 'config': result.config, 'report': report}, module_file
         finally:

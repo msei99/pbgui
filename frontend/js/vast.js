@@ -221,7 +221,8 @@
       && !jobActions.has(job.id) && !collectingJobs.has(job.id);
   }
   function canStopJob(job) {
-    return !!job && (!stopPhase(job) || stopRetryAvailable(job)) && ['provisioning', 'uploading', 'running', 'collecting'].includes(job.status);
+    return !!job && (!stopPhase(job) || stopRetryAvailable(job)) && (['provisioning', 'uploading', 'running', 'collecting'].includes(job.status)
+      || job.status === 'ready' && !!job.approved_start);
   }
   function stopRetryAvailable(job) {
     return !!job && uncertainStops.get(job.id)?.retryable === true && job.stop_requested === false
@@ -1622,7 +1623,7 @@
       settingsEndRental.disabled = !!workerAction || renting || startingQueue;
       settingsEndRental.textContent = workerAction === 'end' ? 'Ending rentals…' : (activeRentalCount > 1 ? 'End all rentals' : 'End rental');
     }
-    el('start-job').hidden = !job || job.status !== 'ready';
+    el('start-job').hidden = !job || job.status !== 'ready' || !!job.approved_start && job.start_dispatch !== 'blocked';
     el('start-job').disabled = !!workerAction || renting || startingQueue || !job || job.status !== 'ready' || (!savedPreferences && !(worker && !['none','deletion_verified'].includes(worker.rental_state))) || !supervision;
     el('requeue-job').hidden = !job || job.kind === 'calibration' || !['failed','cancelled'].includes(job.status) || !job.can_delete;
     el('requeue-job').disabled = !!job && (requeuingJobs.has(job.id) || deletingJobs.has(job.id));
@@ -2618,13 +2619,13 @@
   function renderCloudDashboard(job) {
     if (!window.state || window.state.cloudLogId !== job.id) return;
     if (typeof renderOptimizeLogDashboard !== 'function') return;
-    const rentalWorker = typeof workers !== 'undefined' ? workers.find(item => item.id === job.lease_id) : worker;
+    const rentalWorker = typeof workers !== 'undefined' ? workers.find(item => item.id === (job.lease_id || job.worker_id)) : worker;
     const directInputCache = job.status === 'uploading' && job.upload_progress?.transport === 'rsync' && job.upload_progress?.mode === 'files';
     const uploadPhase = job.status === 'uploading' ? (directInputCache
       ? ({preparing_worker:'Transferring job metadata', installing:'Publishing cached input', synchronized:'Cached input ready', reconnecting:'Waiting to retry input sync'}[job.upload_progress?.stage] || 'Checking GPU input cache')
       : {preparing_files:'Preparing file synchronization', preparing_worker:'Transferring job metadata', checking_cache:'Checking cache', packing:'Preparing transfer archive', installing:'Installing input data', verifying:'Verifying input data', reconnecting:'Waiting to retry upload'}[job.upload_progress?.stage]) : null;
     const preparingNative = job.runtime === 'pb9' && job.status === 'running' && job.throughput?.native_phase === 'seeds';
-    renderOptimizeLogDashboard({name:job.config_name, phase:stopPhase(job) || uploadPhase || (preparingNative ? 'Preparing initial candidates' : job.status),
+    renderOptimizeLogDashboard({name:job.config_name, phase:stopPhase(job) || uploadPhase || (preparingNative ? 'Preparing initial candidates' : executionPhaseLabel(job) || job.status),
       progress:{counter_kind:job.runtime === 'pb9' ? 'pb9_candidates' : 'proxy_exact',
         pending_candidates:job.runtime === 'pb9' ? job.throughput?.pending_candidates : null,
         exact_evaluations:job.exact_completed || 0,target_exact_evaluations:job.iterations,
@@ -2778,7 +2779,7 @@
     if (!optimizerLog) {
       el('log-waiting').textContent = ({
         preparing:'Preparing local input data. No worker log exists yet.',
-        ready:'Input ready. Waiting for the queue to dispatch this job.',
+        ready:executionPhaseLabel(job) || 'Input ready. Waiting for the queue to dispatch this job.',
         provisioning:'Preparing the GPU worker. Waiting for its startup log.',
         uploading:'Transferring input data. The optimizer log becomes available after startup.',
         failed:'No log file is available. See Last error for the failure reason.',
@@ -2859,8 +2860,17 @@
 
   function cloudQueueItems() {
     return jobRows.filter(job => !job.loop_id).map(job => ({cloudJob:job, filename:'vast:' + job.id, name:job.config_name,
-      status:({ready:'queued',completed:'complete',failed:'error'})[job.status] || job.status,
+      status:job.status === 'ready' && job.execution_phase === 'provisioning' ? 'provisioning'
+        : ({ready:'queued',completed:'complete',failed:'error'})[job.status] || job.status,
       exchange:job.exchange || '', created:job.created_at ? new Date(job.created_at * 1000).toISOString() : ''}));
+  }
+
+  function executionPhaseLabel(job) {
+    return ({waiting_capacity:'Waiting for GPU slot', waiting_offer:'Waiting for GPU offer',
+      waiting_handover:'Preparing same-GPU handover',
+      approval_required:'Start approval required',
+      provisioning:'Setting up GPU rental', uploading:'Uploading optimizer input',
+      optimizing:'Optimizer running', blocked:'Start blocked'})[job.execution_phase];
   }
 
   function cloudQueueRow(item) {
@@ -2878,7 +2888,10 @@
           badge.dataset.tip = 'Start unavailable: rental supervision requires user systemd and OpenSSH on the PBGui host.';
           badge.tabIndex = 0;
         }
-        badge.textContent = deletingJobs.has(job.id) ? 'Deleting…' : requeuingJobs.has(job.id) ? 'Preparing…' : stopPhase(job) || (startingJobId === job.id ? 'Starting…' : value); cell.appendChild(badge);
+        const phaseLabel = executionPhaseLabel(job);
+        badge.textContent = deletingJobs.has(job.id) ? 'Deleting…' : requeuingJobs.has(job.id) ? 'Preparing…' : stopPhase(job) || (startingJobId === job.id ? 'Starting…' : phaseLabel || value);
+        if (job.start_error) { badge.dataset.tip = job.start_error; badge.tabIndex = 0; }
+        cell.appendChild(badge);
         const progress = job.input_progress || {};
         if (job.status === 'preparing') {
           const total = Number(progress.bytes_total), completed = Number(progress.bytes_completed);
@@ -2932,20 +2945,20 @@
       node.addEventListener('click', event => { event.stopPropagation(); action(); });
       actions.appendChild(node);
     };
-    if (item.status === 'queued') button('▶', 'Start', () => {
+    if (item.status === 'queued' && (!job.approved_start || job.start_dispatch === 'blocked')) button('▶', 'Start', () => {
       selectedJobId = job.id; renderJob();
       startCloudQueue(job);
     });
-    if (item.status === 'queued' && job.kind !== 'calibration') {
+    if (item.status === 'queued' && job.kind !== 'calibration' && (!job.approved_start || job.start_dispatch === 'blocked')) {
       button('⚙', 'Tune GPU with this frozen input', () => startQueuedCalibration(job));
     }
     if (job.kind !== 'calibration' && ['error','cancelled'].includes(item.status) && job.can_delete) {
       button('↺', 'Requeue', () => requeueCloudJob(job));
     }
-    if (!['queued','complete','error','cancelled'].includes(item.status)) button('⬛', 'Stop', () => {
+    if (!['queued','complete','error','cancelled'].includes(item.status) || item.status === 'queued' && job.approved_start) button('⬛', 'Stop', () => {
       selectedJobId = job.id; renderJob(); void runJobAction('stop', job.id);
     });
-    if (job.has_log || job.has_provider_log || job.error || job.collection_error || job.creation_error || job.cleanup_error || (worker && !['none','deletion_verified'].includes(worker.rental_state)) || ['provisioning','running','failed','error','completed'].includes(job.status)) button('📋', 'Open log', () => openCloudLog(job));
+    if (job.approved_start || job.has_log || job.has_provider_log || job.error || job.collection_error || job.creation_error || job.cleanup_error || (worker && !['none','deletion_verified'].includes(worker.rental_state)) || ['provisioning','running','failed','error','completed'].includes(job.status)) button('📋', 'Open log', () => openCloudLog(job));
     if (typeof openConfigEditor === 'function') button('✏️', 'Edit config', () => {
       openConfigEditor(job.config_name, {cloudJobId:job.id, execution:'vast', returnPanel:'queue'}).catch(handleError);
     });
@@ -3216,6 +3229,7 @@
   }
 
   async function startCloudQueue(job) {
+    if (job?.approved_start && job.start_dispatch !== 'blocked') return;
     if (renting || startingQueue || workerAction || disposed || !supervision || (!savedPreferences && !(worker && !['none','deletion_verified'].includes(worker.rental_state))) || (job && deletingJobs.has(job.id))) return;
     if (job && job.kind !== 'calibration') return startSingleCloudJob(job);
     if (savedPreferences?.auto_rent && !(await window.PBGuiDialogs.confirm({

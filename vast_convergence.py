@@ -108,7 +108,7 @@ def observe(store, identifier, *, final=False):
         return persist_observation(store, identifier, state)
 
 
-def observe_points(store, identifier, points, exact, *, snapshot_basis=None):
+def observe_points(store, identifier, points, exact, *, snapshot_basis=None, source_id=None):
     """Advance from a bounded live worker snapshot without a full result archive."""
     with advisory_file_lock(store.directory(identifier) / '.convergence-lock'):
         row = store.read(identifier)
@@ -116,18 +116,30 @@ def observe_points(store, identifier, points, exact, *, snapshot_basis=None):
         if not config.get('convergence_enabled'):
             return False
         previous = dict(row.get('convergence') or {})
+        if source_id is not None:
+            if (not isinstance(source_id, str) or len(source_id) != 32
+                    or any(char not in '0123456789abcdef' for char in source_id)):
+                raise ValueError('Invalid native result source identity')
+            if previous.get('source_id') != source_id:
+                previous = {}  # Replaced/truncated sources cannot reuse an old patience clock.
         state = _advance_snapshot(row, previous, points, int(exact), config, snapshot_basis=snapshot_basis)
+        if source_id is not None:
+            state['source_id'] = source_id
         return persist_observation(store, identifier, state)
 
 
-def suspend_native_observation(store, identifier):
+def suspend_native_observation(store, identifier, *, scan=None):
     """Preserve the last trusted baseline when a coherent prefix is unavailable."""
     with advisory_file_lock(store.directory(identifier) / '.convergence-lock'):
         row = store.read(identifier)
         previous = row.get('convergence') or {}
         if not previous.get('stop_requested'):
+            reason = 'Waiting for a coherent PB9 result-record snapshot'
+            if scan is not None:
+                reason = ('Catching up PB9 result records: '
+                          f"{scan['offset']} / {scan['target_bytes']} bytes checked")
             store.update(identifier, convergence={**previous, 'phase': 'waiting',
-                'reason': 'Waiting for a coherent PB9 result-record snapshot'})
+                'reason': reason})
 
 
 def persist_observation(store, identifier, state):

@@ -293,6 +293,8 @@ def validate_change(record, config, overrides):
     initial = record['initial_config']
     if not str(config.get('config_version', '')).startswith('v9.') or overrides:
         raise ValueError('PB9 Loops require a native config with inline coin overrides')
+    from ai_loop_search_constraints import validate_search_constraints
+    validate_search_constraints(record.get('settings') or {}, config)
     def protected(old, new, prefix=''):
         keys = set(old or {}) | set(new or {})
         for key in keys:

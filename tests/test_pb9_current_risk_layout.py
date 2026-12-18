@@ -114,3 +114,56 @@ def test_converter_output_must_use_current_risk_layout(tmp_path, monkeypatch, re
         assert 'config' not in result
     else:
         assert result['config'] == result_config
+
+
+def test_explicit_backtest_risk_review_precedes_distance_conversion(tmp_path, monkeypatch):
+    """Only an opted-in copy reaches the installed risk and distance converters in order."""
+    import pb9_config_helper as helper
+    source = {'config': {'config_version': 'v9.0.0', 'bot': {
+        'long': {'unstuck': {'close_fraction': 0}}}}, 'files': {}, 'review_backtest_risk': True}
+    before = deepcopy(source)
+
+    def finalize(config, record):
+        """Represent the native converter's disabled unstuck policy."""
+        owner = config['bot']['long']
+        size = owner.pop('unstuck')['close_fraction']
+        owner['risk'] = {'unstuck': {'enabled': False}}
+        record('bot.long.unstuck.close_fraction', size, {'enabled': False}, 'retired')
+
+    def migrate(config, **kwargs):
+        """Distance migration must receive only the upgraded policy."""
+        assert not incompatible_pb9_layout(config)
+        return SimpleNamespace(config=config, changes=[], warnings=[])
+
+    modules = {'config.migrations.released_v8_risk': SimpleNamespace(finalize_released_risk=finalize),
+               'tools.migrate_config_v9': SimpleNamespace(migrate=migrate)}
+    monkeypatch.setattr(helper.importlib, 'import_module', modules.__getitem__)
+    monkeypatch.setattr(helper, '_module_path', lambda *a: str(tmp_path/'converter.py'))
+    result, _ = helper._migrate_v8(source, tmp_path, 'v9.0.0')
+    assert source == before
+    assert result['status'] == 'ready'
+    assert result['report']['risk_changes'][0]['old'] == 0
+    assert result['report']['warnings'] and result['report']['requires_rebacktest']
+    assert result['config']['bot']['long']['risk']['unstuck']['enabled'] is False
+    with pytest.raises(_HelperError, match='invalid_request'):
+        helper.check_migration_input({**source, 'config': result['config']})
+
+
+@pytest.mark.parametrize('legacy', [
+    {'bot': {'long': {'hsl': {}, 'risk': {'hsl': {'enabled': False}}}}},
+    {'bot': {'portfolio': {'loss_gate': {'unknown': 1}}}},
+    {'bot': {'portfolio': {'unstuck': {}, 'risk': {'loss_realization': {}}}}},
+    {'optimize': {'fixed_params': ['portfolio.loss_gate.max_drawdown_fraction']}},
+    {'backtest': {'scenarios': [{'overrides': {'bot.global.unstuck.enabled': True}}]}},
+])
+def test_ambiguous_pb9_risk_review_stops_before_conversion(tmp_path, monkeypatch, legacy):
+    """Conflicting, unknown and embedded policies require a manual decision."""
+    import pb9_config_helper as helper
+    source = {'config': {'config_version': 'v9.0.0', **legacy}, 'files': {}, 'review_backtest_risk': True}
+    before = deepcopy(source)
+    module = SimpleNamespace(finalize_released_risk=lambda *args: pytest.fail('Unexpected conversion'))
+    monkeypatch.setattr(helper.importlib, 'import_module', lambda name: module)
+    monkeypatch.setattr(helper, '_module_path', lambda *a: str(tmp_path/'converter.py'))
+    result, _ = helper._migrate_v8(source, tmp_path, 'v9.0.0')
+    assert source == before
+    assert result['status'] == 'blocked' and 'config' not in result

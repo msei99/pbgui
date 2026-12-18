@@ -88,7 +88,13 @@
         };
         window.rebacktestSelected=function() {
           var selected=window.getSelectedResults();if(selected.length!==1){window.toast('Select exactly 1 result','err');return;}
-          window.apiFetch('/results/config?path='+encodeURIComponent(selected[0])).then(function(config){window.selectPanel('configs');window._nativeConfigRevision=null;window.editingConfig='__new__';window.showConfigEditor('',config);}).catch(function(error){window.toast(error.message,'err');});
+          var request=++window.rebacktestRequest;
+          window.apiFetch('/results/config?path='+encodeURIComponent(selected[0])+'&for_backtest=true').then(function(config) {
+            var rows=window.getSelectedResults();
+            if(request!==window.rebacktestRequest||window.currentPanel!=='results'||rows.length!==1||rows[0]!==selected[0])return;
+            if(config.migration_required===true)return window.reviewPB9BacktestResult(selected[0]);
+            window.selectPanel('configs');window._nativeConfigRevision=null;window.editingConfig='__new__';window.showConfigEditor('',config);
+          }).catch(function(error){window.toast(error.message,'err');});
         };
       }
     };

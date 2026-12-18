@@ -81,7 +81,7 @@ from api.ai import router as ai_router
 from api.pb9 import (router as pb9_router, startup as pb9_startup,
                      shutdown as pb9_shutdown, restart_block_reason as pb9_restart_block_reason)
 from api.support_debug import router as support_debug_router
-from ai_chat import shutdown as ai_chat_shutdown
+from ai_chat import restore_job_monitor, shutdown as ai_chat_shutdown
 from ai_capabilities import (
     restart_block_reason as ai_restart_block_reason,
     startup as ai_capabilities_startup,
@@ -1094,6 +1094,7 @@ async def _lifespan(app: FastAPI):
              meta={"duration_seconds": round(monotonic() - ai_started, 3)})
         _startup_step("loop8_startup", loop8_startup)
         _startup_step("loop9_startup", loop9_startup)
+        await restore_job_monitor()
         pb9_startup(app, restart_pending=_api_restart_pending, install_signal_hooks=True)
 
         lifecycle_tasks = [

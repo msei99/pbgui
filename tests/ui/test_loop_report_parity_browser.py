@@ -13,12 +13,15 @@ def test_loop_run_changes_backtests_native_metrics_and_draft(runtime, width, loc
     """Expose run tabs, preserve adjacent-round diffs on reload and open the right backtest editor."""
     browser_api = __import__('browser_driver')
     source = (ROOT / 'frontend/v7_optimize.html').read_text()
+    backtest = (ROOT / 'frontend/v7_backtest.html').read_text()
     for key, value in {'API_BASE': '/api/optimize-' + runtime, 'OPTIMIZE_VERSION': runtime,
                        'BACKTEST_VERSION': runtime, 'VERSION': 'test', 'SERIAL': '1',
                        'NAV_HASH': 'test', 'BASE_PREFIX': '', 'LIMITS_META': '{}',
                        'OPTIMIZE_NAV_TITLE': 'PB' + runtime[1:] + ' Optimize',
                        'OPTIMIZE_NAV_CURRENT': runtime + '_optimize'}.items():
         source = source.replace('%%' + key + '%%', value)
+        backtest = backtest.replace('%%' + key + '%%', '/api/backtest-' + runtime if key == 'API_BASE' else value)
+    backtest = backtest.replace('%%BACKTEST_LABEL%%', 'PB' + runtime[1:])
     identity = 'a' * 32
     goals = [{'goal': 'custom', 'metric': 'cagr_fraction_strategy_equity',
               'metrics': ['cagr_fraction_strategy_equity'], 'value': .4, 'direction': 'max'}]
@@ -45,12 +48,13 @@ def test_loop_run_changes_backtests_native_metrics_and_draft(runtime, width, loc
                 {'metric': 'drawdown_max_fraction_strategy_equity', 'value': [.1, .2][number]}]}}]
         for offset, kind in enumerate(('observer_holdout', 'observer_full_range')):
             run['observer_jobs'].append(dict(operation=str(number + 5 + offset * 2) * 32,
+                name='evaluation_' + str(number + 5 + offset * 2),
                 round=number, kind=kind, candidate_id='candidate_' + str(number), status='complete',
                 simulation_complete=True, report_done=True, log_available=True, ai_selected=True,
                 metrics={'cagr': .4, 'gain': [1.4, 2.5][number], 'drawdown': .2}, windows=[]))
     run['jobs'].append(dict(operation='9'*32, round=10, kind='validation', name='Missing metrics',
                             status='complete', run_started_at=0, ended_at=0, log_available=False))
-    calls, errors = [], []
+    calls, errors, result_reads, equity_reads = [], [], [], []
     bundle = {'config': {'config_version': runtime + '.0.0', 'backtest': {'start_date': '2026-01-01'}},
               'override_configs': {'HYPE': {'fixture': True}}, 'name': 'selected_backtest'}
     with browser_api.sync_browser() as driver:
@@ -70,7 +74,16 @@ def test_loop_run_changes_backtests_native_metrics_and_draft(runtime, width, loc
                     body = source.replace('navCurrent: "' + runtime + '_optimize"', 'navCurrent: "dashboards"') if path == '/audit' else source
                     route.fulfill(body=body, content_type='text/html')
                 elif path == '/api/backtest-' + runtime + '/main_page':
-                    route.fulfill(body='<title>Backtest editor fixture</title>', content_type='text/html')
+                    route.fulfill(body='<title>Backtest editor fixture</title>' if 'opt_draft_id' in parse_qs(parsed.query) else backtest, content_type='text/html')
+                elif path == '/api/backtest-' + runtime + '/results':
+                    name = parse_qs(parsed.query).get('name', [''])[0]
+                    result_reads.append(name)
+                    assert name.startswith('evaluation_'), 'Loop comparison must not scan all results'
+                    route.fulfill(json={'results': [{'path': name + '/result', 'config_name': name,
+                        'exchange': 'bybit', 'analysis': {}}]})
+                elif path == '/api/backtest-' + runtime + '/results/equity':
+                    equity_reads.append(parse_qs(parsed.query)['path'][0])
+                    route.fulfill(body='datetime,usd_total_balance,usd_total_equity\n2020-01-01,1000,1000\n2020-01-02,1100,1090\n', content_type='text/csv')
                 elif path.startswith('/app/'):
                     asset = (ROOT / 'frontend' / path.removeprefix('/app/')).resolve()
                     assert asset.is_relative_to(ROOT / 'frontend')
@@ -190,9 +203,17 @@ def test_loop_run_changes_backtests_native_metrics_and_draft(runtime, width, loc
             assert '1.4 ×' in table.locator('tbody tr').first.inner_text().replace(',', '.')
             table.get_by_role('button', name='Gain ↑', exact=True).click()
             assert '2.5 ×' in table.locator('tbody tr').first.inner_text().replace(',', '.')
+            for kind in ('observer_holdout', 'observer_full_range'):
+                assert page.locator('#loop-evaluation-compare-' + kind).is_disabled()
+            assert page.locator('#loop-report-body').get_by_role('button', name='Compare all Full Time Ranges', exact=True).count() == 0
             table.locator('tbody tr').nth(0).click()
             table.locator('tbody tr').nth(1).click(modifiers=['Control'])
             assert not page.locator('#loop-evaluation-compare-selected').is_disabled()
+            # The two top rows have different report kinds: neither typed action
+            # may silently compare the unselected reports of its kind.
+            for kind in ('observer_holdout', 'observer_full_range'):
+                control = page.locator('#loop-evaluation-compare-' + kind)
+                assert control.is_disabled() and control.inner_text().endswith('(1)')
             page.locator('#loop-evaluation-compare-selected').click()
             page.wait_for_url('**/api/backtest-' + runtime + '/main_page?**')
             comparison = parse_qs(urlparse(page.url).query)
@@ -200,8 +221,46 @@ def test_loop_run_changes_backtests_native_metrics_and_draft(runtime, width, loc
             assert comparison['result_compare'] == ['1']
             assert comparison['result_evaluation'] == ['selected']
             assert len(comparison['result_selection'][0]) == 32
+            page.wait_for_function("results.length===2 && document.querySelector('#compare-chart-div')?.data?.length===4")
+            assert set(result_reads) == {job['name'] for job in run['observer_jobs'] if job['round'] == 1}
+            assert page.evaluate('results.every(item=>item.backtest_version===' + repr(runtime) + ')')
+            # Real pointer hovering must identify one curve, including its full name.
+            chart = page.locator('#compare-chart-div')
+            # Scroll to a rendered data point, since the chart can exceed the viewport.
+            marker = chart.locator('.scatterlayer .trace').first.locator('.point').nth(1)
+            marker.scroll_into_view_if_needed()
+            point = marker.bounding_box()
+            page.mouse.move(point['x'] + point['width'] / 2, point['y'] + point['height'] / 2)
+            page.wait_for_function("document.querySelector('#compare-chart-div')._hoverdata?.length===1")
+            assert chart.locator('.hoverlayer g.hovertext').count() == 1
+            hovered_name = chart.evaluate('node=>node._hoverdata[0].data.name')
+            assert hovered_name in chart.locator('.hoverlayer').text_content()
             page.goto('http://pbgui.test' + comparison['loop_return'][0])
             page.locator('#loop-evaluation-compare-selected').wait_for(state='visible')
+            table = page.locator('#loop-report-body table').first
+            while table.locator('tbody tr:not(.selected)').count():
+                table.locator('tbody tr:not(.selected)').first.click()
+            for kind in ('observer_holdout', 'observer_full_range'):
+                control = page.locator('#loop-evaluation-compare-' + kind)
+                assert control.is_enabled() and control.inner_text().endswith('(2)')
+                control.click()
+                page.wait_for_url('**/api/backtest-' + runtime + '/main_page?**')
+                typed = parse_qs(urlparse(page.url).query)
+                assert typed['result_evaluation'] == ['selected']
+                targets = page.evaluate("key => JSON.parse(sessionStorage.getItem('pbgui.loopEvaluationTargets'))[key].operations", arg=typed['result_selection'][0])
+                assert set(targets) == {job['operation'] for job in run['observer_jobs'] if job['kind'] == kind}
+                page.wait_for_function("results.length===2 && document.querySelector('#compare-chart-div')?.data?.length===4")
+                assert set(page.evaluate('results.map(item=>item.config_name)')) == {job['name'] for job in run['observer_jobs'] if job['kind'] == kind}
+                page.reload()
+                page.wait_for_function("results.length===2 && document.querySelector('#compare-chart-div')?.data?.length===4")
+                page.goto('http://pbgui.test' + typed['loop_return'][0])
+                page.locator('#loop-evaluation-compare-' + kind).wait_for(state='visible')
+                page.reload()
+                page.wait_for_function("document.querySelector('#loop-evaluation-compare-selected').textContent==='Compare selected (4)'")
+            # Clear the selection for the existing single-candidate handoffs.
+            table = page.locator('#loop-report-body table').first
+            while table.locator('tbody tr.selected').count():
+                table.locator('tbody tr.selected').first.click()
             page.locator('#loop-report-body').get_by_role('button', name='Open as backtest', exact=True).first.click()
             page.wait_for_url('**/api/backtest-' + runtime + '/main_page?**')
             assert 'opt_draft_id=owned-draft' in page.url

@@ -3,7 +3,8 @@
 SERVICE = 'VastRunner'
 
 
-def native_result_snapshot(path):
+def native_result_snapshot(path, checkpoint=None, *, incremental=False,
+                           max_seconds=8, max_bytes=128 * 1024**2):
     """Stream one bounded append-only prefix; derive both its front and counter.
 
     This function is self-contained so the controller can run the same reader
@@ -15,6 +16,8 @@ def native_result_snapshot(path):
     import stat
     import time
     import msgpack
+    import hashlib
+    import uuid
 
     started = time.monotonic()
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
@@ -22,20 +25,67 @@ def native_result_snapshot(path):
         before = os.fstat(fd)
         if not stat.S_ISREG(before.st_mode):
             raise ValueError('Invalid native result file')
-        remaining = before.st_size
-        unpacker = msgpack.Unpacker(raw=False, strict_map_key=False, max_buffer_size=64 * 1024**2)
-        count, dimensions = 0, None
+        offset, count, dimensions = 0, 0, None
         metrics, front = {}, []
+        source_id = uuid.uuid4().hex if incremental else None
+
+        def anchor(start, length):
+            return hashlib.sha256(os.pread(fd, length, start)).hexdigest()
+
+        if incremental and checkpoint is not None:
+            if (not isinstance(checkpoint, dict) or checkpoint.get('version') != 1
+                    or any(type(checkpoint.get(key)) is not int or checkpoint[key] < 0
+                           for key in ('offset', 'count', 'observed_size', 'mtime_ns'))
+                    or checkpoint['offset'] > checkpoint['observed_size']
+                    or not isinstance(checkpoint.get('metrics'), dict)
+                    or not isinstance(checkpoint.get('points'), list)
+                    or len(checkpoint['points']) > 100_000
+                    or checkpoint.get('dimensions') not in (None, 1, 2, 3)
+                    or not isinstance(checkpoint.get('source_id'), str)
+                    or len(checkpoint['source_id']) != 32
+                    or any(c not in '0123456789abcdef' for c in checkpoint['source_id'])
+                    or any(not isinstance(point, list) or len(point) != checkpoint['dimensions']
+                           or any(type(x) not in (int, float) or not math.isfinite(x) for x in point)
+                           for point in checkpoint['points'])):
+                raise ValueError('Invalid native convergence checkpoint')
+            boundary = checkpoint['offset']
+            length = min(boundary, 65536)
+            if (checkpoint.get('file') == [before.st_dev, before.st_ino]
+                    and before.st_size >= checkpoint['observed_size']
+                    and (before.st_size != checkpoint['observed_size']
+                         or before.st_mtime_ns == checkpoint['mtime_ns'])
+                    and checkpoint.get('prefix_hash') == anchor(0, length)
+                    and checkpoint.get('tail_hash') == anchor(boundary - length, length)):
+                offset, count, dimensions = boundary, checkpoint['count'], checkpoint['dimensions']
+                metrics = dict(checkpoint['metrics'])
+                front = [list(point) for point in checkpoint['points']]
+                source_id = checkpoint['source_id']
+        os.lseek(fd, offset, os.SEEK_SET)
+        base_offset = committed_offset = offset
+        remaining = before.st_size - offset
+        read_bytes, budget_exhausted = 0, False
+        unpacker = msgpack.Unpacker(raw=False, strict_map_key=False, max_buffer_size=64 * 1024**2)
         while remaining:
-            if time.monotonic() - started > 45:
+            if time.monotonic() - started > (max_seconds if incremental else 45):
+                if incremental:
+                    budget_exhausted = True
+                    break
                 raise ValueError('Native convergence scan exceeded its time allowance')
-            block = os.read(fd, min(256 * 1024, remaining))
+            if incremental and read_bytes >= max_bytes:
+                budget_exhausted = True
+                break
+            block = os.read(fd, min(256 * 1024, remaining,
+                                   max_bytes - read_bytes if incremental else 256 * 1024))
             if not block:
                 raise ValueError('Native result prefix was truncated')
             remaining -= len(block)
+            read_bytes += len(block)
             unpacker.feed(block)
             for record in unpacker:
-                if time.monotonic() - started > 45:
+                if time.monotonic() - started > (max_seconds if incremental else 45):
+                    if incremental:
+                        budget_exhausted = True
+                        break
                     raise ValueError('Native convergence scan exceeded its time allowance')
                 if not isinstance(record, dict) or ('metrics' in record and not isinstance(record['metrics'], dict)):
                     raise ValueError('Invalid native result record')
@@ -58,6 +108,8 @@ def native_result_snapshot(path):
                 # They still complete an evaluation, but cannot establish front quality.
                 if violation > 0 or liquidated:
                     count += 1
+                    if incremental:
+                        committed_offset = base_offset + unpacker.tell()
                     continue
                 values = metrics.get('unpenalized_objectives')
                 if (not isinstance(values, list) or not 1 <= len(values) <= 3
@@ -67,6 +119,8 @@ def native_result_snapshot(path):
                     raise ValueError('Native objective dimensions changed')
                 dimensions = len(values)
                 count += 1
+                if incremental:
+                    committed_offset = base_offset + unpacker.tell()
                 point = list(values)
                 if any(all(a <= b for a, b in zip(old, point)) for old in front):
                     continue
@@ -74,6 +128,8 @@ def native_result_snapshot(path):
                 front.append(point)
                 if len(front) > 100_000:
                     raise ValueError('Native convergence front exceeds its limit')
+            if budget_exhausted:
+                break
         after = os.fstat(fd)
         current = os.stat(path, follow_symlinks=False)
         if (not stat.S_ISREG(current.st_mode)
@@ -83,7 +139,19 @@ def native_result_snapshot(path):
             raise ValueError('Native result source changed during inspection')
         # A concurrently appended record may be incomplete at our fixed byte
         # boundary. Only fully decoded records contribute to either value.
-        return {'basis': 'native_records_v1', 'exact_completed': count, 'points': front}
+        result = {'basis': 'native_records_v1', 'exact_completed': count, 'points': front}
+        if incremental:
+            length = min(committed_offset, 65536)
+            result.update(source_id=source_id,
+                scan={'complete': not budget_exhausted and remaining == 0,
+                      'offset': committed_offset, 'target_bytes': before.st_size},
+                checkpoint={'version': 1, 'file': [before.st_dev, before.st_ino],
+                    'observed_size': before.st_size, 'mtime_ns': before.st_mtime_ns,
+                    'offset': committed_offset, 'count': count, 'dimensions': dimensions,
+                    'metrics': metrics, 'points': front, 'source_id': source_id,
+                    'prefix_hash': anchor(0, length),
+                    'tail_hash': anchor(committed_offset - length, length)})
+        return result
     except msgpack.BufferFull:
         raise ValueError('Native result record exceeds its limit') from None
     finally:

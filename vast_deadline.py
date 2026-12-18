@@ -45,9 +45,24 @@ def maximum_deadline(intent: dict) -> float:
 def effective_intent(store, identifier: str, intent: dict) -> dict:
     """Use only remotely confirmed adjustments; preserve immutable rental authorization."""
     state = store.read(identifier)
+    segment = state.get('rental_segment')
+    if segment is not None:
+        from vast_queue import validated_job_authorization
+        scope = validated_job_authorization(segment.get('job_authorization'))
+        if (any(type(segment.get(key)) not in (int, float) or not math.isfinite(segment[key])
+                for key in ('accepted_at', 'deadline', 'budget_usd', 'transfer_reserve_usd'))
+                or not 0 < segment['accepted_at'] <= time.time() + 5
+                or not .05 <= segment['transfer_reserve_usd'] <= segment['budget_usd']
+                or segment.get('id') != scope['id'] or segment.get('job_id') != scope['job_id']
+                or state.get('job_authorization') != scope
+                or segment.get('budget_usd') != scope['budget']
+                or not 0 < segment.get('deadline', 0) - segment.get('accepted_at', 0) <= scope['hours'] * 3600):
+            raise VastError('Invalid confirmed per-job rental allowance', 422)
+        intent = dict(intent, **{key: segment[key] for key in
+            ('accepted_at', 'deadline', 'budget_usd', 'transfer_reserve_usd', 'bundle_bytes', 'job_count', 'job_authorization')})
     if not state.get('deadline_confirmed') and state.get('budget_confirmed') is None and state.get('transfer_reserve_confirmed') is None:
         return intent
-    budget = state.get('budget_confirmed', intent['budget_usd'])
+    budget = state['budget_confirmed'] if state.get('budget_confirmed') is not None else intent['budget_usd']
     if type(budget) not in (int, float) or not math.isfinite(budget) or budget < .1:
         raise VastError('Invalid confirmed rental budget', 422)
     current = dict(intent, budget_usd=budget)
@@ -56,7 +71,7 @@ def effective_intent(store, identifier: str, intent: dict) -> dict:
     if type(deadline) not in (int, float) or not math.isfinite(deadline) or not current['accepted_at'] < deadline <= maximum_deadline(current):
         raise VastError('Invalid confirmed rental deadline', 422)
     available = current['budget_usd'] - (deadline - current['accepted_at']) / 3600 * current['offer']['price_hour_usd']
-    reserve = state.get('transfer_reserve_confirmed', current['transfer_reserve_usd'])
+    reserve = state['transfer_reserve_confirmed'] if state.get('transfer_reserve_confirmed') is not None else current['transfer_reserve_usd']
     if type(reserve) not in (int, float) or not math.isfinite(reserve) or reserve < current['transfer_reserve_usd']:
         raise VastError('Invalid confirmed transfer reserve', 422)
     return dict(current, deadline=deadline, transfer_reserve_usd=min(reserve, available))
@@ -65,6 +80,8 @@ def effective_intent(store, identifier: str, intent: dict) -> dict:
 def request_deadline(queue, identifier: str, expected: float, minutes: int) -> dict:
     """Persist one bounded adjustment without silently applying or starting anything."""
     identifier = job_id(identifier)
+    if (queue.store.read(identifier).get('job_handover') or {}).get('status') in {'reserved', 'renewing'}:
+        raise VastError('A per-job GPU handover is awaiting confirmation', 409)
     if type(minutes) is not int or not 1 <= abs(minutes) <= 1440:
         raise VastError('Choose a deadline adjustment between 1 and 1,440 minutes', 422)
     with advisory_file_lock(queue.root / '.queue-lock'), advisory_file_lock(queue.store.directory(identifier) / '.deadline-lock'):
@@ -99,6 +116,8 @@ def request_deadline(queue, identifier: str, expected: float, minutes: int) -> d
 def request_transfer_reserve(queue, identifier: str, expected: float, reserve: float) -> dict:
     """Move part of the unused GPU-time budget into acknowledged transfer allowance."""
     identifier = job_id(identifier)
+    if (queue.store.read(identifier).get('job_handover') or {}).get('status') in {'reserved', 'renewing'}:
+        raise VastError('A per-job GPU handover is awaiting confirmation', 409)
     if any(type(value) not in (int, float) or not math.isfinite(value) for value in (expected, reserve)) or not .05 <= reserve <= 100:
         raise VastError('Choose a valid transfer reserve', 422)
     with advisory_file_lock(queue.root / '.queue-lock'), advisory_file_lock(queue.store.directory(identifier) / '.deadline-lock'):
@@ -137,6 +156,8 @@ def request_transfer_reserve(queue, identifier: str, expected: float, reserve: f
 def request_budget(queue, identifier: str, expected: float, budget: float) -> dict:
     """Change the budget target by proposing the corresponding safe deadline."""
     identifier = job_id(identifier)
+    if (queue.store.read(identifier).get('job_handover') or {}).get('status') in {'reserved', 'renewing'}:
+        raise VastError('A per-job GPU handover is awaiting confirmation', 409)
     if any(type(value) not in (int, float) or not math.isfinite(value) for value in (expected, budget)) or not .1 <= budget <= 100:
         raise VastError('Choose a valid budget target', 422)
     with advisory_file_lock(queue.root / '.queue-lock'), advisory_file_lock(queue.store.directory(identifier) / '.deadline-lock'):

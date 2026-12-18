@@ -46,8 +46,8 @@ def apply_migrated_deadline(queue, identifier, intent, request):
             _ACTIVE_OPERATIONS -= 1
 
 
-def upgrade_guard(store, identifier, intent):
-    """Upgrade only the independently owned guard, retaining the confirmed deadline."""
+def upgrade_guard(store, identifier, intent, *, renewal=None):
+    """Upgrade the owned guard or confirm one separately authorized job allowance."""
     from vast_credentials import VastCredentialStore
     from vast_job_runner import owned_instance
     from vast_provider import VastClient
@@ -66,6 +66,9 @@ def upgrade_guard(store, identifier, intent):
     request = dict(job_id=identifier, instance_id=row['id'], expected=intent['deadline'],
                    hard_deadline=intent['accepted_at'] + 86400,
                    source=source, sha256=hashlib.sha256(source.encode()).hexdigest())
+    if renewal is not None:
+        request.update(renewal_id=renewal['id'], renewal_started_at=renewal['accepted_at'],
+                       renewal_deadline=renewal['deadline'], hard_deadline=renewal['deadline'])
     try:
         with tempfile.TemporaryFile() as stream:
             stream.write(json.dumps(request).encode()); stream.seek(0)
@@ -75,13 +78,17 @@ def upgrade_guard(store, identifier, intent):
         guard = response.get('guard', {})
         if (response.get('ok') is not True or guard.get('job_id') != identifier
                 or guard.get('instance_id') != row['id'] or guard.get('deadline_protocol') not in (2, 3)
-                or guard.get('deadline') != intent['deadline'] or type(guard.get('guard_pid')) is not int):
+                or guard.get('deadline') != (renewal['deadline'] if renewal else intent['deadline'])
+                or (renewal and guard.get('renewal_id') != renewal['id'])
+                or type(guard.get('guard_pid')) is not int):
             raise ValueError('Invalid guard migration acknowledgement')
         store.update(identifier, deadline_protocol=guard['deadline_protocol'], deadline_guard_upgraded_at=time.time())
         _log(SERVICE, 'Deadline guard upgraded without changing the rental deadline', level='INFO')
         return connection
     except Exception as exc:
         _log(SERVICE, 'Deadline guard upgrade could not be confirmed: ' + type(exc).__name__, level='WARNING')
+        if renewal is not None:
+            raise VastError('GPU guard renewal could not be confirmed; the same handover reservation is retained for retry', 503) from None
         raise VastError('Deadline guard upgrade could not be confirmed. The optimizer was not restarted and the previous local deadline remains active. Retry the adjustment after refreshing.', 409) from None
 
 

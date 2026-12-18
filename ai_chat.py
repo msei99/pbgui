@@ -33,6 +33,7 @@ from ai_capabilities import (
     get_ai_capability_service,
     shutdown as capability_shutdown,
 )
+from ai_result_filters import validate_filter_receipt
 from ai_chat_images import ChatImageStore
 from file_lock import advisory_file_lock
 from logging_helpers import human_log as _log
@@ -138,6 +139,7 @@ _GO_INSTRUCTIONS = (
     "access."
 )
 _CAPABILITY_ACTIVITY = {
+    "get_vps_deploy_diagnostics": "Checking VPS deployment history and Ansible failures",
     "list_bot_logs": "Listing current and historical bot log files",
     "read_bot_log": "Reading server-side bot log evidence",
     "list_optimizer_configs": "Listing optimizer configurations",
@@ -162,6 +164,9 @@ _CAPABILITY_ACTIVITY = {
     "propose_start_pb8_optimizer_queue": "Preparing a PB8 optimizer start proposal",
     "propose_pareto_backtests": "Preparing a Pareto backtest proposal",
     "propose_backtest_from_result": "Preparing a backtest result rerun proposal",
+    "propose_pb9_training_baseline": "Preparing local PB9 training suite for review",
+    "get_pb9_training_baseline": "Reading PB9 training windows and baseline metrics",
+    "propose_pb9_backtest_variants": "Preparing a PB9 backtest variants proposal",
     "propose_dashboard_from_template": "Preparing a dashboard proposal",
     "propose_dashboard_layout": "Preparing a dashboard layout proposal",
     "propose_python_analysis": "Preparing a Python analysis proposal",
@@ -199,6 +204,9 @@ _CAPABILITY_RESULT_ACTIVITY = {
     "propose_start_pb8_optimizer_queue": "PB8 optimizer start proposal prepared; model is processing results",
     "propose_pareto_backtests": "Backtest queue proposal prepared; model is processing results",
     "propose_backtest_from_result": "Backtest result rerun proposal prepared; model is processing results",
+    "propose_pb9_training_baseline": "Local PB9 training suite proposal prepared",
+    "get_pb9_training_baseline": "PB9 training baseline status received",
+    "propose_pb9_backtest_variants": "PB9 backtest variants proposal prepared; model is processing results",
     "propose_dashboard_from_template": "Dashboard proposal prepared; model is processing results",
     "propose_dashboard_layout": "Dashboard layout proposal prepared; model is processing results",
     "propose_python_analysis": "Python analysis proposal prepared; model is processing results",
@@ -1490,6 +1498,8 @@ class Conversation:
     reasoning_summary: str = ""
     activity_history: list[dict[str, Any]] = field(default_factory=list)
     ui_actions: list[dict[str, Any]] = field(default_factory=list)
+    job_watches: dict = field(default_factory=dict)
+    watched_proposals: list[str] = field(default_factory=list)
     research_items: list[dict[str, Any]] = field(default_factory=list)
     chatgpt_profile: str = "default"
     deepseek_state: dict[str, Any] = field(default_factory=dict)
@@ -1520,6 +1530,7 @@ class AIChatService:
         self.provider_locks: dict[tuple[str, str], asyncio.Lock] = {}
         self.provider_disconnecting: set[tuple[str, str]] = set()
         self.codex_reaper_lock = asyncio.Lock()
+        self.job_monitor: asyncio.Task | None = None
         self.reaper_task: asyncio.Task | None = None
         self.health_task: asyncio.Task | None = None
         self.health_wakeup = asyncio.Event()
@@ -1540,9 +1551,46 @@ class AIChatService:
         from ai_research import ResearchService
         self.research = ResearchService(self)
 
+    def start_job_monitor(self):
+        """Keep a single monitor while approved jobs are outstanding."""
+        from ai_job_followups import monitor
+        if self.accepting_turns and (self.job_monitor is None or self.job_monitor.done()):
+            self.job_monitor = asyncio.create_task(monitor(self), name="ai-job-monitor")
+
+    async def watch_jobs(self, owner, conversation_id, proposal_id, item):
+        """Register a server-generated receipt once, including across approval replays."""
+        from ai_job_followups import valid
+        if not valid(proposal_id, item):
+            raise AIChatError("Invalid job receipt")
+        await self._ensure_owner_loaded(owner)
+        async with self.state_lock:
+            chat = self._owned_conversation(owner, conversation_id)
+            if proposal_id in chat.watched_proposals or proposal_id in chat.job_watches:
+                return False
+            if len(chat.job_watches) >= 64:
+                raise AIChatError("Too many pending job notifications")
+            previous = chat.job_watches.copy(), chat.watched_proposals, chat.revision
+            for key, prior in list(chat.job_watches.items()):
+                if (prior["kind"], prior["version"], prior["ids"]) == (item["kind"], item["version"], item["ids"]):
+                    chat.job_watches.pop(key)
+            chat.job_watches[proposal_id] = item
+            chat.watched_proposals = (chat.watched_proposals + [proposal_id])[-256:]
+            chat.revision += 1
+            try:
+                self._persist_conversation(chat)
+            except Exception:
+                chat.job_watches, chat.watched_proposals, chat.revision = previous
+                raise
+            self.start_job_monitor()
+            return True
+
     async def shutdown(self) -> None:
         """Cancel active chats and close all provider resources."""
         self.accepting_turns = False
+        if self.job_monitor is not None:
+            self.job_monitor.cancel()
+            await asyncio.gather(self.job_monitor, return_exceptions=True)
+            self.job_monitor = None
         await asyncio.gather(self.research.shutdown(), return_exceptions=True)
         tasks = list(self.active_tasks.values())
         if self.reaper_task is not None and not self.reaper_task.done():
@@ -2243,6 +2291,7 @@ class AIChatService:
                     raise AIChatError("AI provider response is too large")
                 if pending_user is not None and pending_user.get("hidden"):
                     conversation.messages.remove(pending_user)
+                    conversation.job_watches.pop(pending_user.get("job_watch"), None)
                 conversation.messages.extend(
                     [
                         *(
@@ -2314,6 +2363,8 @@ class AIChatService:
                 "busy": conversation.busy,
                 "activity": conversation.activity,
                 "step": conversation.activity_step,
+                **({"revision": conversation.revision, "pending_jobs": len(conversation.job_watches)}
+                   if conversation.job_watches else {}),
             }
 
     async def _set_activity(self, owner: str, conversation_id: str, activity: str) -> None:
@@ -2449,6 +2500,7 @@ class AIChatService:
         with advisory_file_lock(self.conversation_lock_target):
             with suppress(OSError):
                 path.unlink()
+            path.with_suffix(".watch").unlink(missing_ok=True)
             self.image_store.clear(owner, conversation_id)
 
     async def rewind_conversation(
@@ -2471,6 +2523,7 @@ class AIChatService:
             visible_index = sum(1 for item in conversation.messages[:message_index] if not item.get('hidden'))
             await self.research.cancel_conversation(owner, conversation_id, visible_index)
             conversation.research_items = [item for item in conversation.research_items if item.get('message_index', 0) < visible_index]
+            conversation.job_watches.clear()
             conversation.messages = conversation.messages[:message_index]
             conversation.deepseek_state = {}
             conversation.ui_actions = []
@@ -2721,7 +2774,19 @@ class AIChatService:
                 await asyncio.sleep(0.05)
             if record.get("acknowledged"):
                 result["status"] = "browser_acknowledged"
-                result["page_context"] = copy.deepcopy(record["page_context"])
+                completed = record["page_context"]
+                payload = action.get('payload', {})
+                if (payload.get('action') in {'set_result_filters', 'read_result_filters'}
+                        and payload.get('entity') == {'kind': 'backtest_results', 'name': 'results'}):
+                    # Only this semantic action needs a compact receipt, not
+                    # the full dropdown catalogue from a large Results table.
+                    completed = {key: completed[key] for key in ('page_key', 'section', 'result_filters') if key in completed}
+                    if (completed.get('page_key') != action.get('target', {}).get('page_key')
+                            or completed.get('section') != 'results' or 'result_filters' not in completed):
+                        result['status'] = 'browser_unconfirmed'
+                        result['instruction'] = 'The browser receipt no longer identifies Backtest Results. Do not claim the requested filters were applied.'
+                        return
+                result["page_context"] = copy.deepcopy(completed)
                 result["instruction"] = "The browser completed this action. Use this updated untrusted page context for the next control; the original turn context may be stale."
             else:
                 result["status"] = "browser_unconfirmed"
@@ -2802,6 +2867,7 @@ class AIChatService:
         jev_preview_id: str | None = None,
         service_tier: str | None = None,
         images: list[dict] | None = None,
+        job_watch: tuple | None = None,
     ) -> dict[str, Any]:
         """Start one API-owned turn that survives browser navigation."""
         if not self.accepting_turns:
@@ -2870,6 +2936,11 @@ class AIChatService:
                 raise AIChatError("Conversation is busy")
             if sum(1 for item in self.conversations.values() if item.busy) >= _MAX_ACTIVE_TURNS:
                 raise AIChatError("AI turn capacity reached")
+            if job_watch:
+                key, item = job_watch
+                if (not internal or not self.accepting_turns or conversation.job_watches.get(key) != item
+                        or conversation.provider != selected_provider or conversation.model != selected_model_id):
+                    raise AIChatError("Job notification superseded")
             self._retain_loop_window_request(conversation, None if internal else clean_message)
             approved_jev_payload = None
             if jev_preview_id:
@@ -2909,6 +2980,7 @@ class AIChatService:
                     **({"images": saved_images} if saved_images else {}),
                     "pending": True,
                     **({"hidden": True} if internal else {}),
+                    **({"job_watch": job_watch[0]} if job_watch else {}),
                 }
             )
             self._trim_history(conversation.messages, _MAX_HISTORY_MESSAGES)
@@ -2924,7 +2996,8 @@ class AIChatService:
             conversation.revision += 1
             self._persist_conversation(conversation)
             task = asyncio.create_task(
-                self._run_detached_turn(conversation, clean_message, turn_id, internal, approved_jev_payload),
+                self._run_detached_turn(conversation, clean_message, turn_id, internal, approved_jev_payload,
+                                        job_watch[0] if job_watch else None),
                 name=f"ai-turn-{turn_id}",
             )
             self.active_tasks[conversation.id] = task
@@ -3046,7 +3119,7 @@ class AIChatService:
 
     async def _run_detached_turn(
         self, conversation: Conversation, message: str, turn_id: str, internal: bool = False,
-        jev_payload: dict[str, Any] | None = None,
+        jev_payload: dict[str, Any] | None = None, job_watch_key: str | None = None,
     ) -> None:
         """Own one detached provider turn and persist its terminal state."""
         try:
@@ -3067,6 +3140,11 @@ class AIChatService:
                         conversation.messages[-1].get("role") == "user"
                         and conversation.messages[-1].get("display_content", conversation.messages[-1].get("content")) == message
                     )
+                    if job_watch_key:
+                        if not self.accepting_turns:
+                            # The restart loader discards the hidden request and retries the report.
+                            return
+                        conversation.job_watches.pop(job_watch_key, None)
                     internal_failure = internal
                     if internal_failure:
                         if current_user and conversation.messages[-1].get("hidden"):
@@ -3088,6 +3166,7 @@ class AIChatService:
                         conversation.messages.append({
                             "role": "assistant",
                             "content": (
+                                "Automatic job report unavailable. Check the queue for results." if job_watch_key else
                                 "The approved PBGui action completed successfully. Its optional AI follow-up "
                                 f"did not complete: {detail}. No approved action was rolled back."
                             )[:2000],
@@ -3105,12 +3184,18 @@ class AIChatService:
             _log(SERVICE, "Detached AI turn failed", level="ERROR")
             async with self.state_lock:
                 if self.conversations.get(conversation.id) is conversation:
+                    if job_watch_key:
+                        if not self.accepting_turns:
+                            # The restart loader discards the hidden request and retries the report.
+                            return
+                        conversation.job_watches.pop(job_watch_key, None)
                     if conversation.messages and conversation.messages[-1].get("hidden"):
                         conversation.messages.pop()
                     if internal:
                         conversation.messages.append({
                             "role": "assistant",
                             "content": (
+                                "Automatic job report unavailable. Check the queue for results." if job_watch_key else
                                 "The approved PBGui action completed successfully. Its optional AI follow-up "
                                 "did not complete because the provider operation failed. No approved action was rolled back."
                             ),
@@ -3192,10 +3277,16 @@ class AIChatService:
             "controls",
             "focused_field",
             "current_cloud_job",
+            "result_filters",
         }
         if set(context) - allowed:
             raise AIChatError("Invalid page context")
         result: dict[str, Any] = {"schema_version": 1}
+        if 'result_filters' in context:
+            try:
+                result['result_filters'] = validate_filter_receipt(context['result_filters'])
+            except (ValueError, TypeError, OverflowError) as exc:
+                raise AIChatError("Invalid result filter context") from exc
         anchor = context.get('current_cloud_job')
         if anchor is not None:
             if (not isinstance(anchor, dict) or set(anchor) - {'job_id', 'lease_id', 'machine_id', 'blocked', 'host_block_revision'}
@@ -3448,6 +3539,7 @@ class AIChatService:
         if include_messages:
             if conversation.loop_window_request is not None:
                 payload["loop_window_request"] = conversation.loop_window_request
+            payload["pending_jobs"] = len(conversation.job_watches)
             payload["research_items"] = self.research.conversation_items(conversation)
             payload["messages"] = [
                 {
@@ -3521,13 +3613,21 @@ class AIChatService:
             "reasoning_summary": conversation.reasoning_summary,
             "activity_history": conversation.activity_history,
             "ui_actions": conversation.ui_actions,
+            "job_watches": conversation.job_watches,
+            "watched_proposals": conversation.watched_proposals,
             "research_items": conversation.research_items,
         }
         encoded = json.dumps(payload, indent=4, allow_nan=False) + "\n"
         if len(encoded.encode("utf-8")) > 4 * 1024 * 1024:
             raise AIChatError("Conversation history is too large")
         with advisory_file_lock(self.conversation_lock_target):
-            atomic_write_private_text(self._conversation_path(conversation.owner, conversation.id), encoded)
+            path = self._conversation_path(conversation.owner, conversation.id)
+            marker = path.with_suffix(".watch")
+            if conversation.job_watches and not marker.exists():
+                atomic_write_private_text(marker, "")
+            atomic_write_private_text(path, encoded)
+            if not conversation.job_watches:
+                marker.unlink(missing_ok=True)
 
     async def _ensure_owner_loaded(self, owner: str) -> None:
         """Load and reconcile one owner's bounded persistent conversation history."""
@@ -3581,6 +3681,13 @@ class AIChatService:
                             ui_actions=self._restore_ui_actions(data.get("ui_actions")),
                             research_items=[item for item in (data.get("research_items") or [])[-8:] if isinstance(item, dict)],
                         )
+                        from ai_job_followups import valid
+                        watches = data.get("job_watches", {})
+                        if not isinstance(watches, dict) or len(watches) > 64:
+                            raise ValueError("Invalid job notifications")
+                        conversation.job_watches = {k: v for k, v in watches.items() if valid(k, v)}
+                        conversation.watched_proposals = list(data.get("watched_proposals") or [])[-256:]
+                        conversation.messages = [m for m in conversation.messages if not (m.get("hidden") and m.get("job_watch"))]
                         self._compact_persisted_user_messages(conversation.messages)
                         if conversation.id + ".json" != path.name:
                             continue
@@ -3841,13 +3948,22 @@ class AIChatService:
         allowed = {item["name"] for item in tools}
         seen_requests = {}
         new_segment = True
+        choice_context = ""
         async def handler(name, arguments):
             """Never accept model-provided account or conversation authority."""
-            nonlocal new_segment
+            nonlocal new_segment, choice_context
             self._owned_conversation(owner, conversation_id)
             if name not in allowed:
                 raise AIChatError("Claude requested an unsupported capability")
             result = await self._agent_capability_result(owner, conversation_id, name, arguments, seen_requests)
+            # Claude's final result can be just "see the plan above". Keep only
+            # the text immediately preceding the accepted question, never tool output.
+            if (name == "present_user_choices" and result.get("success")
+                    and isinstance(result.get("result"), dict)
+                    and result["result"].get("status") == "waiting_for_user_choice"):
+                entries = self.claude_live.get(conversation_id)
+                if entries and not new_segment:
+                    choice_context = entries[-1]["content"].strip()
             new_segment = True
             return result
         async def stream(text):
@@ -3860,8 +3976,13 @@ class AIChatService:
                 entries.append({"content": text, "timestamp": time.time()})
             new_segment = False
         self.claude_live[conversation_id] = []
-        return await self._claude_reply(owner, model, history, _agent_rules(),
+        reply = await self._claude_reply(owner, model, history, _agent_rules(),
             tools=tools, handler=handler, on_text=stream, effort=effort)
+        if choice_context and choice_context not in reply:
+            if choice_context.endswith(reply.strip()):
+                return choice_context
+            return choice_context + "\n\n" + reply
+        return reply
 
     async def disconnect_claude(self, owner):
         """Stop this owner's Claude turns before logging out the native account."""
@@ -4288,6 +4409,19 @@ class AIChatService:
         args = AICapabilityService.page_arguments(tool, arguments, context)
         return await self.capabilities.dispatch(owner, conversation_id, tool, args)
 
+    def _capability_activity(self, name, arguments, *, result=None, done=False):
+        """Describe server-known operations without exposing arbitrary tool arguments or output."""
+        from ai_tool_activity import SPECIAL_TOOLS, capability_activity
+        if not isinstance(name, str):
+            return capability_activity(name, arguments, done=done)
+        known = set(_CAPABILITY_ACTIVITY) | SPECIAL_TOOLS
+        if name not in known:
+            specs = getattr(self.capabilities, '_tool_specs', None)
+            if callable(specs):
+                known.update(item['name'] for item in specs() if isinstance(item, dict) and isinstance(item.get('name'), str))
+        return capability_activity(name, arguments, started=_CAPABILITY_ACTIVITY.get(name),
+            completed=_CAPABILITY_RESULT_ACTIVITY.get(name), result=result, done=done, known_names=known)
+
     async def _agent_capability_result(
         self,
         owner: str,
@@ -4322,7 +4456,7 @@ class AIChatService:
         await self._set_activity(
             owner,
             conversation_id,
-            _CAPABILITY_ACTIVITY.get(name, "Using a PBGui capability"),
+            self._capability_activity(name, args),
         )
         try:
             result = await self._dispatch_page_capability(owner, conversation_id, name, args)
@@ -4334,9 +4468,8 @@ class AIChatService:
         await self._set_activity(
             owner,
             conversation_id,
-            (f"AI continuing after {name} error: {detail}" if not output["success"] else _CAPABILITY_RESULT_ACTIVITY.get(
-                name, "PBGui capability complete; model is processing results"
-            )),
+            (f"AI continuing after {name} error: {detail}" if not output["success"] else
+             self._capability_activity(name, args, result=result, done=True)),
         )
         seen_requests[request_key] = output
         return output
@@ -5260,7 +5393,7 @@ class AIChatService:
                 if not math.isfinite(updated_at) or updated_at < 0:
                     continue
                 current = self.conversations.get(conversation_id)
-                busy = bool(data.get("busy") or data.get("active_turn_id"))
+                busy = bool(data.get("busy") or data.get("active_turn_id") or data.get("job_watches"))
                 busy = busy or conversation_id in self.active_tasks or bool(current and current.busy)
                 records.append((updated_at, path, conversation_id, busy))
             except (OSError, RuntimeError, ValueError, TypeError, UnicodeDecodeError, json.JSONDecodeError) as exc:
@@ -5292,6 +5425,7 @@ class AIChatService:
                     or data.get("conversation_id") != conversation_id
                     or data.get("busy")
                     or data.get("active_turn_id")
+                    or data.get("job_watches")
                     or conversation_id in self.active_tasks
                     or bool(current and current.busy)
                     or float(data.get("updated_at")) != expected_updated_at
@@ -5482,7 +5616,7 @@ class AIChatService:
         await self._set_activity(
             owner,
             conversation.id,
-            _CAPABILITY_ACTIVITY.get(tool, "Using a PBGui capability"),
+            self._capability_activity(tool, params.get('arguments')),
         )
         try:
             result = await self._dispatch_page_capability(
@@ -5495,7 +5629,7 @@ class AIChatService:
             await self._set_activity(
                 owner,
                 conversation.id,
-                _CAPABILITY_RESULT_ACTIVITY.get(tool, "PBGui results loaded; model is processing them"),
+                self._capability_activity(tool, params.get('arguments'), result=result, done=True),
             )
             text = json.dumps(result, allow_nan=False, separators=(",", ":"))
             response = {"contentItems": [{"type": "inputText", "text": text}], "success": True}
@@ -6163,6 +6297,13 @@ def get_ai_chat_service() -> AIChatService:
     if _SERVICE is None:
         _SERVICE = AIChatService()
     return _SERVICE
+
+
+async def restore_job_monitor():
+    """Only initialize chat on startup when a persisted job subscription exists."""
+    from ai_job_followups import restore
+    if next((Path(PBGDIR) / "data/ai/conversations").glob("*/*.watch"), None):
+        await restore(get_ai_chat_service())
 
 
 async def shutdown() -> None:

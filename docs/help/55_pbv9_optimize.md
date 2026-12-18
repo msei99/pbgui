@@ -5,6 +5,8 @@ AI config reads can use the same official converter automatically in a validated
 
 ## Release migration and GPU results
 
+For AI Loop order-size ceilings, include the exact numeric statements in the original request, e.g. `base_qty_fraction <= 0.10; entry_qty_exposure_coefficient <= 0.75`. The proposal exposes `protected_search_constraints`. Native EMA Anchor seeds, bounds, runtime pins and all coin/scenario overrides are checked before work. Starting bounds can expand within the reviewed ceilings; boundary diagnostics never request crossing them. This does not convert parameter fractions into account-margin limits, nor fix qualitative preferences automatically.
+
 Use **Migrate** on a saved older PB9 config, or **V9** on a PB8 config/Pareto
 record, to preview the official converter without changing the original.
 An active old realized-loss gate may require an explicit EMA memory span and
@@ -474,11 +476,15 @@ results and CPU validations are retained; no new Loop or re-baseline is needed
 for this decision-rule conflict.
 
 An API start can additionally set `max_total_rental_budget_usd` for a total Vast
-rental authorization ceiling. Each rental reserves its full budget against this
+rental authorization ceiling. Ordinary rentals reserve their full budget against this
 ceiling, including failed or deleted rentals. Exhausting it pauses further rentals;
 unknown accounting evidence also blocks another rental. This is conservative
 authorization accounting, not a provider invoice. Omitting it preserves the shared
 per-rental policy. It does not change shared Vast preferences.
+An explicitly approved same-Loop GPU replacement is checked separately: confirmed-deleted
+chain costs, including conservative transfer reserves and billing, plus the successor
+budget must fit the unchanged total cap. The exact successor is counted once; unknown
+costs and unrelated reservations remain blocking. No extra total budget is inferred.
 Independent local CPU training checks rank measured trials using common explained
 criteria, qualification and measurement coverage. GPU fitness and user-only
 Holdout/Full reports cannot establish optimizer quality. PB8's exact-artifact
@@ -686,7 +692,15 @@ Limits and Scoring and retains its selection on browser reload.
 
 **Backtests** lists the independent training comparisons. **User evaluation**
 contains the automatically started Holdout and Full Time Range reports, their
-results and the existing selected/all-report comparison actions. Expand a round
+results and selection-based comparison actions. **Compare selected Holdouts** and
+**Compare selected Full Time Ranges** compare only marked completed reports of that
+type in the current run or round view. Each button shows its selected count and
+requires at least two reports. **Compare selected** also supports mixed report types.
+The sidebar retains **Compare all Holdouts** and **Compare all Full Time Ranges**
+for whole-run comparisons. Selection survives automatic updates, reload and return
+from Backtest Compare. Comparisons load only the requested evaluations and open
+their curves directly; unrelated Backtest results are not loaded. Hovering shows
+only the nearest curve's full name and value. Expand a round
 in the main table to see individual jobs. **Open as backtest** copies the selected
 candidate and its exact period into an unsaved Backtest editor draft; review and
 start it there. It does not start a simulation or rent a GPU.
@@ -731,3 +745,34 @@ Holdout/Full Time Range results remain excluded from AI training decisions.
 ### Local process ownership
 
 New Linux jobs remain correctly assigned after system-clock changes. If an older timestamp-only record or unreadable process metadata prevents safe verification, PBGui keeps the job visible and reserves its capacity. Stop, restart and deletion may report that ownership cannot be verified (HTTP 409). Do not delete ownership files to bypass this protection; retain the exact queue filename and inspect the process evidence. Already running legacy jobs are not retroactively upgraded to kernel proof.
+
+## Automatic image-startup replacement
+
+In **AI Loops Config → Edit Selected → Run limits**, enable **Automatically replace stalled image downloads** and choose **Maximum automatic startup replacements** (1–5, default 5). Existing Loops keep this option off unless explicitly enabled. The policy is included in the saved definition and its approval preview.
+
+After five minutes of verified absence of download progress, PBGui uses the same durable **Replace GPU and continue loop** workflow: collect what is available, end the owned rental, confirm provider deletion, exclude its machine within this replacement chain, then prepare/rent a compatible successor. Bytes and completed Docker layers count as progress; changing Retry countdowns do not. Missing/stale evidence and long observation gaps do not authorize a replacement. This monitors image download only, not a working optimizer's speed or GPU utilization.
+
+The live rental panel and internal AI show the observed status and used/maximum automatic switches. The counter survives API restarts and Pause/Resume. All existing rental budgets, total spending caps, deadlines and optimizer-attempt limits remain unchanged; fewer than five switches may be possible. No machine is permanently blocked globally. When the automatic allowance is exhausted, PBGui ends the stalled rental and pauses after confirmed deletion. **Resume Selected** is an explicit manual retry within the remaining limits, not a reset of the automatic counter.
+
+## Scoring comparison studies (PB9)
+
+For a new PB9 Loop, choose **AI Loops Config → New Config / Edit Selected → Run limits → Research mode → Scoring comparison (PB9)** after selecting Local GPU or Vast.ai. Existing runs retain Adaptive search; changing a saved definition does not migrate an active run. The option becomes available after restarting the API with the new code. You can finish a current run before restarting.
+
+The experiment plan updates automatically from the selected source and installed native metric catalogue. It lists every eligible metric and explains exclusions, including explicitly disabled HSL, inactive sides and completion as a validity condition. The original scoring is the baseline. Coverage probes use a common worst-window CAGR/Ulcer anchor and one additional metric; directions come from the native catalogue. Then the AI proposes the reviewed number of distinct two-/three-objective combinations. Finally the controller freezes the measured finalists and repeats their settings with independent controller-generated randomness. **Total runs per finalist** includes its exploratory trial. These are planned confirmations, not GPU-replacement retries or an unrestricted repeat permission.
+
+Bounds, filters, strategy, windows, overrides and per-run work remain fixed throughout the study. No shortened screening runs, seed selection or population reuse are permitted. Interpretation and evaluation use fixed common CPU priorities: worst-window CAGR, maximum drawdown, time-weighted fill gap, Ulcer and recovery. Up to four distinct nominated candidates per trial receive independent CPU validation, with actual coverage shown. A study requires enough rounds/attempts and CPU validations for the full plan plus the baseline before saving or queueing; it never silently increases rental money, time or attempts. Technical recovery can still exhaust those allowances, leaving the plan explicitly incomplete. Missing/unqualified evidence is not zero or a successful confirmation. Fewer qualified finalists are shown explicitly rather than inventing results.
+
+Open a study under **AI Loops Queue / Results → Open → Experiments** to see planned, active, evaluated and retry-required experiments, scoring combinations, exclusions and common CPU measurements/distributions. Status changes arrive automatically; browser reload retains the exact tab and selected run. Holdout and Full Time Range remain user-only reports and never influence study selection or ranking. Small numbers of repeated fixed-budget trials do not prove later deep-search performance.
+
+After completing the study, create a newly reviewed **Adaptive search** definition from recommended optimizer settings to investigate Bounds/Limits. Generic Continue/re-baseline does not turn a completed study into a different experiment program. The study uses the existing queue, runner, pause/resume, GPU replacement and rental safeguards; no separate supervisor is added.
+
+
+### Further confirmation runs
+
+Open **PB9 → Optimize → AI Loops Results → Open → Experiments** on a completed study. In **Further confirmation runs**, select one or more scoring-setting rows (click or click-drag), enter **Total runs per setting**, **New loop hours** and, for Vast, a **New total rental budget USD**. Existing verified completed trials count toward that total, including complete trials that found no qualified candidate. For example, Sortino with one existing trial needs two additional runs to reach three; a selected Recovery control with three existing trials adds no GPU runs. Optional maximum attempts and CPU checks provide an explicitly reviewed recovery reserve.
+
+**Review & queue confirmations** checks the source runtime and training data and shows credited trials, new rounds, a fresh baseline plus up to four CPU nominations per new trial, and the separate spending cap. Approval creates one linked waiting run. **AI Loops Queue → Start Selected** authorizes execution. It preserves the original source config, Bounds/Limits, overrides, windows, per-run work, rubric, common CPU criteria and instructions; it does not rerun catalogue coverage or rewrite the completed study. A changed source/runtime/data requires a new study rather than silently combining incomparable measurements. Historical jobs are comparison references, never child-owned processes or rentals.
+
+The internal AI can read `get_pb9_ai_loop_runs` → `scoring_study.confirmation_options`, review `get_pb9_ai_loop_confirmation_preview`, and propose `propose_pb9_ai_loop_confirmation`. Use optimizer-setting operation IDs, not validation or Full Range result IDs. The proposal queues only; starting is a separate approval through the existing run tool. You need not restate or replace the original trading goals for a confirmation follow-up. Every additional Vast run requires a newly specified total budget; old authorizations are not reused.
+
+Combined training summaries show successful trials separately from completed trials. Means and ranges describe qualified trial winners only. Two failed qualification repeats are not zero-valued observations and do not make a single strong result reproducible. Holdout/Full Range remain user-only reports; selecting a setting manually for follow-up does not admit those values to autonomous ranking. Selections, input drafts and the Experiments tab survive automatic updates and browser reload.

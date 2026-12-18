@@ -362,12 +362,23 @@ class CloudQueue:
             raise VastError('Single-job worker belongs to another approval', 409)
         if existing['rental_state'] != 'none':
             return existing
+        if self.store.read(identifier, 'intent.json').get('accepted_at') is not None:
+            return self.store.start(identifier, offer, hours, budget)
         check_job_rental_settings(self, scope)
         if [row['id'] for row in self.waiting(authorization_id=scope['id'])] != [scope['job_id']]:
             raise VastError('The approved optimizer no longer belongs to this rental reservation', 409)
         control = self.store.read(scope['job_id'], 'control.json')
         if control.get('stop') or control.get('cleanup'):
             raise VastError('The approved optimizer was stopped before rental', 409)
+        if not offer_host_allowed(offer, blocked_machine_ids(self.read())):
+            raise VastError('GPU host is blocked or its machine ID is unavailable; review offers', 409)
+        intent = self.store.read(identifier, 'intent.json')
+        jobs = preflight_gpu_snapshots(self.store, worker_compatible_jobs(
+            self.store, self.waiting(authorization_id=scope['id']),
+            image=intent.get('image'), revision=intent.get('pb8_revision')), reject=True)
+        if [row['id'] for row in jobs] != [scope['job_id']]:
+            raise VastError('The approved cloud input is no longer compatible', 409)
+        preflight_local_metadata(self.store, jobs)
         return self.store.start(identifier, offer, hours, budget)
 
     def start(self, offer: dict, hours: float, budget: float, idle_seconds: int, *, manual: bool = False,
@@ -389,6 +400,11 @@ class CloudQueue:
                 raise VastError('Single-job rental limits differ from approval', 409)
             identifier = single_job_worker_id(scope['id'])
             with advisory_file_lock(self.root / '.queue-lock'):
+                from vast_job_handover import reserved_worker
+                reused = reserved_worker(self, scope)
+                if reused:
+                    return dict(reused, execution_phase=('provisioning'
+                        if reused['job_handover']['status'] == 'committed' else 'waiting_handover'))
                 if (self.root / 'jobs' / identifier).exists():
                     # Includes finished rentals: a repeated approval never rents again.
                     return self._resume_single_job_reservation(scope, offer, hours, budget)
@@ -436,7 +452,7 @@ class CloudQueue:
             checked_inputs = {}
             current = self.worker()
             legacy_reuse = False
-            if (pool_authorization_id is None and loop_id is None and not manual and current
+            if (scope is None and pool_authorization_id is None and loop_id is None and not manual and current
                     and current['rental_state'] not in ('none', 'deletion_verified')):
                 from vast_jobs import SUPPORTED_RENTAL_IMAGE_REVISIONS
                 intent = self.store.read(current['id'], 'intent.json')
@@ -473,16 +489,19 @@ class CloudQueue:
             current = self.worker()
             if scope:
                 check_job_rental_settings(self, scope)
+                from vast_job_handover import reserved_worker
+                reused = reserved_worker(self, scope)
+                if reused:
+                    return dict(reused, execution_phase=('provisioning'
+                        if reused['job_handover']['status'] == 'committed' else 'waiting_handover'))
                 identifier = single_job_worker_id(scope['id'])
                 if (self.root / 'jobs' / identifier).exists():
                     return self._resume_single_job_reservation(scope, offer, hours, budget)
-                if current and current['rental_state'] not in ('none', 'deletion_verified'):
-                    raise VastError('End the current shared rental before starting a separate optimizer', 409)
             if pool_authorization_id is not None:
                 from vast_pool import rental_needed
                 if not rental_needed(self, pool_authorization_id):
                     raise VastError('GPU pool capacity or queue authorization changed', 409)
-            elif loop_id is None and current and current['rental_state'] not in ('none', 'deletion_verified') and not manual:
+            elif scope is None and loop_id is None and current and current['rental_state'] not in ('none', 'deletion_verified') and not manual:
                 if legacy_reuse and waiting_jobs() and not preflight_jobs:
                     raise VastError('Existing worker cannot run the waiting jobs; use a compatible pool rental or end it first', 409)
                 if current.get('runtime','pb8')!=selected_runtime:
@@ -512,7 +531,7 @@ class CloudQueue:
                         or not gpu_name_matches(offer.get('gpu_name', ''), frozen.get('gpu_name', ''))):
                     raise VastError('Loop rental authorization or resource limits changed', 409)
                 from pb8_loop_rental_budget import require_rental_allowance
-                require_rental_allowance(self, loop, budget)
+                require_rental_allowance(self, loop, budget, replacement_authorization=replacement_authorization)
             if manual and any(row.get('awaiting_queue_start') for row in active_workers):
                 raise VastError('Start or end the reserved GPU rental before renting another', 409)
             if manual and any(row.get('offer_id') == offer.get('id') for row in active_workers):
@@ -909,6 +928,10 @@ def worker_step(queue: CloudQueue, identifier: str, *, now: float | None = None)
     pending = _worker_step_locked(queue, identifier, now=now)
     if not isinstance(pending, _ReplacementDispatch):
         worker = queue.store.read(identifier)
+        if (worker.get('job_handover') or {}).get('status') in {'reserved', 'renewing'}:
+            from vast_job_handover import advance
+            advance(queue, identifier)
+            return None
         if (worker.get('rental_state') == 'deletion_verified'
                 and (worker.get('single_job_replacement') or {}).get('status') == 'pending'):
             from vast_pool import launch_pool
@@ -1007,6 +1030,10 @@ def _worker_step_locked(queue: CloudQueue, identifier: str, *, now: float | None
             return active
         if active:
             store.update(identifier, active_job=None)
+            worker = store.read(identifier)
+        from vast_job_handover import reserve
+        if reserve(queue, worker, now=now):
+            return None
         if control['stop'] or control['cleanup'] or now >= worker['deadline'] - 240:
             store.control(identifier, 'cleanup')
             return None
@@ -1060,7 +1087,8 @@ def _worker_step_locked(queue: CloudQueue, identifier: str, *, now: float | None
                 scope = worker.get('job_authorization')
                 if scope is not None:
                     scope = validated_job_authorization(scope)
-                    if store.read(identifier, 'intent.json').get('job_authorization') != scope:
+                    from vast_deadline import effective_intent
+                    if effective_intent(store, identifier, store.read(identifier, 'intent.json')).get('job_authorization') != scope:
                         raise VastError('Single-job rental authorization changed', 409)
                     paused = (queue_pause_generation(worker) != queue_pause_generation(state)
                               if 'queue_pause_generation' in scope else state.get('paused'))
@@ -1171,7 +1199,10 @@ def _worker_step_locked(queue: CloudQueue, identifier: str, *, now: float | None
                                        for target in (identifier, candidate['id']) for key in ('stop', 'cleanup'))):
                             return None
                     store.update(candidate['id'], lease_id=identifier, dispatch_at=now, status='provisioning', error=None,
-                                 convergence_config=convergence_config, setup_started_at=None)
+                                 convergence_config=convergence_config, setup_started_at=None,
+                                 **({'rental_worker_id': identifier, 'handover_worker_id': None,
+                                     'rental_allocation': worker['rental_segment'], 'start_dispatch': 'accepted'}
+                                    if (worker.get('rental_segment') or {}).get('job_id') == candidate['id'] else {}))
                     store.update(identifier, active_job=candidate['id'], idle_since=None,
                                  transfer_reserved_used=used + expected, status='provisioning', awaiting_queue_start=False)
                     if state.get('start_worker_id') == identifier:

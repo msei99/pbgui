@@ -978,6 +978,10 @@ def _validate_monitor_agent_payload(filename: str, payload: Any, *, now: float |
             last_ok = _monitor_agent_require_number(loop, "last_ok", minimum=0.0)
             if last_ok > checked_at + MONITOR_AGENT_CLOCK_SKEW_SECONDS:
                 raise MonitorAgentPayloadError("last_ok is in the future")
+            if name == "package_status" and "last_error_at" in loop:
+                failed_at = _monitor_agent_require_number(loop, "last_error_at", minimum=0.0)
+                if failed_at > checked_at + MONITOR_AGENT_CLOCK_SKEW_SECONDS:
+                    raise MonitorAgentPayloadError("last_error_at is in the future")
             if not isinstance(loop.get("last_error"), str):
                 raise MonitorAgentPayloadError("invalid collector last_error")
 
@@ -6054,6 +6058,24 @@ class VPSMonitor:
                 continue
             current_agent = ((self.store.streams.get(hostname) or {}).get("monitor_agent") or {})
             current_file = dict((current_agent.get("files") or {}).get(cache_file) or {})
+            if has_error and loop_name == "package_status":
+                # Older agents repeat the same failure every heartbeat. Bound the
+                # first-observation fallback to one scheduled collector interval.
+                failed_at = loop.get("last_error_at")
+                if failed_at is None:
+                    previous = (current_agent.get("loops") or {}).get(loop_name) or {}
+                    heartbeat = float(payload["generated_at"])
+                    first = previous.get("first_error_seen")
+                    if (first is None or previous.get("collector_last_ok") != loop["last_ok"]
+                            or not 0 <= heartbeat - first < loop["interval"]):
+                        first = heartbeat
+                    failed_at = first
+                    safe_loops[loop_name].update(first_error_seen=first, collector_last_ok=loop["last_ok"])
+                sampled = float(current_file.get("generated_at") or 0)
+                if (current_file.get("state") == "ok" and 0 < failed_at < sampled
+                        and checked_at - sampled <= MONITOR_AGENT_FILE_TTLS[cache_file]):
+                    has_error = False
+                    safe_loops[loop_name].update(last_error="", last_ok=sampled)
             if has_error:
                 current_file.update({
                     "state": "error",

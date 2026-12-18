@@ -58,7 +58,7 @@ def test_pb8_optimize_page_offers_v9_migration_only_for_pb8():
     """Only the PB8 page renders the V9 actions; PB7 keeps its V8 conversion."""
     source = (ROOT / 'frontend/v7_optimize.html').read_text()
     assert source.count("optimizeEditorAdapter.isV8 && !optimizeEditorAdapter.isV9 ? '<button class=\"icon-btn\" data-migrate-pb9-optimize=") == 2
-    assert '/app/js/backtest_v9_migration.js?v=4' in source
+    assert '/app/js/backtest_v9_migration.js?v=5' in source
 
 
 @pytest.mark.parametrize('accept_memory', [False, True])

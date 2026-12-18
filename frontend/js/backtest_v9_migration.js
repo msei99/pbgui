@@ -1,4 +1,4 @@
-/* Read-only PB8 -> native PB9 migration review for the shared Backtest and Optimize pages. */
+/* Read-only PB8 and older PB9 migration review for Backtest and Optimize. */
 ;(function () {
   'use strict';
   var generation = 0, controller;
@@ -41,12 +41,18 @@
     return data;
   }
 
-  async function convert(selection, button, kind) {
+  async function convert(selection, button, kind, isCurrent) {
     var target = TARGETS[kind || 'backtest'];
     if (!target) return;
     kind = kind || 'backtest';
     remember(selection, kind);
     var mine = ++generation;
+    function stale() {
+      if (mine !== generation) return true;
+      if (!isCurrent || isCurrent()) return false;
+      clearDraft();
+      return true;
+    }
     if (controller) controller.abort();
     controller = new AbortController();
     var signal = controller.signal;
@@ -55,7 +61,7 @@
     window.toast('Preparing official ' + sourceLabel + ' → PB9 migration…', 'info');
     try {
       var preview = await request(target, 'preview', selection, signal);
-      if (mine !== generation) return;
+      if (stale()) return;
       if (preview.status === 'blocked' && (preview.required_decisions || []).includes('realized_loss_memory')) {
         var pendingSpan = window.PBGuiDialogs.prompt({
           title: 'Choose realized-loss memory', label: 'EMA span (minutes)',
@@ -68,7 +74,7 @@
         var spanText;
         try { spanText = await pendingSpan; }
         finally { if (input) input.removeEventListener('input', saveSpan); }
-        if (mine !== generation) return;
+        if (stale()) return;
         if (spanText === null) { clearDraft(); return; }
         var span = Number(spanText);
         if (!String(spanText).trim() || !Number.isFinite(span) || span <= 0 || span > 1e9) throw new Error('Enter a positive finite EMA span in minutes');
@@ -77,24 +83,27 @@
           message: 'Use ' + span + ' minutes for shared decaying realized-loss memory and acknowledge the changed loss gate? Re-backtest the converted policy and start a fresh optimization before live use.',
           confirmText: 'Use this memory policy', cancelText: 'Cancel'
         });
-        if (mine !== generation) return;
+        if (stale()) return;
         if (!acknowledged) { clearDraft(); return; }
         selection = Object.assign({}, selection, {migration_options: {
           memory_span_minutes: span, acknowledge_realized_loss_gate_memory_change: true
         }});
         preview = await request(target, 'preview', selection, signal);
-        if (mine !== generation) return;
+        if (stale()) return;
       }
       if (preview.status !== 'ready') throw new Error(preview.message || 'The official converter could not migrate this config');
+      var riskReview = preview.report && Array.isArray(preview.report.risk_changes);
       var accepted = await window.PBGuiDialogs.confirm({
         title: 'Review ' + sourceLabel + ' → PB9 migration', wide: true, codeDetail: true,
-        message: 'The official converter proposes the changes below, including inferred policy and metric choices (best-effort mode). Review all changes and warnings. Re-backtest the converted config and start a fresh optimization; old checkpoints cannot cross the formula change. This uses the saved source; unsaved edits are excluded. Open an unsaved PB9 ' + target.label + ' draft?',
+        message: riskReview
+          ? 'This backtest uses the old PB9 risk layout. Review the risk changes and distance settings below. PB9 now sizes unstuck orders differently, so historical results may change. The original stays unchanged. Open an unsaved copy and re-backtest it before use?'
+          : 'The official converter proposes the changes below, including inferred policy and metric choices (best-effort mode). Review all changes and warnings. Re-backtest the converted config and start a fresh optimization; old checkpoints cannot cross the formula change. This uses the saved source; unsaved edits are excluded. Open an unsaved PB9 ' + target.label + ' draft?',
         detail: JSON.stringify(preview.report, null, 2), confirmText: 'Open PB9 draft', cancelText: 'Cancel'
       });
-      if (mine !== generation) return;
+      if (stale()) return;
       if (!accepted) { clearDraft(); return; }
       var draft = await request(target, 'accept', {review_id: preview.review_id}, signal);
-      if (mine !== generation) return;
+      if (stale()) return;
       var url = new URL((window.BASE_PREFIX || '') + target.api + '/main_page', window.location.origin);
       url.searchParams.set('opt_draft_id', draft.draft_id);
       url.searchParams.set('draft_name', draft.suggested_name || preview.suggested_name);
@@ -102,11 +111,21 @@
       clearDraft();
       window.location.assign(url.href);
     } catch (error) {
-      if (mine === generation && error.name !== 'AbortError') { clearDraft(); window.toast('PB9 migration: ' + error.message, 'err'); }
+      if (!stale() && error.name !== 'AbortError') { clearDraft(); window.toast('PB9 migration: ' + error.message, 'err'); }
     } finally {
       if (button && button.isConnected) button.disabled = false;
     }
   }
+
+  window.reviewPB9BacktestResult = function (path) {
+    var requestId = window.rebacktestRequest;
+    var selection = window.currentPanel === 'archive' ? window.getSelectedArchiveResults : window.getSelectedResults;
+    return convert({source_type: 'result', source_generation: 'pb9', source: path}, null, 'backtest', function () {
+      if (requestId !== window.rebacktestRequest) return false;
+      var rows = selection();
+      return rows.length === 1 && rows[0] === path;
+    });
+  };
 
   document.addEventListener('click', function (event) {
     var optimizeButton = event.target.closest('[data-migrate-pb9-optimize]');

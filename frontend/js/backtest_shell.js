@@ -52,11 +52,12 @@
       + '</div>'
       + '<div id="panel-results" class="view-panel">'
       +   '<div id="results-fixed-top"><div id="results-toolbar">'
-      +     '<label style="font-size:var(--fs-sm);color:var(--text-dim)">Version:</label>'
-      +     '<select id="results-version-filter" class="sb-input" style="max-width:100px"><option value="v7">PBv7</option><option value="v8">PBv8</option><option value="both">Both</option></select>'
-      +     '<label style="font-size:var(--fs-sm);color:var(--text-dim)">Config:</label>'
-      +     '<select id="results-config-filter" class="sb-input" style="max-width:200px"><option value="">All configs</option></select>'
-      +     '<input type="text" id="results-filter" class="sb-input" style="max-width:200px" placeholder="Search name...">'
+      +     '<label for="results-version-filter" style="font-size:var(--fs-sm);color:var(--text-dim)">Version:</label>'
+      +     '<select id="results-version-filter" aria-label="Version" class="sb-input" style="max-width:100px"><option value="v7">PBv7</option><option value="v8">PBv8</option><option value="both">Both</option></select>'
+      +     '<label for="results-config-filter" style="font-size:var(--fs-sm);color:var(--text-dim)">Config:</label>'
+      +     '<select id="results-config-filter" aria-label="Config" class="sb-input" style="max-width:200px"><option value="">All configs</option></select>'
+      +     '<input type="text" id="results-filter" class="sb-input" style="max-width:200px" placeholder="Search name..." aria-label="Search name">'
+      +     '<div id="results-advanced-filters" aria-label="Result filters"></div>'
       +     '<span id="results-count-label" class="results-count-label"></span>'
       +     '<details id="results-columns-picker" class="result-columns-picker">'
       +       '<summary id="results-columns-summary" class="act-btn">Columns</summary>'
@@ -67,11 +68,15 @@
       +           '<button id="results-columns-done" class="act-btn" type="button">Done</button>'
       +         '</div>'
       +       '</div>'
-      +     '</details><span class="bt-toolbar-spacer"></span>'
-      +     '<button type="button" class="act-btn" data-bt-action="selectAllResults">Select All</button>'
-      +     '<button type="button" class="act-btn" data-bt-action="deselectAllResults">Deselect</button>'
-      +     '<button type="button" id="results-pin-btn" class="act-btn" data-bt-action="toggleResultsSticky" title="Pin table">📌</button>'
-      +   '</div><div id="results-list-wrap"><div id="results-list"></div></div>'
+      +     '</details>'
+      +     '<button type="button" class="act-btn" id="results-actions-toggle" aria-controls="results-actions" aria-expanded="false">Actions ▾</button>'
+      +     '<div id="results-actions">'
+      +       '<button type="button" class="act-btn" data-bt-action="selectAllResults">Select All</button>'
+      +       '<button type="button" class="act-btn" data-bt-action="deselectAllResults">Deselect</button>'
+      +       '<button type="button" id="results-pin-btn" class="act-btn" data-bt-action="toggleResultsSticky" title="Pin table">📌</button>'
+      +     '</div>'
+      +   '</div>'
+      +   '<div id="results-list-wrap"><div id="results-list"></div></div>'
       +   '<div id="results-resize-handle" title="Drag to resize list"><span></span></div></div>'
       +   '<div id="results-scroll-area"><div id="compare-chart-area" style="display:none"></div><div id="results-charts" style="display:none"></div><div id="results-detail"></div></div>'
       + '</div>';
@@ -152,6 +157,16 @@
     resultFilter.addEventListener('input', function () { invoke(callbacks, 'filterResults'); });
     resultConfigFilter.addEventListener('change', function () { invoke(callbacks, 'filterResults'); });
     resultVersionFilter.addEventListener('change', function () { invoke(callbacks, 'changeResultsVersion'); });
+    var actionsToggle = root.querySelector('#results-actions-toggle');
+    actionsToggle.addEventListener('click', function () {
+      actionsToggle.setAttribute('aria-expanded', String(actionsToggle.getAttribute('aria-expanded') !== 'true'));
+    });
+    root.querySelector('#results-toolbar').addEventListener('keydown', function (event) {
+      if (event.key === 'Escape' && actionsToggle.offsetWidth && actionsToggle.getAttribute('aria-expanded') === 'true') {
+        event.preventDefault(); event.stopPropagation();
+        actionsToggle.setAttribute('aria-expanded', 'false'); actionsToggle.focus();
+      }
+    });
 
     var instance = adopt({ root: root, callbacks: callbacks });
     bindVerticalResize(document.getElementById('results-resize-handle'), document.getElementById('results-list-wrap'));

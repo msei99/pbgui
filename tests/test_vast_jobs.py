@@ -886,6 +886,7 @@ def test_single_job_account_change_is_rejected_before_account_or_rental_access(j
     from types import SimpleNamespace
     import vast_jobs
     store, identifier, intent = job
+    intent.pop('accepted_at')  # This test models an unpaid reservation.
     store.update(identifier, kind='worker', status='ready', rental_state='none', workers=4)
     intent['job_authorization'] = {'credential_generation': 1}
     write_json(store.directory(identifier) / 'intent.json', intent)
@@ -907,6 +908,7 @@ def test_single_job_current_account_consent_is_independent_of_stale_pool_consent
     from vast_queue import CloudQueue
     import vast_jobs
     store, identifier, intent = job
+    intent.pop('accepted_at')  # Existing paid acceptance instead retains its own intent.
     store.update(identifier, kind='worker', status='ready', rental_state='none', workers=4)
     CloudQueue(store).update(pool_enabled=True, pool_authorization={'credential_generation': 0})
     if scoped:

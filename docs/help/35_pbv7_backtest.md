@@ -1,5 +1,7 @@
 # PBv7 Backtest
 
+Open **Results → Filters** for numeric AND conditions (**Add metric filter**), result-time presets/custom dates and name/path-based result scopes. Click a filter chip to remove it or **+N more** to see all rules. Conditions use the raw table values, including Gain factors and drawdown fractions. Empty thresholds are ignored; missing metrics are excluded by active numeric conditions. Filters survive tab reloads; **Reset filters** clears them without changing the selected PB version. Selection, comparison and archive export use visible rows. See [Result filters](54_pbv9_backtest.md#result-filters) for the shared controls and date semantics.
+
 If the configured PB7 runtime or its Rust extension is missing, settings requests return an HTTP 503 configuration error with the missing dependency in the details. Repair the configured PB7 installation before retrying.
 
 The **PBv7 Backtest** page lets you create, run and evaluate Passivbot v7 backtests.
@@ -264,6 +266,10 @@ PBGui derives archive destinations from the PB7 `config_version`; there is no ma
 When **My Archive** is clean, PBGui migrates a bounded batch of legacy results when its panel is opened and checks for a full migration before adding or pushing content. A dirty worktree or failed Git status blocks migration without discarding existing changes. The status line reports whether legacy entries remain or migrated changes still need to be pushed.
 
 ### Archive content view
+
+Use the eye icon to open charts for an archived backtest. The archive keeps its own charts separate from **Results** and restores them by result when you sort the table or reload the page.
+
+Interactive result and comparison charts automatically fill the available width when shown again or when the sidebar or browser size changes. Zoom, logarithmic scale and the chosen chart height are preserved during width adjustments.
 
 The view has **Backtests**, **Optimize Settings**, and, for **My Archive**, **Schedules** tabs.
 

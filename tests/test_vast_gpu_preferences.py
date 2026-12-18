@@ -65,6 +65,7 @@ def test_startup_restores_enabled_pool_supervisor(tmp_path, monkeypatch):
     monkeypatch.setattr('vast_pool.launch_pool', lambda target: calls.append(target.root))
     monkeypatch.setattr(vast, '_PERFORMANCE_COLLECTOR', SimpleNamespace())
     monkeypatch.setattr(vast, '_PREPARATION_EXECUTOR', SimpleNamespace())
+    monkeypatch.setattr(vast, '_DELETION_EXECUTOR', SimpleNamespace(submit=lambda *args: None))
     vast.startup()
     assert calls == [queue.root]
 
@@ -80,6 +81,7 @@ def test_startup_revokes_legacy_pool_when_auto_rent_is_off(tmp_path, monkeypatch
     monkeypatch.setattr('vast_pool.launch_pool', lambda target: calls.append(target.root))
     monkeypatch.setattr(vast, '_PERFORMANCE_COLLECTOR', SimpleNamespace())
     monkeypatch.setattr(vast, '_PREPARATION_EXECUTOR', SimpleNamespace())
+    monkeypatch.setattr(vast, '_DELETION_EXECUTOR', SimpleNamespace(submit=lambda *args: None))
     vast.startup()
     assert calls == []
     assert queue.read()['pool_enabled'] is False

@@ -1,5 +1,7 @@
 # PBv8 Backtest
 
+Unter **Results → Filters** findest du numerische UND-Bedingungen (**Add metric filter**), Zeitvorgaben/eigene Datumsbereiche und Ergebnistypen anhand von Namen/Pfaden. Ein Klick auf einen aktiven Filter entfernt ihn. **+N more** zeigt alle Regeln. Bedingungen verwenden die Rohwerte der Tabelle, darunter Gain-Faktoren und Drawdown-Anteile. Leere Grenzwerte werden ignoriert; aktive Zahlenfilter schließen fehlende Messwerte aus. Filter bleiben beim Neuladen des Tabs erhalten; **Reset filters** löscht sie ohne Wechsel der PB-Version. Auswahl, Vergleich und Archivexport verwenden sichtbare Zeilen. Die gemeinsamen Controls und Datumsregeln stehen unter [Ergebnisfilter](54_pbv9_backtest.md#ergebnisfilter).
+
 Der Queue-Status aktualisiert sich automatisch bei Änderungen an den Jobdateien.
 Laufende Jobs und Start-/Löschprüfungen verwenden immer aktuelle Prozessnachweise.
 Sind Dateiereignisse nicht verfügbar, prüft PBGui die Dateien vollständig. Ein
@@ -136,6 +138,10 @@ Die Results-Toolbar besitzt einen persistenten **Columns**-Picker. **Defaults** 
 Die Panel-Navigation schliesst die Config-Editor-Sidebar synchron, bevor Results-, Queue-, Archive- oder Refine-Aktionen angezeigt werden. Verzoegerter Editor-Zustand kann dadurch keine falsche Sidebar am aktiven Panel hinterlassen.
 
 ## Archive
+
+Mit dem Augensymbol öffnest du die Diagramme eines archivierten Backtests. Das Archiv verwaltet sie getrennt von **Results**. Beim Sortieren und Neuladen bleiben die Diagramme dem jeweiligen Ergebnis zugeordnet.
+
+Interaktive Ergebnis- und Vergleichsdiagramme nutzen beim erneuten Einblenden sowie nach Änderungen der Seitenleisten- oder Browsergröße automatisch die verfügbare Breite. Zoom, logarithmische Skala und gewählte Diagrammhöhe bleiben bei Breitenanpassungen erhalten.
 
 Archiv-Backtests besitzen eine eigene persistente **Columns**-Auswahl, damit ein Archivlayout die lokalen Results nicht veraendert.
 

@@ -5,6 +5,7 @@ import copy
 import math
 import time
 import uuid
+from contextlib import nullcontext
 
 from file_lock import advisory_file_lock
 from logging_helpers import human_log as _log
@@ -154,10 +155,12 @@ def review(queue, record, worker_id):
         raise VastError('Replacement requires exactly one interrupted optimizer on the selected rental', 409)
     intent = queue.store.read(worker_id, 'intent.json')
     from vast_gpu_tuning import _validated_rental_gpu_profile
+    from vast_worker_profiles import config_runtime
+    runtime = config_runtime(record['initial_config'])
     try:
-        profiles = {'rental_gpu_profile': _validated_rental_gpu_profile(intent.get('rental_gpu_profile')),
+        profiles = {'rental_gpu_profile': _validated_rental_gpu_profile(intent.get('rental_gpu_profile'), runtime=runtime),
                     'job_profile': _validated_rental_gpu_profile(
-                        (intent.get('rental_job_gpu_profiles') or {}).get(jobs[0]['backend']['id']))}
+                        (intent.get('rental_job_gpu_profiles') or {}).get(jobs[0]['backend']['id']), runtime=runtime)}
     except (ValueError, AttributeError):
         raise VastError('The selected rental GPU profile is invalid; review its saved settings', 409) from None
     machine = worker.get('host_machine_id') or (intent.get('offer') or {}).get('machine_id')
@@ -192,11 +195,14 @@ class GPUReplacement:
     def __init__(self, store, queue, backend):
         self.store, self.queue, self.backend = store, queue, backend
 
-    def begin(self, owner, loop_id, worker_id, generation, snapshot_digest, operation_id):
+    def begin(self, owner, loop_id, worker_id, generation, snapshot_digest, operation_id, *, automatic_startup=None):
         """Publish intent before the first stop; retry the same durable operation identity."""
         from pb8_loop_handover import controller_claims
         owner, loop_id, operation_id = map(identifier, (owner, loop_id, operation_id))
-        with controller_claims(self.store, owner, loop_id), advisory_file_lock(self.queue.root / '.queue-lock'):
+        # The automatic path runs inside LoopController.tick's existing claim.
+        # Taking a second flock descriptor would conflict with our own controller.
+        claim = nullcontext() if automatic_startup is not None else controller_claims(self.store, owner, loop_id)
+        with claim, advisory_file_lock(self.queue.root / '.queue-lock'):
             row = self.store.read(owner, loop_id)
             existing = (row.get('gpu_replacements') or {}).get(operation_id)
             if existing:
@@ -215,6 +221,19 @@ class GPUReplacement:
                     excluded_machine_ids=data['excluded_machine_ids'], step='collect', created_at=time.time(),
                     generation=generation + 1, reason='Collecting available artifacts before ending the selected rental',
                     effects={}, successor=None, worker_id=None)
+                if automatic_startup is not None:
+                    from pb8_loop_startup_watchdog import validate_intent
+                    state, limit = validate_intent(self.queue, current, automatic_startup)
+                    used = state.get('used', 0)
+                    stop_only = (used >= limit or data['attempts_used'] >= data['max_runs']
+                                 or data['remaining_budget_usd'] < .1 or data['deadline'] - time.time() < 900)
+                    operation.update(automatic_startup=True, startup_stop_only=stop_only,
+                                     startup_attempt_reserved=not stop_only)
+                    state.update(used=used + int(not stop_only), status='ending_stalled_rental',
+                                 last_operation=operation_id)
+                    state.setdefault('events', []).append({'at': time.time(), 'operation': operation_id,
+                        'worker_id': worker_id, 'switch': not stop_only})
+                    state['events'] = state['events'][-6:]
                 current.setdefault('gpu_replacements', {})[operation_id] = operation
                 current.update(gpu_replacement_id=operation_id,
                     status='paused' if current['status'] == 'paused' else 'replacing_gpu',
@@ -251,6 +270,14 @@ class GPUReplacement:
             current['reason'] = reason
         return self.change(record, save)
 
+    def startup_halt(self, record, reason):
+        """Pause only after verified deletion; explicit Resume can reauthorize capacity."""
+        def halt(current, operation):
+            current.update(status='paused', reason=reason, control_generation=current['control_generation'] + 1)
+            operation.update(startup_watchdog_halt=True, reason=reason, generation=current['control_generation'])
+            current.setdefault('startup_watchdog', {}).update(status='paused', reason=reason)
+        return self.change(record, halt)
+
     def effect(self, record, name):
         """A durable reservation must precede each replace-related external effect."""
         def reserve(current, operation):
@@ -273,6 +300,8 @@ class GPUReplacement:
             return self._step(record)
         except Exception as exc:
             from pb8_loop_storage import LoopStorageError
+            from pb8_loop_evidence import LoopAIPause
+            from pb8_loop_fingerprint import FingerprintUnavailable
             if isinstance(exc, LoopStorageError):
                 raise
             _log(SERVICE, f'GPU replacement deferred: {type(exc).__name__}', level='WARNING')
@@ -280,9 +309,11 @@ class GPUReplacement:
             if current['control_generation'] != record['control_generation'] or current['status'] != 'replacing_gpu':
                 return current
             operation = open_replacement(current)
-            reason = str(exc)[:1000] if isinstance(exc, VastError) else 'GPU replacement could not complete this step; review the retained artifacts and rental status'
+            reason = str(exc)[:1000] if isinstance(exc, (VastError, LoopAIPause, FingerprintUnavailable)) else 'GPU replacement could not complete this step; review the retained artifacts and rental status'
+            code = (exc.reason if isinstance(exc, LoopAIPause) else
+                    exc.code if isinstance(exc, FingerprintUnavailable) else None)
             return self.note(current, reason, error={'step': operation['step'], 'at': time.time(),
-                'reason': reason, 'type': type(exc).__name__}, retry_at=time.time() + 30)
+                'reason': reason, 'type': type(exc).__name__, **({'code': code} if code else {})}, retry_at=time.time() + 30)
 
     def _monitor_update(self, record, function):
         """Guard existing-job observations independently of replacement advancement or Pause."""
@@ -385,6 +416,24 @@ class GPUReplacement:
             raise VastError('Selected rental ownership changed; replacement is waiting for review', 409)
         predecessor = next(job for job in record['jobs'] if job['operation'] == operation['predecessor'])
         if operation['step'] == 'collect':
+            if operation.get('automatic_startup') and not operation.get('effects', {}).get('stop'):
+                from pb8_loop_startup_watchdog import bound_job, observe, progress, progressed
+                binding = bound_job(queue, record, old['id'])
+                evidence = observe(queue, binding[1], binding[2]) if binding else None
+                if evidence and evidence['loading'] and not evidence['verifiable']:
+                    return self.note(record, 'Waiting for fresh verifiable image evidence before automatic stop', retry_at=time.time() + 30)
+                previous = (record.get('startup_watchdog') or {}).get('progress') or {}
+                advanced = evidence and progressed(previous, progress(evidence['text'], previous,
+                                               binding[1].get('image_progress')))
+                if not binding or not evidence['loading'] or advanced:
+                    def ready(current, op):
+                        op.update(step='aborted', reason='Worker startup advanced before automatic stop')
+                        current.update(status='running', reason=op['reason'])
+                        state = current.setdefault('startup_watchdog', {})
+                        if not op.get('startup_stop_only'):
+                            state['used'] = max(0, state.get('used', 0) - 1)
+                        state.update(status='idle', stalled_seconds=0, verified=False, reason=op['reason'])
+                    return self.change(record, ready)
             # worker_action/end controls only this rental; existing runner owns collection.
             if old['rental_state'] not in {'none', 'deletion_verified'}:
                 record = self.local_effect(record, 'stop', queue.worker_action, old['id'], 'end')
@@ -423,13 +472,29 @@ class GPUReplacement:
                 return record
             return self.note(record, 'Provider deletion confirmed; waiting for eligible replacement capacity', step='capacity')
         if operation['step'] == 'capacity':
+            if operation.get('startup_stop_only'):
+                return self.startup_halt(record, 'Automatic startup replacement allowance exhausted; '
+                    'the stalled rental was ended. Review remaining limits and Resume manually to retry.')
             if attempts_used(record) >= record['settings']['max_runs']:
+                if operation.get('automatic_startup'):
+                    return self.startup_halt(record, 'Optimizer attempt allowance exhausted; stalled rental ended')
                 return self.note(record, 'Optimizer attempt allowance exhausted; no replacement will be rented without additional authorization', retry_at=time.time() + 30)
             limits, deadline = remaining_limits(queue, record, operation)
             if limits['hours'] < .25 or limits['budget'] < .1:
+                if operation.get('automatic_startup'):
+                    return self.startup_halt(record, 'Remaining rental budget or time cannot cover a replacement; stalled rental ended')
                 return self.note(record, 'Remaining rental budget or time cannot cover a replacement; original limits are retained', retry_at=time.time() + 30)
             # Reserve a physical attempt once, retaining every frozen execution input.
             def reserve(row, op):
+                if op.get('automatic_startup') and not op.get('startup_attempt_reserved'):
+                    from pb8_loop_startup_watchdog import policy
+                    enabled, limit = policy(row)
+                    state = row.setdefault('startup_watchdog', {})
+                    if not enabled or state.get('used', 0) >= limit:
+                        op['startup_stop_only'] = True
+                        return
+                    state['used'] = state.get('used', 0) + 1
+                    op['startup_attempt_reserved'] = True
                 token = uuid.uuid4().hex
                 successor = {key: copy.deepcopy(predecessor[key]) for key in
                     ('kind', 'round', 'config', 'overrides', 'optimizer_start', 'optimizer_archive', 'reason', 'candidate', 'research') if key in predecessor}
@@ -455,7 +520,7 @@ class GPUReplacement:
                 if type(offer_machine) is int and offer_machine > 0 and offer_machine not in op['excluded_machine_ids']:
                     op['excluded_machine_ids'].append(offer_machine)
                 op.update(step='capacity', retry_predecessor=job['operation'], successor=None,
-                          worker_id=None, reservation=None)
+                          worker_id=None, reservation=None, startup_attempt_reserved=False)
                 current['reason'] = op['reason'] = 'Replacement capacity ended; retrying preserved input only within remaining attempts, budget and original deadline'
             return self.change(record, retry_ready)
         if operation['step'] == 'prepare':
@@ -483,6 +548,10 @@ class GPUReplacement:
                 op.update(step='rent')
             return self.change(record, prepared)
         if operation['step'] == 'rent':
+            from vast_worker_profiles import config_runtime
+            runtime = config_runtime(successor['config'])
+            if runtime != config_runtime(record['initial_config']):
+                raise VastError('Replacement input belongs to another optimizer runtime', 409)
             existing = next((row for row in queue.store.list() if row['id'] == operation['worker_id']), None)
             if existing and existing['rental_state'] != 'none':
                 # The same identity reconstructs accepted/ambiguous Create across API restarts.
@@ -490,6 +559,8 @@ class GPUReplacement:
             self.backend.verify_replacement_input(record, successor)
             limits, deadline = remaining_limits(queue, record, operation)
             if limits['hours'] < .25 or limits['budget'] < .1:
+                if operation.get('automatic_startup'):
+                    return self.startup_halt(record, 'Remaining rental budget or time cannot cover replacement capacity; previous rental ended')
                 return self.note(record, 'Remaining rental budget or time cannot cover replacement capacity', retry_at=time.time() + 30)
             from vast_queue import CloudQueue, blocked_machine_ids
             from vast_pool import select_offer
@@ -509,9 +580,10 @@ class GPUReplacement:
                 scoped.start(authorization['offer'], authorization['hours'], authorization['budget'],
                     record['settings']['vast']['idle_seconds'], loop_id=record['id'], loop_owner=record['owner'],
                     loop_limits=record['settings']['vast'], replacement_authorization=authorization,
+                    runtime=runtime,
                     **replacement_gpu_profiles(operation, successor['backend']['id']))
                 return self.note(record, 'Reconstructing the reserved replacement rental', step='resume')
-            offer = select_offer(scoped, limits)
+            offer = select_offer(scoped, limits, runtime=runtime)
             if offer.get('machine_id') in operation['excluded_machine_ids']:
                 raise VastError('Offer belongs to an excluded machine in this Loop replacement chain', 409)
             authorization = {'operation_id': operation['id'], 'generation': record['control_generation'],
@@ -523,6 +595,7 @@ class GPUReplacement:
             scoped.start(offer, limits['hours'], limits['budget'], limits['idle_seconds'],
                 loop_id=record['id'], loop_owner=record['owner'], loop_limits=record['settings']['vast'],
                 replacement_authorization=authorization,
+                runtime=runtime,
                 **replacement_gpu_profiles(operation, successor['backend']['id']))
             return self.note(record, 'Waiting for replacement provider confirmation; no duplicate rental is permitted', step='resume')
         if operation['step'] == 'resume':

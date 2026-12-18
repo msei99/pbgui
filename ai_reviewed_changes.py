@@ -230,6 +230,13 @@ class ReviewedConfigChanges:
 
     def _snapshot_for_payload(self, payload):
         """Recheck a reviewed create-only target without treating absence as an existing file."""
+        if 'items' in payload:
+            api = self.caps._optimizer_api('v9')
+            for item in payload['items']:
+                self._snapshot_for_payload(item)
+                if api._config_file(item['name']).parent.exists():
+                    raise self._error('Optimizer create target changed; request a new proposal')
+            return None, 'absent'
         if not payload.get('create_only'):
             return self._snapshot(payload['kind'], payload['version'], payload['name'])
         api = self.caps._optimizer_api(payload['version'])
@@ -290,9 +297,99 @@ class ReviewedConfigChanges:
             payload['review'] = copy.deepcopy(preview)
             return payload, preview
 
+    def _prepare_optimizer_group(self, args):
+        """Bind up to ten new native configs to one complete save-only review."""
+        if 'additional_configs' not in args:
+            return self._prepare_optimizer(args)
+        base = dict(args)
+        extras = base.pop('additional_configs')
+        if not isinstance(extras, list) or not 1 <= len(extras) <= 9:
+            raise self._error('Provide 1 to 9 additional configs')
+        first, preview = self._prepare_optimizer(base)
+        if not first['create_only']:
+            raise self._error('Batch saves require new config names')
+        items = [first]
+        for extra in extras:
+            if not isinstance(extra, dict) or set(extra) not in (
+                    {'name', 'config'}, {'name', 'optimize_changes'}):
+                raise self._error('Give each additional name either config or optimize_changes')
+            name = self.caps._name(extra['name'])
+            if any(name.casefold() == item['name'].casefold() for item in items):
+                raise self._error('Duplicate optimizer config name')
+            if 'optimize_changes' in extra:
+                changes = extra['optimize_changes']
+                candidate = copy.deepcopy(base['config'])
+                if not isinstance(changes, dict) or not changes or not isinstance(candidate.get('optimize'), dict):
+                    raise self._error('Provide non-empty optimize field replacements')
+                candidate['optimize'].update(copy.deepcopy(changes))
+            else:
+                candidate = extra['config']
+            item, _ = self._prepare_optimizer({**base, 'name': name, 'config': candidate})
+            if not item['create_only']:
+                raise self._error('Batch saves require new config names')
+            items.append(item)
+        names = [item['name'] for item in items]
+        changes = []
+        for item in items:
+            prefix = item['name'] + '.'
+            changes.append({'path': prefix + 'config_name', 'kind': 'added', 'after': item['name']})
+            entries = (first['review']['changes'] if item is first else
+                       self.caps._changed_entries(first['config'], item['config']))
+            changes.extend({**entry, 'path': prefix + entry['path']} for entry in entries)
+        if len(changes) > 200:
+            raise self._error('Split the batch into smaller reviews of at most 200 changes')
+        label = f'PB9_{len(items)}_configs'
+        preview = {**preview, 'name': label, 'names': names, 'changes': changes,
+                   'changed_count': len(changes), 'effect': f'Save {len(items)} new PB9 optimizer configs only. Differences relative to {names[0]}'}
+        payload = {key: value for key, value in first.items() if key not in ('config', 'review')}
+        payload.update(name=label, review=copy.deepcopy(preview), items=[
+            {key: item[key] for key in ('name', 'config', 'version', 'create_only')} for item in items])
+        return payload, preview
+
+    def _save_optimizer_group(self, payload):
+        """Preflight under the optimizer lock and roll back newly published bundles on errors."""
+        api = self.caps._optimizer_api('v9')
+        for item in payload['items']:
+            if api.prepare_pb8_config(copy.deepcopy(item['config'])) != item['config']:
+                raise self._error('PB9 normalization changed after review; request a new proposal')
+        from fastapi import HTTPException
+        attempted = []
+        try:
+            for item in payload['items']:
+                target = api._config_file(item['name'])
+                attempted.append((target, item['config']))
+                try:
+                    api._save_config_bundle(item['name'], copy.deepcopy(item['config']),
+                                            create_only=True, expected_config=item['config'])
+                except HTTPException as exc:
+                    if exc.status_code == 409:
+                        # The create-only writer rejected this target before publication.
+                        attempted.pop()
+                    raise
+                secure_private_file(target)
+        except Exception:
+            from logging_helpers import human_log
+            incomplete = False
+            for target, expected in reversed(attempted):
+                try:
+                    if target.is_symlink() or target.parent.is_symlink():
+                        raise ValueError('Unexpected symlink')
+                    if target.exists():
+                        if api.native.load(target) != expected:
+                            raise ValueError('Unexpected config contents')
+                        target.unlink()
+                        target.parent.rmdir()
+                except Exception as exc:
+                    incomplete = True
+                    human_log('PBGui', f'Optimizer batch rollback failed for {target.parent.name}: {type(exc).__name__}', level='ERROR')
+            if incomplete:
+                raise self._error('Batch rollback incomplete. Check saved optimizer configs before retrying.')
+            raise
+        return {'names': [item['name'] for item in payload['items']]}
+
     async def propose_optimizer(self, owner, conversation_id, args):
         """Publish an inert native optimizer proposal through the existing explicit review bridge."""
-        payload, preview = await self.caps._to_thread_uncancellable(self._prepare_optimizer, args)
+        payload, preview = await self.caps._to_thread_uncancellable(self._prepare_optimizer_group, args)
         parameters = args.get('scenario_template') or {}
         if parameters.get('template') == 'ai_loop_windows':
             from ai_loop_windows import stored_plan, verify_config
@@ -300,7 +397,8 @@ class ReviewedConfigChanges:
             if plan is None:
                 raise self._error('A reviewed AI Loop Template window plan is required')
             try:
-                verify_config(plan, payload['config'])
+                for item in payload.get('items', [payload]):
+                    verify_config(plan, item['config'])
             except ValueError as exc:
                 raise self._error(str(exc)) from exc
         return await self.caps._create_custom_proposal(owner, conversation_id, ACTION, payload['name'],
@@ -375,7 +473,9 @@ class ReviewedConfigChanges:
             _, baseline = self._snapshot_for_payload(payload)
             if baseline != payload['baseline']:
                 raise self._error('Config changed after review; nothing was applied')
-            if payload['mode'] == 'draft':
+            if 'items' in payload:
+                result = self._save_optimizer_group(payload)
+            elif payload['mode'] == 'draft':
                 draft = payload['draft']
                 if not isinstance(draft, dict) or draft.get('owner') != proposal.owner or draft.get('config') != payload['config']:
                     raise self._error('Draft binding failed')

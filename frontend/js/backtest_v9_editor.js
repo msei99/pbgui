@@ -536,10 +536,10 @@
     state.prices=prices.filter(function(item){return item.path!==path;}).concat([{path:path,value:value}]).slice(-100);
     try {sessionStorage.setItem(viewKey,JSON.stringify(state));} catch(error) { /* Optional navigation state. */ }
   }
-  function rememberResults() {
+  function rememberResults(allowEmpty) {
     if (window.currentPanel !== 'results') return;
     var rows=Array.from(document.querySelectorAll('#results-list tr[data-path]'));
-    if (!rows.length) return;
+    if (!rows.length && allowEmpty !== true) return;
     var state={search:document.getElementById('results-filter').value, actions:[], selected:Array.from(window._selectedResultPaths).slice(0,100), prices:readView().prices || [], version:window.selectedResultsVersion(), compare:readView().compare===true};
     rows.forEach(function(row) {
       row.querySelectorAll('button[data-action].active').forEach(function(button) {

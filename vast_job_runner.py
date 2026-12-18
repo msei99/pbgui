@@ -1121,10 +1121,15 @@ def run_loop(store: JobStore, identifier: str, lease_id: str | None = None) -> N
                         _log(SERVICE, 'PB9 coherent convergence snapshot unavailable; automatic stop suspended',
                              level='WARNING', meta={'error_type': type(exc).__name__})
                     else:
-                        observe_points(store, identifier, proof['points'], proof['exact_completed'],
-                                       snapshot_basis=proof['basis'])
-                        store.update(identifier, last_convergence_snapshot_at=time.time(),
-                                     convergence_snapshot_source=proof['basis'])
+                        scan = proof.get('scan')
+                        if scan is not None and not scan['complete']:
+                            suspend_native_observation(store, identifier, scan=scan)
+                        else:
+                            extra = {'source_id': proof['source_id']} if proof.get('source_id') else {}
+                            observe_points(store, identifier, proof['points'], proof['exact_completed'],
+                                           snapshot_basis=proof['basis'], **extra)
+                            store.update(identifier, last_convergence_snapshot_at=time.time(),
+                                         convergence_snapshot_source=proof['basis'])
                 elif (state.get('downloaded_bytes', 0) >= 1024**3
                         and (store.read(identifier).get('convergence_config') or {}).get('convergence_enabled')):
                     from vast_convergence import observe_points

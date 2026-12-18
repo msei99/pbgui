@@ -1407,6 +1407,14 @@ def _normalize_monitor_agent(
         last_ok = _safe_float(loop.get("last_ok"), 0.0)
         age = max(current - last_ok, 0.0) if last_ok > 0 else None
         error = str(loop.get("last_error") or loop.get("error") or "").strip()
+        if name == "package_status" and error:
+            package_file = files["package_status.json"]
+            failed_at = _safe_float(loop.get("last_error_at"), 0.0)
+            sampled = package_file.get("generated_at") or 0.0
+            if package_file["state"] == "ok" and 0 < failed_at < sampled:
+                error = ""
+                last_ok = sampled
+                age = max(current - sampled, 0.0)
         stale_after = max(MONITOR_AGENT_COLLECTOR_STALE_SECONDS, interval * 2)
         state = "error" if error else "missing" if last_ok <= 0 else "stale" if age is not None and age > stale_after else "ok"
         loops[str(name)] = {

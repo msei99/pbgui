@@ -16,11 +16,51 @@ from secure_files import ensure_private_directory
 from vast_credentials import VastCredentialStore
 from vast_hosts import offer_priority, search_host_offers
 from vast_jobs import PROJECT, TERMINAL, job_id, services_available
-from vast_provider import VastClient, VastError, gpu_name_matches
+from vast_provider import VastClient, VastError, gpu_name_matches, number
 from vast_queue import CloudQueue, blocked_machine_ids, offer_host_allowed, worker_compatible_jobs
 
 SERVICE = 'VastPool'
 MAX_RENTALS = 16
+
+
+class RentalCapacityUnavailable(VastError):
+    """A reviewed job must wait for verified release of a rental slot."""
+
+
+class RentalOfferUnavailable(VastError):
+    """Approved work can wait for a matching provider offer."""
+
+
+def rental_limit(state: dict, scope: dict | None = None) -> int:
+    """Bound every rental by current preferences and its frozen authorization."""
+    current = (state.get('gpu_preferences') or {}).get('max_rentals', MAX_RENTALS)
+    limits = [current, MAX_RENTALS]
+    if scope is not None:
+        limits.append((scope.get('settings') or {}).get('max_rentals', 1))
+    if state.get('pool_enabled'):
+        limits.append(pool_limit(state))
+    if any(type(value) is not int or not 1 <= value <= MAX_RENTALS for value in limits):
+        raise VastError('Invalid GPU rental limit; review saved rental settings', 422)
+    return min(limits)
+
+
+def rental_reservations(store) -> list[dict]:
+    """Count accepted intents even after a crash before their state publication."""
+    reservations = []
+    for row in store.list():
+        if row.get('rental_state') not in ('none', 'deletion_verified'):
+            plan = row.get('job_handover') or {}
+            if plan.get('status') in {'reserved', 'renewing'}:
+                budget = number((plan.get('scope') or {}).get('budget'))
+                if budget is None or not .1 <= budget <= 100:
+                    raise VastError('Invalid pending GPU handover budget', 422)
+                row = dict(row, budget_usd=max(row.get('budget_usd', 0), budget))
+            reservations.append(row)
+        elif row.get('rental_state') == 'none' and (store.directory(row['id']) / 'intent.json').exists():
+            intent = store.read(row['id'], 'intent.json')
+            if intent.get('accepted_at') is not None:
+                reservations.append(dict(row, budget_usd=intent['budget_usd']))
+    return reservations
 
 
 def pool_limit(state: dict) -> int:
@@ -44,7 +84,7 @@ def rental_needed(queue: CloudQueue, authorization_id: str) -> bool:
         return False
     rows = queue.store.list()
     active = [r for r in rows if r.get('rental_state') not in ('none', 'deletion_verified')]
-    if len(active) >= pool_limit(state):
+    if len(rental_reservations(queue.store)) >= rental_limit(state):
         return False
     from vast_worker_profiles import worker_profile
     profile=worker_profile(authorization.get('runtime','pb8')).require_published()
@@ -147,7 +187,7 @@ def select_offer(queue: CloudQueue, settings: dict, *, job_authorization: dict |
     if not matches:
         detail = (' PB9 Max with Auto CPU requires at least 12 advertised CPU cores.'
                   if profile.runtime == 'pb9' and 12 in cpu_requirements else '')
-        raise VastError('No available GPU matches the pool requirements; queued jobs are waiting.' + detail, 409)
+        raise RentalOfferUnavailable('No available GPU matches the pool requirements; queued jobs are waiting.' + detail, 409)
     if profile.runtime == 'pb9' and len(waiting) == 1:
         from vast_native_pipeline import measured_host_scores
         from vast_hosts import host_preferences
@@ -168,6 +208,10 @@ def pool_step(queue: CloudQueue) -> dict | None:
     """Create at most one lease per pass; serialize concurrent scheduler instances."""
     ensure_private_directory(queue.root)
     with advisory_file_lock(queue.root / '.pool-tick-lock'):
+        from vast_single_job import resume_authorized
+        approved = resume_authorized(queue)
+        if approved is not None:
+            return approved
         from vast_single_job import resume_replacements
         replacement = resume_replacements(queue)
         if replacement is not None:

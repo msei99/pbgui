@@ -111,8 +111,17 @@ class LoopController:
         config, overrides, fingerprint, holdouts, comparison = await owned_thread(self.backend.initial, *args)
         exclusions = copy.deepcopy(holdouts)
         await owned_thread(validate_change, {'settings': settings, 'initial_config': config, 'initial_overrides': overrides, 'holdouts': holdouts, 'training_exclusions': exclusions}, config, overrides)
+        study = None
+        if settings.get('research_mode') == 'scoring_study':
+            if not self.profile.native:
+                raise ValueError('Scoring comparison is supported for native PB9 only')
+            from pb9_scoring_study import build
+            from loop_runtime import LoopRuntime
+            metadata = await owned_thread(LoopRuntime('v9').api().native.metadata)
+            study = build(settings, config, overrides, metadata)
         record = await owned_thread(self.store.create, owner, settings, config, overrides, fingerprint, holdouts, comparison, queued=queued, training_exclusions=exclusions,
-                                    optimizer_research_version=1 if settings['execution'] in {'gpu', 'vast'} else None)
+                                    optimizer_research_version=1 if settings['execution'] in {'gpu', 'vast'} else None,
+                                    **({'scoring_study': study} if study else {}))
         return record
 
     def action(self, owner, loop_id, action):
@@ -146,6 +155,9 @@ class LoopController:
                 record['status'] = 'replacing_gpu' if operation else ('finishing' if record['phase'] == 'holdout' else 'running')
                 if operation:
                     operation['generation'] = record['control_generation'] + 1
+                    if operation.pop('startup_watchdog_halt', False):
+                        operation.update(startup_stop_only=False, automatic_startup=False,
+                                         manual_resume_at=time.time())
             elif action == 'stop':
                 record['status'] = 'stopping'
                 record['reason'] = 'Stopped by the user'
@@ -485,6 +497,8 @@ class LoopController:
             config['optimize']['pareto_max_size'] = archive['effective']
         validate_hsl_policy(record, config, overrides)
         if kind in {'optimizer', 'baseline', 'validation'}:
+            from ai_loop_search_constraints import validate_search_constraints
+            validate_search_constraints(record['settings'], config)
             from ai_loop_search_limits import exposure_ceiling, validate_exposure_ceiling
             validate_exposure_ceiling(config, exposure_ceiling(record['settings']))
         return {'operation': token, 'name': 'loop_' + record['id'][:8] + '_' + token[:8],
@@ -693,6 +707,14 @@ class LoopController:
             from vast_queue import CloudQueue
             await owned_thread(GPUReplacement(self.store, CloudQueue(), self.backend).step, record)
             return
+        if (record['status'] == 'running' and record['phase'] == 'optimize'
+                and record['settings'].get('auto_startup_replacement') is True):
+            from pb8_loop_startup_watchdog import StartupWatchdog
+            from vast_queue import CloudQueue
+            watchdog = StartupWatchdog(self.store, CloudQueue(), self.backend)
+            if await owned_thread(watchdog.tick, record):
+                return
+            record = watchdog.updated_record or record
         if record['status'] in ACTIVE:
             try:
                 round_limit(record['settings'])
@@ -793,13 +815,34 @@ class LoopController:
         if phase == 'recover_validation':
             await self.recover_validation(record)
             return
+        if phase == 'interpret' and (record.get('scoring_study') or {}).get('kind') == 'confirmations':
+            metadata=await self.ai.preflight(record['owner'],record['settings'])
+            profile=metadata.get('loop_profile')
+            if profile is None:
+                raise LoopAIPause('context_budget','Model context settings are unavailable for confirmations')
+            record=await owned_thread(self.commit,record,lambda row:row.update(ai_model_profile=copy.deepcopy(profile)))
+            from pb9_scoring_study import progress as study_progress, validate_rubric as study_rubric
+            from ai_loop_objectives import validate_template_rubric
+            validate_template_rubric(record,record['initial_config'],record['rubric'])
+            study_rubric(record,record['rubric'])
+            slot=study_progress(record)['available_slots'][0]
+            config=copy.deepcopy(record['initial_config']);config['optimize']['scoring']=copy.deepcopy(slot['scoring'])
+            experiment={key:slot.get(key) for key in ('purpose','source_operation')}
+            experiment.update(study_slot=slot['id'],budget_fraction=1)
+            initial=await owned_thread(self.job,record,'optimizer',config,record['initial_overrides'],
+                                      'Reviewed follow-up confirmation',experiment=experiment)
+            await owned_thread(self.commit,record,lambda row:row.update(phase='optimize',jobs=[initial]))
+            return
         if phase == 'interpret':
             examples = ['gain', 'gain_strategy_eq', 'adg', 'adg_strategy_eq', 'drawdown_worst', 'drawdown_worst_strategy_eq', 'n_fills', 'sharpe_ratio']
             if self.profile.native:
                 from pb9_loop_policy import metric_catalog
                 catalog, _reducers = await owned_thread(metric_catalog)
                 examples = sorted(catalog)
+            from ai_loop_hard_constraints import required_cpu_constraints, required_search_constraints
             decision = await self.decision(record, 'interpret', {'metric_examples': examples,
+                                          'required_cpu_constraints': required_cpu_constraints(record['settings'], record['initial_config']),
+                                          'protected_search_constraints': required_search_constraints(record['settings'], record['initial_config']),
                                           'repair_error': record.get('repair_error')})
             rubric = validate_rubric(decision.get('rubric'), record['settings']['goals'])
             if self.profile.native:
@@ -815,8 +858,9 @@ class LoopController:
                 validate_template_rubric(record, record['initial_config'], rubric)
             except ValueError as exc:
                 raise LoopAIPause('objective_mismatch', str(exc)) from exc
+            from pb9_scoring_study import enabled as study_enabled
             candidates = (await owned_thread(self.backend.existing_candidates, {**record, 'rubric': rubric})
-                          if record['settings'].get('historical_advice', True) else [])
+                          if record['settings'].get('historical_advice', True) and not study_enabled(record) else [])
             candidates = filter_historical_candidates(record, candidates)
             if candidates:
                 sources = sorted({item['source']['run'] for item in candidates})
@@ -1264,6 +1308,8 @@ class LoopController:
                 if research_assessment is not None:
                     row['optimizer_trials'] = research_trials
                     row['optimizer_assessment'] = research_assessment
+                    from pb9_scoring_study import seal
+                    seal({**row, 'observations': observations})
                 if adaptive:
                     row['training_candidates'] = training_candidates
                 if comparison is not None:
@@ -1298,6 +1344,12 @@ class LoopController:
                                        'evaluated_at': time.time(),
                                        'changes': [{'operation': job['operation'], 'config_digest': digest(job['config']), 'executed_digest': job.get('executed_digest'), 'fields': config_changes(record['initial_config'], job['config'])} for job in optimizers if job['round'] == row['round']]})
             record = await owned_thread(self.commit, record, observed)
+            from pb9_scoring_study import progress as study_progress
+            study_view = study_progress(record)
+            if study_view and study_view['stage'] in {'complete', 'no_qualified_finalists'}:
+                await self.finish(record, 'Scoring study completed' if study_view['stage'] == 'complete'
+                                  else 'Scoring study completed without qualified confirmation finalists')
+                return
             if len({item['round'] for item in record['history'] if item.get('evaluated_at') is not None}) >= max_rounds:
                 await owned_thread(self.commit, record, lambda row: row.update(stop_reason='Maximum completed rounds reached'))
                 await self.finish(record, 'Maximum completed rounds reached')
@@ -1477,6 +1529,10 @@ class LoopController:
 
     async def finish(self, record, reason):
         """Finish training without waiting for or consuming user-only backtests."""
+        from pb9_scoring_study import progress as study_progress
+        view = study_progress(record)
+        if view and view['stage'] not in {'complete', 'no_qualified_finalists'}:
+            record = await owned_thread(self.commit, record, lambda row: row['scoring_study'].update(incomplete_reason=reason))
         await owned_thread(self.commit, record, lambda row: row.update(
             status='completed' if row.get('best') else 'unconfirmed', reason=reason,
             final_validation_status='observer_only' if row.get('observer_holdouts') else 'not_requested'))

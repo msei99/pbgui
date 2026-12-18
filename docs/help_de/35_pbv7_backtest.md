@@ -1,5 +1,7 @@
 # PBv7 Backtest
 
+Unter **Results → Filters** findest du numerische UND-Bedingungen (**Add metric filter**), Zeitvorgaben/eigene Datumsbereiche und Ergebnistypen anhand von Namen/Pfaden. Ein Klick auf einen aktiven Filter entfernt ihn. **+N more** zeigt alle Regeln. Bedingungen verwenden die Rohwerte der Tabelle, darunter Gain-Faktoren und Drawdown-Anteile. Leere Grenzwerte werden ignoriert; aktive Zahlenfilter schließen fehlende Messwerte aus. Filter bleiben beim Neuladen des Tabs erhalten; **Reset filters** löscht sie ohne Wechsel der PB-Version. Auswahl, Vergleich und Archivexport verwenden sichtbare Zeilen. Die gemeinsamen Controls und Datumsregeln stehen unter [Ergebnisfilter](54_pbv9_backtest.md#ergebnisfilter).
+
 Fehlt die konfigurierte PB7-Laufzeit oder deren Rust-Erweiterung, liefern Einstellungsabfragen einen HTTP-503-Konfigurationsfehler mit Angaben zur fehlenden Abhängigkeit. Repariere die konfigurierte PB7-Installation vor einem erneuten Versuch.
 
 Die **PBv7 Backtest** Seite ermöglicht das Erstellen, Ausführen und Auswerten von Passivbot v7 Backtests.
@@ -264,6 +266,10 @@ PBGui leitet Archivziele aus der PB7-`config_version` ab; einen manuell editierb
 Wenn **My Archive** sauber ist, migriert PBGui beim Öffnen des Panels einen begrenzten Batch alter Ergebnisse und prüft vor Add oder Push eine vollständige Migration. Ein Dirty Worktree oder ein fehlgeschlagener Git-Status blockiert die Migration, ohne bestehende Änderungen zu verwerfen. Die Statuszeile zeigt verbleibende Legacy-Einträge und lokal migrierte, noch zu pushende Änderungen.
 
 ### Archiv-Inhaltsansicht
+
+Mit dem Augensymbol öffnest du die Diagramme eines archivierten Backtests. Das Archiv verwaltet sie getrennt von **Results**. Beim Sortieren und Neuladen bleiben die Diagramme dem jeweiligen Ergebnis zugeordnet.
+
+Interaktive Ergebnis- und Vergleichsdiagramme nutzen beim erneuten Einblenden sowie nach Änderungen der Seitenleisten- oder Browsergröße automatisch die verfügbare Breite. Zoom, logarithmische Skala und gewählte Diagrammhöhe bleiben bei Breitenanpassungen erhalten.
 
 Die Ansicht enthält die Tabs **Backtests**, **Optimize Settings** und nur für **My Archive** **Schedules**.
 

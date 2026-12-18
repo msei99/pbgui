@@ -262,6 +262,57 @@ def test_claude_uses_existing_dispatcher_without_approval_bypass(tmp_path,monkey
     asyncio.run(scenario())
 
 
+@pytest.mark.parametrize("repeat_plan", [False, True])
+def test_claude_choice_plan_survives_reload_once(tmp_path, monkeypatch, repeat_plan):
+    """Keep the plan with its choices even when Claude finishes with a short acknowledgement."""
+    from ai_chat import AIChatService
+    from ai_capabilities import AICapabilityService
+
+    async def scenario():
+        """Exercise the real detached turn and conversation storage offline."""
+        caps = AICapabilityService(tmp_path / "capabilities")
+        monkeypatch.setattr("ai_chat.get_ai_capability_service", lambda: caps)
+        service = AIChatService(tmp_path / "ai")
+        owner = "a" * 32
+        monkeypatch.setattr(service.claude, "models", AsyncMock(return_value=[
+            {"id": "claude-fixture", "tools": True}
+        ]))
+        plan = "Four runs with DD 30%, 35%, 40%, 45%."
+        closing = "Please confirm the plan above."
+        expected = plan + "\n\n" + closing
+
+        async def reply(*args, handler, on_text, **kwargs):
+            """A rejected question and its progress message must stay transient."""
+            await on_text("Checking settings")
+            assert not (await handler("present_user_choices", {}))["success"]
+            await on_text(plan[:10])
+            await on_text(plan[10:])
+            result = await handler("present_user_choices", {
+                "question": "Proceed?",
+                "choices": [{"label": x, "value": x} for x in ("Yes", "No")],
+            })
+            assert result["success"]
+            final = expected if repeat_plan else closing
+            await on_text(final)
+            return final
+
+        monkeypatch.setattr(service.claude, "reply", reply)
+        try:
+            cid = await service.create_conversation(owner, "claude-code", "claude-fixture")
+            await service.start_turn(owner, cid, "Show the plan first")
+            await service.active_tasks[cid]
+            service.conversations.clear()
+            service.loaded_owners.clear()
+            restored = await service.get_conversation(owner, cid)
+            assert restored["messages"][-1]["content"] == expected
+            assert restored["ui_actions"][-1]["type"] == "chat.quick_replies"
+        finally:
+            await service.shutdown()
+            await caps.shutdown()
+
+    asyncio.run(scenario())
+
+
 def test_claude_detached_turn_stream_stop_and_persistent_history(tmp_path,monkeypatch):
     """Claude uses the real shared turn lifecycle, including cancelled partial replies."""
     from ai_chat import AIChatService

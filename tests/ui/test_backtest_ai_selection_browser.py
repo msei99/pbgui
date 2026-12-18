@@ -24,6 +24,7 @@ def test_marked_results_keep_exact_identity_in_shared_context(version):
               'var results=' + json.dumps(rows) + ';'
               'var queueItems=[{filename:"background-job",status:"running"}];'
               'var _selectedResultPaths=new Set();'
+              + _extract_function(source, 'aiResultFilterReceipt')
               + _extract_function(source, 'getSelectedResults')
               + _extract_function(source, 'setResultRowSelection') + adapter)
     html = ('<nav id="topnav"></nav><div id="results-list"><table class="tbl"><tbody>'
@@ -51,16 +52,19 @@ def test_marked_results_keep_exact_identity_in_shared_context(version):
 
         page.route('**/*', respond)
         page.goto('http://fixture/fixture')
-        assert page.evaluate('PBGuiAI.collectContext().entities') == []
+        results_page = {'kind': 'backtest_results', 'version': '', 'name': 'results'}
+        assert page.evaluate('PBGuiAI.collectContext().entities') == [results_page]
         page.locator('#row-b').click()
         entities = page.evaluate('PBGuiAI.collectContext().entities')
         assert entities == [{'kind': 'backtest_result', 'version': version,
-                             'name': 'Same name', 'resource': rows[1]['resource']}]
+                             'name': 'Same name', 'resource': rows[1]['resource']}, results_page]
         assert '/private/' not in json.dumps(entities)
         page.locator('#row-a').click()
-        assert {e['resource'] for e in page.evaluate('PBGuiAI.collectContext().entities')} == {r['resource'] for r in rows}
+        entities = page.evaluate('PBGuiAI.collectContext().entities')
+        assert entities[-1] == results_page
+        assert {e['resource'] for e in entities[:-1]} == {r['resource'] for r in rows}
         page.locator('#row-b').click()
         assert page.evaluate('PBGuiAI.collectContext().entities')[0]['resource'] == rows[0]['resource']
         page.locator('#row-a').click()
-        assert page.evaluate('PBGuiAI.collectContext().entities') == []
+        assert page.evaluate('PBGuiAI.collectContext().entities') == [results_page]
         browser.close()

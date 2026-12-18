@@ -433,6 +433,27 @@
     }
   });
 
+  function aiContextResultFilters(value) {
+    if (!value || !value.state || !Array.isArray(value.state.metrics) || value.state.metrics.length > 8 ||
+        !Number.isSafeInteger(value.loaded) || value.loaded < 0 || !Number.isSafeInteger(value.matched) ||
+        value.matched < 0 || value.matched > value.loaded || typeof value.loading !== 'boolean' ||
+        !['v7','v8','v9','both'].includes(value.version)) return null;
+    var state = value.state;
+    if (!['all','24h','2d','7d','custom'].includes(state.period) ||
+        !['all','training','holdout','full','other'].includes(state.scope)) return null;
+    if (['from','to'].some(function(key) {return typeof state[key] !== 'string' || state[key] !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(state[key]);})) return null;
+    if (state.metrics.some(function(rule) {
+      return !rule || typeof rule.metric !== 'string' || !/^[a-z][a-z0-9_]{0,63}$/.test(rule.metric) ||
+        !['>','>=','<','<='].includes(rule.op) || typeof rule.value !== 'string' || rule.value.length > 64 ||
+        rule.value !== '' && !Number.isFinite(Number(rule.value));
+    })) return null;
+    if (['error','config','name'].some(function(key) {return typeof value[key] !== 'string' || value[key].length > 128 || /[\x00-\x1f]/.test(value[key]);})) return null;
+    return {state:{period:state.period, scope:state.scope, from:state.from, to:state.to,
+      metrics:state.metrics.map(function(rule) {return {metric:rule.metric,op:rule.op,value:rule.value};})},
+      matched:value.matched,loaded:value.loaded,loading:value.loading,error:value.error,
+      config:value.config,name:value.name,version:value.version};
+  }
+
   function collectAIContext(options) {
     options = options || {};
     var c = cfg();
@@ -463,6 +484,10 @@
           if (Number.isSafeInteger(target.machine_id) && target.machine_id > 0) context.current_cloud_job.machine_id = target.machine_id;
           if (typeof target.blocked === 'boolean' || target.blocked === null) context.current_cloud_job.blocked = target.blocked;
           if (Number.isSafeInteger(target.host_block_revision) && target.host_block_revision >= 0) context.current_cloud_job.host_block_revision = target.host_block_revision;
+        }
+        if (value.result_filters && !context.result_filters) {
+          var filters = aiContextResultFilters(value.result_filters);
+          if (filters) context.result_filters = filters;
         }
         if (Array.isArray(value.entities)) {
           value.entities.slice(0, 8).forEach(function (entity) {
@@ -510,24 +535,28 @@
       return /^[A-Za-z0-9_.-]{1,128}$/.test(value);
     });
     filenames = Array.from(new Set(filenames));
-    if (filenames.length < 2 || filenames.length > 1000) return false;
+    var native = result.version === 'v9';
+    if (native && !/^pbgui:\/\/backtest\/v9\/[a-f0-9]{32}$/.test(result.source_resource || '')) return false;
+    if (filenames.length < (native ? 1 : 2) || filenames.length > 1000) return false;
     var request = {
-      version: 'v8',
+      version: native ? 'v9' : 'v8',
+      source_resource: native ? result.source_resource : undefined,
       proposal_id: String(result.proposal_id || ''),
       filenames: filenames,
       created_at: Date.now()
     };
     try {
-      window.sessionStorage.setItem('pbgui:ai:backtest_compare:v1', JSON.stringify(request));
+      window.sessionStorage.setItem('pbgui:ai:backtest_compare:v1' + (native ? ':v9' : ''), JSON.stringify(request));
     } catch (_error) {
       return false;
     }
     result.compare_handoff_started = true;
-    if (String(cfg().current || '') === 'v8_backtest') {
+    var destination = native ? 'v9_backtest' : 'v8_backtest';
+    if (String(cfg().current || '') === destination) {
       window.dispatchEvent(new CustomEvent('pbgui:ai-backtest-compare-request', { detail: request }));
       return true;
     }
-    var route = FASTAPI_PAGES.v8_backtest;
+    var route = FASTAPI_PAGES[destination];
     if (!route) return false;
     window.location.assign(_getAppBase() + route + '?panel=queue');
     return true;
@@ -594,6 +623,8 @@
           return (control.name === entity.name || control.label === entity.name)
             && control.operations.indexOf(requiredOperation) >= 0;
         })
+      : entity.kind === 'backtest_results' && entity.name === 'results'
+      ? context.section === 'results' && !!context.result_filters
       : context.entities.some(function (item) {
           return item.kind === entity.kind && item.name === entity.name;
         });
@@ -2193,7 +2224,7 @@
           return;
         }
         var script = document.createElement('script');
-        script.src = _appPath('/app/js/ai_drawer.js?v=106');
+        script.src = _appPath('/app/js/ai_drawer.js?v=110');
         script.onload = function () { _aiDrawerLoading = false; if (show && window.PBGuiAI && window.PBGuiAI.open) window.PBGuiAI.open(); window.dispatchEvent(new Event('pbgui:ai-ready')); };
         script.onerror = function () { _aiDrawerLoading = false; };
         document.head.appendChild(script);

@@ -590,6 +590,41 @@ def test_native_results_index_accepts_absolute_shared_result_identity(native):
     assert '2025-01-01T00:00:00+00:00,,1000.0' in raw
 
 
+def test_pb9_result_snapshot_reuses_discovery_and_isolates_owners(native, monkeypatch):
+    """A new list sees additions, but existing pages remain stable and owner-bound."""
+    root = bt._root('results')
+    for name in ('one', 'two'):
+        directory = root / name
+        directory.mkdir(parents=True)
+        (directory / 'analysis.json').write_text('{}')
+    scans = []
+    discover = bt.discover_result_paths
+
+    def counted(*args):
+        """Record real scans while using isolated result paths."""
+        scans.append(args)
+        return discover(*args)
+
+    monkeypatch.setattr(bt, 'discover_result_paths', counted)
+    monkeypatch.setattr(bt, 'load_indexed_results', lambda *args, **kwargs: [])
+    first = operation('results', snapshot='new', owner='alice', limit=1)['pagination']
+    token = first['snapshot']
+    (root / 'three').mkdir()
+    (root / 'three' / 'analysis.json').write_text('{}')
+    second = operation('results', snapshot=token, owner='alice', offset=1, limit=1)['pagination']
+    assert second['total'] == 2 and not second['has_more'] and len(scans) == 1
+    for args in ({'owner': 'bob'}, {'owner': 'alice', 'name': 'one'}):
+        with pytest.raises(HTTPException) as error:
+            operation('results', snapshot=token, **args)
+        assert error.value.status_code == 409
+    assert operation('results', owner='alice', snapshot='new')['pagination']['total'] == 3
+    assert len(scans) == 2
+    (root / 'one' / 'analysis.json').unlink()
+    with pytest.raises(HTTPException) as error:
+        operation('results', snapshot=token, owner='alice')
+    assert error.value.status_code == 409
+
+
 def test_native_results_small_pages_keep_all_rows_and_exact_values(native, monkeypatch):
     """Bound cold pages while the existing cursor loads every native result."""
     source, _, _ = native
@@ -681,6 +716,101 @@ def migration(native, monkeypatch):
     migration.shutdown()
     yield migration, path, config, calls
     migration.shutdown()
+
+
+@pytest.mark.parametrize('layout', ['risk', 'distance'])
+@pytest.mark.parametrize('kind', ['saved', 'result', 'archive'])
+def test_review_old_pb9_backtest_as_separate_draft(native, migration, monkeypatch, kind, layout):
+    """Only the Backtest action offers migration, and adoption never changes the source."""
+    from api import backtest_v7
+    _, _, root = native
+    _, _, _, calls = migration
+    old = {'config_version': 'v9.0.0', 'bot': {'long': {'hsl': {'enabled': False}}}}
+    if layout == 'distance':
+        old['bot'] = {'global': {'strategy': {'ema_anchor': {'offset_fraction': .01}}}}
+        validate = bt.validate_pb9_backtest_config
+
+        def reject_old(config, *args, **kwargs):
+            """Emulate the current runtime rejecting pre-additive EMA fields."""
+            if config['bot'] == old['bot']:
+                raise bt.PB9ConfigError('native_config_rejected')
+            return validate(config, *args, **kwargs)
+
+        monkeypatch.setattr(bt, 'validate_pb9_backtest_config', reject_old)
+    selection = {'source_generation': 'pb9', 'source_type': 'config', 'source': 'hype_v9'}
+    if kind == 'saved':
+        path = bt._cfg_path('hype_v9')
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps(old))
+    else:
+        monkeypatch.setattr(backtest_v7, '_archives_dir', lambda: root/'archives')
+        base = root/'archives'/'own'/'hype_v9' if kind == 'archive' else bt._root('results')/'hype_v9'/'job'
+        directory = base/'combined'/'run'
+        directory.mkdir(parents=True)
+        path = directory/'config.json'
+        path.write_text(json.dumps({'result_version': 1, 'provenance': {}, 'config': old}))
+        if kind == 'result':
+            path = directory/'pbgui.source.json'
+            old['backtest'] = {'start_date': '2025-01-16'}
+            path.write_text(json.dumps(old))
+        selection.update(source_type='result', source=str(directory))
+        assert operation('result_config', path=str(directory)) == old
+        assert operation('result_config', path=str(directory), for_backtest=True) == {'migration_required': True}
+    before = {f.name: f.read_bytes() for f in path.parent.iterdir()}
+    review = operation('migrate_preview', selection, owner='one')
+    assert calls[0]['config'] == old and calls[0].get('review_backtest_risk', False) is (layout == 'risk')
+    accepted = operation('migrate_accept', {'review_id': review['review_id']}, owner='one')
+    assert accepted['suggested_name'] == 'hype_v9_migrated'
+    draft = operation('draft_get', id=accepted['draft_id'], owner='one')
+    assert draft['config']['config_version'] == 'v9.0.0'
+    assert {f.name: f.read_bytes() for f in path.parent.iterdir()} == before
+    assert not list(bt._root('queue').glob('*.json'))
+    assert not bt._cfg_path(accepted['suggested_name']).exists()
+    review = operation('migrate_preview', selection, owner='one')
+    path.write_bytes(path.read_bytes() + b' ')
+    with pytest.raises(HTTPException) as changed:
+        operation('migrate_accept', {'review_id': review['review_id']}, owner='one')
+    assert changed.value.status_code == 409
+
+
+def test_distance_review_only_for_rejected_legacy_fields(native, monkeypatch):
+    """Keep modern configs fast and propagate unrelated runtime failures."""
+    old = {'config_version': 'v9.0.0', 'optimize': {'bounds': {'long_entry_threshold_base_fraction': [0, 1]}}}
+    assert not bt._result_needs_review(old, None)
+
+    def timeout(*args):
+        """Simulate an unavailable helper."""
+        raise bt.PB9ConfigError('helper_timeout')
+
+    monkeypatch.setattr(bt, '_native', timeout)
+    assert not bt._result_needs_review({'bot': {'global': {'strategy': {'ema_anchor': {
+        'offset_base': .02, 'offset_log_range_1h_slope': .1, 'inventory_offset_exposure_coefficient': .2,
+    }}}}}, None)
+    with pytest.raises(bt.PB9ConfigError, match='helper_timeout'):
+        bt._result_needs_review(old, None)
+
+
+@pytest.mark.parametrize('unsafe', ['reference', 'symlink', 'wrong_generation'])
+def test_pb9_result_review_rejects_unowned_inputs(native, migration, unsafe):
+    """A result cannot pull in sibling files, follow links or cross generations."""
+    _, _, _, calls = migration
+    directory = bt._root('results')/'hype'/'job'/'combined'/'run'
+    directory.mkdir(parents=True)
+    doc = {'config_version': 'v9.0.0', 'bot': {'long': {'unstuck': {'close_fraction': .1}}}}
+    if unsafe == 'reference':
+        doc['coin_overrides'] = {'BTC': {'override_config_path': 'BTC.json'}}
+        (directory/'BTC.json').write_text('{}')
+    elif unsafe == 'wrong_generation':
+        doc['config_version'] = 'v8.6.0'
+    path = directory/'config.json'
+    path.write_text(json.dumps(doc))
+    if unsafe == 'symlink':
+        (directory/'pbgui.source.json').symlink_to(path)
+    with pytest.raises(HTTPException) as error:
+        operation('migrate_preview', {'source_generation': 'pb9', 'source_type': 'result',
+                                      'source': str(directory)}, owner='one')
+    assert error.value.status_code == 422
+    assert not calls
 
 
 def test_migration_review_to_unsaved_draft_leaves_pb8_and_queue_unchanged(native, migration):
@@ -1988,3 +2118,45 @@ def test_loop_observer_gain_uses_native_equity_without_training_aliases(native, 
     training = backend.observations({'rubric': []}, {**job, 'kind': 'validation'})
     assert 'user_only_metrics' not in training
     assert training['assessment'] == result['assessment']
+
+
+def test_delete_batch_keeps_running_missing_and_unsafe_results_separate(native, monkeypatch):
+    """Only successful moves leave the index, even when later items fail."""
+    import backtest_result_index as index
+    root = bt._root('results')
+    job = str(uuid.uuid4())
+    directories = [root / 'test' / job / 'combined' / str(i) for i in range(3)]
+    for directory in directories:
+        directory.mkdir(parents=True)
+        (directory / 'analysis.json').write_text('{}')
+    active = str(uuid.uuid4())
+    running = root / 'test' / active / 'combined' / 'active'
+    running.mkdir(parents=True)
+    (running / 'analysis.json').write_text('{}')
+    link = root / 'link'
+    link.symlink_to(running, target_is_directory=True)
+    monkeypatch.setattr(bt, '_job_status', lambda key: ('running' if key == active else 'complete', None))
+    db = index._connect()
+    try:
+        db.executemany("INSERT INTO result_summaries VALUES ('v9', ?, '', 0, '{}')",
+                       [(str(path),) for path in directories])
+        db.commit()
+        paths = [directories[0], running, root, link, root / 'gone', directories[1], root / '..']
+        result = operation('delete_results', {'paths': list(map(str, paths))})
+        assert result['deleted'] == 2
+        assert [(item['index'], item['status']) for item in result['failures']] == [
+            (1, 409), (2, 422), (3, 422), (4, 404), (6, 422)]
+        assert db.execute('SELECT result_path FROM result_summaries').fetchall() == [(str(directories[2]),)]
+        assert running.is_dir() and directories[2].is_dir()
+        assert len(list(bt._root('trash').glob('result-*'))) == 2
+    finally:
+        db.close()
+
+
+@pytest.mark.parametrize('paths', [[], ['a', 'a'], ['a', None], list(map(str, range(201)))])
+def test_delete_batch_rejects_invalid_requests_before_moving(native, paths):
+    """Malformed and oversized batches cannot partially execute."""
+    with pytest.raises(HTTPException) as exc:
+        operation('delete_results', {'paths': paths})
+    assert exc.value.status_code == 422
+    assert not bt._root('trash').exists()

@@ -78,6 +78,12 @@ def validation_budget(record, available):
     """Let AI allocate the remaining total; obsolete per-cycle caps have no effect."""
     total, used = record['settings']['max_validations'], record.get('validation_count', 0)
     remaining = max(0, total - used)
+    from pb9_scoring_study import enabled as study_enabled
+    if study_enabled(record):
+        return {'total': total, 'used': used, 'remaining': remaining,
+                'available_candidates': available, 'max_candidates': min(remaining, available, 4),
+                'required_candidates': min(remaining, available, 4),
+                'allocation': 'Fixed scoring-study nomination allowance: up to four distinct candidates per trial'}
     from pb8_loop_native import enabled as native_training, local_fallback
     completed = len({item['round'] for item in record.get('history', []) if item.get('evaluated_at') is not None})
     rounds = max(0, record['settings']['max_rounds'] - completed)

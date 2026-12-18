@@ -1,4 +1,46 @@
+Backtest Results expose semantic UI filter actions through the existing owner-scoped
+browser action/acknowledgement path. Strict bounded patches update the shared filter
+controller atomically; omitted fields persist. Untrusted page context includes only
+allowlisted filter state/counts, and these two actions return that compact receipt
+rather than the table/control catalogue. Other actions keep their existing context.
+No model call, result scan, write to results or new background task is introduced.
+
 # PBGui architecture
+
+Shared Backtest result filters operate on the existing projected numeric values
+and result modification times, before rendering/selection. A bounded tab-local
+session draft is scoped to PB generation and explicit Loop/comparison context;
+only numeric conditions, date bounds and a name/path scope are retained. Rolling
+time windows re-evaluate once per minute in the visible Results view. Pagehide
+clears that timer and pageshow reconstructs it. No backend scan, stored-result
+rewrite, new API task, dependency or manual data-refresh control is introduced.
+
+PB9 Vast convergence keeps a private, job/lease-bound local record checkpoint under
+the existing cross-process lock. Each authenticated read consumes at most 128 MiB
+and approximately eight seconds of decoding, and commits only complete MessagePack
+records plus their diff overlay and cumulative Pareto front. The reader verifies
+file identity, non-shrinkage and bounded boundary anchors before resuming; changed
+sources start a new epoch and cannot reuse the old patience clock. Catch-up scans
+cannot trigger stopping. Checkpoints cross SSH through stdin and are atomically
+persisted locally with owner-only permissions, without remote writes or new tasks.
+This relies on the native append-only result protocol, as does the original reader;
+it is not a full-file hash on every poll. Runtime counters remain display-only and
+are never paired with separately sampled fronts for convergence decisions.
+
+The detached PB9 backtest runner temporarily adapts its native preparation entry
+point to retry only the runtime's typed external-OHLCV revision conflict, at most
+three times with cancellable 1/2/4-second backoff. Each attempt uses clean in-memory
+config input; only a verified preparation commits native config mutations. Native
+revision checks and failed-array cleanup remain authoritative. The adapter is
+restored in a finally block; no whole-suite replay, source edits, data snapshots,
+extra subprocesses, API task ownership or market-data writer locks are introduced.
+
+Normal AI-requested Vast optimizer reviews freeze optional job-specific convergence
+overrides separately from their unchanged source/settings snapshot. The existing
+single-job authorization carries those exact values through rental and worker
+assignment; no shared preference writes or additional background resources occur.
+Omitted fields retain runtime-specific saved preferences and old approvals retain
+their reviewed detector configuration.
 
 ## Idle API supervision
 
@@ -41,6 +83,57 @@ identity changes invalidate it automatically, and launch admission always reads 
 current policy independently. No background task or native job ownership is added.
 
 ## Local monitoring and checkpoint verification
+
+Same-Loop GPU replacement derives the runtime from the preserved native input and
+checks it against the initial config before offer selection and both new/recovered
+rental starts. Review-time GPU profiles use that same generation. The durable
+replacement identity, lease deletion proof, spending limits and host exclusions
+remain authoritative; no alternate queue or duplicate rental path is introduced.
+Only the exact currently approved replacement may settle its confirmed-deleted
+chain against conservative elapsed fees, retained transfer reserves and provider
+billing. The same successor reservation is counted once. Other reservations,
+unreadable costs/history and the unchanged total cap still block new spending;
+ordinary rental admission retains full lifetime reservations. Known budget/input
+pause codes remain visible instead of becoming a generic infrastructure error.
+
+Shared provider/Codex capability activity uses fixed operation labels and bounded
+structural result facts. Support reads expose only verified relative public-code
+paths and counts; Loop summaries use allowlisted states/replacement steps. No raw
+arguments, evidence text or arbitrary errors enter these new factual summaries;
+existing sanitized capability-failure notices retain their validated details.
+The existing owner-scoped conversation lock, 20-entry history and automatic UI
+updates remain unchanged; no task, watcher or UI navigation state is added.
+
+Detailed owner-scoped Loop reads also project the stored user request, goals,
+initial optimizer filters and paged, allowlisted optimizer changes. This historical
+review evidence grants no authority and includes no observer reports, raw configs
+or provider prompts/output. Missing requests and bounded change values remain
+explicitly incomplete; list-only reads retain their compact state summaries.
+Adjacent-round filter transitions use retained executed optimizer snapshots and
+canonical search-control semantics. Baseline diffs and AI planning prose are not
+chronology; gaps and parallel trials have no fabricated unique predecessor.
+
+Native PB9 admission derives explicit numeric DE/EN maximum-drawdown contracts
+from reviewed goals (fraction or explicit percent), discloses them in definition
+previews and supplies them to interpretation evidence. Conflicts, ambiguous units
+and observer-only caps fail closed. A standalone exact-target CPU rubric rule is
+required before backend work and at Start/Resume; CPU qualification independently
+enforces it per training report. The shared objective validator runs this check
+before GPU/window-plan early returns. Model contract rejection participates in
+the existing bounded decision-repair flow. Detailed reads expose both requirement
+and rubric status without changing old results, permissions or starting filters.
+No new worker, watcher, rental or background resource ownership is introduced.
+
+Explicit named PB9 EMA Anchor `base_qty_fraction` and
+`entry_qty_exposure_coefficient` ceilings are separate derived search contracts,
+not frozen initial bounds or model-writable preferences. Previews and owned run
+diagnostics expose them. Shared admission, native variant validation and the final
+backend prepare check validate authored seeds/endpoints plus fixed, scenario and
+coin overlays, including parent replacements and composed policies. No helper or
+exchange call is required for this pure check. Boundary diagnosis uses the same
+ceiling to clamp outward suggestions and mark reached upper edges as protected;
+model evidence includes the contract on every decision stage. Existing ownership,
+cross-process persistence and background lifecycles remain unchanged.
 
 Owner-scoped detailed Loop tools and support exports share a bounded decision
 diagnostic projection. Only rejection/parser/validator facts, required-page
@@ -103,6 +196,8 @@ authorization cache; subsequent calls validate their own inputs again.
 - Optimizer Suite reuse restores result-owned Training/Holdout provenance and verifies it against the native training scenarios. Individual validation backtests do not define the original training plan. AI save proposals may copy an explicitly identified original run's windows through the native backend while retaining the selected strategy; arbitrary model-authored GUI metadata remains blocked and the copied plan requires the normal user review.
 
 ## Existing boundaries
+
+- Approved standalone Vast jobs may hand a verified, fully collected GPU lease to a compatible approved successor. Queue-locked write-ahead reservations precede all remote effects; the existing worker/pool controllers resume the same operation. A rollback-capable, pidfd-pinned independent guard renewal acknowledges one fixed per-job deadline before an atomic worker-state segment commit. Original provider identity/intent stays immutable; accepted segments preserve separate budgets, transfer reserves and historical cost cutoffs. Stop/Pause/End and current account/settings are revalidated before and after acknowledgement. Uncertain renewal retains the reservation and absolute clock; bounded failure releases the lease before any fresh rental. No bot source change, additional background owner or implicit approval is introduced.
 
 - Automatic PBCluster SSH enforces explicit outbound peer lists at dispatch and again at transport against current membership, including VPS targets and checkpoint coordination. Explicit lists are never widened implicitly. Optional bounded public capability evidence is self-signed with the existing node key and relayed only over permitted connections; PB8/PB9 publication revalidates current membership, key and the original two-minute expiry. A relay cannot renew evidence or authorize an additional SSH route. Unknown/negative support stays fail-closed during mixed-version rollout.
 
@@ -212,7 +307,8 @@ explicit new user instruction.
   authorizes its quota. Do not change the image, PB8, worker sizing, seeds or
   optimizer inputs to enforce this limit. Local Stop remains a redundant control
   and reconciles already-finished quota stops as usable work.
-- **No unchanged repetitions.** Replicate and Confirm experiments are forbidden.
+- **No unchanged repetitions in Adaptive search.** Replicate and Confirm experiments are forbidden.
+  The explicit new PB9 Scoring comparison mode has the separate versioned exception below.
   Each new trial must test different effective optimizer settings. Calling an
   unchanged config Explore does not make it a new experiment. Seeds, worker
   sizing, recorder metadata and reference bot values inside variable bounds do
@@ -424,3 +520,81 @@ permission; implementing or releasing this workflow does not authorize rollout.
 ## Coherent PB9 cloud convergence
 
 PB9 cloud stagnation derives its candidate counter and feasible objective front together from a bounded, append-only completed MessagePack record prefix. The self-contained reader executes through the existing authenticated worker connection; only objectives and their bound counter return, with no new worker image or persistent remote service. Partial result archives and live telemetry remain display/publication inputs, not independent stop evidence. Scans have bounded decoding, front size and wall time, close descriptors deterministically, and fail closed while retaining the last trusted baseline. Baselines from the old loose-counter protocol reset once on valid new evidence; accepted stops remain durable. PB8 keeps its existing protocol.
+
+## Opt-in Vast image startup watchdog
+
+The existing Loop controller owns image-startup sampling through its joined
+`owned_thread` calls; no extra monitor/task/client is retained. Polls are throttled
+to 30 seconds and only enabled running Vast optimizer phases qualify. Fresh
+provider ownership plus bounded runner log snapshots establish image progress;
+monotonic partial bytes and completed layers reset the five-minute timer. Retry
+countdowns, stale evidence and observation gaps do not authorize switches.
+Durable observation proofs bind exact owner/job/lease, control generation and
+startup phase at the replacement-intent boundary. The automatic path reuses its
+already-held controller claim and the existing queue lock, never reacquiring a
+conflicting flock descriptor. Stop rechecks whether setup already advanced.
+The per-Loop maximum is five automatic switches, persistent across restart and
+pause/resume, including replacement-capacity retries. Normal deletion, input,
+image, spending, deadline and attempt guards remain authoritative. Exhaustion
+uses a stop-only operation and pauses after deletion; only explicit Resume
+converts that retained operation into a manual retry. No global host block or
+alternate rental/runner path is created. Public and model projections whitelist
+only progress facts and counters, not raw provider output.
+
+## PB9 scoring-study mode v1
+
+Only new, explicitly selected `research_mode=scoring_study` GPU/Vast runs persist
+a `scoring_study` plan. Legacy research version 1 and Adaptive behavior remain
+unchanged. The existing controller, cross-process transactions, detached runners
+and replacement pipeline own all work. No task, watcher or executor is added.
+Preview is authenticated, source-digest-bound, read-only and uses joined helper
+work. The UI aborts superseded previews, guards responses by generation, restores
+non-secret drafts and uses the shared report table/modal/tab navigation. An older
+API does not advertise the mode; the new UI omits its fields for compatibility.
+
+The plan derives coverage/exclusions from native metadata and active policy.
+Probe scorings are immutable; combination slots admit distinct eligible 2–3
+objective sets with reviewed directions/reducers. All non-scoring inputs, work,
+hard limits and worker ownership remain fixed. Only planned confirmation slots
+may reuse a scoring, with a controller-selected owned source and fresh randomness.
+Adaptive duplicate/budget checks are unchanged. The actual Claude SDK schema and
+shared domain validator enforce the same exception. Normal boundary-batching and
+novelty obligations do not apply to a fixed-input study. Final preparation rechecks
+the retained slot/input binding before native export or any rental.
+
+Common CPU criteria and nomination allowance are fixed, not rewritten per scoring.
+Training-only groups preserve verified outcomes, qualification/measurement coverage
+and repeated-trial distributions. The controller freezes confirmation finalists
+using common measured criteria. Infrastructure interruptions never cover slots or
+count as independent repetitions. User-only reports never enter plan evidence.
+Plan completion, insufficient qualifying finalists and allowance-limited incomplete
+coverage remain explicit. Save/start reject insufficient planned attempt/validation
+allowances; runtime safety caps never increase. New reviewed definitions are required
+for subsequent bounds research; generic continuation does not rewrite study policy.
+
+
+### Linked scoring confirmations
+
+A completed native study can create a separately reviewed confirmation-only child.
+`pb9_scoring_confirmation` resolves only the owner's verified optimizer groups,
+counts compatible completed physical trials, and stores immutable reference trial
+measurements separately from child jobs. Only missing explicit confirmation slots
+authorize new work; full coverage and adaptive novelty rules are not reused. The
+source stays immutable. Fixed input/work, rubric, instructions and common criteria
+remain bound; an input/runtime fingerprint change blocks reuse at review, queue and
+Start. Observer data never enters the evidence or autonomous selection.
+
+Preview is read-only. Approval binds the source generation, historical trial proof,
+new resource limits and a separate additional Vast cap. A cross-process owner lock
+and durable review identity make child creation replay-safe without a parent-link
+mutation. The child's ordinary controller owns its baseline, new trials, randomness,
+CPU nominations, cleanup and replacement budget. Reference processes/rentals are
+never owned or synchronized by the child. Start uses the explicitly reviewed child
+contract rather than rewriting goals from a later chat message. Generic waiting-run
+edits cannot convert it to a new study. No task, watcher or rental path is added.
+
+The Experiments form uses shared table selection, report navigation and confirmation
+controls. It preserves its attached inputs during polling and bounded non-secret
+drafts on reload. Internal-AI read/proposal tools call the same preparation and
+queue path. Successful-trial counts accompany distributions over qualified trial
+winners so unsuccessful repeated searches cannot masquerade as confirmation.

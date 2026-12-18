@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tempfile
 import time
 
@@ -94,7 +95,7 @@ def _prepare_apt_lists(pbgui_dir: Path) -> Path:
     return apt_dir
 
 
-def collect_package_status(pbgui_dir: Path) -> dict[str, object]:
+def collect_package_status(pbgui_dir: Path, *, strict: bool = False) -> dict[str, object]:
     """Refresh package indexes and return Debian/Ubuntu package status."""
     env = os.environ.copy()
     env["LANG"] = "C"
@@ -113,6 +114,8 @@ def collect_package_status(pbgui_dir: Path) -> dict[str, object]:
         "-o", "Acquire::IndexTargets::deb::CNF::DefaultEnabled=false",
         "-o", "DPkg::Lock::Timeout=120",
     ]
+    if strict:
+        apt_options.append("-oAPT::Update::Error-Mode=any")
     lock_path = apt_dir / "package_status.lock"
     lock_fd = os.open(lock_path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
     with os.fdopen(lock_fd, "r+", encoding="utf-8") as lock_handle:
@@ -230,9 +233,22 @@ def main(argv: list[str] | None = None) -> int:
     """Collect and persist a fresh package status payload."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--pbgdir", required=True, type=Path)
+    parser.add_argument("--summary", action="store_true")
+    parser.add_argument("--verify", action="store_true")
     args = parser.parse_args(argv)
-    payload = collect_package_status(args.pbgdir)
+    payload = collect_package_status(args.pbgdir, strict=args.summary or args.verify)
     write_package_status(args.pbgdir, payload)
+    if args.summary or args.verify:
+        counts = {key: int(payload[key]) for key in (
+            "installable_updates", "new_installs", "removals", "deferred_updates", "security_updates")}
+        remaining = sum(counts[key] for key in ("installable_updates", "new_installs", "removals"))
+        sys.stdout.write(json.dumps(dict(counts, remaining=remaining)) + "\n")
+        if args.verify and remaining:
+            names = ", ".join(item["name"] for item in payload["packages"][:12]
+                              if re.fullmatch(r"[a-z0-9][a-z0-9.+:-]{0,99}", item["name"]))
+            sys.stderr.write(f"Linux update incomplete: APT still selects {remaining} package changes. "
+                             f"Review package details and repository availability. Pending packages: {names or 'unknown'}.\n")
+            return 1
     return 0
 
 

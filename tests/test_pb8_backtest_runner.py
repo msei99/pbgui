@@ -7,6 +7,8 @@ import os
 import sys
 from types import SimpleNamespace
 
+import pytest
+
 import pb8_backtest_runner
 
 
@@ -97,3 +99,47 @@ def test_runner_logs_exception_and_persists_error(tmp_path, monkeypatch, capsys)
     assert 'ValueError: suite mode does not support asymmetric' in capsys.readouterr().err
     assert json.loads(state.read_text())['error'].startswith('ValueError:')
     assert 'Traceback' in messages[0][1]['meta']['traceback']
+
+
+@pytest.mark.parametrize('conflicts', [1, 4])
+def test_pb9_runner_retries_preparation_and_publishes_only_verified_success(tmp_path, monkeypatch, conflicts):
+    """The real runner retains one job/PID and publishes the final outcome after bounded retries."""
+    import pb9_backtest_retry
+    import pb9_backtest_runtime
+
+    class SourceChanged(RuntimeError):
+        """Native preparation conflict, isolated from installed bot modules."""
+
+    attempts = []
+    publications = []
+
+    async def prepare(config, exchange):
+        attempts.append(exchange)
+        if len(attempts) <= conflicts:
+            raise SourceChanged('data changed')
+        return 'verified'
+
+    async def main():
+        assert await module.prepare_hlcvs_mss({}, 'combined') == 'verified'
+        return 0
+
+    async def sleep(delay):
+        return None
+
+    module = SimpleNamespace(main=main, prepare_hlcvs_mss=prepare, ExternalSourceChangedError=SourceChanged)
+    monkeypatch.setattr(pb8_backtest_runner.importlib, 'import_module', lambda _: module)
+    monkeypatch.setattr(pb8_backtest_runner, 'acquire_master_runtime_lock', lambda _: SimpleNamespace(release=lambda: None))
+    monkeypatch.setattr(pb9_backtest_runtime, 'prepare_native_import', lambda *args: None)
+    monkeypatch.setattr(pb9_backtest_runtime, 'publish_result_source', publications.append)
+    monkeypatch.setattr(pb8_backtest_runner, '_log', lambda *args, **kwargs: None)
+    monkeypatch.setattr(pb9_backtest_retry, '_log', lambda *args, **kwargs: None)
+    monkeypatch.setattr(pb9_backtest_retry.asyncio, 'sleep', sleep)
+    state = tmp_path / 'state.json'
+    code = pb8_backtest_runner.main(['backtest', str(state), str(tmp_path / 'pid'),
+                                    str(tmp_path / 'ready'), '/cli', '/pb9', '/config'], runtime='v9')
+    payload = json.loads(state.read_text())
+    assert code == payload['returncode'] == (0 if conflicts == 1 else 1)
+    assert len(attempts) == (2 if conflicts == 1 else 4)
+    assert len(publications) == (1 if conflicts == 1 else 0)
+    assert ('error' in payload) is (conflicts == 4)
+    assert module.prepare_hlcvs_mss is prepare

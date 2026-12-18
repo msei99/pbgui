@@ -148,7 +148,11 @@ class AILoopTools:
         metric_policies = {'vast': cloud_loop_metric_contract(self.profile.version)}
         if args.get('name'):
             row = runtime._controller.store.definition(owner, self.caps._name(args['name']))
+            from ai_loop_hard_constraints import required_cpu_constraints, required_search_constraints
             return {'name': row['name'], 'revision': row['revision'], 'settings': row['settings'],
+                    'scoring_study_preview': runtime._study_preview(row['settings'], row['bundle']) if row['settings'].get('research_mode') == 'scoring_study' else None,
+                    'hard_cpu_constraints': required_cpu_constraints(row['settings'], row['bundle']['config']),
+                    'protected_search_constraints': required_search_constraints(row['settings'], row['bundle']['config']),
                     'config_defaults': self.caps._strip_paths(runtime.config_defaults(row['bundle']['config'])),
                     'schema': schema, 'optimizer_metric_policies': metric_policies}
         rows = runtime._controller.store.definitions(owner)
@@ -165,23 +169,31 @@ class AILoopTools:
     async def read_runs(self, owner, conversation_id, args):
         """Read actual owner-scoped run state without browser selections."""
         runtime = self._runtime()
-        rows = await self.caps._to_thread_uncancellable(runtime._controller.store.list, owner)
+        offset, limit = args.get('history_offset', 0), args.get('history_limit', 5)
+        if type(offset) is not int or not 0 <= offset <= 10000 or type(limit) is not int or not 1 <= limit <= 10:
+            raise ValueError('Use history_offset 0–10000 and history_limit 1–10')
+        if not args.get('loop_id') and any(key in args for key in ('history_offset', 'history_limit')):
+            raise ValueError('Loop history requires an exact loop_id')
         if args.get('loop_id'):
             loop_id = self.caps._opaque_id(args['loop_id'], 'loop')
             rows = [await self.caps._to_thread_uncancellable(runtime._controller.store.read, owner, loop_id)]
+        else:
+            rows = await self.caps._to_thread_uncancellable(runtime._controller.store.list, owner)
         rows = sorted(rows, key=lambda row: row.get('created_at', 0), reverse=True)[:100]
-        summaries = await self.caps._to_thread_uncancellable(self.checked, self._summaries, rows, owner, bool(args.get('loop_id')))
+        summaries = await self.caps._to_thread_uncancellable(self.checked, self._summaries, rows, owner, bool(args.get('loop_id')), offset, limit)
         from pbgui_purefunc import PBGUI_VERSION
         return {'runs': summaries, 'pbgui_version': PBGUI_VERSION, 'runtime': self.profile.version,
                 'pending_proposals': await self._pending(owner, conversation_id)}
 
-    def _summaries(self, rows, owner, detailed):
+    def _summaries(self, rows, owner, detailed, history_offset=0, history_limit=5):
         """Resolve owned native cloud IDs off the event loop, using retained metadata."""
         from vast_jobs import JobStore, job_id
         from vast_provider import VastError
         summaries = [self._run_summary(row, detailed=detailed) for row in rows]
         if detailed:
             for row, summary in zip(rows, summaries):
+                from loop_review_context import project_loop_review_context
+                summary['review_context'] = project_loop_review_context(row, history_offset, history_limit)
                 jobs = [job for job in row.get('jobs', []) if not job.get('observer_only') and job.get('kind') != 'holdout']
                 for job, projected in zip(jobs, summary['jobs']):
                     backend = job.get('backend') or {}
@@ -226,6 +238,11 @@ class AILoopTools:
                 'phase': row.get('phase'), 'reason': safe(row.get('reason')),
                 'last_error': safe(row.get('last_error')), 'repair_error': safe(row.get('repair_error'))}
         result['rental_handover'] = copy.deepcopy(row.get('rental_handover'))
+        from pb8_loop_startup_watchdog import projection as startup_projection
+        result['startup_watchdog'] = startup_projection(row)
+        from pb9_scoring_study import progress as study_progress
+        if detailed:
+            result['scoring_study'] = study_progress(row)
         from pb8_loop_gpu_replacement import open_replacement
         operation = open_replacement(row)
         result['gpu_replacement'] = {key: operation.get(key) for key in
@@ -330,6 +347,29 @@ class AILoopTools:
         payload, preview = await self.caps._to_thread_uncancellable(self.checked, self._prepare_run, owner, args, selection, request)
         return await self._proposal(owner, conversation_id, RUN_ACTION,
                                                       payload['name'], payload, preview)
+
+    async def read_confirmations(self, owner, conversation_id, args):
+        """Review selected owned study settings through the same native UI contract."""
+        runtime=self._runtime()
+        if not self.profile.native:
+            raise ValueError('Scoring confirmations are available for PB9 only')
+        fields=dict(args);loop_id=self.caps._opaque_id(fields.pop('loop_id',None),'loop')
+        from api.loop_optimizer_engine import LoopConfirm
+        body=LoopConfirm.model_validate(fields)
+        if body.authorization or body.preview_digest:
+            raise ValueError('Read-only confirmation preview does not accept authorization')
+        prepared=await runtime._confirmation_prepared(loop_id,body,owner=owner)
+        return prepared['preview']
+
+    async def propose_confirmations(self, owner, conversation_id, args):
+        """Draft one additional-budget approval; old constraints and results stay fixed."""
+        preview=await self.read_confirmations(owner,conversation_id,args)
+        request=await self._request(owner,conversation_id)
+        payload={'operation':'confirmations','loop_id':preview['parent'],'body':dict(args),
+                 'preview_digest':preview['preview_digest'],'request':request}
+        preview=dict(preview,action=RUN_ACTION,operation='confirmations',
+                     effect='Queue a linked confirmation run only. No GPU is rented until Start Selected.')
+        return await self._proposal(owner,conversation_id,RUN_ACTION,'Scoring confirmations',payload,preview)
 
     async def propose_gpu_replacement(self, owner, conversation_id, args):
         """Review an infrastructure operation without changing objectives or creating a Loop."""
@@ -448,10 +488,16 @@ class AILoopTools:
             payload['reuse_source'] = source
             row = {**row, 'source': source}
         bound_settings = settings if operation == 'start' else {**settings, 'source': row['source']}
-        binding = validate_request(bound_settings, request, instructions['digest'],
-                                   row['initial_config'] if operation == 'start' else row['bundle']['config'])
+        confirmation_start=operation=='start' and (row.get('scoring_study') or {}).get('kind')=='confirmations'
+        if confirmation_start:
+            from pb9_scoring_confirmation import retained_digest
+            payload['confirmation_start_digest']=retained_digest(row)
+            binding=None
+        else:
+            binding = validate_request(bound_settings, request, instructions['digest'],
+                                       row['initial_config'] if operation == 'start' else row['bundle']['config'])
         if operation == 'start':
-            if (row.get('ai_instructions') or {}).get('digest') != binding['instruction_digest']:
+            if not confirmation_start and (row.get('ai_instructions') or {}).get('digest') != binding['instruction_digest']:
                 raise ValueError('Queued Loop contains different instructions; create a fresh reviewed definition')
         elif any((item['settings'].get('source') or {}).get('loop_request', {}).get('binding_id') == binding['binding_id']
                  for item in store.list(owner)):
@@ -507,7 +553,9 @@ class AILoopTools:
     async def execute_run(self, proposal):
         """Preserve safe validation errors from approved native operations."""
         try:
-            return await self._execute_run(proposal)
+            result = await self._execute_run(proposal)
+            result["version"] = self.profile.version
+            return result
         except (ValueError, FileNotFoundError) as exc:
             from ai_capabilities import AICapabilityError, SERVICE
             from logging_helpers import human_log
@@ -521,6 +569,18 @@ class AILoopTools:
         runtime = self._runtime()
         payload = proposal.config
         store = runtime._controller.store
+        if payload.get('operation') == 'confirmations':
+            request=await self._request(proposal.owner,proposal.conversation_id)
+            if request != payload['request']:
+                raise ValueError('The chat request changed since review; prepare a fresh confirmation proposal')
+            from api.loop_optimizer_engine import LoopConfirm
+            fields=dict(payload['body']);fields.pop('loop_id',None)
+            prepared=await runtime._confirmation_prepared(payload['loop_id'],LoopConfirm.model_validate(fields),owner=proposal.owner)
+            await runtime._controller.ai.preflight(proposal.owner,prepared['settings'])
+            from pb9_scoring_confirmation import create
+            row=await self.caps._to_thread_uncancellable(create,runtime._controller,proposal.owner,prepared,payload['preview_digest'])
+            return {'action':RUN_ACTION,'status':'executed','loop_id':row['id'],'run_status':row['status'],
+                    'message':'Linked confirmation run queued. Start Selected is a separate action; no GPU was rented.'}
         from ai_loop_request import claim_request, validate_request
         request = await self._request(proposal.owner, proposal.conversation_id)
         if payload.get('request') != request:
@@ -531,8 +591,14 @@ class AILoopTools:
             row = await asyncio.to_thread(store.read, proposal.owner, payload['loop_id'])
             if row['status'] != 'queued' or row['control_generation'] != payload['control_generation']:
                 raise ValueError('Queued loop changed since review; request a new proposal')
-            binding = validate_request(row['settings'], request, store.instruction_version(proposal.owner, 'default')['digest'], row['initial_config'])
-            if (row.get('ai_instructions') or {}).get('digest') != binding['instruction_digest']:
+            if payload.get('confirmation_start_digest'):
+                from pb9_scoring_confirmation import retained_digest
+                if retained_digest(row)!=payload['confirmation_start_digest']:
+                    raise ValueError('The reviewed confirmation run changed before Start')
+                binding=None
+            else:
+                binding = validate_request(row['settings'], request, store.instruction_version(proposal.owner, 'default')['digest'], row['initial_config'])
+            if binding is not None and (row.get('ai_instructions') or {}).get('digest') != binding['instruction_digest']:
                 raise ValueError('Queued Loop instructions changed since review')
             from pb8_loop_store import apply_run_limit, validate_cloud_loop_config
             validate_cloud_loop_config(apply_run_limit(row['settings'], row['initial_config']), row['settings']['execution'])
@@ -691,8 +757,18 @@ class AILoopTools:
         source = {**source, 'loop_request': bind_request(request, runtime._controller.store.instruction_version(owner, 'default'), reuse)}
         from ai_loop_request import validate_request
         validate_request({**settings, 'source': source}, request, config=migrated['config'])
+        from ai_loop_hard_constraints import required_cpu_constraints
+        hard_cpu_constraints = required_cpu_constraints(settings, migrated['config'])
+        from ai_loop_search_constraints import validate_search_constraints
+        search_constraints = validate_search_constraints(settings, migrated['config'])
+        study_preview = runtime._study_preview(settings, migrated) if settings.get('research_mode') == 'scoring_study' else None
+        if study_preview and not study_preview['fits_allowance']:
+            raise ValueError(f"Scoring study requires at least {study_preview['required_trials']} rounds/attempts and {study_preview['required_validations']} CPU validations; review those limits before proposing")
         payload = {'name': name, 'revision': revision, 'settings': settings, 'bundle': migrated, 'source': source}
         preview = {'action': LOOP_ACTION, 'name': name, 'settings': settings,
+                   'scoring_study_preview': study_preview,
+                   'hard_cpu_constraints': hard_cpu_constraints,
+                   'protected_search_constraints': search_constraints,
                    'original_request': request['text'], 'definition_mode': source['loop_request']['mode'],
                    'instruction_mode': 'PBGui default; no inherited custom instructions',
                    'starting_optimizer_constraints': {
@@ -808,15 +884,23 @@ def tool_specs():
     """Advertise explicit typed read/proposal tools to every supported AI provider."""
     def schema(properties, required):
         return {'type': 'object', 'properties': properties, 'required': required, 'additionalProperties': False}
+    confirmation_fields={'loop_id':{'type':'string'},'operations':{'type':'array','items':{'type':'string'},'minItems':1,'maxItems':8},
+        'total_trials':{'type':'integer','minimum':2,'maximum':20},'hours':{'type':'number','minimum':.1,'maximum':168},
+        'total_rental_budget_usd':{'type':'number','minimum':.1,'maximum':1000},
+        'max_attempts':{'type':'integer','minimum':1,'maximum':200},'max_validations':{'type':'integer','minimum':1,'maximum':1000}}
     return [
+        {'name':'get_ai_loop_confirmation_preview','description':'PB9 only: read get_pb9_ai_loop_runs(loop_id) scoring_study.confirmation_options first. Select operation IDs of optimizer settings, not validation/observer jobs. Review missing repetitions toward total_trials, reused verified source trials, identical CPU criteria and a separate additional rental budget. No work is created. Completed source study and unchanged runtime/training data required.',
+         'schema':schema(confirmation_fields,['loop_id','operations','total_trials','hours']), 'effect':'read'},
+        {'name':'propose_ai_loop_confirmation','description':'PB9 only: propose a linked confirmation-only run from selected optimizer settings of a completed study. Historical complete trials count toward total_trials; keep original goals, fixed inputs, work, rubric and criteria. total_rental_budget_usd is a NEW explicit cap, required for Vast. No catalogue rerun or Adaptive repeats. Approval queues only; Start Selected is separate. Never choose settings using Holdout/Full Range unless the user explicitly selected them for follow-up.',
+         'schema':schema(confirmation_fields,['loop_id','operations','total_trials','hours']), 'effect':'draft'},
         {'name': 'get_vast_host_action_status', 'description': 'Read one exact host proposal_id owned by this conversation, including durable proposal_status, historical execution evidence and separate freshly read current_host_state. Use after a lost approval response; never retry approval or submit a new mutation to discover the outcome. Pending proposals are not execution proof. This tool never executes or recovers actions.',
          'schema': schema({'proposal_id': {'type': 'string'}}, ['proposal_id']), 'effect': 'read'},
         {'name': 'propose_vast_host_block', 'description': 'Only on an explicit user request, propose blocking (blocked=true) or unblocking (blocked=false) the machine of exactly job_id. Read get_vast_preferences(job_id) first. Use current_cloud_job.job_id from the actually open cloud log or an ownership-verified cloud_job_id from get_ai_loop_runs. Never infer a target from a selected offer or worker. Requires existing proposal approval. Idempotent explicit intent, never a browser toggle. Prevents future rentals only; existing rentals and optimizer processes continue. After approval verify fresh host_exclusions; a historical receipt is not current state. After transport loss call get_vast_host_action_status(proposal_id) and read exclusions; never submit a replacement mutation.',
          'schema': schema({'job_id': {'type': 'string'}, 'blocked': {'type': 'boolean'}}, ['job_id', 'blocked']), 'effect': 'draft'},
         {'name': 'propose_ai_loop_gpu_replacement', 'description': 'Propose Replace GPU and continue loop for one owned Loop and its current GPU worker_id. Preserves the same Loop, objectives, frozen input and logical round. Review displays in-flight work loss, charged attempts, remaining budget/deadline and machine exclusion limited to this replacement chain. Does not change global Auto rent or reset limits. Requires explicit user approval. This is separate from propose_ai_loop_run replace, which replaces an entire Loop on the same rental.',
          'schema': schema({'loop_id': {'type': 'string'}, 'worker_id': {'type': 'string'}}, ['loop_id', 'worker_id']), 'effect': 'draft'},
-        {'name': 'get_ai_loop_runs', 'description': 'Read owned AI Loop run state, failure reasons and termination details from the backend. Supply loop_id for job operation IDs and bounded decision diagnostics: ai_pause.details.rejections, claude_decision_rejections, last_ai_request, ai_evidence_status and ai_model (the configured Loop model, not the chat model). The response also identifies PBGui version and runtime. Inspect exact rejection kinds/messages before diagnosing a generic decision-contract pause; missing details are not evidence of context overflow or overly complex user goals. Prompts, model output and configs are excluded. Use read_ai_loop_log for actual job log evidence; never ask the user to open/copy termination details.',
-         'schema': schema({'loop_id': {'type': 'string'}}, []), 'effect': 'read'},
+        {'name': 'get_ai_loop_runs', 'description': 'Read owned AI Loop state and diagnostics. Supply loop_id for job IDs, ai_pause/claude_decision_rejections/last_ai_request and the configured ai_model. Detailed review_context includes the saved original user request, goals, initial filters and paged optimizer changes. optimizer_rounds gives executed filter/scoring snapshots and computed filter_transitions for consecutive single-trial rounds; use its display_round for chronology. History diffs compare to INITIAL config, not the previous round; reasons may describe future plans. Missing snapshots/gaps/parallel trials leave transitions unconfirmed. Read this context before alleging unauthorized changes; initial filters are not automatically fixed requirements. history_offset/history_limit page through stored zero-based rounds; follow next_offset. Training limits require matching training evidence, not Full Time Range/Holdout reports. Raw configs, provider prompts/output and observer reports are excluded. Use read_ai_loop_log for logs.',
+         'schema': schema({'loop_id': {'type': 'string'}, 'history_offset': {'type': 'integer', 'minimum': 0, 'maximum': 10000}, 'history_limit': {'type': 'integer', 'minimum': 1, 'maximum': 10}}, []), 'effect': 'read'},
         {'name': 'read_ai_loop_log', 'description': 'Read actual retained optimizer/backtest log text for an owned AI Loop job. Get operation from get_ai_loop_runs(loop_id). Starts with the last 32 KiB; pass returned next_before to read earlier chunks. Includes cloud collected logs or current mirrored logs. Read-only; no browser clicks required.',
          'schema': schema({'loop_id': {'type': 'string'}, 'operation': {'type': 'string'}, 'before': {'type': 'integer', 'minimum': 0}}, ['loop_id', 'operation']), 'effect': 'read'},
         {'name': 'propose_ai_loop_run', 'description': 'Prepare a user-reviewed queue/start proposal using the current shared AI selection. For a NEW optimization request first create and approve a fresh definition with propose_ai_loop_config. When the user explicitly asks to start an EXISTING saved definition unchanged, read it and pass reuse_existing=true with its exact name/revision and queue_and_start (or queue). This reviews its saved goals, windows and all Loop limits unchanged, binds the current request and creates no definition; never use propose_ai_loop_config to replace its goals with a short start instruction. Already-used revisions remain single-use; no silent reuse. Use start for a queued loop_id bound to the same request. Use replace with a bound definition and OLD donor loop_id to preserve the existing rental. No native action occurs before approval.',

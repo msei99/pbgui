@@ -232,15 +232,22 @@ def load_indexed_results(
 
 def invalidate_result(version: str, result_path: Path) -> None:
     """Remove one result row after a managed delete or replacement."""
+    invalidate_results(version, [result_path])
+
+
+def invalidate_results(version: str, result_paths: list[Path]) -> None:
+    """Drop successfully moved results in one index transaction per batch."""
+    if not result_paths:
+        return
     try:
         with _LOCK:
             db_path = _db_path()
             with advisory_file_lock(db_path):
                 connection = _connect()
                 try:
-                    connection.execute(
+                    connection.executemany(
                         "DELETE FROM result_summaries WHERE version = ? AND result_path = ?",
-                        (str(version).lower(), str(Path(result_path).resolve(strict=False))),
+                        ((version.lower(), str(path.resolve(strict=False))) for path in result_paths),
                     )
                     connection.commit()
                 finally:

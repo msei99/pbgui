@@ -37,7 +37,8 @@ def validate_snapshot_budget(record, snapshot, metadata):
         # Resume checks the same projection the controller will freeze in a new
         # snapshot. Never rewrite a signed historical snapshot in place.
         data = snapshot['data']
-        if data.get('stage') == 'evaluate' and record.get('optimizer_research_version') == 1:
+        from pb9_scoring_study import enabled as study_enabled
+        if data.get('stage') == 'evaluate' and record.get('optimizer_research_version') == 1 and not study_enabled(record):
             from pb8_loop_bounds import diagnose
             evidence = data.get('evidence') or {}
             data = {**data, 'evidence': {**evidence, 'boundary_diagnostics':
@@ -129,6 +130,14 @@ mean drawdown the worst-window drawdown. Missing extrema remain unavailable, not
 Native optimizer candidates are nominations, not independently CPU-qualified winners.
 For a hard upper drawdown limit across all windows use max, never mean. Historical
 prose and legacy_unlabelled values do not establish a reducer; use labelled reports.
+At interpret, evidence.required_cpu_constraints is a deterministic contract derived from
+the reviewed user request. Include each requirement as its own rubric rule with exactly
+that metric, direction and numeric target; never use a fallback metric list or null target.
+These rules remain mandatory in every training window regardless of search filters.
+evidence.protected_search_constraints contains reviewed numeric parameter ceilings.
+Preserve them in seeds, bounds, runtime pins and every scenario/coin override. A search
+range below its ceiling may expand only up to that ceiling. At a protected upper edge,
+retain it and explore other admissible controls; never propose crossing the ceiling.
 Only independently qualified current exact options can win. At evaluate, choose winner_operation
 from evidence.winner_options; retain the incumbent unless a qualified improvement is supported.
 Keep user goal priority, scenarios, coin, strategy, side and hsl_mode unchanged as specified.
@@ -222,6 +231,12 @@ def decision_instructions(record):
     from pb8_loop_native import enabled as native_training, PROTOCOL as NATIVE_PROTOCOL
     from loop_runtime import native
     protocol = PROTOCOL.replace('PB8', 'PB9').replace('live.strategy_kind', 'bot.portfolio.strategy_kind').replace('n_positions', 'max_positions').replace('total_wallet_exposure_limit', 'total_wallet_exposure_limit_ratio') if native(record.get('initial_config')) else PROTOCOL
+    from pb9_scoring_study import enabled as study_enabled, PROTOCOL as STUDY_PROTOCOL
+    if study_enabled(record):
+        protocol = protocol.replace('Versioned research must use the fixed user budget and may never repeat unchanged settings.',
+                                    'Scoring studies use the fixed user budget and only their planned confirmations repeat settings.')
+        followup = ('\nCONFIRMATION FOLLOW-UP: Coverage and combinations are already complete. Only use the supplied planned confirmation slots. Historical reference_trials are owned immutable training evidence; retain the original rubric and common criteria. Never start catalogue coverage again.\n' if record['scoring_study'].get('kind') == 'confirmations' else '')
+        return instructions_for_run(record)['text'] + protocol + RESEARCH_PROTOCOL.split('Return variant.experiment=')[0] + STUDY_PROTOCOL + followup
     return (instructions_for_run(record)['text'] + protocol + (RESEARCH_PROTOCOL if enabled(record) else '')
             + (NATIVE_PROTOCOL if native_training(record) else ''))
 
@@ -238,6 +253,10 @@ def validate_decision(record, stage, evidence, text):
             raise ValueError(key + ' must be text')
     if stage == 'interpret':
         validate_rubric(decision.get('rubric'), record['settings']['goals'])
+        from pb9_scoring_study import validate_rubric as validate_study_rubric
+        validate_study_rubric(record, decision.get('rubric'))
+        from ai_loop_hard_constraints import validate_hard_cpu_constraints
+        validate_hard_cpu_constraints(record, record['initial_config'], decision.get('rubric'))
     elif stage == 'select':
         chosen = decision.get('candidate_ids')
         available = {item['id'] for item in evidence['candidates']}
@@ -247,9 +266,23 @@ def validate_decision(record, stage, evidence, text):
         if evidence.get('validation_budget') is not None and (
                 not isinstance(decision.get('reason'), str) or not decision['reason'].strip()):
             raise ValueError('Explain candidate count, Pareto coverage and CPU budget allocation in reason')
+        from pb9_scoring_study import enabled as study_enabled
+        if study_enabled(record) and len(chosen) != min(4, len(available), evidence['max_candidates']):
+            raise ValueError('Scoring study validates the same nomination allowance: up to four distinct available candidates per trial')
     elif stage == 'evaluate':
+        from pb9_scoring_study import enabled as study_enabled, validate_criteria, progress as study_progress
+        study = study_enabled(record)
+        if study:
+            validate_criteria(record, decision.get('evaluation_criteria'))
         if research_enabled(record):
-            validate_assessment(record, evidence.get('observations') or [], decision.get('optimizer_assessment'), allow_uncached=True)
+            assessment = validate_assessment(record, evidence.get('observations') or [], decision.get('optimizer_assessment'), allow_uncached=True, include_trials=study)
+            if study:
+                record = {**record, 'optimizer_trials': assessment['_trials'], 'optimizer_assessment': assessment,
+                          'observations': evidence.get('observations') or []}
+                view = study_progress(record)
+                finished = view['stage'] in {'complete', 'no_qualified_finalists'}
+                if bool(decision.get('finish')) != finished:
+                    raise ValueError('Finish must match scoring-study plan completion; remaining planned experiments cannot be skipped')
         if (evidence.get('evaluation_policy') or {}).get('mode') == 'adaptive':
             from ai_loop_evaluation import evaluation_comparison
             if decision.get('evaluation_criteria') is None:
@@ -265,7 +298,8 @@ def validate_decision(record, stage, evidence, text):
     if stage in {'bootstrap', 'evaluate'}:
         remaining = evidence.get('max_variants', min(evidence.get('remaining_runs', 0),
                                                     record['settings']['parallel'], evidence.get('free_slots', 1)))
-        required = evidence.get('required_rounds_remaining', 0)
+        from pb9_scoring_study import enabled as study_enabled
+        required = 0 if study_enabled(record) and decision.get('finish') else evidence.get('required_rounds_remaining', 0)
         at_round_limit = stage == 'evaluate' and evidence.get('remaining_rounds') == 0
         needs_variant = stage == 'bootstrap' or (not at_round_limit and remaining > 0 and (required or not decision.get('finish')))
         variants = decision.get('variants')
@@ -285,7 +319,8 @@ def validate_decision(record, stage, evidence, text):
                 experiment_plan(record, variant.get('config') or {},
                                 variant.get('overrides', record['initial_overrides']), variant.get('experiment'))
             validate_change(record, variant.get('config'), variant.get('overrides', record['initial_overrides']))
-            if research_enabled(record) and stage == 'evaluate':
+            from pb9_scoring_study import enabled as study_enabled
+            if research_enabled(record) and stage == 'evaluate' and not study_enabled(record):
                 from pb8_loop_bounds import diagnose, validate_response
                 diagnosis = evidence.get('boundary_diagnostics')
                 if diagnosis is None:
@@ -326,6 +361,10 @@ async def run_decision(ai, record, stage, evidence):
     manual = await owned_thread(installed_manual, 'v9') if native(record.get('initial_config')) else await owned_thread(installed_manual)
     from pb8_loop_metrics import annotate_observations
     evidence = annotate_observations(record, evidence)
+    from ai_loop_hard_constraints import required_search_constraints
+    search_constraints = required_search_constraints(settings, record.get('initial_config'))
+    if search_constraints:
+        evidence['protected_search_constraints'] = search_constraints
     if stage == 'bootstrap':
         evidence['existing_results'] = filter_historical_candidates(record, evidence.get('existing_results') or [])
     if 'learning_reset_at' not in evidence:
@@ -334,7 +373,8 @@ async def run_decision(ai, record, stage, evidence):
             evidence['learning_reset_at'] = reset_at
     if research_enabled(record) and 'optimizer_research' not in evidence:
         evidence['optimizer_research'] = research_evidence(record, evidence.get('observations') or [])
-    if research_enabled(record) and stage == 'evaluate':
+    from pb9_scoring_study import enabled as study_enabled
+    if research_enabled(record) and stage == 'evaluate' and not study_enabled(record):
         from pb8_loop_bounds import diagnose
         evidence['boundary_diagnostics'] = diagnose(record, evidence.get('winner_options') or {}, evidence['optimizer_research'])
     request_evidence_digest = sha(evidence)

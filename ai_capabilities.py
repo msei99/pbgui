@@ -31,6 +31,7 @@ import psutil
 from fastapi import HTTPException
 from pb8_config import PB8ConfigurationError
 
+from ai_result_filters import validate_filter_patch
 from file_lock import advisory_file_lock
 from logging_helpers import human_log as _log
 from pbgui_purefunc import PBGDIR, load_ini_section
@@ -103,6 +104,13 @@ _PATH_KEYS = {
     "seed_path",
     "source",
 }
+
+
+def _proposal_ttl(action: str) -> int:
+    """Use the same lifetime for pending cards and their approval checks."""
+    from ai_reviewed_changes import ACTION, PROPOSAL_TTL
+
+    return PROPOSAL_TTL if action == ACTION else _PROPOSAL_TTL_SECONDS
 
 
 class AICapabilityError(RuntimeError):
@@ -374,7 +382,7 @@ class AICapabilityService:
             return arguments
         version = 'v' + match[1]
         args = copy.deepcopy(arguments) if isinstance(arguments, dict) else {}
-        if tool in {'propose_vast_optimizer_run', 'list_optimizer_queue', 'get_vast_optimizer_job'}:
+        if tool in {'propose_vast_optimizer_run', 'list_optimizer_queue', 'get_vast_optimizer_job', 'list_vast_optimizer_jobs'}:
             args.setdefault('version', version)
         mutation = tool.startswith('propose_') or tool in {'create_config_draft', 'update_config_draft'}
         declared = args.get('version')
@@ -389,7 +397,7 @@ class AICapabilityService:
             for value in (args.get('page_key'), args.get('entity_name')):
                 target = re.fullmatch(r'v([789])_optimize', str(value or ''))
                 mismatch = mismatch or bool(target and 'v' + target[1] != version)
-        if tool in {'select_pareto_candidates', 'list_optimizer_queue', 'get_vast_optimizer_job'}:
+        if tool in {'select_pareto_candidates', 'list_optimizer_queue', 'get_vast_optimizer_job', 'list_vast_optimizer_jobs'}:
             mismatch = mismatch or declared != version
         if mismatch:
             raise AICapabilityError('Current page is PB' + version[1:] + ' Optimize. Use its native optimizer tools; switching generation requires the user to change pages explicitly.')
@@ -408,7 +416,7 @@ class AICapabilityService:
             "read_pbgui_support_evidence", "get_github_support_status",
             "list_run_configs", "get_run_config", "list_backtest_configs", "get_backtest_config",
             "get_backtest_result_config", "get_optimizer_metadata", "preview_pb8_scenario_template", "preview_optimizer_scenario_template",
-            "list_optimizer_runs", "list_pb8_optimizer_queue", "list_optimizer_queue", "get_vast_optimizer_job", "list_backtests",
+            "list_optimizer_runs", "list_pb8_optimizer_queue", "list_optimizer_queue", "get_vast_optimizer_job", "list_vast_optimizer_jobs", "list_backtests",
             "get_optimizer_run_analysis", "rank_optimizer_run_candidates", "get_pareto_candidate",
             "list_dashboard_templates", "get_dashboard_layout", "get_backtest_projection",
             "list_config_drafts", "get_config_draft", "get_python_analysis_result",
@@ -417,19 +425,21 @@ class AICapabilityService:
             "list_research_results", "read_research_result", "propose_research_jev_analysis",
             "propose_web_research", "propose_reviewed_config_change", "propose_pb9_optimizer_config",
             "get_pb9_ai_loop_configs", "get_pb9_ai_loop_runs", "read_pb9_ai_loop_log",
-            "get_ai_loop_configs", "get_ai_loop_runs", "read_ai_loop_log", "get_vast_preferences", "get_vast_host_action_status", "get_candle_inventory", "list_bot_logs", "read_bot_log",
+            "get_ai_loop_configs", "get_ai_loop_runs", "read_ai_loop_log", "get_vast_preferences", "get_vast_host_action_status", "get_candle_inventory", "get_vps_deploy_diagnostics", "list_bot_logs", "read_bot_log",
         }:
             self.require_action_context(owner, conversation_id)
         args = arguments if isinstance(arguments, dict) else {}
         encoded = json.dumps(args, allow_nan=False, separators=(",", ":")).encode("utf-8")
         if len(encoded) > _MAX_CONFIG_BYTES:
             raise AICapabilityError("Tool arguments are too large")
+        from ai_vps_deploy import query as deploy_query
         from ai_bot_log_tools import query as bot_log_query
-        from ai_vast_optimizer import propose as propose_vast_optimizer, read_job as read_vast_optimizer_job
+        from ai_vast_optimizer import propose as propose_vast_optimizer, read_job as read_vast_optimizer_job, list_jobs as list_vast_optimizer_jobs
         handlers = {
             "read_pbgui_support_evidence": self.support_tools.evidence,
             "get_github_support_status": self.support_tools.status,
             "propose_github_issue": self.support_tools.propose,
+            "get_vps_deploy_diagnostics": lambda args: deploy_query(Path(PBGDIR), args),
             "list_bot_logs": lambda owner, cid, args: bot_log_query(args),
             "read_bot_log": lambda owner, cid, args: bot_log_query(args, read=True),
             "get_capability_registry": lambda unused: self.capability_registry(owner),
@@ -441,6 +451,10 @@ class AICapabilityService:
             "read_pb9_ai_loop_log": self.pb9_loop_tools.read_log,
             "propose_ai_loop_run": self.loop_tools.propose_run,
             "propose_pb9_ai_loop_run": self.pb9_loop_tools.propose_run,
+            "get_ai_loop_confirmation_preview": self.loop_tools.read_confirmations,
+            "get_pb9_ai_loop_confirmation_preview": self.pb9_loop_tools.read_confirmations,
+            "propose_ai_loop_confirmation": self.loop_tools.propose_confirmations,
+            "propose_pb9_ai_loop_confirmation": self.pb9_loop_tools.propose_confirmations,
             "propose_ai_loop_gpu_replacement": self.loop_tools.propose_gpu_replacement,
             "propose_pb9_ai_loop_gpu_replacement": self.pb9_loop_tools.propose_gpu_replacement,
             "get_vast_preferences": self.loop_tools.read_vast,
@@ -463,7 +477,8 @@ class AICapabilityService:
             "list_optimizer_runs": self._list_optimizer_runs,
             "list_pb8_optimizer_queue": self._list_pb8_optimizer_queue,
             "list_optimizer_queue": self._list_optimizer_queue,
-            "get_vast_optimizer_job": lambda args: read_vast_optimizer_job(self, args),
+            "get_vast_optimizer_job": lambda args: read_vast_optimizer_job(self, args, owner=owner),
+            "list_vast_optimizer_jobs": lambda args: list_vast_optimizer_jobs(self, args, owner=owner),
             "list_backtests": self._list_backtests,
             "get_optimizer_run_analysis": self._get_optimizer_run_analysis,
             "rank_optimizer_run_candidates": self._rank_optimizer_run_candidates,
@@ -485,6 +500,9 @@ class AICapabilityService:
             "propose_start_pb8_optimizer_queue": self._propose_start_pb8_optimizer_queue,
             "propose_vast_optimizer_run": lambda owner, cid, args: propose_vast_optimizer(self, owner, cid, args),
             "propose_pareto_backtests": self._propose_pareto_backtests,
+            "propose_pb9_training_baseline": self._propose_pb9_training_baseline,
+            "get_pb9_training_baseline": self._get_pb9_training_baseline,
+            "propose_pb9_backtest_variants": self._propose_pb9_backtest_variants,
             "propose_backtest_from_result": self._propose_backtest_from_result,
             "propose_dashboard_from_template": self._propose_dashboard_from_template,
             "propose_dashboard_layout": self._propose_dashboard_layout,
@@ -516,7 +534,7 @@ class AICapabilityService:
             raise AICapabilityError("PBGui capability capacity is busy") from exc
         try:
             try:
-                if tool.startswith("propose_") or tool in {"read_pbgui_support_evidence", "get_github_support_status", "get_python_analysis_result", "list_research_results", "read_research_result", "get_ai_loop_configs", "get_ai_loop_runs", "read_ai_loop_log", "get_pb9_ai_loop_configs", "get_pb9_ai_loop_runs", "read_pb9_ai_loop_log", "get_vast_preferences", "get_vast_host_action_status", "list_bot_logs", "read_bot_log"}:
+                if tool.startswith("propose_") or tool in {"get_pb9_training_baseline", "read_pbgui_support_evidence", "get_github_support_status", "get_python_analysis_result", "list_research_results", "read_research_result", "get_ai_loop_configs", "get_ai_loop_runs", "read_ai_loop_log", "get_pb9_ai_loop_configs", "get_pb9_ai_loop_runs", "read_pb9_ai_loop_log", "get_ai_loop_confirmation_preview", "get_pb9_ai_loop_confirmation_preview", "get_vast_preferences", "get_vast_host_action_status", "list_bot_logs", "read_bot_log"}:
                     result = await handler(owner, conversation_id, args)
                 elif tool in {"list_config_drafts", "get_config_draft", "create_config_draft", "update_config_draft"}:
                     result = await self._to_thread_uncancellable(handler, owner, args)
@@ -608,7 +626,7 @@ class AICapabilityService:
             elif proposal.status != "awaiting_approval":
                 raise AICapabilityError("Proposal is no longer pending")
             else:
-                if time.time() - proposal.created_at > _PROPOSAL_TTL_SECONDS:
+                if time.time() - proposal.created_at > _proposal_ttl(proposal.action):
                     proposal.status = "expired"
                     self._persist_proposal(proposal)
                     self._persist_history(proposal)
@@ -777,6 +795,10 @@ class AICapabilityService:
                         worker = store.read(worker_id)
                         intent = store.read(worker_id, 'intent.json')
                         if worker.get('rental_state') != 'none' or intent.get('accepted_at'):
+                            return False
+                    for row in store.list():
+                        if ((row.get('approved_start') or {}).get('id') == proposal.id
+                                and row.get('start_dispatch') in {'waiting_capacity', 'waiting_offer', 'starting', 'accepted'}):
                             return False
                     self._complete_journal(journal, {'proposal_id': proposal.id, 'status': 'failed',
                         'action': proposal.action, 'not_started': True, 'error': self._path_free_error(str(error))})
@@ -1044,12 +1066,43 @@ class AICapabilityService:
 
     def _get_backtest_result_config(self, args: dict[str, Any]) -> dict[str, Any]:
         """Read the executed configuration belonging to a listed backtest result."""
-        version = self._version(args)
+        version = self._backtest_version(args)
         resource = self._resource_uri(args.get('resource'), 'backtest', version)
         raw = self._resolve_listed_resource('backtest', version, resource)
         path = str(raw.get('path') or '')
         if not path:
             raise AICapabilityError('Backtest result is unavailable')
+        if args.get('optimizer_source') is True:
+            if version != 'v9':
+                raise AICapabilityError('Optimizer source lookup requires a PB9 backtest')
+            from api import backtest_v9
+            from pb9_optimizer_origin import _cloud_config
+            from pb9_gui_preferences import optimizer_preferences
+            directory = backtest_v9._read_result(path)
+            source = backtest_v9._result_source(directory)
+            gui = source.get('pbgui')
+            origin = gui.get('optimizer_origin') if isinstance(gui, dict) else None
+            try:
+                config = _cloud_config(origin, Path(backtest_v9.PBGDIR) / 'data/vast')
+                gui = config.get('pbgui') or {}
+                preferences = optimizer_preferences(gui)
+            except (ValueError, OSError, KeyError) as exc:
+                raise AICapabilityError('Cannot verify the original PB9 Vast optimizer input. '
+                                        'Do not substitute candidate parameters or global defaults.') from exc
+            runtime = gui.get('optimize_runtime') or {}
+            # Never expose a local seed path or copy an old job identity into a new config.
+            preferences.pop('optimizer_origin', None)
+            if 'scenario_template' in gui:
+                preferences['scenario_template'] = gui['scenario_template']
+            return {'version': version, 'resource': resource, 'optimizer_job_id': origin['job_id'],
+                    'launch_mode': runtime.get('mode'), 'has_seed_source': bool(runtime.get('source')),
+                    'config': self._read_config_projection({**config, 'pbgui': preferences})}
+        if version == 'v9':
+            from api import backtest_v9
+            directory = backtest_v9._read_result(path)
+            config = backtest_v9._result_config_view(backtest_v9._read(
+                backtest_v9._safe(directory, 'config.json'), _MAX_CONFIG_BYTES))
+            return {'version': version, 'resource': resource, 'config': self._read_config_projection(config)}
         if version == 'v8':
             from api.backtest_v8 import get_result_config
         else:
@@ -1611,6 +1664,16 @@ class AICapabilityService:
             )
         ):
             raise AICapabilityError("Invalid page action")
+        if action in {'set_result_filters', 'read_result_filters'}:
+            if page_key not in {'v7_backtest', 'v8_backtest', 'v9_backtest'} or (entity_kind, entity_name) != ('backtest_results', 'results'):
+                raise AICapabilityError("Invalid Backtest results target")
+            if action == 'set_result_filters':
+                try:
+                    value = json.dumps(validate_filter_patch(json.loads(value or '')), separators=(',', ':'))
+                except (ValueError, TypeError, OverflowError) as exc:
+                    raise AICapabilityError("Invalid result filters: " + str(exc)) from exc
+            elif value is not None:
+                raise AICapabilityError("Read result filters takes no value")
         payload = {
             "action": action,
             "entity": {"kind": entity_kind, "name": entity_name},
@@ -1680,18 +1743,34 @@ class AICapabilityService:
                 result_dir, 'balance_and_equity.csv', max_rows=max_points,
                 preferred=('minute', 'timestamp', 'time', 'usd_total_balance', 'usd_total_equity', 'balance', 'equity'),
             )
+        metrics = self._metric_projection(analysis)
+        fills = self._csv_projection(
+            result_dir, "fills.csv", max_rows=max_fills,
+            preferred=("minute", "timestamp", "time", "symbol", "coin", "side", "type", "price", "qty", "pnl", "fee_paid"),
+        )
+        fills['sampling_note'] = ('Rows may be downsampled. When truncated or scan_limit_reached is true, '
+                                  'do not derive full-run counts, mean fill gaps or holding durations from these rows. '
+                                  'Entry fills can include additions to an existing position, not just new positions.')
+        definitions = {}
+        if version == 'v9':
+            for key, label, note in (
+                ('fills_gap_time_weighted_mean_hours', 'Time-weighted mean gap between fills',
+                 'Includes gaps at both backtest-window boundaries; long gaps receive more weight.'),
+                ('position_held_time_weighted_mean_hours', 'Time-weighted mean position holding duration',
+                 'Long holding episodes receive more weight.'),
+            ):
+                if key in metrics:
+                    definitions[key] = {'label': label, 'unit': 'hours', 'aggregation': 'time_weighted_mean',
+                                        'formula': 'sum(duration_hours ** 2) / sum(duration_hours)',
+                                        'interpretation': note + ' This is not an arithmetic mean; retain the time-weighted label.'}
         return {
             "version": version,
             "resource": resource,
             "summary": self._compact_result(raw),
-            "metrics": self._metric_projection(analysis),
+            "metrics": metrics,
+            "metric_definitions": definitions,
             "equity": equity,
-            "fills": self._csv_projection(
-                result_dir,
-                "fills.csv",
-                max_rows=max_fills,
-                preferred=("minute", "timestamp", "time", "symbol", "coin", "side", "type", "price", "qty", "pnl", "fee_paid"),
-            ),
+            "fills": fills,
         }
 
     @staticmethod
@@ -2982,6 +3061,33 @@ class AICapabilityService:
                 'coin_override_files': sorted(overrides), 'suite_enabled': False}}],
         }
         return payload, preview
+
+    async def _propose_pb9_training_baseline(self, owner, conversation_id, args):
+        """Review a local PB9 suite without creating a queue entry."""
+        import ai_pb9_backtests
+        payload, preview = await self._to_thread_uncancellable(ai_pb9_backtests.prepare_training, self, args)
+        return await self._create_custom_proposal(owner, conversation_id, 'queue_backtests',
+                                                  preview['name'], payload, preview)
+
+    async def _get_pb9_training_baseline(self, owner, conversation_id, args):
+        """Only this chat can inspect its approved baseline. Bound the wait for short suites."""
+        import ai_pb9_backtests
+        proposal = await self._owned_proposal(owner, str(args.get('proposal_id') or ''))
+        if (proposal.conversation_id != conversation_id or proposal.action != 'queue_backtests'
+                or proposal.status != 'executed' or (proposal.result or {}).get('kind') != 'training_baseline'):
+            raise AICapabilityError('Approved PB9 training baseline not found')
+        for attempt in range(11):
+            report = await self._to_thread_uncancellable(ai_pb9_backtests.training_report, proposal)
+            if attempt == 10 or not (report['status'] == 'running' or report.get('autostart')):
+                return report
+            await asyncio.sleep(1)
+
+    async def _propose_pb9_backtest_variants(self, owner, conversation_id, args):
+        """Offer one immutable PB9 variant batch without publishing any queue jobs."""
+        import ai_pb9_backtests
+        payload, preview = await self._to_thread_uncancellable(ai_pb9_backtests.prepare, self, args)
+        return await self._create_custom_proposal(owner, conversation_id, 'queue_backtests',
+                                                  preview['name'], payload, preview)
 
     async def _propose_backtest_from_result(self, owner: str, conversation_id: str,
                                           args: dict[str, Any]) -> dict[str, Any]:
@@ -4329,7 +4435,11 @@ class AICapabilityService:
                 from ai_vast_optimizer import checked, execute
                 result = checked(execute, self, proposal)
             elif proposal.action == "queue_backtests":
-                result = self._execute_pareto_backtests(proposal)
+                if (proposal.config or {}).get('version') == 'v9':
+                    import ai_pb9_backtests
+                    result = ai_pb9_backtests.execute(proposal)
+                else:
+                    result = self._execute_pareto_backtests(proposal)
             elif proposal.action == "create_dashboard":
                 result = self._execute_dashboard_create(proposal)
             elif proposal.action == "start_optimize_queue":
@@ -4719,13 +4829,22 @@ class AICapabilityService:
 
     def _cleanup_proposals_unlocked(self) -> None:
         """Drop expired terminal or pending proposal payloads."""
-        expiry = time.time() - _PROPOSAL_TTL_SECONDS
+        now = time.time()
         cutoff = time.time() - _ACTION_RETENTION_SECONDS
         for proposal_id, proposal in list(self.proposals.items()):
-            if proposal.status == "awaiting_approval" and proposal.created_at < expiry:
-                proposal.status = "expired"
-                self._persist_proposal(proposal)
-                self._persist_history(proposal)
+            if proposal.status == "awaiting_approval" and now - proposal.created_at > _proposal_ttl(proposal.action):
+                with advisory_file_lock(self.lock_target):
+                    path = self._owner_path(self.proposal_root, proposal.owner, proposal.id)
+                    if not path.exists():
+                        self.proposals.pop(proposal_id, None)
+                        continue
+                    saved = self._read_private_json(path, self.proposal_root)
+                    if saved.get("status") != "awaiting_approval":
+                        self.proposals.pop(proposal_id, None)
+                        continue
+                    proposal.status = "expired"
+                    self._persist_proposal(proposal, acquire_lock=False)
+                    self._persist_history(proposal)
             if proposal.created_at < cutoff and proposal.status not in {"executing"}:
                 self.proposals.pop(proposal_id, None)
                 with advisory_file_lock(self.lock_target):
@@ -4743,6 +4862,8 @@ class AICapabilityService:
             "preview": copy.deepcopy(proposal.preview),
             "payload_digest": proposal.payload_digest,
             "created_at": proposal.created_at,
+            **({"expires_in_seconds": max(0, proposal.created_at + _proposal_ttl(proposal.action) - time.time())}
+               if proposal.action == "reviewed_config_change" else {}),
         }
 
     def _persist_proposal(self, proposal: ActionProposal, *, acquire_lock: bool = True) -> None:
@@ -4786,7 +4907,7 @@ class AICapabilityService:
                 status = str(payload.get("status") or "")
                 revived = (
                     status == "expired"
-                    and payload.get('action') != 'vast_host_block'
+                    and payload.get('action') not in {'vast_host_block', 'reviewed_config_change'}
                     and time.time() - float(payload.get("created_at") or 0) <= _PROPOSAL_TTL_SECONDS
                 )
                 if revived:
@@ -5216,7 +5337,7 @@ class AICapabilityService:
     def _native_optimizer_specs(specs):
         """Advertise v9 only for tools with an explicit native runtime boundary."""
         allowed = {'list_optimizer_configs', 'get_optimizer_config', 'get_optimizer_metadata',
-                   'list_backtests', 'get_backtest_projection',
+                   'list_backtests', 'get_backtest_projection', 'get_backtest_result_config',
                    'list_optimizer_runs', 'get_optimizer_run_analysis', 'rank_optimizer_run_candidates',
                    'get_pareto_candidate', 'select_pareto_candidates', 'propose_reviewed_config_change',
                    'search_passivbot_docs', 'search_passivbot_source', 'read_passivbot_source'}
@@ -5224,6 +5345,11 @@ class AICapabilityService:
             if spec['name'] in allowed and 'version' in spec.get('schema', {}).get('properties', {}):
                 spec['schema']['properties']['version'] = {'type': 'string', 'enum': ['v7', 'v8', 'v9']}
         native_proposal = next(item for item in specs if item['name'] == 'propose_pb9_optimizer_config')
+        native_proposal['schema']['properties']['additional_configs'] = {
+            'type': 'array', 'minItems': 1, 'maxItems': 9,
+            'items': AICapabilityService._object_schema({'name': {'type': 'string'}, 'config': {'type': 'object'},
+                                          'optimize_changes': {'type': 'object'}}, ['name'])}
+        native_proposal['description'] += ' For multiple new configs use ONE save-only approval. Supply the first name/config and additional_configs, each with name and either a complete config or optimize_changes replacing whole optimize fields of the first input (e.g. complete limits array). Shared scenario_template. No overwrites in batches.'
         native_proposal['schema']['properties']['scenario_template'] = {'type': 'object'}
         native_proposal['description'] += ' Use scenario_template from preview_optimizer_scenario_template for Training/Holdout windows; PBGui preserves excluded Holdout provenance for later validation. A normal Vast run is a separate approval, not an AI Loop.'
         preview = next(item for item in specs if item['name'] == 'preview_pb8_scenario_template')
@@ -5241,16 +5367,19 @@ class AICapabilityService:
         """Return the dynamic model-visible capability catalog."""
         from ai_jev import research_jev_question_schema
         from ai_loop_tools import tool_specs as loop_tool_specs
+        from ai_vps_deploy import TOOL as deploy_tool
         from ai_bot_log_tools import tool_specs as bot_log_tool_specs
         from ai_support_tools import tool_specs as support_tool_specs
         from ai_vast_optimizer import tool_specs as vast_optimizer_specs
         version_schema = {"type": "string", "enum": ["v7", "v8"]}
         return self._native_optimizer_specs([
-            {'name': 'get_vast_optimizer_job', 'description': 'Read one real cloud optimizer job by the job_id returned on approval, matching the current version. Set open_log=true to open its existing shared GUI log on the same PB8/PB9 page. A rental receipt does not prove optimization has started.', 'schema': self._object_schema({'version': {'type': 'string', 'enum': ['v8', 'v9']}, 'job_id': {'type': 'string', 'pattern': '^[0-9a-f]{32}$'}, 'open_log': {'type': 'boolean'}}, ['version', 'job_id'])},
+            {'name': 'get_vast_optimizer_job', 'description': 'Read one PB8/PB9 cloud optimizer and its exact linked worker by the approval job_id. execution_phase distinguishes waiting_capacity, waiting_offer, waiting_handover, provisioning, uploading, optimizing, blocked and terminal states. optimizer_running is true only for the running optimizer; rental_state comes from its worker, while job_status is the original input state. start_error explains blocked/deferred work. Authorized waiting may reuse a compatible GPU after its guard confirms fresh per-job time/budget limits, or rent after a slot is verifiably free. It needs no repeated approval and never exceeds the rental cap. Includes job-specific convergence_config. Set open_log=true to open the shared GUI log.', 'schema': self._object_schema({'version': {'type': 'string', 'enum': ['v8', 'v9']}, 'job_id': {'type': 'string', 'pattern': '^[0-9a-f]{32}$'}, 'open_log': {'type': 'boolean'}}, ['version', 'job_id'])},
             {'name': 'list_optimizer_queue', 'description': 'Read the actual local PB8/PB9 optimizer queue for the current version. Cloud jobs use get_vast_optimizer_job; never substitute a local queue ID for a cloud job.', 'schema': self._object_schema({'version': {'type': 'string', 'enum': ['v8', 'v9']}, 'limit': {'type': 'integer', 'minimum': 1, 'maximum': 100}}, ['version'])},
+            {'name': 'list_vast_optimizer_jobs', 'description': 'Read the real PB8/PB9 cloud optimizer queue with full job IDs, config names, actual linked rental states, capacity and paid-start approval evidence. Use this when page context has shortened IDs. A queued prepared job is not proof of accepted approval: approval.automatic_start distinguishes durable waiting; failed legacy approvals require a new review. When approval.can_reuse_prepared_job is true, propose_vast_optimizer_run with existing_job_id reuses the same queue item without a duplicate. Local reads only; never rents, starts, stops or repairs jobs.', 'schema': self._object_schema({'version': {'type': 'string', 'enum': ['v8', 'v9']}, 'name': {'type': 'string'}, 'limit': {'type': 'integer', 'minimum': 1, 'maximum': 100}, 'offset': {'type': 'integer', 'minimum': 0, 'maximum': 100000}}, ['version'])},
             {'name': 'propose_pb9_optimizer_config', 'description': 'Propose a complete native PB9 optimizer config. Read PB9 template/metadata and current config first. Explicit user review saves only; never starts, queues, rents or changes live bots. Preserve paths and account identity. Use native Global/Portfolio and metric names. For new configs retain Auto/null population and native Auto batch/search cohort unless the user requests fixed GPU sizes. Read the PBGui template rather than pinning the native template population of 128.', 'schema': self._object_schema({'name': {'type': 'string'}, 'config': {'type': 'object'}}, ['name', 'config']), 'effect': 'draft'},
             *loop_tool_specs(),
             *[dict(spec, versions=["v9"], name=spec["name"].replace("ai_loop", "pb9_ai_loop"), description=spec["description"].replace("PB8", "PB9")) for spec in loop_tool_specs() if "ai_loop" in spec["name"]],
+            deploy_tool,
             *bot_log_tool_specs(),
             *support_tool_specs(),
             *vast_optimizer_specs(),
@@ -5332,8 +5461,8 @@ class AICapabilityService:
             },
             {
                 "name": "get_backtest_result_config",
-                "description": "Read the non-secret executed configuration for a backtest result resource returned by list_backtests. Use get_backtest_projection for metrics, equity and fills.",
-                "schema": self._object_schema({"version": version_schema, "resource": {"type": "string", "maxLength": 256}}, ["version", "resource"]),
+                "description": "Read the non-secret executed PB7/PB8/PB9 configuration for an exact backtest result resource from list_backtests or page context. For original PB9 Vast optimizer settings or variants set optimizer_source=true to read the verified original job input, training windows and job convergence instead of the candidate. By default for PB9, reads the historical result snapshot, including Global/Portfolio policy and sparse side overrides, without current-runtime migration. Use this to compare entry distances, sizing and EMA settings before attributing different trade frequency to optimizer goals. Use get_backtest_projection for metrics, equity and sampled fills.",
+                "schema": self._object_schema({"version": version_schema, "optimizer_source": {"type": "boolean"}, "resource": {"type": "string", "maxLength": 256}}, ["version", "resource"]),
                 "effect": "read",
             },
             {
@@ -5537,7 +5666,7 @@ class AICapabilityService:
             },
             {
                 "name": "perform_page_action",
-                "description": "Run one reversible action explicitly advertised in the current PBGui page context for an exact visible entity. Use the page_key, action id, entity_kind, and entity_name exactly as advertised. This only controls existing PBGui UI functions; it cannot execute arbitrary JavaScript or read data for the model.",
+                "description": "Run one reversible action explicitly advertised in the current PBGui page context for an exact visible entity. Use the page_key, action id, entity_kind, and entity_name exactly as advertised. For Backtest Results use set_result_filters on backtest_results/results with JSON value containing period (all/24h/2d/7d/custom), from/to (YYYY-MM-DD inclusive local dates), scope (all/training/holdout/full/other), metrics (max 8 objects: metric, op, value). Example JSON: {\"period\":\"2d\",\"metrics\":[{\"metric\":\"gain\",\"op\":\">\",\"value\":\"5\"}]}. Omitted fields stay unchanged; metrics replaces all numeric rules ([] clears). 2d means rolling 48 hours. Metric keys include gain (factor), drawdown_worst (fraction), sharpe_ratio and adg. read_result_filters takes no value. These actions return compact browser-confirmed filter state and loaded/matched counts (may still be loading). No arbitrary JavaScript.",
                 "schema": self._object_schema(
                     {
                         "page_key": {"type": "string", "maxLength": 128},
@@ -5577,7 +5706,7 @@ class AICapabilityService:
             },
             {
                 "name": "get_backtest_projection",
-                "description": "Read bounded scalar metrics, downsampled equity, and redacted fills from a PB7/PB8/PB9 backtest virtual resource. PB9 reads native NPZ equity; use this tool to inspect the actual curve rather than infer its shape from summary metrics.",
+                "description": "Read bounded scalar metrics, downsampled equity, and sampled redacted fills from a PB7/PB8/PB9 backtest virtual resource. PB9 reads native NPZ equity. Preserve metric_definitions labels: time-weighted means are not arithmetic means. Do not infer full-run counts, average gaps or holding durations from truncated fill samples. Read get_backtest_result_config to explain parameter differences; do not infer curve shape from summary metrics alone.",
                 "schema": self._object_schema(
                     {
                         "version": version_schema,
@@ -5717,6 +5846,37 @@ class AICapabilityService:
                 "effect": "execute",
                 "resources": ["pbgui://optimizer-queue/v8/{opaque-id}"],
                 "versions": ["v8"],
+            },
+            {
+                "name": "propose_pb9_training_baseline",
+                "description": "Review one local CPU PB9 suite using a listed standalone backtest result unchanged and only date-only train_ windows of a saved PB9 optimizer config. No holdout, full-range report or rental. Queue autostart may run it on approval. Optionally give both drawdown_margin and drawdown_cap as fractions for a suggested limit, e.g. 0.03 and 0.15.",
+                "schema": self._object_schema({
+                    "version": {"type": "string", "enum": ["v9"]},
+                    "resource": {"type": "string", "maxLength": 128},
+                    "optimizer_name": {"type": "string", "maxLength": 128},
+                    "drawdown_margin": {"type": "number"}, "drawdown_cap": {"type": "number"}
+                }, ["version", "resource", "optimizer_name"]),
+                "effect": "execute", "versions": ["v9"], "resources": ["pbgui://backtest/v9/{opaque-id}"],
+            },
+            {
+                "name": "get_pb9_training_baseline",
+                "description": "Read this chat's approved local suite by proposal_id. Wait up to 10 seconds for active work. Returns per-window metrics, worst values and optionally min(cap, worst training drawdown + margin).",
+                "schema": self._object_schema({"proposal_id": {"type": "string", "maxLength": 32}}, ["proposal_id"]),
+                "effect": "read", "versions": ["v9"], "resources": [],
+            },
+            {
+                "name": "propose_pb9_backtest_variants",
+                "description": "Propose independent local PB9 backtests from a listed single result. Read get_backtest_result_config first. Each variant changes exactly one existing numeric bot.global/long/short strategy, risk or entry_cooldown field via a full dotted path. Preserve dates, exchanges and bounds. Show out-of-bound warnings. One approval queues all variants and may autostart them. Compare with the original on completion.",
+                "schema": self._object_schema({
+                    "version": {"type": "string", "enum": ["v9"]},
+                    "resource": {"type": "string", "maxLength": 128},
+                    "variants": {"type": "array", "minItems": 1, "maxItems": 12,
+                                 "items": self._object_schema({
+                                     "path": {"type": "string", "maxLength": 180},
+                                     "value": {"type": "number"}}, ["path", "value"])}
+                }, ["version", "resource", "variants"]),
+                "effect": "execute", "versions": ["v9"],
+                "resources": ["pbgui://backtest/v9/{opaque-id}"],
             },
             {
                 "name": "propose_backtest_from_result",

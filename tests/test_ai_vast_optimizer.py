@@ -22,7 +22,7 @@ def cloud(tmp_path, monkeypatch, request):
     from vast_direction_fixtures import direction_config
     service = AICapabilityService(tmp_path / 'ai')
     queue = CloudQueue(JobStore(tmp_path / 'vast'))
-    settings = RentalPreferences(gpu_name='RTX 3060', max_price=.3, budget=5, hours=24).model_dump()
+    settings = RentalPreferences(gpu_name='RTX 3060', max_price=.3, budget=5, hours=24, max_rentals=2).model_dump()
     queue.update(gpu_preferences=settings)
     source = direction_config()
     if version == 'v9':
@@ -78,6 +78,7 @@ def cloud(tmp_path, monkeypatch, request):
 
     monkeypatch.setattr(queue.store, 'prepare', prepare)
     monkeypatch.setattr(vast_pool, 'select_offer', select)
+    monkeypatch.setattr(vast_pool, 'launch_pool', lambda *args: None)
     monkeypatch.setattr(queue, 'start', start)
     return service, queue, current, calls
 
@@ -137,6 +138,216 @@ def test_normal_vast_run_approval_and_recovery_are_scoped_and_idempotent(cloud, 
 
 
 @pytest.mark.parametrize('cloud', ['v8', 'v9'], indirect=True)
+def test_busy_capacity_preview_approval_and_tools_report_durable_wait(cloud):
+    """The real AI approval journal accepts DD40 while DD30/DD35 occupy both slots."""
+    from test_vast_pool import add_row
+    from vast_pool import pool_step
+    service, queue, current, calls = cloud
+    version = 'v9' if str(current['source'].get('config_version', '')).startswith('v9.') else 'v8'
+    dd30, dd35 = add_row(queue, 1, worker=True), add_row(queue, 2, worker=True)
+
+    async def scenario():
+        """Persist approval, recover it once, then advance the inert scheduler."""
+        created = await capability.propose(service, 'a' * 32, 'b' * 32, {
+            'name': 'hype_dd40', 'version': version, 'stop_when_no_improvement': True})
+        preview = created['preview']
+        assert preview['may_start_immediately'] is False
+        assert preview['rental_capacity'] == {'active_or_pending_rentals': 2, 'max_rentals': 2}
+        assert 'start automatically' in preview['start_policy']
+        proposal = service.proposals[created['proposal_id']]
+        receipt = await service.approve('a' * 32, proposal.id, proposal.payload_digest, 'b' * 32)
+        assert receipt['status'] == 'executed' and receipt['automatic_start'] is True
+        assert receipt['execution_phase'] == 'waiting_capacity' and receipt['worker_id'] is None
+        assert [call[0] for call in calls] == ['prepare']
+        assert capability.execute(service, proposal) == receipt
+        shown = capability.read_job(service, {'version': version, 'job_id': receipt['job_id']})
+        assert shown['status'] == 'waiting_capacity' and shown['job_status'] == 'ready'
+        assert shown['rental_state'] == 'none' and shown['optimizer_running'] is False
+        queue.store.update(dd30, rental_state='deletion_verified')
+        worker = pool_step(queue)
+        assert worker['rental_state'] == 'creation_pending'
+        shown = capability.read_job(service, {'version': version, 'job_id': receipt['job_id']})
+        assert shown['status'] == 'provisioning' and shown['rental_state'] == 'creation_pending'
+        assert shown['optimizer_running'] is False
+        queue.store.update(receipt['job_id'], status='running', lease_id=worker['id'])
+        shown = capability.read_job(service, {'version': version, 'job_id': receipt['job_id']})
+        assert shown['status'] == 'optimizing' and shown['optimizer_running'] is True
+        assert queue.store.read(dd35)['rental_state'] == 'creation_pending'
+        assert [call[0] for call in calls] == ['prepare', 'offer', 'rent']
+        await service.shutdown()
+
+    asyncio.run(scenario())
+
+
+def legacy_prepared_job(cloud):
+    """Create an isolated older failed approval and its still-unpaid frozen input."""
+    import uuid
+    from vast_jobs import IMAGE, REVISION, write_json
+    from secure_files import ensure_private_directory
+    service, queue, current, calls = cloud
+    old = 'e' * 32
+    identifier = uuid.uuid5(uuid.NAMESPACE_URL, 'pbgui-vast-input:' + old).hex
+    row = {'id': identifier, 'config_name': 'hype', 'status': 'ready', 'rental_state': 'none',
+           'iterations': 20_000_000, 'workers': 21, 'auto_cpu_workers': True, 'use_adg': False,
+           'operation_id': old, 'rental_authorization_id': old, 'created_at': 1}
+    if str(current['source'].get('config_version', '')).startswith('v9.'):
+        row['runtime'] = 'pb9'
+    queue.store.publish(row, intent={'image': IMAGE, 'pb8_revision': REVISION,
+                                    'source_config_sha256': current['digest']})
+    folder = ensure_private_directory(queue.store.directory(identifier) / 'input')
+    write_json(folder / 'optimize.json', current['source'])
+    service._write_private_json(service.journal_root / (old + '.json'), {
+        'proposal_id': old, 'owner': 'a' * 32, 'action': 'run_vast_optimizer', 'name': 'hype',
+        'phase': 'completed', 'result': {'status': 'failed', 'not_started': True,
+                                        'error': 'Finish the existing rental and cleanup first'}})
+    return identifier
+
+
+@pytest.mark.parametrize('cloud', ['v8', 'v9'], indirect=True)
+def test_cloud_listing_finds_full_id_and_explains_failed_legacy_approval_without_writes(cloud):
+    """No shortened GUI ID or absent start_error can hide an old failed approval."""
+    service, queue, _, calls = cloud
+    identifier = legacy_prepared_job(cloud)
+    version = 'v9' if queue.store.read(identifier).get('runtime') == 'pb9' else 'v8'
+    before = {str(path.relative_to(queue.root)): path.read_bytes()
+              for path in queue.root.rglob('*.json')}
+
+    async def scenario():
+        """Use actual provider dispatch and owner-scoped journal projection."""
+        result = await service.dispatch('a' * 32, 'b' * 32, 'list_vast_optimizer_jobs', {'version': version})
+        assert result['total'] == 1 and result['items'][0]['id'] == identifier
+        shown = result['items'][0]
+        assert shown['status'] == 'approval_required'
+        assert shown['approval']['state'] == 'failed'
+        assert shown['approval']['automatic_start'] is False
+        assert shown['approval']['can_reuse_prepared_job'] is True
+        assert 'Finish the existing rental' in shown['start_error']
+        other = await service.dispatch('c' * 32, 'd' * 32, 'get_vast_optimizer_job',
+                                       {'version': version, 'job_id': identifier})
+        assert other['approval']['state'] == 'previous_start_unconfirmed'
+        assert 'Finish the existing rental' not in other['start_error']
+        empty = await service.dispatch('a' * 32, 'b' * 32, 'list_vast_optimizer_jobs',
+                                       {'version': version, 'offset': 1})
+        assert empty['total'] == 1 and empty['items'] == []
+        await service.shutdown()
+
+    asyncio.run(scenario())
+    assert calls == []
+    assert before == {str(path.relative_to(queue.root)): path.read_bytes()
+                      for path in queue.root.rglob('*.json')}
+
+
+@pytest.mark.parametrize('cloud', ['v8', 'v9'], indirect=True)
+def test_new_approval_reuses_exact_legacy_job_and_waits_without_duplicate_preparation(cloud):
+    """A failed old DD40 needs new consent, while its prepared input remains the same job."""
+    from test_vast_pool import add_row
+    from vast_pool import pool_step
+    service, queue, _, calls = cloud
+    identifier = legacy_prepared_job(cloud)
+    from vast_queue import single_job_worker_id
+    old_authorization = queue.store.read(identifier)['rental_authorization_id']
+    old_reservation = single_job_worker_id(old_authorization)
+    queue.store.publish({'id': old_reservation, 'kind': 'worker', 'status': 'ready', 'rental_state': 'none'},
+                        intent={'job_authorization': {'id': old_authorization, 'job_id': identifier}})
+    version = 'v9' if queue.store.read(identifier).get('runtime') == 'pb9' else 'v8'
+    first = add_row(queue, 1, worker=True)
+    add_row(queue, 2, worker=True)
+    input_before = (queue.store.directory(identifier) / 'input/optimize.json').read_bytes()
+
+    async def scenario():
+        """Review, approve, reconstruct, repeat and finally free one mocked slot."""
+        args = {'name': 'hype', 'version': version, 'existing_job_id': identifier,
+                'stop_when_no_improvement': True, 'convergence_min_exact': 32768,
+                'convergence_patience': 32768, 'convergence_tolerance_pct': .2}
+        created = await service.dispatch('a' * 32, 'b' * 32, 'propose_vast_optimizer_run', args)
+        assert created['preview']['job_id'] == identifier
+        assert created['preview']['reuses_prepared_job'] is True
+        assert created['preview']['creates_new_job'] is False
+        assert calls == [] and not queue.store.read(identifier).get('approved_start')
+        proposal = service.proposals[created['proposal_id']]
+        receipt = await service.approve('a' * 32, proposal.id, proposal.payload_digest, 'b' * 32)
+        assert receipt['job_id'] == identifier and receipt['execution_phase'] == 'waiting_capacity'
+        assert capability.execute(service, proposal) == receipt
+        assert len([row for row in queue.store.list() if row.get('kind') != 'worker']) == 1
+        assert calls == []
+        assert queue.waiting(authorization_id=old_authorization) == []
+        assert queue.store.read(old_reservation)['rental_state'] == 'none'
+        queue.store.update(first, rental_state='deletion_verified')
+        worker = pool_step(queue)
+        assert worker['rental_state'] == 'creation_pending'
+        scope = queue.store.read(worker['id'], 'intent.json')['job_authorization']
+        assert scope['job_id'] == identifier and scope['convergence']['convergence_patience'] == 32768
+        assert [call[0] for call in calls] == ['offer', 'rent']
+        assert (queue.store.directory(identifier) / 'input/optimize.json').read_bytes() == input_before
+        with pytest.raises(AICapabilityError):
+            await service.dispatch('a' * 32, 'f' * 32, 'propose_vast_optimizer_run', args)
+        await service.shutdown()
+
+    asyncio.run(scenario())
+
+
+def test_two_reviews_for_same_legacy_input_cannot_authorize_two_starts(cloud):
+    """Separate proposal identities compete for one prepared input, without duplicate jobs."""
+    from test_vast_pool import add_row
+    service, queue, _, calls = cloud
+    identifier = legacy_prepared_job(cloud)
+    add_row(queue, 1, worker=True)
+    add_row(queue, 2, worker=True)
+
+    async def scenario():
+        """Review twice before accepting either, then reject the stale second consent."""
+        args = {'name': 'hype', 'version': 'v8', 'existing_job_id': identifier,
+                'stop_when_no_improvement': True}
+        first = await capability.propose(service, 'a' * 32, 'b' * 32, args)
+        second = await capability.propose(service, 'a' * 32, 'c' * 32, args)
+        one, two = service.proposals[first['proposal_id']], service.proposals[second['proposal_id']]
+        receipt = await service.approve('a' * 32, one.id, one.payload_digest, 'b' * 32)
+        assert receipt['execution_phase'] == 'waiting_capacity'
+        with pytest.raises(AICapabilityError, match='another approval'):
+            await service.approve('a' * 32, two.id, two.payload_digest, 'c' * 32)
+        assert queue.store.read(identifier)['rental_authorization_id'] == one.id
+        assert len([row for row in queue.store.list() if row.get('kind') != 'worker']) == 1
+        assert calls == []
+        await service.shutdown()
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize('changed', ['input', 'authorization', 'stop', 'lease', 'source'])
+def test_reuse_approval_rejects_changed_prepared_input_or_ownership(cloud, changed):
+    """No new authority is persisted when the exact reviewed existing input changes."""
+    from vast_jobs import write_json
+    service, queue, current, calls = cloud
+    identifier = legacy_prepared_job(cloud)
+
+    async def scenario():
+        """Change one bound dependency after the no-write review."""
+        created = await capability.propose(service, 'a' * 32, 'b' * 32, {
+            'name': 'hype', 'version': 'v8', 'existing_job_id': identifier,
+            'stop_when_no_improvement': True})
+        if changed == 'input':
+            config = queue.store.read(identifier, 'input/optimize.json')
+            config['backtest']['start_date'] = '2025-01-01'
+            write_json(queue.store.directory(identifier) / 'input/optimize.json', config)
+        elif changed == 'authorization':
+            queue.store.update(identifier, rental_authorization_id='f' * 32)
+        elif changed == 'stop':
+            queue.store.control(identifier, 'stop')
+        elif changed == 'lease':
+            queue.store.update(identifier, lease_id='f' * 32)
+        else:
+            current['digest'] = 'f' * 64
+        proposal = service.proposals[created['proposal_id']]
+        with pytest.raises(AICapabilityError):
+            await service.approve('a' * 32, proposal.id, proposal.payload_digest, 'b' * 32)
+        assert not queue.store.read(identifier).get('approved_start')
+        assert len(queue.store.list()) == 1 and calls == []
+        await service.shutdown()
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize('cloud', ['v8', 'v9'], indirect=True)
 @pytest.mark.parametrize('stop', [True, False])
 def test_stagnation_launch_uses_reviewed_ceiling_instead_of_small_saved_limit(cloud, stop):
     """The approved ceiling reaches preparation without changing saved input or rental limits."""
@@ -189,6 +400,89 @@ def test_legacy_approved_stagnation_run_keeps_original_iteration_limit(cloud):
     assert calls[0][2] == 2048
     assert queue.store.read(receipt['job_id'])['iterations'] == 2048
     asyncio.run(service.shutdown())
+
+
+@pytest.mark.parametrize('cloud', ['v8', 'v9'], indirect=True)
+def test_job_convergence_overrides_reach_approved_rental_without_shared_changes(cloud):
+    """Separate approvals freeze different detector settings even with legacy shared values."""
+    service, queue, current, calls = cloud
+    version = 'v9' if str(current['source'].get('config_version', '')).startswith('v9.') else 'v8'
+    saved = {**capability.DEFAULTS, 'convergence_tolerance_pct': 0.4}
+    queue.update(gpu_preferences={**queue.read()['gpu_preferences'], **saved},
+                 **({'pb9_convergence_preferences': saved} if version == 'v9' else {}))
+    before = queue.read()
+    source = copy.deepcopy(current['source'])
+
+    async def scenario():
+        """Create two independent reviews, approve both, then recover without a second rental."""
+        for index, patience in enumerate((32768, 65536)):
+            expected = {'convergence_enabled': True, 'convergence_min_exact': 32768,
+                        'convergence_patience': patience, 'convergence_tolerance_pct': 0.2}
+            created = await service.dispatch('a' * 32, str(index + 1) * 32,
+                                             'propose_vast_optimizer_run', {
+                'name': 'hype', 'version': version, 'stop_when_no_improvement': True,
+                **{key: value for key, value in expected.items() if key != 'convergence_enabled'}})
+            assert created['preview']['convergence'] == expected
+            proposal = service.proposals[created['proposal_id']]
+            assert proposal.config['settings']['convergence_patience'] == 512
+            assert proposal.config['convergence'] == expected
+            receipt = await service.approve('a' * 32, proposal.id, proposal.payload_digest,
+                                             str(index + 1) * 32)
+            authorization = queue.store.read(receipt['worker_id'], 'intent.json')['job_authorization']
+            assert authorization['convergence'] == expected
+            assert authorization['budget'] == 5 and authorization['hours'] == 24
+            assert capability.execute(service, proposal) == receipt
+            assert queue.read() == before
+            assert current['source'] == source
+        assert [row[0] for row in calls].count('rent') == 2
+        await service.shutdown()
+
+    asyncio.run(scenario())
+
+
+def test_partial_convergence_override_keeps_other_saved_values(cloud):
+    """One job field does not reset the remaining saved detector preferences."""
+    service, queue, current, calls = cloud
+    queue.update(gpu_preferences={**queue.read()['gpu_preferences'],
+                                 'convergence_min_exact': 4096, 'convergence_tolerance_pct': 0.7})
+
+    async def scenario():
+        """Review only; no preparation or rental is permitted."""
+        created = await service.dispatch('a' * 32, 'b' * 32, 'propose_vast_optimizer_run', {
+            'name': 'hype', 'version': 'v8', 'stop_when_no_improvement': False,
+            'convergence_patience': 8192})
+        assert created['preview']['convergence'] == {
+            'convergence_enabled': False, 'convergence_min_exact': 4096,
+            'convergence_patience': 8192, 'convergence_tolerance_pct': 0.7}
+        assert calls == [] and queue.store.list() == []
+        await service.shutdown()
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize('key,value', [
+    ('convergence_min_exact', 255), ('convergence_min_exact', True),
+    ('convergence_min_exact', '32768'), ('convergence_min_exact', 32768.0),
+    ('convergence_patience', 127), ('convergence_patience', 10_000_001),
+    ('convergence_patience', None), ('convergence_tolerance_pct', 0),
+    ('convergence_tolerance_pct', 10.1), ('convergence_tolerance_pct', float('nan')),
+    ('convergence_tolerance_pct', float('inf')), ('convergence_tolerance_pct', False),
+])
+def test_invalid_job_convergence_never_creates_a_review_or_rental(cloud, key, value):
+    """Strict native bounds reject malformed values before expensive input preparation."""
+    service, queue, current, calls = cloud
+
+    async def scenario():
+        """Exercise direct capability validation as well as the provider schema."""
+        before = queue.read()
+        with pytest.raises(AICapabilityError, match=key):
+            await capability.propose(service, 'a' * 32, 'b' * 32, {
+                'name': 'hype', 'version': 'v8', 'stop_when_no_improvement': True, key: value})
+        assert not service.proposals and calls == [] and queue.store.list() == []
+        assert queue.read() == before
+        await service.shutdown()
+
+    asyncio.run(scenario())
 
 
 @pytest.mark.parametrize('changed', ['source', 'settings', 'account', 'new_pause'])
@@ -305,3 +599,25 @@ def test_failed_local_action_retires_only_with_no_launch_evidence(cloud, tmp_pat
     monkeypatch.setattr(optimize_v8, '_read_runner_state', lambda key: {'status': 'running'} if evidence == 'runner' else None)
     assert service._retire_unstarted_optimizer_journal(proposal, RuntimeError('prelaunch failed')) == (evidence == 'unstarted')
     assert bool(restart_block_reason(service.root)) == (evidence != 'unstarted')
+
+
+@pytest.mark.parametrize('cloud', ['v9'], indirect=True)
+def test_original_pb9_stopping_controls_survive_native_preparation(cloud, monkeypatch):
+    """A copied job keeps its controls even when native preparation drops GUI metadata."""
+    service, queue, current, calls = cloud
+    queue.update(pb9_convergence_preferences=dict(capability.DEFAULTS))
+    controls = dict(convergence_enabled=True, convergence_min_exact=32768,
+                    convergence_patience=32768, convergence_tolerance_pct=0.2)
+    current['source'].setdefault('pbgui', {})['optimize_runtime'] = {'convergence_config': controls}
+    monkeypatch.setattr(service, '_validate_optimizer_config', lambda version, name, config:
+                        {key: value for key, value in config.items() if key != 'pbgui'})
+
+    async def scenario():
+        """Preview the controls without creating any provider resources."""
+        created = await service.dispatch('a' * 32, 'b' * 32, 'propose_vast_optimizer_run', {
+            'name': 'hype', 'version': 'v9', 'stop_when_no_improvement': True})
+        assert created['preview']['convergence'] == controls
+        assert calls == [] and queue.store.list() == []
+        await service.shutdown()
+
+    asyncio.run(scenario())

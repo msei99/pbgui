@@ -248,23 +248,151 @@ def test_remote_reader_executes_the_identical_self_contained_function(tmp_path):
     _write(root / 'output/optimize_results/run/all_results.bin', [_record()] * 1024)
     connection = object.__new__(WorkerConnection)
     connection.remote_root = str(root)
+    connection.store = JobStore(tmp_path / 'store')
+    connection.directory = connection.store.root / 'jobs' / ('a' * 32)
+    connection.directory.mkdir(parents=True)
+    connection.lease_id = 'b' * 32
     def command(value, **kwargs):
         """Replace only the remote interpreter with the test environment's Python."""
         argv = shlex.split(value)
         return subprocess.run([sys.executable, *argv[1:]], check=True,
-                              capture_output=True, timeout=kwargs['timeout']).stdout
+                              input=kwargs['stdin'].read(), capture_output=True, timeout=kwargs['timeout']).stdout
     connection.command = command
-    assert connection.native_convergence_snapshot() == {
+    result = connection.native_convergence_snapshot()
+    assert {key: result[key] for key in ('basis', 'exact_completed', 'points')} == {
         'basis': 'native_records_v1', 'exact_completed': 1024, 'points': [[1., 1.]]}
+    assert result['scan']['complete']
+    cache = connection.directory / 'native-convergence-checkpoint.json'
+    assert cache.stat().st_mode & 0o777 == 0o600
+    with (root / 'output/optimize_results/run/all_results.bin').open('ab') as stream:
+        stream.write(msgpack.packb(_record((.5, .5))))
+    # A new connection reuses only this job/lease's saved record boundary.
+    recovered = object.__new__(WorkerConnection)
+    recovered.__dict__.update(connection.__dict__)
+    later = recovered.native_convergence_snapshot()
+    assert later['exact_completed'] == 1025 and later['points'] == [[.5, .5]]
+    assert later['source_id'] == result['source_id']
 
 
 @pytest.mark.parametrize('payload', [[], {'basis': 'native_records_v1', 'exact_completed': True, 'points': []},
     {'basis': 'other', 'exact_completed': 1024, 'points': []},
     {'basis': 'native_records_v1', 'exact_completed': 1024, 'points': [[math.inf]]}])
-def test_remote_proof_validation_rejects_invalid_evidence(payload):
+def test_remote_proof_validation_rejects_invalid_evidence(payload, tmp_path):
     """Untrusted command output cannot select the old loose-counter protocol."""
     connection = object.__new__(WorkerConnection)
+    connection.store = JobStore(tmp_path)
+    connection.directory = tmp_path
+    connection.lease_id = 'b' * 32
     connection.remote_root = '/work/pbgui/jobs/' + 'a' * 32
     connection.command = lambda *_a, **_kw: json.dumps(payload).encode()
     with pytest.raises(VastError, match='coherent'):
         connection.native_convergence_snapshot()
+
+
+def test_incremental_prefix_recovers_diffs_and_only_reads_new_bytes(tmp_path, monkeypatch):
+    """Bounded backfill equals the full reader and restart does not rescan old records."""
+    import os
+    path = tmp_path / 'records.bin'
+    _write(path, [_record()] + [{'metrics': {'unpenalized_objectives': [.9, .8]}}] * 100)
+    expected = native_result_snapshot(path)
+    checkpoint = None
+    offsets = []
+    for _ in range(30):
+        proof = native_result_snapshot(path, checkpoint, incremental=True, max_bytes=300)
+        checkpoint = proof['checkpoint']
+        offsets.append(checkpoint['offset'])
+        if proof['scan']['complete']:
+            break
+    assert proof['scan']['complete'] and len(offsets) > 1
+    assert offsets == sorted(set(offsets))
+    assert {key: proof[key] for key in expected} == expected
+    read = os.read
+    sizes = []
+
+    def track(fd, size):
+        """Count file-body reads; checkpoint anchors use bounded pread separately."""
+        block = read(fd, size)
+        sizes.append(len(block))
+        return block
+
+    monkeypatch.setattr(os, 'read', track)
+    assert native_result_snapshot(path, checkpoint, incremental=True)['exact_completed'] == 101
+    assert sizes == []
+    appended = msgpack.packb({'metrics': {'unpenalized_objectives': [.4, .4]}})
+    with path.open('ab') as stream:
+        stream.write(appended)
+    later = native_result_snapshot(path, checkpoint, incremental=True)
+    assert sum(sizes) == len(appended)
+    assert later['points'] == [[.4, .4]] and later['exact_completed'] == 102
+
+
+def test_checkpoint_access_never_recreates_a_deleted_job_directory(tmp_path):
+    """A concurrent cleanup invalidates the read rather than reviving the removed job."""
+    connection = object.__new__(WorkerConnection)
+    connection.store = JobStore(tmp_path)
+    connection.directory = tmp_path / 'deleted-job'
+    connection.lease_id = 'a' * 32
+    connection.remote_root = '/work/pbgui/jobs/' + 'b' * 32
+    connection.command = lambda *args, **kwargs: pytest.fail('Deleted job reached SSH')
+    with pytest.raises((OSError, VastError)):
+        connection.native_convergence_snapshot()
+    assert not connection.directory.exists()
+
+
+def test_incremental_incomplete_tail_is_replayed_once_complete(tmp_path):
+    """The saved boundary never includes a partially decoded native record."""
+    path = tmp_path / 'records.bin'
+    _write(path, [_record()])
+    boundary = path.stat().st_size
+    tail = msgpack.packb({'metrics': {'unpenalized_objectives': [.2, .2]}})
+    with path.open('ab') as stream:
+        stream.write(tail[:7])
+    first = native_result_snapshot(path, incremental=True)
+    assert first['scan']['complete'] and first['checkpoint']['offset'] == boundary
+    with path.open('ab') as stream:
+        stream.write(tail[7:])
+    later = native_result_snapshot(path, first['checkpoint'], incremental=True)
+    assert later['points'] == [[.2, .2]] and later['exact_completed'] == 2
+
+
+@pytest.mark.parametrize('change', ['replace', 'truncate', 'rewrite'])
+def test_source_changes_start_new_epoch_without_reusing_old_front(tmp_path, change):
+    """Identity, shrinkage and anchor edits reset both the stream and its patience epoch."""
+    path = tmp_path / 'records.bin'
+    _write(path, [_record()] * 20)
+    first = native_result_snapshot(path, incremental=True)
+    if change == 'replace':
+        path.unlink()
+    _write(path, [_record((.5, .5))] * (20 if change == 'rewrite' else 2))
+    later = native_result_snapshot(path, first['checkpoint'], incremental=True)
+    assert later['exact_completed'] == (20 if change == 'rewrite' else 2)
+    assert later['points'] == [[.5, .5]]
+    assert later['source_id'] != first['source_id']
+
+
+def test_time_budget_retains_progress_instead_of_throwing_it_away(tmp_path, monkeypatch):
+    """A slow record scan can continue on the next poll at its last complete record."""
+    import itertools
+    import time
+    path = tmp_path / 'records.bin'
+    _write(path, [_record()] * 20)
+    real = time.monotonic
+    clock = itertools.count(0, .1)
+    monkeypatch.setattr(time, 'monotonic', lambda: next(clock))
+    first = native_result_snapshot(path, incremental=True, max_seconds=.25)
+    assert not first['scan']['complete'] and first['exact_completed'] == 1
+    monkeypatch.setattr(time, 'monotonic', real)
+    later = native_result_snapshot(path, first['checkpoint'], incremental=True)
+    assert later['scan']['complete'] and later['exact_completed'] == 20
+
+
+def test_new_result_source_cannot_inherit_old_stagnation_clock(tmp_path, monkeypatch):
+    """A reset file or lost cache establishes a new baseline instead of stopping immediately."""
+    store, identifier, _ = _job(tmp_path, monkeypatch)
+    assert not observe_points(store, identifier, [[1, 1]], 1024,
+                              snapshot_basis='native_records_v1', source_id='a' * 32)
+    assert not observe_points(store, identifier, [[1, 1]], 2048,
+                              snapshot_basis='native_records_v1', source_id='b' * 32)
+    assert store.read(identifier)['convergence']['last_improvement_exact'] == 2048
+    assert observe_points(store, identifier, [[1, 1]], 2560,
+                          snapshot_basis='native_records_v1', source_id='b' * 32)

@@ -7,10 +7,11 @@
 <title>PBGui — %%BACKTEST_LABEL%% Backtest</title>
 <script src="/app/plotly.min.js?v=1"></script>
 <link rel="stylesheet" href="/app/css/modals_shared.css?v=3">
-<script src="/app/js/backtest_shell.js?v=5"></script>
-<script src="/app/js/backtest_editor_adapter.js?v=22"></script>
-<script src="/app/js/backtest_v9_editor.js?v=24"></script>
-<script src="/app/js/backtest_v9_migration.js?v=4" defer></script>
+<script src="/app/js/backtest_shell.js?v=7"></script>
+<script src="/app/js/backtest_editor_adapter.js?v=23"></script>
+<script src="/app/js/backtest_v9_editor.js?v=25"></script>
+<script src="/app/js/backtest_result_filters.js?v=4"></script>
+<script src="/app/js/backtest_v9_migration.js?v=5" defer></script>
 <script src="/app/js/backtest_advanced_fields.js?v=2"></script>
   <link rel="stylesheet" href="/app/css/sidebar.css?v=6">
   <link rel="stylesheet" href="/app/css/sidebar_controls.css?v=2">
@@ -726,6 +727,7 @@ textarea.json-invalid:focus {
 </style>
 <link rel="stylesheet" href="/app/css/metadata_fields.css?v=2">
 <link rel="stylesheet" href="/app/css/backtest_shell.css?v=9">
+<link rel="stylesheet" href="/app/css/backtest_result_filters.css?v=2">
 <link rel="stylesheet" href="/app/css/pb8_parameter_help.css?v=1">
 <script src="/app/js/date_overwrite.js?v=2"></script>
 <script defer src="/app/js/pb8_parameter_help.js?v=6"></script>
@@ -930,6 +932,7 @@ textarea.json-invalid:focus {
             <option value="">All configs</option>
           </select>
           <input type="text" id="results-filter" class="sb-input" style="max-width:200px" placeholder="Search name…" oninput="renderResults()">
+          <div id="results-advanced-filters" aria-label="Result filters"></div>
           <span id="results-count-label" class="results-count-label"></span>
           <span style="flex:1"></span>
           <button class="act-btn" onclick="selectAllResults()" title="Select all visible rows">Select All</button>
@@ -1146,6 +1149,7 @@ var settings    = { autostart: false, cpu: 1, cpu_max: null, hsl_signal_modes: [
 var settingsLoadPromise = null;
 var settingsModalDirty = false;
 var currentPanel = 'configs';
+var rebacktestRequest = 0;
 var _pendingResultFilter = '';  /* config name to pre-filter when next loadResults runs */
 var _pendingMigrationReviewDraft = null;
 var _pendingMigrationReport = null;
@@ -1167,7 +1171,7 @@ var _resultMetricsLoadError = '';
 var _resultMetricsState = { mode: 'default', selected: [], available: [], loading: false, loaded: false, error: '' };
 var ws = null;
 var BACKTEST_VIEW_STATE_KEY = 'pbgui:' + backtestEditorAdapter.version + '_backtest:view_state';
-var AI_BACKTEST_COMPARE_KEY = 'pbgui:ai:backtest_compare:v1';
+var AI_BACKTEST_COMPARE_KEY = 'pbgui:ai:backtest_compare:v1' + (backtestEditorAdapter.version === 'v9' ? ':v9' : '');
 var aiQueueCompareRequest = null;
 var aiQueueCompareOpening = false;
 var aiQueueCompareRetryCount = 0;
@@ -1786,6 +1790,7 @@ function persistBacktestViewState() {
    ════════════════════════════════════════════════ */
 function selectPanel(id, opts) {
   opts = opts || {};
+  if (currentPanel !== id) rebacktestRequest++;
   if (id !== 'optimize-preset' && currentPanel === 'optimize-preset') {
     window.PBGuiOptimizePresetBuilder.close(true);
     _backtestPresetState = null;
@@ -1798,6 +1803,8 @@ function selectPanel(id, opts) {
   }
   if(currentPanel==='results'&&id!=='results'){cancelBacktestReads();_resultsLoadGeneration++;}
   currentPanel = id;
+  if (id === 'queue' && backtestEditorAdapter.version === 'v9' && aiQueueCompareRequest)
+    Promise.resolve().then(maybeOpenAIQueueCompare);
   if (window.PBGuiBacktestV9 && window.PBGuiBacktestV9.active()) {
     var destination = new URL(window.location.href);destination.searchParams.set('panel', id);
     if (id !== 'configs') destination.searchParams.delete('config');
@@ -2061,7 +2068,7 @@ function renderConfigs() {
     if (backtestEditorAdapter.isV8 && !backtestEditorAdapter.isV9) convertAction += '<button class="act-btn" data-migrate-pb9="config" data-config-name="' + esc(c.name) + '" title="Open as PB9 Backtest">V9</button> ';
     if (backtestEditorAdapter.isV9) convertAction += '<button class="act-btn" data-migrate-pb9="config" data-source-generation="pb9" data-config-name="' + esc(c.name) + '">Migrate</button> ';
     html += '<tr data-name="' + esc(c.name) + '">' +
-      '<td title="' + esc(c.config_error || c.name) + '">' + esc(c.name) + (c.invalid ? ' — Incompatible PB9 config; delete and recreate' : '') + '</td>' +
+      '<td title="' + esc(c.config_error || c.name) + '">' + esc(c.name) + (c.invalid ? ' — Old PB9 risk layout · use Migrate to review a copy' : '') + '</td>' +
       '<td>' + esc(Array.isArray(c.exchanges) ? c.exchanges.join(', ') : c.exchanges) + '</td>' +
       ((backtestEditorAdapter.isV8 || backtestEditorAdapter.metadataDriven) ? '<td>' + esc(c.strategy || '-') + '</td>' : '') +
       '<td>' + c.coins + '</td>' +
@@ -2373,6 +2380,7 @@ window.addEventListener('pagehide', captureBacktestDraftForRefresh);
 
 function goEditorResults() {
   closeEditor();
+  if (window.backtestResultFilters) window.backtestResultFilters.reset(false);
   _pendingResultFilter = '';
   var textFilter = document.getElementById('results-filter');
   var configFilter = document.getElementById('results-config-filter');
@@ -2893,7 +2901,7 @@ async function openInitialBacktestQueueDraftFromUrl() {
 
 var _loopEvaluationComparison = {key:'',paths:[],signature:''};
 function loopEvaluationSelection(url) {
-  if (!backtestEditorAdapter.isV8) return null;
+  if (!backtestEditorAdapter.isV8 && backtestEditorAdapter.version !== 'v9') return null;
   url = url || new URL(window.location.href);
   var run=url.searchParams.get('result_loop'),kind=url.searchParams.get('result_evaluation');
   if (!/^[0-9a-f]{32}$/.test(run||'') || !['observer_holdout','observer_full_range','selected'].includes(kind) || (url.hash && url.hash!=='#results')) return null;
@@ -2935,13 +2943,14 @@ window.addEventListener('pagehide',saveLoopEvaluationSelection);
 
 async function loadLoopEvaluationResults(selection, filterName, options) {
   var resultsStarted=performance.now();
+  var runtime=backtestEditorAdapter.isV8?'v8':backtestEditorAdapter.version;
   var generation=++_resultsLoadGeneration,failed=false;
   if (_resultsEmptyRetryTimer) {clearTimeout(_resultsEmptyRetryTimer);_resultsEmptyRetryTimer=null;}
   function current(){var next=loopEvaluationSelection();return !failed&&currentPanel==='results'&&generation===_resultsLoadGeneration&&next&&next.key===selection.key;}
   if (!options.keepVisible) document.getElementById('results-list').textContent='Loading Loop evaluations…';
   try {
     if(selection.kind==='selected'&&!selection.operations)throw new Error('Selected Loop evaluations are no longer available in this tab. Return to the Loop and select them again.');
-    var run=await backtestResultRead(String(API_BASE).replace(/\/backtest-v8$/, '/optimize-v8/loops'), '/'+selection.run);
+    var run=await backtestResultRead(String(API_BASE).replace(/\/backtest-v[89]$/, '/optimize-'+runtime+'/loops'), '/'+selection.run);
     if(!current())return results;
     var selectedOperations=new Set(selection.operations||[]),seenJobs=new Set();
     var jobs=(run.observer_jobs||[]).filter(function(job){
@@ -2957,7 +2966,7 @@ async function loadLoopEvaluationResults(selection, filterName, options) {
         while(current()){
           var page=await backtestResultRead(API_BASE,'/results?name='+encodeURIComponent(job.name)+'&offset='+offset+'&limit='+RESULTS_PAGE_SIZE);
           if(!current())return;
-          (page.results||[]).forEach(function(result){if(result.config_name===job.name)items.push(Object.assign({},result,{backtest_version:'v8',loop_compare_label:(job.round<0?'Unchanged start':'Loop '+(job.round+1))+' · '+(selection.kind==='selected'?(job.kind==='observer_holdout'?'Holdout':'Full Time Range')+' · ':'')+(job.comparison_label||job.candidate_id||'')+' · '+(result.exchange_dir||result.exchange||result.result_name||result.path)}));});
+          (page.results||[]).forEach(function(result){if(result.config_name===job.name)items.push(Object.assign({},result,{backtest_version:runtime,loop_compare_label:(job.round<0?'Unchanged start':'Loop '+(job.round+1))+' · '+(selection.kind==='selected'?(job.kind==='observer_holdout'?'Holdout':'Full Time Range')+' · ':'')+(job.comparison_label||job.candidate_id||'')+' · '+(result.exchange_dir||result.exchange||result.result_name||result.path)}));});
           if(!page.pagination||!page.pagination.has_more)break;
           var next=Number(page.pagination.next_offset);
           if(!Number.isFinite(next)||next<=offset)throw new Error('Invalid backtest result pagination');
@@ -3067,14 +3076,14 @@ async function initializeBacktestPageFromUrl(arrivalUrl) {
   if (backtestEditorAdapter.metadataDriven && url.searchParams.get('compare_source')) {
     selectPanel('results',{deferResultsLoad:true});await openSourceComparison(url.searchParams.get('compare_source'));return;
   }
+  if (url.searchParams.get('panel')==='results' && loopEvaluationSelection(url)) {
+    selectPanel('results',{deferResultsLoad:true,deferArchivesLoad:true});await loadResults(url.searchParams.get('result_filter')||'');return;
+  }
   if (backtestEditorAdapter.metadataDriven && url.searchParams.get('panel') === 'results') {
     selectPanel('results', {deferResultsLoad:true});await loadResults(url.searchParams.get('result_filter') || '');return;
   }
   var nativeLog=url.searchParams.get('native_log');
   if(backtestEditorAdapter.isV8&&nativeLog&&/^[0-9a-f-]{32,36}$/.test(nativeLog))showLog(nativeLog);
-  if (backtestEditorAdapter.isV8 && url.searchParams.get('panel')==='results' && /^[0-9a-f]{32}$/.test(url.searchParams.get('result_loop')||'') && ['observer_holdout','observer_full_range','selected'].includes(url.searchParams.get('result_evaluation')) && (!url.hash||url.hash==='#results')) {
-    selectPanel('results',{deferResultsLoad:true,deferArchivesLoad:true});await loadResults(url.searchParams.get('result_filter')||'');return;
-  }
   if (backtestEditorAdapter.isV8 && url.searchParams.get('panel') === 'results' && url.searchParams.get('result_filter') && (!url.hash || url.hash === '#results')) {
     selectPanel('results', {deferResultsLoad:true,deferArchivesLoad:true});
     var filter = url.searchParams.get('result_filter');
@@ -6547,6 +6556,8 @@ function loadResults(filterName, loadOptions) {
     });
   }
   var retainedVisible = !!(loadOptions.keepVisible && results.length);
+  var configPicker = document.getElementById('results-config-filter');
+  var lastConfigChoice = configPicker && configPicker.value;
   var displayedResultPage = false;
   var progress = {};
   versions.forEach(function(version) {
@@ -6563,9 +6574,13 @@ function loadResults(filterName, loadOptions) {
     var combined=versions.reduce(function(all,version){return all.concat(resultsByVersion[version] || []);},[]);
     var applied;
     if(paintNow) {
+      // A user can choose a config while the remaining pages are in flight.
+      if (selectedVersion === 'v9' && configPicker && configPicker.value !== lastConfigChoice)
+        selectedFilter = configPicker.value;
       applied=_applyResultsData(combined,selectedFilter);
+      lastConfigChoice = configPicker && configPicker.value;
       displayedResultPage=true;
-    } else {
+    } else if (!retainedVisible || selectedVersion !== 'v9') {
       // Keep current data available to filters/actions without recreating a
       // growing multi-thousand-row table after every small network page.
       results=combined;applied=results;
@@ -6621,7 +6636,7 @@ function loadResults(filterName, loadOptions) {
   function loadVersionPage(version, offset) {
     var path = '/results?offset=' + offset + '&limit=' + RESULTS_PAGE_SIZE;
     if (selectedFilter) path += '&name=' + encodeURIComponent(selectedFilter);
-    if(version==='v8')path+='&snapshot='+encodeURIComponent(progress[version].snapshot||'new');
+    if(version==='v8'||version==='v9')path+='&snapshot='+encodeURIComponent(progress[version].snapshot||'new');
     return readVersionPage(version,path,0).then(function(d) {
       if (loadGeneration !== _resultsLoadGeneration) return;
       var page = (d.results || []).map(function(result) {
@@ -6635,10 +6650,15 @@ function loadResults(filterName, loadOptions) {
         ? Number(pagination.total)
         : progress[version].loaded;
       progress[version].hasMore = !!(pagination && pagination.has_more);
-      renderLoadedPages(offset===0 || !progress[version].hasMore || progress[version].loaded%1000===0);
+      // Keep an existing PB9 table and its selection intact until all pages arrive.
+      var paint = !progress[version].hasMore || (selectedVersion === 'v9'
+        ? offset === 0 && !retainedVisible
+        : offset === 0 || progress[version].loaded % 1000 === 0);
+      renderLoadedPages(paint);
       if (progress[version].hasMore) {
         var nextOffset = Number(pagination.next_offset);
         if (!Number.isFinite(nextOffset) || nextOffset <= offset) nextOffset = offset + RESULTS_PAGE_SIZE;
+        if (!paint && version === 'v9') return loadVersionPage(version, nextOffset);
         return waitForResultsPaint().then(function() {
           return loadVersionPage(version, nextOffset);
         });
@@ -6832,7 +6852,7 @@ function _renderResultsTableInto(el, data, chartsEl, rthFn, options) {
   if (!el) return;
   options = options || {};
   data = Array.isArray(data) ? data : [];
-  _activeResultsCtx = { data: data, chartsEl: chartsEl };
+  _activeResultsCtx = el._resultContext = { data: data, chartsEl: chartsEl };
   window._filteredResults = data;
   var showCoins = data.some(function(r) {
     return !!((r && r.coins_text) || (r && Array.isArray(r.coins) && r.coins.length));
@@ -7042,6 +7062,7 @@ function renderResults() {
       var hay = ((r.config_name || '') + ' ' + (r.result_name || '')).toLowerCase();
       return hay.indexOf(filter) >= 0;
     });
+    if (window.backtestResultFilters) filtered = window.backtestResultFilters.apply(filtered, !!(cfgFilter || filter));
     updateResultsCountLabel('results-count-label', filtered.length, resultItems.length);
 
     // Sort
@@ -7915,21 +7936,72 @@ function toggleResultsSticky() {
 }
 
 /* ── Icon button toggle → triggers chart rendering ── */
-/* Context set by _renderResultsTableInto() so onResultActionsChanged knows
-   which data array and charts container to use (results vs archive). */
+/* Keep the last render for legacy row commands. Chart actions use their own table. */
 var _activeResultsCtx = { data: [], chartsEl: null };
 
 function toggleResultAction(btn) {
   btn.classList.toggle('active');
-  onResultActionsChanged();
+  onResultActionsChanged({table: btn.closest('#results-list, #archive-results-table, #legacy-results-table')});
 }
 
 /* ── Plotly config factory: responsive + custom fullscreen modebar button ── */
+var _resultChartSizeTargets = new Set();
+var _resultChartSizeObserver = null;
+var _resultChartRemovalObserver = null;
+
+function clearResultChartSizeObservers() {
+  if (_resultChartSizeObserver) _resultChartSizeObserver.disconnect();
+  if (_resultChartRemovalObserver) _resultChartRemovalObserver.disconnect();
+  _resultChartSizeObserver = null;
+  _resultChartRemovalObserver = null;
+  _resultChartSizeTargets.clear();
+}
+
+function watchResultChartSize(chartId) {
+  var chart = document.getElementById(chartId);
+  if (!chart || _resultChartSizeTargets.has(chart)) return;
+  if (!_resultChartSizeObserver) {
+    _resultChartSizeObserver = new ResizeObserver(function(entries) {
+      entries.forEach(function(entry) {
+        var target = entry.target;
+        var width = target.clientWidth;
+        // Hidden plots use Plotly's fallback width. Repair them when shown,
+        // and follow container/sidebar changes without recreating plot state.
+        if (!_resultChartSizeTargets.has(target) || !target.isConnected || !width || !target._fullLayout) return;
+        if (Math.abs(target._fullLayout.width - width) <= 1) return;
+        Promise.resolve(Plotly.relayout(target, { width: width })).catch(function(error) {
+          if (target.isConnected) console.warn('Backtest chart resize failed', error);
+        });
+      });
+    });
+    _resultChartRemovalObserver = new MutationObserver(function() {
+      _resultChartSizeTargets.forEach(function(target) {
+        if (!target.isConnected) {
+          _resultChartSizeObserver.unobserve(target);
+          _resultChartSizeTargets.delete(target);
+        }
+      });
+      if (!_resultChartSizeTargets.size) clearResultChartSizeObservers();
+    });
+    _resultChartRemovalObserver.observe(document.getElementById('page-body'), { childList: true, subtree: true });
+  }
+  _resultChartSizeTargets.add(chart);
+  _resultChartSizeObserver.observe(chart);
+}
+
+window.addEventListener('pagehide', clearResultChartSizeObservers);
+window.addEventListener('pageshow', function() {
+  document.querySelectorAll('.chart-inner > .js-plotly-plot').forEach(function(chart) {
+    watchResultChartSize(chart.id);
+  });
+});
+
 var _fsIcon = {
   width: 500, height: 500,
   path: 'M0,100 L0,0 L100,0 L100,25 L25,25 L25,100 Z M400,0 L500,0 L500,100 L425,100 L425,25 L400,25 Z M0,400 L0,500 L100,500 L100,425 L25,425 L25,400 Z M425,400 L500,400 L500,500 L400,500 L400,425 L425,425 Z'
 };
-function _plotlyConf() {
+function _plotlyConf(chartId) {
+  watchResultChartSize(chartId);
   return {
     responsive: true,
     modeBarButtonsToAdd: [{
@@ -7957,40 +8029,22 @@ function chartWrap(divId, closeCmd) {
   '</div>';
 }
 
-/* Close the entire "view" section for a result and deactivate the 👁 button */
-function closeViewSection(idx) {
-  var wrap = document.getElementById('view-section-' + idx);
-  if (wrap) wrap.remove();
-  var btn = document.querySelector('.icon-btn[data-action="view"][data-idx="' + idx + '"]');
+/* Only deactivate the action in the table that owns this section. */
+function closeResultSection(id, action, index) {
+  var section = document.getElementById(id);
+  if (!section) return;
+  var table = section.parentElement._resultTable;
+  section.remove();
+  var btn = table.querySelector('.icon-btn[data-action="' + action + '"][data-idx="' + index + '"]');
   if (btn) btn.classList.remove('active');
+  rememberResultActions(table);
 }
 
-function closePlotSection(idx) {
-  var wrap = document.getElementById('plot-section-' + idx);
-  if (wrap) wrap.remove();
-  var btn = document.querySelector('.icon-btn[data-action="plot"][data-idx="' + idx + '"]');
-  if (btn) btn.classList.remove('active');
-}
-
-function closeFillsSection(idx) {
-  var wrap = document.getElementById('fills-section-' + idx);
-  if (wrap) wrap.remove();
-  var btn = document.querySelector('.icon-btn[data-action="fills"][data-idx="' + idx + '"]');
-  if (btn) btn.classList.remove('active');
-}
-
-function closeAnalysisSection(idx) {
-  var wrap = document.getElementById('analysis-wrap-' + idx);
-  if (wrap) wrap.remove();
-  var btn = document.querySelector('.icon-btn[data-action="analysis"][data-idx="' + idx + '"]');
-  if (btn) btn.classList.remove('active');
-}
-
-function closeConfigSection(idx) {
-  var wrap = document.getElementById('config-wrap-' + idx);
-  if (wrap) wrap.remove();
-  var btn = document.querySelector('.icon-btn[data-action="config"][data-idx="' + idx + '"]');
-  if (btn) btn.classList.remove('active');
+function rememberResultActions(table) {
+  if (table.id === 'archive-results-table') archiveFiltersChanged();
+  if (table.id === 'results-list' && window.PBGuiBacktestV9 && window.PBGuiBacktestV9.active()) {
+    window.PBGuiBacktestV9.rememberResults();
+  }
 }
 
 /* Listen for fullscreen change to relayout the chart */
@@ -8074,13 +8128,17 @@ function priceMarketOptionValue(market) {
 /* ── Chart rendering based on active icon buttons ── */
 function onResultActionsChanged(options) {
   options=options||{};
-  if (window.PBGuiBacktestV9 && window.PBGuiBacktestV9.active()) window.PBGuiBacktestV9.rememberResults();
-  var chartsEl = _activeResultsCtx.chartsEl || document.getElementById('results-charts');
-  var filtered = _activeResultsCtx.data || [];
+  var table = options.table || document.getElementById('results-list');
+  var ctx = table._resultContext;
+  if (!ctx || !ctx.chartsEl) return;
+  var chartsEl = ctx.chartsEl;
+  chartsEl._resultTable = table;
+  var filtered = ctx.data;
+  if (!options.preserveExisting) rememberResultActions(table);
 
   /* Collect which results have which icons active */
   var viewIdxs = [], plotIdxs = [], fillsIdxs = [], configIdxs = [], analysisIdxs = [];
-  document.querySelectorAll('.icon-btn.active').forEach(function(btn) {
+  table.querySelectorAll('.icon-btn.active').forEach(function(btn) {
     var idx = parseInt(btn.dataset.idx);
     var action = btn.dataset.action;
     if (action === 'view') viewIdxs.push(idx);
@@ -8118,15 +8176,21 @@ function onResultActionsChanged(options) {
   var allIdxs = Array.from(new Set(viewIdxs.concat(plotIdxs).concat(fillsIdxs).concat(configIdxs).concat(analysisIdxs)));
   allIdxs.sort(function(a,b){return a-b;});
 
-  allIdxs.forEach(function(idx) {
-    var r = filtered[idx];
+  // Hidden panels keep their charts mounted. Plotly and control IDs must be unique across panels.
+  var scope = chartsEl.id === 'archive-charts' ? 'archive-' : chartsEl.id === 'legacy-charts' ? 'legacy-' : '';
+  allIdxs.forEach(function(index) {
+    var r = filtered[index];
     if (!r) return;
-    var showView = viewIdxs.indexOf(idx) >= 0;
-    var showPlot = plotIdxs.indexOf(idx) >= 0;
-    var showFills = fillsIdxs.indexOf(idx) >= 0;
-    var showConfig = configIdxs.indexOf(idx) >= 0;
-    var showAnalysis = analysisIdxs.indexOf(idx) >= 0;
-    var vsClose = 'closeViewSection(' + idx + ')';
+    var showView = viewIdxs.indexOf(index) >= 0;
+    var showPlot = plotIdxs.indexOf(index) >= 0;
+    var showFills = fillsIdxs.indexOf(index) >= 0;
+    var showConfig = configIdxs.indexOf(index) >= 0;
+    var showAnalysis = analysisIdxs.indexOf(index) >= 0;
+    var idx = scope + index;
+    function closeCommand(id, action) {
+      return "closeResultSection('" + id + "','" + action + "'," + index + ")";
+    }
+    var vsClose = closeCommand('view-section-' + idx, 'view');
 
     if (showView) {
       html += '\x3Cdiv id="view-section-' + idx + '">';
@@ -8148,7 +8212,7 @@ function onResultActionsChanged(options) {
       html += '\x3Clabel class="sb-toggle">\x3Cinput type="checkbox" id="log-toggle-' + idx + '" onchange="toggleLogScale(\'' + beId + '\', this.checked)">\x3Cspan style="font-size:var(--fs-sm)">logarithmic\x3C/span>\x3C/label>';
       if (priceMarkets.length) {
         html += '\x3Clabel style="font-size:var(--fs-sm);color:var(--text-dim)">Price (PBGui MarketData) ';
-        html += '\x3Cselect class="sb-input" style="max-width:220px" id="price-market-' + idx + '" onchange="rerenderBEChartPrice(' + idx + ')">';
+        html += '\x3Cselect class="sb-input" style="max-width:220px" id="price-market-' + idx + '" onchange="rerenderBEChartPrice(this)">';
         priceMarkets.forEach(function(market) {
           html += '\x3Coption value="' + esc(priceMarketOptionValue(market)) + '"' + (preferredPrice === priceMarketOptionValue(market) ? ' selected' : '') + '>' + esc(market.exchange + ' / ' + market.coin) + '\x3C/option>';
         });
@@ -8181,7 +8245,7 @@ function onResultActionsChanged(options) {
       var tweId = 'twe-chart-' + idx;
       html += '\x3Cdiv style="margin-bottom:var(--sp-xs);display:flex;align-items:center;gap:var(--sp-md);flex-wrap:wrap">';
       html += '\x3Clabel style="font-size:var(--fs-sm);color:var(--text-dim)" title="Small resolutions with many symbols generate a lot of data and can take a long time to render">Resolution (min) \x3Cspan style="cursor:help;opacity:.6">(i)\x3C/span>:\x3C/label>';
-      html += '\x3Cselect class="sb-input" style="max-width:100px" id="twe-res-' + idx + '" onchange="rerenderTWEChart(' + idx + ')">';
+      html += '\x3Cselect class="sb-input" style="max-width:100px" id="twe-res-' + idx + '" onchange="rerenderTWEChart(this)">';
       [1440,720,240,60,30,15,10,5,2,1].forEach(function(v) {
         html += '\x3Coption value="' + v + '"' + (v === 1440 ? ' selected' : '') + '>' + v + '\x3C/option>';
       });
@@ -8211,7 +8275,7 @@ function onResultActionsChanged(options) {
         wrapId: awrapId,
         preId: apreId,
         title: 'Analysis',
-        closeOnclick: 'closeAnalysisSection(' + idx + ')',
+        closeOnclick: closeCommand(awrapId, 'analysis'),
         resizeHandler: 'startJsonResize(event,\'' + apreId + '\')'
       });
       chartDivs.push({ id: apreId, type: 'analysis_json', path: r.path, result: r, idx: idx });
@@ -8224,7 +8288,7 @@ function onResultActionsChanged(options) {
         wrapId: cwrapId,
         preId: cpreId,
         title: 'Config',
-        closeOnclick: 'closeConfigSection(' + idx + ')',
+        closeOnclick: closeCommand(cwrapId, 'config'),
         resizeHandler: 'startJsonResize(event,\'' + cpreId + '\')'
       });
       chartDivs.push({ id: cpreId, type: 'config_json', path: r.path, result: r, idx: idx });
@@ -8235,7 +8299,7 @@ function onResultActionsChanged(options) {
       var imgId = 'plot-imgs-' + idx;
       var plotWrapId = 'plot-section-' + idx;
       html += '\x3Cdiv class="chart-wrap" id="' + plotWrapId + '" style="margin-top:var(--sp-md)">' +
-        '\x3Cbutton class="chart-close-btn" onclick="closePlotSection(' + idx + ')" title="Close">\u2715\x3C/button>' +
+        '\x3Cbutton class="chart-close-btn" onclick="' + closeCommand(plotWrapId, 'plot') + '" title="Close">\u2715\x3C/button>' +
         '\x3Cdiv id="' + imgId + '" style="padding:var(--sp-md)">\x3C/div>' +
         '\x3C/div>';
       chartDivs.push({ id: imgId, type: 'plot_images', path: r.path, result: r, idx: idx });
@@ -8246,7 +8310,7 @@ function onResultActionsChanged(options) {
       var fillsImgId = 'fills-imgs-' + idx;
       var fillsWrapId = 'fills-section-' + idx;
       html += '\x3Cdiv class="chart-wrap" id="' + fillsWrapId + '" style="margin-top:var(--sp-md)">' +
-        '\x3Cbutton class="chart-close-btn" onclick="closeFillsSection(' + idx + ')" title="Close">\u2715\x3C/button>' +
+        '\x3Cbutton class="chart-close-btn" onclick="' + closeCommand(fillsWrapId, 'fills') + '" title="Close">\u2715\x3C/button>' +
         '\x3Cdiv id="' + fillsImgId + '" style="padding:var(--sp-md)">\x3C/div>' +
         '\x3C/div>';
       chartDivs.push({ id: fillsImgId, type: 'fills_images', path: r.path, result: r, idx: idx });
@@ -8275,6 +8339,11 @@ function onResultActionsChanged(options) {
 
   /* Now load data and render each chart */
   chartDivs.forEach(function(cd) {
+    cd.target = document.getElementById(cd.id);
+    if (cd.type === 'be' || cd.type === 'twe') {
+      var select = document.getElementById((cd.type === 'be' ? 'price-market-' : 'twe-res-') + cd.idx);
+      if (select) select._chart = cd;
+    }
     if (cd.type === 'be' || cd.type === 'be_btc' || cd.type === 'drawdown' || cd.type === 'drawdown_btc') {
       loadAndRenderBEChart(cd);
     } else if (cd.type === 'hard_stop_drawdown') {
@@ -8346,6 +8415,7 @@ function pricePayloadCoversChart(payload, be) {
 }
 
 function renderBEWithSelectedPrice(cd, be, autoSelectCoverage) {
+  if (cd.target && !cd.target.isConnected) return;
   if (cd.type !== 'be') {
     renderBEChart(cd, be, null);
     return;
@@ -8372,7 +8442,7 @@ function renderBEWithSelectedPrice(cd, be, autoSelectCoverage) {
       return { market: candidate, payload: null, error: error };
     });
   })).then(function(entries) {
-    if (_priceRequestSeq[cd.id] !== requestSeq) return;
+    if (_priceRequestSeq[cd.id] !== requestSeq || (cd.target && !cd.target.isConnected)) return;
     var picked = entries[0];
     if (autoSelectCoverage) {
       var fullCoverage = entries.find(function(entry) { return pricePayloadCoversChart(entry.payload, be); });
@@ -8399,20 +8469,17 @@ function renderBEWithSelectedPrice(cd, be, autoSelectCoverage) {
     setPriceOverlayStatus(cd, String(payload.time.length) + ' price points, ' + coverage, !coversChart);
     renderBEChart(cd, be, payload);
   }).catch(function(error) {
-    if (_priceRequestSeq[cd.id] !== requestSeq) return;
+    if (_priceRequestSeq[cd.id] !== requestSeq || (cd.target && !cd.target.isConnected)) return;
     setPriceOverlayStatus(cd, 'Price unavailable: ' + error.message, true);
     renderBEChart(cd, be, null);
   });
 }
 
-function rerenderBEChartPrice(idx) {
-  var result = (_activeResultsCtx.data || [])[idx];
-  if (!result || !_beCache[result.path]) return;
-  if (backtestEditorAdapter.metadataDriven) {
-    var select = document.getElementById('price-market-' + idx);
-    if (select) window.PBGuiBacktestV9.rememberPrice(result.path, select.value);
-  }
-  renderBEWithSelectedPrice({ id: 'be-chart-' + idx, type: 'be', path: result.path, result: result, idx: idx }, _beCache[result.path], false);
+function rerenderBEChartPrice(select) {
+  var cd = select._chart;
+  if (!cd || !_beCache[cd.path]) return;
+  if (backtestEditorAdapter.metadataDriven) window.PBGuiBacktestV9.rememberPrice(cd.path, select.value);
+  renderBEWithSelectedPrice(cd, _beCache[cd.path], false);
 }
 
 function loadAndRenderBEChart(cd) {
@@ -8426,7 +8493,7 @@ function loadAndRenderBEChart(cd) {
     _beCache[cd.path] = be;
     requestAnimationFrame(function() { renderBEWithSelectedPrice(cd, be, true); });
   }).catch(function(e) {
-    document.getElementById(cd.id).innerHTML = '<div style="color:var(--red);padding:var(--sp-md)">Failed to load BE data: ' + esc(e.message) + '</div>';
+    cd.target.innerHTML = '<div style="color:var(--red);padding:var(--sp-md)">Failed to load BE data: ' + esc(e.message) + '</div>';
   });
 }
 
@@ -8505,7 +8572,7 @@ function renderBEChart(cd, be, price) {
     }
     var traces = [{ x: be.time, y: dd, name: 'Drawdown', line: { width: 1.5 }, showlegend: true }];
     var layout = _chartLayout(titleText, 'Drawdown');
-    Plotly.newPlot(cd.id, traces, layout, _plotlyConf());
+    Plotly.newPlot(cd.id, traces, layout, _plotlyConf(cd.id));
   } else {
     /* Balance & Equity chart */
     var balArr = isBtc ? be.balance_btc : be.balance;
@@ -8536,7 +8603,7 @@ function renderBEChart(cd, be, price) {
         zeroline: false
       };
     }
-    Plotly.newPlot(cd.id, traces, layout, _plotlyConf());
+    Plotly.newPlot(cd.id, traces, layout, _plotlyConf(cd.id));
   }
 }
 
@@ -8552,7 +8619,7 @@ function loadAndRenderHardStopDrawdownChart(cd) {
   Promise.all([equityPromise, configPromise]).then(function(parts) {
     requestAnimationFrame(function() { renderHardStopDrawdownChart(cd, parts[0], parts[1]); });
   }).catch(function(e) {
-    var el = document.getElementById(cd.id);
+    var el = cd.target;
     if (el) el.innerHTML = '<div style="color:var(--red);padding:var(--sp-md)">Failed to load hard-stop drawdown: ' + esc(e.message) + '</div>';
   });
 }
@@ -8641,6 +8708,7 @@ function _hardStopTriggerIndices(score, redThreshold) {
 }
 
 function renderHardStopDrawdownChart(cd, be, config) {
+  if (cd.target && !cd.target.isConnected) return;
   var el = document.getElementById(cd.id);
   if (!el) return;
   if (backtestEditorAdapter.isV8 && /^v?8\.(?:[6-9]|[1-9]\d+)\./.test(String(config.config_version || ''))) {
@@ -8726,7 +8794,7 @@ function renderHardStopDrawdownChart(cd, be, config) {
       traces.push({ x: redTriggerTimes, y: redTriggerProximity, text: redTriggerText, name: prefix + 'RED Trigger %', mode: 'markers', yaxis: proxAxisName, marker: { color: thresholdColors.red, size: 8, symbol: 'triangle-up', line: { color: '#ffffff', width: 1 } }, hovertemplate: '%{text}<extra></extra>', showlegend: false });
     }
   });
-  Plotly.newPlot(cd.id, traces, layout, _plotlyConf());
+  Plotly.newPlot(cd.id, traces, layout, _plotlyConf(cd.id));
 }
 
 function toggleLogScale(chartId, isLog) {
@@ -8762,11 +8830,12 @@ function loadAndRenderPnlChart(cd) {
     _fillsCache[cd.path] = csv;
     requestAnimationFrame(function() { renderPnlChart(cd, csv); });
   }).catch(function(e) {
-    document.getElementById(cd.id).innerHTML = '<div style="color:var(--red);padding:var(--sp-md)">Failed to load fills: ' + esc(e.message) + '</div>';
+    cd.target.innerHTML = '<div style="color:var(--red);padding:var(--sp-md)">Failed to load fills: ' + esc(e.message) + '</div>';
   });
 }
 
 function renderPnlChart(cd, csv) {
+  if (cd.target && !cd.target.isConnected) return;
   var rows = csv.rows;
   if (!rows.length) {
     document.getElementById(cd.id).innerHTML = '<div style="color:var(--text-dim);padding:var(--sp-md)">No fills data</div>';
@@ -8804,7 +8873,7 @@ function renderPnlChart(cd, csv) {
   var name = r.display_name || (r.config_name + '/' + (r.exchange_dir || '') + '/' + (r.result_name || ''));
   var timeStr = fmtDate(r.modified);
   var layout = _chartLayout(name + ' ' + timeStr, 'Net PnL');
-  Plotly.newPlot(cd.id, traces, layout, _plotlyConf());
+  Plotly.newPlot(cd.id, traces, layout, _plotlyConf(cd.id));
 }
 
 /* resolveFillsTimes — use authoritative timestamps when present:
@@ -8882,22 +8951,18 @@ function loadAndRenderTWEChart(cd) {
     _tweCache[cd.path] = csv;
     requestAnimationFrame(function() { renderTWEChart(cd, csv, resolution); });
   }).catch(function(e) {
-    document.getElementById(cd.id).innerHTML = '\x3Cdiv style="color:var(--red);padding:var(--sp-md)">Failed to load fills: ' + esc(e.message) + '\x3C/div>';
+    cd.target.innerHTML = '\x3Cdiv style="color:var(--red);padding:var(--sp-md)">Failed to load fills: ' + esc(e.message) + '\x3C/div>';
   });
 }
 
-function rerenderTWEChart(idx) {
-  var filtered = window._filteredResults || [];
-  var r = filtered[idx];
-  if (!r) return;
-  var tweId = 'twe-chart-' + idx;
-  var resolution = parseInt(document.getElementById('twe-res-' + idx).value) || 1440;
-  var csv = _tweCache[r.path];
-  if (!csv) return;
-  renderTWEChart({ id: tweId, path: r.path, result: r, idx: idx }, csv, resolution);
+function rerenderTWEChart(select) {
+  var cd = select._chart;
+  if (!cd || !_tweCache[cd.path]) return;
+  renderTWEChart(cd, _tweCache[cd.path], parseInt(select.value) || 1440);
 }
 
 function renderTWEChart(cd, csv, resolution) {
+  if (cd.target && !cd.target.isConnected) return;
   var rows = csv.rows;
   if (!rows.length) {
     document.getElementById(cd.id).innerHTML = '\x3Cdiv style="color:var(--text-dim);padding:var(--sp-md)">No fills data\x3C/div>';
@@ -9036,7 +9101,7 @@ function renderTWEChart(cd, csv, resolution) {
   layout.title.y = 0.97;
   layout.title.yanchor = 'top';
   layout.legend = { orientation: 'h', y: 1.0, yanchor: 'bottom' };
-  Plotly.newPlot(cd.id, traces, layout, _plotlyConf());
+  Plotly.newPlot(cd.id, traces, layout, _plotlyConf(cd.id));
 }
 
 function toggleTWECoins(chartId, show) {
@@ -9125,6 +9190,7 @@ function _parseIsoMillis(value) {
 }
 
 function _clearResultsFilters() {
+  if (window.backtestResultFilters) window.backtestResultFilters.reset(false);
   var cfgSel = document.getElementById('results-config-filter');
   if (cfgSel) cfgSel.value = '';
   var filterEl = document.getElementById('results-filter');
@@ -9188,13 +9254,15 @@ function _compareResultPaths(paths, resultSet, compareEl, chartId, isCurrent) {
       return false;
     }
     var layout = _chartLayout('', 'Balance');
+    layout.hovermode = 'closest';
+    layout.hoverlabel = { namelength: -1 };
     compareEl.innerHTML = chartWrap(chartId);
     var chart = document.getElementById(chartId);
     var legendLayout = _compareLegendLayout(traces, chart ? chart.clientWidth : compareEl.clientWidth);
     layout.margin.t = legendLayout.marginTop;
     layout.height = legendLayout.height;
     layout.legend = { orientation: 'h', x: 0, y: 1.02, xanchor: 'left', yanchor: 'bottom' };
-    return Promise.resolve(Plotly.newPlot(chartId, traces, layout, _plotlyConf())).then(function(){
+    return Promise.resolve(Plotly.newPlot(chartId, traces, layout, _plotlyConf(chartId))).then(function(){
       if(!isCurrent())return false;
       backtestTiming('chart',chartStarted);
       if(failures.length){
@@ -9309,15 +9377,18 @@ function _resolveQueueComparePaths(selectedQueueItems) {
 }
 
 function normalizeAIQueueCompareRequest(value) {
-  if (!backtestEditorAdapter.isV8 || !value || value.version !== 'v8' || !Array.isArray(value.filenames)) return null;
+  var native = backtestEditorAdapter.version === 'v9';
+  if ((!native && !backtestEditorAdapter.isV8) || !value || value.version !== (native ? 'v9' : 'v8') || !Array.isArray(value.filenames)) return null;
+  if (native && !/^pbgui:\/\/backtest\/v9\/[a-f0-9]{32}$/.test(value.source_resource || '')) return null;
   var filenames = value.filenames.map(String).filter(function(filename) {
     return /^[A-Za-z0-9_.-]{1,128}$/.test(filename);
   });
   filenames = Array.from(new Set(filenames));
   var createdAt = Number(value.created_at || 0);
-  if (filenames.length < 2 || filenames.length > 1000 || !Number.isFinite(createdAt) || Date.now() - createdAt > 7 * 24 * 60 * 60 * 1000) return null;
+  if (filenames.length < (native ? 1 : 2) || filenames.length > 1000 || !Number.isFinite(createdAt) || Date.now() - createdAt > 7 * 24 * 60 * 60 * 1000) return null;
   return {
-    version: 'v8',
+    version: value.version,
+    source_resource: native ? value.source_resource : undefined,
     proposal_id: String(value.proposal_id || ''),
     filenames: filenames,
     created_at: createdAt
@@ -9346,7 +9417,7 @@ function clearAIQueueCompareRequest() {
 }
 
 function restoreAIQueueCompareRequest() {
-  if (!backtestEditorAdapter.isV8) return false;
+  if (!backtestEditorAdapter.isV8 && backtestEditorAdapter.version !== 'v9') return false;
   var stored = null;
   try { stored = JSON.parse(sessionStorage.getItem(AI_BACKTEST_COMPARE_KEY) || 'null'); } catch (_error) {}
   if (!storeAIQueueCompareRequest(stored)) {
@@ -9383,6 +9454,9 @@ function retryAIQueueCompare() {
 
 function maybeOpenAIQueueCompare() {
   if (!aiQueueCompareRequest || aiQueueCompareOpening) return;
+  var request = aiQueueCompareRequest;
+  var native = request.version === 'v9';
+  if (native && currentPanel !== 'queue') return;
   var byFilename = new Map(queueItems.map(function(item) { return [String(item.filename || ''), item]; }));
   var selectedItems = aiQueueCompareRequest.filenames.map(function(filename) { return byFilename.get(filename); }).filter(Boolean);
   selectAIQueueCompareRows();
@@ -9392,24 +9466,48 @@ function maybeOpenAIQueueCompare() {
   });
   if (!terminal) return;
   var completedItems = selectedItems.filter(function(item) { return item.status === 'complete'; });
-  if (completedItems.length < 2) {
+  if (completedItems.length < (native ? 1 : 2)) {
     clearAIQueueCompareRequest();
-    toast('Fewer than 2 backtests completed successfully; Results Compare was not opened.', 'err');
+    toast(native ? 'No PB9 variants completed successfully.' : 'Fewer than 2 backtests completed successfully; Results Compare was not opened.', 'err');
     return;
   }
   aiQueueCompareOpening = true;
   var versionFilter = document.getElementById('results-version-filter');
-  if (versionFilter) versionFilter.value = 'v8';
+  if (versionFilter) versionFilter.value = request.version;
+  if (native) {
+    var url = new URL(window.location.href);
+    ['result_loop','result_evaluation','result_selection','result_top','result_compare','result_filter','compare_source'].forEach(function(key) {
+      url.searchParams.delete(key);
+    });
+    history.replaceState(null, '', url);
+    _clearResultsFilters();
+  }
   loadResults('', { keepVisible: true }).then(function() {
-    var matched = _resolveQueueComparePaths(completedItems);
+    if (aiQueueCompareRequest !== request) return;
+    if (native && currentPanel !== 'queue') { aiQueueCompareOpening = false; return; }
+    var matched;
+    if (native) {
+      var original = results.find(function(row) { return row.resource === request.source_resource; });
+      matched = {paths: original ? [original.path] : [], unmatched: original ? [] : ['original']};
+      completedItems.forEach(function(item) {
+        var rows = results.filter(function(row) {
+          return row.config_name === item.name && String(row.path).split(/[\\/]/).includes(item.filename);
+        });
+        if (rows.length === 1) matched.paths.push(rows[0].path);
+        else matched.unmatched.push(item.filename);
+      });
+    } else matched = _resolveQueueComparePaths(completedItems);
     if (matched.paths.length < 2 || matched.unmatched.length) {
       retryAIQueueCompare();
       return;
     }
     _clearResultsFilters();
-    selectPanel('results');
+    selectPanel('results', {deferResultsLoad:true});
     setSelectedResults(matched.paths);
-    return _compareResultPaths(matched.paths, results, document.getElementById('compare-chart-area'), 'compare-chart-div').then(function(opened) {
+    if (native) window.PBGuiBacktestV9.rememberComparison(matched.paths, true);
+    return _compareResultPaths(matched.paths, results, document.getElementById('compare-chart-area'), 'compare-chart-div',
+      function() { return aiQueueCompareRequest === request; }).then(function(opened) {
+      if (aiQueueCompareRequest !== request) return;
       if (!opened) {
         retryAIQueueCompare();
         return;
@@ -9419,7 +9517,7 @@ function maybeOpenAIQueueCompare() {
       toast('Opened Results Compare for ' + matched.paths.length + ' completed backtests' + (skipped ? '; skipped ' + skipped + ' failed or stopped job(s).' : '.'), skipped ? 'warn' : 'ok');
     });
   }).catch(function() {
-    retryAIQueueCompare();
+    if (aiQueueCompareRequest === request) retryAIQueueCompare();
   });
 }
 
@@ -9541,7 +9639,7 @@ function compareSelectedArchive() {
     });
     var layout = _chartLayout('', 'Balance');
     compareEl.innerHTML = chartWrap('arc-compare-chart-div');
-    Plotly.newPlot('arc-compare-chart-div', traces, layout, _plotlyConf());
+    Plotly.newPlot('arc-compare-chart-div', traces, layout, _plotlyConf('arc-compare-chart-div'));
   });
 }
 
@@ -9576,7 +9674,7 @@ function compareSelectedLegacy() {
     });
     var layout = _chartLayout('', 'Balance');
     compareEl.innerHTML = chartWrap('legacy-compare-chart-div');
-    Plotly.newPlot('legacy-compare-chart-div', traces, layout, _plotlyConf());
+    Plotly.newPlot('legacy-compare-chart-div', traces, layout, _plotlyConf('legacy-compare-chart-div'));
   });
 }
 
@@ -9705,15 +9803,22 @@ var _archiveRequeueAttempt = null;
 function rebacktestSelectedArchive() {
   var sel = getSelectedArchiveResults();
   if (!sel.length) { toast('Nothing selected', 'err'); return; }
+  var request = ++rebacktestRequest;
   var today = new Date().toISOString().slice(0, 10);
   var nativeSelected=sel.some(function(path){return archiveResultByPath(path).backtest_version==='v9';});
   var allExchanges = ['binance', 'bybit', 'bitget', 'okx', 'hyperliquid', 'kucoin', 'combined'];
   Promise.all([
-    archiveResultApiFetch(sel[0], '/results/config?path=' + encodeURIComponent(sel[0])),
+    archiveResultApiFetch(sel[0], '/results/config?path=' + encodeURIComponent(sel[0]) + (nativeSelected && sel.length === 1 ? '&for_backtest=true' : '')),
     apiFetch('/pbgui_data_path'),
     nativeSelected ? apiFetchFrom(backtestApiBase('v9'),'/editor/metadata') : Promise.resolve(null)
   ]).then(function(payload) {
     var cfg = payload[0] || {};
+    if (request !== rebacktestRequest || currentPanel !== 'archive') return;
+    if (nativeSelected && sel.length === 1 && cfg.migration_required === true) {
+      var selected = getSelectedArchiveResults();
+      if (selected.length === 1 && selected[0] === sel[0]) return window.reviewPB9BacktestResult(sel[0]);
+      return;
+    }
     var pbguiPath = (payload[1] || {}).path || '';
     var defExchanges = (cfg.backtest && cfg.backtest.exchanges) || ['bybit'];
     var exchangeChoices=archiveExchangeChoices(cfg,sel,payload[2]);
@@ -10275,25 +10380,75 @@ function closeAllSectionsForPaths(paths) {
   });
 }
 
+var deletingResults = false;
+
 function deleteSelectedResults() {
+  if (deletingResults) return;
   var sel = getSelectedResults();
   if (!sel.length) { toast('Nothing selected', 'err'); return; }
-  var selectedResults = sel.map(function(path) {
-    return results.find(function(result) { return result.path === path; }) || {
-      path: path,
-      backtest_version: backtestEditorAdapter.version
-    };
-  });
-  showModal('Delete Results', '<p>Delete ' + sel.length + ' result(s)? This cannot be undone.</p>', [
+  var byPath = new Map(results.map(function(result) { return [result.path, result]; }));
+  var selected = sel.map(function(path) { return byPath.get(path); });
+  if (selected.some(function(result) { return !result; })) {
+    toast('Selection changed. Check the current results.', 'err');
+    loadResults();
+    return;
+  }
+  showModal('Delete Results', '<p id="delete-progress" role="status">Delete ' + sel.length + ' result(s)? This cannot be undone.</p>', [
     { text: 'Cancel', cls: '' },
-    { text: 'Delete', cls: 'modal-btn-danger', action: function() {
-      var promises = selectedResults.map(function(result) {
-        return resultApiFetch(result, '/results?path=' + encodeURIComponent(result.path), { method: 'DELETE' });
-      });
-      Promise.all(promises).then(function() {
-        closeAllSectionsForPaths(sel);
-        toast('Deleted', 'ok'); loadResults(); closeModal();
-      }).catch(function(e) { toast('Delete failed: ' + e.message, 'err'); });
+    { text: 'Delete', cls: 'modal-btn-danger', action: async function() {
+      if (deletingResults) return;
+      deletingResults = true;
+      var progress = document.getElementById('delete-progress');
+      document.querySelectorAll('#modal-box button').forEach(function(button) { button.disabled = true; });
+      var deleted = [], failures = [], error = '';
+      function report() {
+        progress.textContent = 'Processed ' + (deleted.length + failures.length) + ' of ' + sel.length +
+          ' · Deleted ' + deleted.length + ' · Failed ' + failures.length;
+      }
+      report();
+      try {
+        var nativeRows = selected.filter(function(row) { return resultApiBase(row) === backtestApiBase('v9'); });
+        var otherRows = selected.filter(function(row) { return resultApiBase(row) !== backtestApiBase('v9'); });
+        for (var i = 0; i < nativeRows.length; i += 200) {
+          var batch = nativeRows.slice(i, i + 200);
+          if (batch.length === 1) {
+            otherRows.push(batch[0]);
+            continue;
+          }
+          var paths = batch.map(function(row) { return row.path; });
+          var reply = await resultApiFetch(batch[0], '/results/delete-batch', {
+            method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({paths: paths})
+          });
+          var failed = new Map(reply.failures.map(function(item) { return [item.index, item.status]; }));
+          paths.forEach(function(path, index) {
+            if (failed.has(index)) failures.push(failed.get(index));
+            else deleted.push(path);
+          });
+          report();
+        }
+        function deleteOne(result) {
+          return resultApiFetch(result, '/results?path=' + encodeURIComponent(result.path), { method: 'DELETE' });
+        }
+        for (var row of otherRows) {
+          try { await deleteOne(row); deleted.push(row.path); }
+          catch (e) {
+            if (!e.status || e.status === 401 || e.status === 403) throw e;
+            failures.push(e.status);
+          }
+          report();
+        }
+      } catch (e) {
+        error = 'Stopped: ' + e.message;
+      } finally {
+        deletingResults = false;
+        if (progress.isConnected) closeModal();
+        closeAllSectionsForPaths(deleted);
+        deleted.forEach(function(path) { _selectedResultPaths.delete(path); });
+        var summary = 'Deleted ' + deleted.length + ' of ' + sel.length;
+        if (failures.length) summary += ' · Failed ' + failures.length + ' (HTTP ' + Array.from(new Set(failures)).join(', ') + ')';
+        toast(summary + (error ? ' · ' + error : ''), error || failures.length ? 'err' : 'ok');
+        loadResults();
+      }
     }}
   ]);
 }
@@ -10610,6 +10765,10 @@ function normalizeArchiveFilterState(value) {
   if(!value || typeof value!=='object' || typeof value.archive!=='string' || value.archive.length>255) return null;
   function text(key){return typeof value[key]==='string'?value[key].slice(0,500):'';}
   return {archive:value.archive,search:text('search'),config:text('config'),coin:text('coin'),
+    actions:Array.isArray(value.actions) ? value.actions.filter(function(item) {
+      return item && typeof item.path === 'string' && item.path.length <= 4096 &&
+        ['view','analysis','config','plot','fills'].includes(item.action);
+    }).slice(0,100).map(function(item) { return {path:item.path, action:item.action}; }) : [],
     selected:Array.isArray(value.selected)?value.selected.filter(function(path){return typeof path==='string' && path.length<=4096;}).slice(0,1000):[],
     optimizeSelected:Array.isArray(value.optimizeSelected)?value.optimizeSelected.filter(function(path){return typeof path==='string' && path.length<=4096;}).slice(0,1000):[]};
 }
@@ -10617,7 +10776,14 @@ function normalizeArchiveFilterState(value) {
 function archiveFiltersChanged() {
   if(!selectedArchiveName) return;
   function value(id){var node=document.getElementById(id);return node?node.value:'';}
+  var actions = (_archiveFilterState || {}).actions;
+  if (archiveResultsMode === 'backtests') {
+    actions = Array.from(document.querySelectorAll('#archive-results-table .icon-btn.active'), function(btn) {
+      return {path:btn.closest('tr').dataset.path, action:btn.dataset.action};
+    });
+  }
   _archiveFilterState=normalizeArchiveFilterState({archive:selectedArchiveName,
+    actions:actions,
     search:value('arc-results-filter'),config:value('arc-results-config-filter'),coin:value('arc-results-coin-filter'),
     selected:archiveResultsMode==='backtests'?getSelectedArchiveResults():(_archiveFilterState || {}).selected,
     optimizeSelected:archiveResultsMode==='optimize'?getSelectedArchiveResults():(_archiveFilterState || {}).optimizeSelected});
@@ -10950,6 +11116,8 @@ function renderArchiveResults(name) {
 
   if (!filtered.length) {
     tableEl.innerHTML = '\x3Cdiv class="empty-state">No results in this archive.\x3C/div>';
+    chartsEl.replaceChildren();
+    chartsEl.style.display = 'none';
     return;
   }
 
@@ -10966,6 +11134,21 @@ function renderArchiveResults(name) {
 
   _renderResultsTableInto(tableEl, sorted, chartsEl, _rthA, { showVersion: true, showStrategy: true, columnContext: 'archive' });
   setSelectedArchiveResults(selectedPaths);
+  // Sorting and archive updates can move a result to a different row.
+  var actions = _archiveFilterState && _archiveFilterState.archive === name ? _archiveFilterState.actions : [];
+  if (actions.length || chartsEl.firstElementChild) {
+    var rows = new Map(Array.from(tableEl.querySelectorAll('tr[data-path]'), function(row) {
+      return [row.dataset.path, row];
+    }));
+    actions.forEach(function(item) {
+      var row = rows.get(item.path);
+      if (!row) return;
+      row.querySelectorAll('.icon-btn').forEach(function(btn) {
+        if (btn.dataset.action === item.action) btn.classList.add('active');
+      });
+    });
+    onResultActionsChanged({table:tableEl, preserveExisting:true});
+  }
 }
 
 function setArchiveResultsModeButtons() {
@@ -11876,6 +12059,42 @@ document.getElementById('main-content').prepend(loopReturnToolbar);
 initializeLoopEvaluationControls();
 document.getElementById('results-version-filter').value = backtestEditorAdapter.version;
 backtestEditorAdapter.configureUi();
+window.backtestResultFilters = window.PBGuiResultFilters.create(document.getElementById('results-advanced-filters'), {
+  key: BACKTEST_VIEW_STATE_KEY + ':numeric_time_filters:v1:' + JSON.stringify(
+    ['result_loop', 'result_evaluation', 'result_selection', 'compare_source'].map(function(key) {
+      return (new URL(location.href).searchParams.get(key) || '').slice(0, 128);
+    })),
+  metrics: function() {
+    var selected = _resultColumnPreferences.results.selected;
+    var definitions = BACKTEST_RESULT_COLUMN_DEFINITIONS.map(function(item) {
+      var label = item.label;
+      if (backtestEditorAdapter.metadataDriven && item.key === 'drawdown_worst') label = 'Worst DD Strategy';
+      if (backtestEditorAdapter.metadataDriven && item.key === 'sharpe_ratio') label = 'Sharpe Strategy';
+      if (item.key === 'gain') label += ' (×)';
+      return {key: item.key, label: label, visible: selected.length ? selected.includes(item.key) : !!item.default};
+    });
+    ['twe', 'pos'].forEach(function(key) {
+      ['long', 'short'].forEach(function(side) {
+        definitions.push({key: key + '_' + side, label: key.toUpperCase() + ' ' + side,
+          visible: selected.length ? selected.includes(key) : true});
+      });
+    });
+    return definitions;
+  },
+  active: function() { return currentPanel === 'results'; },
+  changed: function() { renderResults(); },
+  reset: function() {
+    var hadConfigFilter = !!document.getElementById('results-config-filter').value;
+    document.getElementById('results-filter').value = '';
+    document.getElementById('results-config-filter').value = '';
+    _pendingResultFilter = '';
+    var url = new URL(location.href); url.searchParams.delete('result_filter'); history.replaceState(null, '', url);
+    if (backtestEditorAdapter.metadataDriven) window.PBGuiBacktestV9.rememberResults(true);
+    if (hadConfigFilter) loadResults('', {keepVisible: true}).catch(function(error) {
+      console.error('Could not reset the result config filter:', error);
+    });
+  }
+});
 // Restore panel/archive state from URL hash or localStorage.
 // Capture arrival intent before selectPanel persists the restored panel into the hash.
 var initialBacktestUrl = new URL(window.location.href);
@@ -11885,7 +12104,9 @@ _archiveFilterState=normalizeArchiveFilterState(initialViewState.archiveFilters)
 loadSettings().catch(function(error) { console.error('Failed to load Backtest settings:', error); });
 initBacktestOhlcvPreflightController();
 connectWS();
-if(!hasBacktestResultArrival(initialBacktestUrl))restoreAIQueueCompareRequest();
+if(!hasBacktestResultArrival(initialBacktestUrl) &&
+   (backtestEditorAdapter.version !== 'v9' || initialBacktestUrl.searchParams.get('panel') === 'queue'))
+  restoreAIQueueCompareRequest();
 if (initialViewState.panel === 'archive' && initialViewState.archive) {
   selectedArchiveName = initialViewState.archive;
   archiveResultsMode = archiveModeFromValue(initialViewState.archiveMode);
@@ -11957,6 +12178,20 @@ window.addEventListener('pbgui:ai-backtest-compare-request', function(event) {
   selectAIQueueCompareRows();
   maybeOpenAIQueueCompare();
 });
+function aiResultFilterReceipt() {
+  if (currentPanel !== 'results' || !window.backtestResultFilters) return undefined;
+  var count = document.getElementById('results-count-label');
+  return {
+    state: window.backtestResultFilters.getState(),
+    matched: (window._filteredResults || []).length,
+    loaded: resultsForSelectedVersion(results).length,
+    loading: !!_resultsReadController || !!(count && /^Loaded |^Loading/.test(count.textContent)) || /^Loading/.test(document.getElementById('results-list').textContent),
+    error: (document.querySelector('#results-advanced-filters .result-filter-error') || {}).textContent || '',
+    config: ((document.getElementById('results-config-filter') || {}).value || '').slice(0,128),
+    name: ((document.getElementById('results-filter') || {}).value || '').slice(0,128),
+    version: selectedResultsVersion()
+  };
+}
 window.PBGUI_AI_PAGE_CONTEXT = function () {
   var entities = [];
   if (currentPanel !== 'results' && editingConfig && editingConfig !== '__new__') entities.push({ kind: 'backtest_config', version: backtestEditorAdapter.version, name: editingConfig });
@@ -11978,6 +12213,7 @@ window.PBGUI_AI_PAGE_CONTEXT = function () {
       });
     });
   }
+  if (currentPanel === 'results' && entities.length < 8) entities.push({kind:'backtest_results', name:'results'});
   if (entities.length < 8 && currentPanel !== 'results') {
     queueItems.filter(function(item) {
       return item.status === 'running' || item.status === 'backtesting';
@@ -11990,6 +12226,7 @@ window.PBGUI_AI_PAGE_CONTEXT = function () {
   }
   return {
     section: currentPanel,
+    result_filters: aiResultFilterReceipt(),
     entities: entities,
     focused_field: window.PBGuiAI.focusedField({
       'configs-filter': { path: 'backtest.configs.filter', label: 'Config filter' },
@@ -11998,7 +12235,14 @@ window.PBGUI_AI_PAGE_CONTEXT = function () {
     })
   };
 };
-window.PBGUI_AI_PAGE_ACTIONS = [{
+window.PBGUI_AI_PAGE_ACTIONS = ['set_result_filters', 'read_result_filters'].map(function(action) {
+  return {id:action, entity_kind:'backtest_results', run:function(name, entity, payload) {
+    if (currentPanel !== 'results' || !window.backtestResultFilters || name !== 'results') throw new Error('Open Backtest Results first.');
+    if (action === 'set_result_filters') window.backtestResultFilters.setState(JSON.parse(payload.value));
+    renderResults();
+    return aiResultFilterReceipt();
+  }};
+}).concat([{
   id: 'show_log',
   entity_kind: 'backtest_queue_item',
   run: function(filename) {
@@ -12009,7 +12253,7 @@ window.PBGUI_AI_PAGE_ACTIONS = [{
     }
     showLog(queueItem.filename);
   }
-}];
+}]);
 </script>
 <link rel="stylesheet" href="/app/css/scenario_visual_editor.css?v=2">
 <script src="/app/js/scenario_visual_editor.js?v=24"></script>

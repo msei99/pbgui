@@ -2453,3 +2453,41 @@ def test_pb9_store_drops_untrusted_or_rehydrated_freshness():
     assert source[0]['snapshot_generated_at'] == 9999999999
     store.update_v9_instances('host', store.v9_instances['host'])
     assert 'host' not in store.v9_snapshot_times
+
+
+@pytest.mark.parametrize("legacy", [True, False])
+def test_new_package_probe_supersedes_old_failure(monkeypatch, legacy):
+    """A manual check survives repeated failed heartbeats until a new failure."""
+    monitor = object.__new__(VPSMonitor)
+    monitor.store = VPSStore()
+    heartbeat = _valid_payloads(100.0)["collector_status.json"]
+    loop = heartbeat["loops"]["package_status"]
+    loop.update(interval=3600, last_ok=80, last_error="RuntimeError")
+    if not legacy:
+        loop["last_error_at"] = 99
+    monkeypatch.setattr(monitor_mod.time, "time", lambda: heartbeat["generated_at"])
+    monitor._apply_collector_status("vps-1", heartbeat)
+    monitor._update_monitor_agent_file_status("vps-1", "package_status.json", {
+        "state": "ok", "error": None, "generated_at": 101, "checked_at": 101,
+    })
+    for timestamp in (102, 110):
+        heartbeat["generated_at"] = timestamp
+        monitor._apply_collector_status("vps-1", heartbeat)
+        agent = monitor.store.streams["vps-1"]["monitor_agent"]
+        assert agent["files"]["package_status.json"]["state"] == "ok"
+        assert not agent["loops"]["package_status"]["last_error"]
+    heartbeat["generated_at"] = 3701
+    if not legacy:
+        loop["last_error_at"] = 3700
+    monitor._apply_collector_status("vps-1", heartbeat)
+    assert monitor.store.streams["vps-1"]["monitor_agent"]["files"]["package_status.json"]["state"] == "error"
+
+
+def test_package_error_timestamp(monkeypatch):
+    """Publish a bounded timestamp only for an outstanding package error."""
+    state = {}
+    monkeypatch.setattr(monitor_agent.time, "time", lambda: 100)
+    monitor_agent._write_loop_state(state, "package_status", 3600, error="Timeout")
+    assert state["package_status"]["last_error_at"] == 100
+    monitor_agent._write_loop_state(state, "package_status", 3600)
+    assert "last_error_at" not in state["package_status"]

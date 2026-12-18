@@ -160,7 +160,7 @@ def _publish_private_file_at(directory_fd: int, name: str, content: bytes, *,
         raise error
 
 
-def read_regular_file_nofollow(path: Path, approved_root: Path) -> bytes:
+def read_regular_file_nofollow(path: Path, approved_root: Path, *, max_bytes: int | None = None, tail: bool = False) -> bytes:
     """Read a regular file through no-follow descriptors below an approved root."""
     path = Path(os.path.abspath(Path(path).expanduser()))
     approved_root = Path(os.path.abspath(Path(approved_root).expanduser()))
@@ -180,14 +180,26 @@ def read_regular_file_nofollow(path: Path, approved_root: Path) -> bytes:
         for part in relative.parts[:-1]:
             directory_fd = os.open(part, directory_flags, dir_fd=directory_fd)
             descriptors.append(directory_fd)
-        file_fd = os.open(relative.parts[-1], os.O_RDONLY | nofollow, dir_fd=directory_fd)
+        file_fd = os.open(relative.parts[-1], os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | nofollow, dir_fd=directory_fd)
         descriptors.append(file_fd)
         file_stat = os.fstat(file_fd)
         if not stat.S_ISREG(file_stat.st_mode):
             raise RuntimeError(f"Sensitive source is not a regular file: {path}")
+        if max_bytes is not None:
+            if max_bytes <= 0:
+                raise ValueError("Invalid read limit")
+            if tail:
+                os.lseek(file_fd, max(0, file_stat.st_size - max_bytes), os.SEEK_SET)
+            elif file_stat.st_size > max_bytes:
+                raise RuntimeError("File exceeds read limit")
         chunks: list[bytes] = []
+        remaining = max_bytes
         while True:
-            chunk = os.read(file_fd, 1024 * 1024)
+            chunk = os.read(file_fd, 1024 * 1024 if remaining is None else min(1024 * 1024, remaining + 1))
+            if remaining is not None:
+                remaining -= len(chunk)
+                if remaining < 0:
+                    raise RuntimeError("File grew beyond read limit")
             if not chunk:
                 return b"".join(chunks)
             chunks.append(chunk)

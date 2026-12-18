@@ -14,6 +14,8 @@ def allocate_seed(record):
         used.add(job.get('config', {}).get('optimize', {}).get('seed'))
         used.add((job.get('executed_config') or {}).get('optimize', {}).get('seed'))
         used.add((job.get('research') or {}).get('seed'))
+    for trial in (record.get('scoring_study') or {}).get('reference_trials',{}).values():
+        used.add(trial.get('seed'))
     seed = secrets.randbelow(2**31)
     while seed in used:
         seed = secrets.randbelow(2**31)

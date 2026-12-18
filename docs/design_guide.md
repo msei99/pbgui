@@ -287,6 +287,8 @@ Minimal detail-window shell (opened by adding `.is-open` and setting `aria-hidde
 
 ## 7. Cache and delivery
 
+The shared Backtest shell owns the Results filter slot (`results-advanced-filters`). Its domain controls live in `backtest_result_filters.js` and `backtest_result_filters.css`; do not add generation-specific replacement bars. Use one toolbar line where space permits. The **Filters** disclosure contains time, scope and numeric rules. Show active conditions as removable inline chips and put overflow behind **+N more**. Count only applied conditions. Keep selection actions in **Actions** when space is tight and allow wrapping on small screens. Preserve disclosure state on reload, input focus during automatic table updates and active conditions when their columns are hidden. Closing the disclosure leaves the selection and conditions intact.
+
 - The `/app` mount disables directory index pages and serves HTML only from an exact relative-path allowlist: `help.html` and `jobs_monitor.html`. Other HTML templates must be opened through their rendering API routes. Static pages must resolve raw API/WebSocket URL placeholders to same-origin URLs using their application mount prefix before shared navigation starts; retain already injected values.
 
 - Bump `?v=` references for changed shared JS/CSS consumers, including dynamically loaded assets.
