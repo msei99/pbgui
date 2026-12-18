@@ -754,7 +754,7 @@ def test_pb8_only_remote_master_combined_update_uses_combined_master_playbook() 
     assert result["command"] == "master-update-pbgui-pb8"
 
 
-def test_remote_monitor_payload_keeps_pb7_and_pb8_processes_separate() -> None:
+def test_remote_monitor_payload_keeps_pb7_pb8_and_pb9_processes_separate() -> None:
     """VPS detail monitoring must preserve runtime identity for metrics and fallbacks."""
     service = object.__new__(VPSManagerService)
     service.monitor_config = SimpleNamespace(
@@ -775,13 +775,17 @@ def test_remote_monitor_payload_keeps_pb7_and_pb8_processes_separate() -> None:
     service._bot_count_total = lambda _hostname, name, kind: (history_lookups.append((kind, name)) or 0)
     metrics = [0] * 10
     host_state = {
-        "meta": {"pb7v": "v7.7.7", "pb8v": "v8.0.0"},
+        "meta": {"pb7v": "v7.7.7", "pb8v": "v8.0.0", "pb9v": "v9.0.0"},
         "instances": [
             {"p": "7", "u": "same", "m": metrics},
             {"p": "8", "u": "same", "m": metrics},
+            {"p": "9", "u": "same", "m": metrics},
         ],
         "v7_instances": [],
         "v8_instances": [{"name": "v8-fallback", "running": True, "cv": 3, "eo": "host-a"}],
+        "v9_instances": [{"name": "same", "running": True},
+                         {"name": "v9-fallback", "running": True, "cv": 2, "eo": "host-a"},
+                         {"name": "off", "running": False}],
     }
 
     payload = service._build_remote_monitor_payload("host-a", host_state)
@@ -792,10 +796,16 @@ def test_remote_monitor_payload_keeps_pb7_and_pb8_processes_separate() -> None:
     assert [(item["name"], item["pb_version"], item["version"]) for item in payload["v8"]] == [
         ("same", "8", "v8.0.0")
     ]
+    assert [(item["name"], item["pb_version"], item["version"]) for item in payload["v9"]] == [
+        ("same", "9", "v9.0.0")
+    ]
     assert ("pnl", "same") in history_lookups
     assert ("pnl", "8:same") in history_lookups
     assert ("errors", "8:same") in history_lookups
     assert ("tracebacks", "8:same") in history_lookups
+    assert ("pnl", "9:same") in history_lookups
+    assert ("errors", "9:same") in history_lookups
+    assert ("tracebacks", "9:same") in history_lookups
     assert payload["v8_running"] == [{
         "name": "v8-fallback",
         "version": 3,
@@ -805,10 +815,11 @@ def test_remote_monitor_payload_keeps_pb7_and_pb8_processes_separate() -> None:
         "cluster_gate": "",
         "pb_version": "8",
     }]
+    assert [(item['name'], item['pb_version']) for item in payload['v9_running']] == [('v9-fallback', '9')]
 
 
-def test_host_telemetry_includes_pb8_instance_snapshot() -> None:
-    """VPS Manager must carry the monitor store's PB8 desired/runtime snapshot into details."""
+def test_host_telemetry_includes_native_instance_snapshots() -> None:
+    """VPS Manager must carry both native desired/runtime snapshots into details."""
     service = object.__new__(VPSManagerService)
     monitor_state = {
         "connections": {"connections": {"host-a": {"status": "connected"}}},
@@ -816,6 +827,7 @@ def test_host_telemetry_includes_pb8_instance_snapshot() -> None:
         "instances": {"host-a": []},
         "v7_instances": {"host-a": [{"name": "seven"}]},
         "v8_instances": {"host-a": [{"name": "eight"}]},
+        "v9_instances": {"host-a": [{"name": "nine"}]},
         "host_meta": {"host-a": {"role": "vps"}},
         "streams": {"host-a": {"last_update": 1}},
     }
@@ -824,6 +836,7 @@ def test_host_telemetry_includes_pb8_instance_snapshot() -> None:
 
     assert result["v7_instances"] == [{"name": "seven"}]
     assert result["v8_instances"] == [{"name": "eight"}]
+    assert result["v9_instances"] == [{"name": "nine"}]
 
 
 @pytest.mark.parametrize(

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import asyncio
 import time
 from types import SimpleNamespace
 from pathlib import Path
@@ -14,6 +15,38 @@ from api import vps_manager
 
 
 WALLET = "0x33211c68b5e71794507163d6fdd3adabc4eb10c3"
+
+
+@pytest.mark.parametrize('version', ['7', '8', '9'])
+def test_cached_account_samples_keep_each_runtime_identity(monkeypatch, version):
+    """All runtime generations import cached samples without querying Hyperliquid."""
+    from api import vps
+    now = int(time.time())
+    snapshot = {f'v{version}_instances': {'host-a': [
+        {'name': 'fixture', 'user': 'account', 'running': True,
+         'hl_rate_limit': {'used': 12, 'cap': 100, 'sampled_at': now}},
+    ]}}
+    monkeypatch.setattr(vps_manager, '_hl_rate_limit_accounts', {})
+    monkeypatch.setattr(vps_manager, '_configured_hl_wallets', lambda: {WALLET: ['account']})
+    monkeypatch.setattr(vps, 'get_monitor_state_snapshot', lambda: snapshot)
+    monkeypatch.setattr(vps_manager, '_append_hl_rate_limit_sample', lambda *args: None)
+
+    async def run_one_sample():
+        """Join the real collector even when a missing generation times out."""
+        task = asyncio.create_task(vps_manager._poll_hl_rate_limits())
+        try:
+            async def ready():
+                """Wait for the real cache importer to publish the synthetic sample."""
+                while vps_manager._hl_rate_limit_accounts.get(WALLET, {}).get('state') != 'ok':
+                    await asyncio.sleep(0.01)
+            await asyncio.wait_for(ready(), timeout=2)
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+    asyncio.run(run_one_sample())
+    account = vps_manager._hl_rate_limit_accounts[WALLET]
+    assert account['used'] == 12 and account['cap'] == 100
+    assert account['bots'] == [{'name': 'fixture', 'host': 'host-a', 'pb_version': version}]
 
 
 def _history_in_tmp(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

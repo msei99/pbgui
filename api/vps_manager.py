@@ -240,7 +240,7 @@ async def _poll_hl_rate_limits() -> None:
                 address: {"users": names, "hosts": set(), "bots": set(), "sample": None}
                 for address, names in wallets.items()
             }
-            for version, field in (("7", "v7_instances"), ("8", "v8_instances")):
+            for version, field in (("7", "v7_instances"), ("8", "v8_instances"), ("9", "v9_instances")):
                 by_host = snapshot.get(field) if isinstance(snapshot, dict) else None
                 if not isinstance(by_host, dict):
                     continue

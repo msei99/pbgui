@@ -826,7 +826,8 @@ def _run_vps_detail_assertions(assertions: str) -> None:
     """Run current VPS requests and navigation with isolated deferred HTTP responses."""
     _run_node_assertions(
         ['fetchVpsDetail', 'isVpsContextView', 'isMasterContextView', 'selectView',
-         'detailContextKey', 'viewUrl', 'viewHash', 'openVpsHostLogs', 'restoreViewFromHash'],
+         'detailContextKey', 'viewUrl', 'viewHash', 'normalizeVpsLogViewerTarget',
+         'openVpsHostLogs', 'restoreViewFromHash'],
         bootstrap=r'''
         const API_BASE='/api/vps-manager';
         const original={kind:'vps',hostname:'test-host',marker:'cached'};
@@ -2050,13 +2051,13 @@ class TestVpsManagerFrontendLogic:
         assert 'deploySelectedVpsAction("vps-update-pb7", "Update PB7")' not in sidebar_source
 
     def test_vps_monitor_combines_pb7_and_pb8_runtime_rows(self) -> None:
-        """Detailed and fallback monitor rows retain PB7/PB8 identity in one table."""
+        """Detailed and fallback rows retain all native runtime identities in one table."""
         source = HTML_PATH.read_text(encoding="utf-8")
         render_monitor = _extract_function(source, "renderMonitorPanel")
         live_update = _extract_function(source, "_liveUpdateServiceRows")
 
-        assert "const runtimeRows = pb7Rows.concat(pb8Rows)" in render_monitor
-        assert "const runtimeFallback = pb7Fallback.concat(pb8Fallback)" in render_monitor
+        assert "const runtimeRows = monitorRuntimeRows(monitor)" in render_monitor
+        assert "const runtimeFallback = monitorRuntimeFallback(monitor)" in render_monitor
         assert "No running PB7, PB8 or PB9 instances reported." in source
         assert "data-bot-key" in source
         assert "var rowKey = pbVersion + ':' + name" in live_update
@@ -3201,7 +3202,7 @@ class TestVpsManagerFrontendLogic:
         assert.equal(html.includes("data-history-metric='swap'"), true);
         """
         _run_node_assertions(
-            ["renderResourceMeter", "renderMonitorPanel"],
+            ["renderResourceMeter", "renderMonitorPanel", "monitorRuntimeRows", "monitorRuntimeFallback"],
             bootstrap=bootstrap,
             assertions=assertions,
         )

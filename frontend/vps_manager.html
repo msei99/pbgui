@@ -4508,7 +4508,9 @@
           hasServerMetrics: !!monitor.server,
           serverStale: !!(monitor.server && (monitor.server.telemetry_stale || monitor.server.telemetry_fresh === false)),
           hasV7Rows: Array.isArray(monitor.v7) && monitor.v7.length > 0,
-          hasV7Fallback: Array.isArray(monitor.v7_running) && monitor.v7_running.length > 0
+          hasV7Fallback: Array.isArray(monitor.v7_running) && monitor.v7_running.length > 0,
+          hasRuntimeRows: monitorRuntimeRows(monitor).length > 0,
+          hasRuntimeFallback: monitorRuntimeFallback(monitor).length > 0
         });
       }
       if (store.view === 'master-ufw' || store.view === 'vps-ufw') {
@@ -4572,6 +4574,8 @@
           serverStale: store.view === 'vps' ? !!(monitor.server && (monitor.server.telemetry_stale || monitor.server.telemetry_fresh === false)) : false,
           hasV7Rows: store.view === 'vps' ? (Array.isArray(monitor.v7) && monitor.v7.length > 0) : false,
           hasV7Fallback: store.view === 'vps' ? (Array.isArray(monitor.v7_running) && monitor.v7_running.length > 0) : false,
+          hasRuntimeRows: store.view === 'vps' && monitorRuntimeRows(monitor).length > 0,
+          hasRuntimeFallback: store.view === 'vps' && monitorRuntimeFallback(monitor).length > 0,
           swapOptions: store.view === 'vps-setup' ? (Array.isArray(config.swap_options) ? config.swap_options : []) : [],
           uiSwap: store.view === 'vps-setup' && ui && ui.form ? String(ui.form.swap || '') : '',
           uiFirewallIps: store.view === 'vps-setup' && ui && ui.form ? String(ui.form.firewall_ssh_ips || '') : '',
@@ -5622,7 +5626,7 @@
         syncSystemHeader('master-system-header', status, summary, true, mRtd);
         setHtmlIfChanged('master-status-cards', renderMasterStatusCards(status));
         setHtmlIfChanged('master-agent-cache-live', renderAgentCachePanel(status, true));
-        _liveUpdateServiceRows('master-monitor-live', ((detail.monitor || {}).v7 || []).concat((detail.monitor || {}).v8 || []));
+        _liveUpdateServiceRows('master-monitor-live', monitorRuntimeRows(detail.monitor || {}));
         _liveUpdateTelemetry((detail.monitor || {}).server || null);
         return;
       }
@@ -5639,7 +5643,7 @@
         _liveUpdateStatusFlags('vps-status-flags', status);
         setHtmlIfChanged('vps-agent-cache-live', renderAgentCachePanel(status, false));
         setHtmlIfChanged('vps-remote-services-panel', renderVpsRemoteServicesContent(detail.hostname, status));
-        _liveUpdateServiceRows('vps-monitor-live', ((detail.monitor || {}).v7 || []).concat((detail.monitor || {}).v8 || []));
+        _liveUpdateServiceRows('vps-monitor-live', monitorRuntimeRows(detail.monitor || {}));
         _liveUpdateTelemetry((detail.monitor || {}).server || null);
       }
     }
@@ -8346,6 +8350,12 @@
       if (view === 'master-ufw') return '#master/ufw';
       if (hostname) {
         if (view === 'vps') return '#vps/' + encodeURIComponent(hostname);
+        if (view === 'vps-host-logs') {
+          const filename = String((((store.vps || {})[hostname] || {}).log || {}).filename || '');
+          const target = normalizeVpsLogViewerTarget(filename).match(/^Bot:(.+):([789])$/);
+          return '#vps/' + encodeURIComponent(hostname) + '/host-logs'
+            + (target ? '?bot=' + encodeURIComponent(target[1]) + '&pb=' + target[2] : '');
+        }
         if (view === 'vps-setup') return '#vps/' + encodeURIComponent(hostname) + '/setup';
         if (view === 'vps-pbgui-branch') return '#vps/' + encodeURIComponent(hostname) + '/pbgui-branch';
         if (view === 'vps-pb7-branch') return '#vps/' + encodeURIComponent(hostname) + '/pb7-branch';
@@ -8433,7 +8443,7 @@
       if (view !== 'master-task-log' && view !== 'vps-task-log') {
         store.taskLog = defaultTaskLog();
       }
-      if (view !== 'vps-task-log' && view !== 'vps-host-logs') {
+      if (view !== 'vps-task-log') {
         history.replaceState(null, '', viewUrl(view, hostname));
       }
       sendContext();
@@ -8457,7 +8467,9 @@
     }
 
     function restoreViewFromHash() {
-      const hash = location.hash.replace(/^#/, '');
+      const parts = location.hash.replace(/^#/, '').split('?');
+      const hash = parts[0];
+      const query = new URLSearchParams(parts[1] || '');
       if (!hash || hash === 'overview') return;
       if (hash === 'master') {
         selectView('master');
@@ -8496,7 +8508,17 @@
       if (m) {
         const hostname = decodeURIComponent(m[1]);
         const sub = m[2];
-        if (sub === 'setup') selectView('vps-setup', hostname);
+        if (sub === 'host-logs') {
+          const bot = query.get('bot') || '';
+          const version = query.get('pb') || '';
+          if (['7', '8', '9'].includes(version) && bot && bot === bot.trim()
+              && !bot.startsWith('.') && !/[\/\\\x00-\x1f\x7f]/.test(bot)
+              && new TextEncoder().encode(bot).length <= 128) {
+            ensureVpsUi(hostname, null).log.filename = 'software/pb' + version + '/logs/' + bot + '.log';
+          }
+          selectView('vps-host-logs', hostname);
+        }
+        else if (sub === 'setup') selectView('vps-setup', hostname);
         else if (sub === 'pbgui-branch') selectView('vps-pbgui-branch', hostname);
         else if (sub === 'pb7-branch') selectView('vps-pb7-branch', hostname);
         else if (sub === 'pb8-branch') selectView('vps-pb8-branch', hostname);
@@ -14192,6 +14214,21 @@
         ${renderLogPanel(detail, ui)}`;
     }
 
+    function monitorRuntimeRows(monitor) {
+      return ['7', '8', '9'].flatMap(function(version) {
+        return Array.isArray(monitor['v' + version]) ? monitor['v' + version] : [];
+      });
+    }
+
+    function monitorRuntimeFallback(monitor) {
+      return ['7', '8', '9'].flatMap(function(version) {
+        const items = monitor['v' + version + '_running'];
+        return (Array.isArray(items) ? items : []).map(function(item) {
+          return Object.assign({}, item, { pb_version: version });
+        });
+      });
+    }
+
     var BOT_COLUMNS = [
       { label: 'Name',              field: 'name',                  width: '20%', type: 'str' },
       { label: 'HL Limit',          field: 'hl_limit',              width: '8%',  type: 'num' },
@@ -14445,7 +14482,7 @@
 
     function updateHlAccountLimitsPanel() {
       const monitor = (store.detail && store.detail.monitor) || {};
-      const rows = [].concat(monitor.v7 || [], monitor.v8 || []);
+      const rows = monitorRuntimeRows(monitor);
       if (store.view === 'master') _liveUpdateServiceRows('master-monitor-live', rows);
       else if (store.view === 'vps') _liveUpdateServiceRows('vps-monitor-live', rows);
     }
@@ -14529,12 +14566,8 @@
       const serverMetrics = server || {};
       const hasServerMetrics = !!server;
       const telemetryFresh = !(server && (server.telemetry_stale || server.telemetry_fresh === false));
-      const pb7Rows = Array.isArray(monitor.v7) ? monitor.v7 : [];
-      const pb8Rows = Array.isArray(monitor.v8) ? monitor.v8 : [];
-      const pb7Fallback = (Array.isArray(monitor.v7_running) ? monitor.v7_running : []).map(function(item) { return Object.assign({ pb_version: '7' }, item); });
-      const pb8Fallback = (Array.isArray(monitor.v8_running) ? monitor.v8_running : []).map(function(item) { return Object.assign({ pb_version: '8' }, item); });
-      const runtimeRows = pb7Rows.concat(pb8Rows);
-      const runtimeFallback = pb7Fallback.concat(pb8Fallback);
+      const runtimeRows = monitorRuntimeRows(monitor);
+      const runtimeFallback = monitorRuntimeFallback(monitor);
       const summary = status && status.summary_row ? status.summary_row : {};
       const historyHost = String(summary.hostname || summary.name || store.hostname || '').trim();
       let runtimeContent = '';

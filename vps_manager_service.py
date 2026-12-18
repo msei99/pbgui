@@ -3117,6 +3117,7 @@ class VPSManagerService:
             "instances": (monitor_state.get("instances") or {}).get(hostname) or [],
             "v7_instances": (monitor_state.get("v7_instances") or {}).get(hostname) or [],
             "v8_instances": (monitor_state.get("v8_instances") or {}).get(hostname) or [],
+            "v9_instances": (monitor_state.get("v9_instances") or {}).get(hostname) or [],
             "meta": (monitor_state.get("host_meta") or {}).get(hostname) or {},
             "stream": (monitor_state.get("streams") or {}).get(hostname) or {},
         }
@@ -6123,6 +6124,8 @@ class VPSManagerService:
             "v7_running": [],
             "v8": [],
             "v8_running": [],
+            "v9": [],
+            "v9_running": [],
             "multi": [],
             "single": [],
             "logfiles": [],
@@ -6130,7 +6133,9 @@ class VPSManagerService:
         cfg = self.monitor_config
         meta = self._host_meta(host_state)
         for monitor in (host_state or {}).get("instances") or []:
-            pb_version = "8" if str(monitor.get("p") or "7") == "8" else "7"
+            pb_version = str(monitor.get("p") or "7")
+            if pb_version not in {"7", "8", "9"}:
+                pb_version = "7"
             metrics = monitor.get("m") or []
             swap_value = metrics[9] / 1024 / 1024 if len(metrics) == 10 else 0.0
             start_ts = _safe_int(monitor.get("st"))
@@ -6139,7 +6144,7 @@ class VPSManagerService:
             pnl_hist_total, pnls_hist_total = self._bot_pnl_total(hostname, history_name)
             item = {
                 "server": hostname,
-                "version": meta.get("pb8v" if pb_version == "8" else "pb7v", "N/A"),
+                "version": meta.get(f"pb{pb_version}v", "N/A"),
                 "name": bot_name,
                 "pb_version": pb_version,
                 "start_time": datetime.fromtimestamp(start_ts).strftime("%Y-%m-%d %H:%M:%S") if start_ts else "",
@@ -6165,7 +6170,7 @@ class VPSManagerService:
                 "errors": _metric_level(item["errors_today"], cfg.error_warning_v7, cfg.error_error_v7),
                 "tracebacks": _metric_level(item["tracebacks_today"], cfg.traceback_warning_v7, cfg.traceback_error_v7),
             }
-            payload["v8" if pb_version == "8" else "v7"].append(item)
+            payload[f"v{pb_version}"].append(item)
             if item["name"] and pb_version == "7":
                 payload["logfiles"].append(f"run_v7/{item['name']}/passivbot.log")
 
@@ -6174,16 +6179,19 @@ class VPSManagerService:
         for item in payload["v7_running"]:
             if item.get("name"):
                 payload["logfiles"].append(f"run_v7/{item['name']}/passivbot.log")
-        existing_v8_names = {item["name"] for item in payload["v8"] if item.get("name")}
-        payload["v8_running"] = self._build_running_v8_payload_from_telemetry(host_state, existing_v8_names)
+        for version in ("8", "9"):
+            existing_names = {item["name"] for item in payload[f"v{version}"] if item.get("name")}
+            payload[f"v{version}_running"] = self._build_running_native_payload_from_telemetry(
+                host_state, existing_names, pb_version=version)
         return payload
 
-    def _build_running_v8_payload_from_telemetry(self, host_state: dict[str, Any],
-                                                 existing_names: set[str] | None = None) -> list[dict[str, Any]]:
-        """Return running PB8 instances not represented by detailed process metrics."""
+    def _build_running_native_payload_from_telemetry(self, host_state: dict[str, Any],
+                                                    existing_names: set[str] | None = None, *,
+                                                    pb_version: str = "8") -> list[dict[str, Any]]:
+        """Return native instances not represented by their generation's process metrics."""
         known_names = existing_names or set()
         items: list[dict[str, Any]] = []
-        for instance in (host_state or {}).get("v8_instances") or []:
+        for instance in (host_state or {}).get(f"v{pb_version}_instances") or []:
             if not _truthy(instance.get("running")):
                 continue
             name = str(instance.get("name") or "")
@@ -6197,7 +6205,7 @@ class VPSManagerService:
                     "blocked": _truthy(instance.get("blocked", False)),
                     "blocked_reason": str(instance.get("blocked_reason") or ""),
                     "cluster_gate": str(instance.get("cluster_gate") or ""),
-                    "pb_version": "8",
+                    "pb_version": pb_version,
                 }
             )
         items.sort(key=lambda item: item["name"])
