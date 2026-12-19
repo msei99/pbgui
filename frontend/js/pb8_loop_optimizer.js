@@ -1234,7 +1234,11 @@
     if(key==='name')return sortText(name);
     if(key==='status')return sortText(job?(job.display_status||job.status):cycle?cycle.status:run.status);
     if(key==='execution')return cycle&&!job?null:executionName(job?(observer?'cpu':job.execution||(job.kind==='optimizer'?run.settings.execution:'cpu')):run.settings.execution);
-    if(key==='duration')return sortNumber(job?(job.ended_at&&(observer?job.run_started_at:job.created_at)?job.ended_at-(observer?job.run_started_at:job.created_at):null):cycle?cycle.duration_seconds:runDuration(run,now));
+    if(key==='duration'){
+      if(job && (job.kind==='validation'||job.kind==='holdout'||job.kind==='baseline') && job.run_started_at)
+        return sortNumber((job.ended_at||now)-job.run_started_at);
+      return sortNumber(job?(job.ended_at&&(observer?job.run_started_at:job.created_at)?job.ended_at-(observer?job.run_started_at:job.created_at):null):cycle?cycle.duration_seconds:runDuration(run,now));
+    }
     if(key==='created_at')return job?jobCreated(job):cycle?cycleCreated(run,cycle):sortNumber(run.created_at);
     if(key==='holdout'||key==='full_range')return job?(observer&&job.kind===(key==='holdout'?'observer_holdout':'observer_full_range')?observerSortValue(run,round,job.kind,job):null):observerSortValue(run,round,key==='holdout'?'observer_holdout':'observer_full_range');
     if(job) {
@@ -1428,13 +1432,30 @@
       cell.appendChild(element('div',text,'loop-proxy-progress muted-line'));
     });
   }
+  function backtestTimes(cell, job, now) {
+    var start = job.run_started_at, end = job.ended_at;
+    if (!job.created_at || (!start && end)) return;
+    cell.replaceChildren();
+    var wait = element('div', 'Wait ' + duration((start || now) - job.created_at), 'muted-line');
+    cell.appendChild(wait);
+    if (start) cell.appendChild(element('div', 'Run ' + duration((end || now) - start)));
+    if (!end) {
+      var clock = start ? cell.lastChild : wait;
+      clock.dataset.backtestStart = String(start || job.created_at);
+      clock.dataset.backtestLabel = start ? 'Run ' : 'Wait ';
+    }
+  }
   function renderRunTree(panel, ended) {
     var now=Date.now()/1000,host=document.getElementById(panel+'-table');var query=(workflow[panel+'_filter'] || '').toLowerCase(),status=workflow[panel+'_status'] || '';
     var visible=rows.filter(function(row){return !!row.ended===ended && (!query || ((row.name||row.settings.config_name)+' '+row.id).toLowerCase().includes(query)) && (!status || row.status===status);});
     var sort=tableSort(panel),sortValues=visible.map(function(run){var cycles=cycleRows(run);return [runSortValue(run,cycles,null,null,run.name||run.settings.config_name,sort.key,now),cycles.map(function(cycle){return runSortValue(run,cycles,cycle,null,'Loop '+(cycle.round+1),sort.key,now);})];});
     var sig=JSON.stringify([sort,sortValues,visible,Array.from(expanded)],function(key,value){return ['updated_at','duration_seconds'].includes(key)?undefined:value;});
     if(host.querySelector('table[data-selecting]'))return;
-    if(host.dataset.signature===sig){host.querySelectorAll('tr[data-key]').forEach(function(line){line.classList.toggle('selected',selectedRuns.has(line.dataset.selection));line.classList.toggle('is-selected',line.dataset.key===workflow.focus && !line.dataset.selection);});host.querySelectorAll('[data-clock]').forEach(function(clock){var pair=clock.dataset.clock.split(':'),row=rows.find(function(row){return row.id===pair[0];}),cycle=row && cycleRows(row).find(function(cycle){return cycle.round===Number(pair[1]);});if(cycle)clock.textContent=duration(cycle.duration_seconds);});return;}host.dataset.signature=sig;var saved=captureTableState(host);host.replaceChildren();
+    if(host.dataset.signature===sig){
+      host.querySelectorAll('[data-backtest-start]').forEach(function(clock){
+        clock.textContent=clock.dataset.backtestLabel+duration(now-Number(clock.dataset.backtestStart));
+      });
+      host.querySelectorAll('tr[data-key]').forEach(function(line){line.classList.toggle('selected',selectedRuns.has(line.dataset.selection));line.classList.toggle('is-selected',line.dataset.key===workflow.focus && !line.dataset.selection);});host.querySelectorAll('[data-clock]').forEach(function(clock){var pair=clock.dataset.clock.split(':'),row=rows.find(function(row){return row.id===pair[0];}),cycle=row && cycleRows(row).find(function(cycle){return cycle.round===Number(pair[1]);});if(cycle)clock.textContent=duration(cycle.duration_seconds);});return;}host.dataset.signature=sig;var saved=captureTableState(host);host.replaceChildren();
     var body=tableShell(host,runColumns,panel);
     function line(values, depth, key, report) {values=values.slice();values.splice(5,0,'');var row=element('tr');values.forEach(function(value,index){var cell=element('td',String(value==null?'—':value));if(index===0)cell.style.paddingLeft='calc(var(--sp-md) + '+depth+' * 20px)';row.appendChild(cell);});while(row.cells.length<11)row.appendChild(element('td',''));body.appendChild(row);row.dataset.key=key;row.classList.toggle('is-selected',key===workflow.focus);row.tabIndex=0;if(report){row.addEventListener('dblclick',report);row.addEventListener('keydown',function(event){if(event.key==='Enter'){event.preventDefault();report();}});var open=button(row.cells[0],'Open',report);open.className='act-btn loop-open';}return row;}
     sortedDisplay(visible,sort,function(run){return runSortValue(run,cycleRows(run),null,null,run.name||run.settings.config_name,sort.key,now);}).forEach(function(run){
@@ -1453,7 +1474,7 @@
       if(!expanded.has(run.id))return;
       line(['Initial evaluation',run.bootstrap?run.bootstrap.status:'Not recorded','','','','','',''],1,run.id+':initial',function(){select(run.id);openReport('initial',0,'overview');});
       var initialJobs=[];observerLines(-1,1,initialJobs);sortedDisplay(initialJobs,sort,function(entry){return runSortValue(run,cycles,null,entry.job,entry.name,sort.key,now);}).forEach(function(entry){body.appendChild(entry.node);});
-      run.jobs.filter(function(job){return job.kind==='baseline';}).forEach(function(job){var baseline=line(['Start comparison',job.display_status||job.status,'Local CPU',duration(job.ended_at&&job.created_at?job.ended_at-job.created_at:null),'','','',''],1,run.id+':baseline',function(){select(run.id);openReport('initial',0,'backtests');});if(run.baseline&&run.baseline.assessment)overviewGoals(baseline.cells[5],run.baseline.assessment.goals||[],{goals:[],label:'Unchanged start'},false);nativeLogButton(baseline.cells[0],run,[job]);backtestButton(baseline.cells[0],run,job);});
+      run.jobs.filter(function(job){return job.kind==='baseline';}).forEach(function(job){var baseline=line(['Start comparison',job.display_status||job.status,'Local CPU',duration(job.ended_at&&job.created_at?job.ended_at-job.created_at:null),'','','',''],1,run.id+':baseline',function(){select(run.id);openReport('initial',0,'backtests');});backtestTimes(baseline.cells[3],job,now);if(run.baseline&&run.baseline.assessment)overviewGoals(baseline.cells[5],run.baseline.assessment.goals||[],{goals:[],label:'Unchanged start'},false);nativeLogButton(baseline.cells[0],run,[job]);backtestButton(baseline.cells[0],run,job);});
       sortedDisplay(cycles,sort,function(cycle){return runSortValue(run,cycles,cycle,null,'Loop '+(cycle.round+1),sort.key,now);}).forEach(function(cycle){var jobLines=[],jobs=run.jobs.filter(function(job){return job.round===cycle.round;}),optimizers=jobs.filter(function(job){return job.kind==='optimizer';}),validations=jobs.filter(function(job){return job.kind!=='optimizer';}),key=run.id+':'+cycle.round;
         var round=line(['Loop '+(cycle.round+1),cycle.status,'',duration(cycle.duration_seconds),cycle.completed_backtests+' / '+cycle.backtests,cycle.ai_evaluated?(cycle.winner_candidate_id||'No qualified winner'):numeric(cycle.score),cycle.ai_evaluated?'View analysis':numeric(cycle.score_delta),''],1,key,function(){select(run.id);openReport('cycle',cycle.round,'overview');});overviewObserver(round.cells[9],run,cycle.round,'observer_holdout');overviewObserver(round.cells[10],run,cycle.round,'observer_full_range');var reference=comparisonReference(run,cycles,cycle);overviewGoals(round.cells[5],cycle.goals||[],reference,completeComparison(cycle));if(cycle.ai_evaluated){round.cells[7].title=cycle.reason||'';}else{round.cells[7].replaceChildren();overviewChange(round.cells[7],completeComparison(cycle)?cycle.score_delta:null,'max','score',reference.label);}round.cells[3].dataset.clock=key;disclosure(round.cells[0],key,renderWorkflow);
         if(cycle.round===run.round)overviewActivity(round.cells[1],run);
@@ -1463,7 +1484,7 @@
         if(!expanded.has(key))return;
         optimizers.forEach(function(job,index){var native=line([optimizers.length>1?'Optimizer Variant '+(index+1):'Optimizer',job.display_status||job.status,executionName(job.execution||run.settings.execution),duration(job.ended_at&&job.created_at?job.ended_at-job.created_at:null),'', '', '',dateText(job.created_at)],2,key+':'+job.operation,function(){select(run.id);openReport('cycle',cycle.round,'changes',job.operation);});overviewProxy(native.cells[1],[job]);nativeLogButton(native.cells[0],run,[job]);jobLines.push({node:native,job:job,name:optimizers.length>1?'Optimizer Variant '+(index+1):'Optimizer'});});
         observerLines(cycle.round,2,jobLines);
-        validations.forEach(function(job,index){var native=line([(job.kind==='holdout'?'Final holdout':'Comparison backtest')+' '+(index+1),job.display_status||job.status,executionName(job.execution||'cpu'),duration(job.ended_at&&job.created_at?job.ended_at-job.created_at:null),'','','',dateText(job.created_at)],2,key+':'+job.operation,function(){select(run.id);openReport('cycle',cycle.round,'backtests');});var observation=(cycle.observations||[]).find(function(item){return item.operation===job.operation;});if(observation&&observation.assessment)overviewGoals(native.cells[5],observation.assessment.goals||[],reference,observation.assessment.comparable!==false&&observation.assessment.simulation_complete!==false);nativeLogButton(native.cells[0],run,[job]);backtestButton(native.cells[0],run,job);jobLines.push({node:native,job:job,name:(job.kind==='holdout'?'Final holdout':'Comparison backtest')+' '+(index+1)});});
+        validations.forEach(function(job,index){var native=line([(job.kind==='holdout'?'Final holdout':'Comparison backtest')+' '+(index+1),job.display_status||job.status,executionName(job.execution||'cpu'),duration(job.ended_at&&job.created_at?job.ended_at-job.created_at:null),'','','',dateText(job.created_at)],2,key+':'+job.operation,function(){select(run.id);openReport('cycle',cycle.round,'backtests');});backtestTimes(native.cells[3],job,now);var observation=(cycle.observations||[]).find(function(item){return item.operation===job.operation;});if(observation&&observation.assessment)overviewGoals(native.cells[5],observation.assessment.goals||[],reference,observation.assessment.comparable!==false&&observation.assessment.simulation_complete!==false);nativeLogButton(native.cells[0],run,[job]);backtestButton(native.cells[0],run,job);jobLines.push({node:native,job:job,name:(job.kind==='holdout'?'Final holdout':'Comparison backtest')+' '+(index+1)});});
         sortedDisplay(jobLines,sort,function(entry){return runSortValue(run,cycles,cycle,entry.job,entry.name,sort.key,now);}).forEach(function(entry){body.appendChild(entry.node);});
       });
     });

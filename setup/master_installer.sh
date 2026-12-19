@@ -3,7 +3,10 @@ set -euo pipefail
 
 PBGUI_INSTALLER_BRANCH="${PBGUI_INSTALLER_BRANCH:-main}"
 REPO_ARCHIVE_URL="${PBGUI_INSTALLER_ARCHIVE_URL:-https://github.com/msei99/pbgui/archive/refs/heads/${PBGUI_INSTALLER_BRANCH}.tar.gz}"
-WORK_DIR="${PBGUI_INSTALLER_WORKDIR:-${TMPDIR:-/tmp}/pbgui-master-installer}"
+WORK_PARENT="${PBGUI_INSTALLER_WORKDIR:-${TMPDIR:-/tmp}}"
+mkdir -p -- "$WORK_PARENT"
+WORK_DIR="$(mktemp -d -- "$WORK_PARENT/pbgui-master-installer.XXXXXXXXXX")"
+trap 'rm -rf -- "$WORK_DIR"' EXIT
 PYTHON_BIN="${PYTHON:-python3}"
 export PBGUI_INSTALLER_BRANCH
 
@@ -50,8 +53,6 @@ else
     err "tar is required to unpack the PBGui installer."
     exit 1
   fi
-  rm -rf "$WORK_DIR"
-  mkdir -p "$WORK_DIR"
   info "Downloading PBGui installer..."
   curl -fsSL "$REPO_ARCHIVE_URL" | tar -xz --strip-components=1 -C "$WORK_DIR"
   source_dir="$WORK_DIR"
@@ -63,7 +64,6 @@ if ! command -v "$PYTHON_BIN" >/dev/null 2>&1; then
 fi
 
 venv_dir="$WORK_DIR/.venv"
-mkdir -p "$WORK_DIR"
 if [[ ! -x "$venv_dir/bin/python" ]]; then
   info "Preparing installer virtualenv..."
   if ! "$PYTHON_BIN" -m venv "$venv_dir"; then
@@ -86,4 +86,4 @@ if [[ ! -f "$installer" ]]; then
 fi
 
 info "Starting PBGui master installer..."
-exec "$venv_dir/bin/python" "$installer" "$@"
+"$venv_dir/bin/python" "$installer" "$@"

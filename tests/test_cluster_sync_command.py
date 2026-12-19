@@ -24,7 +24,7 @@ from cluster_sync_command import ClusterSyncCommandError, main, run_command
 from credential_store import CredentialStore
 from master.cluster_state import (
     ClusterPaths,
-    MembershipTrust,
+    _load_membership_trust,
     append_operation,
     credential_lifecycle_status,
     create_join_authorization,
@@ -58,7 +58,7 @@ def isolated_projection_paths(tmp_path, monkeypatch):
     monkeypatch.setattr(api_key_state, "_API_KEY_WRITE_TARGET", tmp_path / "data/api-keys/.write")
 
 
-def _init_cluster(tmp_path: Path) -> Path:
+def _init_cluster(tmp_path: Path, *, publisher: str | None = None) -> Path:
     """Create a deterministic cluster with one historical remote member."""
 
     root = tmp_path / "cluster"
@@ -70,8 +70,26 @@ def _init_cluster(tmp_path: Path) -> Path:
         node_id=NODE_A,
         created_at=100,
     )
-    write_operation(root, _legacy_membership(NODE_A, 1, NODE_B, "vps", created_at=101), allow_legacy_membership=True)
+    if publisher == NODE_A:
+        append_operation(root, "ADD_NODE", {"node_id": NODE_A}, created_at=100)
+    if publisher in {NODE_B, NODE_C}:
+        keys = ensure_node_key_material(tmp_path / "publisher")
+        bundle = keys.public_bundle(publisher, "master")
+        member = _legacy_membership(NODE_A, 1, publisher, "master", created_at=101)
+        member.update(bundle)
+    else:
+        member = _legacy_membership(NODE_A, 2 if publisher else 1, NODE_B, "vps", created_at=101)
+    write_operation(root, member, allow_legacy_membership=True)
     return root
+
+
+def _signed_remote(root: Path, operation: dict) -> dict:
+    """Sign a test message with the remote master's registered key and role."""
+    keys = ensure_node_key_material(root.parent / "publisher")
+    return sign_operation(
+        {**operation, "actor_role_epoch": 1, "actor_membership_op_id": f"{NODE_A}:00000001"},
+        keys.signing_private_key, signer_id=operation["actor"],
+    )
 
 
 def test_retention_preview_includes_actual_automatic_cleanup(
@@ -107,7 +125,7 @@ def test_repair_operation_gap_fills_only_first_missing_sequence(
 ) -> None:
     """Gap repair writes an exact missing operation without replacing later history."""
 
-    root = _init_cluster(tmp_path)
+    root = _init_cluster(tmp_path, publisher=NODE_C)
     first = {
         "schema_version": 1,
         "cluster_id": CLUSTER_ID,
@@ -121,13 +139,14 @@ def test_repair_operation_gap_fills_only_first_missing_sequence(
     }
     missing = {**first, "op_id": f"{NODE_C}:00000002", "seq": 2, "created_at": 202, "instance": "relay-2", "version": "2"}
     later = {**first, "op_id": f"{NODE_C}:00000003", "seq": 3, "created_at": 203, "instance": "relay-3", "version": "3"}
+    missing = _signed_remote(root, missing)
     write_operation(root, first)
     write_operation(root, later)
     monkeypatch.setattr(cluster_sync_command, "active_checkpoint_baseline", lambda _root: {})
     monkeypatch.setattr(
         cluster_sync_command,
         "_gap_repair_membership_trust",
-        lambda _root, _cluster_id: MembershipTrust.empty(),
+        lambda _root, _cluster_id: _load_membership_trust(_root, expected_cluster_id=_cluster_id),
     )
 
     result = cluster_sync_command._repair_operation_gap(
@@ -338,8 +357,8 @@ def test_read_transport_commands_do_not_advance_migration(
 ) -> None:
     """Read-only sync transport stays bounded independently of migration work."""
 
-    root = _init_cluster(tmp_path)
-    run_command(root, NODE_B, "put-op", json.dumps(_operation()).encode("utf-8"))
+    root = _init_cluster(tmp_path, publisher=NODE_B)
+    run_command(root, NODE_B, "put-op", json.dumps(_signed_remote(root, _operation())).encode("utf-8"))
     rebuild_materialized_state(root)
     monkeypatch.setattr(
         cluster_sync_command,
@@ -500,9 +519,9 @@ def test_unknown_command_is_rejected(tmp_path: Path) -> None:
 def test_put_op_writes_valid_operation(tmp_path: Path) -> None:
     """put-op validates and writes one remote operation file."""
 
-    root = _init_cluster(tmp_path)
+    root = _init_cluster(tmp_path, publisher=NODE_B)
 
-    payload = run_command(root, NODE_B, "put-op", json.dumps(_operation()).encode("utf-8"))
+    payload = run_command(root, NODE_B, "put-op", json.dumps(_signed_remote(root, _operation())).encode("utf-8"))
     operations = load_operations(root, expected_cluster_id=CLUSTER_ID)
 
     assert payload == {"ok": True, "op_id": f"{NODE_B}:00000001", "actor": NODE_B, "seq": 1}
@@ -512,12 +531,12 @@ def test_put_op_writes_valid_operation(tmp_path: Path) -> None:
 def test_put_ops_writes_valid_operation_batch(tmp_path: Path) -> None:
     """put-ops validates and writes a batch of remote operation files."""
 
-    root = _init_cluster(tmp_path)
+    root = _init_cluster(tmp_path, publisher=NODE_B)
     op1 = _operation()
     op2 = dict(op1)
     op2.update({"op_id": f"{NODE_B}:00000002", "seq": 2, "node_id": NODE_A})
 
-    payload = run_command(root, NODE_B, "put-ops", json.dumps({"operations": [op1, op2]}).encode("utf-8"))
+    payload = run_command(root, NODE_B, "put-ops", json.dumps({"operations": [_signed_remote(root, op1), _signed_remote(root, op2)]}).encode("utf-8"))
     operations = load_operations(root, expected_cluster_id=CLUSTER_ID)
 
     assert payload["ok"] is True
@@ -734,11 +753,11 @@ def test_apply_bundle_accepts_legacy_key_claim_relayed_by_authenticated_master(t
 def test_get_ops_returns_bounded_operation_range(tmp_path: Path) -> None:
     """get-ops returns existing operations and reports missing seq numbers."""
 
-    root = _init_cluster(tmp_path)
+    root = _init_cluster(tmp_path, publisher=NODE_B)
     op1 = _operation()
     op3 = dict(op1)
     op3.update({"op_id": f"{NODE_B}:00000003", "seq": 3, "node_id": NODE_A})
-    run_command(root, NODE_B, "put-ops", json.dumps({"operations": [op1, op3]}).encode("utf-8"))
+    run_command(root, NODE_B, "put-ops", json.dumps({"operations": [_signed_remote(root, op1), _signed_remote(root, op3)]}).encode("utf-8"))
 
     payload = run_command(root, NODE_B, f"get-ops {NODE_B} 1 3")
 
@@ -761,8 +780,8 @@ def test_put_op_rejects_foreign_cluster(tmp_path: Path) -> None:
 def test_rebuild_and_get_state_vector(tmp_path: Path) -> None:
     """rebuild materializes state and get-state-vector returns current counters."""
 
-    root = _init_cluster(tmp_path)
-    run_command(root, NODE_B, "put-op", json.dumps(_operation()).encode("utf-8"))
+    root = _init_cluster(tmp_path, publisher=NODE_B)
+    run_command(root, NODE_B, "put-op", json.dumps(_signed_remote(root, _operation())).encode("utf-8"))
 
     rebuild = run_command(root, NODE_B, "rebuild")
     state = run_command(root, NODE_B, "get-state-vector")
@@ -902,7 +921,7 @@ def test_get_blob_rejects_symlinked_store_parent(tmp_path: Path) -> None:
 def test_get_blob_repairs_missing_manifest_from_existing_run_v7_config(tmp_path: Path) -> None:
     """get-blob rebuilds a missing manifest blob from matching local run_v7 files."""
 
-    root = _init_cluster(tmp_path)
+    root = _init_cluster(tmp_path, publisher=NODE_A)
     raw_config = b'{"live":{"user":"local"}}'
     manifest_hash, file_hash, manifest_raw = _write_local_run_v7_config(root, "local_inst", raw_config)
     append_operation(
@@ -928,7 +947,7 @@ def test_get_blob_repairs_missing_manifest_from_existing_run_v7_config(tmp_path:
 def test_get_blob_repairs_missing_file_blob_from_existing_run_v7_config(tmp_path: Path) -> None:
     """get-blob rebuilds missing file blobs referenced by matching local configs."""
 
-    root = _init_cluster(tmp_path)
+    root = _init_cluster(tmp_path, publisher=NODE_A)
     raw_config = b'{"live":{"user":"local"}}'
     manifest_hash, file_hash, manifest_raw = _write_local_run_v7_config(root, "local_inst", raw_config)
     append_operation(
@@ -1522,7 +1541,7 @@ def test_three_node_vps_relay_forwards_opaque_tradfi_without_decrypting(
 def test_get_desired_state_returns_materialized_snapshot(tmp_path: Path) -> None:
     """get-desired-state returns a deterministic snapshot rebuilt from oplog."""
 
-    root = _init_cluster(tmp_path)
+    root = _init_cluster(tmp_path, publisher=NODE_A)
     append_operation(
         root,
         "UPSERT_CONFIG",
@@ -1544,7 +1563,7 @@ def test_get_desired_state_returns_materialized_snapshot(tmp_path: Path) -> None
 def test_materialize_v7_preview_and_apply_master_writes_all_config_blobs(tmp_path: Path) -> None:
     """materialize-v7 writes all clean V7 JSON configs on master nodes."""
 
-    root = _init_cluster(tmp_path)
+    root = _init_cluster(tmp_path, publisher=NODE_A)
     manifest_hash = _write_config_blob_set(root, {"config.json": b'{"live":{"user":"local"}}'})
     other_hash = _write_config_blob_set(root, {"config.json": b'{"live":{"user":"other"}}'})
     append_operation(
@@ -1585,10 +1604,11 @@ def test_materialize_v7_preview_and_apply_master_writes_all_config_blobs(tmp_pat
         },
         created_at=105,
     )
-    append_operation(
+    # A second master's historical edit conflicts with the local version.
+    write_operation(
         root,
-        "UPSERT_CONFIG",
         {
+            **_operation(), "op": "UPSERT_CONFIG", "created_at": 106,
             "instance": "conflict_inst",
             "parent_version": "1",
             "version": "3",
@@ -1596,8 +1616,6 @@ def test_materialize_v7_preview_and_apply_master_writes_all_config_blobs(tmp_pat
             "desired_state": "running",
             "config_manifest_hash": other_hash,
         },
-        actor=NODE_B,
-        created_at=106,
     )
 
     preview = run_command(root, NODE_B, "materialize-v7-preview")
@@ -1623,7 +1641,7 @@ def test_materialize_v7_preview_and_apply_master_writes_all_config_blobs(tmp_pat
 def test_materialize_v7_deletes_local_tombstoned_config_with_backup(tmp_path: Path) -> None:
     """materialize-v7 removes stale local run_v7 dirs covered by tombstones."""
 
-    root = _init_cluster(tmp_path)
+    root = _init_cluster(tmp_path, publisher=NODE_A)
     stale_dir = root.parent / "run_v7" / "deleted_inst"
     stale_dir.mkdir(parents=True)
     (stale_dir / "config.json").write_text('{"pbgui":{"version":1}}', encoding="utf-8")
@@ -1654,11 +1672,11 @@ def test_materialize_v7_vps_writes_only_assigned_config_blobs(tmp_path: Path) ->
         node_id=NODE_B,
         created_at=100,
     )
-    write_operation(root, _legacy_membership(NODE_A, 1, NODE_A, "master", created_at=101, pbname="master-a"), allow_legacy_membership=True)
+    master = _init_cluster(tmp_path / "source", publisher=NODE_A)
     manifest_hash = _write_config_blob_set(root, {"config.json": b'{"live":{"user":"local"}}'})
     other_hash = _write_config_blob_set(root, {"config.json": b'{"live":{"user":"other"}}'})
     append_operation(
-        root,
+        master,
         "UPSERT_CONFIG",
         {
             "instance": "local_inst",
@@ -1670,7 +1688,7 @@ def test_materialize_v7_vps_writes_only_assigned_config_blobs(tmp_path: Path) ->
         created_at=102,
     )
     append_operation(
-        root,
+        master,
         "UPSERT_CONFIG",
         {
             "instance": "other_inst",
@@ -1682,6 +1700,8 @@ def test_materialize_v7_vps_writes_only_assigned_config_blobs(tmp_path: Path) ->
         created_at=103,
     )
 
+    for op in load_operations(master):
+        write_operation(root, op, allow_legacy_membership=True, network_input=op["op"] != "ADD_NODE")
     preview = run_command(root, NODE_A, "materialize-v7-preview")
     result = run_command(root, NODE_A, "materialize-v7")
 
@@ -1696,7 +1716,7 @@ def test_materialize_v7_vps_writes_only_assigned_config_blobs(tmp_path: Path) ->
 def test_materialize_v7_blocks_when_required_blob_is_missing(tmp_path: Path) -> None:
     """materialize-v7 refuses to write when an assigned config blob is missing."""
 
-    root = _init_cluster(tmp_path)
+    root = _init_cluster(tmp_path, publisher=NODE_A)
     append_operation(
         root,
         "UPSERT_CONFIG",
@@ -1722,7 +1742,7 @@ def test_materialize_v7_blocks_when_required_blob_is_missing(tmp_path: Path) -> 
 def test_targeted_v7_materialization_ignores_unrelated_missing_blob(tmp_path: Path) -> None:
     """The apply-bundle fast path checks only V7 instances named in its bundle."""
 
-    root = _init_cluster(tmp_path)
+    root = _init_cluster(tmp_path, publisher=NODE_A)
     manifest_hash = _write_config_blob_set(root, {"config.json": b'{"live":{"user":"target"}}'})
     append_operation(
         root,
@@ -1763,7 +1783,7 @@ def test_targeted_v7_materialization_ignores_unrelated_missing_blob(tmp_path: Pa
 def test_materialize_v7_repairs_missing_local_blobs_from_existing_config(tmp_path: Path) -> None:
     """materialize-v7 rebuilds missing blobs from matching local run_v7 files."""
 
-    root = _init_cluster(tmp_path)
+    root = _init_cluster(tmp_path, publisher=NODE_A)
     instance_dir = root.parent / "run_v7" / "local_inst"
     instance_dir.mkdir(parents=True)
     raw_config = b'{"live":{"user":"local"}}'
@@ -1805,7 +1825,7 @@ def test_materialize_api_keys_preview_and_apply_writes_secret_blob(
 ) -> None:
     """Exchange materialization preserves TradFi and backs up only on masters."""
 
-    root = _init_cluster(tmp_path)
+    root = _init_cluster(tmp_path, publisher=NODE_B)
     if role != "master":
         ensure_local_identity(
             root,
@@ -1828,12 +1848,9 @@ def test_materialize_api_keys_preview_and_apply_writes_secret_blob(
     secret_hash = "sha256:" + hashlib.sha256(raw_secret).hexdigest()
     payload_hash = "sha256:" + hashlib.sha256(b'{"redacted":true}').hexdigest()
     _write_secret_blob(root, secret_hash, raw_secret)
-    append_operation(
-        root,
-        "UPSERT_API_KEYS",
-        {"api_serial": 7, "payload_hash": payload_hash, "secret_blob_hash": secret_hash},
-        created_at=102,
-    )
+    operation = {**_operation(), "op": "UPSERT_API_KEYS", "api_serial": 7,
+                 "payload_hash": payload_hash, "secret_blob_hash": secret_hash}
+    write_operation(root, _signed_remote(root, operation), network_input=True)
 
     preview = run_command(root, NODE_B, "materialize-api-keys-preview")
     result = run_command(root, NODE_B, "materialize-api-keys")
@@ -1862,7 +1879,7 @@ def test_materialize_api_keys_preview_and_apply_writes_secret_blob(
 def test_materialize_api_keys_clears_only_changed_hl_expiry_state(monkeypatch, tmp_path: Path) -> None:
     """Credential projection invalidates only HL users whose relevant fields changed."""
 
-    root = _init_cluster(tmp_path)
+    root = _init_cluster(tmp_path, publisher=NODE_A)
     pb7 = tmp_path / "pb7"
     pb7.mkdir()
     target = pb7 / "api-keys.json"
@@ -1907,7 +1924,7 @@ def test_materialize_api_keys_clears_only_changed_hl_expiry_state(monkeypatch, t
 def test_materialize_api_keys_blocks_when_secret_blob_is_missing(tmp_path: Path) -> None:
     """materialize-api-keys refuses to write when the desired secret blob is missing."""
 
-    root = _init_cluster(tmp_path)
+    root = _init_cluster(tmp_path, publisher=NODE_A)
     append_operation(
         root,
         "UPSERT_API_KEYS",
@@ -1925,7 +1942,7 @@ def test_materialize_api_keys_blocks_when_secret_blob_is_missing(tmp_path: Path)
 
 def test_materialize_api_keys_projects_exchange_keys_to_pb8(monkeypatch, tmp_path: Path) -> None:
     """Configured PB8 runtimes receive an independently verified owner-only projection."""
-    root = _init_cluster(tmp_path)
+    root = _init_cluster(tmp_path, publisher=NODE_A)
     pbgui = tmp_path / "pbgui"
     pb7 = tmp_path / "pb7"
     pb8 = tmp_path / "pb8"
@@ -2041,3 +2058,13 @@ def test_bundled_mailbox_preserves_validation_failure(tmp_path, monkeypatch):
     for command in ('handshake', 'get-mailbox-index'):
         with pytest.raises(ClusterSyncCommandError, match='invalid mailbox index'):
             run_command(root, NODE_B, command)
+
+
+@pytest.mark.parametrize("command", ["put-op", "put-ops"])
+def test_unsigned_remote_instance_is_rejected(tmp_path, command):
+    """Single and batch upload must reject legacy unsigned records before persistence."""
+    root = _init_cluster(tmp_path, publisher=NODE_B)
+    body = _operation() if command == "put-op" else {"operations": [_operation()]}
+    with pytest.raises(ClusterSyncCommandError, match="signer_id"):
+        run_command(root, NODE_B, command, json.dumps(body).encode("utf-8"))
+    assert not (root / "oplog" / NODE_B).exists()

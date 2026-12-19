@@ -39,7 +39,11 @@ _grid_pending_config: dict[str, Any] = {}
 
 # Full pending dashboard config per named dashboard (for the full JS grid editor)
 # Key = original dashboard name (or "" for a new dashboard)
-_pending_full_configs: dict[str, dict[str, Any]] = {}
+_pending_full_configs: dict[str, bytes] = {}
+_pending_full_lock = threading.RLock()
+_MAX_PENDING_DASHBOARDS = 128
+_MAX_PENDING_BYTES = 16 * 1024 * 1024
+_MAX_DRAFT_BYTES = 1024 * 1024
 
 # Cache connected Exchange instances per user so CCXT init only runs once per user.
 _exchange_cache: dict[str, Any] = {}
@@ -2094,10 +2098,11 @@ def get_pending_full(
     session: SessionToken = Depends(require_auth),
 ) -> dict[str, Any]:
     """Return the full pending dashboard config for a named dashboard."""
-    cfg = _pending_full_configs.get(name)
+    with _pending_full_lock:
+        cfg = _pending_full_configs.get(name)
     if cfg is None:
         return {"found": False, "config": {}}
-    return {"found": True, "config": cfg}
+    return {"found": True, "config": json.loads(cfg)}
 
 
 @router.post("/pending_full")
@@ -2107,7 +2112,22 @@ def set_pending_full(
     session: SessionToken = Depends(require_auth),
 ) -> dict[str, str]:
     """Store the full pending dashboard config for a named dashboard."""
-    _pending_full_configs[name] = payload
+    # Bound retained bytes, including names. Never evict an unrelated unsaved edit.
+    try:
+        encoded = json.dumps(payload, separators=(",", ":"), allow_nan=False).encode("ascii")
+    except (ValueError, RecursionError) as exc:
+        raise HTTPException(422, "Invalid dashboard draft") from exc
+    size = len(name.encode("utf-8")) + len(encoded)
+    if size > _MAX_DRAFT_BYTES:
+        raise HTTPException(413, "Dashboard draft exceeds the size limit")
+    with _pending_full_lock:
+        if name not in _pending_full_configs and len(_pending_full_configs) >= _MAX_PENDING_DASHBOARDS:
+            raise HTTPException(409, "Too many pending dashboards. Discard an unused draft first.")
+        other_bytes = sum(len(key.encode("utf-8")) + len(value)
+                          for key, value in _pending_full_configs.items() if key != name)
+        if other_bytes + size > _MAX_PENDING_BYTES:
+            raise HTTPException(409, "Dashboard draft storage is full. Discard an unused draft first.")
+        _pending_full_configs[name] = encoded
     return {"status": "ok"}
 
 
@@ -2117,7 +2137,8 @@ def discard_pending_full(
     session: SessionToken = Depends(require_auth),
 ) -> dict[str, str]:
     """Discard an editor draft without changing the saved dashboard."""
-    _pending_full_configs.pop(name, None)
+    with _pending_full_lock:
+        _pending_full_configs.pop(name, None)
     return {"status": "ok"}
 
 

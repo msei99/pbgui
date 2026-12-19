@@ -1080,7 +1080,7 @@ async def ws_vps_manager(websocket: WebSocket):
                         command_text=str(msg.get("command_text") or ""),
                         debug=bool(msg.get("debug")),
                         sudo_pw=str(msg.get("sudo_pw") or "") or None,
-                        extra_vars=msg.get("extra_vars") or None,
+                        extra_vars=msg.get("extra_vars"),
                     )
                     await websocket.send_json({"type": "result", "cmd": cmd, "success": True})
                 elif cmd == "run_vps_command":
@@ -1091,7 +1091,7 @@ async def ws_vps_manager(websocket: WebSocket):
                         command=str(msg.get("command") or ""),
                         command_text=str(msg.get("command_text") or ""),
                         debug=bool(msg.get("debug")),
-                        extra_vars=msg.get("extra_vars") or None,
+                        extra_vars=msg.get("extra_vars"),
                     )
                     await websocket.send_json({"type": "result", "cmd": cmd, "success": True, "data": data})
                 elif cmd == "deploy_vps_logging":
@@ -1110,7 +1110,7 @@ async def ws_vps_manager(websocket: WebSocket):
                         command=str(msg.get("command") or ""),
                         mode=str(msg.get("mode") or ""),
                         debug=bool(msg.get("debug")),
-                        extra_vars=msg.get("extra_vars") or None,
+                        extra_vars=msg.get("extra_vars"),
                     )
                     await websocket.send_json({"type": "result", "cmd": cmd, "success": True, "data": data})
                 elif cmd == "validate_and_stage_vps_deploy_host":
@@ -1124,7 +1124,7 @@ async def ws_vps_manager(websocket: WebSocket):
                             command=str(msg.get("command") or ""),
                             mode=str(msg.get("mode") or ""),
                             debug=bool(msg.get("debug")),
-                            extra_vars=msg.get("extra_vars") or None,
+                            extra_vars=msg.get("extra_vars"),
                             entry_id=str(msg.get("entry_id") or "") or None,
                             accept_unknown_host=bool(msg.get("accept_unknown_host")),
                             accepted_host_key_fingerprint=str(msg.get("accepted_host_key_fingerprint") or ""),

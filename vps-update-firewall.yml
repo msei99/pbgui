@@ -46,7 +46,7 @@
             log: yes
             from: "0.0.0.0/0"
             to: "0.0.0.0/0"
-          when: firewall_ssh_ips == ""
+          when: firewall_ssh_ips | length == 0
         
         - name: allow ssh from specific IPs
           ufw:
@@ -58,7 +58,7 @@
             log: yes
             from_ip: "{{ item }}"
           loop: "{{ firewall_ssh_ips }}"
-          when: firewall_ssh_ips != ""
+          when: firewall_ssh_ips | length > 0
       become: yes
       when: firewall
 

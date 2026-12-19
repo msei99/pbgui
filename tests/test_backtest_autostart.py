@@ -67,7 +67,9 @@ def test_pb7_and_pb8_claim_one_shared_backtest_capacity(tmp_path: Path, monkeypa
     monkeypatch.setattr(arbitration, "_process_matches", lambda _payload: True)
 
     assert arbitration.claim_backtest_slot("v7", "v7-a", 2) is True
+    assert arbitration.available_backtest_slots(2) == 1
     assert arbitration.claim_backtest_slot("v8", "v8-a", 2) is True
+    assert arbitration.available_backtest_slots(2) == 0
     assert arbitration.claim_backtest_slot("v7", "v7-b", 2) is False
 
     arbitration.publish_backtest_process("v7", "v7-a", 101, 10.0, ["backtest.py", "v7-a.json"])

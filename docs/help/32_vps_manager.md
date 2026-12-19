@@ -312,7 +312,7 @@ The reveal state is preserved during live updates, so opening an eye button does
    - add the hostname to your local `/etc/hosts`
    - save the VPS record first
    - run **Initialize & Setup VPS** from the Add view, or open the host later and finish the initial setup from the **Change VPS** page
-3. Fill the **Step 4: Initialize & Setup your VPS** form and the **Save VPS Entry** defaults.
+3. Fill the **Step 4: Initialize & Setup your VPS** form and the **Save VPS Entry** defaults. For SSH key authentication, **Browse** copies the selected file path as it appears. Paths with spaces need no extra quotation marks.
 4. Select **PB7** for the current runner stack, **PB8 Live only (no PB7)** for a clean minimal PB8 runner, or **PB7 + PB8** to install both runtimes. The combined profile installs PB7 with PBRun first and then the PB8 live profile. PB8-only setup skips the PB7 checkout and virtualenv but enables the shared PBRun controller, and every profile containing PB8 requires at least 3 GiB free for the initial PB8 installation.
 5. Click **Save VPS** to create or update the stored record.
 6. Click **Initialize & Setup VPS** to start the bootstrap run directly from the Add view. The UI remains on the current host's task log while initialization and setup run. For PB8-only and combined hosts, PB8 clone, virtualenv installation, and validation run as a second play in the same setup job and appear in the same setup log.
@@ -323,6 +323,10 @@ The reveal state is preserved during live updates, so opening an eye button does
 9. After initialization succeeds, use **Change VPS** and **Apply VPS Changes** for normal saved setting changes.
 
 **Reset** clears the Add form locally and remains available while a start response is pending; it does not start or cancel a VPS task. A delayed initialization response opens the task log for the hostname returned by the backend, even if you reset or edit the form meanwhile. Setup progress and the PB8 completion message use that host's details, independently of the current Add form. If the response has no hostname, PBGui reports that UI task tracking is unavailable without claiming the backend task failed or switching hosts; check **Task Logs** for the intended VPS.
+
+**SSH access during initialization.** PBGui installs the controller key and tests a separate key-only connection and sudo before changing SSH settings. It keeps password login enabled and removes provider Include lines as before. It validates the staged configuration, reloads SSH and checks a fresh key login before changing the root password or removing the optional initial account. If a check fails, initialization stops. Keep provider console access available for recovery.
+
+**SSH exposure.** Add VPS and Change VPS warn when UFW is off or the SSH source list allows any IPv4 address. This reflects the form settings. PBGui cannot verify an external firewall from this form. For VPN-only access, block public SSH and allow the VPN subnet. Installing OpenVPN alone leaves public access unchanged.
 
 If a VPS was reinstalled, its SSH host key changes. The Add-page preflight blocks initialization and shows **Review changed key**. Verify the displayed SHA-256 fingerprint through a trusted channel, then explicitly confirm replacement. PBGui atomically replaces only the conflicting user `known_hosts` entries for that hostname and IP and repeats the connectivity check.
 

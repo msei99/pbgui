@@ -37,7 +37,7 @@ _DENIED_SYSCALLS = (
     "getsockname", "getpeername", "setsockopt", "getsockopt", "shutdown",
     "io_uring_setup", "io_uring_enter", "io_uring_register", "ptrace",
     "process_vm_readv", "process_vm_writev", "pidfd_open", "pidfd_getfd",
-    "pidfd_send_signal", "kill", "tkill", "tgkill", "mount", "umount2",
+    "pidfd_send_signal", "kill", "tkill", "tgkill", "rt_sigqueueinfo", "rt_tgsigqueueinfo", "mount", "umount2",
     "pivot_root", "chroot", "setns", "unshare", "open_by_handle_at", "bpf",
     "perf_event_open", "keyctl",
 )

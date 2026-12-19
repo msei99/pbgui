@@ -1,4 +1,4 @@
-"""Tests for streamlit-free Pareto optimize preset generation."""
+"""Tests for Pareto optimize preset generation."""
 
 from __future__ import annotations
 
@@ -453,7 +453,7 @@ def test_pb7_refinement_does_not_add_pb8_self_seed_metadata(monkeypatch) -> None
 
 
 def test_build_optimize_preset_uses_direction_and_existing_bounds(monkeypatch) -> None:
-    """Safer presets should adjust scoring, limits, and bounds without Streamlit."""
+    """Safer presets should adjust scoring, limits, and bounds."""
     monkeypatch.setattr(generator, "get_optimize_metric_sets", _metric_sets)
     monkeypatch.setattr(generator, "get_optimize_scoring_default_goals", _default_goals)
     context, full_config = _base_context()

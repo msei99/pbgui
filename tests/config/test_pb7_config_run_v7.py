@@ -369,7 +369,7 @@ class TestPb7ConfigRunV7Roundtrip:
     # ── 6. No ConfigV7 import needed ──────────────────────────────────────────
 
     def test_no_configv7_import_required(self, run_v7_configs):
-        """load_pb7_config must work without importing ConfigV7 (no Streamlit dep)."""
+        """load_pb7_config must work without importing ConfigV7."""
         # If we get here, pb7_config already loaded successfully without ConfigV7.
         # Verify ConfigV7 is NOT in the module graph of pb7_config.
         import pb7_config

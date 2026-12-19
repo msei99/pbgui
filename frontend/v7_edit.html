@@ -4386,16 +4386,16 @@ async function calculateBalance() {
     if (rec) {
       _bcRecommended = rec.recommended_balance;
       recEl.innerHTML =
-        '\u2705 Recommendation (' + rec.side + ') — <strong>' + exchangeLabel + '</strong>' +
-        '<br><strong>Limiting symbol:</strong> ' + rec.symbol +
-        '<br><strong>Min order price:</strong> ' + rec.min_order_price +
-        '<br><strong>TWE:</strong> ' + rec.total_wallet_exposure_limit +
-        ' &nbsp; <strong>n_positions:</strong> ' + rec.n_positions +
-        ' &nbsp; <strong>entry_initial_qty_pct:</strong> ' + rec.entry_initial_qty_pct +
-        '<br><strong>Calculated balance needed:</strong> ' + rec.calculated_balance + ' USDT' +
-        '<br><strong style="color:var(--green)">Recommended balance: ' + rec.recommended_balance + ' USDT</strong>';
+        '\u2705 Recommendation (' + esc(rec.side) + ') — <strong>' + esc(exchangeLabel) + '</strong>' +
+        '<br><strong>Limiting symbol:</strong> ' + esc(rec.symbol) +
+        '<br><strong>Min order price:</strong> ' + esc(rec.min_order_price) +
+        '<br><strong>TWE:</strong> ' + esc(rec.total_wallet_exposure_limit) +
+        ' &nbsp; <strong>n_positions:</strong> ' + esc(rec.n_positions) +
+        ' &nbsp; <strong>entry_initial_qty_pct:</strong> ' + esc(rec.entry_initial_qty_pct) +
+        '<br><strong>Calculated balance needed:</strong> ' + esc(rec.calculated_balance) + ' USDT' +
+        '<br><strong style="color:var(--green)">Recommended balance: ' + esc(rec.recommended_balance) + ' USDT</strong>';
     } else {
-      recEl.innerHTML = '\u26a0\ufe0f No recommendation (' + exchangeLabel + ') — check that n_positions, TWE and entry_initial_qty_pct are set.';
+      recEl.innerHTML = '\u26a0\ufe0f No recommendation (' + esc(exchangeLabel) + ') — check that n_positions, TWE and entry_initial_qty_pct are set.';
     }
 
     // Show top 5 most restrictive coins per side
@@ -4404,11 +4404,11 @@ async function calculateBalance() {
     var bs = data.balance_short || [];
     if (bl.length) {
       details += '<br><strong>Top coins by balance needed (long):</strong><br>';
-      bl.slice(0, 5).forEach(function(r) { details += '&nbsp;&nbsp;' + r.coin + ': ' + r.balance + ' USDT<br>'; });
+      bl.slice(0, 5).forEach(function(r) { details += '&nbsp;&nbsp;' + esc(r.coin) + ': ' + esc(r.balance) + ' USDT<br>'; });
     }
     if (bs.length) {
       details += '<br><strong>Top coins by balance needed (short):</strong><br>';
-      bs.slice(0, 5).forEach(function(r) { details += '&nbsp;&nbsp;' + r.coin + ': ' + r.balance + ' USDT<br>'; });
+      bs.slice(0, 5).forEach(function(r) { details += '&nbsp;&nbsp;' + esc(r.coin) + ': ' + esc(r.balance) + ' USDT<br>'; });
     }
     detEl.innerHTML = details;
 

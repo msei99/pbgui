@@ -213,6 +213,38 @@ Der **PB8 Scenario Generator** in Suite Mode zeigt deterministische Plaene fuer 
 
 ### Scenario Generator
 
+Der gemeinsame Editor zeigt hier **PB8 Scenario Editor**, in PB9 dagegen
+**PB9 Scenario Editor**. Bei ausgeschaltetem Suite Mode sind gespeicherte
+Beispiel-Szenarien inaktiv und werden nicht als Trainingsfenster gezeichnet;
+ihre Definitionen bleiben erhalten. **Generate windows** erstellt eine Vorschau,
+**Check & Apply windows** schaltet Suite Mode ein und ersetzt dessen Szenarien.
+Neue Vorschauen verwenden standardmäßig 90-Tage-Fenster mit 90 Tagen Abstand.
+Für überlappende **Rolling Windows** aktivierst du ausdrücklich **Allow
+overlapping training windows (Rolling Windows only)** und verkleinerst den
+Stride; der Editor zeigt die gemeinsam verwendeten Tage an. Bei **Windows +
+Holdouts** ist der Stride mindestens so lang wie ein Fenster; **Sweep Cycles**
+berücksichtigt zusätzlich die Cooldown-Tage. Geänderte Eingaben verschieben
+bestehende visuelle Fenster erst beim erneuten Erzeugen mit Generate.
+
+**Distribution** bestimmt die Platzierung bei **Generate windows**:
+
+- **End aligned (fixed stride)** behält die bisherige Platzierung mit Holdouts am Ende.
+- **Evenly spaced (keep length)** behält **Window days** bei und verteilt die
+  Fenster mit gleichen Lücken über den gesamten Zeitraum. Rundungen dürfen
+  einen Tag abweichen. Ein einzelnes Fenster wird zentriert. Passen die Fenster
+  nicht hinein, verringerst du Länge oder Anzahl.
+- **Full range (equal windows)** ordnet jeden Tag genau einmal zu und berechnet
+  die Länge aus der Anzahl der Trainings- und Holdout-Fenster. Die Längen
+  unterscheiden sich höchstens um einen Tag; Window days und Stride days werden berechnet.
+
+**Holdout placement → At end (default)** reserviert in jeder Variante die
+letzten Fenster nach allen Trainingsfenstern, auch bei Full range.
+**Distributed** ist eine ausdrücklich wählbare Alternative bei gleichmäßigen
+Abständen und Full range; sie verteilt Holdouts im Zeitraum und ist keine
+chronologische Walk-Forward-Validierung. Holdouts bleiben vom Optimizer-Training
+ausgeschlossen. Sweep Cycles bleibt sequenziell. Die Auswahl erstellt nur eine Vorschau;
+Apply, Save und Queue bleiben separate Aktionen.
+
 Der Scenario Generator macht aus einer PB8-Optimize-Config eine reproduzierbare Gruppe historischer Tests. PB8 fuehrt weiterhin eine normale Suite-Optimierung aus. PBGui erzeugt die Datumsfenster, speichert den Experimentplan, berechnet nach PB8s Szenario-Metriken die Sweep-Cashflows und bereitet abschliessend die Holdout-Backtests vor.
 
 #### Was Die Aktionen Tun
@@ -529,6 +561,8 @@ GPU-Populationen sind unabhängig von CPU-/Pymoo-Populationen. Beim Wechsel eine
 Das gesperrte lokale CPU-Feld speichert seine Vorgabe beim Speichern einer Vast-Config als **pbgui.local_n_cpus**; **optimize.n_cpus** bleibt für die Cloud-Ausführung auf Auto. Erneutes Öffnen und Zurückwechseln zu Local stellt die Vorgabe wieder her. Ältere Vast-Configs übernehmen beim Speichern ihr bestehendes n_cpus als lokale Vorgabe. Werte müssen positive Ganzzahlen sein; beim Speichern für Local werden Werte über dem aktuellen Host-Limit weiterhin abgewiesen statt stillschweigend reduziert.
 
 ## AI Loop Optimizer (nur PB8)
+
+Lokale Vergleichsbacktests im AI Loop verwenden das CPU-Limit der jeweiligen Backtest-Queue. Bei einem Limit von 8 und 3 bereits belegten gemeinsamen Plätzen können bis zu 5 weitere Backtests starten. Die Parallelität des Optimierers begrenzt diese Backtests nicht. Der Autostart der Queue gilt für reguläre Aufträge. Ein aktiver Loop startet seine Vergleiche selbst. **Wait** umfasst Vorbereitung und Wartezeit auf einen freien Platz. **Run** misst die Zeit ab Prozessstart einschliesslich Initialisierung und Laden der Daten.
 
 **Queue Selected** zeigt sofort den Schritt zur KI-Auswahl/Vorbereitung und die
 verstrichenen Sekunden während der Prüfung. Bei Erfolg öffnet sich **AI Loops

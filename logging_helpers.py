@@ -121,6 +121,12 @@ _SENSITIVE_KEYS = {
     "csrf_token", "totp_secret",
 }
 _SENSITIVE_KEYS_COMPACT = {key.replace("_", "") for key in _SENSITIVE_KEYS}
+# Bare provider tokens and 32-byte hex secrets can occur in exception text.
+# A 20-byte public account address must remain usable in diagnostics.
+_BARE_SECRET_RE = re.compile(
+    r"(?<![A-Za-z0-9_])(?:sk-[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9_]{20,}|"
+    r"github_pat_[A-Za-z0-9_]{20,}|0[xX][a-fA-F0-9]{64}(?![a-fA-F0-9]))"
+)
 _PEM_PRIVATE_KEY_RE = re.compile(
     r"-----BEGIN(?: [A-Z0-9]+)? PRIVATE KEY-----.*?-----END(?: [A-Z0-9]+)? PRIVATE KEY-----",
     re.IGNORECASE | re.DOTALL,
@@ -198,6 +204,7 @@ def _redact_text(value) -> str:
     try:
         text = _safe_text(value)
         text = _PEM_PRIVATE_KEY_RE.sub(REDACTED, text)
+        text = _BARE_SECRET_RE.sub(REDACTED, text)
         text = _AUTH_RE.sub(r"\1" + REDACTED, text)
         text = _BEARER_ASSIGN_RE.sub(r"\1" + REDACTED, text)
         text = _COOKIE_RE.sub(r"\1" + REDACTED, text)

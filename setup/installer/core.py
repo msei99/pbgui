@@ -822,11 +822,15 @@ def _write_pbgui_config(config: LocalMasterConfig, install_dir: Path, pbgui_dir:
 
 
 def _write_auth_secret(config: LocalMasterConfig, pbgui_dir: Path) -> None:
-    """Write the local PBGui auth secret atomically."""
-    path = pbgui_dir / "data" / "auth" / "secrets.toml"
-    ensure_private_directory(path.parent)
-    password = config.pbgui_password.replace("\\", "\\\\").replace('"', '\\"')
-    atomic_write_private_text(path, f'auth_mode = "password"\npassword = "{password}"\n')
+    """Hash in the newly installed PBGui environment, keeping the input off argv."""
+    python = pbgui_dir.parent / "venv_pbgui/bin/python"
+    subprocess.run(
+        [str(python), "-Es", "-c",
+         "from pathlib import Path; import sys; from pbgui_auth_store import install_password; "
+         "install_password(Path.cwd(), sys.stdin.buffer.read().decode('utf-8'))"],
+        cwd=pbgui_dir, input=config.pbgui_password.encode("utf-8"),
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True, timeout=60,
+    )
 
 
 def _local_url(bind_host: str, port: int) -> str:
@@ -1547,6 +1551,7 @@ def run_remote_master_install(config: RemoteMasterConfig, log: LogCallback, arti
     remote_wheels = f"/tmp/pbgui_remote_master_wheels_{token}"
 
     payload = config.__dict__.copy()
+    payload.pop("ssh_password", None)  # Used by the transport only.
     payload["result_path"] = remote_result
     payload["uploaded_setup_systemd_path"] = remote_systemd_setup
 
@@ -1583,7 +1588,6 @@ def run_remote_master_install(config: RemoteMasterConfig, log: LogCallback, arti
                 if file.is_file():
                     conn.put_file(file, f"{remote_wheels}/{product}/{file.name}")
         log(f"Transferred verified {config.runtime_profile} wheel bundles to remote master.")
-        conn.put_text(remote_config, json.dumps(payload, indent=2), mode=0o600)
         conn.put_file(script_path, remote_script, mode=0o700)
         conn.put_file(systemd_setup_path, remote_systemd_setup, mode=0o700)
         if config.login_mode == "sudo":
@@ -1592,7 +1596,16 @@ def run_remote_master_install(config: RemoteMasterConfig, log: LogCallback, arti
         else:
             command = f"bash {remote_script} {remote_config}"
             sudo_password = None
-        rc = conn.run_stream(command, log=log, sudo_password=sudo_password, timeout=None)
+        try:
+            conn.put_text(remote_config, json.dumps(payload, indent=2), mode=0o600)
+            rc = conn.run_stream(command, log=log, sudo_password=sudo_password, timeout=None)
+        finally:
+            # Also cover cancellation or an error before the bootstrap can consume the file.
+            try:
+                if conn.run_stream(f"rm -f -- {remote_config}", log=lambda _msg: None, timeout=15):
+                    log("Warning: could not remove the temporary remote installer configuration.")
+            except Exception as exc:
+                log(f"Warning: remote configuration cleanup unavailable ({type(exc).__name__}).")
 
         result = {}
         try:

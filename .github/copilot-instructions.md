@@ -129,7 +129,7 @@ Failure to do steps 1–2 is a bug, not an oversight.
 
 ## Module responsibilities
 
-- `pbgui_purefunc.py`: Pure helpers (no Streamlit)
+- `pbgui_purefunc.py`: Pure Python helpers
 - `Exchange.py`: Exchange operations (CCXT, market fetch, symbol info)
 - `Database.py`: Database operations
 - `PBCoinData.py`: CMC API, symbol lists, dynamic ignore

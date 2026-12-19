@@ -203,6 +203,8 @@ def test_pb8_observer_progress_columns_and_automatic_updates():
            'history':[],'observer_enabled':True,'ended':False,'cycles':[{'round':0,'status':'validated',
            'ai_evaluated':True,'winner_candidate_id':'fixture_4','winner_operation':'training',
            'goals':[],'backtests':5,'completed_backtests':5}], 'observer_jobs':[], 'observer_summaries':[]}
+    run['jobs'] = [dict(operation='training', round=0, kind='validation', status='complete',
+                        created_at=1000, run_started_at=1013, ended_at=1022)]
     for kind,terminal in [('observer_holdout',2),('observer_full_range',4)]:
         run['observer_summaries'].append({'round':0,'kind':kind,'status':'waiting',
             'expected':5,'terminal':terminal,'successful':0 if kind=='observer_holdout' else 4,
@@ -272,6 +274,9 @@ def test_pb8_observer_progress_columns_and_automatic_updates():
             page.reload()
             assert_cells('Holdouts · 2/5 terminal','Full Time Range · 4/5 terminal')
             assert page.url == url and page.locator(cycle).is_visible()
+            page.locator(cycle+' .loop-disclosure').click()
+            timing = page.locator('#loops-queue-table tr[data-key$=":training"] td:nth-child(4)')
+            assert timing.inner_text().splitlines() == ['Wait 0h 0m 13s', 'Run 0h 0m 9s']
             winner = run['observer_jobs'][-1]
             winner.update(status='complete',report_done=True,simulation_complete=True)
             run['observer_summaries'][1].update(status='selected',operation=winner['operation'],terminal=5,successful=5)

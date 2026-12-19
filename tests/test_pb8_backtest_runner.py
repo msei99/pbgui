@@ -143,3 +143,60 @@ def test_pb9_runner_retries_preparation_and_publishes_only_verified_success(tmp_
     assert len(publications) == (1 if conflicts == 1 else 0)
     assert ('error' in payload) is (conflicts == 4)
     assert module.prepare_hlcvs_mss is prepare
+
+
+@pytest.mark.parametrize('runtime', ['v8', 'v9'])
+def test_loop_ready_after_lease_before_import(tmp_path, monkeypatch, runtime):
+    """Allow concurrent imports only with published identity and a held runtime lease."""
+    import pb9_backtest_runtime
+    ready, state, pid = [tmp_path / name for name in ('ready', 'state', 'pid')]
+    events = []
+    def acquire(root):
+        """Simulate a shared lease before any readiness signal."""
+        assert not ready.exists() and pid.exists()
+        events.append('lease')
+        return SimpleNamespace(release=lambda: events.append('release'))
+    def load(name):
+        """A failed import still needs a durable completion after early readiness."""
+        assert name == 'backtest' and ready.read_text().strip() == str(os.getpid())
+        events.append('import')
+        raise RuntimeError('simulated import failure')
+    monkeypatch.setattr(pb8_backtest_runner, 'acquire_master_runtime_lock', acquire)
+    monkeypatch.setattr(pb9_backtest_runtime, 'prepare_native_import', lambda *args: None)
+    monkeypatch.setattr(pb8_backtest_runner, 'importlib', SimpleNamespace(import_module=load))
+    code = pb8_backtest_runner.main(['backtest', str(state), str(pid), str(ready), '/cli',
+                                    '/bot', '/config', '--loop-ready'], runtime=runtime)
+    assert events == ['lease', 'import', 'release']
+    assert code == json.loads(state.read_text())['returncode'] == 1
+
+
+def test_loop_output_visible_before_native_exit(tmp_path, monkeypatch):
+    """Observe actual file output while a simulated native backtest is still executing."""
+    import pb8_loop_backend
+    log = tmp_path / 'comparison.log'
+    state = tmp_path / 'state.json'
+    events = []
+    def capture(service, message, **kwargs):
+        """Collect only structured diagnostic data."""
+        events.append(kwargs['meta'])
+    async def native():
+        """Use a buffered stream and check visibility without closing or manually flushing it."""
+        sys.stdout.write('native status\n')
+        assert 'runner ready' in log.read_text() and 'native status' in log.read_text()
+        assert not state.exists()
+        return 0
+    monkeypatch.setattr(pb8_backtest_runner, '_log', capture)
+    monkeypatch.setattr('logging_helpers.human_log', capture)
+    monkeypatch.setattr(pb8_backtest_runner, 'importlib', SimpleNamespace(import_module=lambda _: SimpleNamespace(main=native)))
+    monkeypatch.setattr(pb8_backtest_runner, 'acquire_master_runtime_lock', lambda _: SimpleNamespace(release=lambda: None))
+    args = ['backtest', str(state), str(tmp_path/'pid'), str(tmp_path/'ready'), '/cli', '/bot', '/config', '--loop-ready']
+    with log.open('w', buffering=8192) as stream, monkeypatch.context() as local:
+        local.setattr(sys, 'stdout', stream)
+        local.setattr(sys, 'stderr', stream)
+        local.setattr(sys, 'argv', ['runner', *args])
+        pb8_backtest_runner.configure_loop_output()
+        with pb8_loop_backend._backtest_time({'id':'a'*32}, {'operation':'b'*32}, 'launch_to_ready'):
+            assert pb8_backtest_runner.main(args) == 0
+    assert [event['phase'] for event in events] == ['runner', 'launch_to_ready']
+    assert events[0]['backtest_seconds'] >= 0 and events[0]['startup_seconds'] >= 0
+    assert all(event['success'] and event['seconds'] >= 0 for event in events)

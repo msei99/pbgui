@@ -319,7 +319,7 @@ Der Sichtbarkeitszustand bleibt auch bei Live-Updates erhalten, sodass ein geöf
    - Hostname in die lokale `/etc/hosts` eintragen
    - VPS-Eintrag zuerst speichern
    - **Initialize & Setup VPS** in der Add-Ansicht ausführen oder den Host später öffnen und die Ersteinrichtung auf der **Change VPS**-Seite abschließen
-3. Das Formular **Step 4: Initialize & Setup your VPS** und die **Save VPS Entry**-Vorgaben ausfüllen.
+3. Das Formular **Step 4: Initialize & Setup your VPS** und die **Save VPS Entry**-Vorgaben ausfüllen. Bei der Anmeldung per SSH-Schlüssel übernimmt **Browse** den gewählten Dateipfad unverändert. Auch bei Leerzeichen sind keine zusätzlichen Anführungszeichen nötig.
 4. **PB7** fuer den aktuellen Runner-Stack, **PB8 Live only (no PB7)** fuer einen sauberen minimalen PB8-Runner oder **PB7 + PB8** fuer beide Runtimes waehlen. Das Kombiprofil installiert zuerst PB7 mit PBRun und danach das PB8-Live-Profil. PB8-only ueberspringt PB7-Checkout und PB7-Virtualenv, aktiviert aber den gemeinsam genutzten PBRun-Controller, und jedes Profil mit PB8 benoetigt mindestens 3 GiB freien Speicher fuer die erste PB8-Installation.
 5. Mit **Save VPS** den Eintrag anlegen oder aktualisieren.
 6. Mit **Initialize & Setup VPS** den Bootstrap-Lauf direkt aus der Add-Ansicht starten. Die UI bleibt waehrend Initialisierung und Setup im Task-Log des aktuellen Hosts. Bei PB8-only und beim Kombiprofil laufen PB8-Clone, Virtualenv-Installation und Validierung als zweiter Play desselben Setup-Jobs und erscheinen im selben Setup-Log.
@@ -328,6 +328,10 @@ Der Sichtbarkeitszustand bleibt auch bei Live-Updates erhalten, sodass ein geöf
    Wechselst du den Host, bevor die Abfrage eines aktiven Jobs abgeschlossen ist, kann deren verspaetete Antwort keinen neueren Vorgang ersetzen. Bei der Rueckkehr zu diesem Host wird erneut geprueft, damit ein aktiver Job ohne weitere Startanfrage wieder angezeigt werden kann.
 8. Dieselbe Aktion **Add to Cluster** funktioniert auch fuer eine VPS, die schon vor der automatischen Kandidaten-Registrierung eingerichtet wurde. Die manuellen Schritte **Edit**, **Repair SSH**, **Probe Active Nodes** und **Join & Sync** sind fuer normales VPS-Onboarding nicht erforderlich.
 9. Nach erfolgreicher Initialisierung fuer normale gespeicherte Einstellungsaenderungen **Change VPS** und **Apply VPS Changes** verwenden.
+
+**SSH-Zugang bei der Initialisierung.** PBGui installiert den Schlüssel des Masters und prüft eine separate Anmeldung nur mit Schlüssel sowie die sudo-Rechte, bevor es die SSH-Konfiguration ändert. Die Passwortanmeldung bleibt aktiviert und die Include-Zeilen des Hosters werden wie bisher entfernt. PBGui prüft die vorbereitete Konfiguration, lädt SSH neu und testet eine frische Schlüsselanmeldung. Erst danach ändert es das Root-Passwort und entfernt gegebenenfalls das ursprüngliche Konto. Bei einem Fehler stoppt die Einrichtung. Halte für den Notfall den Zugang zur Konsole des Hosters bereit.
+
+**SSH-Erreichbarkeit.** Add VPS und Change VPS warnen, wenn UFW ausgeschaltet ist oder alle IPv4-Adressen für SSH erlaubt sind. Die Warnung bezieht sich auf die Formulareinstellungen. Eine externe Firewall kann PBGui dort nicht prüfen. Für den ausschließlichen Zugang über VPN sperre öffentliches SSH und erlaube das VPN-Subnetz. Die Installation von OpenVPN allein sperrt den öffentlichen Zugang nicht.
 
 Nach einer VPS-Neuinstallation aendert sich der SSH-Host-Key. Der Preflight auf der Add-Seite blockiert die Initialisierung und zeigt **Review changed key**. Den angezeigten SHA-256-Fingerprint ueber einen vertrauenswuerdigen Kanal pruefen und den Austausch danach explizit bestaetigen. PBGui ersetzt atomar nur die kollidierenden Benutzer-`known_hosts`-Eintraege fuer diesen Hostnamen und diese IP und wiederholt anschliessend den Verbindungstest.
 

@@ -21,15 +21,35 @@ from logging_helpers import human_log as _log, _redact_text
 SERVICE = "BacktestsV8"
 
 
+def configure_loop_output():
+    """Use line-buffered Python output even when the runner writes to a log file."""
+    if sys.argv[-1:] == ['--loop-ready']:
+        for stream in (sys.stdout, sys.stderr):
+            if hasattr(stream, 'reconfigure'):
+                stream.reconfigure(line_buffering=True, write_through=True)
+
+
+def _progress(message):
+    """Publish a visible lifecycle event before waiting for native output."""
+    sys.stderr.write(f"[Loop backtest] {message}\n")
+    sys.stderr.flush()
+
+
 def main(argv: list[str] | None = None, *, runtime: str = "v8") -> int:
     """Run one PB8 CLI backtest and atomically publish its return code."""
     if runtime not in {"v8", "v9"}:
         raise ValueError("Unsupported backtest runtime")
     arguments = list(sys.argv[1:] if argv is None else argv)
+    loop_ready = len(arguments) == 8 and arguments[-1] == "--loop-ready"
+    if loop_ready:
+        arguments.pop()
     if len(arguments) != 7 or arguments[0] != "backtest":
         raise SystemExit("usage: pb8_backtest_runner.py backtest STATE OWNERSHIP READY CLI PB8_DIR CONFIG")
     _operation, state_path, ownership_path, ready_path, cli_path, pb8_dir, config_path = arguments
     started_at = time.time()
+    runner_start = time.monotonic()
+    native_start = None
+    native_seconds = None
     returncode = 1
     error = ""
     try:
@@ -48,15 +68,25 @@ def main(argv: list[str] | None = None, *, runtime: str = "v8") -> int:
         try:
             if invalid_marker.exists() or invalid_marker.is_symlink():
                 raise RuntimeError("PB8 installation or update is incomplete")
+            # The detached runner now owns the PID and shared runtime lease.
+            # Loop siblings may import concurrently. Later errors still go
+            # through the same durable runner state and captured stderr.
+            if loop_ready:
+                _progress(f"PB{runtime[1:]} runner ready, loading backtest module")
+                atomic_write_private_text(Path(ready_path), f"{os.getpid()}\n")
             sys.argv = [cli_path, config_path]
             if runtime == "v9":
                 from pb9_backtest_runtime import prepare_native_import
                 prepare_native_import(Path(pb8_dir), Path(config_path))
                 sys.argv.extend(["--skip-rust-compile", "--fail-on-stale-rust"])
             backtest_module = importlib.import_module("backtest")
-            atomic_write_private_text(Path(ready_path), f"{os.getpid()}\n")
+            if not loop_ready:
+                atomic_write_private_text(Path(ready_path), f"{os.getpid()}\n")
         finally:
             runtime_lease.release()
+        if loop_ready:
+            _progress(f"Starting native backtest after {time.monotonic() - runner_start:.3f}s")
+            native_start = time.monotonic()
         try:
             try:
                 if runtime == 'v9':
@@ -70,6 +100,8 @@ def main(argv: list[str] | None = None, *, runtime: str = "v8") -> int:
                 if returncode:
                     error = f"SystemExit: {exc.code}"
         finally:
+            if native_start is not None:
+                native_seconds = round(time.monotonic() - native_start, 4)
             sys.argv = previous_argv
     except Exception as exc:
         error = f"{type(exc).__name__}: {exc}"
@@ -95,6 +127,15 @@ def main(argv: list[str] | None = None, *, runtime: str = "v8") -> int:
         "completed_at": time.time(),
         "returncode": returncode,
     }
+    if loop_ready:
+        elapsed = round(time.monotonic() - runner_start, 4)
+        _progress(f"Finished with code {returncode} after {elapsed:.3f}s")
+        _log('PB8Loop', 'Loop backtest timing', level='INFO', meta={
+            'queue_id': Path(state_path).name.split('.')[0],
+            'runtime': runtime, 'phase': 'runner', 'seconds': elapsed,
+            'startup_seconds': round(native_start - runner_start, 4) if native_start is not None else None,
+            'backtest_seconds': native_seconds, 'success': returncode == 0,
+        })
     if error:
         payload["error"] = error
     atomic_write_private_text(Path(state_path), json.dumps(payload, indent=4) + "\n")
@@ -102,4 +143,5 @@ def main(argv: list[str] | None = None, *, runtime: str = "v8") -> int:
 
 
 if __name__ == "__main__":
+    configure_loop_output()
     raise SystemExit(main())

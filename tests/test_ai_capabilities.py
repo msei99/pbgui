@@ -2195,28 +2195,35 @@ def test_optimizer_run_python_analysis_builds_compact_multi_scenario_matrix(
     asyncio.run(scenario())
 
 
-def test_workspace_python_mounts_logs_and_masks_sensitive_paths(tmp_path: Path, monkeypatch) -> None:
-    """Approved data mounts keep normal logs readable while masking credentials and symlinks."""
-    data_root = tmp_path / "data"
-    logs = data_root / "logs"
-    credentials = data_root / "credentials"
+def test_workspace_python_exposes_only_fixed_log_counts(tmp_path: Path, monkeypatch) -> None:
+    """No contents or filenames from host stores appear in the approved projection."""
+    root = tmp_path / "data"
+    logs = root / "logs"
     logs.mkdir(parents=True)
-    credentials.mkdir()
-    (logs / "PBGui.log").write_text("safe diagnostic", encoding="utf-8")
-    (logs / "session_token.log").write_text("must be masked", encoding="utf-8")
-    (credentials / "store.json").write_text("{}", encoding="utf-8")
-    (data_root / "linked").symlink_to(logs, target_is_directory=True)
+    for relative in ("api_tokens/private-fixture.json", "cluster/ssh/pbgui_cluster_ed25519",
+                     "cluster/crypto/operation_signing_ed25519", "vast/jobs/fixture/ssh-key",
+                     "auth/secrets.toml", "private/new-format", "logs/session_token.log"):
+        path = root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("private-fixture")
+    (logs / "PBGui.log").write_text("2026-12-19T00:00:00 [worker] [ERROR] private-fixture\n")
+    (root / "linked").symlink_to(logs, target_is_directory=True)
     monkeypatch.setattr(ai_capabilities, "PBGDIR", tmp_path)
-
-    mounts = AICapabilityService._python_workspace_mounts(["pbgui_data"])
-    rendered = "\n".join(mounts)
-
-    assert str(data_root) in mounts
-    assert "/workspace/pbgui_data" in mounts
-    assert "/workspace/pbgui_data/logs/PBGui.log" not in rendered
-    assert "/workspace/pbgui_data/logs/session_token.log" in rendered
-    assert "/workspace/pbgui_data/credentials" in rendered
-    assert "/workspace/pbgui_data/linked" in rendered
+    roots = AICapabilityService._resolve_python_workspace_roots(["pbgui_data"])
+    approved = AICapabilityService._workspace_preview(roots)
+    assert "private-fixture" not in json.dumps(approved)
+    (logs / "PBGui.log").write_text("updated [worker] [INFO] other-fixture")
+    run = tmp_path / "run"
+    run.mkdir()
+    mounts = AICapabilityService._python_workspace_mounts(run, roots, approved)
+    snapshot = run / "workspace"
+    assert mounts == ["--ro-bind", str(snapshot), "/workspace"]
+    assert [p.relative_to(snapshot).as_posix() for p in snapshot.rglob("*") if p.is_file()] == [
+        "pbgui_data/logs/summary.json"
+    ]
+    summary = json.loads((snapshot / "pbgui_data/logs/summary.json").read_text())
+    assert summary["counts"] == {"PBGui.log": {"ERROR": 1}}
+    assert "fixture" not in json.dumps(summary)
 
 
 def test_standard_python_analysis_does_not_require_bubblewrap(

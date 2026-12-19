@@ -200,7 +200,7 @@ Wichtige Logdateien:
 
 Öffnen über **Comments** in der Sidebar (URL-Hash: `#comments`).
 
-Verwaltet `_comment_*`-Einträge auf oberster Ebene in `api-keys.json` — freie Notizen ohne Zuordnung zu einem Exchange-User.
+Verwaltet `_comment_*`-Einträge auf oberster Ebene in `api-keys.json` — freie Notizen ohne Zuordnung zu einem Exchange-User. **Save** und **Delete** beziehen sich auf die jeweilige Zeile, auch wenn der Feldname Anführungszeichen enthält.
 
 ---
 

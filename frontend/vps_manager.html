@@ -5390,9 +5390,26 @@
       }, 500);
     }
 
+    function updateSshExposureWarning(form) {
+      const warning = document.getElementById('ssh-exposure-warning');
+      if (!warning) return;
+      const sources = String(form.firewall_ssh_ips || '').split(',').map(ip => ip.trim()).filter(Boolean);
+      let message = '';
+      if (!form.firewall) {
+        message = 'UFW is off. Block public SSH access with an external firewall or VPN-only rules.';
+      } else if (!sources.length || sources.some(ip => ip.endsWith('/0'))) {
+        message = 'UFW allows SSH from any IPv4 address. Restrict access to trusted IPs or your VPN subnet.';
+      }
+      if (warning.textContent !== message) warning.textContent = message;
+      warning.hidden = !message;
+    }
+
     function refreshLocalInteractiveState() {
       const addInitBtn = document.getElementById('add-init-btn');
-      if (addInitBtn) addInitBtn.disabled = !canInitForm(store.addForm);
+      if (addInitBtn) {
+        addInitBtn.disabled = !canInitForm(store.addForm);
+        updateSshExposureWarning(store.addForm);
+      }
 
       if (store.view === 'vps' && store.hostname) {
         const syncedSecrets = syncCurrentVpsSecretsFromDom();
@@ -5413,6 +5430,7 @@
         if (syncedSecrets && store.detail && store.detail.kind === 'vps' && store.detail.hostname === store.hostname) {
           setHtmlIfChanged('vps-status-flags', renderStatusFlags(store.detail.status || {}));
         }
+        updateSshExposureWarning(ui.form || {});
         const saveBtn = document.getElementById('vps-save-btn');
         if (saveBtn) saveBtn.disabled = !canApplyVpsConfig(ui.form || {});
         const setupBtn = document.getElementById('vps-setup-btn');
@@ -5926,7 +5944,9 @@
     }
 
     function js(value) {
-      return JSON.stringify(value == null ? '' : String(value));
+      // These JSON literals are embedded in single-quoted HTML attributes.
+      return JSON.stringify(value == null ? '' : String(value))
+        .replace(/&/g, '\\u0026').replace(/'/g, '\\u0027').replace(/</g, '\\u003c');
     }
 
     function renderVisibilityInput(type, value, oninput, title, visibilityKey, revealHost, revealField, extraAttrs) {
@@ -7878,23 +7898,28 @@
         const parent = String(data.parent || '');
         const entries = Array.isArray(data.entries) ? data.entries : [];
         document.getElementById('fileBrowserCwd').textContent = cwd;
-        let html = '';
-        if (parent && parent !== cwd) {
-          html += '<div style="padding:6px 10px;cursor:pointer;border-radius:6px;margin-bottom:2px" onclick="browseTo(\'' + escAttr(parent) + '\')" class="side-button"><span style="color:var(--text-muted)">..</span></div>';
+        const list = document.getElementById('fileBrowserList');
+        list.replaceChildren();
+        function addEntry(label, path, isDir) {
+          const row = document.createElement('div');
+          row.className = 'side-button';
+          row.style.cssText = 'padding:6px 10px;cursor:pointer;border-radius:6px;margin-bottom:2px';
+          row.textContent = label;
+          row.addEventListener('click', () => isDir ? browseTo(path) : browseSelectFile(path));
+          list.appendChild(row);
         }
+        if (parent && parent !== cwd) addEntry('..', parent, true);
         entries.forEach(function (entry) {
           const name = String(entry.name || '');
           const isDir = entry.type === 'dir';
-          const click = isDir
-            ? "browseTo('" + escAttr(cwd + '/' + name) + "')"
-            : "browseSelectFile('" + escAttr(cwd + '/' + name) + "')";
-          const icon = isDir ? '&#128193; ' : '';
-          html += '<div style="padding:6px 10px;cursor:pointer;border-radius:6px;margin-bottom:2px" onclick="' + click + '" class="side-button">' + icon + esc(name) + '</div>';
+          addEntry((isDir ? '📁 ' : '') + name, cwd + '/' + name, isDir);
         });
         if (!entries.length) {
-          html += '<div style="padding:12px;color:var(--text-muted)">Empty directory</div>';
+          const empty = document.createElement('div');
+          empty.style.cssText = 'padding:12px;color:var(--text-muted)';
+          empty.textContent = 'Empty directory';
+          list.appendChild(empty);
         }
-        document.getElementById('fileBrowserList').innerHTML = html;
         return;
       }
       if (msg.type === 'vps_ready_result') {
@@ -12611,6 +12636,7 @@
                 <label class='checkbox-row'><input type='checkbox' ${form.firewall ? 'checked' : ''} onchange="setAddBool('firewall', this.checked)"> Enable UFW</label>
               </div>
             </div>
+            <div id="ssh-exposure-warning" role="status" style="color:var(--warning)" hidden></div>
             <div class='button-row'>
               <label class='checkbox-row'><input type='checkbox' ${store.addDebug ? 'checked' : ''} onchange='store.addDebug = this.checked'> Debug</label>
               <button class='btn ghost' type='button' onclick='store.addForm = defaultAddForm(); store.addPublicIp = Object.assign({}, store.addPublicIp || {}, { applied: false }); store.addDebug = false; renderUi({ forceView: true });'>Reset</button>
@@ -14107,6 +14133,7 @@
                 <label class='checkbox-row'><input type='checkbox' ${ui.form.firewall ? 'checked' : ''} data-vps-field='firewall' data-vps-field-kind='bool' ${formHostAttr}> Enable UFW</label>
               </div>
             </div>
+            <div id="ssh-exposure-warning" role="status" style="color:var(--warning)" hidden></div>
             <div class='button-row'>
               <button class='btn ghost' type='button' ${readSettingsLoading ? 'disabled' : ''} data-vps-action='refresh-settings' data-host='${escAttr(detail.hostname)}'>${readSettingsLoading ? 'Reading...' : 'Read VPS settings'}</button>
               <button class='btn ok' id='vps-save-btn' type='button' ${canSave ? '' : 'disabled'} data-vps-action='save-config' data-host='${escAttr(detail.hostname)}'>Apply VPS Changes</button>

@@ -5,14 +5,12 @@ from functools import wraps
 from collections import deque
 from dataclasses import dataclass, field
 import hashlib
-import hmac
 import ipaddress
 import json
 import math
 import re
 import threading
 import time
-import toml
 from pathlib import Path
 from typing import Optional
 from urllib.parse import urlsplit
@@ -31,7 +29,6 @@ from pbgui_purefunc import (
     PBGDIR,
     PBGUI_SERIAL,
     PBGUI_VERSION,
-    legacy_auth_secrets_path,
     load_ini,
     pb7_runtime_status,
     pb8_runtime_status,
@@ -39,10 +36,11 @@ from pbgui_purefunc import (
     save_ini_section,
 )
 from secure_files import atomic_write_private_text, ensure_private_directory
+from pbgui_auth_store import auth_transaction, load_settings, password_settings, session_ids, verify_password, write_settings
+from argon2.exceptions import HashingError, InvalidHashError
 
 router = APIRouter()
 SERVICE = "Auth"
-_DEFAULT_PASSWORD = "PBGui$Bot!"
 SESSION_COOKIE_NAME = "pbgui_session"
 _websocket_sessions: dict[str, set[WebSocket]] = {}
 _websocket_watchdogs: dict[WebSocket, asyncio.Task] = {}
@@ -353,49 +351,31 @@ def _safe_token_file(token: str) -> Optional[Path]:
 
 
 def _write_auth_secrets_toml(secrets: dict) -> None:
-    secrets_path = pbgui_auth_secrets_path()
-    ensure_private_directory(secrets_path.parent)
-    atomic_write_private_text(secrets_path, toml.dumps(secrets))
-
-
-def _ensure_auth_secrets_file() -> Path:
-    secrets_path = pbgui_auth_secrets_path()
-    ensure_private_directory(secrets_path.parent)
-    if not secrets_path.exists():
-        legacy_path = legacy_auth_secrets_path()
-        if legacy_path.exists():
-            atomic_write_private_text(secrets_path, legacy_path.read_text(encoding="utf-8"))
-        else:
-            _write_auth_secrets_toml({"auth_mode": "password", "password": _DEFAULT_PASSWORD})
-    return secrets_path
+    """Persist only a hashed or explicitly disabled configuration."""
+    write_settings(pbgui_auth_secrets_path(), secrets)
 
 
 def _load_auth_secrets() -> tuple[dict, str | None]:
-    secrets_path = _ensure_auth_secrets_file()
+    """Load or migrate the installed configuration without exposing parser details."""
     try:
-        return toml.load(secrets_path), None
-    except toml.TomlDecodeError as exc:
-        return {}, f"Invalid secrets.toml: {exc}"
+        return load_settings(pbgui_auth_secrets_path()), None
+    except FileNotFoundError:
+        return {}, "Authentication configuration is missing. Run ./pbgui.sh reset-password locally."
+    except (OSError, RuntimeError, ValueError, InvalidHashError, HashingError):
+        return {}, "Cannot read authentication configuration. Run ./pbgui.sh reset-password locally."
 
 
 def _password_state() -> dict:
+    """Describe the login policy and retain the verifier only for server-side use."""
     secrets, error = _load_auth_secrets()
-    password_value = str(secrets.get("password", "")) if not error else ""
-    configured_mode = str(secrets.get("auth_mode", "")).strip().lower() if not error else ""
-    if not configured_mode:
-        configured_mode = "password" if password_value else "disabled"
-    if configured_mode not in {"password", "disabled"}:
-        error = f"Invalid authentication mode: {configured_mode}"
-    if configured_mode == "password" and not password_value and not error:
-        error = "Password authentication is enabled but no password is configured"
-    auth_mode = configured_mode if not error else "error"
+    auth_mode = secrets.get("auth_mode") if not error else "error"
     password_required = auth_mode == "password"
     password_missing = auth_mode == "disabled"
     try:
         bind_host = str(load_ini("api_server", "host") or "0.0.0.0").strip()
     except Exception:
         bind_host = "0.0.0.0"
-    uses_legacy_default = password_value == _DEFAULT_PASSWORD and not error
+    uses_legacy_default = password_required and secrets.get("legacy_default") is True
     wildcard_bind = bind_host in {"", "0.0.0.0", "::", "[::]"}
     security_warnings = []
     if auth_mode == "disabled":
@@ -418,7 +398,7 @@ def _password_state() -> dict:
         "mode": auth_mode,
         "required": password_required,
         "missing": password_missing,
-        "password": password_value,
+        "password_hash": secrets.get("password_hash", ""),
         "bind_host": bind_host,
         "wildcard_bind": wildcard_bind,
         "security_warnings": security_warnings,
@@ -557,13 +537,12 @@ def _get_or_create_passwordless_session(client_host: str) -> SessionToken:
         return session
 
 
-async def _revoke_all_sessions() -> int:
-    """Revoke all persisted sessions and close their active WebSockets."""
-    tokens = [path.stem for path in get_tokens_dir().glob("*.json")]
+def _revoke_all_sessions() -> list[str]:
+    """Remove persisted sessions under the auth lock before issuing a replacement."""
+    tokens = session_ids(Path(PBGDIR))
     for token in tokens:
         revoke_token(token)
-        await close_websocket_sessions(token)
-    return len(tokens)
+    return tokens
 
 
 def validate_token(token: str) -> Optional[SessionToken]:
@@ -689,6 +668,44 @@ def require_same_origin(connection: Request | WebSocket, *, require_origin: bool
         raise HTTPException(status_code=403, detail="Same-origin browser request required")
 
 
+# FastAPI's built-in documentation already references these two bundles. Keep
+# each exception confined to its own framework handler, never to a URL prefix.
+_FASTAPI_DOC_SCRIPTS = {
+    "swagger_ui_html": "https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/swagger-ui-bundle.js",
+    "redoc_html": "https://cdn.jsdelivr.net/npm/redoc@2/bundles/redoc.standalone.js",
+}
+
+
+def _apply_browser_security_headers(scope, message) -> None:
+    """Protect response headers without consuming bodies or relaxing existing CSP."""
+    headers = MutableHeaders(scope=message)
+    headers["X-Content-Type-Options"] = "nosniff"
+    if headers.get("referrer-policy") != "no-referrer":
+        # Internal backtest navigation uses document.referrer.
+        headers["Referrer-Policy"] = "same-origin"
+    headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    media_type = headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    if media_type not in {"text/html", "application/xhtml+xml"} and message["status"] != 304:
+        return
+
+    deny = any(value.strip().upper() == "DENY" for value in headers.getlist("x-frame-options"))
+    headers["X-Frame-Options"] = "DENY" if deny else "SAMEORIGIN"
+    ancestors = "'none'" if deny else "'self'"
+    scripts = "'self' 'unsafe-inline'"
+    endpoint = scope.get("endpoint")
+    if getattr(endpoint, "__module__", "") == "fastapi.applications":
+        bundle = _FASTAPI_DOC_SCRIPTS.get(getattr(endpoint, "__name__", ""))
+        if bundle:
+            scripts += " " + bundle
+    # Leave connect-src unset for WebSockets and existing external integrations.
+    policy = (
+        f"frame-ancestors {ancestors}; base-uri 'none'; object-src 'none'; "
+        f"form-action 'self'; script-src {scripts}; worker-src 'self' blob:"
+    )
+    if policy not in headers.getlist("content-security-policy"):
+        headers.append("Content-Security-Policy", policy)
+
+
 class BrowserOriginMiddleware:
     """Reject CSRF before routing, body parsing, dependencies, or CORS processing."""
 
@@ -699,6 +716,12 @@ class BrowserOriginMiddleware:
     async def __call__(self, scope, receive, send):
         """Guard browser requests and frame-protect HTML, including static responses."""
         if scope["type"] == "http":
+            async def send_protected_response(message):
+                """Include early authentication failures and cached responses."""
+                if message["type"] == "http.response.start":
+                    _apply_browser_security_headers(scope, message)
+                await send(message)
+
             request = Request(scope)
             path = get_route_path(scope).rstrip("/")
             welcome = path == "/api/auth/main_page" and request.method == "GET"
@@ -725,25 +748,10 @@ class BrowserOriginMiddleware:
                         {"detail": exc.detail}, status_code=exc.status_code,
                         headers={"Cache-Control": "no-store", **(exc.headers or {})},
                     )
-                    await response(scope, receive, send)
+                    await response(scope, receive, send_protected_response)
                     return
 
-            async def send_framed_response(message):
-                """Constrain framing without buffering bodies or weakening existing CSP."""
-                if message["type"] == "http.response.start":
-                    headers = MutableHeaders(scope=message)
-                    media_type = headers.get("content-type", "").split(";", 1)[0].strip().lower()
-                    # A 304 must update framing policy for previously cached HTML too.
-                    if media_type in {"text/html", "application/xhtml+xml"} or message["status"] == 304:
-                        policy = "frame-ancestors 'self'"
-                        if policy not in headers.getlist("content-security-policy"):
-                            # Multiple enforced CSP policies intersect; never replace other directives.
-                            headers.append("Content-Security-Policy", policy)
-                        deny = any(value.strip().upper() == "DENY" for value in headers.getlist("x-frame-options"))
-                        headers["X-Frame-Options"] = "DENY" if deny else "SAMEORIGIN"
-                await send(message)
-
-            await self.app(scope, receive, send_framed_response)
+            await self.app(scope, receive, send_protected_response)
             return
         await self.app(scope, receive, send)
 
@@ -789,6 +797,7 @@ async def _websocket_auth_watchdog(websocket: WebSocket, token: str) -> None:
         while websocket.client_state == WebSocketState.CONNECTED:
             await asyncio.sleep(1)
             if validate_token(token) is None:
+                _clear_vps_manager_secrets(token)
                 await websocket.close(code=4001, reason="Session expired or revoked")
                 break
     except (asyncio.CancelledError, RuntimeError):
@@ -932,25 +941,14 @@ def refresh_token(token: str, extends_seconds: int = 86400) -> Optional[SessionT
     if token_file is None or not token_file.is_file():
         return None
 
-    try:
-        data = json.loads(token_file.read_text(encoding="utf-8"))
-        session = SessionToken(**data)
-
-        if session.token != token_file.stem:
+    with auth_transaction(Path(PBGDIR)):
+        session = validate_token(token)
+        if session is None:
             return None
-
-        if session.expires_at < time.time():
-            token_file.unlink(missing_ok=True)
-            return None
-
         session.expires_at = time.time() + extends_seconds
         atomic_write_private_text(token_file, json.dumps(session.model_dump(), indent=4))
         return session
-    except Exception:
-        return None
 
-
-# ── FastAPI Dependencies ──
 
 def get_token_from_request(
     request: Request,
@@ -1026,20 +1024,21 @@ def bootstrap(session: Optional[SessionToken] = Depends(optional_auth)) -> dict:
 def passwordless_session(request: Request, response: Response) -> dict:
     """Issue or reuse a browser session only after an explicit same-origin POST."""
     require_same_origin(request, require_origin=True)
-    auth_state = _password_state()
-    if auth_state["error"]:
-        _log(SERVICE, "Passwordless session refused: authentication configuration error", level="WARNING")
-        raise HTTPException(status_code=500, detail="Authentication configuration error")
-    if auth_state["required"] or auth_state["mode"] != "disabled":
-        raise HTTPException(status_code=401, detail="Password authentication required")
+    with auth_transaction(Path(PBGDIR)):
+        auth_state = _password_state()
+        if auth_state["error"]:
+            _log(SERVICE, "Passwordless session refused: authentication configuration error", level="WARNING")
+            raise HTTPException(status_code=500, detail="Authentication configuration error")
+        if auth_state["required"] or auth_state["mode"] != "disabled":
+            raise HTTPException(status_code=401, detail="Password authentication required")
 
-    authorization = request.headers.get("authorization")
-    session = optional_auth(request, authorization)
-    if authorization is not None and session is None:
-        raise HTTPException(status_code=401, detail="Invalid or expired token")
-    if session is None:
-        client_host = request.client.host if request.client else "local"
-        session = _get_or_create_passwordless_session(client_host)
+        authorization = request.headers.get("authorization")
+        session = optional_auth(request, authorization)
+        if authorization is not None and session is None:
+            raise HTTPException(status_code=401, detail="Invalid or expired token")
+        if session is None:
+            client_host = request.client.host if request.client else "local"
+            session = _get_or_create_passwordless_session(client_host)
     response.headers["Cache-Control"] = "no-store"
     set_session_cookie(response, request, session)
     return _bootstrap_payload(session)
@@ -1075,28 +1074,26 @@ def acknowledge_login_security(session: SessionToken = Depends(require_auth)) ->
 @router.post("/login")
 def login(payload: LoginRequest, request: Request, response: Response) -> dict:
     """Authenticate the welcome page and return a fresh API token."""
-    auth_state = _password_state()
-    if auth_state["error"]:
-        raise HTTPException(status_code=500, detail=auth_state["error"])
+    with auth_transaction(Path(PBGDIR)):
+        auth_state = _password_state()
+        if auth_state["error"]:
+            raise HTTPException(status_code=500, detail=auth_state["error"])
 
-    client_host = request.client.host if request.client else "local"
-    now = _login_now()
-    if auth_state["required"]:
-        retry_after = _login_retry_after(client_host, now)
-        if retry_after:
-            _raise_login_throttled(retry_after)
-        password_matches = hmac.compare_digest(
-            payload.password.encode("utf-8"),
-            auth_state["password"].encode("utf-8"),
-        )
-        if not password_matches:
-            retry_after = _record_login_failure(client_host, now)
+        client_host = request.client.host if request.client else "local"
+        now = _login_now()
+        if auth_state["required"]:
+            retry_after = _login_retry_after(client_host, now)
             if retry_after:
                 _raise_login_throttled(retry_after)
-            raise HTTPException(status_code=401, detail="Password incorrect")
+            password_matches = verify_password(auth_state["password_hash"], payload.password)
+            if not password_matches:
+                retry_after = _record_login_failure(client_host, now)
+                if retry_after:
+                    _raise_login_throttled(retry_after)
+                raise HTTPException(status_code=401, detail="Password incorrect")
 
-    _reset_login_attempts(client_host)
-    session = generate_token(f"welcome:{client_host}", expires_in_seconds=86400)
+        _reset_login_attempts(client_host)
+        session = generate_token(f"welcome:{client_host}", expires_in_seconds=86400)
     set_session_cookie(response, request, session)
     result = _bootstrap_payload(session)
     result["message"] = "Authenticated"
@@ -1118,6 +1115,27 @@ async def logout(request: Request, response: Response, session: SessionToken = D
     return {"ok": True}
 
 
+def _rotate_password(payload: PasswordChangeRequest, client_host: str, token: str) -> tuple[str, str, list[str], SessionToken]:
+    """Verify, replace and rotate under one lock without blocking the event loop."""
+    if payload.disable_auth and payload.new_password:
+        raise HTTPException(status_code=400, detail="New password must be empty when disabling authentication")
+    if not payload.disable_auth and not payload.new_password:
+        raise HTTPException(status_code=400, detail="Enter a new password or explicitly disable authentication")
+    with auth_transaction(Path(PBGDIR)):
+        if validate_token(token) is None:
+            raise HTTPException(status_code=401, detail="Session expired or revoked")
+        state = _password_state()
+        if state["error"]:
+            raise HTTPException(status_code=500, detail=state["error"])
+        if state["required"] and not verify_password(state["password_hash"], payload.current_password):
+            raise HTTPException(status_code=400, detail="Current password is incorrect")
+        settings = password_settings(payload.new_password, disabled=payload.disable_auth)
+        tokens = _revoke_all_sessions()
+        _write_auth_secrets_toml(settings)
+        new_session = generate_token(f"welcome:{client_host}", expires_in_seconds=86400)
+        return state["mode"], settings["auth_mode"], tokens, new_session
+
+
 @router.post("/change-password")
 async def change_password(
     payload: PasswordChangeRequest,
@@ -1126,33 +1144,13 @@ async def change_password(
     session: SessionToken = Depends(require_auth),
 ) -> dict:
     """Change password authentication mode and rotate every active session."""
-    del session
-    auth_state = _password_state()
-    if auth_state["error"]:
-        raise HTTPException(status_code=500, detail=auth_state["error"])
-
-    if payload.disable_auth and payload.new_password:
-        raise HTTPException(status_code=400, detail="New password must be empty when disabling authentication")
-    if not payload.disable_auth and not payload.new_password:
-        raise HTTPException(status_code=400, detail="Enter a new password or explicitly disable authentication")
-    if auth_state["required"] and not hmac.compare_digest(
-        payload.current_password.encode("utf-8"),
-        auth_state["password"].encode("utf-8"),
-    ):
-        raise HTTPException(status_code=400, detail="Current password is incorrect")
-
-    secrets, error = _load_auth_secrets()
-    if error:
-        raise HTTPException(status_code=500, detail=error)
-
-    new_mode = "disabled" if payload.disable_auth else "password"
-    secrets["auth_mode"] = new_mode
-    secrets["password"] = "" if payload.disable_auth else payload.new_password
-    _write_auth_secrets_toml(secrets)
-
-    revoked_count = await _revoke_all_sessions()
     client_host = request.client.host if request.client else "local"
-    new_session = generate_token(f"welcome:{client_host}", expires_in_seconds=86400)
+    previous_mode, new_mode, tokens, new_session = await asyncio.to_thread(
+        _rotate_password, payload, client_host, session.token,
+    )
+    for token in tokens:
+        await close_websocket_sessions(token)
+    revoked_count = len(tokens)
     set_session_cookie(response, request, new_session)
     if new_mode == "disabled":
         _log(
@@ -1162,7 +1160,7 @@ async def change_password(
         )
         message = "Authentication disabled"
     else:
-        action = "Password authentication enabled" if auth_state["mode"] == "disabled" else "Password updated"
+        action = "Password authentication enabled" if previous_mode == "disabled" else "Password updated"
         _log(
             SERVICE,
             f"{action} by client {client_host}; revoked {revoked_count} existing sessions",

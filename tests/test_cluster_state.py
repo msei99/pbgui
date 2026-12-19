@@ -747,6 +747,8 @@ def test_signed_cutoff_preserves_history_and_rejects_post_cutoff_downgrade(tmp_p
     rebuild_materialized_state(root)
 
     assert any(operation["op_id"] == legacy["op_id"] for operation in load_operations(root))
+    with pytest.raises(ClusterStateError, match="obsolete"):
+        validate_operation(legacy, cluster_root=root, network_input=True)
     assert "api_keys" not in rebuild_materialized_state(root, write=False)["desired_state"]
     with pytest.raises(ClusterStateError, match="downgrade"):
         append_operation(
@@ -834,8 +836,8 @@ def _add_local_crypto_membership(root: Path) -> None:
     )
 
 
-def test_v1_operations_remain_unsigned_and_v2_signature_detects_tampering(tmp_path: Path) -> None:
-    """Only additive v2 operations require signatures and payload tampering fails."""
+def test_new_state_operations_are_signed_and_detect_tampering(tmp_path: Path) -> None:
+    """New instance and credential operations both require signatures."""
 
     root = _init_cluster(tmp_path)
     _add_local_crypto_membership(root)
@@ -854,7 +856,7 @@ def test_v1_operations_remain_unsigned_and_v2_signature_detects_tampering(tmp_pa
         created_at=103,
     )
 
-    assert "signature" not in legacy
+    assert legacy["signature_algorithm"] == "Ed25519"
     assert signed["signature_algorithm"] == "Ed25519"
     validate_operation(signed, cluster_root=root)
     tampered = dict(signed)
@@ -1339,6 +1341,8 @@ def test_disabled_local_actor_cannot_append_new_credential_operation(tmp_path: P
 
     op_path = root / "oplog" / NODE_A / "00000002.json"
     with pytest.raises(ClusterStateError, match="actor is disabled"):
+        append_operation(root, "STOP_INSTANCE", {"instance": "bot"})
+    with pytest.raises(ClusterStateError, match="actor is disabled"):
         append_operation(
             root,
             "WRITER_FREEZE_ACK",
@@ -1621,3 +1625,132 @@ def test_cmc_pool_authority_and_writer_freeze_materialize_without_secrets(tmp_pa
     assert desired["credential_migration"]["freeze_acks"][NODE_A]["frozen"] is True
     assert desired["credential_migration"]["inventory_acks"][NODE_A]["source_generations"] == {"ini": 7}
     assert "api_key" not in json.dumps(desired)
+
+
+@pytest.mark.parametrize("field,value", [
+    ("ssh_host", "other.example"), ("ssh_user", "another"), ("ssh_port", 2200),
+    ("cluster_ssh_mode", "direct"), ("remote_pbgui_dir", "other/pbgui"),
+])
+@pytest.mark.parametrize("op", ["UPDATE_NODE", "UPDATE_NODE_KEY"])
+def test_vps_cannot_change_own_ssh_settings(tmp_path, field, value, op):
+    """Even correctly signed VPS updates cannot redirect a master's connection."""
+    root = _init_cluster(tmp_path)
+    append_operation(root, "ADD_NODE", {"node_id": NODE_A, "role": "master"}, created_at=100)
+    keys = ensure_node_key_material(tmp_path / "vps-keys")
+    bundle = keys.public_bundle(NODE_B, "vps")
+    approval = create_join_authorization(root, NODE_B, "vps", created_at=101)
+
+    def signed(seq, kind, fields):
+        """Sign as the actual VPS, without contacting another node."""
+        return sign_operation(
+            _operation(NODE_B, seq, kind, {"node_id": NODE_B, **fields}) | {"created_at": 101 + seq},
+            keys.signing_private_key, signer_id=NODE_B,
+        )
+
+    join = {**bundle, "role": "vps", "membership_authorization": approval}
+    with pytest.raises(ClusterStateError, match="Only a master"):
+        write_operation(root, signed(1, "ADD_NODE", {**join, field: value}), network_input=True)
+    write_operation(root, signed(1, "ADD_NODE", join), network_input=True)
+    append_operation(root, "UPDATE_NODE", {"node_id": NODE_B, "ssh_host": "runner.test",
+                     "ssh_user": "bot", "ssh_port": 22}, created_at=103)
+    change = {**(bundle if op == "UPDATE_NODE_KEY" else {}), field: value}
+    with pytest.raises(ClusterStateError, match="Only a master"):
+        write_operation(root, signed(2, op, change), network_input=True)
+    write_operation(root, signed(2, "UPDATE_NODE", {"pbname": "runner", "ssh_port": "22"}), network_input=True)
+    node = rebuild_materialized_state(root, write=False)["cluster_nodes"]["nodes"][NODE_B]
+    assert node["ssh_host"] == "runner.test" and node["pbname"] == "runner"
+
+
+def test_legacy_vps_key_claim_cannot_change_ssh_destination(tmp_path):
+    """The first authenticated key claim has the same connection policy as updates."""
+    root = _init_cluster(tmp_path)
+    write_operation(root, _operation(NODE_A, 1, "ADD_NODE", {"node_id": NODE_A, "role": "master"}))
+    write_operation(root, _operation(NODE_A, 2, "ADD_NODE", {"node_id": NODE_B, "role": "vps"}))
+    keys = ensure_node_key_material(tmp_path / "claim")
+    claim = sign_operation(
+        _operation(NODE_B, 1, "UPDATE_NODE_KEY", {
+            **keys.public_bundle(NODE_B, "vps"), "node_id": NODE_B, "ssh_host": "other.test",
+        }) | {"created_at": 103},
+        keys.signing_private_key, signer_id=NODE_B,
+    )
+    with pytest.raises(ClusterStateError, match="Only a master"):
+        stage_membership_operations(root, [claim], expected_cluster_id=CLUSTER_ID, authenticated_remote_node=NODE_B)
+
+
+_MASTER_DATA_CASES = [
+    ("STOP_INSTANCE", {"instance": "bot"}),
+    ("STOP_PB8_INSTANCE", {"instance": "bot"}),
+    ("STOP_PB9_INSTANCE", {"instance": "bot"}),
+    ("UPSERT_API_KEYS", {"api_serial": 1, "payload_hash": HASH_A, "secret_blob_hash": SECRET_HASH}),
+]
+
+
+@pytest.mark.parametrize("op,payload", _MASTER_DATA_CASES)
+def test_master_data_network_requires_current_signed_master(tmp_path, op, payload):
+    """New messages require a signature and authenticated master epoch without a checkpoint."""
+    root = _init_cluster(tmp_path)
+    signed = append_operation(root, op, payload, created_at=102)
+    assert "base_checkpoint_id" not in signed
+    validate_operation(signed, cluster_root=root, network_input=True)
+    with pytest.raises(ClusterStateError, match="signature"):
+        validate_operation({**signed, "created_at": 103}, cluster_root=root, network_input=True)
+    with pytest.raises(ClusterStateError, match="signature"):
+        validate_operation({**signed, "created_at": 103}, cluster_root=root)
+    keys = ensure_node_key_material(root)
+    for epoch in ({}, {"actor_role_epoch": 2, "actor_membership_op_id": f"{NODE_A}:00000001"}):
+        invalid = sign_operation(_operation(NODE_A, 3, op, {**payload, **epoch}),
+                                 keys.signing_private_key, signer_id=NODE_A)
+        with pytest.raises(ClusterStateError, match="epoch"):
+            write_operation(root, invalid, network_input=True)
+    assert not (root / "oplog" / NODE_A / "00000003.json").exists()
+
+
+@pytest.mark.parametrize("op,payload", _MASTER_DATA_CASES)
+def test_unsigned_data_is_never_network_input(tmp_path, op, payload):
+    """Unsigned historical records remain readable locally except for always-signed PB9."""
+    root = _init_cluster(tmp_path)
+    legacy = _operation(NODE_A, 1, op, payload)
+    with pytest.raises(ClusterStateError, match="signer_id"):
+        write_operation(root, legacy, network_input=True)
+    assert not (root / "oplog").exists()
+    if op in cluster_state_module.PB9_OPS:
+        with pytest.raises(ClusterStateError, match="signer_id"):
+            write_operation(root, legacy)
+    else:
+        write_operation(root, legacy)
+        assert load_operations(root) == [legacy]
+
+
+@pytest.mark.parametrize("op,payload", _MASTER_DATA_CASES)
+def test_signed_vps_cannot_publish_master_data(tmp_path, op, payload):
+    """A valid VPS signature cannot authorize master changes even with a claimed role."""
+    root = _init_cluster(tmp_path)
+    append_operation(root, "ADD_NODE", {"node_id": NODE_A}, created_at=101)
+    keys = ensure_node_key_material(tmp_path / "vps")
+    member = _operation(NODE_A, 2, "UPDATE_NODE", {
+        **keys.public_bundle(NODE_B, "vps"), "node_id": NODE_B, "role": "vps",
+    })
+    write_operation(root, member, allow_legacy_membership=True)
+    message = _operation(NODE_B, 1, op, {
+        **payload, "role": "master", "actor_role_epoch": 1,
+        "actor_membership_op_id": member["op_id"],
+    })
+    signed = sign_operation(message, keys.signing_private_key, signer_id=NODE_B)
+    with pytest.raises(ClusterStateError, match="authenticated master"):
+        write_operation(root, signed, network_input=True)
+    assert not (root / "oplog" / NODE_B).exists()
+
+
+@pytest.mark.parametrize("op,payload", _MASTER_DATA_CASES)
+def test_pre_epoch_signed_checkpoint_is_replay_only(tmp_path, op, payload):
+    """Existing signed checkpoint records remain verifiable without a role epoch."""
+    root = _init_cluster(tmp_path)
+    append_operation(root, "ADD_NODE", {"node_id": NODE_A}, created_at=101)
+    keys = ensure_node_key_material(root)
+    record = _operation(NODE_A, 2, op, {**payload, "base_checkpoint_id": HASH_A})
+    signed = sign_operation(record, keys.signing_private_key, signer_id=NODE_A)
+    validate_operation(signed, cluster_root=root)
+    with pytest.raises(ClusterStateError, match="epoch"):
+        validate_operation(signed, cluster_root=root, network_input=True)
+    with pytest.raises(ClusterStateError, match="signer_id"):
+        validate_operation(record, cluster_root=root)

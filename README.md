@@ -41,18 +41,6 @@ It has the following functions:
 - Installing and updating your VPS with just a few clicks.
 - And much more to easily manage Passivbot.
 
-## Updating Existing Masters
-
-After updating an existing PBGui master from a pre-v1.81 Streamlit-based install to v1.81 or newer, run the one-time cleanup helper from the updated repository:
-
-```
-cd ~/software/pbgui
-bash setup/cleanup_streamlit_master.sh --dry-run
-bash setup/cleanup_streamlit_master.sh
-```
-
-The helper stops stale Streamlit processes, removes old Streamlit autostart entries, closes UFW port `8501`, removes direct Streamlit packages from detected PBGui virtualenvs, and deletes obsolete `.streamlit/config.toml`. It keeps `.streamlit/secrets.toml` so the new `data/auth/secrets.toml` path can import existing passwords during migration. No reboot is required.
-
 ### Requirements
 - Python 3.12 (default)
 - Linux
@@ -91,6 +79,10 @@ bash <(curl -fsSL https://raw.githubusercontent.com/msei99/pbgui/refs/heads/main
 ```
 
 The command starts a local browser wizard at `http://127.0.0.1:8088/`. It can install a PBGui master either on a fresh remote VPS or on the local machine.
+
+Use the exact local URL printed by the installer. The wizard accepts loopback addresses only. `--host localhost` uses `127.0.0.1`, and `--host ::1` selects IPv6 loopback. This applies only to the installer. The installed PBGui server has its own bind settings.
+
+Run the wizard on a trusted computer. Local users can open their own installer sessions without a password. The browser that starts a job needs its session cookie to view progress, access TOTP information, download the OpenVPN profile or import it into NetworkManager. Keep that tab open until you have saved the required information. Stop the installer with Ctrl+C when finished.
 
 Remote Master VPS mode is the recommended production setup. It installs a fresh VPS over SSH, confirms the SSH host-key fingerprint before connecting, configures OpenVPN and TOTP, installs PBGui with separate PB7 and PB8 runtimes, creates systemd user services, and starts PBGui. PB7 remains on the PBGui release pin while PB8 follows the latest upstream `master`. The installer generates an individual PBGui web password; reveal and store it before starting the installation. PBGui is opened to the VPN network only; SSH can be restricted to specific IPs plus VPN, VPN-only, or explicitly left open with a warning. Keep the PBGui bind address at `0.0.0.0` for remote masters; the firewall limits the configured PBGui port to the OpenVPN network. If you install multiple remote masters, choose a different private OpenVPN CIDR for each one, for example `10.8.0.0/24`, `10.9.0.0/24`, or `10.10.0.0/24`. When importing the `.ovpn` profile with NetworkManager, enable `Use this connection only for resources on its network` and disable IPv6, or use the installer's NetworkManager import button to apply these settings automatically.
 
@@ -150,11 +142,23 @@ pbgui-pbcoindata.service
 
 Local Master installs open PBGui on `http://127.0.0.1:8000/` by default. Remote Master VPS installs are intended to be used through the generated OpenVPN profile, usually at `http://10.8.0.1:8000/` unless you selected a different OpenVPN CIDR.
 
-New Master Installer runs generate an individual PBGui web password instead of using a shared default. Reveal and store the generated password in the browser wizard, or note the generated password printed by CLI mode. You can change it later on the Welcome page or in `data/auth/secrets.toml`.
+New Master Installer runs generate an individual PBGui web password instead of using a shared default. Reveal and store the generated password in the browser wizard, or note the generated password printed by CLI mode. You can change it later on the Welcome page under **Password**.
 
 Legacy or manual installations may still use the former default password. When PBGui detects that credential together with a wildcard bind address, the authenticated Welcome page shows a persistent warning. Verify that the API port is restricted to VPN or trusted networks and replace the legacy password when broader network access is possible.
 
-For manual development runs only, you can still start the API directly from an activated PBGui virtualenv:
+### Reset a forgotten password
+
+Sign in locally or via SSH as the Linux user who owns this PBGui installation. From the PBGui repository directory, run the following command in an interactive terminal.
+
+```bash
+./pbgui.sh reset-password
+```
+
+Enter your new password twice. The terminal hides both entries. This also works for a missing or damaged login file and for initial setup on a manual installation. The command enables password authentication and revokes existing browser and API sessions. Active WebSockets close on their next session check. No API restart is needed when running this version.
+
+PBGui stores an Argon2id hash in `data/auth/secrets.toml`. Install the updated `requirements.txt` before starting an upgraded API. The first read converts existing plaintext passwords automatically. Previously disabled authentication stays disabled. Older versions cannot use the new hash format.
+
+For manual development runs only, you can start the API directly from an activated PBGui virtualenv:
 
 ```
 python PBApiServer.py

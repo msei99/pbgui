@@ -199,7 +199,7 @@ Key log files:
 
 Open via **Comments** in the sidebar (URL hash: `#comments`).
 
-Manages `_comment_*` top-level entries in `api-keys.json` — free-text notes not associated with any exchange user.
+Manages `_comment_*` top-level entries in `api-keys.json` — free-text notes not associated with any exchange user. **Save** and **Delete** apply to that row even when the field name contains quotation marks.
 
 ---
 

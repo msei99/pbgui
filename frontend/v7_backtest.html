@@ -9,7 +9,7 @@
 <link rel="stylesheet" href="/app/css/modals_shared.css?v=3">
 <script src="/app/js/backtest_shell.js?v=7"></script>
 <script src="/app/js/backtest_editor_adapter.js?v=23"></script>
-<script src="/app/js/backtest_v9_editor.js?v=25"></script>
+<script src="/app/js/backtest_v9_editor.js?v=26"></script>
 <script src="/app/js/backtest_result_filters.js?v=4"></script>
 <script src="/app/js/backtest_v9_migration.js?v=5" defer></script>
 <script src="/app/js/backtest_advanced_fields.js?v=2"></script>
@@ -820,7 +820,7 @@ textarea.json-invalid:focus {
         <button class="sb-btn danger" data-cross-version-action onclick="deleteSelectedResults()">🗑 Delete Selected</button>
       </div>
       <div id="ctx-optimize-preset" class="ctx-actions" style="display:none">
-        <button class="sb-btn" onclick="closeOptimizePresetPanel()">Back to Results</button>
+        <button class="sb-btn" id="btn-close-optimize-preset" onclick="closeOptimizePresetPanel()">Back to Results</button>
       </div>
       <div id="ctx-archive" class="ctx-actions" style="display:none">
         <button class="sb-btn" id="archive-pull-all-btn" onclick="pullAllArchives()">⬇ Pull All</button>
@@ -837,6 +837,9 @@ textarea.json-invalid:focus {
         <button class="sb-btn" id="archive-btn-add-run" onclick="addToRunFromArchive()">▶ Add to Run</button>
         <button class="sb-btn" id="archive-btn-compare" onclick="compareSelectedArchive()">📈 Compare</button>
         <button class="sb-btn" id="archive-btn-balance-calc" onclick="goBalanceCalculatorFromArchive()">💰 Balance Calculator</button>
+        <button class="sb-btn" id="archive-btn-calc-balance" onclick="calcBalanceFromArchive()">⚡ Calc Balance</button>
+        <button class="sb-btn" id="archive-btn-optimize-result" onclick="optimizeFromArchiveResult()">🧬 Optimize from Result</button>
+        <button class="sb-btn" id="archive-btn-optimize-preset" onclick="optimizePresetFromArchiveResult()">Refine Optimize Preset</button>
         <button class="sb-btn" id="archive-btn-score-preview" onclick="previewArchiveScores()" style="display:none">⭐ Score Preview</button>
         <button class="sb-btn" id="archive-btn-opt-view" onclick="viewSelectedArchiveOptimizeConfig()" style="display:none">📄 View Config</button>
         <button class="sb-btn" id="archive-btn-opt-open" onclick="optimizeSelectedArchiveConfig()" style="display:none">🧬 Optimize from Config</button>
@@ -1106,7 +1109,7 @@ textarea.json-invalid:focus {
 <script src="/app/js/editor_shared.js?v=34"></script>
 <script src="/app/js/pb8_hsl_report.js?v=1"></script>
 <script src="/app/js/json_panel.js?v=1"></script>
-<script src="/app/js/optimize_preset_builder.js?v=7"></script>
+<script src="/app/js/optimize_preset_builder.js?v=8"></script>
 <script src="/app/js/pbgui_dialogs.js?v=12"></script>
 <script>
 /* ════════════════════════════════════════════════
@@ -1815,7 +1818,8 @@ function selectPanel(id, opts) {
     _resultsEmptyRetryTimer = null;
     _resultsEmptyRetryCount = 0;
   }
-  var navPanel = id === 'optimize-preset' ? 'results' : id;
+  var navPanel = id === 'optimize-preset'
+    ? (_backtestPresetState && _backtestPresetState.archiveName ? 'archive' : 'results') : id;
   backtestShell.selectPanel(id, { navPanel: navPanel });
   if (opts.persist !== false) persistBacktestViewState();
   // Lazy-load data when switching panels
@@ -2064,24 +2068,24 @@ function renderConfigs() {
 
   sorted.forEach(function(c) {
     var convertAction = backtestEditorAdapter.isV8 || backtestEditorAdapter.metadataDriven ? '' :
-      '<button class="act-btn convert-v8-btn" data-config-name="' + esc(c.name) + '" title="Convert to V8">V8</button> ';
-    if (backtestEditorAdapter.isV8 && !backtestEditorAdapter.isV9) convertAction += '<button class="act-btn" data-migrate-pb9="config" data-config-name="' + esc(c.name) + '" title="Open as PB9 Backtest">V9</button> ';
-    if (backtestEditorAdapter.isV9) convertAction += '<button class="act-btn" data-migrate-pb9="config" data-source-generation="pb9" data-config-name="' + esc(c.name) + '">Migrate</button> ';
-    html += '<tr data-name="' + esc(c.name) + '">' +
-      '<td title="' + esc(c.config_error || c.name) + '">' + esc(c.name) + (c.invalid ? ' — Old PB9 risk layout · use Migrate to review a copy' : '') + '</td>' +
+      '<button class="act-btn convert-v8-btn" data-config-name="' + escAttr(c.name) + '" title="Convert to V8">V8</button> ';
+    if (backtestEditorAdapter.isV8 && !backtestEditorAdapter.isV9) convertAction += '<button class="act-btn" data-migrate-pb9="config" data-config-name="' + escAttr(c.name) + '" title="Open as PB9 Backtest">V9</button> ';
+    if (backtestEditorAdapter.isV9) convertAction += '<button class="act-btn" data-migrate-pb9="config" data-source-generation="pb9" data-config-name="' + escAttr(c.name) + '">Migrate</button> ';
+    html += '<tr data-name="' + escAttr(c.name) + '">' +
+      '<td title="' + escAttr(c.config_error || c.name) + '">' + esc(c.name) + (c.invalid ? ' — Old PB9 risk layout · use Migrate to review a copy' : '') + '</td>' +
       '<td>' + esc(Array.isArray(c.exchanges) ? c.exchanges.join(', ') : c.exchanges) + '</td>' +
       ((backtestEditorAdapter.isV8 || backtestEditorAdapter.metadataDriven) ? '<td>' + esc(c.strategy || '-') + '</td>' : '') +
-      '<td>' + c.coins + '</td>' +
+      '<td>' + esc(c.coins) + '</td>' +
       '<td>' + fmt(c.twe_long, 2) + ' / ' + fmt(c.twe_short, 2) + '</td>' +
       '<td>' + esc(c.start_date || '—') + '</td>' +
       '<td>' + esc(c.end_date || '—') + '</td>' +
-      '<td class="results-count-cell" onclick="event.stopPropagation();viewConfigResults(\'' + esc(c.name) + '\')" title="Open results" style="cursor:pointer;color:' + (c.results ? '#63b3ed' : '#64748b') + ';font-weight:' + (c.results ? '600' : 'normal') + '">' + c.results + '</td>' +
+      '<td class="results-count-cell" onclick="event.stopPropagation();viewConfigResults(this.closest(\'tr\').dataset.name)" title="Open results" style="cursor:pointer;color:' + (c.results ? '#63b3ed' : '#64748b') + ';font-weight:' + (c.results ? '600' : 'normal') + '">' + esc(c.results) + '</td>' +
       '<td>' + fmtDate(c.modified) + '</td>' +
       '<td class="actions-cell">' +
-        '<button class="act-btn" onclick="editConfig(\'' + esc(c.name) + '\')" title="Edit"' + (c.invalid ? ' disabled' : '') + '>✏️</button> ' +
-        '<button class="act-btn" onclick="addConfigToQueue(\'' + esc(c.name) + '\')" title="Add to Queue"' + (c.invalid ? ' disabled' : '') + '>▶</button> ' +
+        '<button class="act-btn" onclick="editConfig(this.closest(\'tr\').dataset.name)" title="Edit"' + (c.invalid ? ' disabled' : '') + '>✏️</button> ' +
+        '<button class="act-btn" onclick="addConfigToQueue(this.closest(\'tr\').dataset.name)" title="Add to Queue"' + (c.invalid ? ' disabled' : '') + '>▶</button> ' +
         convertAction +
-        '<button class="act-btn" onclick="event.stopPropagation();viewConfigResults(\'' + esc(c.name) + '\')" title="View Results">📊</button>' +
+        '<button class="act-btn" onclick="event.stopPropagation();viewConfigResults(this.closest(\'tr\').dataset.name)" title="View Results">📊</button>' +
       '</td></tr>';
   });
   html += '</tbody></table>';
@@ -5053,7 +5057,7 @@ async function cfgApplyFilters() {
 
 
 function escAttr(s) {
-  return esc(s).replace(/"/g, '&quot;');
+  return esc(s).replaceAll('"', '&quot;').replaceAll("'", '&#39;').replaceAll('\r', '&#13;');
 }
 function tipSpan(label, tip) {
   return tip ? '<span data-tip="' + escAttr(tip) + '">' + label + '</span>' : label;
@@ -5067,15 +5071,15 @@ function fmtGroupSpan(id, label, inputHtml, tip, span) {
 }
 function fieldText(id, label, value, editable, placeholder, tip) {
   return fmtGroup(id, label,
-    '<input type="text" id="' + id + '" value="' + esc(String(value)) + '"' +
+    '<input type="text" id="' + id + '" value="' + escAttr(String(value)) + '"' +
     (editable ? '' : ' readonly') +
-    (placeholder ? ' placeholder="' + esc(placeholder) + '"' : '') + '>', tip);
+    (placeholder ? ' placeholder="' + escAttr(placeholder) + '"' : '') + '>', tip);
 }
 function fieldText2(id, label, value, editable, placeholder, tip, span) {
   return fmtGroupSpan(id, label,
-    '<input type="text" id="' + id + '" value="' + esc(String(value)) + '"' +
+    '<input type="text" id="' + id + '" value="' + escAttr(String(value)) + '"' +
     (editable ? '' : ' readonly') +
-    (placeholder ? ' placeholder="' + esc(placeholder) + '"' : '') + '>', tip, span || 1);
+    (placeholder ? ' placeholder="' + escAttr(placeholder) + '"' : '') + '>', tip, span || 1);
 }
 /* ── Custom date-picker ─────────────────────────────────────────────────────────────────────── */
 !function() {
@@ -5523,7 +5527,7 @@ function fieldSelect(id, label, options, selected, multi, tip) {
     var optionValue = o && typeof o === 'object' ? String(o.value) : String(o);
     var optionLabel = o && typeof o === 'object' ? String(o.label) : String(o);
     var sel = selectedValues.indexOf(optionValue) >= 0 ? ' selected' : '';
-    inner += '<option value="' + esc(optionValue) + '"' + sel + '>' + esc(optionLabel) + '</option>';
+    inner += '<option value="' + escAttr(optionValue) + '"' + sel + '>' + esc(optionLabel) + '</option>';
   });
   return fmtGroup(id, label, inner + '</select>', tip);
 }
@@ -6122,7 +6126,7 @@ function viewConfigResults(name) {
 function fieldOhlcvSource(value) {
   return '<div class="form-group span-4"><label for="cfg-ohlcv-dir"><span tabindex="0" data-tip="Optional path to existing OHLCV files. Leave empty for Passivbot data.">ohlcv_source_dir</span></label>' +
     '<div style="display:flex;gap:var(--sp-xs)">' +
-      '<input type="text" id="cfg-ohlcv-dir" class="form-input" value="' + esc(value || '') + '" placeholder="Leave empty for default">' +
+      '<input type="text" id="cfg-ohlcv-dir" class="form-input" value="' + escAttr(value || '') + '" placeholder="Leave empty for default">' +
       '<button type="button" class="act-btn" style="white-space:nowrap" onclick="fillPbguiDataPath()" title="Use PBGui market data directory">\uD83D\uDCC2 PBGui Data</button>' +
     '</div></div>';
 }
@@ -6278,26 +6282,26 @@ function renderQueue() {
     '</tr></thead><tbody>';
   sorted.forEach(function(q) {
     var bc = backtestShell.statusClass(q.status);
-    html += '<tr data-filename="' + esc(q.filename) + '">' +
+    html += '<tr data-name="' + escAttr(q.name) + '" data-filename="' + escAttr(q.filename) + '">' +
       '<td><span class="badge ' + bc + '">' + esc(q.status) + '</span></td>' +
-      '<td title="' + esc(q.filename) + '" ondblclick="editConfig(\'' + esc(q.name).replace(/'/g, "\\'") + '\');selectPanel(\'configs\')" style="cursor:pointer">' + esc(q.name) + '</td>' +
+      '<td title="' + escAttr(q.filename) + '" ondblclick="editConfig(this.closest(\'tr\').dataset.name);selectPanel(\'configs\')" style="cursor:pointer">' + esc(q.name) + '</td>' +
       '<td>' + esc(Array.isArray(q.exchange) ? q.exchange.join(', ') : q.exchange) + '</td>' +
       '<td>' + fmtDate(q.created) + '</td>' +
       '<td class="actions-cell" onclick="event.stopPropagation()">';
     if (q.status === 'error') {
-      html += '<button class="act-btn" onclick="restartQueueItem(\'' + esc(q.filename) + '\')" title="Restart" style="border-color:var(--yellow,#f59e0b);color:var(--yellow,#f59e0b)">&#9654;</button> ';
+      html += '<button class="act-btn" onclick="restartQueueItem(this.closest(\'tr\').dataset.filename)" title="Restart" style="border-color:var(--yellow,#f59e0b);color:var(--yellow,#f59e0b)">&#9654;</button> ';
     }
     if (q.status === 'queued') {
-      html += '<button class="act-btn" onclick="startQueueItem(\'' + esc(q.filename) + '\')" title="Start">\u25b6</button> ';
+      html += '<button class="act-btn" onclick="startQueueItem(this.closest(\'tr\').dataset.filename)" title="Start">\u25b6</button> ';
     }
     if (q.status === 'running' || q.status === 'backtesting') {
-      html += '<button class="act-btn act-btn-danger" onclick="stopQueueItem(\'' + esc(q.filename) + '\')" title="Stop">\u2b1b</button> ';
+      html += '<button class="act-btn act-btn-danger" onclick="stopQueueItem(this.closest(\'tr\').dataset.filename)" title="Stop">\u2b1b</button> ';
     }
     if (q.status === 'complete') {
-      html += '<button class="act-btn" onclick="viewConfigResults(\'' + esc(q.name).replace(/'/g, "\\'") + '\')" title="View Results" style="border-color:var(--green);color:var(--green)">\ud83d\udcca</button> ';
+      html += '<button class="act-btn" onclick="viewConfigResults(this.closest(\'tr\').dataset.name)" title="View Results" style="border-color:var(--green);color:var(--green)">\ud83d\udcca</button> ';
     }
-    html += '<button class="act-btn" onclick="showLog(\'' + esc(q.filename) + '\')" title="Log">\ud83d\udcdc</button> ';
-    html += '<button class="act-btn act-btn-danger" onclick="removeQueueItem(\'' + esc(q.filename) + '\')" title="Remove">\ud83d\uddd1</button>';
+    html += '<button class="act-btn" onclick="showLog(this.closest(\'tr\').dataset.filename)" title="Log">\ud83d\udcdc</button> ';
+    html += '<button class="act-btn act-btn-danger" onclick="removeQueueItem(this.closest(\'tr\').dataset.filename)" title="Remove">\ud83d\uddd1</button>';
     html += '</td></tr>';
   });
   html += '</tbody></table>';
@@ -6939,14 +6943,14 @@ function _renderResultsTableInto(el, data, chartsEl, rthFn, options) {
     var rowClasses = [];
     if (_selectedResultPaths.has(r.path)) rowClasses.push('selected');
     if (grouped) rowClasses.push('result-group-member');
-    html += '\x3Ctr data-idx="' + i + '" data-path="' + esc(r.path) + '"' +
-      (grouped ? ' data-result-group-key="' + esc(resultGroupKey(r)) + '"' : '') +
+    html += '\x3Ctr data-idx="' + i + '" data-path="' + escAttr(r.path) + '"' +
+      (grouped ? ' data-result-group-key="' + escAttr(resultGroupKey(r)) + '"' : '') +
       (rowClasses.length ? ' class="' + rowClasses.join(' ') + '"' : '') +
       (hidden ? ' hidden' : '') + liqStyle + '>' +
       (showVersion && hasColumn('backtest_version') ? '\x3Ctd>PB' + esc((r.backtest_version || '').toUpperCase()) + '\x3C/td>' : '') +
-      '\x3Ctd title="' + esc(btName) + esc(liqTitle) + '" style="max-width:250px">' + (r.liquidated ? '\x3Cspan style="color:var(--red)" title="Liquidated">\u26a0\ufe0f\x3C/span> ' : '') + esc(btName) + '\x3C/td>' +
+      '\x3Ctd title="' + escAttr(btName) + escAttr(liqTitle) + '" style="max-width:250px">' + (r.liquidated ? '\x3Cspan style="color:var(--red)" title="Liquidated">\u26a0\ufe0f\x3C/span> ' : '') + esc(btName) + '\x3C/td>' +
       (showStrategy && hasColumn('strategy') ? '\x3Ctd class="mono">' + esc(r.strategy || '-') + '\x3C/td>' : '') +
-      (showCoins && hasColumn('coins_text') ? '\x3Ctd title="' + esc(coinsText) + '" style="max-width:140px">' + esc(coinsText) + '\x3C/td>' : '') +
+      (showCoins && hasColumn('coins_text') ? '\x3Ctd title="' + escAttr(coinsText) + '" style="max-width:140px">' + esc(coinsText) + '\x3C/td>' : '') +
       (hasColumn('exchange_dir') ? '\x3Ctd>' + esc(Array.isArray(r.exchanges) ? r.exchanges.join(', ') : '') + '\x3C/td>' : '') +
       (hasColumn('modified') ? '\x3Ctd>' + fmtDate(r.modified) + '\x3C/td>' : '') +
       (hasColumn('start_date') ? '\x3Ctd>' + esc(String(r.start_date || '—').slice(0, 10)) + '\x3C/td>' : '') +
@@ -6968,7 +6972,7 @@ function _renderResultsTableInto(el, data, chartsEl, rthFn, options) {
         '\x3Cbutton class="icon-btn" data-action="view" data-idx="' + i + '" onclick="toggleResultAction(this)" title="Balance &amp; Equity, PnL, Drawdown, WE charts">👁\x3C/button>' +
         '\x3Cbutton class="icon-btn" data-action="analysis" data-idx="' + i + '" onclick="toggleResultAction(this)" title="Analysis JSON">🔬\x3C/button>' +
         '\x3Cbutton class="icon-btn" data-action="config" data-idx="' + i + '" onclick="toggleResultAction(this)" title="Config JSON">📄\x3C/button>' +
-        '\x3Cbutton class="icon-btn" data-action="plot" data-idx="' + i + '" onclick="toggleResultAction(this)" title="' + String(r.backtest_version || backtestEditorAdapter.version).toUpperCase() + ' plot images">🖼\x3C/button>' +
+        '\x3Cbutton class="icon-btn" data-action="plot" data-idx="' + i + '" onclick="toggleResultAction(this)" title="' + escAttr(String(r.backtest_version || backtestEditorAdapter.version).toUpperCase()) + ' plot images">🖼\x3C/button>' +
         '\x3Cbutton class="icon-btn" data-action="fills" data-idx="' + i + '" onclick="toggleResultAction(this)" title="Fills plots">📋\x3C/button>' +
         convertAction +
         (r.backtest_version === 'v9' && r.comparison_reference ? '<button class="icon-btn" onclick="compareSourceResult(' + i + ')" title="Compare with PB8 source">↔8</button>' : '') +
@@ -7001,16 +7005,16 @@ function _renderResultsTableInto(el, data, chartsEl, rthFn, options) {
     var exchangeText = Array.isArray(summary.exchanges) ? summary.exchanges.join(', ') : '';
     function summaryMetric(key, decimals) { return fullResult ? fmt(fullResult[key], decimals) : '—'; }
     var groupSelected = members.every(function(member) { return member.path && _selectedResultPaths.has(member.path); });
-    html += '\x3Ctr class="result-group-row' + (groupSelected ? ' selected' : '') + '" data-result-group-key="' + esc(groupKey) + '">' +
+    html += '\x3Ctr class="result-group-row' + (groupSelected ? ' selected' : '') + '" data-result-group-key="' + escAttr(groupKey) + '">' +
       (showVersion && hasColumn('backtest_version') ? '\x3Ctd>PB' + esc((summary.backtest_version || '').toUpperCase()) + '\x3C/td>' : '') +
-      '\x3Ctd class="result-group-name" title="' + esc(groupLabel) + '">' +
+      '\x3Ctd class="result-group-name" title="' + escAttr(groupLabel) + '">' +
         '\x3Cdiv class="result-group-header">' +
-          '\x3Cbutton type="button" class="result-group-compare" data-result-group-key="' + esc(groupKey) + '"' +
+          '\x3Cbutton type="button" class="result-group-compare" data-result-group-key="' + escAttr(groupKey) + '"' +
             ' onclick="compareResultGroup(this)" title="Compare this validation group" aria-label="Compare this validation group">📈\x3C/button>' +
-        '\x3Cbutton type="button" class="result-group-toggle" data-result-group-key="' + esc(groupKey) + '"' +
+        '\x3Cbutton type="button" class="result-group-toggle" data-result-group-key="' + escAttr(groupKey) + '"' +
           ' aria-expanded="' + (expanded ? 'true' : 'false') + '" onclick="toggleResultGroup(this)"' +
-          ' title="Optimize validation: ' + esc(groupLabel) + (fullResult ? '' : ' — Full result unavailable') + '"' +
-          ' aria-label="Toggle optimize validation group: ' + esc(groupLabel) + ', ' + esc(countLabel) + '">' +
+          ' title="Optimize validation: ' + escAttr(groupLabel) + (fullResult ? '' : ' — Full result unavailable') + '"' +
+          ' aria-label="Toggle optimize validation group: ' + escAttr(groupLabel) + ', ' + escAttr(countLabel) + '">' +
           '\x3Cspan class="result-group-chevron" aria-hidden="true">' + (expanded ? '▼' : '▶') + '\x3C/span>' +
         '\x3C/button>' +
         '\x3Cstrong>' + esc(shortLabel) + '\x3C/strong>' +
@@ -7018,7 +7022,7 @@ function _renderResultsTableInto(el, data, chartsEl, rthFn, options) {
         '\x3C/div>' +
       '\x3C/td>' +
       (showStrategy && hasColumn('strategy') ? '\x3Ctd class="mono">' + esc(summary.strategy || '-') + '\x3C/td>' : '') +
-      (showCoins && hasColumn('coins_text') ? '\x3Ctd title="' + esc(coinsText) + '" style="max-width:140px">' + esc(coinsText) + '\x3C/td>' : '') +
+      (showCoins && hasColumn('coins_text') ? '\x3Ctd title="' + escAttr(coinsText) + '" style="max-width:140px">' + esc(coinsText) + '\x3C/td>' : '') +
       (hasColumn('exchange_dir') ? '\x3Ctd>' + esc(exchangeText) + '\x3C/td>' : '') +
       (hasColumn('modified') ? '\x3Ctd>' + fmtDate(summary.modified) + '\x3C/td>' : '') +
       (hasColumn('start_date') ? '\x3Ctd>' + esc(String(summary.start_date || '—').slice(0, 10)) + '\x3C/td>' : '') +
@@ -7610,7 +7614,7 @@ function renameSelectedArchiveConfig() {
   var currentName = item.config_name || '';
   var coinText = item.coins_text || (Array.isArray(item.coins) ? item.coins.join(', ') : '');
   var body = '\x3Cp>Rename archive config \x3Cb>' + esc(currentName) + '\x3C/b>' + (coinText ? ' for ' + esc(coinText) : '') + '. All results in this config group will move to the new name.\x3C/p>' +
-    '\x3Cdiv class="form-group">\x3Clabel>New name\x3C/label>\x3Cinput id="archive-rename-config-input" class="sb-input" value="' + esc(currentName) + '" style="width:100%">\x3C/div>';
+    '\x3Cdiv class="form-group">\x3Clabel>New name\x3C/label>\x3Cinput id="archive-rename-config-input" class="sb-input" value="' + escAttr(currentName) + '" style="width:100%">\x3C/div>';
   showModal('Rename Archive Config', body, [
     { text: 'Cancel', cls: '' },
     { text: 'Rename', cls: 'modal-btn-primary', action: function() {
@@ -7732,7 +7736,7 @@ function rebuildArchiveScores() {
 
 function markdownSafeUrl(url) {
   var value = String(url || '').trim();
-  if (/^(https?:|mailto:|#)/i.test(value)) return esc(value);
+  if (/^(https?:|mailto:|#)/i.test(value)) return escAttr(value);
   return '#';
 }
 
@@ -7759,7 +7763,7 @@ function markdownPreviewUrl(url) {
   value = value.replace(/^\.\//, '');
   if (/^(pbgui\/|README\.md$)/i.test(value)) {
     var base = archiveRemoteBrowserUrl();
-    if (base) return esc(base + '/tree/main/' + encodeArchiveRelativePath(value));
+    if (base) return escAttr(base + '/tree/main/' + encodeArchiveRelativePath(value));
   }
   return '#';
 }
@@ -7771,20 +7775,25 @@ function markdownLinkAttrs(url) {
 }
 
 function renderMarkdownInline(text) {
-  var html = esc(text || '');
-  html = html.replace(/&lt;wbr&gt;/g, '<wbr>');
-  html = html.replace(/`([^`]+)`/g, '<code>$1</code>');
-  html = html.replace(/\[!\[([^\]]*)\]\(([^)]+)\)\]\(([^)]+)\)/g, function(_, alt, src, href) {
-    return '<a ' + markdownLinkAttrs(href) + '><img alt="' + esc(alt) + '" src="' + markdownSafeUrl(src) + '"></a>';
-  });
-  html = html.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, function(_, alt, src) {
-    return '<img alt="' + esc(alt) + '" src="' + markdownSafeUrl(src) + '">';
-  });
-  html = html.replace(/\[([^\]]+)\]\(([^)]+)\)/g, function(_, label, href) {
-    return '<a ' + markdownLinkAttrs(href) + '>' + label + '</a>';
-  });
-  html = html.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-  return html;
+  // Parse source tokens once. Never run Markdown replacements on generated attributes.
+  function formatText(value) {
+    return esc(value).replace(/&lt;wbr&gt;/g, '<wbr>').replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  }
+  function image(alt, src) {
+    return '<img alt="' + escAttr(alt) + '" src="' + markdownSafeUrl(src) + '">';
+  }
+  var source = String(text || '');
+  var tokens = /`([^`]+)`|\[!\[([^\]]*)\]\(([^)]+)\)\]\(([^)]+)\)|!\[([^\]]*)\]\(([^)]+)\)|\[([^\]]+)\]\(([^)]+)\)/g;
+  var html = '', offset = 0, match;
+  while ((match = tokens.exec(source))) {
+    html += formatText(source.slice(offset, match.index));
+    if (match[1] !== undefined) html += '<code>' + esc(match[1]) + '</code>';
+    else if (match[4]) html += '<a ' + markdownLinkAttrs(match[4]) + '>' + image(match[2], match[3]) + '</a>';
+    else if (match[6]) html += image(match[5], match[6]);
+    else html += '<a ' + markdownLinkAttrs(match[8]) + '>' + formatText(match[7]) + '</a>';
+    offset = tokens.lastIndex;
+  }
+  return html + formatText(source.slice(offset));
 }
 
 function renderMarkdownTable(rows) {
@@ -8214,7 +8223,7 @@ function onResultActionsChanged(options) {
         html += '\x3Clabel style="font-size:var(--fs-sm);color:var(--text-dim)">Price (PBGui MarketData) ';
         html += '\x3Cselect class="sb-input" style="max-width:220px" id="price-market-' + idx + '" onchange="rerenderBEChartPrice(this)">';
         priceMarkets.forEach(function(market) {
-          html += '\x3Coption value="' + esc(priceMarketOptionValue(market)) + '"' + (preferredPrice === priceMarketOptionValue(market) ? ' selected' : '') + '>' + esc(market.exchange + ' / ' + market.coin) + '\x3C/option>';
+          html += '\x3Coption value="' + escAttr(priceMarketOptionValue(market)) + '"' + (preferredPrice === priceMarketOptionValue(market) ? ' selected' : '') + '>' + esc(market.exchange + ' / ' + market.coin) + '\x3C/option>';
         });
         html += '\x3C/select>\x3C/label>';
         html += '\x3Cspan id="price-status-' + idx + '" style="font-size:var(--fs-xs);color:var(--text-dim)">\x3C/span>';
@@ -9158,7 +9167,7 @@ function loadPlotImages(cd) {
       files.forEach(function(f) {
         var url = resultApiBase(cd.result) + '/results/image?path=' + encodeURIComponent(cd.path) +
           '&filename=' + encodeURIComponent(f);
-        html += '<img src="' + url + '" style="width:100%;margin-bottom:var(--sp-sm);border-radius:4px" onerror="this.style.display=\'none\'" alt="' + esc(f) + '">';
+        html += '<img src="' + escAttr(url) + '" style="width:100%;margin-bottom:var(--sp-sm);border-radius:4px" onerror="this.style.display=\'none\'" alt="' + escAttr(f) + '">';
       });
       el.innerHTML = html;
     })
@@ -9176,7 +9185,7 @@ function loadFillsImages(cd) {
       files.forEach(function(f) {
         var url = resultApiBase(cd.result) + '/results/image?path=' + encodeURIComponent(cd.path) +
           '&filename=' + encodeURIComponent(f);
-        html += '<img src="' + url + '" style="width:100%;margin-bottom:var(--sp-sm);border-radius:4px" onerror="this.style.display=\'none\'" alt="' + esc(f) + '">';
+        html += '<img src="' + escAttr(url) + '" style="width:100%;margin-bottom:var(--sp-sm);border-radius:4px" onerror="this.style.display=\'none\'" alt="' + escAttr(f) + '">';
       });
       el.innerHTML = html;
     })
@@ -9829,7 +9838,7 @@ function rebacktestSelectedArchive() {
     if (!Number.isFinite(defBalance)) defBalance = 1000;
     var usePbguiMarketData = archiveConfigUsesPbguiMarketData(cfg, pbguiPath);
     var exOpts = allExchanges.map(function(e) {
-      return '\x3Coption value="' + esc(e) + '"' + (defExchanges.indexOf(e) >= 0 ? ' selected' : '') + '>' + esc(e) + '\x3C/option>';
+      return '\x3Coption value="' + escAttr(e) + '"' + (defExchanges.indexOf(e) >= 0 ? ' selected' : '') + '>' + esc(e) + '\x3C/option>';
     }).join('');
     var body =
       '\x3Cdiv style="display:flex;flex-direction:column;gap:var(--sp-md);height:100%;min-width:0">' +
@@ -9947,7 +9956,7 @@ function retestReplaceSelectedArchive() {
     if (!Number.isFinite(defBalance)) defBalance = 1000;
     var defDays = archiveRetestDefaultDays(cfg);
     var exOpts = allExchanges.map(function(e) {
-      return '\x3Coption value="' + esc(e) + '"' + (defExchanges.indexOf(e) >= 0 ? ' selected' : '') + '>' + esc(e) + '\x3C/option>';
+      return '\x3Coption value="' + escAttr(e) + '"' + (defExchanges.indexOf(e) >= 0 ? ' selected' : '') + '>' + esc(e) + '\x3C/option>';
     }).join('');
     var body =
       '\x3Cdiv style="display:flex;flex-direction:column;gap:var(--sp-md);height:100%;min-width:0">' +
@@ -10157,7 +10166,7 @@ function addConfigToRunByName(name) {
           var label = esc(u.name);
           if (isUsed) label += ' ⚠ (instance: ' + esc(usedBy[u.name]) + ')';
           var color = isUsed ? ' style="color:#e07800"' : '';
-          return '<option value="' + esc(u.name) + '"' + (u.name === configUser ? ' selected' : '') + color + '>' + label + '</option>';
+          return '<option value="' + escAttr(u.name) + '"' + (u.name === configUser ? ' selected' : '') + color + '>' + label + '</option>';
         }).join('');
       var bodyHtml =
         '<p style="color:var(--warn);margin:0 0 12px">⚠ User <strong>' + esc(configUser) + '</strong> ' +
@@ -10224,7 +10233,7 @@ function addToRun() {
           var label = esc(u.name);
           if (isUsed) label += ' ⚠ (instance: ' + esc(usedBy[u.name]) + ')';
           var color = isUsed ? ' style="color:#e07800"' : '';
-          return '<option value="' + esc(u.name) + '"' + (u.name === configUser ? ' selected' : '') + color + '>' + label + '</option>';
+          return '<option value="' + escAttr(u.name) + '"' + (u.name === configUser ? ' selected' : '') + color + '>' + label + '</option>';
         }).join('');
 
       var bodyHtml =
@@ -10287,7 +10296,7 @@ function addToRunFromArchive() {
     var usedBy = {};
     instances.forEach(function(inst) { if (inst.user) usedBy[inst.user] = inst.name; });
     var userOptions = users.map(function(u) {
-      return '\x3Coption value="' + esc(u.name) + '">' + esc(u.name) + '\x3C/option>';
+      return '\x3Coption value="' + escAttr(u.name) + '">' + esc(u.name) + '\x3C/option>';
     }).join('');
     if (configUser && usedBy[configUser]) {
       var bodyHtml = '\x3Cp>User <b>' + esc(configUser) + '\x3C/b> ' +
@@ -10344,7 +10353,7 @@ function addToRunFromLegacy() {
     var usedBy = {};
     instances.forEach(function(inst) { if (inst.user) usedBy[inst.user] = inst.name; });
     var userOptions = users.map(function(u) {
-      return '\x3Coption value="' + esc(u.name) + '">' + esc(u.name) + '\x3C/option>';
+      return '\x3Coption value="' + escAttr(u.name) + '">' + esc(u.name) + '\x3C/option>';
     }).join('');
     if (configUser && usedBy[configUser]) {
       var bodyHtml = '\x3Cp>User <b>' + esc(configUser) + '\x3C/b> ' +
@@ -10536,6 +10545,23 @@ function calcBalanceFromResult() {
   }).catch(function(e) { toast('Failed to load config: ' + e.message, 'err'); });
 }
 
+function calcBalanceFromArchive() {
+  var sel = getSelectedArchiveResults();
+  if (sel.length !== 1) { toast('Select exactly 1 result', 'err'); return; }
+  var path = sel[0];
+  var result = archiveResults.find(function(item) { return item.path === path; });
+  if (!result) { toast('Selected result is no longer available', 'err'); return; }
+  toast('Loading\u2026', 'ok');
+  return archiveResultApiFetch(path, '/results/config?path=' + encodeURIComponent(path)).then(async function(config) {
+    var cfg = /^v9\./.test(String(config.config_version))
+      ? await window.PBGuiBacktestV9.balanceConfig(config) : config;
+    var exchange = Array.isArray(result.exchanges) && result.exchanges[0]
+      ? String(result.exchanges[0]).toLowerCase()
+      : String(result.exchange || '').split(',')[0].trim().toLowerCase();
+    return _showBalanceCalcModal(cfg, exchange || getConfigDefaultExchange(config) || 'binance');
+  }).catch(function(error) { toast('Failed to load config: ' + error.message, 'err'); });
+}
+
 function _showBalanceCalcModal(cfg, defaultExchange) {
   var exchanges = ['binance', 'bybit', 'bitget', 'gateio', 'hyperliquid', 'kucoin', 'okx'];
   var exchOpts = exchanges.map(function(e) {
@@ -10629,6 +10655,36 @@ function optimizeFromResult() {
   }).catch(function(e) { toast('Failed: ' + e.message, 'err'); });
 }
 
+function optimizeFromArchiveResult() {
+  var sel = getSelectedArchiveResults();
+  if (sel.length !== 1) { toast('Select exactly 1 result', 'err'); return; }
+  var path = sel[0];
+  var result = archiveResults.find(function(item) { return item.path === path; });
+  if (!result) { toast('Selected result is no longer available', 'err'); return; }
+  var version = String(result.backtest_version || 'v7').toLowerCase();
+  if (['v7', 'v8', 'v9'].indexOf(version) < 0) {
+    toast('Unsupported result version', 'err'); return;
+  }
+  toast('Loading\u2026', 'ok');
+  return archiveResultApiFetch(path, '/results/config?path=' + encodeURIComponent(path)).then(function(config) {
+    return apiFetchFrom(backtestApiBase(version), '/optimize-draft', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ config: config })
+    }).then(function(draft) { return { config: config, draft: draft }; });
+  }).then(function(payload) {
+    if (!payload.draft || typeof payload.draft.draft_id !== 'string' || !payload.draft.draft_id.trim()) {
+      throw new Error('Draft creation returned no draft ID');
+    }
+    var nameSource = version === 'v7' && payload.config.backtest && payload.config.backtest.base_dir
+      ? payload.config.backtest.base_dir : path;
+    var draftName = String(nameSource).split(/[\\/]/).filter(Boolean).pop() || 'pb' + version.slice(1) + '-optimize';
+    window.location.href = BASE_PREFIX + '/api/optimize-' + version + '/main_page'
+      + '?opt_draft_id=' + encodeURIComponent(payload.draft.draft_id)
+      + '&draft_name=' + encodeURIComponent(draftName);
+  }).catch(function(error) { toast('Failed: ' + error.message, 'err'); });
+}
+
 function optimizePresetNameFromResult(path, resultData) {
   var parts = ['bt_refine'];
   if (resultData && resultData.config_name) parts.push(resultData.config_name);
@@ -10639,45 +10695,69 @@ function optimizePresetNameFromResult(path, resultData) {
   return window.PBGuiOptimizePresetBuilder.sanitizeName(parts.join('_'), 'bt_refine_result');
 }
 
+function returnFromOptimizePreset() {
+  var state = _backtestPresetState;
+  if (state && state.archiveName) {
+    selectedArchiveName = state.archiveName;
+    archiveResultsMode = 'backtests';
+    selectPanel('archive');
+  } else {
+    selectPanel('results');
+    if (state && state.resultPath) setSelectedResults([state.resultPath]);
+  }
+}
+
 function closeOptimizePresetPanel() {
   if (window.PBGuiOptimizePresetBuilder) {
     window.PBGuiOptimizePresetBuilder.close();
-    if (currentPanel === 'optimize-preset') selectPanel('results');
-    return;
+    if (currentPanel !== 'optimize-preset') return;
   }
-  selectPanel('results');
+  returnFromOptimizePreset();
 }
 
 var _backtestPresetState = null;
-function optimizePresetFromResult(restored) {
+function optimizePresetFromArchiveResult() {
+  return optimizePresetFromResult(null, true);
+}
+
+function optimizePresetFromResult(restored, fromArchive) {
   var recovering = restored && typeof restored.resultPath === 'string' && restored.resultPath.length <= 4096;
-  var sel = recovering ? [restored.resultPath] : getSelectedResults();
+  var archived = !!fromArchive || !!(recovering && typeof restored.archiveName === 'string' && restored.archiveName);
+  var sel = recovering ? [restored.resultPath] : (archived ? getSelectedArchiveResults() : getSelectedResults());
   if (sel.length !== 1) { toast('Select exactly 1 result', 'err'); return; }
   if (!window.PBGuiOptimizePresetBuilder) { toast('Optimize preset builder is not loaded', 'err'); return; }
   var path = sel[0];
-  _backtestPresetState = { resultPath: path, params: recovering ? (restored.params || {}) : {} };
-  var resultData = (results || []).find(function(r) { return r && r.path === path; }) || null;
+  var resultData = (archived ? archiveResults : results).find(function(r) { return r && r.path === path; }) || null;
+  if (archived && !recovering && !resultData) { toast('Selected result is no longer available', 'err'); return; }
+  var archiveName = archived ? (recovering ? restored.archiveName : selectedArchiveName) : '';
+  if (archived && (typeof archiveName !== 'string' || !archiveName || archiveName.length > 256)) {
+    toast('The preset archive is unavailable', 'err'); return;
+  }
+  var version = archived
+    ? String(recovering ? restored.version : resultData.backtest_version || 'v7').toLowerCase() : BACKTEST_VERSION;
+  if (['v7', 'v8', 'v9'].indexOf(version) < 0) { toast('Unsupported result version', 'err'); return; }
+  if (archived) selectedArchiveName = archiveName;
+  var sourceState = { resultPath: path, archiveName: archiveName, version: version };
+  _backtestPresetState = Object.assign({}, sourceState, { params: recovering ? (restored.params || {}) : {} });
+  document.getElementById('btn-close-optimize-preset').textContent = archived ? 'Back to Archive' : 'Back to Results';
   selectPanel('optimize-preset', { persist: false });
   window.PBGuiOptimizePresetBuilder.open({
     mount: 'optimize-preset-panel-host',
-    version: BACKTEST_VERSION,
+    version: version,
     initialParams: _backtestPresetState.params,
     onStateChange: function(params) {
-      _backtestPresetState = { resultPath: path, params: params };
+      _backtestPresetState = Object.assign({}, sourceState, { params: params });
       persistBacktestViewState();
     },
-    closeLabel: 'Back to Results',
-    sourceLabel: 'Backtest Result',
+    closeLabel: archived ? 'Back to Archive' : 'Back to Results',
+    sourceLabel: archived ? 'Archived Backtest Result' : 'Backtest Result',
     sourceName: (resultData && (resultData.display_name || resultData.result_name)) || path,
     defaultName: optimizePresetNameFromResult(path, resultData),
     notify: toast,
-    onClose: function() {
-      selectPanel('results');
-      setSelectedResults([path]);
-    },
+    onClose: returnFromOptimizePreset,
     buildPreset: function(body) {
       body.result_path = path;
-      return apiFetch('/results/optimize-preset/build', {
+      return apiFetchFrom(backtestApiBase(version), '/results/optimize-preset/build', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body)
@@ -10689,13 +10769,13 @@ function optimizePresetFromResult(restored) {
       });
     },
     saveConfig: function(name, config) {
-      return window.PBGuiOptimizePresetBuilder.saveOptimizePresetConfig(name, config, BACKTEST_VERSION);
+      return window.PBGuiOptimizePresetBuilder.saveOptimizePresetConfig(name, config, version);
     },
     queueConfig: function(name) {
-      return window.PBGuiOptimizePresetBuilder.queueOptimizePreset(name, BACKTEST_VERSION);
+      return window.PBGuiOptimizePresetBuilder.queueOptimizePreset(name, version);
     },
     openOptimize: function(config, name, isCurrent) {
-      return window.PBGuiOptimizePresetBuilder.openOptimizeSeedDraft(config, name, BACKTEST_VERSION, isCurrent);
+      return window.PBGuiOptimizePresetBuilder.openOptimizeSeedDraft(config, name, version, isCurrent);
     }
   });
 }
@@ -10855,14 +10935,14 @@ function renderArchiveList() {
     '</tr></thead><tbody>';
   archives.forEach(function(a) {
     var isSel = a.name === selectedArchiveName;
-    html += '<tr' + (isSel ? ' class="selected"' : '') + ' ondblclick="viewArchive(\'' + esc(a.name) + '\')" style="cursor:pointer">' +
+    html += '<tr' + (isSel ? ' class="selected"' : '') + ' data-name="' + escAttr(a.name) + '" ondblclick="viewArchive(this.closest(\'tr\').dataset.name)" style="cursor:pointer">' +
       '<td style="font-weight:600">' + esc(a.name) + '</td>' +
       '<td style="font-size:var(--fs-xs);color:var(--text-dim);word-break:break-all">' + esc(a.url || '') + '</td>' +
-      '<td>' + (a.results || a.configs || 0) + '</td>' +
-      '<td>' + (a.optimize_configs || 0) + '</td>' +
+      '<td>' + esc(a.results || a.configs || 0) + '</td>' +
+      '<td>' + esc(a.optimize_configs || 0) + '</td>' +
       '<td class="muted-line">' + esc(((a.migration_status || {}).label || '')) + '</td>' +
       '<td class="actions-cell">' +
-        '<button class="act-btn act-btn-danger" onclick="deleteArchive(\'' + esc(a.name) + '\')" title="Delete">🗑</button>' +
+        '<button class="act-btn act-btn-danger" onclick="deleteArchive(this.closest(\'tr\').dataset.name)" title="Delete">🗑</button>' +
       '</td></tr>';
   });
   html += '</tbody></table>';
@@ -10974,7 +11054,7 @@ function updateArchiveActionVisibility() {
   var isOptimize = archiveResultsMode === 'optimize';
   var own = selectedArchiveIsOwn();
   var nativePage = backtestEditorAdapter.metadataDriven;
-  ['archive-btn-rebacktest', 'archive-btn-add-run', 'archive-btn-compare', 'archive-btn-balance-calc'].forEach(function(id) {
+  ['archive-btn-rebacktest', 'archive-btn-add-run', 'archive-btn-compare', 'archive-btn-balance-calc', 'archive-btn-calc-balance', 'archive-btn-optimize-result', 'archive-btn-optimize-preset'].forEach(function(id) {
     var node = document.getElementById(id);
     if (node) node.style.display = isBacktests ? '' : 'none';
   });
@@ -11083,7 +11163,7 @@ function renderArchiveResults(name) {
     archiveResults.forEach(function(r) { if (cfgNames.indexOf(r.config_name) < 0) cfgNames.push(r.config_name); });
     cfgNames.sort();
     cfgSel.innerHTML = '\x3Coption value="">All configs\x3C/option>' +
-      cfgNames.map(function(n) { return '\x3Coption value="' + esc(n) + '"' + (n === cfgVal ? ' selected' : '') + '>' + esc(n) + '\x3C/option>'; }).join('');
+      cfgNames.map(function(n) { return '\x3Coption value="' + escAttr(n) + '"' + (n === cfgVal ? ' selected' : '') + '>' + esc(n) + '\x3C/option>'; }).join('');
   }
 
   var coinSel = document.getElementById('arc-results-coin-filter');
@@ -11097,7 +11177,7 @@ function renderArchiveResults(name) {
     });
     coinNames.sort();
     coinSel.innerHTML = '\x3Coption value="">All coins\x3C/option>' +
-      coinNames.map(function(n) { return '\x3Coption value="' + esc(n) + '"' + (n === coinVal ? ' selected' : '') + '>' + esc(n) + '\x3C/option>'; }).join('');
+      coinNames.map(function(n) { return '\x3Coption value="' + escAttr(n) + '"' + (n === coinVal ? ' selected' : '') + '>' + esc(n) + '\x3C/option>'; }).join('');
   }
 
   /* Apply config + text filter */
@@ -11204,9 +11284,9 @@ function renderArchiveRetestSchedules() {
       '\x3Ctd>' + esc(item.next_run_at || '') + '\x3C/td>' +
       '\x3Ctd class="muted-line" style="max-width:320px;word-break:break-word">' + esc(statusText) + '\x3C/td>' +
       (own ? '\x3Ctd class="actions-cell">' +
-        '\x3Cbutton class="icon-btn good archive-sched-run" data-id="' + esc(item.id) + '" title="Run now">▶\x3C/button>' +
-        '\x3Cbutton class="icon-btn archive-sched-toggle" data-id="' + esc(item.id) + '" title="Enable/disable">' + (item.enabled === false ? '✅' : '⏸') + '\x3C/button>' +
-        '\x3Cbutton class="icon-btn danger archive-sched-delete" data-id="' + esc(item.id) + '" title="Delete">🗑\x3C/button>' +
+        '\x3Cbutton class="icon-btn good archive-sched-run" data-id="' + escAttr(item.id) + '" title="Run now">▶\x3C/button>' +
+        '\x3Cbutton class="icon-btn archive-sched-toggle" data-id="' + escAttr(item.id) + '" title="Enable/disable">' + (item.enabled === false ? '✅' : '⏸') + '\x3C/button>' +
+        '\x3Cbutton class="icon-btn danger archive-sched-delete" data-id="' + escAttr(item.id) + '" title="Delete">🗑\x3C/button>' +
       '\x3C/td>' : '') + '\x3C/tr>';
   });
   html += '\x3C/tbody>\x3C/table>';
@@ -11269,7 +11349,7 @@ function renderArchiveOptimizeConfigs() {
     '\x3Cth>Name\x3C/th>\x3Cth>Owner\x3C/th>\x3Cth>Config Version\x3C/th>\x3Cth>PBGui Version\x3C/th>\x3Cth>Modified\x3C/th>\x3Cth>Path\x3C/th>' +
     '\x3C/tr>\x3C/thead>\x3Ctbody>';
   filtered.forEach(function(item) {
-    html += '\x3Ctr data-path="' + esc(item.path) + '" data-name="' + esc(item.name || '') + '" data-version="' + esc(item.optimize_version || 'v7') + '" title="Double-click to view config JSON">' +
+    html += '\x3Ctr data-path="' + escAttr(item.path) + '" data-name="' + escAttr(item.name || '') + '" data-version="' + escAttr(item.optimize_version || 'v7') + '" title="Double-click to view config JSON">' +
       '\x3Ctd>' + esc(item.name || '') + '\x3C/td>' +
       '\x3Ctd>' + esc(String(item.optimize_version || 'v7').toUpperCase()) + '\x3C/td>' +
       '\x3Ctd>' + esc(item.config_version || item.pb7_config_version || '') + '\x3C/td>' +
@@ -11416,7 +11496,7 @@ function optimizeFromArchiveOptimizeConfig(path, name, version) {
 function importArchiveOptimizeConfig(path, name, version) {
   var defaultName = archiveOptimizeDefaultName(path, name);
   var body = '<div class="sb-label">Import as</div>' +
-    '<input type="text" id="archive-opt-import-name" class="sb-input" value="' + esc(defaultName) + '">' +
+    '<input type="text" id="archive-opt-import-name" class="sb-input" value="' + escAttr(defaultName) + '">' +
     '<p class="muted-line">If the name exists locally, PBGui will ask before overwriting.</p>';
   showModal('Import Optimize Config', body, [
     { text: 'Cancel', cls: '' },
@@ -11460,7 +11540,7 @@ function renderLegacyResults() {
     legacyResults.forEach(function(r) { if (cfgNames.indexOf(r.config_name) < 0) cfgNames.push(r.config_name); });
     cfgNames.sort();
     cfgSel.innerHTML = '\x3Coption value="">All configs\x3C/option>' +
-      cfgNames.map(function(n) { return '\x3Coption value="' + esc(n) + '"' + (n === cfgVal ? ' selected' : '') + '>' + esc(n) + '\x3C/option>'; }).join('');
+      cfgNames.map(function(n) { return '\x3Coption value="' + escAttr(n) + '"' + (n === cfgVal ? ' selected' : '') + '>' + esc(n) + '\x3C/option>'; }).join('');
   }
 
   var cfgFilter = cfgSel ? cfgSel.value : '';
@@ -11779,7 +11859,7 @@ function setupArchive() {
   apiFetch('/archives/settings').then(function(s) {
     var archiveOptions = '<option value="">(none)</option>' +
       archives.map(function(a) {
-        return '<option value="' + esc(a.name) + '"' + (a.name === s.my_archive ? ' selected' : '') + '>' + esc(a.name) + '</option>';
+        return '<option value="' + escAttr(a.name) + '"' + (a.name === s.my_archive ? ' selected' : '') + '>' + esc(a.name) + '</option>';
       }).join('');
     var body =
       '<div class="form-group" style="margin-bottom:var(--sp-sm)">' +
@@ -11789,9 +11869,9 @@ function setupArchive() {
       '<p class="muted-line" style="margin:0 0 var(--sp-sm)">Archive paths are generated automatically from each configuration\'s config_version.</p>' +
       '<div class="form-row cols-2" style="gap:var(--sp-sm);margin-bottom:var(--sp-sm)">' +
         '<div class="form-group"><label><span data-tip="Git commit author name.">Username</span></label>' +
-          '<input type="text" id="setup-arc-user" class="sb-input" value="' + esc(s.username || '') + '"></div>' +
+          '<input type="text" id="setup-arc-user" class="sb-input" value="' + escAttr(s.username || '') + '"></div>' +
         '<div class="form-group"><label><span data-tip="Git commit author email.">Email</span></label>' +
-          '<input type="text" id="setup-arc-email" class="sb-input" value="' + esc(s.email || '') + '"></div>' +
+          '<input type="text" id="setup-arc-email" class="sb-input" value="' + escAttr(s.email || '') + '"></div>' +
       '</div>' +
       '<div class="form-group" style="margin-bottom:var(--sp-sm)">' +
         '<label><span data-tip="GitHub / GitLab personal access token for HTTPS push authentication.\nLeave empty if SSH keys are used.">Access Token</span></label>' +
@@ -11805,7 +11885,7 @@ function setupArchive() {
       '<hr class="sb-sep">' +
       '<div class="form-group" style="margin-bottom:var(--sp-sm)">' +
         '<label><span data-tip="Title written to the archive README.md on GitHub.">README Title</span></label>' +
-        '<input type="text" id="setup-arc-readme-title" class="sb-input" value="' + esc(s.readme_title || 'PBGui Config Archive') + '">' +
+        '<input type="text" id="setup-arc-readme-title" class="sb-input" value="' + escAttr(s.readme_title || 'PBGui Config Archive') + '">' +
       '</div>' +
       '<div class="form-group" style="margin-bottom:var(--sp-sm)">' +
         '<label><span data-tip="Static Markdown kept above PBGui generated score tables in README.md.">README Static Markdown</span></label>' +
@@ -12256,8 +12336,8 @@ window.PBGUI_AI_PAGE_ACTIONS = ['set_result_filters', 'read_result_filters'].map
 }]);
 </script>
 <link rel="stylesheet" href="/app/css/scenario_visual_editor.css?v=2">
-<script src="/app/js/scenario_visual_editor.js?v=24"></script>
-<script src="/app/js/suite_editor.js?v=47"></script>
+<script src="/app/js/scenario_visual_editor.js?v=25"></script>
+<script src="/app/js/suite_editor.js?v=50"></script>
 <script src="/app/js/coin_overrides_editor.js?v=27"></script>
 <script>
 /* ── Coin Override Badge Tooltip ── */

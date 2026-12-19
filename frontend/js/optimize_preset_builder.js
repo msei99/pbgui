@@ -454,7 +454,27 @@
         q('name').value = name;
         if (typeof options.saveConfig !== 'function') throw new Error('saveConfig callback is required.');
         q('status').textContent = 'Saving optimize preset...';
-        return options.saveConfig(name, payload.preset_config).then(function (savedConfig) {
+        var requestedName = name;
+        function saveWithAvailableName(attempt) {
+          if (active !== state) return Promise.resolve(null);
+          var suffix = attempt ? '_' + String(attempt + 1) : '';
+          name = requestedName.slice(0, 64 - suffix.length) + suffix;
+          q('name').value = name;
+          if (attempt) {
+            payload.preset_name = name;
+            renderSummary(payload);
+            if (typeof options.onStateChange === 'function') options.onStateChange(buildBody(false).preset);
+          }
+          return options.saveConfig(name, payload.preset_config).catch(function (error) {
+            if (active !== state) return null;
+            if (error.status !== 409 || error.message !== "Config '" + name + "' already exists") throw error;
+            if (attempt >= 19) {
+              throw new Error('Could not find a free preset name. Change Preset name and try again.');
+            }
+            return saveWithAvailableName(attempt + 1);
+          });
+        }
+        return saveWithAvailableName(0).then(function (savedConfig) {
           if (active !== state) return savedConfig;
           notify(options, 'Optimize preset created: ' + name + '.json', 'ok');
           if (queueAfter) {

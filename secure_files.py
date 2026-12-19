@@ -160,7 +160,10 @@ def _publish_private_file_at(directory_fd: int, name: str, content: bytes, *,
         raise error
 
 
-def read_regular_file_nofollow(path: Path, approved_root: Path, *, max_bytes: int | None = None, tail: bool = False) -> bytes:
+def read_regular_file_nofollow(
+    path: Path, approved_root: Path, *, max_bytes: int | None = None,
+    tail: bool = False, require_single_link: bool = False,
+) -> bytes:
     """Read a regular file through no-follow descriptors below an approved root."""
     path = Path(os.path.abspath(Path(path).expanduser()))
     approved_root = Path(os.path.abspath(Path(approved_root).expanduser()))
@@ -183,6 +186,8 @@ def read_regular_file_nofollow(path: Path, approved_root: Path, *, max_bytes: in
         file_fd = os.open(relative.parts[-1], os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | nofollow, dir_fd=directory_fd)
         descriptors.append(file_fd)
         file_stat = os.fstat(file_fd)
+        if require_single_link and file_stat.st_nlink != 1:
+            raise RuntimeError("Refusing multiply linked source")
         if not stat.S_ISREG(file_stat.st_mode):
             raise RuntimeError(f"Sensitive source is not a regular file: {path}")
         if max_bytes is not None:
@@ -364,15 +369,11 @@ def harden_sensitive_paths(
 ) -> None:
     """Migrate known PBGui credential stores to owner-only permissions."""
     pbgui_root = Path(pbgui_root)
-    legacy_secrets = pbgui_root / ".streamlit" / "secrets.toml"
     for path in (
         pbgui_root / "pbgui.ini",
         pbgui_root / "data" / "auth" / "secrets.toml",
-        legacy_secrets,
     ):
         _harden_private_file_if_needed(path)
-    if legacy_secrets.exists():
-        ensure_private_directory(legacy_secrets.parent)
 
     for path in (
         pbgui_root / "data" / "auth",

@@ -89,6 +89,14 @@ Use it to:
 
 An empty password by itself is rejected. Every password or authentication-mode change revokes existing sessions and issues a new session to the current browser. You must be authenticated before changing this setting.
 
+## Forgot your password?
+
+Select **Forgot password?** on the login page for instructions. Sign in to the master locally or via SSH as the installation owner. In the PBGui directory, run `./pbgui.sh reset-password` and enter a new password twice. Both entries stay hidden. You can also use this command if the login file is missing or damaged.
+
+The reset enables password authentication, revokes all browser and API sessions and closes connected WebSockets at the next session check. Sign in again with the new password. No restart is needed.
+
+PBGui stores an Argon2id hash. The first read after upgrading converts existing plaintext passwords without changing them. No-Login mode is preserved until you set a password.
+
 ## Typical first-time workflow
 
 1. Open the Welcome page.

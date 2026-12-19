@@ -630,7 +630,12 @@ def _configured_cors() -> tuple[list[str], bool]:
     origins = [item.strip() for item in raw.replace("\n", ",").split(",") if item.strip()]
     if "*" in origins:
         return ["*"], False
-    return origins, True
+    from api.auth import _parsed_origin
+
+    valid = [origin for origin in origins if _parsed_origin(origin) is not None]
+    if len(valid) != len(origins):
+        _log(SERVICE, "Ignored invalid CORS origins in API settings", level="WARNING")
+    return valid, bool(valid)
 
 
 def _systemd_owns_current_api() -> bool:
@@ -1931,7 +1936,7 @@ async def token_refresh(request: Request, response: Response, session: SessionTo
     while the user is actively using the page.
     """
     from api.auth import refresh_token, set_session_cookie
-    updated = refresh_token(session.token)
+    updated = await asyncio.to_thread(refresh_token, session.token)
     if not updated:
         raise HTTPException(status_code=401, detail="Token refresh failed")
     set_session_cookie(response, request, updated)

@@ -266,6 +266,30 @@ def _read_bool_ini(section: str, key: str, default: bool) -> bool:
     return value in ("true", "1", "yes", "on")
 
 
+def _saved_aws_profile() -> str:
+    """Use the same saved profile for settings and the connection test."""
+    return str(load_ini("market_data", "hl_aws_profile") or "").strip() or "pbgui-hyperliquid"
+
+
+def _masked_aws_id(key_id: str) -> str:
+    """Never expose short or malformed identifiers, even in part."""
+    if len(key_id) < 16 or not key_id.isascii() or not key_id.isalnum():
+        return "••••••••" if key_id else ""
+    return f"{key_id[:4]}••••••••{key_id[-4:]}"
+
+
+def _aws_profile_status(profile: str) -> tuple[bool | None, str]:
+    """Read the stored pair once and return only display-safe metadata."""
+    try:
+        credentials = load_aws_profile_credentials(profile)
+        key_id = str(credentials.get("aws_access_key_id") or "").strip()
+        configured = bool(key_id and str(credentials.get("aws_secret_access_key") or "").strip())
+        return configured, _masked_aws_id(key_id)
+    except Exception as exc:
+        _log(SERVICE, f"Checking AWS profile failed ({type(exc).__name__})", level="WARNING")
+        return None, ""
+
+
 def _build_market_data_settings_payload(
     exchange: str, *, snapshot: MarketDataCoinSnapshot | None = None,
 ) -> dict[str, Any]:
@@ -291,12 +315,8 @@ def _build_market_data_settings_payload(
     }
 
     if ex == "hyperliquid":
-        profile_for_settings = str(load_ini("market_data", "hl_aws_profile") or "pbgui-hyperliquid").strip() or "pbgui-hyperliquid"
-        try:
-            creds_settings = load_aws_profile_credentials(profile_for_settings)
-        except Exception:
-            creds_settings = {}
-
+        profile_for_settings = _saved_aws_profile()
+        configured, masked_id = _aws_profile_status(profile_for_settings)
         region_default_settings = load_aws_profile_region(profile_for_settings) or HYPERLIQUID_AWS_REGION
         tiingo_profile_id, tiingo_configured, usage_id = _settings_tiingo_identity()
         tiingo_usage = read_tiingo_usage_snapshot(usage_id=usage_id) if tiingo_configured else {}
@@ -304,8 +324,8 @@ def _build_market_data_settings_payload(
         settings.update(
             {
                 "aws_profile": profile_for_settings,
-                "aws_access_key_id": str(creds_settings.get("aws_access_key_id") or ""),
-                "aws_secret_access_key": str(creds_settings.get("aws_secret_access_key") or ""),
+                "aws_credentials_configured": configured,
+                "aws_masked_key_id": masked_id,
                 "aws_region": region_default_settings,
                 "l2book_scan_timeout_s": _read_float_ini("market_data", "hl_l2book_scan_timeout_s", 5.0),
                 "l2book_scan_workers": _read_int_ini("market_data", "hl_l2book_scan_workers", 8),
@@ -424,11 +444,18 @@ def _save_market_data_settings(exchange: str, request: dict[str, Any]) -> dict[s
     if ex == "hyperliquid":
         from market_data import _validate_aws_profile_name
 
-        profile = str(settings.get("aws_profile") or "pbgui-hyperliquid").strip() or "pbgui-hyperliquid"
+        profile = str(settings.get("aws_profile") or "").strip() or response["settings"]["aws_profile"]
         _validate_aws_profile_name(profile)
         aws_access_key_id = str(settings.get("aws_access_key_id") or "").strip()
         aws_secret_access_key = str(settings.get("aws_secret_access_key") or "").strip()
-        aws_region = str(settings.get("aws_region") or HYPERLIQUID_AWS_REGION).strip() or HYPERLIQUID_AWS_REGION
+        aws_region = str(settings.get("aws_region") or "").strip()
+        configured = response["settings"]["aws_credentials_configured"]
+        masked_id = response["settings"]["aws_masked_key_id"]
+        if profile != response["settings"]["aws_profile"]:
+            configured, masked_id = _aws_profile_status(profile)
+            aws_region = aws_region or load_aws_profile_region(profile) or HYPERLIQUID_AWS_REGION
+        else:
+            aws_region = aws_region or response["settings"]["aws_region"]
         if bool(aws_access_key_id) != bool(aws_secret_access_key):
             raise ValueError("Provide both AWS access key id and secret access key")
 
@@ -448,8 +475,9 @@ def _save_market_data_settings(exchange: str, request: dict[str, Any]) -> dict[s
         response["settings"][key] = converter(ini_updates[meta["ini_section"]]["latest_1m_" + key])
     if ex == "hyperliquid":
         response["settings"].update({
-            "aws_profile": profile, "aws_access_key_id": aws_access_key_id,
-            "aws_secret_access_key": aws_secret_access_key, "aws_region": aws_region,
+            "aws_profile": profile, "aws_region": aws_region,
+            "aws_credentials_configured": True if aws_access_key_id else configured,
+            "aws_masked_key_id": _masked_aws_id(aws_access_key_id) if aws_access_key_id else masked_id,
             "l2book_scan_timeout_s": float(ini_updates["market_data"]["hl_l2book_scan_timeout_s"]),
             "l2book_scan_workers": int(ini_updates["market_data"]["hl_l2book_scan_workers"]),
             "l2book_archive_enabled": bool(settings.get("l2book_archive_enabled")),
@@ -1191,6 +1219,36 @@ def get_market_data_tradfi_specs(session: SessionToken = Depends(require_auth)) 
         }
     except Exception as e:
         return {"success": False, "error": str(e)}
+
+
+@router.post("/settings/hyperliquid/aws-probe")
+def probe_market_data_aws(session: SessionToken = Depends(require_auth)) -> dict[str, Any]:
+    """Authenticate the saved pair with STS without reading a Requester Pays bucket."""
+    try:
+        import boto3
+        from botocore.config import Config
+
+        profile = _saved_aws_profile()
+        credentials = load_aws_profile_credentials(profile)
+        key_id = str(credentials.get("aws_access_key_id") or "").strip()
+        secret = str(credentials.get("aws_secret_access_key") or "").strip()
+        if not key_id or not secret:
+            return {"success": False, "error": "Save both AWS keys before testing."}
+        region = load_aws_profile_region(profile) or HYPERLIQUID_AWS_REGION
+        aws = boto3.Session()
+        if region not in aws.get_available_regions("sts"):
+            return {"success": False, "error": "Check the saved AWS region."}
+        with aws.client(
+            "sts", region_name=region, endpoint_url=f"https://sts.{region}.amazonaws.com",
+            aws_access_key_id=key_id, aws_secret_access_key=secret,
+            config=Config(connect_timeout=3, read_timeout=5, retries={"max_attempts": 0}),
+        ) as client:
+            client.get_caller_identity()
+        return {"success": True, "message": "AWS authentication succeeded. S3 access was not tested."}
+    except Exception as exc:
+        # Provider errors can contain account identifiers or request details.
+        _log(SERVICE, f"AWS authentication test failed ({type(exc).__name__})", level="WARNING")
+        return {"success": False, "error": "AWS authentication failed. Check the saved keys, region and connection."}
 
 
 @router.post("/settings/hyperliquid/tiingo-probe")

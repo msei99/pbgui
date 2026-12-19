@@ -264,7 +264,7 @@
         shape('rect',{x:x(boundary)+15,y:rightTrack.y+24,width:6,height:2,fill:'var(--accent)','pointer-events':'none'});
         shape('line',{x1:x(boundary),x2:x(boundary),y1:top,y2:bottom,stroke:'var(--accent)','stroke-width':2,'pointer-events':'none'});
       });
-      const errors=validate();problem.textContent=errors.join(' ');apply.disabled=applying;undoButton.disabled=!undo.length;redoButton.disabled=!redo.length;
+      const errors=validate();problem.textContent=windows.length?errors.join(' '):'Draw a training window or use Generate windows to create a preview.';apply.disabled=applying||!windows.some(w=>w.role==='training');undoButton.disabled=!undo.length;redoButton.disabled=!redo.length;
     }
     let trainingLanes=0, drag=null;
     const pointerDay=event=>{const rect=svg.getBoundingClientRect();return Math.round(viewStart+(event.clientX-rect.left-100)/plotWidth*(viewEnd-viewStart));};

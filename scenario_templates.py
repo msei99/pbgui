@@ -147,6 +147,17 @@ def generate_scenario_template(payload: dict[str, Any]) -> dict[str, Any]:
     if template == "rolling_windows" and holdout_windows:
         raise ScenarioTemplateError("rolling_windows does not support holdout windows")
 
+    distribution = payload.get('distribution', 'end_aligned')
+    if distribution not in ('end_aligned', 'evenly_spaced', 'full_range'):
+        raise ScenarioTemplateError('distribution must be end_aligned, evenly_spaced, or full_range')
+    if template == 'sweep_cycles' and distribution != 'end_aligned':
+        raise ScenarioTemplateError('Sweep Cycles requires end-aligned sequential windows')
+    holdout_placement = payload.get('holdout_placement', 'end')
+    if holdout_placement not in ('end', 'distributed'):
+        raise ScenarioTemplateError('holdout_placement must be end or distributed')
+    if holdout_placement == 'distributed' and distribution == 'end_aligned':
+        raise ScenarioTemplateError('Distributed holdouts require evenly spaced or full-range windows')
+
     exchange_mode = payload.get("exchange_mode", "inherit")
     if exchange_mode not in {"inherit", "per_exchange"}:
         raise ScenarioTemplateError("exchange_mode must be 'inherit' or 'per_exchange'")
@@ -182,35 +193,61 @@ def generate_scenario_template(payload: dict[str, Any]) -> dict[str, Any]:
             )
 
     window_count = training_windows + holdout_windows
-    first_window_end = end_date - timedelta(days=(window_count - 1) * stride_days)
-    first_window_start = first_window_end - timedelta(days=window_days - 1)
-    if first_window_start < start_date:
-        available_days = (end_date - start_date).days + 1
-        required_days = window_days + (window_count - 1) * stride_days
-        raise ScenarioTemplateError(
-            f"date range provides {available_days} days but this template requires {required_days} days"
-        )
+    available_days = (end_date - start_date).days + 1
+    windows: list[tuple[date, date]] = []
+    if distribution == 'full_range':
+        if available_days < window_count:
+            raise ScenarioTemplateError('Full-range distribution requires at least one day per window')
+        if (available_days + window_count - 1) // window_count > 3650:
+            raise ScenarioTemplateError('Full-range windows exceed 3650 days; increase the window count')
+        window_days = stride_days = available_days // window_count
+        for index in range(window_count):
+            windows.append((start_date + timedelta(days=index * available_days // window_count),
+                            start_date + timedelta(days=(index + 1) * available_days // window_count - 1)))
+    elif distribution == 'evenly_spaced':
+        if window_count * window_days > available_days:
+            raise ScenarioTemplateError('Date range does not fit the requested non-overlapping windows; reduce length/count or use full-range distribution')
+        span = available_days - window_days
+        stride_days = span // (window_count - 1) if window_count > 1 else window_days
+        for index in range(window_count):
+            offset = index * span // (window_count - 1) if window_count > 1 else span // 2
+            left = start_date + timedelta(days=offset)
+            windows.append((left, left + timedelta(days=window_days - 1)))
+    else:
+        first_window_end = end_date - timedelta(days=(window_count - 1) * stride_days)
+        first_window_start = first_window_end - timedelta(days=window_days - 1)
+        if first_window_start < start_date:
+            required_days = window_days + (window_count - 1) * stride_days
+            raise ScenarioTemplateError(
+                f"date range provides {available_days} days but this template requires {required_days} days"
+            )
+        for index in range(window_count):
+            window_end = first_window_end + timedelta(days=index * stride_days)
+            windows.append((window_end - timedelta(days=window_days - 1), window_end))
+    first_window_start = windows[0][0]
 
     expansion = exchanges if exchange_mode == "per_exchange" else [None]
     scenario_count = window_count * len(expansion)
     if scenario_count > MAX_SCENARIOS:
         raise ScenarioTemplateError(f"template expands to {scenario_count} scenarios; maximum is {MAX_SCENARIOS}")
-
-    windows: list[tuple[date, date]] = []
-    for index in range(window_count):
-        window_end = first_window_end + timedelta(days=index * stride_days)
-        windows.append((window_end - timedelta(days=window_days - 1), window_end))
+    if distribution != 'end_aligned' and (training_windows * len(expansion) > 48 or holdout_windows * len(expansion) > 16):
+        raise ScenarioTemplateError('Distributed plans support at most 48 training scenarios and 16 holdouts after exchange expansion')
 
     training_scenarios: list[dict[str, Any]] = []
     holdout_scenarios: list[dict[str, Any]] = []
+    holdout_indices = (set(range(training_windows, window_count)) if holdout_placement == 'end' else
+                       {(2 * index + 1) * window_count // (2 * holdout_windows) for index in range(holdout_windows)})
+    ordinals = {False: 0, True: 0}
     for index, (window_start, window_end) in enumerate(windows):
-        is_holdout = index >= training_windows
-        ordinal = index - training_windows + 1 if is_holdout else index + 1
+        is_holdout = index in holdout_indices
+        ordinals[is_holdout] += 1
+        ordinal = ordinals[is_holdout]
+        actual_days = (window_end - window_start).days + 1
         prefix = "holdout" if is_holdout else "train"
         target = holdout_scenarios if is_holdout else training_scenarios
         for exchange in expansion:
             exchange_suffix = f"_{exchange}" if exchange else ""
-            label = f"{prefix}_{ordinal:02d}_{window_start:%Y%m%d}_{window_days}d{exchange_suffix}"
+            label = f"{prefix}_{ordinal:02d}_{window_start:%Y%m%d}_{actual_days}d{exchange_suffix}"
             target.append(_window_scenario(window_start, window_end, label, exchange))
 
     reducer = {
@@ -231,6 +268,10 @@ def generate_scenario_template(payload: dict[str, Any]) -> dict[str, Any]:
     }
     if sweep_policy is not None:
         normalized_parameters["sweep_policy"] = sweep_policy
+    if distribution != 'end_aligned':
+        normalized_parameters['distribution'] = distribution
+    if distribution != 'end_aligned' or 'holdout_placement' in payload:
+        normalized_parameters['holdout_placement'] = holdout_placement
 
     warnings: list[str] = []
     if stride_days < window_days:
@@ -239,6 +280,8 @@ def generate_scenario_template(payload: dict[str, Any]) -> dict[str, Any]:
         warnings.append("Holdout scenarios are preview-only and are not applied to backtest.scenarios.")
     if exchange_mode == "inherit":
         warnings.append("Scenarios inherit the optimizer's selected exchanges.")
+    if holdout_placement == 'distributed' and holdout_scenarios:
+        warnings.append('Holdouts are distributed across the date range, excluded from training, and are not a chronological walk-forward test.')
     if template == "sweep_cycles":
         warnings.append("Sweep cash-flow metrics are calculated for Pareto candidates after PB8 produces per-scenario gains.")
         if auto_windows:
@@ -267,7 +310,7 @@ def generate_scenario_template(payload: dict[str, Any]) -> dict[str, Any]:
         "coverage": {
             "status": "date_bounds_only",
             "first_window_start": first_window_start.isoformat(),
-            "last_window_end": end_date.isoformat(),
+            "last_window_end": windows[-1][1].isoformat(),
             "window_count": window_count,
             "scenario_count": scenario_count,
             "unused_leading_days": unused_leading_days,

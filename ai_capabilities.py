@@ -35,7 +35,7 @@ from ai_result_filters import validate_filter_patch
 from file_lock import advisory_file_lock
 from logging_helpers import human_log as _log
 from pbgui_purefunc import PBGDIR, load_ini_section
-from secure_files import atomic_write_private_text, ensure_private_directory, read_regular_file_nofollow
+from secure_files import atomic_write_private_bytes, atomic_write_private_text, ensure_private_directory, read_regular_file_nofollow
 
 
 SERVICE = "AIChat"
@@ -75,6 +75,14 @@ _NETWORK_SYSCALLS = (
     "getsockname", "getpeername", "setsockopt", "getsockopt", "shutdown",
     "io_uring_setup", "io_uring_enter", "io_uring_register",
 )
+_WORKSPACE_SOURCES = (
+    "src/passivbot.py", "src/passivbot_version.py", "src/backtest.py", "src/optimize.py",
+    "src/strategy.py", "src/config/metrics.py", "src/config/schema.py",
+    "passivbot-rust/src/lib.rs", "passivbot-rust/src/backtest.rs",
+)
+_WORKSPACE_LOGS = ("PBGui.log", "PBRun.log", "PBData.log", "PBCoinData.log")
+_WORKSPACE_LOG_BYTES = 256 * 1024
+_WORKSPACE_LEVEL = re.compile(rb"^\S+ +\[[^\]\r\n]{1,128}\] +\[(DEBUG|INFO|WARNING|ERROR|CRITICAL)\]", re.M)
 _SOURCE_EXTENSIONS = {".py", ".rs", ".toml", ".md"}
 _SOURCE_EXCLUDED_PARTS = {
     ".git",
@@ -3365,6 +3373,7 @@ class AICapabilityService:
         max_input_bytes: int = _MAX_ANALYSIS_INPUT_BYTES,
         *,
         prepared_input: dict | None = None,
+        workspace_roots: list[str] | None = None,
         input_preview: dict | None = None,
     ) -> dict[str, Any]:
         """Create an approval-bound proposal for open Python over sanitized JSON."""
@@ -3395,6 +3404,9 @@ class AICapabilityService:
             preview.pop("input_data")
             preview["input_resource"] = copy.deepcopy(input_preview)
             preview["input_summary"] = copy.deepcopy(input_preview)
+        if workspace_roots is not None:
+            payload["workspace_roots"] = workspace_roots
+            preview["workspace"] = copy.deepcopy(analysis_input)
         proposal = ActionProposal(
             id=uuid4().hex,
             owner=owner,
@@ -3606,39 +3618,12 @@ class AICapabilityService:
         self, owner: str, conversation_id: str, args: dict[str, Any]
     ) -> dict[str, Any]:
         """Bind open Python to approved read-only PBGui data and source roots."""
-        requested = args.get("roots")
-        if not isinstance(requested, list) or not 1 <= len(requested) <= 3:
-            raise AICapabilityError("Select at least one Python workspace root")
-        roots = [str(item or "").strip() for item in requested]
-        allowed = {"pbgui_data", "pb7", "pb8"}
-        if any(root not in allowed for root in roots) or len(set(roots)) != len(roots):
-            raise AICapabilityError("Python workspace roots are invalid")
-        self._python_workspace_mounts(roots)
-        input_data = {
-            "schema_version": 1,
-            "kind": "pbgui_readonly_workspace",
-            "mounts": {root: f"/workspace/{root}" for root in roots},
-            "access": "read_only",
-            "excluded": [
-                "credentials, API keys, tokens, passwords, sessions, cookies and SSH material",
-                ".env files, private-key/certificate files, Git metadata and virtual environments",
-                "all symbolic links",
-            ],
-        }
-        result = await self._propose_python_analysis(
-            owner,
-            conversation_id,
-            {"code": args.get("code"), "input_data": input_data},
+        roots = self._resolve_python_workspace_roots(args.get("roots"))
+        data = await self._to_thread_uncancellable(self._workspace_preview, roots)
+        return await self._propose_python_analysis(
+            owner, conversation_id, {"code": args.get("code")},
+            prepared_input=data, workspace_roots=list(roots),
         )
-        proposal = self.proposals.get(str(result.get("proposal_id") or ""))
-        if proposal is None or not isinstance(proposal.config, dict):
-            raise AICapabilityError("Python workspace proposal could not be prepared")
-        proposal.config["workspace_roots"] = roots
-        proposal.preview["workspace"] = copy.deepcopy(input_data)
-        proposal.payload_digest = self._digest({"action": "python_analysis", **proposal.config})
-        self._persist_proposal(proposal)
-        result["preview"] = copy.deepcopy(proposal.preview)
-        return result
 
     async def _get_python_analysis_result(
         self,
@@ -3686,8 +3671,10 @@ class AICapabilityService:
             raise AICapabilityError("Python analysis proposal is invalid")
         analysis_input = payload.get("input_data")
         stdin = json.dumps(analysis_input, allow_nan=False, separators=(",", ":")).encode("utf-8") + b"\n"
-        workspace_mounts = self._python_workspace_mounts(payload.get("workspace_roots"))
-        if workspace_mounts and (not _BWRAP_PATH.is_file() or not os.access(_BWRAP_PATH, os.X_OK)):
+        workspace = "workspace_roots" in payload
+        if workspace and proposal.payload_digest != self._digest({"action": "python_analysis", **payload}):
+            raise AICapabilityError("Workspace proposal changed. Request a new proposal.")
+        if workspace and (not _BWRAP_PATH.is_file() or not os.access(_BWRAP_PATH, os.X_OK)):
             raise AICapabilityError("Python workspace analysis sandbox is unavailable")
         runtime_root = Path(sys.prefix).resolve()
         executable = Path(sys.executable)
@@ -3699,7 +3686,12 @@ class AICapabilityService:
             atomic_write_private_text(script, code)
             seccomp_fd = None
             try:
-                if workspace_mounts:
+                if workspace:
+                    roots = self._resolve_python_workspace_roots(payload["workspace_roots"])
+                    self._check_workspace_runtime(runtime_root, roots)
+                    workspace_mounts = await self._to_thread_uncancellable(
+                        self._python_workspace_mounts, Path(directory), roots, analysis_input,
+                    )
                     seccomp_fd = self._python_analysis_seccomp_fd()
                     command = self._python_analysis_command(
                         runtime_root,
@@ -3806,95 +3798,124 @@ class AICapabilityService:
     @staticmethod
     def _resolve_python_workspace_roots(root_ids: object) -> dict[str, Path]:
         """Resolve approved workspace IDs without accepting model-supplied host paths."""
-        if not root_ids:
-            return {}
-        if not isinstance(root_ids, list):
+        if (not isinstance(root_ids, list) or not 1 <= len(root_ids) <= 3
+                or any(not isinstance(item, str) or item not in {"pbgui_data", "pb7", "pb8"}
+                       for item in root_ids) or len(set(root_ids)) != len(root_ids)):
             raise AICapabilityError("Python workspace roots are invalid")
         from pbgui_purefunc import pb7dir, pb8dir
 
-        configured = {
-            "pbgui_data": Path(PBGDIR) / "data",
-            "pb7": str(pb7dir() or "").strip(),
-            "pb8": str(pb8dir() or "").strip(),
-        }
         resolved = {}
         for root_id in root_ids:
-            if root_id not in configured:
-                raise AICapabilityError("Python workspace root is invalid")
-            configured_path = configured[root_id]
-            if not configured_path:
-                raise AICapabilityError(f"Python workspace root {root_id} is unavailable")
-            source = Path(configured_path).expanduser()
-            if source.is_symlink():
-                raise AICapabilityError(f"Python workspace root {root_id} is unavailable")
+            configured = Path(PBGDIR) / "data" if root_id == "pbgui_data" else (
+                pb7dir() if root_id == "pb7" else pb8dir()
+            )
+            source = Path(str(configured or "").strip()).expanduser()
             try:
-                source = source.resolve(strict=True)
-            except OSError as exc:
+                if not source.is_absolute() or source.resolve(strict=True) != source or not source.is_dir():
+                    raise ValueError
+            except (OSError, RuntimeError, ValueError) as exc:
                 raise AICapabilityError(f"Python workspace root {root_id} is unavailable") from exc
-            if not source.is_dir():
-                raise AICapabilityError(f"Python workspace root {root_id} is unavailable")
             resolved[root_id] = source
         return resolved
 
     @staticmethod
-    def _python_workspace_path_denied(path: Path, *, directory: bool) -> bool:
-        """Return whether a workspace path may contain authentication or private material."""
-        name = path.name.casefold()
-        if directory and name in {
-            ".git", ".ssh", ".venv", "venv", "node_modules", "credentials", "credential",
-            "secrets", "secret", "sessions", "session", "private_keys", "api-keys", "api_keys",
-        }:
-            return True
-        if directory:
-            return False
-        if name == "pbgui.ini" or name == ".env" or name.startswith(".env."):
-            return True
-        if path.suffix.casefold() in {".pem", ".key", ".p12", ".pfx", ".crt"}:
-            return True
-        if name in {"authorized_keys", "known_hosts", "auth.json", "api-keys.json", "api_keys.json"}:
-            return True
-        return any(
-            marker in name
-            for marker in (
-                "api_key", "apikey", "credential", "password", "private_key", "secret", "token",
-                "session", "cookie", "id_rsa", "id_ed25519",
+    def _check_workspace_runtime(runtime_root: Path, roots: dict[str, Path]) -> None:
+        """Prevent an installed runtime bind from also exposing a live workspace."""
+        protected = [Path(PBGDIR).resolve(), *roots.values()]
+        for mount in (runtime_root, Path("/usr"), Path("/lib"), Path("/lib64")):
+            if any(path.is_relative_to(mount.resolve()) for path in protected):
+                raise AICapabilityError("Workspace overlaps a sandbox runtime mount")
+
+    @staticmethod
+    def _workspace_read(root: Path, relative: str, *, log: bool = False) -> bytes | None:
+        """Read one server-selected file, without following links or enumerating host entries."""
+        allowed = ("logs/" + name for name in _WORKSPACE_LOGS) if log else _WORKSPACE_SOURCES
+        if relative not in allowed:
+            raise AICapabilityError("Invalid workspace file")
+        # Walk from the filesystem anchor so even ancestors of root cannot be swapped for links.
+        try:
+            return read_regular_file_nofollow(
+                root / relative, Path(root.anchor), require_single_link=True,
+                max_bytes=_WORKSPACE_LOG_BYTES if log else _MAX_SOURCE_FILE_BYTES, tail=log,
             )
-        )
+        except FileNotFoundError:
+            return None
+        except (OSError, RuntimeError, ValueError) as exc:
+            raise AICapabilityError("Workspace file is unsafe, unreadable or too large") from exc
 
     @classmethod
-    def _python_workspace_mounts(cls, root_ids: object) -> list[str]:
-        """Build read-only root mounts with sensitive paths and symlinks masked."""
-        roots = cls._resolve_python_workspace_roots(root_ids)
-        if not roots:
-            return []
-        mounts = ["--dir", "/workspace"]
-        masks: list[tuple[bool, str]] = []
-        for root_id, source in roots.items():
-            destination_root = f"/workspace/{root_id}"
-            mounts.extend(["--ro-bind", str(source), destination_root])
-            for current, directories, files in os.walk(source, topdown=True, followlinks=False):
-                current_path = Path(current)
-                retained_directories = []
-                for name in directories:
-                    path = current_path / name
-                    relative = path.relative_to(source).as_posix()
-                    denied = path.is_symlink() or cls._python_workspace_path_denied(path, directory=True)
-                    if denied:
-                        masks.append((True, f"{destination_root}/{relative}"))
-                    else:
-                        retained_directories.append(name)
-                directories[:] = retained_directories
-                for name in files:
-                    path = current_path / name
-                    if not (path.is_symlink() or cls._python_workspace_path_denied(path, directory=False)):
+    def _workspace_preview(cls, roots: dict[str, Path]) -> dict:
+        """Bind the exact source inventory and summarized log data in the approval digest."""
+        data = {
+            "schema_version": 2, "kind": "pbgui_readonly_workspace", "access": "read_only",
+            "mounts": {key: f"/workspace/{key}" for key in roots},
+            "source_sha256": {},
+            "scope": "Listed source copies and log level counts only. No raw logs or host directories.",
+        }
+        for key, root in roots.items():
+            if key == "pbgui_data":
+                counts = {}
+                for name in _WORKSPACE_LOGS:
+                    raw = cls._workspace_read(root, "logs/" + name, log=True)
+                    if raw is None:
                         continue
-                    relative = path.relative_to(source).as_posix()
-                    masks.append((False, f"{destination_root}/{relative}"))
-                if len(masks) > 4096:
-                    raise AICapabilityError("Python workspace contains too many sensitive paths to mask safely")
-        for directory, destination in masks:
-            mounts.extend(["--tmpfs", destination] if directory else ["--ro-bind", "/dev/null", destination])
-        return mounts
+                    levels = {}
+                    for match in _WORKSPACE_LEVEL.finditer(raw):
+                        level = match[1].decode("ascii")
+                        levels[level] = levels.get(level, 0) + 1
+                    counts[name] = levels
+                data["log_summary"] = {"file": "pbgui_data/logs/summary.json",
+                                       "tail_bytes_per_file": _WORKSPACE_LOG_BYTES, "counts": counts}
+            else:
+                for relative in _WORKSPACE_SOURCES:
+                    raw = cls._workspace_read(root, relative)
+                    if raw is not None:
+                        data["source_sha256"][f"{key}/{relative}"] = hashlib.sha256(raw).hexdigest()
+        return data
+
+    @classmethod
+    def _workspace_files(cls, roots: dict[str, Path], approved: object) -> dict[str, bytes]:
+        """Recheck approved bytes. Derive all destination paths from server constants."""
+        if (not isinstance(approved, dict) or approved.get("schema_version") != 2
+                or approved.get("kind") != "pbgui_readonly_workspace"
+                or approved.get("mounts") != {key: f"/workspace/{key}" for key in roots}
+                or not isinstance(approved.get("source_sha256"), dict)):
+            raise AICapabilityError("Workspace approval is outdated. Request a new proposal.")
+        expected = approved["source_sha256"]
+        files = {}
+        for key, root in roots.items():
+            if key == "pbgui_data":
+                continue
+            for relative in _WORKSPACE_SOURCES:
+                name = f"{key}/{relative}"
+                if name not in expected:
+                    continue
+                raw = cls._workspace_read(root, relative)
+                if raw is None or hashlib.sha256(raw).hexdigest() != expected[name]:
+                    raise AICapabilityError("Workspace source changed. Request a new proposal.")
+                files[name] = raw
+        if files.keys() != expected.keys():
+            raise AICapabilityError("Workspace source selection is invalid")
+        if "pbgui_data" in roots:
+            summary = approved.get("log_summary")
+            if not isinstance(summary, dict):
+                raise AICapabilityError("Workspace log summary is invalid")
+            files["pbgui_data/logs/summary.json"] = json.dumps(summary, indent=4).encode()
+        return files
+
+    @classmethod
+    def _python_workspace_mounts(cls, directory: Path, roots: dict[str, Path], approved: object) -> list[str]:
+        """Mount only a private per-run snapshot, never a live project or runtime tree."""
+        files = cls._workspace_files(roots, approved)
+        snapshot = directory / "workspace"
+        snapshot.mkdir(mode=0o700)
+        for key in roots:
+            ensure_private_directory(snapshot / key)
+        for name, raw in files.items():
+            path = snapshot / name
+            ensure_private_directory(path.parent)
+            atomic_write_private_bytes(path, raw)
+        return ["--ro-bind", str(snapshot), "/workspace"]
 
     @staticmethod
     def _python_analysis_seccomp_fd() -> int:
@@ -6051,7 +6072,7 @@ class AICapabilityService:
             },
             {
                 "name": "propose_workspace_python_analysis",
-                "description": "Requires host Bubblewrap namespace support. Never use for OHLCV; use propose_ohlcv_python_analysis without AppArmor changes instead. Offline analysis only, never a substitute for requested web research. Propose sandboxed Python with approved read-only mounts for PBGui data, PB7, and PB8. Normal logs are readable; credential, API-key, token, password, session, cookie, SSH, private-key, .env, Git, virtual-environment, and symlink paths are always masked. No network or writes.",
+                "description": "Requires host Bubblewrap namespace support. Never use for OHLCV; use propose_ohlcv_python_analysis without AppArmor changes instead. Offline analysis only, never a substitute for requested web research. Read-only snapshots only. pbgui_data/logs/summary.json contains log level counts from the last 256 KiB per selected service log, never raw logs. pb7 and pb8 expose only the source files listed in source_sha256. Paths are relative to /workspace. No live project directories or network. Eligible sources: " + ", ".join(_WORKSPACE_SOURCES),
                 "schema": self._object_schema(
                     {
                         "roots": {

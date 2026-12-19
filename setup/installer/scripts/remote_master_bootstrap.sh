@@ -26,6 +26,12 @@ for key, value in cfg.items():
 PY
 )"
 
+# Only consume the one-time file paired with this generated bootstrap script.
+if [[ "$CONFIG_PATH" =~ ^/tmp/pbgui_remote_master_config_([0-9a-f]{16})\.json$ ]] &&
+   [[ "$0" == "/tmp/pbgui_remote_master_bootstrap_${BASH_REMATCH[1]}.sh" ]]; then
+  rm -f -- "$CONFIG_PATH"
+fi
+
 LOGIN_MODE="${LOGIN_MODE:-root}"
 TARGET_USER="${TARGET_USER:-pbgui}"
 TARGET_PASSWORD="${TARGET_PASSWORD:-}"
@@ -371,21 +377,16 @@ done
 run_as_user "rmdir '$PB8_UPDATE_OWNER'"
 rm -rf "$WHEEL_STAGE_ROOT"
 trap - EXIT
-PBG_PASSWORD_ENV="$PBG_PASSWORD" python3 - "$INSTALL_DIR/pbgui/data/auth/secrets.toml" <<'PY'
-import os, pathlib, sys
-path = pathlib.Path(sys.argv[1])
-path.parent.mkdir(parents=True, exist_ok=True)
-path.parent.chmod(0o700)
-password = os.environ['PBG_PASSWORD_ENV'].replace('\\', '\\\\').replace('"', '\\"')
-tmp = path.with_suffix('.tmp')
-fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-with os.fdopen(fd, 'w', encoding='utf-8') as handle:
-    handle.write(f'auth_mode = "password"\npassword = "{password}"\n')
-tmp.replace(path)
-PY
-chown -R "$TARGET_USER:$TARGET_GROUP" "$INSTALL_DIR/pbgui/data/auth"
-chmod 700 "$INSTALL_DIR/pbgui/data/auth"
-chmod 600 "$INSTALL_DIR/pbgui/data/auth/secrets.toml"
+# Pass the initial password directly to the target user's PBGui interpreter.
+printf '%s' "$PBG_PASSWORD" | sudo -H -u "$TARGET_USER" "$INSTALL_DIR/venv_pbgui/bin/python" -Es -c '
+from pathlib import Path
+import sys
+root = Path(sys.argv[1])
+sys.path.insert(0, str(root))
+from pbgui_auth_store import install_password
+install_password(root, sys.stdin.buffer.read().decode("utf-8"))
+' "$INSTALL_DIR/pbgui"
+unset PBG_PASSWORD PBGUI_PASSWORD
 
 info "Setting up OpenVPN and TOTP..."
 SERVER_NAME="$HOSTNAME"
@@ -494,7 +495,11 @@ GA_FILE="$TARGET_HOME/GA-QR.txt"
 GA_SECRET_FILE="$TARGET_HOME/.google_authenticator"
 SECRET="$(head -c 10 /dev/urandom | base32 | tr -d '=' | tr -d '\n' | cut -c1-16)"
 ACCOUNT="$TARGET_USER@$(hostname)"
-cat > "$GA_SECRET_FILE" <<EOF
+(
+umask 077
+GA_STAGE="$(mktemp -d -- "$TARGET_HOME/.pbgui-totp.XXXXXXXXXX")"
+trap 'rm -rf -- "$GA_STAGE"' EXIT
+cat > "$GA_STAGE/secret" <<EOF
 $SECRET
 " RESETTING_TIME_SKEW
 " RATE_LIMIT 3 30
@@ -502,11 +507,12 @@ $SECRET
 " DISALLOW_REUSE
 " TOTP_AUTH
 EOF
-chown "$TARGET_USER:$TARGET_GROUP" "$GA_SECRET_FILE"
-chmod 600 "$GA_SECRET_FILE"
-qrencode -t ASCII "otpauth://totp/$ACCOUNT?secret=$SECRET&issuer=OpenVPN" > "$GA_FILE"
-chown "$TARGET_USER:$TARGET_GROUP" "$GA_FILE"
-chmod 600 "$GA_FILE"
+printf '%s' "otpauth://totp/$ACCOUNT?secret=$SECRET&issuer=OpenVPN" | qrencode -t ASCII > "$GA_STAGE/qr"
+chmod 600 "$GA_STAGE/secret" "$GA_STAGE/qr"
+chown "$TARGET_USER:$TARGET_GROUP" "$GA_STAGE/secret" "$GA_STAGE/qr"
+mv -fT -- "$GA_STAGE/secret" "$GA_SECRET_FILE"
+mv -fT -- "$GA_STAGE/qr" "$GA_FILE"
+)
 printf '__PBGUI_TOTP_QR_BEGIN__\n'
 cat "$GA_FILE"
 printf '__PBGUI_TOTP_QR_END__\n'

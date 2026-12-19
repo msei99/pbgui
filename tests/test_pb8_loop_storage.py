@@ -267,7 +267,8 @@ def test_navigation_overview_never_loads_settings_history_or_projects_reports(re
         assert len(response.body) < 5000
         item = json.loads(response.body)['loops'][0]
         assert item['summary_only'] and item['status'] == row['status']
-        assert set(item['settings']) <= {'config_name', 'loop_name', 'execution'}
+        allowed = {'config_name', 'loop_name', 'execution', 'auto_startup_replacement', 'startup_replacement_limit'}
+        assert item['settings'] == {key: value for key, value in row['settings'].items() if key in allowed}
         assert item['jobs'] == [] and item['cycles'] == []
         assert item['view_revision'] and api._overview_response('f'*32).body == b'{"loops":[]}'
     detail = json.loads(api._detail_response(OWNER, row['id']).body)

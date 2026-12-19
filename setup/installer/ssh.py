@@ -10,6 +10,8 @@ import socket
 import time
 from typing import Callable
 
+from secure_files import atomic_write_private_bytes
+
 try:
     import paramiko
 except ImportError as exc:  # pragma: no cover - bootstrap installs this
@@ -220,15 +222,20 @@ class SSHConnection:
     def put_text(self, remote_path: str, content: str, *, mode: int = 0o600) -> None:
         client = self._require_client()
         with client.open_sftp() as sftp:
-            with sftp.open(remote_path, "w") as handle:
+            with sftp.open(remote_path, "wx") as handle:
+                handle.chmod(mode)
                 handle.write(content)
-            sftp.chmod(remote_path, mode)
 
     def get_file(self, remote_path: str, local_path: Path) -> None:
         client = self._require_client()
-        local_path.parent.mkdir(parents=True, exist_ok=True)
+        # Only the VPN profile and TOTP enrollment text are downloaded here.
+        limit = 4 * 1024 * 1024
         with client.open_sftp() as sftp:
-            sftp.get(remote_path, str(local_path))
+            with sftp.open(remote_path, "rb") as handle:
+                data = handle.read(limit + 1)
+        if len(data) > limit:
+            raise ValueError("Installer artifact exceeds the download limit")
+        atomic_write_private_bytes(local_path, data)
 
     def read_text(self, remote_path: str) -> str:
         client = self._require_client()

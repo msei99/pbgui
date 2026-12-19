@@ -80,7 +80,7 @@ def preview_windows(payload: dict) -> dict:
     reducer = copy.deepcopy(payload.get('reducer') or {'default': 'mean'})
     if not isinstance(reducer, dict) or any(not isinstance(k, str) or v not in ('mean', 'median', 'min', 'max', 'std') for k, v in reducer.items()):
         raise ScenarioTemplateError('Invalid aggregation settings')
-    parameters = {k: copy.deepcopy(payload[k]) for k in ('window_days', 'stride_days', 'exchange_mode') if k in payload}
+    parameters = {k: copy.deepcopy(payload[k]) for k in ('window_days', 'stride_days', 'exchange_mode', 'distribution', 'holdout_placement') if k in payload}
     parameters.update(start_date=start.isoformat(), end_date=end.isoformat(), training_windows=len(training), holdout_windows=len(holdouts), windows=normalized)
     if policy:
         parameters['sweep_policy'] = dict(starting_balance=_bounded_number(payload, 'starting_balance', 1000, 1, 1e9), balance_multiplier=_bounded_number(payload, 'balance_multiplier', 2, 1.01, 100), refill_cost=_bounded_number(payload, 'refill_cost', 0, 0, 1e9), cooldown_days=cooldown)
@@ -114,6 +114,10 @@ def build_validation_plan(config: dict) -> dict | None:
         # uses explicit contract-2 windows. Regenerate rather than trusting the
         # saved holdout array; both formats must match the actual training suite.
         from scenario_templates import generate_scenario_template
+        # Before explicit Holdout placement, these opt-in layouts distributed
+        # Holdouts implicitly. Replaying an existing frozen plan must retain it.
+        if 'holdout_placement' not in payload and payload.get('distribution') in ('evenly_spaced', 'full_range'):
+            payload['holdout_placement'] = 'distributed'
         preview = generate_scenario_template(payload)
     else:
         preview = preview_windows(payload)

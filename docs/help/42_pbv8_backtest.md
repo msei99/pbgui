@@ -138,6 +138,10 @@ Panel navigation synchronously closes the Config editor sidebar before showing R
 
 ## Archive
 
+**Calc Balance** calculates inline from one selected archive result; native PB9 inheritance is projected into analysis inputs only. **Refine Optimize Preset** opens the shared builder in the result's PB7/PB8/PB9 generation, including foreign archives. Preview parameters and source context survive reload. **Back to Archive** restores the archive, filters and selected result. Create, Queue and Open Optimize use the source generation's existing APIs and do not modify the archive.
+
+Select exactly one archived backtest and choose **Optimize from Result** to open an unsaved Optimize draft with **Starting Seeds = self**. This also works in foreign archives. The selected result determines the PB7/PB8/PB9 destination, independently of the current Backtest page. The archive is unchanged and no optimization starts automatically.
+
 Use the eye icon to open charts for an archived backtest. The archive keeps its own charts separate from **Results** and restores them by result when you sort the table or reload the page.
 
 Interactive result and comparison charts automatically fill the available width when shown again or when the sidebar or browser size changes. Zoom, logarithmic scale and the chosen chart height are preserved during width adjustments.

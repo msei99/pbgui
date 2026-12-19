@@ -263,6 +263,8 @@ Cluster Sync tracks both exchange `api-keys.json` updates and credential-vault g
 
 The desired state stores only metadata such as serial and payload hash. The API-key content is stored as restricted secret data and must not appear in logs or normal desired-state JSON.
 
+**Trust boundary for exchange accounts.** A VPS that synchronizes the exchange key data receives the credentials for all exchange accounts, even if it runs no bots. Instance assignments control where bots run. They do not limit which account keys a replica receives. The protocol-v2 migration separates TradFi and retains all exchange accounts together. Only enroll replicas you trust with every exchange account. Removing a replica cannot revoke copies it already received. Rotate affected keys at the exchange if a node loses your trust.
+
 Installing API keys on a node uses the Cluster Sync materialization safety steps:
 
 - create a backup on master nodes when an existing file differs

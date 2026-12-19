@@ -12,7 +12,7 @@ import pytest
 
 import PBCluster as pbcluster_module
 from PBCluster import PBCluster
-from cluster_credentials import ensure_node_key_material
+from cluster_credentials import ensure_node_key_material, sign_operation
 from cluster_sync_command import run_command
 from master.cluster_state import (
     append_operation as _append_operation,
@@ -1540,11 +1540,11 @@ def test_cluster_sync_worker_pulls_ops_and_blobs_from_peer(tmp_path: Path) -> No
     root_a = default_cluster_root(tmp_path / "node-a")
     root_b = default_cluster_root(tmp_path / "node-b")
     ensure_local_identity(root_a, role="master", pbname="master-a", cluster_id=CLUSTER_ID, node_id=NODE_ID)
-    ensure_local_identity(root_b, role="vps", pbname="runner-b", cluster_id=CLUSTER_ID, node_id=NODE_B)
-    append_operation(root_a, "ADD_NODE", {"node_id": NODE_ID, "role": "master", "pbname": "master-a"}, created_at=100)
-    append_operation(root_a, "ADD_NODE", {"node_id": NODE_B, "role": "vps", "pbname": "runner-b", "ssh_host": "runner-b"}, created_at=101)
-    append_operation(root_b, "ADD_NODE", {"node_id": NODE_ID, "role": "master", "pbname": "master-a", "ssh_host": "master-a"}, created_at=100)
-    append_operation(root_b, "ADD_NODE", {"node_id": NODE_B, "role": "vps", "pbname": "runner-b"}, created_at=101)
+    ensure_local_identity(root_b, role="master", pbname="master-b", cluster_id=CLUSTER_ID, node_id=NODE_B)
+    master_a = append_operation(root_a, "ADD_NODE", {"node_id": NODE_ID, "role": "master", "pbname": "master-a", "ssh_host": "master-a"}, created_at=100)
+    master_b = append_operation(root_b, "ADD_NODE", {"node_id": NODE_B, "role": "master", "pbname": "master-b", "ssh_host": "master-b"}, created_at=101)
+    write_operation(root_a, master_b, allow_legacy_membership=True)
+    write_operation(root_b, master_a, allow_legacy_membership=True)
 
     instance_dir = tmp_path / "node-b" / "data" / "run_v7" / "bot-b"
     instance_dir.mkdir(parents=True)
@@ -1587,9 +1587,13 @@ def test_cluster_sync_worker_repairs_actor_sequence_gap(tmp_path: Path) -> None:
     append_operation(root_b, "ADD_NODE", {"node_id": NODE_ID, "role": "master", "pbname": "master-a", "ssh_host": "master-a"}, created_at=100)
     append_operation(root_b, "ADD_NODE", {"node_id": NODE_B, "role": "vps", "pbname": "runner-b"}, created_at=101)
 
+    keys = ensure_node_key_material(tmp_path / "publisher")
+    for root in (root_a, root_b):
+        append_operation(root, "ADD_NODE", keys.public_bundle(NODE_C, "master") | {"node_id": NODE_C, "role": "master", "state_replica": True}, created_at=102)
+
     def operation(seq: int) -> dict:
         """Build one deterministic non-membership operation for the gap actor."""
-        return {
+        return sign_operation({
             "schema_version": 1,
             "cluster_id": CLUSTER_ID,
             "op_id": f"{NODE_C}:{seq:08d}",
@@ -1599,11 +1603,12 @@ def test_cluster_sync_worker_repairs_actor_sequence_gap(tmp_path: Path) -> None:
             "created_at": 200 + seq,
             "instance": f"relay-{seq}",
             "version": str(seq),
-        }
+            "actor_role_epoch": 1,
+            "actor_membership_op_id": f"{NODE_C}:00000001",
+        }, keys.signing_private_key, signer_id=NODE_C)
 
-    write_operation(root_a, operation(1))
     write_operation(root_a, operation(3))
-    for seq in (1, 2, 3):
+    for seq in (2, 3):
         write_operation(root_b, operation(seq))
     client = _LocalPeerClient({NODE_ID: root_a, NODE_B: root_b})
 
@@ -1755,3 +1760,41 @@ def test_mailbox_snapshot_reuse_only_without_state_exchange(monkeypatch, tmp_pat
     worker._sync_peer({'node_id': NODE_B}, NODE_ID, CLUSTER_ID, materialized,
                       lambda: [], lambda: {}, vector)
     assert observed == ([bundled] if not pulled and checkpoint in {'none', 'current'} else [None])
+
+
+@pytest.mark.parametrize("field,value", [
+    ("ssh_host", "-invalid"), ("ssh_host", "user@host"), ("ssh_host", "host name"),
+    ("ssh_host", "host\n"), ("ssh_host", "bad:host"), ("ssh_host", "../host"),
+    ("ssh_user", "-invalid"), ("ssh_user", "bad@user"), ("ssh_user", "user\t"),
+    ("ssh_port", 0), ("ssh_port", 65536), ("ssh_port", "bad"), ("ssh_port", True),
+    ("ssh_port", 22.5), ("ssh_host", ["host"]), ("ssh_user", None),
+])
+def test_cluster_ssh_rejects_invalid_fields_before_key_access(tmp_path, monkeypatch, field, value):
+    """Invalid destinations fail at the API, membership and persisted transport boundaries."""
+    from fastapi import HTTPException
+    from api import cluster
+    from master.cluster_state import ClusterStateError, _validate_membership_payload
+
+    peer = {"node_id": NODE_B, "sync_mode": "reachable", "ssh_host": "runner.test", field: value}
+    monkeypatch.setattr(cluster_sync_worker, "ensure_cluster_ssh_key", lambda *_: pytest.fail("key access"))
+    with pytest.raises(HTTPException) as exc:
+        cluster._validate_node_sync_settings(peer)
+    assert exc.value.status_code == 400
+    with pytest.raises(ClusterStateError, match=field):
+        _validate_membership_payload(peer)
+    with pytest.raises(ClusterSyncWorkerError, match=field):
+        SshClusterPeerClient(cluster_root=tmp_path)._ssh_command(peer, NODE_ID, "hello")
+
+
+@pytest.mark.parametrize("host,user", [
+    ("runner-1.example.org", "bot-user"), ("203.0.113.1", ""), ("2001:db8::1", "bot"),
+    ("host_alias", "bot.name"),
+])
+def test_cluster_ssh_destination_follows_option_terminator(tmp_path, monkeypatch, host, user):
+    """Maintain host verification for DNS, IP and local SSH aliases."""
+    monkeypatch.setattr(cluster_sync_worker, "ensure_cluster_ssh_key",
+                        lambda *_: {"key_dir": str(tmp_path), "private_key_path": str(tmp_path / "key")})
+    peer = {"ssh_host": host, "ssh_user": user, "ssh_port": "2222"}
+    argv = SshClusterPeerClient(cluster_root=tmp_path)._ssh_command(peer, NODE_ID, "hello")
+    assert argv[-5:] == ["-p", "2222", "--", f"{user}@{host}" if user else host, "hello"]
+    assert "StrictHostKeyChecking=yes" in argv

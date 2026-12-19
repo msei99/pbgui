@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 import re
 import stat
+import shutil
 import subprocess
 import sys
 import time
@@ -131,16 +132,14 @@ def test_fresh_install_configs_generate_individual_passwords() -> None:
     assert remote_config.pbgui_password != "PBGui$Bot!"
 
 
-def test_browser_installer_displays_generated_password(monkeypatch) -> None:
-    """The browser installer shows its generated password before installation."""
-    generated = "generated-install-password"
-    monkeypatch.setattr(web, "generate_pbgui_password", lambda: generated)
+def test_browser_installer_generates_password_outside_page_source(monkeypatch) -> None:
+    """No generated credential is embedded in wizard HTML."""
     monkeypatch.setattr(web, "local_prerequisite_status", lambda: {"missing": [], "sudo_password_useful": False})
-
+    monkeypatch.setattr(web, "inspect_local_master_install", lambda _: {})
     page = web._html()
-
-    assert f'value="{generated}"' in page
-    assert 'value="PBGui$Bot!"' not in page
+    field = re.search(r'<input id="pbgui-password"[^>]+>', page).group()
+    assert "value=" not in field
+    assert "crypto.getRandomValues" in page
     assert "Generated uniquely for this installation" in page
 
 
@@ -158,14 +157,14 @@ def test_remote_installer_restricts_pbgui_credentials() -> None:
     script = Path("setup/installer/scripts/remote_master_bootstrap.sh").read_text(encoding="utf-8")
 
     assert 'chmod 600 "$INSTALL_DIR/pbgui/pbgui.ini"' in script
-    assert 'chmod 700 "$INSTALL_DIR/pbgui/data/auth"' in script
-    assert 'chmod 600 "$INSTALL_DIR/pbgui/data/auth/secrets.toml"' in script
-    assert 'auth_mode = "password"' in script
+    assert "from pbgui_auth_store import install_password" in script
+    assert "install_password(root, sys.stdin.buffer.read()" in script
+    assert "PBG_PASSWORD_ENV" not in script
 
 
 def test_auth_warns_for_wildcard_bind_with_legacy_password(monkeypatch) -> None:
     """Existing wildcard listeners surface the legacy-password exposure risk."""
-    monkeypatch.setattr(auth, "_load_auth_secrets", lambda: ({"password": "PBGui$Bot!"}, None))
+    monkeypatch.setattr(auth, "_load_auth_secrets", lambda: ({"auth_mode": "password", "legacy_default": True, "password_hash": "fixture"}, None))
     monkeypatch.setattr(auth, "load_ini", lambda section, key: "0.0.0.0")
 
     state = auth._password_state()
@@ -176,7 +175,7 @@ def test_auth_warns_for_wildcard_bind_with_legacy_password(monkeypatch) -> None:
 
 def test_auth_omits_exposure_warning_for_local_bind(monkeypatch) -> None:
     """A loopback-only listener does not report possible public exposure."""
-    monkeypatch.setattr(auth, "_load_auth_secrets", lambda: ({"password": "PBGui$Bot!"}, None))
+    monkeypatch.setattr(auth, "_load_auth_secrets", lambda: ({"auth_mode": "password", "legacy_default": True, "password_hash": "fixture"}, None))
     monkeypatch.setattr(auth, "load_ini", lambda section, key: "127.0.0.1")
 
     assert auth._password_state()["security_warnings"] == []
@@ -184,7 +183,7 @@ def test_auth_omits_exposure_warning_for_local_bind(monkeypatch) -> None:
 
 def test_legacy_empty_password_remains_explicit_passwordless_mode(monkeypatch) -> None:
     """Existing empty-password installations retain intentional no-login behavior."""
-    monkeypatch.setattr(auth, "_load_auth_secrets", lambda: ({"password": ""}, None))
+    monkeypatch.setattr(auth, "_load_auth_secrets", lambda: ({"auth_mode": "disabled"}, None))
     monkeypatch.setattr(auth, "load_ini", lambda section, key: "0.0.0.0")
 
     state = auth._password_state()
@@ -195,19 +194,14 @@ def test_legacy_empty_password_remains_explicit_passwordless_mode(monkeypatch) -
     assert "Authentication is disabled" in state["security_warnings"][0]
 
 
-def test_explicit_password_mode_rejects_missing_password(monkeypatch) -> None:
-    """A malformed explicit password mode fails closed instead of becoming no-login."""
-    monkeypatch.setattr(
-        auth,
-        "_load_auth_secrets",
-        lambda: ({"auth_mode": "password", "password": ""}, None),
-    )
-    monkeypatch.setattr(auth, "load_ini", lambda section, key: "127.0.0.1")
-
-    state = auth._password_state()
-
-    assert state["mode"] == "error"
-    assert "no password is configured" in state["error"]
+def test_explicit_password_mode_rejects_missing_password(monkeypatch, tmp_path) -> None:
+    """An empty password with explicit password mode cannot enable anonymous access."""
+    path = tmp_path / "data/auth/secrets.toml"
+    path.parent.mkdir(parents=True)
+    path.write_text('auth_mode = "password"\npassword = ""\n')
+    monkeypatch.setattr(auth, "pbgui_auth_secrets_path", lambda: path)
+    monkeypatch.setattr(auth, "load_ini", lambda *_: "127.0.0.1")
+    assert auth._password_state()["mode"] == "error"
 
 
 def test_bootstrap_exposes_security_warning_only_after_authentication(monkeypatch) -> None:
@@ -253,7 +247,16 @@ def test_local_installer_writes_owner_only_credentials(tmp_path: Path) -> None:
     )
 
     core._write_pbgui_config(config, tmp_path, pbgui_dir)
+    python = tmp_path / "venv_pbgui/bin/python"
+    # Reuse only the test interpreter, with all installation data under tmp_path.
+    python.parent.parent.symlink_to(Path(sys.prefix), target_is_directory=True)
+    for module in ("pbgui_auth_store.py", "secure_files.py", "file_lock.py"):
+        shutil.copyfile(module, pbgui_dir / module)
     core._write_auth_secret(config, pbgui_dir)
+    from pbgui_auth_store import load_settings
+    settings = load_settings(pbgui_dir / "data/auth/secrets.toml")
+    assert "password" not in settings
+    assert auth.verify_password(settings["password_hash"], config.pbgui_password)
 
     assert stat.S_IMODE((pbgui_dir / "pbgui.ini").stat().st_mode) == 0o600
     assert stat.S_IMODE((pbgui_dir / "data" / "auth").stat().st_mode) == 0o700
@@ -268,7 +271,7 @@ def test_auth_tokens_and_ini_remain_owner_only(tmp_path: Path, monkeypatch) -> N
     monkeypatch.setattr(auth, "pbgui_auth_secrets_path", lambda: tmp_path / "data" / "auth" / "secrets.toml")
 
     pbgui_purefunc.save_ini("main", "role", "master")
-    auth._write_auth_secrets_toml({"password": "secret"})
+    auth._write_auth_secrets_toml(auth.password_settings("secret"))
     session = auth.generate_token("test-user", expires_in_seconds=60)
     token_file = tmp_path / "data" / "api_tokens" / f"{session.token}.json"
 
@@ -327,6 +330,7 @@ def test_sensitive_path_migration_repairs_existing_modes(tmp_path: Path) -> None
 def test_login_sets_secure_httponly_session_cookie(monkeypatch) -> None:
     """Browser login stores the session in a protected cookie instead of a URL."""
     session = auth.SessionToken(token="cookie-token", user_id="test", created_at=1, expires_at=9999999999)
+    password_hash = auth.password_settings("secret")["password_hash"]
     monkeypatch.setattr(
         auth,
         "_password_state",
@@ -335,7 +339,7 @@ def test_login_sets_secure_httponly_session_cookie(monkeypatch) -> None:
             "mode": "password",
             "required": True,
             "missing": False,
-            "password": "secret",
+            "password_hash": password_hash,
             "security_warnings": [],
         },
     )
@@ -389,6 +393,7 @@ def _prepare_login_throttle_test(monkeypatch, clock: dict[str, float]) -> None:
     monkeypatch.setattr(auth, "_login_security_history_loaded", True)
     monkeypatch.setattr(auth, "_login_now", lambda: clock["now"])
     monkeypatch.setattr(auth, "_log", lambda *args, **kwargs: None)
+    password_hash = auth.password_settings("secret")["password_hash"]
     monkeypatch.setattr(
         auth,
         "_password_state",
@@ -397,7 +402,7 @@ def _prepare_login_throttle_test(monkeypatch, clock: dict[str, float]) -> None:
             "mode": "password",
             "required": True,
             "missing": False,
-            "password": "secret",
+            "password_hash": password_hash,
             "security_warnings": [],
         },
     )
@@ -540,7 +545,7 @@ def test_bootstrap_hides_login_security_from_unauthenticated_clients(monkeypatch
             "mode": "password",
             "required": True,
             "missing": False,
-            "password": "secret",
+            "password_hash": "fixture",
             "security_warnings": [],
         },
     )
@@ -572,7 +577,7 @@ def test_empty_password_cannot_implicitly_disable_authentication(monkeypatch) ->
     monkeypatch.setattr(
         auth,
         "_password_state",
-        lambda: {"error": None, "mode": "password", "required": True, "password": "secret"},
+        lambda: {"error": None, "mode": "password", "required": True, **auth.password_settings("secret")},
     )
 
     try:
@@ -598,11 +603,12 @@ def test_explicit_disable_rotates_sessions_and_persists_mode(monkeypatch) -> Non
     monkeypatch.setattr(
         auth,
         "_password_state",
-        lambda: {"error": None, "mode": "password", "required": True, "password": "secret"},
+        lambda: {"error": None, "mode": "password", "required": True, **auth.password_settings("secret")},
     )
     monkeypatch.setattr(auth, "_load_auth_secrets", lambda: ({"auth_mode": "password", "password": "secret"}, None))
     monkeypatch.setattr(auth, "_write_auth_secrets_toml", lambda secrets: written.update(secrets))
-    revoke_all = AsyncMock(return_value=3)
+    revoke_all = MagicMock(return_value=["one", "two", "three"])
+    monkeypatch.setattr(auth, "validate_token", lambda _: new_session)
     monkeypatch.setattr(auth, "_revoke_all_sessions", revoke_all)
     monkeypatch.setattr(auth, "generate_token", lambda *args, **kwargs: new_session)
     monkeypatch.setattr(
@@ -622,8 +628,8 @@ def test_explicit_disable_rotates_sessions_and_persists_mode(monkeypatch) -> Non
         )
     )
 
-    assert written == {"auth_mode": "disabled", "password": ""}
-    revoke_all.assert_awaited_once()
+    assert written == {"auth_mode": "disabled"}
+    revoke_all.assert_called_once()
     assert result["auth"]["authenticated"] is True
     assert "token" not in result["auth"]
     assert result["message"] == "Authentication disabled"
@@ -641,7 +647,8 @@ def test_password_can_reenable_authentication_without_current_password(monkeypat
     )
     monkeypatch.setattr(auth, "_load_auth_secrets", lambda: ({"auth_mode": "disabled", "password": ""}, None))
     monkeypatch.setattr(auth, "_write_auth_secrets_toml", lambda secrets: written.update(secrets))
-    revoke_all = AsyncMock(return_value=4)
+    revoke_all = MagicMock(return_value=["one", "two", "three", "four"])
+    monkeypatch.setattr(auth, "validate_token", lambda _: new_session)
     monkeypatch.setattr(auth, "_revoke_all_sessions", revoke_all)
     monkeypatch.setattr(auth, "generate_token", lambda *args, **kwargs: new_session)
     monkeypatch.setattr(
@@ -660,8 +667,9 @@ def test_password_can_reenable_authentication_without_current_password(monkeypat
         )
     )
 
-    assert written == {"auth_mode": "password", "password": "new-secret"}
-    revoke_all.assert_awaited_once()
+    assert written["auth_mode"] == "password" and "password" not in written
+    assert auth.verify_password(written["password_hash"], "new-secret")
+    revoke_all.assert_called_once()
     assert result["message"] == "Password authentication enabled"
 
 

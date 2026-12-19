@@ -249,6 +249,8 @@ Die Datumsfelder verwenden denselben sichtbaren Kalender-Button und PBGui-Date-P
 
 Community- und persönliche Config-Archive, gespeichert als Git-Repositories. Nur das als **My Archive** ausgewählte Archiv ist für PBGui beschreibbar. Andere Archive sind inhaltlich read-only: Durchsuchen, Importieren, Vergleichen, Re-Backtests und Pulls sind möglich, PBGui fügt dort aber keine Einträge hinzu, benennt oder löscht sie nicht und führt weder Commit noch Push aus. Sobald ein Clone lokale Änderungen hat, wird Pull vor jedem Remote-Kontakt blockiert; Änderungen in **My Archive** müssen zuerst gepusht oder anderweitig aufgelöst werden, während ein Dirty-Fremdarchiv unangetastet bleibt.
 
+Die README-Vorschau unterstützt Markdown für Links, Bilder, Tabellen und Code. HTML aus dem Archiv erscheint als Text. Namen und Coin-Bezeichnungen behalten ihre Anführungszeichen.
+
 ### Archiv-Listenansicht
 
 | Schaltfläche | Aktion |
@@ -282,6 +284,9 @@ Der Tab **Backtests** besitzt einen eigenen **Columns**-Picker. Seine Auswahl wi
 | **▶ Add to Run** | Live-Run erstellen |
 | **📈 Compare** | Zur Vergleichsansicht hinzufügen |
 | **🧮 Balance** | Ausgewähltes Ergebnis im Balance Calculator öffnen |
+| **⚡ Calc Balance** | Balance direkt für genau ein ausgewähltes Archivergebnis berechnen |
+| **🧬 Optimize from Result** | Genau ein ausgewähltes Ergebnis als ungespeicherten Optimize-Entwurf seiner PB7-, PB8- oder PB9-Version öffnen, mit Starting Seeds = self |
+| **Refine Optimize Preset** | Ein lokales Optimize-Preset mit der PB7-/PB8-/PB9-Version des Ergebnisses vorbereiten und erstellen; Back to Archive stellt Quellauswahl und Filter wieder her |
 | **🧬 Score Preview** | Archiv-Scoring ohne Schreibzugriff vorab anzeigen |
 | **🗑 Delete Selected** | Ausgewählte Ergebnisse nur aus **My Archive** löschen |
 

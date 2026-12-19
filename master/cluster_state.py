@@ -11,8 +11,10 @@ from __future__ import annotations
 import hashlib
 import base64
 import binascii
+import ipaddress
 import json
 import os
+import re
 import time
 import uuid
 from dataclasses import dataclass
@@ -88,8 +90,9 @@ V2_CREDENTIAL_OPS = frozenset({
     "CREDENTIAL_SCAN_ACK",
 })
 CLUSTER_POLICY_OPS = frozenset({"SET_RETENTION_POLICY"})
-SIGNED_STATE_OPS = V2_CREDENTIAL_OPS | CLUSTER_POLICY_OPS
-SUPPORTED_OPS = MEMBERSHIP_OPS | V7_OPS | PB8_OPS | PB9_OPS | API_KEY_OPS | SIGNED_STATE_OPS
+MASTER_DATA_OPS = V7_OPS | PB8_OPS | PB9_OPS | API_KEY_OPS
+SIGNED_STATE_OPS = V2_CREDENTIAL_OPS | CLUSTER_POLICY_OPS | MASTER_DATA_OPS
+SUPPORTED_OPS = MEMBERSHIP_OPS | SIGNED_STATE_OPS
 SYNC_MODES = frozenset({"disabled", "outbound_only", "reachable"})
 CMC_KEY_STATES = frozenset({
     "pending", "active", "draining", "disabled", "invalid",
@@ -124,7 +127,7 @@ VPS_SELF_CREDENTIAL_OPS = frozenset({
     "CREDENTIAL_SCAN_ACK",
 })
 MASTER_ONLY_CREDENTIAL_OPS = V2_CREDENTIAL_OPS - VPS_SELF_CREDENTIAL_OPS
-MASTER_ONLY_SIGNED_STATE_OPS = MASTER_ONLY_CREDENTIAL_OPS | CLUSTER_POLICY_OPS
+MASTER_ONLY_SIGNED_STATE_OPS = MASTER_ONLY_CREDENTIAL_OPS | CLUSTER_POLICY_OPS | MASTER_DATA_OPS
 RETENTION_MODES = frozenset({"report_only", "oplog", "oplog_and_blobs"})
 
 SYNC_EXCLUDE_FILES = frozenset({
@@ -341,38 +344,24 @@ def append_operation(
 
     paths = ClusterPaths.from_root(cluster_root)
     with advisory_file_lock(paths.root / ".append_sequence"):
-        keys = None
         operation_name = str(op)
+        if operation_name not in SUPPORTED_OPS:
+            raise ClusterStateError(f"unsupported operation: {operation_name}")
         try:
             from master.cluster_checkpoint import checkpoint_status
 
             checkpoint = checkpoint_status(paths.root)
         except ImportError:
             checkpoint = {"active": False}
-        requires_signature = bool(
-            operation_name in MEMBERSHIP_OPS | SIGNED_STATE_OPS | PB9_OPS
-            or checkpoint.get("active") is True and operation_name in V7_OPS | PB8_OPS | PB9_OPS | API_KEY_OPS
-        )
-        if requires_signature:
-            if active_actor != str(identity["node_id"]):
-                raise ClusterStateError("signed operations can only use the local actor")
-            try:
-                keys = ensure_node_key_material(cluster_root)
-            except ClusterCredentialError as exc:
-                raise ClusterStateError(str(exc)) from exc
-        if operation_name in MEMBERSHIP_OPS - {"ADD_NODE"}:
-            assert keys is not None
-            _ensure_local_crypto_membership(
-                paths,
-                identity,
-                keys.public_bundle(active_actor, str(identity.get("role") or "master")),
-                created_at=int(created_at if created_at is not None else time.time()),
-                local_pbname=local_pbname,
-            )
-        if operation_name in SIGNED_STATE_OPS | PB9_OPS or (
-            checkpoint.get("active") is True and operation_name in V7_OPS | PB8_OPS | PB9_OPS | API_KEY_OPS
-        ):
-            assert keys is not None
+        if operation_name in MASTER_DATA_OPS:
+            _validate_master_data_payload({**(payload or {}), "op": operation_name})
+        if active_actor != str(identity["node_id"]):
+            raise ClusterStateError("signed operations can only use the local actor")
+        try:
+            keys = ensure_node_key_material(cluster_root)
+        except ClusterCredentialError as exc:
+            raise ClusterStateError(str(exc)) from exc
+        if operation_name != "ADD_NODE":
             _ensure_local_crypto_membership(
                 paths,
                 identity,
@@ -399,7 +388,6 @@ def append_operation(
             target_node_id = str(operation.get("node_id") or "")
             if target_node_id != active_actor:
                 raise ClusterStateError("ADD_NODE must be a self-add by the local actor")
-            assert keys is not None
             operation.update(keys.public_bundle(active_actor, str(identity.get("role") or "master")))
             if not any(str(operation.get(field) or "").strip() for field in ("pbname", "hostname")):
                 hostname = str(local_pbname or identity.get("created_from_pbname") or "").strip()
@@ -418,20 +406,16 @@ def append_operation(
             "op": operation_name,
             "created_at": int(created_at if created_at is not None else time.time()),
         })
-        if requires_signature:
-            try:
-                assert keys is not None
-                operation = sign_operation(operation, keys.signing_private_key, signer_id=active_actor)
-            except ClusterCredentialError as exc:
-                raise ClusterStateError(str(exc)) from exc
-        if operation_name in API_KEY_OPS:
-            _validate_api_key_operation_after_cutoff(cluster_root, operation)
+        try:
+            operation = sign_operation(operation, keys.signing_private_key, signer_id=active_actor)
+        except ClusterCredentialError as exc:
+            raise ClusterStateError(str(exc)) from exc
         if operation_name == "MIGRATION_SECRET_CANDIDATE":
             _validate_candidate_against_current_freeze(cluster_root, operation)
         write_operation(
             cluster_root,
             operation,
-            network_input=operation_name in V2_CREDENTIAL_OPS,
+            network_input=operation_name in V2_CREDENTIAL_OPS | MASTER_DATA_OPS,
         )
         return operation
 
@@ -671,36 +655,27 @@ def validate_operation(
             allow_unsigned=allow_legacy_membership,
             allow_legacy_key_claim=allow_legacy_key_claim or not network_input,
         )
-    elif op in V7_OPS:
-        _validate_v7_payload(operation)
-        if operation.get("base_checkpoint_id") is not None:
+    elif op in MASTER_DATA_OPS:
+        _validate_master_data_payload(operation)
+
+        # Only old, unsigned local PB7/PB8/API-key history predates signing.
+        has_role = "actor_role_epoch" in operation or "actor_membership_op_id" in operation
+        checkpoint_bound = operation.get("base_checkpoint_id") is not None
+        if (network_input or op in PB9_OPS or checkpoint_bound
+                or has_role or MEMBERSHIP_SIGNATURE_FIELDS.intersection(operation)):
             trust = membership_trust
             if trust is None and cluster_root is not None:
                 trust = _load_membership_trust(cluster_root, expected_cluster_id=cluster_id)
             if trust is None:
                 trust = _trust_from_nodes(membership_nodes or {})
-            _validate_v2_operation_signature(operation, trust, network_input=network_input)
-    elif op in PB8_OPS | PB9_OPS:
-        _validate_pb8_payload(_pb9_as_pb8(operation) if op in PB9_OPS else operation)
-        if op in PB9_OPS and operation.get("parent_manifest_hash"):
-            _validate_hash(operation["parent_manifest_hash"], "parent_manifest_hash")
-        if op in PB9_OPS or operation.get("base_checkpoint_id") is not None:
-            trust = membership_trust
-            if trust is None and cluster_root is not None:
-                trust = _load_membership_trust(cluster_root, expected_cluster_id=cluster_id)
-            if trust is None:
-                trust = _trust_from_nodes(membership_nodes or {})
-            _validate_v2_operation_signature(operation, trust, network_input=network_input)
-    elif op in API_KEY_OPS:
-        _validate_api_key_payload(operation)
-        if operation.get("base_checkpoint_id") is not None:
-            trust = membership_trust
-            if trust is None and cluster_root is not None:
-                trust = _load_membership_trust(cluster_root, expected_cluster_id=cluster_id)
-            if trust is None:
-                trust = _trust_from_nodes(membership_nodes or {})
-            _validate_v2_operation_signature(operation, trust, network_input=network_input)
-        if network_input and cluster_root is not None:
+            # Checkpoint tails replay against membership at each step of the tail.
+            check_current = network_input or checkpoint_bound
+            _validate_v2_operation_signature(operation, trust, network_input=check_current)
+            if network_input or has_role:
+                _validate_v2_actor_role(operation, trust, network_input=check_current)
+        if op in API_KEY_OPS and network_input:
+            if cluster_root is None:
+                raise ClusterStateError("API-key network input requires local credential cutoff state")
             _validate_api_key_operation_after_cutoff(cluster_root, operation)
     elif op in V2_CREDENTIAL_OPS:
         _validate_v2_credential_payload(operation)
@@ -1818,12 +1793,50 @@ def _mark_conflicts(
             instances[instance]["conflicts"] = changes
 
 
+def validate_cluster_ssh_target(node: dict[str, Any]) -> tuple[str, str, int]:
+    """Validate untrusted or persisted SSH fields without changing a signed record."""
+    host = node.get("ssh_host", "")
+    user = node.get("ssh_user", "")
+    port = node.get("ssh_port", 22)
+    if not isinstance(host, str) or len(host) > 254:
+        raise ClusterStateError("Invalid ssh_host")
+    if ":" in host:
+        try:
+            if "%" in host:
+                raise ValueError
+            ipaddress.IPv6Address(host)
+        except ValueError:
+            raise ClusterStateError("Invalid ssh_host") from None
+    elif host and not all(
+        re.fullmatch(r"[A-Za-z0-9_](?:[A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?", label)
+        for label in host.removesuffix(".").split(".")
+    ):
+        raise ClusterStateError("Invalid ssh_host")
+    if not isinstance(user, str) or (user and not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}", user)):
+        raise ClusterStateError("Invalid ssh_user")
+    if isinstance(port, str) and re.fullmatch(r"[0-9]{1,5}", port):
+        port = int(port)
+    if type(port) is not int or not 1 <= port <= 65535:
+        raise ClusterStateError("ssh_port must be an integer between 1 and 65535")
+    return host, user, port
+
+
+def validate_vps_ssh_update(current: dict[str, Any], operation: dict[str, Any]) -> None:
+    """Keep VPS connection settings under master control, including first key claims."""
+    updated = {**current, **operation}
+    if (validate_cluster_ssh_target(updated) != validate_cluster_ssh_target(current)
+            or updated.get("cluster_ssh_mode", "forced") != current.get("cluster_ssh_mode", "forced")
+            or updated.get("remote_pbgui_dir", "") != current.get("remote_pbgui_dir", "")):
+        raise ClusterStateError("Only a master can change VPS SSH connection settings")
+
+
 def _validate_membership_payload(operation: dict[str, Any]) -> None:
     """Validate operation-specific membership fields."""
 
     if "node_id" not in operation:
         raise ClusterStateError("membership operation missing node_id")
     _validate_node_id(str(operation["node_id"]))
+    validate_cluster_ssh_target(operation)
     if "role" in operation and str(operation["role"]) not in {"master", "vps"}:
         raise ClusterStateError("node role must be master or vps")
     if "sync_mode" in operation and str(operation["sync_mode"] or "").strip().lower() not in SYNC_MODES:
@@ -1846,6 +1859,19 @@ def _validate_membership_payload(operation: dict[str, Any]) -> None:
                 f"membership crypto bundle missing field(s): {', '.join(missing)}"
             )
         _validate_public_key_bundle(operation)
+
+
+def _validate_master_data_payload(operation: dict[str, Any]) -> None:
+    """Validate the payload before publishing membership or accepting remote state."""
+    op = str(operation["op"])
+    if op in V7_OPS:
+        _validate_v7_payload(operation)
+    elif op in PB8_OPS | PB9_OPS:
+        _validate_pb8_payload(_pb9_as_pb8(operation) if op in PB9_OPS else operation)
+        if op in PB9_OPS and operation.get("parent_manifest_hash"):
+            _validate_hash(operation["parent_manifest_hash"], "parent_manifest_hash")
+    else:
+        _validate_api_key_payload(operation)
 
 
 def _validate_v7_payload(operation: dict[str, Any]) -> None:
@@ -2335,7 +2361,7 @@ def _validate_v2_actor_role(
     *,
     network_input: bool,
 ) -> None:
-    """Authorize credential operations from authenticated membership history."""
+    """Authorize signed state operations from authenticated membership history."""
 
     actor = str(operation["actor"])
     role = _membership_role_for_operation(
@@ -2707,6 +2733,8 @@ def _accept_membership_operation(
                 raise ClusterStateError("cluster bootstrap node must be a master")
         else:
             _validate_join_authorization(trust, operation)
+            if operation.get("role") != "master":
+                validate_vps_ssh_update(trust.nodes.get(target, {}), operation)
         try:
             verify_operation(operation, str(operation["signing_public_key"]))
         except ClusterCredentialError as exc:
@@ -2729,6 +2757,9 @@ def _accept_membership_operation(
         raise ClusterStateError("membership actor is not registered")
     if actor_node.get("enabled", True) is False or actor_node.get("state_replica", True) is False:
         raise ClusterStateError("membership actor is not an active state replica")
+    self_update = actor == target and op in {"UPDATE_NODE", "UPDATE_NODE_KEY"}
+    if self_update and actor_node.get("role") != "master":
+        validate_vps_ssh_update(actor_node, operation)
     legacy_key_claim = (
         op == "UPDATE_NODE_KEY"
         and actor == target
@@ -2756,7 +2787,6 @@ def _accept_membership_operation(
     except ClusterCredentialError as exc:
         raise ClusterStateError(str(exc)) from exc
 
-    self_update = actor == target and op in {"UPDATE_NODE", "UPDATE_NODE_KEY"}
     if self_update and "role" in operation and str(operation["role"]) != str(actor_node.get("role") or ""):
         raise ClusterStateError("a node cannot change its own authenticated role")
     if not self_update:

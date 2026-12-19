@@ -104,24 +104,53 @@ def _source_btc_bounds(root, exchange, symbol, modules):
     return edges[0][0], edges[-1][1]
 
 
+def _btc_reference_datasets(config, exchanges, modules):
+    """Use native collateral and Suite policy to select reference-required datasets."""
+    backtest = config.get('backtest', {})
+    canonical = modules['to_ccxt_exchange_id']
+    selected = list(dict.fromkeys(canonical(ex) for ex in backtest.get('exchanges', exchanges)))
+    required = modules.get('requires_btc_collateral')
+    # Older native runtimes without an explicit optional-reference policy retain
+    # the conservative existing guard, rather than guessing from draft fields.
+    datasets = [selected] if not callable(required) or required(config) else []
+    if backtest.get('suite_enabled'):
+        if callable(required):
+            scenarios, _ = modules['build_scenarios'](backtest, base_exchanges=backtest.get('exchanges', exchanges))
+            for scenario in scenarios:
+                candidate = copy.deepcopy(config)
+                modules['apply_scenario_overrides'](candidate, scenario.overrides or {})
+                if not required(candidate):
+                    continue
+                venues = list(dict.fromkeys(canonical(ex) for ex in
+                    (scenario.exchanges or candidate.get('backtest', {}).get('exchanges', selected))))
+                # Retain native Suite's individual non-base datasets.
+                if set(venues) != set(selected):
+                    datasets.extend([venue] for venue in venues)
+                else:
+                    datasets.append(selected)
+        else:
+            for scenario in backtest.get('scenarios') or []:
+                if isinstance(scenario, dict) and scenario.get('exchanges'):
+                    venues = list(dict.fromkeys(canonical(ex) for ex in scenario['exchanges']))
+                    if set(venues) != set(selected):
+                        datasets.extend([venue] for venue in venues)
+    return [list(dataset) for dataset in dict.fromkeys(tuple(dataset) for dataset in datasets)]
+
+
 async def constrain_btc_start_dates(options, *, config, exchanges, warmup_minutes,
                                     end_ts, modules, repo):
-    """Constrain existing 1st/All options by locally observed native BTC bounds."""
+    """Constrain 1st/All only where native policy requires local BTC references."""
+    datasets = _btc_reference_datasets(config, exchanges, modules)
+    if not datasets:
+        result = copy.deepcopy(options)
+        result['btc_reference'] = {'required': False, 'available': None, 'coin': 'BTC',
+            'sources': [], 'unavailable_sources': [],
+            'detail': 'BTC reference is optional for these USD-only datasets. Trading-coin date checks are unchanged.'}
+        return result
     backtest = config.get('backtest', {})
     source = str(backtest.get('ohlcv_source_dir') or '').strip()
     catalog_path = repo / 'caches' / 'ohlcvs' / 'catalog.sqlite'
     catalog = modules['OhlcvCatalog'](catalog_path) if catalog_path.exists() else None
-    canonical = modules['to_ccxt_exchange_id']
-    selected = list(dict.fromkeys(canonical(ex) for ex in backtest.get('exchanges', exchanges)))
-    datasets = [selected]
-    if backtest.get('suite_enabled'):
-        for scenario in backtest.get('scenarios') or []:
-            if isinstance(scenario, dict) and scenario.get('exchanges'):
-                venues = list(dict.fromkeys(canonical(ex) for ex in scenario['exchanges']))
-                # Native Suite prepares non-base exchange selections as
-                # individual datasets, even when a scenario lists two venues.
-                if set(venues) != set(selected):
-                    datasets.extend([venue] for venue in venues)
     requests = []
     for dataset in datasets:
         candidates = [(ex, bool(source)) for ex in dataset]
@@ -167,7 +196,7 @@ async def constrain_btc_start_dates(options, *, config, exchanges, warmup_minute
             starts = []
             break
         starts.append(min(candidates))
-    reference = {'available': bool(starts), 'coin': 'BTC',
+    reference = {'required': True, 'available': bool(starts), 'coin': 'BTC',
                  'sources': [{'exchange': ex, 'source': 'source_dir' if external else 'catalog',
                               'data_date': modules['ts_to_date'](ts)} for (ex, external), ts in bounds.items()],
                  'unavailable_sources': issues,
@@ -202,6 +231,9 @@ def _native_modules(repo: Path) -> dict:
     from backtest_universe import backtest_side_enabled
     from config.load import prepare_config
     from hlcv_preparation import HLCVManager
+    import hlcv_preparation
+    from suite_runner import build_scenarios, apply_scenario_overrides
+    requires_btc_collateral = getattr(hlcv_preparation, '_requires_btc_collateral', None)
     from ohlcv_catalog import OhlcvCatalog as NativeOhlcvCatalog
     from ohlcv_legacy_import import inspect_legacy_range
     from ohlcv_planner import plan_local_symbol_range as native_plan_local_symbol_range

@@ -19,6 +19,7 @@ var _suiteState = {
   aggregateMetrics: [],
   containerId: '',
   apiBase: '',
+  version: 'v7',
   exchanges: ['binance','bybit','bitget','okx','hyperliquid','kucoin'],
   preserveMarketIdentifiers: false,
   scenarioGeneratorEnabled: false,
@@ -106,6 +107,7 @@ function suiteInit(containerId, opts) {
   opts = opts || {};
   _suiteState.containerId = containerId;
   _suiteState.apiBase = opts.apiBase || '';
+  _suiteState.version = ['v8', 'v9'].includes(String(opts.version || '').toLowerCase()) ? String(opts.version).toLowerCase() : 'v7';
   _suiteState.aggregateMetrics = _suiteNormalizeAggMetrics(opts.aggregateMetrics);
   _suiteState.preserveMarketIdentifiers = ['v8','v9'].indexOf(String(opts.version || '').toLowerCase()) >= 0;
   _suiteState.scenarioGeneratorEnabled = _suiteState.preserveMarketIdentifiers && opts.scenarioGenerator === true;
@@ -171,7 +173,7 @@ function _suiteGeneratorSettings(source) {
   var settings = {};
   ['template', 'window_days', 'stride_days', 'training_windows', 'holdout_windows',
     'exchange_mode', 'auto_windows', 'balance_multiplier', 'starting_balance',
-    'refill_cost', 'cooldown_days', 'windows'].forEach(function(key) {
+    'refill_cost', 'cooldown_days', 'distribution', 'holdout_placement', 'allow_overlapping_windows', 'windows'].forEach(function(key) {
     if (Object.prototype.hasOwnProperty.call(source, key)) settings[key] = source[key];
   });
   return JSON.parse(JSON.stringify(settings));
@@ -593,6 +595,7 @@ function _suiteRender(preserveVisual) {
   h += '\x3C/div>\x3C/div>';
   if (preservedVisualHost) preservedVisualHost.remove();
   el.innerHTML = h;
+  _suiteUpdateWindowSpacing();
   if (typeof window !== 'undefined' && window.PBGuiScenarioVisual) {
     var visualHost = el.querySelector('#suite-visual-host');
     if (preservedVisualHost && visualHost) visualHost.replaceWith(preservedVisualHost);
@@ -626,8 +629,8 @@ function _suiteRenderScenarioGenerator() {
   var contextBalance = Number(context.starting_balance);
   var defaultBalance = isFinite(contextBalance) && contextBalance >= 1 ? contextBalance : 1000;
   var draft = Object.assign({
-    template: 'rolling_windows', window_days: 90, stride_days: 30, training_windows: 4,
-    holdout_windows: 1, exchange_mode: 'inherit', balance_multiplier: 2,
+    template: 'rolling_windows', window_days: 90, stride_days: 90, training_windows: 4,
+    holdout_windows: 1, exchange_mode: 'inherit', distribution: 'end_aligned', holdout_placement: 'end', balance_multiplier: 2,
     starting_balance: defaultBalance, refill_cost: 0, cooldown_days: 0,
   }, _suiteState.scenarioGeneratorDraft || {});
   var multiplier = Number(draft.balance_multiplier);
@@ -640,7 +643,7 @@ function _suiteRenderScenarioGenerator() {
   var isSweep = draft.template === 'sweep_cycles';
   var h = '\x3Cdiv style="border:1px solid var(--border);border-radius:6px;padding:var(--sp-md);margin-bottom:var(--sp-md);background:rgba(77,166,255,.035)">';
   h += '\x3Cdiv style="display:flex;align-items:start;justify-content:space-between;gap:var(--sp-md);margin-bottom:var(--sp-sm)">';
-  h += '\x3Cdiv>\x3Cdiv style="font-weight:650">PB8 Scenario Editor\x3C/div>';
+  h += '\x3Cdiv>\x3Cdiv style="font-weight:650">' + (_suiteState.version === 'v9' ? 'PB9' : 'PB8') + ' Scenario Editor\x3C/div>';
   h += '\x3Cdiv style="font-size:var(--fs-xs);color:var(--text-dim);margin-top:2px">Window editor using base dates ' +
     esc(context.start_date || 'unset') + ' to ' + esc(context.end_date || 'unset') + '.\x3C/div>\x3C/div>';
   h += '\x3Cdiv style="display:flex;gap:var(--sp-xs)">';
@@ -651,17 +654,25 @@ function _suiteRenderScenarioGenerator() {
   h += '\x3Coption value="rolling_windows"' + (draft.template === 'rolling_windows' ? ' selected' : '') + '>Rolling Windows\x3C/option>';
   h += '\x3Coption value="walk_forward"' + (draft.template === 'walk_forward' || draft.template === 'custom_windows' ? ' selected' : '') + '>Windows + Holdouts\x3C/option>';
   h += '\x3Coption value="sweep_cycles"' + (isSweep ? ' selected' : '') + '>Sweep Cycles\x3C/option>\x3C/select>\x3C/div>';
+  h += '\x3Cdiv class="form-group">\x3Clabel for="suite-generator-distribution">\x3Cspan data-tip="End aligned uses the stride. Even spacing keeps window length and spreads gaps across the whole range. Full range partitions every day into nearly equal windows. Holdout placement is selected separately and defaults to the end.">Distribution\x3C/span>\x3C/label>\x3Cselect id="suite-generator-distribution" onchange="_suiteAlignSweepStride()">';
+  [['end_aligned','End aligned (fixed stride)'],['evenly_spaced','Evenly spaced (keep length)'],['full_range','Full range (equal windows)']].forEach(function(option) {
+    h += '\x3Coption value="' + option[0] + '"' + (draft.distribution === option[0] ? ' selected' : '') + '>' + option[1] + '\x3C/option>';
+  });
+  h += '\x3C/select>\x3C/div>';
   h += '\x3Cdiv class="form-group">\x3Clabel>\x3Cspan data-tip="Number of calendar days included in each generated scenario.">Window days\x3C/span>\x3C/label>\x3Cinput type="number" id="suite-generator-window" min="1" max="3650" value="' + esc(draft.window_days) + '" onchange="_suiteAlignSweepStride()">\x3C/div>';
-  h += '\x3Cdiv class="form-group">\x3Clabel>\x3Cspan data-tip="Distance between consecutive window end dates. Sweep Cycles calculates this automatically as Window days plus Cooldown days.">Stride days\x3C/span>\x3C/label>\x3Cinput type="number" id="suite-generator-stride" min="1" max="3650" value="' + esc(draft.stride_days) + '"' + (isSweep ? ' readonly' : '') + '>\x3C/div>';
-  h += '\x3Cdiv class="form-group">\x3Clabel>\x3Cspan data-tip="Windows applied to optimizer training. Sweep Cycles calculates the maximum complete count automatically after reserving holdouts.">Training windows\x3C/span>\x3C/label>\x3Cinput type="number" id="suite-generator-training" min="1" max="48" value="' + esc(draft.training_windows) + '"' + (isSweep ? ' readonly' : '') + '>\x3C/div>';
+  h += '\x3Cdiv class="form-group">\x3Clabel>\x3Cspan data-tip="Distance between consecutive window start dates. Equal to Window days means adjacent windows; smaller values overlap and require explicit permission in Rolling Windows. Sweep Cycles calculates this automatically as Window days plus Cooldown days.">Stride days\x3C/span>\x3C/label>\x3Cinput type="number" id="suite-generator-stride" min="1" max="3650" value="' + esc(draft.stride_days) + '" onchange="_suiteAlignSweepStride()"' + (isSweep ? ' readonly' : '') + '>\x3C/div>';
+  h += '\x3Cdiv class="form-group">\x3Clabel>\x3Cspan data-tip="Windows applied to optimizer training. Sweep Cycles calculates the maximum complete count automatically after reserving holdouts.">Training windows\x3C/span>\x3C/label>\x3Cinput type="number" id="suite-generator-training" min="1" max="48" value="' + esc(draft.training_windows) + '" onchange="_suiteAlignSweepStride()"' + (isSweep ? ' readonly' : '') + '>\x3C/div>';
   h += '\x3Cdiv class="form-group" id="suite-generator-holdout-wrap" style="' + (draft.template === 'rolling_windows' ? 'display:none' : '') + '">\x3Clabel>\x3Cspan data-tip="Untouched windows shown separately for later validation. Holdout windows are never applied to backtest.scenarios.">Holdout windows\x3C/span>\x3C/label>\x3Cinput type="number" id="suite-generator-holdout" min="0" max="16" value="' + esc(draft.holdout_windows) + '" onchange="_suiteAlignSweepStride()">\x3C/div>';
+  h += '\x3Cdiv class="form-group" id="suite-generator-placement-wrap">\x3Clabel for="suite-generator-placement">\x3Cspan data-tip="At end reserves the latest windows for validation after training. Distributed is an explicit alternative for even/full-range layouts and is not chronological walk-forward validation.">Holdout placement\x3C/span>\x3C/label>\x3Cselect id="suite-generator-placement" onchange="_suiteAlignSweepStride()">\x3Coption value="end"' + (draft.holdout_placement !== 'distributed' ? ' selected' : '') + '>At end (default)\x3C/option>\x3Coption value="distributed"' + (draft.holdout_placement === 'distributed' ? ' selected' : '') + '>Distributed\x3C/option>\x3C/select>\x3C/div>';
   h += '\x3Cdiv class="form-group">\x3Clabel>\x3Cspan data-tip="Inherit base evaluates the selected exchanges together. One per exchange creates a separate scenario for every selected base exchange.">Exchange mode\x3C/span>\x3C/label>\x3Cselect id="suite-generator-exchange-mode">';
   h += '\x3Coption value="inherit"' + (draft.exchange_mode === 'inherit' ? ' selected' : '') + '>Inherit base\x3C/option>\x3Coption value="per_exchange"' + (draft.exchange_mode === 'per_exchange' ? ' selected' : '') + '>One per exchange\x3C/option>\x3C/select>\x3C/div>';
   h += '\x3Cdiv class="form-group suite-generator-sweep" style="' + (isSweep ? '' : 'display:none') + '">\x3Clabel>\x3Cspan data-tip="Absolute sweep target equals Starting balance multiplied by this value. When reached at a window end, all balance above Starting balance is swept and the next window resets.">Balance multiplier\x3C/span>\x3C/label>\x3Cinput type="number" id="suite-generator-multiplier" min="1.01" max="100" step="0.01" value="' + esc(draft.balance_multiplier) + '">\x3C/div>';
   h += '\x3Cdiv class="form-group suite-generator-sweep" style="' + (isSweep ? '' : 'display:none') + '">\x3Clabel>\x3Cspan data-tip="Additional external cost booked whenever a loss window is refilled back to Starting balance.">Refill cost\x3C/span>\x3C/label>\x3Cinput type="number" id="suite-generator-refill" min="0" value="' + esc(draft.refill_cost) + '">\x3C/div>';
   h += '\x3Cdiv class="form-group suite-generator-sweep" style="' + (isSweep ? '' : 'display:none') + '">\x3Clabel>\x3Cspan data-tip="Minimum no-trading gap between sweep-cycle windows. Stride must be at least window days plus cooldown days.">Cooldown days\x3C/span>\x3C/label>\x3Cinput type="number" id="suite-generator-cooldown" min="0" max="3650" value="' + esc(draft.cooldown_days) + '" onchange="_suiteAlignSweepStride()">\x3C/div>';
   h += '\x3C/div>';
-
+  h += '\x3Cdiv class="chk-row">\x3Cinput type="checkbox" id="suite-generator-overlap"' + (draft.allow_overlapping_windows === true ? ' checked' : '') + ' onchange="_suiteAlignSweepStride()">\x3Clabel for="suite-generator-overlap">Allow overlapping training windows (Rolling Windows only)\x3C/label>\x3C/div>';
+  h += '\x3Cdiv id="suite-generator-spacing" class="scenario-feedback" role="status" aria-live="polite">\x3C/div>';
+  if (!_suiteState.enabled) h += '\x3Cp class="scenario-feedback">Suite Mode is off. Stored scenarios are inactive. Generated windows are a preview until Check & Apply windows enables Suite Mode.\x3C/p>';
   h += '\x3Cdetails open>\x3Csummary>Visual windows · drag to move or resize\x3C/summary>\x3Cdiv id="suite-visual-host">\x3C/div>\x3C/details>';
   h += '\x3C/div>';
   return h;
@@ -678,6 +689,60 @@ function _suiteUpdateGeneratorFields(template) {
     field.style.display = template === 'sweep_cycles' ? '' : 'none';
   });
   if (template === 'sweep_cycles') _suiteAlignSweepStride();
+  _suiteUpdateWindowSpacing();
+}
+
+function _suiteUpdateWindowSpacing() {
+  var template = document.getElementById('suite-generator-template');
+  var windowInput = document.getElementById('suite-generator-window');
+  var strideInput = document.getElementById('suite-generator-stride');
+  var allow = document.getElementById('suite-generator-overlap');
+  var status = document.getElementById('suite-generator-spacing');
+  if (!template || !windowInput || !strideInput || !allow || !status) return;
+  var distributionInput = document.getElementById('suite-generator-distribution');
+  if (distributionInput) {
+    distributionInput.disabled = template.value === 'sweep_cycles';
+    if (distributionInput.disabled) distributionInput.value = 'end_aligned';
+  }
+  var distribution = distributionInput && !distributionInput.disabled ? distributionInput.value : 'end_aligned';
+  var placement = document.getElementById('suite-generator-placement');
+  var placementWrap = document.getElementById('suite-generator-placement-wrap');
+  if (placementWrap) placementWrap.hidden = template.value === 'rolling_windows';
+  if (placement) {
+    placement.disabled = template.value === 'rolling_windows' || distribution === 'end_aligned';
+    if (placement.disabled) placement.value = 'end';
+  }
+  allow.disabled = template.value !== 'rolling_windows' || distribution !== 'end_aligned';
+  windowInput.readOnly = distribution === 'full_range';
+  strideInput.readOnly = template.value === 'sweep_cycles' || distribution !== 'end_aligned';
+  if (distribution !== 'end_aligned') {
+    var context = _suiteScenarioContext();
+    var available = Math.round((Date.parse(context.end_date) - Date.parse(context.start_date)) / 86400000) + 1;
+    var training = _suiteGeneratorInteger('suite-generator-training');
+    var holdouts = template.value === 'rolling_windows' ? 0 : _suiteGeneratorInteger('suite-generator-holdout');
+    var count = training + holdouts;
+    if (count > 0 && available >= count) {
+      if (distribution === 'full_range') windowInput.value = String(Math.floor(available / count));
+      strideInput.value = String(distribution === 'full_range' || count === 1
+        ? Number(windowInput.value) : Math.floor((available - Number(windowInput.value)) / (count - 1)));
+    }
+    status.textContent = (distribution === 'full_range'
+      ? 'Full range: every day is assigned once; window lengths differ by at most one day.'
+      : 'Even spacing: keep window length and spread the remaining days as equal gaps (±1 day). A single window is centered.')
+      + (holdouts ? (placement && placement.value === 'distributed'
+        ? ' Holdouts are distributed across the period; this is not chronological walk-forward validation.'
+        : ' Holdouts are at the end, after all training windows.') : '')
+      + ' Click Generate windows to update the preview.';
+    return;
+  }
+  var windowDays = Number(windowInput.value);
+  var overlapping = !allow.disabled && allow.checked;
+  strideInput.min = String(overlapping ? 1 : Math.max(1, windowDays));
+  if (!overlapping && Number(strideInput.value) < windowDays) strideInput.value = String(windowDays);
+  var sharedDays = windowDays - Number(strideInput.value);
+  status.textContent = sharedDays > 0
+    ? 'Overlap enabled: consecutive training windows share ' + sharedDays + ' days of market data.'
+    : 'No overlap: stride is at least the window length. Existing visual windows change only after Generate windows.';
 }
 
 function _suiteFitScenarioTrainingCount() {
@@ -727,8 +792,10 @@ function _suiteFitScenarioTrainingCount() {
 
 function _suiteAlignSweepStride() {
   var template = document.getElementById('suite-generator-template');
-  if (!template || template.value !== 'sweep_cycles') return null;
-  return _suiteFitScenarioTrainingCount();
+  if (!template) return null;
+  var result = template.value === 'sweep_cycles' ? _suiteFitScenarioTrainingCount() : null;
+  _suiteUpdateWindowSpacing();
+  return result;
 }
 
 function _suiteGeneratorInteger(id) {
@@ -761,6 +828,9 @@ function _suiteCaptureScenarioGeneratorDraft() {
     holdout_windows: template === 'rolling_windows' ? 0 : _suiteGeneratorInteger('suite-generator-holdout'),
     exchange_mode: document.getElementById('suite-generator-exchange-mode').value,
     auto_windows: template === 'sweep_cycles',
+    distribution: template === 'sweep_cycles' ? 'end_aligned' : (document.getElementById('suite-generator-distribution') || {}).value || 'end_aligned',
+    holdout_placement: (document.getElementById('suite-generator-placement') || {}).value || 'end',
+    allow_overlapping_windows: template === 'rolling_windows' && !(document.getElementById('suite-generator-overlap') || {}).disabled && (document.getElementById('suite-generator-overlap') || {}).checked === true,
   };
   if (_suiteState.scenarioGeneratorDraft && _suiteState.scenarioGeneratorDraft.windows) {
     draft.windows = JSON.parse(JSON.stringify(_suiteState.scenarioGeneratorDraft.windows));
@@ -796,6 +866,7 @@ function _suitePreviewScenarioTemplate() {
     return;
   }
   delete draft.windows;
+  var generatorSignature = JSON.stringify(draft);
   var template = draft.template;
   var payload = Object.assign({}, draft, {
     start_date: context.start_date,
@@ -809,6 +880,19 @@ function _suitePreviewScenarioTemplate() {
   if (button) { button.disabled = true; button.textContent = 'Generating...'; }
   apiFetch('/scenario-templates/preview', { method: 'POST', body: JSON.stringify(payload) }).then(function(preview) {
     if (requestId !== _suiteState.scenarioRequestId) return;
+    var currentDraft = _suiteCaptureScenarioGeneratorDraft();
+    if (currentDraft) delete currentDraft.windows;
+    if (contextSignature !== _suiteScenarioContextSignature(_suiteScenarioContext()) || generatorSignature !== JSON.stringify(currentDraft)) {
+      if (button && button.isConnected) { button.disabled = false; button.textContent = 'Generate windows'; }
+      toast('Generator settings changed. Generate windows again.', 'err');
+      return;
+    }
+    if (draft.distribution !== 'end_aligned' && (!preview || !preview.parameters || preview.parameters.distribution !== draft.distribution)) {
+      throw new Error('The API does not support this window distribution yet. Restart the API and generate again.');
+    }
+    if (draft.holdout_windows && draft.distribution !== 'end_aligned' && preview.parameters.holdout_placement !== draft.holdout_placement) {
+      throw new Error('The API does not support this Holdout placement yet. Restart the API and generate again.');
+    }
     _suiteState.scenarioPreview = preview;
     _suiteState.scenarioPreviewContext = contextSignature;
     _suiteRender();
@@ -1527,6 +1611,7 @@ function _suiteVisualWindows() {
   if (Array.isArray(draft.windows)) return JSON.parse(JSON.stringify(draft.windows));
   var preview = _suiteState.scenarioPreview;
   var template = _suiteState.scenarioTemplate || {};
+  if (!_suiteState.enabled && !preview) return [];
   if (!preview && Array.isArray(template.parameters && template.parameters.windows)) return JSON.parse(JSON.stringify(template.parameters.windows));
   var context = _suiteScenarioContext();
   var train = preview ? preview.training_scenarios : _suiteState.scenarios;
@@ -1587,6 +1672,7 @@ function suiteRefreshVisualContext() {
   if (!Number.isFinite(start) || !Number.isFinite(end) || start > end) return;
   _suiteState.scenarioPreview = null;
   _suiteState.scenarioRequestId++;
+  _suiteUpdateWindowSpacing();
   _suiteMountVisual(host);
 }
 

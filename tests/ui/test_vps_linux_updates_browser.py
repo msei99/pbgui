@@ -1317,3 +1317,39 @@ def test_local_master_loading_does_not_claim_missing_installations(manager, deli
         assert page.url.endswith('#master')
         if attempt == 0:
             page.reload()
+
+
+def test_ssh_exposure_warning_on_add_and_change(detail_manager):
+    """Warn immediately on both forms without submitting or replacing the edited input."""
+    page, fixture = detail_manager
+    page.locator('[aria-label="Add VPS"]').first.click()
+    warning = page.locator('#ssh-exposure-warning')
+    expect(warning).to_contain_text('UFW is off')
+    page.get_by_role('checkbox', name='Enable UFW').click()
+    expect(warning).to_contain_text('any IPv4')
+    sources = page.locator('#add-firewall-ssh-ips')
+    sources.fill('10.8.0.0/24')
+    expect(warning).not_to_be_visible()
+    sources.fill('10.8.0.0/24, 0.0.0.0/0')
+    expect(warning).to_contain_text('any IPv4')
+    for width in (720, 1280):
+        page.set_viewport_size({'width': width, 'height': 900})
+        assert warning.evaluate('(e) => e.scrollWidth <= e.clientWidth')
+    page.evaluate("store.state.config={swap_options:['0','1G']}")
+    page.locator("#sidebar-actions").get_by_role("button", name="Overview", exact=True).click()
+    page.locator('[data-vps-action="select-vps"][data-host="test-host"]').first.click()
+    page.locator('#sidebar-actions').get_by_role('button', name='Change VPS', exact=True).click()
+    checkbox = page.locator('[data-vps-field="firewall"]')
+    expect(checkbox).to_be_visible()
+    if not checkbox.evaluate('(e) => e.checked'):
+        checkbox.click()
+    sources = page.locator('[data-vps-field="firewall_ssh_ips"]')
+    sources.fill('203.0.113.7')
+    expect(warning).not_to_be_visible()
+    checkbox.click()
+    expect(warning).to_contain_text('UFW is off')
+    assert sources.evaluate('(e) => e.value') == '203.0.113.7'
+    checkbox.click()
+    sources.fill('')
+    expect(warning).to_contain_text('any IPv4')
+    assert not fixture['posts']

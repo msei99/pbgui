@@ -1,11 +1,6 @@
 ---
 # Initial Setup for VPS
-# Steps:
-# 1. Change hostname
-# 2. Create new user
-# 3. Change root password
-# 4. Disable root login
-# 5. Add ssh-key to new user
+# Verify independent key access before changing the SSH daemon.
 
 - hosts: localhost
   gather_facts: no
@@ -34,21 +29,14 @@
     ansible_ssh_pass: "{{ initial_root_pw }}"
     ansible_become_password: "{{ initial_root_pw }}"
     ansible_ssh_private_key_file: "{{ privatel_key_file }}"
-    new_root_pw: "{{ root_pw }}"
-    user: "{{ user }}"
-    user_pw: "{{ user_pw }}"
 
   tasks:
-    - name: print user
-      debug:
-        var: user
-      tags: debug,never
+    - name: Require a non-root target account
+      ansible.builtin.assert:
+        that:
+          - user != 'root'
+          - not (remove_user | bool) or init_user not in ['root', user]
 
-    - name: display facts
-      debug:
-        var: ansible_facts
-      tags: debug,never
-    
     - name: set hostname
       hostname:
         name: "{{ hostname }}"
@@ -61,78 +49,124 @@
         shell: /bin/bash
         groups: sudo
       become: yes
-      register: user_created
-    
-    - name: print user_created
-      debug:
-        var: user_created
-      tags: debug,never
-    
-    - name: change root password
-      user:
-        name: root
-        password: "{{ new_root_pw | password_hash('sha512') }}"
-      become: yes
-      when: 
-        - new_root_pw is defined
-        - new_root_pw != ""
-        - new_root_pw != None
-    
-    - name: change ssh parameters
-      block:
-        - name: Disable root login
-          lineinfile:
-            path: /etc/ssh/sshd_config
-            regexp: "^PermitRootLogin"
-            line: "PermitRootLogin no"
-            backup: yes
+      no_log: true
 
-        - name: Enable password authentication
-          lineinfile:
-            path: /etc/ssh/sshd_config
-            regexp: "^PasswordAuthentication"
-            line: "PasswordAuthentication yes"
-            backup: yes
-
-        - name: Disable includes
-          lineinfile:
-            path: /etc/ssh/sshd_config
-            regexp: "^Include"
-            state: absent
-
-        - name: restart sshd
-          service:
-            name: ssh
-            state: restarted
-          ignore_errors: yes
-      become: yes
-    
-- hosts: "{{ hostname }}"
-  remote_user: "{{ user }}"
-  gather_facts: no
-
-  vars:
-    ansible_ssh_pass: "{{ user_pw }}"
-    ansible_become_password: "{{ user_pw }}"
-    user: "{{ user }}"
-    remove_user: "{{ remove_user }}"
-    init_user: "{{ init_user }}"
-  
-  tasks:
-    - name: print user
-      debug:
-        msg: "user = {{ user }}"
-      tags: debug,never
-    
-    - name: print key
-      debug:
-        msg: "{{ lookup('file', lookup('env', 'HOME') + '/.ssh/id_rsa.pub') }}"
-      tags: debug,never
-
-    - name: add ssh-key to new user
-      authorized_key:
+    - name: Install controller key before changing SSH access
+      ansible.posix.authorized_key:
         user: "{{ user }}"
         key: "{{ lookup('file', lookup('env', 'HOME') + '/.ssh/id_rsa.pub') }}"
+      become: true
+
+- hosts: "{{ hostname }}"
+  remote_user: "{{ user }}"
+  gather_facts: false
+  vars:
+    ansible_connection: ssh
+    ansible_ssh_private_key_file: "{{ lookup('env', 'HOME') }}/.ssh/id_rsa"
+    # No bootstrap socket, password, or interactive authentication fallback.
+    ansible_ssh_args: >-
+      -o ControlMaster=no -o ControlPath=none -o StrictHostKeyChecking=yes
+      -o BatchMode=yes -o IdentitiesOnly=yes -o PreferredAuthentications=publickey
+      -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no
+    ansible_become_password: "{{ user_pw }}"
+
+  tasks:
+    - name: Verify independent SSH key login
+      ansible.builtin.command: /usr/bin/id -un
+      register: login_check
+      changed_when: false
+      failed_when: login_check.rc != 0 or login_check.stdout != user
+
+    - name: Verify sudo access before changing SSH
+      ansible.builtin.command: /usr/bin/id -u
+      become: true
+      register: sudo_check
+      changed_when: false
+      failed_when: sudo_check.rc != 0 or sudo_check.stdout != '0'
+
+    - name: Prepare and validate the complete SSH configuration
+      become: true
+      block:
+        - name: Create private staging file
+          ansible.builtin.tempfile:
+            state: file
+            prefix: pbgui-sshd-
+          register: ssh_stage
+
+        - name: Stage the current configuration
+          ansible.builtin.copy:
+            src: /etc/ssh/sshd_config
+            dest: "{{ ssh_stage.path }}"
+            remote_src: true
+            mode: '0600'
+
+        - name: Disable provider includes as in the existing bootstrap
+          ansible.builtin.lineinfile:
+            path: "{{ ssh_stage.path }}"
+            regexp: '^Include'
+            state: absent
+
+        - name: Set global login policy before any Match sections
+          ansible.builtin.blockinfile:
+            path: "{{ ssh_stage.path }}"
+            insertbefore: BOF
+            marker: "# {mark} PBGui SSH login policy"
+            block: |
+              PermitRootLogin no
+              PasswordAuthentication yes
+
+        - name: Check staged SSH syntax even on retries
+          ansible.builtin.command:
+            argv: [/usr/sbin/sshd, -t, -f, "{{ ssh_stage.path }}"]
+          changed_when: false
+
+        - name: Install the validated configuration atomically
+          ansible.builtin.copy:
+            src: "{{ ssh_stage.path }}"
+            dest: /etc/ssh/sshd_config
+            remote_src: true
+            backup: true
+            validate: /usr/sbin/sshd -t -f %s
+          register: ssh_install
+      always:
+        - name: Remove the staging file
+          ansible.builtin.file:
+            path: "{{ ssh_stage.path }}"
+            state: absent
+          when: ssh_stage.path is defined
+
+    - name: Activate SSH policy
+      become: true
+      block:
+        - name: Reload SSH
+          ansible.builtin.service:
+            name: ssh
+            state: reloaded
+      rescue:
+        - name: Restore previous configuration if reload failed
+          ansible.builtin.copy:
+            src: "{{ ssh_install.backup_file }}"
+            dest: /etc/ssh/sshd_config
+            remote_src: true
+            validate: /usr/sbin/sshd -t -f %s
+          when: ssh_install.backup_file is defined
+        - name: Stop initialization on SSH reload failure
+          ansible.builtin.fail:
+            msg: SSH reload failed. Check the server console before retrying.
+
+    - name: Verify a fresh key login after SSH reload
+      ansible.builtin.command: /usr/bin/id -un
+      register: final_login
+      changed_when: false
+      failed_when: final_login.rc != 0 or final_login.stdout != user
+
+    - name: Change root password after verified access
+      ansible.builtin.user:
+        name: root
+        password: "{{ root_pw | password_hash('sha512') }}"
+      become: true
+      no_log: true
+      when: root_pw | default('', true) | length > 0
 
     - name: remove init user
       user:
@@ -141,4 +175,4 @@
         remove: yes
         force: yes
       become: yes
-      when: remove_user
+      when: remove_user | bool and init_user not in ['root', user]

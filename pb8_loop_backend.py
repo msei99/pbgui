@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import copy
+from contextlib import contextmanager
+from contextvars import ContextVar
 import hashlib
 import re
 from pathlib import Path
@@ -13,6 +15,26 @@ from pb8_loop_store import digest, evaluate, validate_change, apply_run_limit, w
 from file_lock import advisory_file_lock
 
 SERVICE = 'PB8Loop'
+
+# Scoped to a single controller pass. asyncio.to_thread copies this context.
+validation_digests = ContextVar('validation_digests', default=None)
+
+
+@contextmanager
+def _backtest_time(record, job, phase):
+    """Measure one local step without logging input configs, commands or credentials."""
+    from logging_helpers import human_log
+    started = time.monotonic()
+    success = False
+    try:
+        yield
+        success = True
+    finally:
+        human_log(SERVICE, 'Loop backtest timing', level='INFO', meta={
+            'loop_id': record.get('id'), 'operation': job.get('operation'), 'phase': phase,
+            'queue_id': (job.get('backend') or {}).get('id'),
+            'seconds': round(time.monotonic() - started, 4), 'success': success,
+        })
 
 
 def migrate_loop_bundle(bundle):
@@ -218,28 +240,37 @@ class LoopBackend:
                             if path.is_file() and not path.is_symlink() and path.suffix in {'.npy', '.npz', '.json', '.csv'}),
                            key=lambda item: str(item[1])) if root.is_dir() else []
         signatures, raw_signatures, metadata, evidence = [], [], [], []
+        cache = validation_digests.get()
         for path, relative in files:
             try:
-                before = path.stat()
-                with open_candles(path) as source:
-                    import os
-                    if file_identity(os.fstat(source.fileno())) != file_identity(before):
-                        raise OSError('Candle file changed before hashing')
-                    raw = hashlib.file_digest(source, 'sha256').hexdigest()
+                before = path.lstat()
+                key = (path, file_identity(before), tuple(sorted(ranges.get(str(relative), ()))))
+                cached = cache.get(key) if cache is not None else None
+                if cached is None:
+                    with open_candles(path) as source:
+                        import os
+                        if file_identity(os.fstat(source.fileno())) != file_identity(before):
+                            raise OSError('Candle file changed before hashing')
+                        raw = hashlib.file_digest(source, 'sha256').hexdigest()
+                else:
+                    raw, content, scope = cached
             except OSError as exc:
                 raise FingerprintUnavailable('input_unavailable', 'Training candle file is temporarily unavailable') from exc
-            content, scope = (raw, 'whole_file')
-            if self.profile.native:
+            if cached is None:
+                content, scope = (raw, 'whole_file')
+            if cached is None and self.profile.native:
                 try:
                     content, scope = candle_digest(path, sorted(ranges[str(relative)]), file_identity(before))
                 except (ValueError, OSError, KeyError, EOFError) as exc:
                     raise FingerprintUnavailable('input_unavailable', 'PB9 training candle values could not be verified') from exc
             try:
-                after = path.stat()
+                after = path.lstat()
             except OSError as exc:
                 raise FingerprintUnavailable('input_unavailable', 'Training candle file changed during verification') from exc
             if file_identity(before) != file_identity(after):
                 raise FingerprintUnavailable('input_unavailable', 'Market data changed while fingerprinting; waiting before launch')
+            if cache is not None and cached is None and len(cache) < 100_000:
+                cache[key] = (raw, content, scope)
             if content is not None:
                 signatures.append((str(relative), content))
             raw_signatures.append((str(relative), raw))
@@ -253,6 +284,22 @@ class LoopBackend:
                 'data_signature_version': 3 if self.profile.native else 2,
                 'legacy_data': digest(raw_signatures) if raw_signatures else None,
                 'files': evidence, 'metadata_data': digest(metadata) if metadata else None}
+
+    def backtest_limit(self):
+        """Use the same bounded setting as the native backtest queue."""
+        if self.profile.native:
+            from api import backtest_v9
+            return backtest_v9._queue_settings()['cpu']
+        from api import backtest_v8
+        return backtest_v8._cpu_limit(backtest_v8.load_ini_section(backtest_v8._QUEUE_SETTINGS_SECTION))
+
+    def backtest_capacity(self):
+        """Leave the final atomic slot claim to the native launcher."""
+        import psutil
+        from backtest_autostart import available_backtest_slots
+        if psutil.virtual_memory().available < 512 * 1024 * 1024:
+            return 0
+        return available_backtest_slots(self.backtest_limit())
 
     def capacity(self, record):
         """Include other local jobs and every unconfirmed Vast rental in slot use."""
@@ -376,14 +423,25 @@ class LoopBackend:
                 result = opt._create_queue_record(name, prepared, opt._validate_launch_options(options), overrides, job['operation'],
                     loop_identity={'loop_id': record['id'], 'loop_owner': record['owner']})
             return {'id': result['filename'], 'execution': record['settings']['execution']}
+        with _backtest_time(record, job, 'prepare_queue'):
+            return self._prepare_backtest(record, job, bt, name, config, overrides)
+
+    def _prepare_backtest(self, record, job, bt, name, config, overrides):
+        """Keep previous queue layouts recoverable across an API upgrade."""
+        body = {'name': name, 'config': config, 'override_configs': overrides, 'operation_id': job['operation']}
+        identity = {'loop_id': record['id'], 'loop_owner': record['owner'],
+                    'loop_observer': bool(job.get('observer_only'))}
+        # Only new plans have a deterministic queue filename. A recovered old
+        # operation may already have been committed under an unrelated UUID.
         if self.profile.native:
-            result = bt.add_to_queue({'name': name, 'config': config, 'override_configs': overrides,
-                'operation_id': job['operation'], 'loop_identity': {'loop_id': record['id'],
-                'loop_owner': record['owner'], 'loop_observer': bool(job.get('observer_only'))}}, session=None)
+            result = bt.add_to_queue({**body, 'loop_identity': identity,
+                                      'queue_by_operation': job.get('queue_by_operation', False)}, session=None)
+            return {'id': result['filename'], 'execution': 'validation'}
+        if job.get('queue_by_operation'):
+            result = bt._enqueue_loop(body, identity)
             return {'id': result['filename'], 'execution': 'validation'}
         with bt._queue_lock():
-            result = bt.add_to_queue({'name': name, 'config': config, 'override_configs': overrides,
-                                      'operation_id': job['operation'], **({'loop_identity': {'loop_id': record['id'], 'loop_owner': record['owner'], 'loop_observer': bool(job.get('observer_only'))}} if self.profile.native else {})}, session=None)
+            result = bt.add_to_queue(body, session=None)
             path = bt._queue_file(result['filename'])
             data = bt._read_json(path)
             data.update(loop_id=record['id'], loop_owner=record['owner'], loop_runtime=self.profile.version)
@@ -397,13 +455,11 @@ class LoopBackend:
         with advisory_file_lock(self.store.path(record['owner'], record['id'])):
             with advisory_file_lock(self.root / 'data' / '.loop-execution'):
                 current = self.authorized(record, observer=bool(job.get('observer_only')))
-                resource_check = {**current, 'settings': copy.deepcopy(current['settings'])}
-                resource_check['initial_config'] = copy.deepcopy(job['config'])
-                if job['kind'] != 'optimizer':
-                    resource_check['settings']['execution'] = 'cpu'
-                    # Native backtests use their own slots, not cloud optimizer parallelism.
-                    resource_check['initial_config'].setdefault('optimize', {})['n_cpus'] = 1
-                if self.capacity(resource_check) <= 0:
+                if job['kind'] == 'optimizer':
+                    capacity = self.capacity({**current, 'initial_config': job['config']})
+                else:
+                    capacity = self.backtest_capacity()
+                if capacity <= 0:
                     return self.poll(current, job)
                 return self._start_locked(current, job)
 
@@ -412,7 +468,11 @@ class LoopBackend:
         self.authorized(record, observer=bool(job.get('observer_only')))
         from pb8_loop_fingerprint import FingerprintUnavailable, comparable, difference
         try:
-            fingerprint = self.fingerprint(record['initial_config'])
+            if job.get('kind') == 'optimizer':
+                fingerprint = self.fingerprint(record['initial_config'])
+            else:
+                with _backtest_time(record, job, 'verify_data'):
+                    fingerprint = self.fingerprint(record['initial_config'])
         except FingerprintUnavailable as exc:
             details = {'code': exc.code, 'retryable': True, 'operation': job.get('operation'), 'message': str(exc),
                        **exc.diagnostic}
@@ -462,7 +522,8 @@ class LoopBackend:
         if job['kind'] == 'optimizer':
             opt._worker.launch(job['backend']['id'], None, False, loop_id=record['id'])
         else:
-            bt._worker.launch(job['backend']['id'], loop_id=record['id'])
+            with _backtest_time(record, job, 'launch_to_ready'):
+                bt._worker.launch(job['backend']['id'], loop_id=record['id'])
         return self.poll(record, job)
 
     def _rent(self, record):

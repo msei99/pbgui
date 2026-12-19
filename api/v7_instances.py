@@ -30,6 +30,9 @@ from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Qu
 from fastapi.responses import HTMLResponse
 
 from api.auth import SessionToken, authenticate_websocket, require_auth, validate_token
+from api.override_paths import override_path as _checked_override_path
+from file_lock import advisory_file_lock
+from secure_files import atomic_write_private_text
 from api.pb7_bridge import get_allowed_override_params, get_template_config
 from cmc_pool import CmcPoolClient
 from credential_store import CredentialStore
@@ -1852,6 +1855,8 @@ async def _save_instance_config_payload(
     """Save a prepared v7 config and optionally copy referenced override files."""
     _validate_name(name)
 
+    for filename in _referenced_override_filenames(cfg):
+        _checked_override_path(Path(PBGDIR) / "data" / "run_v7", name, filename)
     strip_pbgui_param_status(cfg)
     await _ensure_target_runtime_compatible(name, cfg)
 
@@ -2037,7 +2042,7 @@ def _copy_referenced_instance_override_files(
     copied: list[str] = []
     missing: list[str] = []
     for filename in _referenced_override_filenames(cfg):
-        src_file = source_dir / filename
+        src_file = _checked_override_path(source_dir.parent, source_name, filename)
         if not src_file.is_file():
             missing.append(filename)
             continue
@@ -2358,10 +2363,7 @@ def get_instance_override_config(
     Mirrors the backtest /override-config endpoint so the shared JS module
     can be used without modification.  Returns ``{"config": {"bot": {...}}}``.
     """
-    _validate_name(name)
-    if "/" in filename or "\\" in filename or ".." in filename:
-        raise HTTPException(status_code=400, detail="Invalid filename")
-    coin_file = Path(PBGDIR) / "data" / "run_v7" / name / filename
+    coin_file = _checked_override_path(Path(PBGDIR) / "data" / "run_v7", name, filename)
     if not coin_file.is_file():
         raise HTTPException(status_code=404, detail=f"Override config '{filename}' not found")
     try:
@@ -2383,26 +2385,18 @@ async def save_instance_override_config(
     Mirrors the backtest /override-config endpoint.  Body is
     ``{"bot": {"long": {...}, "short": {...}}}``.
     """
-    _validate_name(name)
-    if "/" in filename or "\\" in filename or ".." in filename:
-        raise HTTPException(status_code=400, detail="Invalid filename")
-    if not filename.endswith(".json"):
-        raise HTTPException(status_code=400, detail="Filename must end with .json")
+    coin_file = _checked_override_path(Path(PBGDIR) / "data" / "run_v7", name, filename)
     body = await request.json()
-    coin_dir = Path(PBGDIR) / "data" / "run_v7" / name
-    coin_dir.mkdir(parents=True, exist_ok=True)
-    coin_file = coin_dir / filename
-    full: dict = {}
-    if coin_file.is_file():
+    with advisory_file_lock(coin_file):
         try:
-            full = load_pb7_config(coin_file, neutralize_added=False)
-        except Exception:
-            full = {}
-    full["bot"] = body.get("bot", {})
-    try:
-        save_pb7_config(full, coin_file)
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Error saving override config: {exc}") from exc
+            full = load_pb7_config(coin_file, neutralize_added=False) if coin_file.is_file() else {}
+            full["bot"] = body.get("bot", {})
+            save_pb7_config(full, coin_file)
+        except HTTPException:
+            raise
+        except Exception as exc:
+            _log(SERVICE, f"Override save failed: {type(exc).__name__}", level="ERROR")
+            raise HTTPException(status_code=500, detail="Could not save override config") from exc
     return {"ok": True}
 
 
@@ -2413,9 +2407,7 @@ def get_coin_config(
     session: SessionToken = Depends(require_auth),
 ):
     """Load per-coin override config (bot section) from {symbol}.json."""
-    _validate_name(name)
-    config_dir = Path(PBGDIR) / "data" / "run_v7" / name
-    config_file = config_dir / f"{symbol}.json"
+    config_file = _checked_override_path(Path(PBGDIR) / "data" / "run_v7", name, f"{symbol}.json")
     if config_file.is_file():
         try:
             with open(config_file, "r", encoding="utf-8") as f:
@@ -2434,22 +2426,16 @@ def save_coin_config(
     session: SessionToken = Depends(require_auth),
 ):
     """Save per-coin override config (bot section) to {symbol}.json."""
-    _validate_name(name)
-    config_dir = Path(PBGDIR) / "data" / "run_v7" / name
-    config_file = config_dir / f"{symbol}.json"
-    # Load existing to preserve non-bot sections
-    full = {}
-    if config_file.is_file():
+    config_file = _checked_override_path(Path(PBGDIR) / "data" / "run_v7", name, f"{symbol}.json")
+    with advisory_file_lock(config_file):
         try:
-            with open(config_file, "r", encoding="utf-8") as f:
-                full = json.load(f)
-        except (json.JSONDecodeError, OSError):
-            full = {}
-    full["bot"] = body.get("bot", {})
-    tmp = config_file.with_suffix(".tmp")
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(full, f, indent=4)
-    tmp.rename(config_file)
+            full = json.loads(config_file.read_text(encoding="utf-8")) if config_file.is_file() else {}
+        except (ValueError, OSError) as exc:
+            raise HTTPException(409, "Cannot read existing override") from exc
+        if not isinstance(full, dict):
+            raise HTTPException(409, "Invalid existing override")
+        full["bot"] = body.get("bot", {})
+        atomic_write_private_text(config_file, json.dumps(full, indent=4))
     return {"ok": True}
 
 
@@ -2460,10 +2446,10 @@ def delete_coin_config(
     session: SessionToken = Depends(require_auth),
 ):
     """Delete per-coin override config file."""
-    _validate_name(name)
-    config_dir = Path(PBGDIR) / "data" / "run_v7" / name
-    config_file = config_dir / f"{symbol}.json"
-    config_file.unlink(missing_ok=True)
+    config_file = _checked_override_path(Path(PBGDIR) / "data" / "run_v7", name, f"{symbol}.json")
+    if config_file.parent.is_dir():
+        with advisory_file_lock(config_file):
+            config_file.unlink(missing_ok=True)
     return {"ok": True}
 
 

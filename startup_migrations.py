@@ -165,7 +165,7 @@ def _obsolete_inventory_logs_cleanup(root: Path) -> dict:
 
 
 def _obsolete_ini_sections_cleanup(root: Path) -> dict:
-    """Remove only sections owned by retired PBRemote and Streamlit UIs."""
+    """Remove only known obsolete configuration sections."""
     ini_path = root / "pbgui.ini"
     removed: list[str] = []
     if ini_path.exists():

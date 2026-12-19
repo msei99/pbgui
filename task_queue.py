@@ -44,11 +44,31 @@ def _atomic_write_json(path: Path, obj: dict[str, Any]) -> None:
 
 
 def get_tasks_root_dir() -> Path:
-    return get_market_data_root_dir() / "_tasks"
+    """Keep queue files and the transaction lock under the market data root."""
+    root = get_market_data_root_dir() / "_tasks"
+    if root.is_symlink():
+        raise ValueError("Job queue root must not be a symlink")
+    return root
+
+
+TASK_STATES = ("pending", "running", "done", "failed")
+
+
+def normalize_task_state(state: str) -> str:
+    """Accept only queue states, never caller-supplied paths."""
+    normalized = state.strip().lower() if isinstance(state, str) else ""
+    if normalized not in TASK_STATES:
+        raise ValueError("Invalid job state")
+    return normalized
 
 
 def get_task_state_dir(state: str) -> Path:
-    return get_tasks_root_dir() / str(state).strip().lower()
+    """Validate the state before accessing the queue."""
+    state = normalize_task_state(state)
+    path = get_tasks_root_dir() / state
+    if path.is_symlink():
+        raise ValueError("Job state directory must not be a symlink")
+    return path
 
 
 def get_job_log_path(job_id: str) -> Path:
@@ -62,7 +82,7 @@ def get_job_log_path(job_id: str) -> Path:
 
 
 def ensure_task_dirs() -> None:
-    for s in ("pending", "running", "done", "failed"):
+    for s in TASK_STATES:
         get_task_state_dir(s).mkdir(parents=True, exist_ok=True)
 
 
@@ -179,9 +199,8 @@ def list_jobs(
     limit: int = 50,
     job_types: list[str] | None = None,
 ) -> list[dict[str, Any]]:
+    states = [normalize_task_state(state) for state in (states or TASK_STATES)]
     ensure_task_dirs()
-    if not states:
-        states = ["pending", "running", "done", "failed"]
     allowed_types = {str(value or "").strip().lower() for value in (job_types or []) if str(value or "").strip()}
     out: list[dict[str, Any]] = []
     for s in states:
@@ -190,7 +209,7 @@ def list_jobs(
             continue
         for p in sorted(d.glob("*.json"), key=lambda x: x.name, reverse=True):
             try:
-                obj = json.loads(p.read_text(encoding="utf-8"))
+                obj = json.loads(read_regular_file_nofollow(p, get_tasks_root_dir()))
                 if isinstance(obj, dict):
                     if allowed_types and str(obj.get("type") or "").strip().lower() not in allowed_types:
                         continue
@@ -237,7 +256,8 @@ def _iter_job_paths(states: list[str]) -> list[Path]:
         d = get_task_state_dir(s)
         if not d.is_dir():
             continue
-        out.extend(sorted(d.glob("*.json"), key=lambda p: p.name, reverse=True))
+        files = (p for p in d.glob("*.json") if not p.is_symlink())
+        out.extend(sorted(files, key=lambda p: p.name, reverse=True))
     return out
 
 

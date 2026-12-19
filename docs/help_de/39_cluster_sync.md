@@ -270,6 +270,8 @@ Cluster Sync verfolgt sowohl Änderungen am Exchange-`api-keys.json` als auch Ge
 
 Der Desired State speichert nur Metadaten wie Serial und Payload-Hash. Der API-Key-Inhalt wird als eingeschränkte Secret-Daten gespeichert und darf nicht in Logs oder im normalen Desired-State-JSON auftauchen.
 
+**Vertrauensgrenze für Exchange-Konten.** Ein VPS, der die Exchange-Schlüssel synchronisiert, erhält die Zugangsdaten aller Exchange-Konten, auch wenn dort kein Bot läuft. Die Instanzzuordnung steuert den Ausführungsort der Bots. Sie begrenzt den Schlüsselerhalt der Replikate nicht. Die Migration auf Protokoll v2 trennt TradFi ab und behält die Exchange-Konten gemeinsam bei. Nimm nur Replikate auf, denen du alle Exchange-Konten anvertrauen kannst. Das Entfernen eines Knotens macht bereits erhaltene Kopien nicht ungültig. Wenn du einem Knoten nicht mehr vertraust, ersetze die betroffenen Schlüssel bei der Börse.
+
 Die Installation von API-Keys auf einem Node nutzt die Sicherheitsstufen der Cluster-Sync-Materialisierung:
 
 - Backup auf Master-Nodes erstellen, wenn eine bestehende Datei abweicht

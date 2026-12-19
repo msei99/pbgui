@@ -39,6 +39,8 @@ from file_lock import advisory_file_lock
 from logging_helpers import human_log as _log
 from master.async_pool import known_hosts_files, remote_shell_path
 from master.cluster_state import (
+    validate_cluster_ssh_target,
+    validate_vps_ssh_update,
     append_node_placeholder,
     append_operation,
     build_config_manifest,
@@ -1425,6 +1427,14 @@ def _node_metadata_matches(current: dict[str, Any], desired: dict[str, Any]) -> 
     return True
 
 
+def _validated_ssh_target(node: dict[str, Any]) -> tuple[str, str, int]:
+    """Report invalid SSH settings before starting any connection or write."""
+    try:
+        return validate_cluster_ssh_target(node)
+    except ClusterStateError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 def _validate_node_sync_settings(payload: dict[str, Any]) -> dict[str, Any]:
     """Validate editable Cluster node sync settings from the UI."""
 
@@ -1433,15 +1443,7 @@ def _validate_node_sync_settings(payload: dict[str, Any]) -> dict[str, Any]:
     sync_mode = str(payload.get("sync_mode") or "").strip().lower()
     if sync_mode not in _EDITABLE_NODE_SYNC_MODES:
         raise HTTPException(status_code=400, detail="sync_mode must be disabled, outbound_only or reachable")
-    ssh_host = str(payload.get("ssh_host") or "").strip()
-    ssh_user = str(payload.get("ssh_user") or "").strip()
-    raw_port = payload.get("ssh_port", 22)
-    try:
-        ssh_port = int(raw_port or 22)
-    except (TypeError, ValueError) as exc:
-        raise HTTPException(status_code=400, detail="ssh_port must be a number") from exc
-    if ssh_port < 1 or ssh_port > 65535:
-        raise HTTPException(status_code=400, detail="ssh_port must be between 1 and 65535")
+    ssh_host, ssh_user, ssh_port = _validated_ssh_target(payload)
     if sync_mode == "reachable" and not ssh_host:
         raise HTTPException(status_code=400, detail="Reachable nodes require an SSH host")
     remote_pbgui_dir = str(payload.get("remote_pbgui_dir") or "").strip()
@@ -2304,15 +2306,11 @@ def _validate_self_join_payload(payload: dict[str, Any]) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail="hostname is required")
     _validate_instance_name(hostname)
     known = _known_vps_config_by_hostname(hostname)
-    ssh_host = str(payload.get("ssh_host") or known.get("ssh_host") or hostname).strip()
-    ssh_user = str(payload.get("ssh_user") or known.get("ssh_user") or "").strip()
-    raw_port = payload.get("ssh_port") or known.get("ssh_port") or 22
-    try:
-        ssh_port = int(raw_port or 22)
-    except (TypeError, ValueError) as exc:
-        raise HTTPException(status_code=400, detail="ssh_port must be a number") from exc
-    if ssh_port < 1 or ssh_port > 65535:
-        raise HTTPException(status_code=400, detail="ssh_port must be between 1 and 65535")
+    ssh_host, ssh_user, ssh_port = _validated_ssh_target({
+        "ssh_host": payload.get("ssh_host") or known.get("ssh_host") or hostname,
+        "ssh_user": payload.get("ssh_user") or known.get("ssh_user") or "",
+        "ssh_port": payload.get("ssh_port", known.get("ssh_port", 22)),
+    })
     remote_pbgui_dir = str(payload.get("remote_pbgui_dir") or known.get("remote_pbgui_dir") or "software/pbgui").strip() or "software/pbgui"
     ssh_password = str(payload.get("ssh_password") or "")
     return {
@@ -3552,12 +3550,7 @@ async def _run_direct_cluster_ssh_setup(node: dict[str, Any], command: str, *, t
     """Run Cluster SSH setup directly via a node's stored SSH metadata."""
 
     label = str(node.get("pbname") or node.get("hostname") or node.get("node_id") or "remote node")
-    ssh_host = str(node.get("ssh_host") or "").strip()
-    ssh_user = str(node.get("ssh_user") or "").strip() or None
-    try:
-        ssh_port = int(node.get("ssh_port") or 22)
-    except (TypeError, ValueError):
-        ssh_port = 22
+    ssh_host, ssh_user, ssh_port = _validated_ssh_target(node)
     if not ssh_host:
         raise HTTPException(status_code=400, detail="Reachable cluster node has no SSH host")
     conn: asyncssh.SSHClientConnection | None = None
@@ -3566,7 +3559,7 @@ async def _run_direct_cluster_ssh_setup(node: dict[str, Any], command: str, *, t
             asyncssh.connect(
                 host=ssh_host,
                 port=ssh_port,
-                username=ssh_user,
+                username=ssh_user or None,
                 password=str(ssh_password or "") or None,
                 known_hosts=known_hosts_files(),
                 keepalive_interval=10,
@@ -5437,7 +5430,12 @@ async def update_node_settings(
     if str(node.get("node_id") or "") == local_node_id and settings["sync_mode"] == "disabled":
         raise HTTPException(status_code=400, detail="Local cluster node sync cannot be disabled")
     is_local_node = str(node.get("node_id") or "") == local_node_id
-    if is_local_node:
+    if is_local_node and node.get("role") != "master":
+        try:
+            validate_vps_ssh_update(node, settings)
+        except ClusterStateError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+    elif is_local_node:
         if not str(settings.get("remote_pbgui_dir") or "").strip():
             settings["remote_pbgui_dir"] = _local_pbgui_dir_value()
         if not str(settings.get("ssh_user") or "").strip():

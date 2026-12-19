@@ -3328,7 +3328,7 @@ def test_setup_reload_waits_for_saved_config_before_rendering_fields() -> None:
 def test_apply_button_allows_swap_change_without_password() -> None:
     """A swap edit enables Apply before the password prompt is confirmed."""
     _run_node_assertions(
-        ["canApplyVpsConfig", "refreshLocalInteractiveState", "saveVpsConfig",
+        ["canApplyVpsConfig", "refreshLocalInteractiveState", "updateSshExposureWarning", "saveVpsConfig",
          "vpsFirewallSettingsChanged", "vpsSwapSettingsChanged"],
         bootstrap="""
             const ui = {

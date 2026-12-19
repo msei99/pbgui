@@ -139,6 +139,10 @@ Die Panel-Navigation schliesst die Config-Editor-Sidebar synchron, bevor Results
 
 ## Archive
 
+**Calc Balance** berechnet die Balance direkt für ein ausgewähltes Archivergebnis; native PB9-Vererbung wird nur für die Analyse aufgelöst. **Refine Optimize Preset** öffnet den gemeinsamen Builder in der PB7-/PB8-/PB9-Version des Ergebnisses, auch bei fremden Archiven. Vorschauparameter und Quellkontext bleiben beim Neuladen erhalten. **Back to Archive** stellt Archiv, Filter und Ergebnisauswahl wieder her. Create, Queue und Open Optimize nutzen die vorhandenen APIs der Quellversion und verändern das Archiv nicht.
+
+Wähle genau einen archivierten Backtest und **Optimize from Result**, um einen ungespeicherten Optimize-Entwurf mit **Starting Seeds = self** zu öffnen. Das funktioniert auch in fremden Archiven. Das ausgewählte Ergebnis bestimmt das PB7-/PB8-/PB9-Ziel, unabhängig von der aktuellen Backtest-Seite. Das Archiv bleibt unverändert; eine Optimierung startet nicht automatisch.
+
 Mit dem Augensymbol öffnest du die Diagramme eines archivierten Backtests. Das Archiv verwaltet sie getrennt von **Results**. Beim Sortieren und Neuladen bleiben die Diagramme dem jeweiligen Ergebnis zugeordnet.
 
 Interaktive Ergebnis- und Vergleichsdiagramme nutzen beim erneuten Einblenden sowie nach Änderungen der Seitenleisten- oder Browsergröße automatisch die verfügbare Breite. Zoom, logarithmische Skala und gewählte Diagrammhöhe bleiben bei Breitenanpassungen erhalten.

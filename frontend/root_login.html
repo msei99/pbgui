@@ -33,11 +33,12 @@
         }
 
         body {
+            height: auto;
             min-height: 100vh;
             display: flex;
             align-items: center;
             justify-content: center;
-            padding: 0;
+            padding: var(--sp-md);
         }
 
         .card {
@@ -84,6 +85,29 @@
             box-shadow: 0 0 0 3px rgba(38, 166, 154, 0.16);
         }
 
+        #forgot-password {
+            margin-top: var(--sp-md);
+            color: #90cdf4;
+            background: transparent;
+            border: 0;
+            text-decoration: underline;
+            cursor: pointer;
+        }
+
+        #reset-help {
+            margin-top: var(--sp-md);
+            line-height: 1.5;
+            overflow-wrap: anywhere;
+        }
+
+        #reset-help code {
+            display: block;
+            padding: var(--sp-sm);
+            margin-block: var(--sp-sm);
+            background: #0e1117;
+            border-radius: 6px;
+        }
+
         .banner {
             display: none;
             margin-top: var(--sp-md);
@@ -117,6 +141,13 @@
                 <input id="password" type="password" autocomplete="current-password" autofocus placeholder="Password" aria-label="Password">
             </div>
         </form>
+        <button id="forgot-password" type="button" aria-expanded="false" aria-controls="reset-help">Forgot password?</button>
+        <div id="reset-help" hidden>
+            Sign in to the master locally or via SSH as the PBGui installation owner.
+            In the PBGui directory, run
+            <code>./pbgui.sh reset-password</code>
+            Enter the new password twice. This signs out all sessions.
+        </div>
         <div id="banner" class="banner" role="alert"></div>
     </main>
 
@@ -199,6 +230,12 @@
                 input.focus();
             }
         }
+
+        document.getElementById("forgot-password").addEventListener("click", function () {
+            var help = document.getElementById("reset-help");
+            help.hidden = !help.hidden;
+            this.setAttribute("aria-expanded", String(!help.hidden));
+        });
 
         document.getElementById("login-form").addEventListener("submit", submitLogin);
     </script>

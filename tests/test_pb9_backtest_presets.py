@@ -80,6 +80,35 @@ def test_native_result_preset_preserves_sparse_policy_and_result_files(preset_re
     assert not bt._root('configs').exists()
 
 
+@pytest.mark.parametrize('enabled', [False, True])
+def test_archive_refinement_preserves_suite_definitions_and_activation(preset_result, monkeypatch, tmp_path, enabled):
+    """Archived examples and real Suite scenarios survive refinement and draft handoff exactly."""
+    from api import backtest_v7
+
+    result, source, _, _ = preset_result
+    source['backtest'].update(suite_enabled=enabled, aggregate={'default': 'median'}, scenarios=[
+        {'label': 'base'}, {'label': 'subset', 'coins': ['HYPE']},
+        {'label': 'bear_2022', 'start_date': '2022-01-01', 'end_date': '2023-06-01'},
+        {'label': 'cost_stress', 'overrides': {'backtest.maker_fee_override_fraction': .001}},
+    ])
+    archives = tmp_path/'archives'
+    monkeypatch.setattr(backtest_v7, '_archives_dir', lambda: archives)
+    archived = archives/'own'/'hype'/'result'
+    archived.mkdir(parents=True)
+    bt._write(archived/'config.json', source)
+    bt._write(archived/'analysis.json', bt._read(result/'analysis.json'))
+    original = (archived/'config.json').read_bytes()
+    refined = operation('result_optimize_preset', {'result_path': str(archived),
+        'preset': {'bounds_window_pct': 20, 'risk_adjust': 0}})['preset_config']
+    token = operation('draft_create', {'config': refined, 'validation_target': 'optimize'},
+                      owner='suite-owner')['draft_id']
+    draft = operation('draft_get', id=token, owner='suite-owner')
+    for candidate in (refined, draft['config']):
+        for key in ('suite_enabled', 'scenarios', 'aggregate'):
+            assert candidate['backtest'][key] == source['backtest'][key]
+    assert (archived/'config.json').read_bytes() == original
+
+
 def test_refine_preserves_vast_and_stopping_policy_through_owned_draft(preset_result):
     """A bounds-only refinement retains execution, work and protected window metadata."""
     result, source, _, calls = preset_result

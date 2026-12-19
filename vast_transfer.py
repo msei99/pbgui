@@ -190,7 +190,8 @@ class WorkerConnection:
 
     def command(self, command: str, *, stdin=None, stdout=None, timeout: int = 30, max_output: int = 1024 * 1024, progress=None, idle_timeout: int | None = None, cancel_event=None) -> bytes:
         """Execute only fixed internal operations with strict host-key verification."""
-        args = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=10",
+        args = ["ssh", "-F", "/dev/null", "-o", "ForwardAgent=no", "-o", "ClearAllForwardings=yes",
+                "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=10",
                 "-o", "ServerAliveCountMax=2", "-o", "StrictHostKeyChecking=yes", "-o", "IdentitiesOnly=yes",
                 "-o", "HostKeyAlias=pbgui-" + self.lease_id, "-o", "UserKnownHostsFile=" + str(self.identity_directory / "known_hosts"),
                 "-i", str(self.identity_directory / "ssh-key"), "-p", str(self.port), "root@" + self.host,

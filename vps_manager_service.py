@@ -38,7 +38,7 @@ from master.async_monitor import (
     MonitorAgentPayloadError,
     _validate_monitor_agent_payload,
 )
-from master.cluster_state import ClusterStateError, credential_lifecycle_status, default_cluster_root, local_cmc_credential_readiness, normalize_node_sync_mode, read_local_identity, rebuild_materialized_state
+from master.cluster_state import ClusterStateError, credential_lifecycle_status, default_cluster_root, local_cmc_credential_readiness, normalize_node_sync_mode, read_local_identity, rebuild_materialized_state, validate_cluster_ssh_target
 from MonitorConfig import MonitorConfig
 from PBCoinData import CoinData
 from pb7_guard import PB7_PINNED_COMMIT
@@ -47,7 +47,10 @@ from pb9_versions import validate_selection, resolve_selection, stored_selection
 from pb7_release import get_current_pb7_status, load_more_pb7_commits, read_local_pb7_version
 from pbgui_release import load_more_pbgui_commits
 from pbgui_purefunc import PBGUI_VERSION, get_git_branch_remote, get_git_branch_remotes, get_git_remote_url, list_git_remotes, list_remote_git_branch_commits, list_remote_git_branch_heads, list_remote_git_branches, load_ini, load_ini_section, pb7dir as configured_pb7dir, pb8dir as configured_pb8dir, pb8venv as configured_pb8venv, save_ini, save_ini_section
-from vps_manager_core import PBGDIR, VPS, VPSManager, _install_dir_from_remote_pbgui_dir, _strict_ssh_client, _validate_vps_hostname, strip_ansi
+from vps_manager_core import (
+    MASTER_COMMANDS, VPS_COMMANDS, PBGDIR, VPS, VPSManager, _install_dir_from_remote_pbgui_dir, _normalize_vps_install_dir,
+    _strict_ssh_client, _validate_vps_hostname, _validated_firewall, _valid_ipv4_or_cidr, strip_ansi,
+)
 from vps_inventory_store import delete_inventory_path
 
 SERVICE = "VPSManagerApi"
@@ -292,6 +295,36 @@ def _validate_pb8_branch_extra_vars(extra_vars: dict[str, Any] | None) -> dict[s
     }
 
 
+def _validate_pb7_branch_extra_vars(values: dict[str, Any]) -> dict[str, Any]:
+    """Limit PB7 branch switches to the upstream or a configured controller remote."""
+    branch = _validate_git_branch(values.get("pb7_branch"), "PB7 target branch")
+    source = _validate_git_branch(values.get("pb7_source_branch", branch), "PB7 source branch")
+    result = {"pb7_branch": branch, "pb7_source_branch": source}
+    commit = values.get("pb7_commit", "")
+    if commit:
+        if not re.fullmatch(r"[0-9a-fA-F]{7,40}", commit):
+            raise ValueError("Invalid PB7 commit.")
+        result["pb7_commit"] = commit.lower()
+    if "pb7_remote_name" in values or "pb7_remote_url" in values:
+        name = values.get("pb7_remote_name", "origin")
+        if (not SAFE_GIT_REMOTE_RE.fullmatch(name) or name.startswith(("-", "."))
+                or ".." in name or name.endswith(".lock")):
+            raise ValueError("Invalid PB7 remote name.")
+        url = _validate_git_remote_url(values.get("pb7_remote_url"), allow_empty=False)
+        if (name, url) != (PB7_UPSTREAM_REMOTE_NAME, PB7_UPSTREAM_REMOTE_URL):
+            repo = _configured_pb7dir()
+            if not repo or name not in list_git_remotes(repo) or _public_git_remote_url(repo, name) != url:
+                raise ValueError("PB7 source repository is not configured on this master.")
+        result.update(pb7_remote_name=name, pb7_remote_url=url)
+    if values.get("pb7_use_pin"):
+        if (commit or branch != "master" or source != "master"
+                or result.get("pb7_remote_url") != PB7_UPSTREAM_REMOTE_URL
+                or result.get("pb7_remote_name") != PB7_UPSTREAM_REMOTE_NAME):
+            raise ValueError("The pinned PB7 release requires the official upstream.")
+        result["pb7_use_pin"] = True
+    return result
+
+
 def _public_runtime_role(role: Any) -> str:
     """Map internal Cluster runner roles to the public master/slave model."""
     return "master" if str(role or "").strip().lower() == "master" else "slave"
@@ -499,7 +532,6 @@ VPS_DEPLOY_HISTORY_LIMIT = VPS_LOGGING_DEPLOY_HISTORY_LIMIT
 DEPLOY_PROGRESS_LOG_TAIL_BYTES = 64 * 1024
 DEPLOY_PROGRESS_CACHE_LIMIT = 256
 DEPLOY_RUN_APPEAR_TIMEOUT_SECONDS = 30
-SAFE_VPS_INSTALL_PATH_RE = re.compile(r"^[A-Za-z0-9._~/-]+$")
 VPS_SYSTEMD_MIGRATION_SERVICES = ("pbcluster", "pbrun", "pbdata", "pbcoindata")
 VPS_SYSTEMD_MIGRATION_UNITS = tuple(f"pbgui-{service}.service" for service in VPS_SYSTEMD_MIGRATION_SERVICES)
 VPS_SYSTEMD_MIGRATION_STATUS_TTL_SECONDS = 90
@@ -877,7 +909,7 @@ def _sftp_path_exists(sftp: Any, path: str) -> bool:
 def _parse_ufw_status(output: str) -> tuple[bool, str]:
     allowed_ips: list[str] = []
     fw_enabled = bool(re.search(r"^Status:\s+active\b", str(output or ""), re.IGNORECASE | re.MULTILINE))
-    pattern = re.compile(r"^(?:22|ssh)/tcp\s+ALLOW\s+(.+)$", re.IGNORECASE)
+    pattern = re.compile(r"^(?:22|ssh)/tcp\s+ALLOW(?:\s+IN)?\s+(.+)$", re.IGNORECASE)
     for raw_line in str(output or "").splitlines():
         line = raw_line.strip()
         match = pattern.search(line)
@@ -886,7 +918,9 @@ def _parse_ufw_status(output: str) -> tuple[bool, str]:
         value = match.group(1).strip().split()[0]
         if value.lower() in {"anywhere", "anywhere(v6)", "anywhere (v6)"}:
             value = ""
-        if value and _valid_ipv4(value) and value not in allowed_ips:
+        if value and not _valid_ipv4_or_cidr(value):
+            raise ValueError("Invalid firewall SSH source.")
+        if value and value not in allowed_ips:
             allowed_ips.append(value)
     return fw_enabled, ",".join(allowed_ips)
 
@@ -1153,14 +1187,6 @@ def _valid_ipv4(value: str) -> bool:
     )
 
 
-def _valid_ipv4_or_cidr(value: str) -> bool:
-    try:
-        parsed = ipaddress.ip_network(str(value or "").strip(), strict=False)
-    except ValueError:
-        return False
-    return isinstance(parsed, ipaddress.IPv4Network)
-
-
 def _short_commit(value: str | None) -> str:
     return str(value or "")[:7]
 
@@ -1169,29 +1195,6 @@ def _truthy(value: Any) -> bool:
     if isinstance(value, bool):
         return value
     return str(value or "").strip().lower() in {"1", "true", "yes", "on"}
-
-
-def _normalize_vps_install_dir(value: Any, vps_user: str | None) -> str:
-    raw = str(value or "").strip().rstrip("/")
-    if not raw:
-        return ""
-    if any(ch in raw for ch in ("\x00", "\n", "\r")) or "{{" in raw or "}}" in raw:
-        raise ValueError("Install path contains invalid characters.")
-    user = str(vps_user or "").strip()
-    home = f"/home/{user}" if user else str(Path.home())
-    if raw.startswith("~/"):
-        raw = f"{home}/{raw[2:]}"
-    elif not raw.startswith("/"):
-        raise ValueError("Install path must be absolute or start with '~/'.")
-    if not SAFE_VPS_INSTALL_PATH_RE.fullmatch(raw):
-        raise ValueError("Install path may only contain letters, numbers, '/', '.', '_', '-' and '~'.")
-    if "." in raw.split("/") or ".." in raw.split("/"):
-        raise ValueError("Install path cannot contain '.' or '..' path segments.")
-    path = PurePosixPath(raw)
-    normalized = str(path)
-    if normalized == "/":
-        raise ValueError("Install path cannot be '/'.")
-    return normalized
 
 
 def _status_running(status: str | None) -> bool:
@@ -1666,6 +1669,49 @@ def _version_gte(version: str | None, minimum: str) -> bool:
     current = current + (0,) * (max_len - len(current))
     target = target + (0,) * (max_len - len(target))
     return current >= target
+
+
+_COMMAND_SCOPES = {"master": MASTER_COMMANDS, "vps": VPS_COMMANDS, "deploy": VPS_DEPLOY_ACTIONS}
+
+
+def _client_playbook_vars(command: str, values: Any, *, scope: str) -> dict | None:
+    """Validate browser options before adding trusted host, credential or deploy settings."""
+    if not isinstance(command, str) or command not in _COMMAND_SCOPES[scope]:
+        raise ValueError("Unsupported playbook command.")
+    if values is None:
+        values = {}
+    if not isinstance(values, dict):
+        raise ValueError("Playbook options must be an object.")
+    if command in {"master-update-linux", COMMAND_VPS_UPDATE}:
+        if not values:
+            return None
+        if (set(values) - {"reboot", "reboot_requested"}
+                or any(type(value) is not bool for value in values.values())
+                or len(set(values.values())) != 1):
+            raise ValueError("Linux updates accept only matching boolean reboot options.")
+        reboot = next(iter(values.values()))
+        return {"reboot": reboot, "reboot_requested": reboot}
+    if scope == "deploy":
+        keys = set()
+    elif command in {"master-switch-pb7-branch", "vps-switch-pb7-branch"}:
+        keys = {"pb7_branch", "pb7_source_branch", "pb7_remote_name", "pb7_remote_url", "pb7_commit", "pb7_use_pin"}
+    elif command in {"master-switch-pbgui-branch", "vps-switch-pbgui-branch"}:
+        keys = {"branch", "commit", "source_url"}
+    elif command in {COMMAND_MASTER_UPDATE_PB8, COMMAND_VPS_UPDATE_PB8}:
+        keys = PB8_BRANCH_EXTRA_KEYS
+    elif command in {COMMAND_MASTER_UPDATE_PB9, COMMAND_VPS_UPDATE_PB9}:
+        keys = {"pb9_selection"}
+    else:
+        keys = set()
+    if set(values) - keys:
+        raise ValueError("This command does not accept these custom playbook variables.")
+    for key, value in values.items():
+        expected = {"pb7_use_pin": bool, "pb9_selection": dict}.get(key, str)
+        if not isinstance(value, expected):
+            raise ValueError("Invalid playbook option type.")
+    if command in {"master-switch-pb7-branch", "vps-switch-pb7-branch"}:
+        return _validate_pb7_branch_extra_vars(values)
+    return dict(values) or None
 
 
 def _normalize_vps_deploy_command(value: Any) -> str:
@@ -2693,6 +2739,8 @@ class VPSManagerService:
             return item
         try:
             _validate_import_hostname(hostname)
+            _install_dir_from_remote_pbgui_dir(node.get("remote_pbgui_dir"), ssh_user)
+            validate_cluster_ssh_target(node)
         except ValueError as exc:
             item.update({"action": "error", "reason": str(exc)})
             return item
@@ -3327,9 +3375,13 @@ class VPSManagerService:
         meta = self._host_meta(host_state)
         changed = False
         if _truthy(meta.get("firewall_settings_present")):
-            remote_firewall = _truthy(meta.get("firewall"))
-            remote_firewall_port = _safe_int(meta.get("firewall_ssh_port"), 22)
-            remote_firewall_ips = str(meta.get("firewall_ssh_ips") or "").strip()
+            try:
+                remote_firewall, remote_firewall_port, remote_firewall_ips = _validated_firewall(
+                    meta.get("firewall"), meta.get("firewall_ssh_port"), meta.get("firewall_ssh_ips")
+                )
+            except ValueError as exc:
+                _log(SERVICE, f"Ignoring invalid VPS firewall metadata: {exc}", level="WARNING")
+                return
             if bool(getattr(vps, "firewall", False)) != remote_firewall:
                 vps.firewall = remote_firewall
                 changed = True
@@ -5785,6 +5837,7 @@ class VPSManagerService:
     ) -> dict[str, Any]:
         if self._deploy_shutdown_requested():
             raise ValueError("VPS deployment controller is shutting down.")
+        extra_vars = _client_playbook_vars(command, extra_vars, scope="deploy")
         normalized_command = _normalize_vps_deploy_command(command)
         normalized_mode = _normalize_vps_deploy_mode(mode)
         unique_hosts: list[str] = []
@@ -5932,6 +5985,7 @@ class VPSManagerService:
         accept_unknown_host: bool = False,
         accepted_host_key_fingerprint: str = "",
     ) -> dict[str, Any]:
+        extra_vars = _client_playbook_vars(command, extra_vars, scope="deploy")
         normalized_command = _normalize_vps_deploy_command(command)
         normalized_mode = _normalize_vps_deploy_mode(mode)
         unique_hosts: list[str] = []
@@ -6304,6 +6358,7 @@ class VPSManagerService:
         return {'pb9_selection': resolved}
 
     def run_master_command(self, *, command: str, command_text: str, debug: bool = False, sudo_pw: str | None = None, extra_vars: dict[str, Any] | None = None) -> None:
+        extra_vars = _client_playbook_vars(command, extra_vars, scope="master")
         if command == COMMAND_MASTER_UPDATE_PB9:
             if load_ini('main', 'role').strip().lower() != 'master':
                 raise ValueError('PB9 can only be installed or updated on a PBGui master.')
@@ -6337,6 +6392,7 @@ class VPSManagerService:
         )
 
     def run_vps_command(self, *, token: str, hostname: str, command: str, command_text: str, debug: bool = False, extra_vars: dict[str, Any] | None = None) -> dict[str, str]:
+        extra_vars = _client_playbook_vars(command, extra_vars, scope="vps")
         with self._host_task_start_lock(hostname):
             vps = self._require_vps(hostname)
             self._apply_session_secrets_to_vps(token, vps)
@@ -7438,9 +7494,16 @@ done"""
                     pb7_dir = config.get("main", "pb7dir", fallback=default_pb7_dir).strip() or default_pb7_dir
                     pb7_venv = config.get("main", "pb7venv", fallback=default_pb7_venv).strip() or default_pb7_venv
                     if config.has_section("firewall"):
-                        result["detected"]["firewall"] = _truthy(config.get("firewall", "enabled", fallback=""))
-                        result["detected"]["firewall_ssh_port"] = _safe_int(config.get("firewall", "ssh_port", fallback="22"), 22)
-                        result["detected"]["firewall_ssh_ips"] = config.get("firewall", "ssh_ips", fallback="").strip()
+                        try:
+                            enabled, port, sources = _validated_firewall(
+                                config.get("firewall", "enabled", raw=True, fallback=""),
+                                config.get("firewall", "ssh_port", raw=True, fallback="22"),
+                                config.get("firewall", "ssh_ips", raw=True, fallback=""),
+                            )
+                        except ValueError as exc:
+                            add_blocker(str(exc))
+                        else:
+                            result["detected"].update(firewall=enabled, firewall_ssh_port=port, firewall_ssh_ips=sources)
                     result["detected"]["pb7_dir"] = pb7_dir
                     result["detected"]["pb7_venv"] = pb7_venv
                     if remote_pbname and remote_pbname != hostname:
@@ -7497,6 +7560,13 @@ done"""
         if hostname in self.vpsmanager.list():
             raise ValueError("Hostname already exists.")
 
+        detected = probe.get("detected") or {}
+        user = str(probe.get("user") or "").strip()
+        remote_dir = detected.get("remote_pbgui_dir") or detected.get("pbgui_dir") or ""
+        _install_dir_from_remote_pbgui_dir(remote_dir, user)
+        firewall, port, sources = _validated_firewall(
+            detected.get("firewall", False), detected.get("firewall_ssh_port", 22), detected.get("firewall_ssh_ips", "")
+        )
         if probe.get("local_hosts_update_required"):
             local_sudo_pw = str(form.get("local_sudo_pw") or "")
             if not local_sudo_pw:
@@ -7505,9 +7575,7 @@ done"""
             if not hosts_result.get("ok"):
                 raise ValueError(str(hosts_result.get("error") or "Failed to update local /etc/hosts."))
 
-        detected = probe.get("detected") or {}
         user_pw = str(form.get("user_pw") or "")
-        user = str(probe.get("user") or "").strip()
         if not detected.get("key_auth_ok") and user and user_pw:
             key_auth_ok, key_auth_detail = self._install_import_monitoring_key(ssh_host=hostname, user=user, user_pw=user_pw)
             detected["key_auth_ok"] = key_auth_ok
@@ -7526,11 +7594,9 @@ done"""
         vps.hostname = hostname
         vps.ip = str(probe.get("ip") or "").strip()
         vps.user = user
-        vps.remote_pbgui_dir = str(detected.get("remote_pbgui_dir") or detected.get("pbgui_dir") or "").strip()
+        vps.remote_pbgui_dir = remote_dir
         vps.swap = str(detected.get("swap") or "0") if str(detected.get("swap") or "0") in SWAP_OPTIONS else "0"
-        vps.firewall = bool(detected.get("firewall"))
-        vps.firewall_ssh_port = _safe_int(detected.get("firewall_ssh_port"), 22)
-        vps.firewall_ssh_ips = str(detected.get("firewall_ssh_ips") or "")
+        vps.firewall, vps.firewall_ssh_port, vps.firewall_ssh_ips = firewall, port, sources
         vps.init_methode = "password"
         vps.init_status = "successful"
         vps.setup_status = "successful"
@@ -7743,19 +7809,17 @@ done"""
         runtime_profile = str(form.get("runtime_profile") or getattr(vps, "runtime_profile", "pb7") or "pb7").strip().lower()
         if runtime_profile not in VPS_RUNTIME_PROFILES:
             raise ValueError("Invalid Passivbot runtime profile.")
-        firewall_ips = str(form.get("firewall_ssh_ips") or "").strip()
-        if firewall_ips:
-            for ip in [part.strip() for part in firewall_ips.split(",") if part.strip()]:
-                if not _valid_ipv4_or_cidr(ip):
-                    raise ValueError("IP-Addresses to allow contains an invalid IPv4 address or CIDR network.")
+        firewall, port, firewall_ips = _validated_firewall(
+            form.get("firewall", False), form.get("firewall_ssh_port", 22), form.get("firewall_ssh_ips", "")
+        )
+        install_dir = _normalize_vps_install_dir(form.get("install_dir"), vps.user)
         vps.user_pw = user_pw or None
         vps.swap = swap
         vps.runtime_profile = runtime_profile
-        install_dir = _normalize_vps_install_dir(form.get("install_dir"), vps.user)
         if install_dir:
             vps.remote_pbgui_dir = f"{install_dir}/pbgui"
-        vps.firewall = _truthy(form.get("firewall"))
-        vps.firewall_ssh_port = _safe_int(form.get("firewall_ssh_port"), 22)
+        vps.firewall = firewall
+        vps.firewall_ssh_port = port
         vps.firewall_ssh_ips = firewall_ips
         vps.save()
 

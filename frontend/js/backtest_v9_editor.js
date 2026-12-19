@@ -161,7 +161,7 @@
   }
 
   function loadMetadata() {
-    if (!metadataPromise) metadataPromise = window.apiFetch('/editor/metadata').then(function(value) {
+    if (!metadataPromise) metadataPromise = window.apiFetchFrom(window.backtestApiBase('v9'), '/editor/metadata').then(function(value) {
       metadata = value; return value;
     }).catch(function(error) { metadataPromise = null; throw error; });
     return metadataPromise;

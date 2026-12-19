@@ -2083,6 +2083,18 @@ class BacktestV8Worker(BacktestQueueWorker):
                 if data.get("loop_id"):
                     from pb8_loop_store import authorize_native_job
                     authorize_native_job(Path(PBGDIR), data, loop_id)
+                    limit = _cpu_limit(load_ini_section(_QUEUE_SETTINGS_SECTION))
+                    markers = [str(Path(PBGDIR) / "pb8_backtest_runner.py"), str(_snapshot_file(filename).resolve())]
+                    if not claim_backtest_slot("v8", filename, limit, command_markers=markers):
+                        raise HTTPException(409, "All shared backtest slots are occupied")
+                    try:
+                        record = self._launch_locked(filename)
+                        publish_backtest_process("v8", filename, record["pid"], record["create_time"],
+                                                 record["command_markers"], identity=record)
+                        return record
+                    except BaseException:
+                        release_backtest_slot("v8", filename)
+                        raise
             return self._launch_locked(filename)
 
     def _launch_locked(self, filename: str, *, restart: bool = False) -> dict:
@@ -2162,6 +2174,8 @@ class BacktestV8Worker(BacktestQueueWorker):
                 str(pb8_dir),
                 str(snapshot.resolve()),
             ]
+            if data.get("loop_id"):
+                command.append("--loop-ready")
             process = _launch_backtest_runner(filename, command, pb8_dir, log_path)
             try:
                 record = None
@@ -3020,6 +3034,59 @@ async def ws_backtest(websocket: WebSocket) -> None:
             _ws_snapshot_until = 0.0
 
 
+def _write_queue_snapshot(config, config_path, supplied_overrides, snapshot):
+    """Validate the same config and override bundle for ordinary and Loop jobs."""
+    referenced = _override_filenames(config)
+    for override_filename in referenced:
+        destination = _safe_path(snapshot.parent / override_filename, snapshot.parent)
+        if override_filename in supplied_overrides:
+            atomic_write_json(destination, supplied_overrides[override_filename])
+        elif config_path.parent.is_dir():
+            source = _safe_path(config_path.parent / override_filename, _configs_dir())
+            if not source.is_file() or source.is_symlink():
+                raise HTTPException(status_code=422, detail=f"Override config not found: {override_filename}")
+            shutil.copy2(source, destination)
+        else:
+            raise HTTPException(status_code=422, detail=f"Override config not supplied: {override_filename}")
+    if set(supplied_overrides) != referenced and supplied_overrides:
+        raise HTTPException(status_code=422, detail="Every referenced override config must be supplied")
+    save_prepared_pb8_config(config, snapshot)
+    if referenced:
+        validate_pb8_override_bundle(snapshot)
+
+
+def _enqueue_loop(body, identity):
+    """Validate independent inline Loop snapshots outside the shared queue lock."""
+    from loop_backtest_queue import enqueue_snapshot
+    name = _validate_name(body["name"])
+    config_path = _config_file(name)
+
+    def build(filename, stage):
+        """Prepare a self-contained bundle without reading other jobs or saved presets."""
+        try:
+            config = prepare_pb8_config(_normalize_config(body["config"], name), base_config_path=str(config_path))
+            overrides = _validate_override_payloads(config, body.get("override_configs") or {})
+            if set(overrides) != _override_filenames(config):
+                raise HTTPException(422, "Loop snapshot requires all referenced overrides")
+            _write_queue_snapshot(config, config_path, overrides, stage / "backtest.json")
+            return {"name": name, "exchange": config["backtest"].get("exchanges") or [],
+                    "config_snapshot": config, "created_at": time.time()}
+        except PB8ConfigurationError as exc:
+            raise _configuration_error(f"Snapshotting PB8 config {name}", exc) from exc
+
+    def publish(filename, stage, payload):
+        """Publish ownership together with the first visible queue record."""
+        destination = _snapshot_file(filename).parent
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        if _pid_file(filename).exists() or _state_file(filename).exists():
+            raise HTTPException(409, "Backtest still has process evidence")
+        _publish_config_bundle(stage, destination)
+        atomic_write_json(_queue_file(filename), payload)
+
+    return enqueue_snapshot("v8", identity, body["operation_id"], path_for=_queue_file,
+                            lock=_queue_lock, read=_read_json, build=build, publish=publish)
+
+
 @router.post("/queue")
 def add_to_queue(body: dict, session: SessionToken = Depends(require_auth)) -> dict:
     name = _validate_name(str(body.get("name") or ""))
@@ -3065,23 +3132,7 @@ def add_to_queue(body: dict, session: SessionToken = Depends(require_auth)) -> d
                 _queue_dir().mkdir(parents=True, exist_ok=True)
                 snapshot = _snapshot_file(filename)
                 snapshot.parent.mkdir(parents=True, exist_ok=True)
-                referenced = _override_filenames(config)
-                for override_filename in referenced:
-                    destination = _safe_path(snapshot.parent / override_filename, snapshot.parent)
-                    if override_filename in supplied_overrides:
-                        atomic_write_json(destination, supplied_overrides[override_filename])
-                    elif config_path.parent.is_dir():
-                        source = _safe_path(config_path.parent / override_filename, _configs_dir())
-                        if not source.is_file() or source.is_symlink():
-                            raise HTTPException(status_code=422, detail=f"Override config not found: {override_filename}")
-                        shutil.copy2(source, destination)
-                    else:
-                        raise HTTPException(status_code=422, detail=f"Override config not supplied: {override_filename}")
-                if set(supplied_overrides) != referenced and supplied_overrides:
-                    raise HTTPException(status_code=422, detail="Every referenced override config must be supplied")
-                save_prepared_pb8_config(config, snapshot)
-                if referenced:
-                    validate_pb8_override_bundle(snapshot)
+                _write_queue_snapshot(config, config_path, supplied_overrides, snapshot)
                 atomic_write_json(_queue_file(filename), payload)
             except PB8ConfigurationError as exc:
                 rmtree(_snapshot_file(filename).parent, ignore_errors=True)

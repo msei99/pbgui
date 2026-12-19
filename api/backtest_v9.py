@@ -235,7 +235,8 @@ def _job_status(job, *, strict=False):
             command = process.cmdline()
             item = _read(_job_path(job))
             expected_cwd = item.get('working_directory', str(_working_dir(job)))
-            cwd_matches_source = 'working_directory' not in item or (len(command) == 11
+            loop_runner = len(command) == 12 and item.get('loop_id') and command[-1] == '--loop-ready'
+            cwd_matches_source = 'working_directory' not in item or ((len(command) == 11 or loop_runner)
                     and isinstance(expected_cwd, str)
                     and Path(expected_cwd).is_absolute()
                     and expected_cwd == str(Path(command[9]).resolve()))
@@ -307,6 +308,55 @@ def _queue():
     return sorted(items, key=lambda item: (item['created_at'], item['filename']))
 
 
+def _build_snapshot(config, name, job, operation, ownership, cancel, snapshot):
+    """Validate the native source and bind the digest to the exact saved bytes."""
+    source, status = _native(config, cancel)
+    reference = config_comparison_reference(config)
+    source['backtest']['base_dir'] = str(_safe(_root('results'), name, job))
+    payload = {'name': name, 'filename': job, 'created_at': time.time(),
+               'exchange': source['backtest'].get('exchanges', []), 'config_snapshot': source,
+               'operation_id': operation, 'runtime': 'pb9', 'schema': source['config_version'],
+               'commit': status['commit'], 'package_version': status.get('package_version')}
+    payload.update(ownership)
+    from pb9_gui_preferences import backtest_preferences
+    try:
+        preferences = backtest_preferences(config)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+    if preferences:
+        payload['gui_preferences'] = preferences
+    if reference:
+        payload['comparison_reference'] = reference
+    if cancel.is_set():
+        raise PB9ConfigError('helper_cancelled')
+    _save_source(snapshot, source, cancel)
+    payload['snapshot_sha256'] = hashlib.sha256(snapshot.read_bytes()).hexdigest()
+    return payload
+
+
+def _enqueue_loop(body, cancel, identity):
+    """Run native config helpers in private directories before taking the publication lock."""
+    from loop_backtest_queue import enqueue_snapshot
+    name = _name(body['name'])
+
+    def build(job, stage):
+        """Keep the final result destination independent of the staging path."""
+        return _build_snapshot(body['config'], name, job, body['operation_id'], {}, cancel,
+                               stage / (job + '.config.json'))
+
+    def publish(job, stage, payload):
+        """The snapshot must be visible before the immutable job record."""
+        if cancel.is_set():
+            raise PB9ConfigError('helper_cancelled')
+        if any(_job_path(job, suffix).exists() for suffix in ('.pid.json', '.state.json')):
+            raise HTTPException(409, 'Backtest still has process evidence')
+        os.replace(stage / (job + '.config.json'), _job_path(job, '.config.json'))
+        _write(_job_path(job), payload)
+
+    return enqueue_snapshot('v9', identity, body['operation_id'], path_for=_job_path,
+                            lock=_storage_lock, read=_read, build=build, publish=publish)
+
+
 def _enqueue(body, cancel, *, archive_retest=None, loop_identity=None):
     """Publish the immutable source and provenance before making a job visible."""
     name = _name(body.get('name'))
@@ -323,28 +373,9 @@ def _enqueue(body, cancel, *, archive_retest=None, loop_identity=None):
         config = body.get('config')
         if config is None:
             config = _load_source(_cfg_path(name), cancel)
-        source, status = _native(config, cancel)
-        reference = config_comparison_reference(config)
         job = str(uuid.uuid4())
-        source['backtest']['base_dir'] = str(_safe(_root('results'), name, job))
-        payload = {'name': name, 'filename': job, 'created_at': time.time(),
-                   'exchange': source['backtest'].get('exchanges', []), 'config_snapshot': source,
-                   'operation_id': operation, 'runtime': 'pb9', 'schema': source['config_version'],
-                   'commit': status['commit'], 'package_version': status.get('package_version')}
-        payload.update(ownership)
-        from pb9_gui_preferences import backtest_preferences
-        try:
-            preferences = backtest_preferences(config)
-        except ValueError as exc:
-            raise HTTPException(422, str(exc)) from None
-        if preferences:
-            payload['gui_preferences'] = preferences
-        if reference:
-            payload['comparison_reference'] = reference
-        if cancel.is_set():
-            raise PB9ConfigError('helper_cancelled')
-        _save_source(_job_path(job, '.config.json'), source, cancel)
-        payload['snapshot_sha256'] = hashlib.sha256(_job_path(job, '.config.json').read_bytes()).hexdigest()
+        payload = _build_snapshot(config, name, job, operation, ownership, cancel, _job_path(job, '.config.json'))
+        source = payload['config_snapshot']
         if archive_retest is not None:
             from pb9_archive_retests import source_digest
             payload['archive_retest'] = {**copy.deepcopy(archive_retest), 'queue_filename': job,
@@ -443,6 +474,8 @@ def _start(job, cancel, automatic=False, *, loop_id=None):
                 log = _safe(log_root, job + '.log')
                 command = [paths['pb9venv'], '-I', '-B', str(runner), 'backtest', str(state), str(pid), str(ready),
                            str(runtime['cli_file']), paths['pb9dir'], str(snapshot)]
+                if item.get('loop_id'):
+                    command.append('--loop-ready')
                 item['started_at'] = time.time()
                 item['status_override'] = 'running'
                 item['launch_command'] = command

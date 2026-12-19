@@ -1,8 +1,86 @@
 """Tests for deterministic PB8 scenario template generation."""
 
+import copy
+from datetime import date
+
 import pytest
 
 from scenario_templates import ScenarioTemplateError, generate_scenario_template, list_scenario_templates
+
+
+@pytest.mark.parametrize('distribution', ['evenly_spaced', 'full_range'])
+@pytest.mark.parametrize('end', ['2026-12-16', '2026-12-17'])
+@pytest.mark.parametrize('training,holdouts', [(4, 1), (4, 2), (1, 0), (1, 3)])
+@pytest.mark.parametrize('exchange_mode', ['inherit', 'per_exchange'])
+@pytest.mark.parametrize('placement', [None, 'end', 'distributed'])
+def test_distributed_windows_cover_range_without_leaking_holdouts(distribution, end, training, holdouts, exchange_mode, placement):
+    """Odd days, centered holdouts, single windows and venue expansion keep exact counts."""
+    payload = dict(template='walk_forward', start_date='2025-01-16', end_date=end,
+                   window_days=90, stride_days=30, training_windows=training,
+                   holdout_windows=holdouts, distribution=distribution,
+                   exchange_mode=exchange_mode, exchanges=['bybit', 'hyperliquid'])
+    if placement is not None:
+        payload['holdout_placement'] = placement
+    original = copy.deepcopy(payload)
+    preview = generate_scenario_template(payload)
+    assert payload == original
+    assert preview == generate_scenario_template(payload)
+    assert preview['parameters']['distribution'] == distribution
+    assert preview['parameters']['holdout_placement'] == (placement or 'end')
+    multiplier = 2 if exchange_mode == 'per_exchange' else 1
+    assert len(preview['training_scenarios']) == training * multiplier
+    assert len(preview['holdout_scenarios']) == holdouts * multiplier
+    all_windows = preview['training_scenarios'] + preview['holdout_scenarios']
+    groups = ['bybit', 'hyperliquid'] if multiplier == 2 else [None]
+    for venue in groups:
+        windows = sorted((s for s in all_windows if s.get('exchanges', [None]) == [venue]),
+                         key=lambda scenario: scenario['start_date'])
+        spans = [(date.fromisoformat(s['start_date']), date.fromisoformat(s['end_date'])) for s in windows]
+        lengths = [(right-left).days+1 for left, right in spans]
+        gaps = [(right[0]-left[1]).days-1 for left, right in zip(spans, spans[1:])]
+        assert all(gap >= 0 for gap in gaps)
+        assert all(date(2025, 1, 16) <= left <= right <= date.fromisoformat(end) for left, right in spans)
+        if distribution == 'full_range':
+            assert not any(gaps)
+            assert max(lengths)-min(lengths) <= 1
+            assert sum(lengths) == (date.fromisoformat(end)-date(2025, 1, 16)).days+1
+        else:
+            assert set(lengths) == {90}
+            if gaps:
+                assert max(gaps)-min(gaps) <= 1
+            else:
+                assert abs((spans[0][0]-date(2025, 1, 16)).days-(date.fromisoformat(end)-spans[-1][1]).days) <= 1
+        if len(spans) > 1 or distribution == 'full_range':
+            assert spans[0][0] == date(2025, 1, 16)
+            assert spans[-1][1] == date.fromisoformat(end)
+        if training == 4:
+            positions = [i for i, s in enumerate(windows) if s['label'].startswith('holdout_')]
+            assert positions == (([2] if holdouts == 1 else [1, 4]) if placement == 'distributed'
+                                 else list(range(training, training + holdouts)))
+        if placement != 'distributed' and holdouts:
+            assert max(s['end_date'] for s in windows if s['label'].startswith('train_')) < min(
+                s['start_date'] for s in windows if s['label'].startswith('holdout_'))
+        for scenario, length in zip(windows, lengths):
+            assert f'_{length}d' in scenario['label']
+
+
+@pytest.mark.parametrize('override,message', [
+    ({'distribution': 'invalid'}, 'distribution must'),
+    ({'holdout_placement': 'invalid'}, 'holdout_placement must'),
+    ({'holdout_placement': 'distributed', 'distribution': 'end_aligned'}, 'Distributed holdouts require'),
+    ({'template': 'sweep_cycles'}, 'Sweep Cycles requires'),
+    ({'window_days': 200}, 'does not fit'),
+    ({'distribution': 'full_range', 'end_date': '2025-01-17'}, 'at least one day'),
+    ({'distribution': 'full_range', 'training_windows': 1, 'holdout_windows': 0,
+      'end_date': '2040-01-16'}, 'exceed 3650'),
+])
+def test_invalid_distribution_is_rejected_without_silent_overlap(override, message):
+    """Impossible layouts and unsupported Sweep distribution fail with actionable errors."""
+    payload = dict(template='walk_forward', distribution='evenly_spaced',
+                   start_date='2025-01-16', end_date='2026-12-16',
+                   window_days=90, stride_days=90, training_windows=4, holdout_windows=1)
+    with pytest.raises(ScenarioTemplateError, match=message):
+        generate_scenario_template(dict(payload, **override))
 
 
 def test_list_scenario_templates_returns_supported_templates():

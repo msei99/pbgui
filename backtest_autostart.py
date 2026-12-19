@@ -152,6 +152,14 @@ def _active_state() -> tuple[list[dict], int]:
     return claims, len(claims) + len(untracked_processes)
 
 
+def available_backtest_slots(limit: int) -> int:
+    """Estimate free shared slots. Only a claim authorizes a launch."""
+    ensure_private_directory(_state_root())
+    with advisory_file_lock(_lock_target()):
+        _, active = _active_state()
+        return max(0, limit - active)
+
+
 def claim_backtest_slot(version: str, job_id: str, limit: int, *, command_markers: list[str] | None = None) -> bool:
     """Reserve one shared automatic backtest slot across PB7, PB8 and PB9."""
     ensure_private_directory(_state_root())

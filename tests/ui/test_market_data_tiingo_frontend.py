@@ -48,7 +48,7 @@ def _extract_function(source: str, name: str) -> str:
 def _run_settings_js(names, script):
     """Exercise actual inline helpers with isolated browser state and fake timers."""
     source = PAGE.read_text(encoding="utf-8")
-    functions = "\n".join(_extract_function(source, name) for name in names)
+    functions = "\n".join(_extract_function(source, name) for name in [*names, "clearAwsInputs", "renderAwsStatus", "resetAwsProbe"])
     prelude = r"""
     const assert = browserAssert;
     const elements = new Map();
@@ -66,7 +66,7 @@ def _run_settings_js(names, script):
       baselineRequest: 'original-baseline', isDirty: false, saveBusy: false, tiingoProfileId: '', tiingoConfigured: false};
     let settingsEditRevision = 0, settingsSaveRevision = 0, settingsLoadRequestId = 0;
     let settingsReadController = null, settingsReadPromise = null, settingsReadExchange = '', settingsSyncTimer = null;
-    let settingsAuthLost = false, settingsPageLeft = false;
+    let settingsAuthLost = false, settingsPageLeft = false, awsProbeController = null;
     let settingsFormLoading = false;
     let settingsResetExchange = '', settingsLoadDeferred = false;
     let uiState = {contextExchange: 'okx'}, renders = 0, clears = 0, requests = [], toasts = [];
@@ -378,7 +378,8 @@ def market_settings_browser():
                     "missing_saved_coins": missing, "coin_data_available": state.available, "auto_enable_new_coins": auto,
                     "settings": {"interval_seconds": 1800, "coin_pause_seconds": .5, "api_timeout_seconds": 30,
                                  "min_lookback_days": 2, "max_lookback_days": 4, "aws_profile": "test-only",
-                                 "aws_region": "us-east-1", "aws_access_key_id": "", "aws_secret_access_key": "",
+                                 "aws_region": "us-east-1", "aws_credentials_configured": True,
+                                 "aws_masked_key_id": "AKIA••••••••1234",
                                  "l2book_scan_timeout_s": 5, "l2book_scan_workers": 8,
                                  "tiingo_configured": False, "tiingo_profile_id": "", "tiingo_usage": {},
                                  **saved.get("settings", {})}}
@@ -399,7 +400,10 @@ def market_settings_browser():
                     request = route.request.post_data_json
                     state.posts.append(request)
                     state.post_exchanges.append(exchange)
-                    state.saved[exchange] = request
+                    state.saved[exchange] = {**request, "settings": {
+                        key: value for key, value in request["settings"].items()
+                        if key not in {"aws_access_key_id", "aws_secret_access_key"}
+                    }}
                     result = data(exchange)
                     response = {"success": True, "settings": result}
                     if state.hold_save:
@@ -746,3 +750,71 @@ def test_tiingo_token_reveal_is_explicit_and_clears_when_hidden() -> None:
     )
 
     run_javascript(["-e", script], cwd=ROOT, check=True, capture_output=True, text=True)
+
+
+def test_aws_fields_only_submit_explicit_replacements(market_settings_browser):
+    """Ordinary saves omit AWS keys, and a successful replacement clears both inputs."""
+    from browser_driver import expect
+
+    state, page = market_settings_browser, market_settings_browser.page
+    _open_market_settings(state)
+    save = page.locator("#btn-save-settings-sidebar")
+    page.locator("#settings-interval-seconds").fill("90")
+    save.click()
+    expect(save).to_be_disabled()
+    assert not {"aws_access_key_id", "aws_secret_access_key"} & state.posts[-1]["settings"].keys()
+    page.locator("#btn-settings-subsection-aws").click()
+    expect(page.locator("#settings-aws-status")).to_contain_text("Credentials stored for profile test-only")
+    access = page.locator("#settings-aws-access-key-id")
+    secret = page.locator("#settings-aws-secret-access-key")
+    expect(access).to_have_value("")
+    expect(secret).to_have_value("")
+    access.fill("fixture-id")
+    save.click()
+    assert len(state.posts) == 1
+    secret.fill("fixture-secret")
+    page.locator("#settings-aws-secret-access-key + button").click()
+    save.click()
+    expect(secret).to_have_value("")
+    expect(access).to_have_value("")
+    assert secret.get_attribute("type") == "password"
+    assert state.posts[-1]["settings"]["aws_secret_access_key"] == "fixture-secret"
+    assert state.posts[-1]["settings"]["aws_access_key_id"] == "fixture-id"
+    page.locator("#settings-aws-region").fill("fixture-region")
+    save.click()
+    expect(save).to_be_disabled()
+    assert len(state.posts) == 3
+    assert not {"aws_access_key_id", "aws_secret_access_key"} & state.posts[-1]["settings"].keys()
+    assert not state.errors
+
+
+def test_aws_probe_uses_saved_profile_without_submitting_drafts(market_settings_browser):
+    """Explicit probes are single-flight and leave the form untouched."""
+    from browser_driver import expect
+
+    state, page = market_settings_browser, market_settings_browser.page
+    pending = []
+    page.route("**/settings/hyperliquid/aws-probe", lambda route: pending.append(route))
+    _open_market_settings(state)
+    page.locator("#btn-settings-subsection-aws").click()
+    expect(page.locator("#settings-aws-status")).to_contain_text("AKIA••••••••1234")
+    secret = page.locator("#settings-aws-secret-access-key")
+    secret.fill("fixture-draft")
+    button = page.locator("#btn-test-aws")
+    assert not pending
+    button.click()
+    expect(button).to_be_disabled()
+    assert len(pending) == 1
+    request = pending[0].request
+    assert request.method == "POST" and not request.post_data
+    assert request.url.endswith("/settings/hyperliquid/aws-probe")
+    pending.pop().fulfill(json={"success": True, "message": "AWS authentication succeeded."})
+    result = page.locator("#settings-aws-result")
+    expect(result).to_contain_text("AWS authentication succeeded.")
+    expect(button).to_be_enabled()
+    button.click()
+    expect(button).to_be_disabled()
+    pending.pop().fulfill(json={"success": False, "error": "AWS authentication failed."})
+    expect(result).to_contain_text("AWS authentication failed.")
+    expect(secret).to_have_value("fixture-draft")
+    assert not state.posts and not state.errors

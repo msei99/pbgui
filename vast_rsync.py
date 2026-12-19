@@ -54,7 +54,7 @@ def ssh_arguments(connection):
     job_id(connection.lease_id)
     if not ipaddress.ip_address(connection.host).is_global or not 1 <= int(connection.port) <= 65535:
         raise VastError('Invalid rsync SSH endpoint', 422)
-    return ['ssh', '-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10',
+    return ['ssh', '-F', '/dev/null', '-o', 'ForwardAgent=no', '-o', 'ClearAllForwardings=yes', '-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10',
             '-o', 'ServerAliveInterval=10', '-o', 'ServerAliveCountMax=2',
             '-o', 'StrictHostKeyChecking=yes', '-o', 'IdentitiesOnly=yes',
             '-o', 'Compression=no', '-o', 'HostKeyAlias=pbgui-' + connection.lease_id,

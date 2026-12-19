@@ -232,10 +232,6 @@ def pbgui_auth_secrets_path() -> Path:
     return Path(__file__).resolve().parent / "data" / "auth" / "secrets.toml"
 
 
-def legacy_auth_secrets_path() -> Path:
-    return Path(__file__).resolve().parent / ".streamlit" / "secrets.toml"
-
-
 def _normalize_path_setting(value: str) -> str:
     raw = str(value or "").strip()
     if not raw:
@@ -628,7 +624,7 @@ def import_passivbot_rust():
     return pbr
 
 PBGDIR = Path(__file__).resolve().parent
-PBGUI_VERSION = "v2.14.1"
+PBGUI_VERSION = "v2.15.0"
 _serial_path = PBGDIR / 'api' / 'serial.txt'
 PBGUI_SERIAL = _serial_path.read_text().strip() if _serial_path.exists() else ''
 
@@ -1276,7 +1272,7 @@ def pb7_suite_preflight_errors(config: dict) -> list[str]:
       `coin_sources`. In that mode, `live.approved_coins` is effectively ignored
       for coin selection.
 
-    This helper is intentionally pure (no Streamlit, no IO) and conservative.
+    This helper performs no I/O and validates conservatively.
     """
 
     errors: list[str] = []

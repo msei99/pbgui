@@ -141,6 +141,44 @@ leere Liste, ein leerer Text oder eine leere Seite wird als ausdrücklich leere
 Übersteuerung gespeichert und ist damit etwas anderes als Inherit. Bei Long/Short
 lässt du eine Seite mit **Not set** weg.
 
+### Scenario Generator
+
+Suite Mode verwendet den gemeinsamen Fenstereditor mit dem Titel **PB9
+Scenario Editor**. Bei ausgeschaltetem Suite Mode sind gespeicherte
+Beispiel-Szenarien inaktiv und werden nicht als Trainingsfenster gezeichnet.
+Ihre Definitionen bleiben auch beim Öffnen eines Archiv-Ergebnisses erhalten.
+**Generate windows** erstellt nur eine Vorschau; **Check & Apply windows**
+aktiviert Suite Mode und ersetzt dessen Szenarien durch diesen Plan.
+
+Neue Vorschauen verwenden 90-Tage-Fenster mit einem Stride von 90 Tagen und
+überlappen somit nicht. **Stride days** ist der Abstand zwischen zwei
+Fensteranfängen. Überlappende **Rolling Windows** erfordern **Allow overlapping
+training windows (Rolling Windows only)**; der Editor zeigt dann die gemeinsam
+verwendeten Tage an. Bei **Windows + Holdouts** ist der Stride mindestens so
+lang wie ein Fenster; **Sweep Cycles** berücksichtigt zusätzlich die
+Cooldown-Tage. Alte 90/30-Einstellungen werden ohne aktivierte Überlappung auf
+90/90 angehoben. Bestehende visuelle Fenster ändern sich erst beim Erzeugen
+einer neuen Vorschau; Save und Queue bleiben separate Aktionen.
+
+Mit **Distribution** verteilst du die Fenster über den gesamten Zeitraum:
+
+- **End aligned (fixed stride)** behält die bisherige Platzierung mit Holdouts am Ende.
+- **Evenly spaced (keep length)** behält Window days bei und verwendet gleiche
+  Lücken mit höchstens einem Tag Rundungsunterschied. Ein einzelnes Fenster
+  wird zentriert. Passen die getrennten Fenster nicht hinein, verringerst du Länge oder Anzahl.
+- **Full range (equal windows)** deckt jeden Tag genau einmal ab. Trainings- und
+  Holdout-Anzahl bestimmen die Fensterlängen, die höchstens einen Tag voneinander
+  abweichen. Window days und Stride days werden automatisch berechnet.
+
+**Holdout placement → At end (default)** setzt in jeder Variante alle Holdouts
+hinter alle Trainingsfenster. Bei vier Trainingsfenstern und einem Holdout ist
+der Holdout das fünfte Fenster, auch bei Full range. **Distributed** ist eine
+ausdrücklich wählbare Alternative bei gleichmäßigen Abständen und Full range;
+sie ist keine chronologische Walk-Forward-Validierung. Holdouts bleiben von der
+Optimierung ausgeschlossen. Sweep Cycles bleibt sequenziell. Wähle die Verteilung, klicke **Generate windows** und prüfe die
+Vorschau vor **Check & Apply windows**. Die Verteilung bleibt nach Apply und
+erneutem Laden erhalten.
+
 ## Metrikreferenz
 
 Diese Referenz erklärt die aktuellen **27 nativen Selektoren**: 26 Größen mit
@@ -305,7 +343,7 @@ und 1st/All-Datumssuche verwenden die nativen PB9-Werkzeuge. Sie kopieren oder
 laden keine Kerzen vor; fehlende Historie holst du über **Market Data**.
 Offline-Modus benötigt vollständige lokale Kerzen und öffentliche Marktmetadaten.
 
-Beide Datumsvorschläge berücksichtigen zusätzlich die lokale BTC-Referenz samt nativem Warmup, auch wenn BTC kein Trading-Coin ist. Gelesen werden Kataloggrenzen oder höchstens zwei Rand-Tagesdateien pro Börse, ohne Download oder vollständigen Historien-Scan. Reicht die lokale BTC-Historie nicht bis zum Enddatum, lade sie in Market Data und wiederhole die Suche. Interne Lücken prüft weiterhin OHLCV Readiness. **1st** bleibt beim frühesten Trading-Markt; später gelistete Coins müssen zu diesem Datum noch nicht existieren. Die PB8-Suche bleibt unverändert.
+Beide Datumsvorschläge folgen der BTC-Collateral-Regel der installierten nativen Version. Mit **btc_collateral_target_ratio = 0** blockiert fehlende optionale BTC-Referenzhistorie keine USD-only-Datumsvorschläge. Native Suite-Overrides bestimmen, welche Datensätze BTC weiterhin benötigen. Benötigte BTC-Referenzen berücksichtigen natives Warmup und müssen bis zum Enddatum reichen; gelesen werden Kataloggrenzen oder höchstens zwei Rand-Tagesdateien pro Börse, ohne Download oder vollständigen Historien-Scan. Ältere Runtimes ohne explizite Regel für optionale Referenzen behalten die strikte Prüfung. Trading-Historie und interne Lücken prüfen weiterhin OHLCV Readiness und die native Validierung. **1st** bleibt beim frühesten Trading-Markt; später gelistete Coins müssen zu diesem Datum noch nicht existieren. Die PB8-Suche und die Anforderungen der Cloud-Export-Readiness bleiben unverändert.
 
 1st/All funktioniert direkt mit ungespeicherten Entwürfen und verwendet die
 aktuellen gültigen Editorwerte. Coin-Auswahl und Seiten-JSON bleiben synchron.
@@ -746,6 +784,8 @@ Readiness prüft zusätzlich **BTC reference** auf jeder ausgewählten Börse f�
 Warte, bis PB9 installiert ist und Coin Data die Märkte geladen hat. Marktmetadaten und Kerzenhistorie sind getrennte Voraussetzungen. Resolverfehler unterscheiden fehlende Metadaten, eine nicht verfügbare Runtime und native Resolverfehler; Stufen-/Kategorieangaben im Log geben keine Config-Inhalte preis.
 
 ## Loop-Berichte und Backtest-Vergleich
+
+Lokale Vergleichsbacktests im AI Loop verwenden das CPU-Limit der jeweiligen Backtest-Queue. Bei einem Limit von 8 und 3 bereits belegten gemeinsamen Plätzen können bis zu 5 weitere Backtests starten. Die Parallelität des Optimierers begrenzt diese Backtests nicht. Der Autostart der Queue gilt für reguläre Aufträge. Ein aktiver Loop startet seine Vergleiche selbst. **Wait** umfasst Vorbereitung und Wartezeit auf einen freien Platz. **Run** misst die Zeit ab Prozessstart einschliesslich Initialisierung und Laden der Daten.
 
 Im **Open**-Fenster eines Loops ist **Changes** auch für den gesamten Loop
 verfügbar. Runde auswählen und die Optimizer-Variante mit der vorherigen Runde

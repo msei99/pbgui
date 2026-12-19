@@ -271,7 +271,7 @@ class ObserverJobs:
             existing.add(key)
             token = uuid.uuid4().hex
             job = {'operation': token, 'name': 'loop_' + record['id'][:8] + '_' + token[:8],
-                   'kind': kind, 'round': number, 'observer_only': True, 'candidate_id': candidate['id'],
+                   'kind': kind, 'round': number, 'queue_by_operation': True, 'observer_only': True, 'candidate_id': candidate['id'],
                    'selection_policy': 'all_candidates_both_reports',
                    'overrides': copy.deepcopy(candidate['overrides']), 'backend': None,
                    'status': 'planned', 'started': False, 'created_at': time.time(),
@@ -460,10 +460,7 @@ class ObserverJobs:
                     job.update(backend=backend, status='queued')
                 state = await self.thread(self.backend.poll, current, job)
                 if launch and state['status'] == 'queued':
-                    local = copy.deepcopy(current)
-                    local['settings']['execution'] = 'cpu'
-                    local['initial_config'].setdefault('optimize', {})['n_cpus'] = 1
-                    if await self.thread(self.backend.capacity, local) > 0:
+                    if hasattr(self.backend, 'backtest_capacity') or await self.thread(self.backend.capacity, current) > 0:
                         starting = True
                         state = await self.thread(self.backend.start, current, job)
                         starting = False

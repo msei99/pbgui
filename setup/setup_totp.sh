@@ -68,6 +68,9 @@ if [[ -z "$USER_HOME" || ! -d "$USER_HOME" ]]; then
 fi
 GA_FILE="$USER_HOME/GA-QR.txt"
 GA_SECRET_FILE="$USER_HOME/.google_authenticator"
+# Never reuse the permissions or follow a link from an earlier enrollment.
+GA_STAGE="$(mktemp -d -- "$USER_HOME/.pbgui-totp.XXXXXXXXXX")"
+trap 'rm -rf -- "$GA_STAGE"' EXIT
 
 # Generate a random secret key
 SECRET=$(head -c 10 /dev/urandom | base32 | tr -d '=' | tr -d '\n' | cut -c1-16)
@@ -76,7 +79,7 @@ ACCOUNT="$USER_NAME@$(hostname)"
 
 # Create the Google Authenticator secret file
 info "Creating Google Authenticator secret for user: $USER_NAME"
-(umask 077; cat > "$GA_SECRET_FILE" <<EOF
+(umask 077; cat > "$GA_STAGE/secret" <<EOF
 $SECRET
 " RESETTING_TIME_SKEW
 " RATE_LIMIT 3 30
@@ -85,12 +88,13 @@ $SECRET
 " TOTP_AUTH
 EOF
 )
-"${SUDO[@]}" chmod 600 "$GA_SECRET_FILE"
 
 # Generate the ASCII QR code for the user
 info "Generating ASCII QR code..."
-printf '%s' "otpauth://totp/$ACCOUNT?secret=$SECRET&issuer=$ISSUER" | qrencode -t ASCII > "$GA_FILE"
-"${SUDO[@]}" chmod 644 "$GA_FILE"
+printf '%s' "otpauth://totp/$ACCOUNT?secret=$SECRET&issuer=$ISSUER" | qrencode -t ASCII > "$GA_STAGE/qr"
+chmod 600 "$GA_STAGE/secret" "$GA_STAGE/qr"
+mv -fT -- "$GA_STAGE/secret" "$GA_SECRET_FILE"
+mv -fT -- "$GA_STAGE/qr" "$GA_FILE"
 success "QR code generated."
 
 # --- Copy Google Authenticator Secrets to PAM Directory ---

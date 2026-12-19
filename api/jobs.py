@@ -13,6 +13,7 @@ from typing import Optional
 
 from task_queue import (
     get_job_by_id,
+    normalize_task_state,
     list_jobs,
     request_cancel_job,
     delete_job,
@@ -27,6 +28,19 @@ from task_worker import start_pending_job
 SERVICE = "TaskQueue"
 
 router = APIRouter()
+
+
+def _validated_state(value: str) -> str:
+    """Reject invalid state filters at the HTTP boundary."""
+    try:
+        return normalize_task_state(value)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Invalid job state") from exc
+
+
+def _parse_states(states: str) -> list[str]:
+    """Validate every entry before accessing any queue state."""
+    return [_validated_state(value) for value in states.split(",")]
 
 
 class CancelJobRequest(BaseModel):
@@ -69,7 +83,7 @@ def get_jobs(
     Returns:
         {"jobs": [...], "worker_running": bool}
     """
-    state_list = [s.strip() for s in states.split(",") if s.strip()]
+    state_list = _parse_states(states)
     job_types = [value.strip() for value in job_type.split(",") if value.strip()]
     jobs = list_jobs(states=state_list, limit=limit, job_types=job_types)
     
@@ -131,8 +145,8 @@ def delete_job_endpoint(job_id: str, states: Optional[str] = None, session: Sess
         states: Optional comma-separated list of states to search (default: pending,done,failed)
     """
     search_states = None
-    if states:
-        search_states = [s.strip() for s in states.split(",") if s.strip()]
+    if states is not None:
+        search_states = _parse_states(states)
     
     ok = delete_job(job_id, states=search_states)
     if not ok:
@@ -194,6 +208,8 @@ def bulk_delete_jobs(request: dict, session: SessionToken = Depends(require_auth
     
     job_ids = request.get("job_ids", [])
     state = request.get("state")
+    if state is not None:
+        state = _validated_state(state)
     delete_all = request.get("delete_all", False)
     exchange_filter = (request.get("exchange") or "").strip().lower()
     

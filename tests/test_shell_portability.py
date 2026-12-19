@@ -100,9 +100,6 @@ elif name == 'usermod':
     save()
 elif name == 'chpasswd':
     sys.stdin.read()
-elif name == 'ufw':
-    if args == ['status', 'numbered']:
-        print('[ 2] 8501/tcp ALLOW IN Anywhere')
 elif name == 'qrencode':
     (root / 'qr-input').write_text(sys.stdin.read())
     print('synthetic QR')
@@ -143,7 +140,7 @@ class Sandbox:
         dispatcher.chmod(0o755)
         for name in ('id', 'getent', 'whoami', 'hostname', 'apt', 'apt-get', 'useradd',
                      'usermod', 'chpasswd', 'hostnamectl', 'passwd', 'chown',
-                     'loginctl', 'systemctl', 'ufw', 'qrencode', 'pgrep', 'sleep', 'probe', 'awk'):
+                     'loginctl', 'systemctl', 'qrencode', 'pgrep', 'sleep', 'probe', 'awk'):
             (self.bin / name).symlink_to(dispatcher)
         # Only these real utilities run, against fixture files. No host PATH fallback.
         for name in ('bash', 'env', 'cat', 'cut', 'tr', 'grep', 'sed', 'head',
@@ -371,6 +368,9 @@ def test_totp_stdin_quoting_and_file_modes(tmp_path):
     """A quoted home stays literal; QR data travels over stdin, never argv."""
     box = Sandbox(tmp_path, uid=0, exists=True)
     (tmp_path / 'pam.d').mkdir()
+    previous = box.home / 'GA-QR.txt'
+    previous.write_text('old fixture')
+    previous.chmod(0o644)
     result = box.run('setup/setup_totp.sh')
     assert result.returncode == 0, result.stderr
     secret_file = box.home / '.google_authenticator'
@@ -380,31 +380,13 @@ def test_totp_stdin_quoting_and_file_modes(tmp_path):
                         '" DISALLOW_REUSE', '" TOTP_AUTH']
     assert secret_file.stat().st_mode & 0o777 == 0o600
     qr = box.home / 'GA-QR.txt'
-    assert qr.read_text() == 'synthetic QR\n' and qr.stat().st_mode & 0o777 == 0o644
+    assert qr.read_text() == 'synthetic QR\n' and qr.stat().st_mode & 0o777 == 0o600
     qr_call = next(c for c in box.calls() if c[0] == 'qrencode')
     assert qr_call[1] == ['-t', 'ASCII']
     assert (tmp_path / 'qr-input').read_text() == f'otpauth://totp/admin@test-host?secret={lines[0]}&issuer=OpenVPN'
     assert (tmp_path / 'openvpn/google-auth/admin').read_bytes() == secret_file.read_bytes()
     assert (tmp_path / 'openvpn/google-auth/admin').stat().st_mode & 0o777 == 0o600
     assert not any(c[0] == 'sudo' for c in box.calls())
-
-
-@pytest.mark.parametrize('uid,sudo', [(0, False), (1000, False), (1000, True)])
-def test_ufw_dry_run_without_writes(tmp_path, uid, sudo):
-    """Run the real UFW helper only; root must inspect rules without sudo."""
-    box = Sandbox(tmp_path, uid=uid)
-    if sudo:
-        box.tool('sudo')
-    source = box.source('setup/cleanup_streamlit_master.sh')
-    start = source.index('cleanup_ufw_8501() {')
-    end = source.index('\ncleanup_venv_packages()', start)
-    source = ('set -euo pipefail\ndry_run=1\ninfo() { :; }; warn() { :; }; '
-              'error() { :; }; success() { :; }\n' + source[start:end] + '\ncleanup_ufw_8501\n')
-    result = box.run('setup/cleanup_streamlit_master.sh', source=source)
-    assert result.returncode == 0, result.stderr
-    ufw = [c for c in box.calls() if c[0] == 'ufw']
-    assert len(ufw) == (2 if uid == 0 or sudo else 0)
-    assert all(c[1] == ['status', 'numbered'] for c in ufw)
 
 
 @pytest.mark.parametrize('tool,target_uid', [('sudo', 1000), ('runuser', 1000), (None, 0), (None, 1000)])
@@ -455,3 +437,33 @@ def test_full_systemd_preflight_and_target_environment(tmp_path, tool, target_ui
         assert all(c[2]['HOME'] == str(box.home) for c in calls)
         assert all(c[2]['XDG_RUNTIME_DIR'] == f'/run/user/{target_uid}' for c in calls)
         assert not any(set(c[1]) & {'enable', 'disable', 'restart', 'stop'} for c in calls)
+
+
+def test_master_installer_private_workspace_cleanup(tmp_path):
+    """A failed interpreter setup removes only this invocation's new private directory."""
+    parent = tmp_path / "work parent"
+    parent.mkdir()
+    old = parent / 'pbgui-master-installer'
+    old.mkdir()
+    marker = old / 'keep'
+    marker.write_text('existing')
+    env = {'PATH': '/usr/bin:/bin', 'PBGUI_INSTALLER_WORKDIR': str(parent),
+           'PYTHON': str(tmp_path / 'absent-python')}
+    result = _run(['bash', 'setup/master_installer.sh'], env=env)
+    assert result.returncode == 1 and 'python3 is required' in result.stderr
+    assert list(parent.iterdir()) == [old] and marker.read_text() == 'existing'
+
+
+@pytest.mark.parametrize('paired', [False, True])
+def test_remote_config_consumed_only_by_paired_bootstrap(tmp_path, paired):
+    """Execute only the config reader against a synthetic staged config."""
+    source = (ROOT / 'setup/installer/scripts/remote_master_bootstrap.sh').read_text()
+    prefix = source.split('LOGIN_MODE=', 1)[0].replace('/tmp/pbgui_remote_master_', str(tmp_path / 'pbgui_remote_master_'))
+    token = 'abc123456789abcd'
+    script = tmp_path / f'pbgui_remote_master_bootstrap_{token}.sh'
+    config = tmp_path / ('pbgui_remote_master_config_' + (token if paired else '0' * 16) + '.json')
+    config.write_text('{"hostname":"fixture"}')
+    script.write_text(prefix)
+    result = _run(['bash', str(script), str(config)])
+    assert result.returncode == 0, result.stderr
+    assert config.exists() is not paired

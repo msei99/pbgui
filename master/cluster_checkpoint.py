@@ -22,6 +22,7 @@ from master.cluster_state import (
     API_KEY_OPS,
     CLUSTER_POLICY_OPS,
     MEMBERSHIP_OPS,
+    MASTER_DATA_OPS,
     PB8_OPS,
     PB9_OPS,
     _pb9_as_pb8,
@@ -2295,7 +2296,8 @@ def materialize_checkpoint_tail(
                 operation,
                 expected_cluster_id=cluster_id,
                 membership_trust=trust,
-                network_input=True,
+                # Local checkpoint history was signed before role epochs were required.
+                network_input=operation["op"] not in MASTER_DATA_OPS,
                 allow_legacy_membership=True,
             )
         except Exception as exc:

@@ -1144,6 +1144,8 @@ def test_local_backtest_start_ignores_cloud_optimizer_workers(record, tmp_path, 
     monkeypatch.setattr(backtest_v8, '_load_queue', lambda *, status_only=False: [])
     monkeypatch.setattr(psutil, 'cpu_count', lambda: 16)
     monkeypatch.setattr(psutil, 'virtual_memory', lambda: type('Memory', (), {'available':1024**3})())
+    monkeypatch.setattr("backtest_autostart.available_backtest_slots", lambda limit: limit)
+    monkeypatch.setattr(backend, "backtest_limit", lambda: 8)
     monkeypatch.setattr(backend, '_start_locked', lambda current, native: {'status':'running'})
     monkeypatch.setattr(backend, 'poll', lambda *args: pytest.fail('Local backtest was blocked by cloud CPU count'))
     assert backend.start(row, job)['status']=='running'
@@ -2701,3 +2703,82 @@ vm.runInContext(['knownDefinitions','openDefinition','queueDefinitions','deleteD
     result = run_javascript(['-e', script], cwd=Path(__file__).resolve().parents[1],
                             capture_output=True, text=True, timeout=10)
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize('runtime,occupied', [('v8', 0), ('v9', 0), ('v8', 3), ('v9', 3)])
+def test_validation_uses_shared_backtest_slots(record, tmp_path, monkeypatch, runtime, occupied):
+    """Twelve comparisons fill eight shared slots even when optimizer parallelism is one."""
+    from api import backtest_v8, backtest_v9
+    import threading
+    store, row = record
+    backend = LoopBackend(tmp_path, store, runtime=runtime)
+    controller = LoopController(tmp_path, store=store, backend=backend)
+    monkeypatch.setattr(backtest_v8, 'load_ini_section', lambda section: {'cpu': '8' if runtime == 'v8' else '2'})
+    monkeypatch.setattr(backtest_v8.multiprocessing, 'cpu_count', lambda: 16)
+    monkeypatch.setattr(backtest_v9, '_queue_settings', lambda: {'cpu': 8 if runtime == 'v9' else 2})
+    active, finished = set(), set()
+    barrier = threading.Barrier(2, timeout=10)
+    jobs = [controller.job(row, 'validation', config(), {}, 'Validation') for _ in range(12)]
+    def prepare(current, job):
+        """Require concurrent preparation of the first two candidates."""
+        if job['operation'] in {item['operation'] for item in jobs[:2]}:
+            barrier.wait()
+        return {'id':job['operation'], 'execution':'validation'}
+    def poll(current, job):
+        """Simulate persistent native state without touching a real queue."""
+        op = job['operation']
+        status = 'complete' if op in finished else 'running' if op in active else 'queued'
+        return {'status':status, 'started':status != 'queued',
+                'source': {'started_at': 100, 'completed_at': 110} if status == 'complete' else {}}
+    def launch(current, job):
+        """Keep active processes alive until a subsequent controller pass."""
+        assert job['operation'] not in active | finished
+        active.add(job['operation'])
+        return poll(current, job)
+    monkeypatch.setattr(backend, 'prepare', prepare)
+    monkeypatch.setattr(backend, 'poll', poll)
+    monkeypatch.setattr(backend, '_start_locked', launch)
+    monkeypatch.setattr('backtest_autostart.available_backtest_slots', lambda limit: limit - occupied - len(active))
+    row = store.update(OWNER, row['id'], lambda current: current.update(
+        phase='validate', jobs=jobs, settings={**current['settings'], 'parallel':1}))
+    row = asyncio.run(controller.sync_jobs(row))
+    assert len(active) == 8 - occupied
+    assert sum(job['status'] == 'queued' for job in row['jobs']) == 4 + occupied
+    finished.update(active)
+    active.clear()
+    row = asyncio.run(controller.sync_jobs(row))
+    assert len(active) == min(8 - occupied, 4 + occupied)
+    assert sum(job.get('ended_at') == 110 for job in row['jobs']) == len(finished)
+
+
+def test_validation_updates_before_slow_sibling_is_prepared(record, tmp_path):
+    """A slow queue insertion cannot hide completion of an earlier comparison."""
+    import threading
+    store, row = record
+    observed = threading.Event()
+    class SlowQueue(FakeBackend):
+        """Hold one insertion until the controller rechecks the first process."""
+        def backtest_limit(self):
+            """Permit two parallel backtests."""
+            return 2
+        def prepare(self, current, job):
+            """The second input cannot finish until the first is polled again."""
+            if job['reason'] == 'slow':
+                assert observed.wait(8)
+            return super().prepare(current, job)
+        def start(self, current, job):
+            """Publish a running process that completes by the next poll."""
+            self.starts.append(job['operation'])
+            return {'status':'running', 'started':True}
+        def poll(self, current, job):
+            """Observe a finished child while its sibling still lacks a queue entry."""
+            if job['reason'] == 'fast' and job['operation'] in self.starts:
+                observed.set()
+            return super().poll(current, job)
+    backend = SlowQueue()
+    controller = LoopController(tmp_path, store=store, backend=backend)
+    jobs = [controller.job(row, 'validation', config(), {}, reason) for reason in ('fast', 'slow')]
+    row = store.update(OWNER, row['id'], lambda current: current.update(phase='validate', jobs=jobs))
+    updated = asyncio.run(controller.sync_jobs(row))
+    assert observed.is_set()
+    assert [job['status'] for job in updated['jobs']] == ['completed', 'completed']

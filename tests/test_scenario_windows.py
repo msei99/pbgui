@@ -20,6 +20,47 @@ def _payload():
                 ('train_b', 'training', '2024-05-01', '2024-12-31')]]}
 
 
+@pytest.mark.parametrize('distribution', ['evenly_spaced', 'full_range'])
+@pytest.mark.parametrize('placement', ['end', 'distributed'])
+def test_distribution_round_trip_keeps_holdouts_out_of_training(tmp_path, distribution, placement):
+    """Both generated and explicitly applied plans preserve distributed Holdout provenance."""
+    payload = dict(template='walk_forward', distribution=distribution, start_date='2025-01-16',
+                   end_date='2026-12-16', training_windows=4, holdout_windows=2,
+                   window_days=90, stride_days=90, holdout_placement=placement)
+    generated = generate_scenario_template(payload)
+    windows = []
+    for role, key in [('training', 'training_scenarios'), ('holdout', 'holdout_scenarios')]:
+        for index, scenario in enumerate(generated[key]):
+            windows.append(dict(id=f'{role}_{index}', label=scenario['label'], role=role,
+                                start_date=scenario['start_date'], end_date=scenario['end_date'], scenario=scenario))
+    explicit = generate_scenario_template(dict(payload, windows=windows))
+    assert explicit['parameters']['distribution'] == distribution
+    assert explicit['parameters']['holdout_placement'] == placement
+    for preview in (generated, explicit):
+        config = {'backtest': {'suite_enabled': True, 'scenarios': preview['training_scenarios']},
+                  'pbgui': {'scenario_template': preview['provenance']}}
+        plan = build_validation_plan(config)
+        assert plan['holdout_scenarios'] == generated['holdout_scenarios']
+        (tmp_path/VALIDATION_PLAN_FILENAME).write_text(json.dumps(plan))
+        assert validation_holdouts(tmp_path) == generated['holdout_scenarios']
+        assert all(not s['label'].startswith('holdout_') for s in config['backtest']['scenarios'])
+
+
+@pytest.mark.parametrize('distribution', ['evenly_spaced', 'full_range'])
+def test_old_frozen_distribution_retains_implicit_holdout_positions(distribution):
+    """Old generated plans replay their original Holdouts without adopting a new default."""
+    preview = generate_scenario_template(dict(template='walk_forward', distribution=distribution,
+        holdout_placement='distributed', start_date='2025-01-16', end_date='2026-12-16',
+        window_days=90, stride_days=90, training_windows=4, holdout_windows=1))
+    preview['provenance']['parameters'].pop('holdout_placement')
+    config = {'backtest': {'suite_enabled': True, 'scenarios': preview['training_scenarios']},
+              'pbgui': {'scenario_template': preview['provenance']}}
+    original = copy.deepcopy(config)
+    restored = build_validation_plan(config)
+    assert restored['holdout_scenarios'] == preview['holdout_scenarios']
+    assert config == original
+
+
 def test_distributed_windows_preserve_reducer_and_metadata(tmp_path):
     """Only training is exported, while holdouts remain available in result metadata."""
     payload = _payload()

@@ -1,8 +1,7 @@
 """
 FastAPI router: Gap / Coverage Heatmap charts.
 
-Endpoints return Plotly figure JSON so the frontend (Vanilla JS + Plotly.js)
-can render them without any Streamlit involvement.
+The Vanilla JS frontend renders the returned figure JSON with Plotly.js.
 
 All endpoints require auth (Bearer token).
 """

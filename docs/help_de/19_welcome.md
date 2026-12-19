@@ -91,6 +91,14 @@ Damit kannst du:
 
 Ein leeres Passwort allein wird abgelehnt. Jeder Passwort- oder Auth-Modus-Wechsel widerruft bestehende Sessions und stellt dem aktuellen Browser eine neue Session aus. Zum Aendern dieser Einstellung musst du authentifiziert sein.
 
+## Passwort vergessen?
+
+Auf der Anmeldeseite zeigt **Forgot password?** die Anleitung an. Melde dich lokal oder per SSH als Eigentümer der Installation am Master an. Führe im PBGui-Verzeichnis `./pbgui.sh reset-password` aus und gib das neue Passwort zweimal ein. Beide Eingaben bleiben unsichtbar. Das funktioniert auch bei fehlender oder beschädigter Anmeldedatei.
+
+Der Reset aktiviert den Passwortschutz und widerruft alle Browser- und API-Sitzungen. Offene WebSockets schließen bei der nächsten Sitzungsprüfung. Melde dich mit dem neuen Passwort an. Ein Neustart ist nicht nötig.
+
+PBGui speichert einen Argon2id-Hash. Beim ersten Lesen nach dem Update wird ein vorhandenes Klartextpasswort automatisch umgewandelt. Das Passwort bleibt gleich. Der Modus ohne Anmeldung bleibt erhalten, bis du ein Passwort setzt.
+
 ## Typischer Ablauf beim ersten Einrichten
 
 1. Welcome-Seite oeffnen.

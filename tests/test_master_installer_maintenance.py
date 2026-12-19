@@ -380,6 +380,8 @@ def test_master_update_events_keep_accepted_log_during_inventory_refresh(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A refresh cannot redirect PB7 progress into the previous PB8 log."""
+    monkeypatch.setattr(vps_core, "PB7DIR", str(tmp_path / "pb7"))
+    monkeypatch.setattr(vps_core, "PB7VENV", str(tmp_path / "venv_pb7/bin/python"))
     callbacks: dict[str, object] = {}
     written: list[tuple[str, str]] = []
     lease = SimpleNamespace(release=lambda: None)
@@ -431,7 +433,7 @@ def test_rejected_parallel_master_command_does_not_replace_running_command(tmp_p
     lease = acquire_master_update_lock(tmp_path)
     try:
         with pytest.raises(MasterUpdateBusyError):
-            manager.update_master(command="master-update", command_text="Update PBGui")
+            manager.update_master(command="master-update-pbgui", command_text="Update PBGui")
     finally:
         lease.release()
 

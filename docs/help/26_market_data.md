@@ -425,6 +425,10 @@ Pyth links now preserve the encoded symbol separator required by `pythdata.app`,
 
 ## Download l2Book from AWS
 
+For **AWS / l2Book**, the saved profile shows whether a key pair is stored. Leave both key fields blank to keep it. To replace the pair, enter the access key ID and secret access key together and save. The eye buttons show only what you just typed. Both fields clear after a successful save.
+
+**Test saved AWS profile** checks the stored key pair with AWS STS. The masked access key ID shows the first and last four characters of a standard ID. Save any changes before testing them. The test does not download data or check S3 permissions.
+
 Downloads Hyperliquid l2Book archive files (Requester Pays).
 
 On the FastAPI page, the Hyperliquid download panel now uses the same enabled-coins grid selector as `Best 1m`: `Filter enabled coin list` narrows the visible slice, `Select visible` adds the filtered rows in one step, `Clear all` resets the explicit selection, and you can click or drag across visible rows to build a download set quickly. `XYZ-*` / TradFi symbols are filtered out here because there is no Hyperliquid l2Book archive download for them. If you leave the selection empty, PBGui still queues all remaining downloadable Hyperliquid coins.

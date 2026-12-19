@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+from contextlib import nullcontext
 import fcntl
 import os
 from pathlib import Path
@@ -502,6 +503,7 @@ class LoopController:
             from ai_loop_search_limits import exposure_ceiling, validate_exposure_ceiling
             validate_exposure_ceiling(config, exposure_ceiling(record['settings']))
         return {'operation': token, 'name': 'loop_' + record['id'][:8] + '_' + token[:8],
+                **({'queue_by_operation': True} if kind != 'optimizer' else {}),
                 'kind': kind, 'round': record['round'], 'config': copy.deepcopy(config),
                 'overrides': copy.deepcopy(overrides), 'reason': str(reason)[:4000],
                 'optimizer_start': start, 'optimizer_archive': archive,
@@ -1399,12 +1401,64 @@ class LoopController:
         if open_replacement(record):
             from pb8_loop_gpu_replacement import GPUReplacement
             return await owned_thread(GPUReplacement(self.store, None, self.backend).monitor_jobs, record)
-        for job in record['jobs']:
+        pending = [job for job in record['jobs'] if job['status'] not in JOB_FINISHED]
+        if (launch and record['phase'] in {'validate', 'holdout'} and len(pending) > 1
+                and all(job['kind'] in {'validation', 'holdout'} for job in pending)
+                and hasattr(self.backend, 'backtest_limit')):
+            return await self._sync_backtests(record, pending)
+        return await self._sync_subset(record, pending, launch)
+
+    async def _sync_backtests(self, record, pending):
+        """Pipeline native preparation and observe earlier runners during slow launches."""
+        from pb8_loop_backend import validation_digests
+        width = await owned_thread(self.backend.backtest_limit)
+        read = getattr(self.store, 'read_runtime', self._read_execution)
+        # Queue publication can overlap a sibling's startup. Only one coroutine
+        # per loop should wait for the cross-process launch lock at a time.
+        gate = asyncio.Lock()
+        slots = asyncio.Semaphore(width)
+
+        async def dispatch(job):
+            """Keep a single writer for each operation until its launch returns."""
+            async with slots:
+                await self._sync_subset(record, [job], True, gate)
+
+        token = validation_digests.set({})
+        tasks = {}
+        try:
+            for job in pending:
+                tasks[asyncio.create_task(dispatch(job))] = job['operation']
+            watching = set()
+            last_poll = time.monotonic()
+            while tasks:
+                done, _ = await asyncio.wait(tasks, timeout=1, return_when=asyncio.FIRST_COMPLETED)
+                for task in done:
+                    watching.add(tasks.pop(task))
+                    task.result()
+                if watching and (not tasks or time.monotonic() - last_poll >= 1):
+                    current = await owned_thread(read, record['owner'], record['id'])
+                    running = [job for job in current['jobs'] if job['operation'] in watching
+                               and job['status'] == 'running']
+                    watching = {job['operation'] for job in running}
+                    if running:
+                        await self._sync_subset(current, running, False, gate)
+                    last_poll = time.monotonic()
+            return await owned_thread(self._read_execution, record['owner'], record['id'])
+        finally:
+            validation_digests.reset(token)
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+
+    async def _sync_subset(self, record, jobs, launch, gate=None):
+        """Reconcile only assigned operations, merging changes into current durable state."""
+        read = self._read_execution if gate is None else getattr(self.store, 'read_runtime', self._read_execution)
+        for job in jobs:
             if record['phase'] == 'baseline' and job['kind'] != 'baseline':
                 continue
             if job['status'] in JOB_FINISHED:
                 continue
-            current = await owned_thread(self._read_execution, record['owner'], record['id'])
+            current = await owned_thread(read, record['owner'], record['id'])
             if current['status'] not in ACTIVE:
                 launch = False
             if job['backend'] is None:
@@ -1414,7 +1468,7 @@ class LoopController:
                     backend = await owned_thread(self.backend.prepare, current, job)
                 except Exception as exc:
                     from fastapi import HTTPException
-                    current = await owned_thread(self._read_execution, record['owner'], record['id'])
+                    current = await owned_thread(read, record['owner'], record['id'])
                     if current['status'] not in ACTIVE:
                         return current
                     if isinstance(exc, HTTPException) and exc.status_code == 409:
@@ -1471,17 +1525,21 @@ class LoopController:
                     capacity_record = copy.deepcopy(record)
                     capacity_record['initial_config'] = job['config']
                     capacity = await owned_thread(self.backend.capacity, capacity_record)
+                elif hasattr(self.backend, 'backtest_capacity'):
+                    # The backend checks current queue capacity under the launch lock.
+                    capacity = 1
                 else:
-                    local = copy.deepcopy(record)
-                    local['settings']['execution'] = 'cpu'
-                    local['initial_config'].setdefault('optimize', {})['n_cpus'] = 1
-                    capacity = await owned_thread(self.backend.capacity, local)
+                    capacity = await owned_thread(self.backend.capacity, record)
                 if capacity > 0:
                     try:
-                        state = await owned_thread(self.backend.start, await owned_thread(self._read_execution, record['owner'], record['id']), job)
+                        async with gate or nullcontext():
+                            latest = await owned_thread(read, record['owner'], record['id'])
+                            if latest['status'] not in ACTIVE or latest['control_generation'] != record['control_generation']:
+                                return latest
+                            state = await owned_thread(self.backend.start, latest, job)
                     except Exception as exc:
                         from fastapi import HTTPException
-                        current = await owned_thread(self._read_execution, record['owner'], record['id'])
+                        current = await owned_thread(read, record['owner'], record['id'])
                         if current['status'] not in ACTIVE:
                             return current
                         if isinstance(exc, HTTPException) and exc.status_code == 409:
@@ -1492,6 +1550,9 @@ class LoopController:
                             await owned_thread(self.store.update, record['owner'], record['id'], lambda row: row.update(repair_error=str(exc)[:1000]))
                         else:
                             raise
+            if job['kind'] != 'optimizer':
+                source = state.get('source') or {}
+                started_at = source.get('started_at') or started_at
             def synced(row):
                 target = next(item for item in row['jobs'] if item['operation'] == job['operation'])
                 target['status'] = state['status']
@@ -1514,7 +1575,9 @@ class LoopController:
                 elif state['status'] == 'running' and state['started']:
                     target['run_started_at'] = (state.get('source') or {}).get('started_at') or time.time()
                 if state['status'] in JOB_FINISHED and not target.get('ended_at'):
-                    target['ended_at'] = time.time()
+                    now = time.time()
+                    end = source.get('completed_at') if job['kind'] != 'optimizer' else None
+                    target['ended_at'] = end if type(end) in (int, float) and (started_at or 0) <= end <= now else now
                 native_error = state.get('error') or (state.get('source') or {}).get('error')
                 if native_error:
                     target['error'] = str(native_error)[:1000]

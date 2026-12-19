@@ -1,4 +1,4 @@
-"""PB9 start-date suggestions respect local BTC bounds without acquiring history."""
+"""PB9 date suggestions require local BTC bounds only for native collateral policy."""
 import asyncio
 import copy
 from contextlib import contextmanager
@@ -82,21 +82,39 @@ def reader(tmp_path, monkeypatch):
         assert offline and timeframe == '1m'
         return local.get((exchange, False))
 
+    def scenarios(backtest, *, base_exchanges):
+        """Expose native-shaped scenarios without importing a bot runtime."""
+        return [SimpleNamespace(exchanges=item.get('exchanges') or base_exchanges,
+                                overrides=item.get('overrides') or {})
+                for item in backtest.get('scenarios', [])], {}
+
+    def apply_overrides(config, overrides):
+        """Record native delegation using a minimal dotted-path fixture writer."""
+        for path, value in overrides.items():
+            target = config
+            parts = path.split('.')
+            for key in parts[:-1]:
+                target = target.setdefault(key, {})
+            target[parts[-1]] = copy.deepcopy(value)
+
     monkeypatch.setattr(probe, '_source_btc_bounds', source_bounds)
     modules = {'simulation_data_policy': policy, 'HLCVManager': Manager,
                'OhlcvCatalog': lambda path: SimpleNamespace(get_symbol_bounds=catalog_bounds),
                'to_ccxt_exchange_id': lambda ex: 'binanceusdm' if ex == 'binance' else ex,
                'to_standard_exchange_name': lambda ex: ex,
-               'ts_to_date': date_string, 'date_to_ts': stamp, 'OfflineDataError': RuntimeError}
+               'ts_to_date': date_string, 'date_to_ts': stamp, 'OfflineDataError': RuntimeError,
+               'requires_btc_collateral': lambda cfg: cfg['backtest']['btc_collateral_target_ratio'] > 0,
+               'build_scenarios': scenarios, 'apply_scenario_overrides': apply_overrides}
     options = _build_start_date_options(
         {'OLD': [{'requested_exchange': 'bybit', '_available_start_ts': stamp('2016-01-01')}],
          'NEW': [{'requested_exchange': 'bybit', '_available_start_ts': stamp('2024-01-01')}]},
         ['OLD', 'NEW'], ['bybit'], 60, stamp('2025-01-01'), date_string)
 
-    def run(*, source=True, offline_mode=False, exchanges=None, scenarios=None, warmup=60, end='2025-01-01'):
+    def run(*, source=True, offline_mode=False, exchanges=None, scenarios=None, warmup=60, end='2025-01-01', collateral=0.5):
         """Run the real constraint over an unchanged shared 1st/All result."""
         config = {'backtest': {'exchanges': exchanges or ['bybit'], 'offline': offline_mode,
-                              'ohlcv_source_dir': str(tmp_path / 'source') if source else ''}}
+                              'ohlcv_source_dir': str(tmp_path / 'source') if source else '',
+                              'btc_collateral_target_ratio': collateral}}
         if scenarios is not None:
             config['backtest'].update(suite_enabled=True, scenarios=scenarios)
         before = copy.deepcopy(options)
@@ -108,7 +126,72 @@ def reader(tmp_path, monkeypatch):
         assert catalog_path.read_bytes() == b'untouched catalog'
         return result
 
-    return SimpleNamespace(local=local, run=run, options=options, calls=calls)
+    return SimpleNamespace(local=local, run=run, options=options, calls=calls, modules=modules)
+
+
+@pytest.mark.parametrize('source', [False, True])
+@pytest.mark.parametrize('offline_mode', [False, True])
+def test_usd_only_dates_do_not_read_or_require_optional_btc(reader, source, offline_mode):
+    """Zero native collateral retains trading dates even with no local BTC history."""
+    result = reader.run(source=source, offline_mode=offline_mode, collateral=0)
+    assert result['earliest'] == reader.options['earliest']
+    assert result['all_markets'] == reader.options['all_markets']
+    assert result['btc_reference']['required'] is False
+    assert result['btc_reference']['available'] is None
+    assert reader.calls == []
+
+
+def test_optional_btc_does_not_make_missing_trading_dates_available(reader):
+    """Removing an optional reference guard never fabricates a valid trading window."""
+    reader.options['earliest'].update(available=False, start_date=None)
+    result = reader.run(collateral=0)
+    assert result['earliest'] == reader.options['earliest']
+    assert result['earliest']['available'] is False
+    assert reader.calls == []
+
+
+def test_old_native_runtime_without_optional_policy_keeps_strict_guard(reader):
+    """Unrecognized native capability cannot authorize bypassing BTC checks."""
+    reader.modules.pop('requires_btc_collateral')
+    result = reader.run(collateral=0)
+    assert result['btc_reference']['required'] is True
+    assert not result['earliest']['available']
+    assert reader.calls
+
+
+def test_usd_only_suite_scenarios_do_not_require_btc(reader):
+    """Native applied USD-only scenarios retain valid trading dates without BTC reads."""
+    result = reader.run(collateral=0, scenarios=[{'exchanges': ['hyperliquid']},
+        {'overrides': {'backtest.btc_collateral_target_ratio': 0}}])
+    assert result['earliest'] == reader.options['earliest']
+    assert result['btc_reference']['required'] is False
+    assert reader.calls == []
+
+
+@pytest.mark.parametrize('overrides', [
+    {'backtest.btc_collateral_target_ratio': 0.5},
+    {'backtest': {'btc_collateral_target_ratio': 0.5}},
+])
+def test_btc_funded_scenario_requires_only_its_native_dataset(reader, overrides):
+    """A BTC-funded scenario cannot borrow an optional dataset or require unrelated ones."""
+    scenarios = [{'exchanges': ['hyperliquid'], 'overrides': overrides},
+                 {'exchanges': ['gateio']}]
+    blocked = reader.run(collateral=0, scenarios=scenarios)
+    assert not blocked['earliest']['available']
+    reader.local['hyperliquid', True] = (stamp('2019-09-08'), stamp('2025-01-01'))
+    result = reader.run(collateral=0, scenarios=scenarios)
+    assert result['earliest']['start_date'] == '2019-09-09'
+    assert result['btc_reference']['required'] is True
+    assert not any(exchange in {'bybit', 'gateio'} for exchange, _ in reader.calls)
+
+
+def test_optional_scenario_does_not_add_a_reference_requirement(reader):
+    """A USD-only scenario remains optional even when the base uses BTC collateral."""
+    reader.local['bybit', True] = (stamp('2019-09-08'), stamp('2025-01-01'))
+    result = reader.run(scenarios=[{'exchanges': ['hyperliquid'],
+        'overrides': {'backtest.btc_collateral_target_ratio': 0}}])
+    assert result['earliest']['start_date'] == '2019-09-09'
+    assert not any(exchange == 'hyperliquid' for exchange, _ in reader.calls)
 
 
 @pytest.mark.parametrize('source', [False, True])

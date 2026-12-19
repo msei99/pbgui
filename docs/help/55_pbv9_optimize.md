@@ -130,6 +130,41 @@ keeps the saved form. Use the selector next to each field to change the form.
 empty side is saved as an explicit empty override, so it differs from Inherit.
 With Long/Short, set a side to **Not set** to omit it.
 
+### Scenario Generator
+
+Suite Mode uses the shared window editor, titled **PB9 Scenario Editor**. While
+Suite Mode is off, stored example scenarios are inactive and are not drawn as
+training windows. Their definitions remain unchanged, including when opening
+an archived result. **Generate windows** only creates a preview; **Check & Apply
+windows** enables Suite Mode and replaces its scenarios with that plan.
+
+New previews use 90-day windows with a 90-day stride, so windows do not overlap.
+**Stride days** is the distance between consecutive window starts. Overlapping
+**Rolling Windows** require **Allow overlapping training windows (Rolling
+Windows only)**; the editor then reports how many days consecutive windows
+share. **Windows + Holdouts** keeps stride at least equal to window length;
+**Sweep Cycles** additionally includes cooldown days. Old 90/30 settings are
+raised to 90/90 when overlap is not enabled. Existing visual windows change
+only when you generate a new preview, and Save/Queue remain separate actions.
+
+Use **Distribution** to place windows across the complete date range:
+
+- **End aligned (fixed stride)** retains the existing layout with Holdouts last.
+- **Evenly spaced (keep length)** preserves Window days, using equally sized
+  gaps (rounding by one day). A single window is centered. Reduce length/count
+  if the requested non-overlapping windows do not fit.
+- **Full range (equal windows)** covers every day exactly once. Training and
+  Holdout counts determine window lengths, differing by at most one day.
+  Window days and Stride days are calculated automatically.
+
+**Holdout placement → At end (default)** places all Holdouts after all training
+windows in every layout. With four training windows and one Holdout, the Holdout
+is the fifth window, including in Full range. **Distributed** is an explicit
+alternative for even spacing and full-range layouts and is not chronological
+walk-forward validation. Holdouts remain excluded from optimization. Sweep Cycles remains sequential.
+Choose the distribution, then **Generate windows** and inspect the preview
+before **Check & Apply windows**. The layout survives Apply and reload.
+
 ## Metric reference
 
 This reference covers the current **27 native selectors**: 26 quantities, with
@@ -288,7 +323,7 @@ Offline mode requires complete local candles and public market metadata.
 Coin pickers and side JSON stay synchronized; if you change the configuration
 while a lookup is running, its older result is not applied.
 
-Both date suggestions include the locally available BTC reference and native warmup, even when BTC is not a trading coin. The check uses catalog bounds or at most two boundary-day files per venue, with no downloads or full-history scan. If local BTC history does not reach the configured end date, acquire it in Market Data and retry. Internal gaps still require OHLCV Readiness. **1st** retains the earliest-trading-market behavior; later-listed coins do not all need to exist at that date. PB8 lookup is unchanged.
+Both date suggestions follow the installed native BTC collateral policy. With **btc_collateral_target_ratio = 0**, missing optional BTC reference history does not block USD-only trading-date suggestions. Native Suite overrides determine which datasets still require BTC. Required BTC references include native warmup and must reach the configured end date; the check uses catalog bounds or at most two boundary-day files per venue, with no downloads or full-history scan. Older runtimes without an explicit optional-reference policy retain the strict check. Trading-coin data and internal gaps still require OHLCV Readiness and native validation. **1st** retains the earliest-trading-market behavior; later-listed coins do not all need to exist at that date. PB8 lookup and cloud-export readiness requirements are unchanged.
 
 Cloud editor validation runs one request at a time. Intermediate edits are superseded; **Save & Queue** shares an in-flight check of the same captured config or waits to check its latest captured config. PB9 cloud validation can wait up to 20 seconds for a native slot, with a bounded waiting queue and unchanged worker limits. Cancellation and a pending API restart stop waiting admission; dispatched save/queue operations are never retried automatically.
 
@@ -684,6 +719,8 @@ Readiness checks **BTC reference** candles on every selected exchange for cloud 
 Wait for PB9 installation and Coin Data market discovery to finish. Market metadata and candle history are separate prerequisites. Resolver failures distinguish missing metadata, unavailable runtime and native resolver failures; stage/category diagnostics do not expose configuration contents.
 
 ## Loop reports and backtest comparison
+
+Local AI Loop comparisons use the CPU limit in the corresponding Backtest Queue. With a limit of 8 and 3 shared backtest slots already occupied, up to 5 comparisons can start. The optimizer's parallel setting does not limit these backtests. Queue autostart applies to ordinary queued jobs. An active Loop schedules its own comparisons. **Wait** includes preparation and waiting for a free slot. **Run** measures elapsed time from process launch, including startup and data loading.
 
 Open a Loop's **Open** window. **Changes** is available for the whole Loop as
 well as individual rounds. Select a round and compare its optimizer variant

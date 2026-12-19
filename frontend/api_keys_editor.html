@@ -2889,8 +2889,8 @@
                 html += "<td><code>" + escapeHtml(c.key) + "</code></td>";
                 html += '<td><input type="text" class="comment-val" data-key="' + escapeAttr(c.key) + '" value="' + escapeAttr(c.value) + '" style="width:100%;background:#0e1117;border:1px solid #2d3748;border-radius:4px;padding:6px 8px;color:#fafafa;font-size:var(--fs-sm);" /></td>';
                 html += "<td>";
-                html += '<button class="btn btn-sm btn-primary" onclick="updateComment(\'' + escapeAttr(c.key) + '\')">Save</button> ';
-                html += '<button class="btn btn-sm btn-danger" onclick="deleteComment(\'' + escapeAttr(c.key) + '\')">Delete</button>';
+                html += '<button class="btn btn-sm btn-primary" onclick="updateComment(this.closest(\'tr\').querySelector(\'.comment-val\'))">Save</button> ';
+                html += '<button class="btn btn-sm btn-danger" onclick="deleteComment(this.closest(\'tr\').querySelector(\'.comment-val\').dataset.key)">Delete</button>';
                 html += "</td>";
                 html += "</tr>";
             }
@@ -2928,9 +2928,8 @@
         }
     }
 
-    async function updateComment(key) {
-        const input = document.querySelector('.comment-val[data-key="' + key + '"]');
-        if (!input) return;
+    async function updateComment(input) {
+        const key = input.dataset.key;
         try {
             await apiFetch("/comments/list/" + encodeURIComponent(key), {
                 method: "PUT",

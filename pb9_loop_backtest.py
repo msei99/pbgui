@@ -68,6 +68,8 @@ class NativeBacktestLoopAPI:
             config = copy.deepcopy(config)
             config['backtest']['ohlcv_source_dir'] = module._pbgui_data_path()
             body = {**body, 'config': config}
+        if body.get('queue_by_operation'):
+            return module._enqueue_loop(body, PB9CancelSignal(), body['loop_identity'])
         return module._enqueue(body, PB9CancelSignal(), loop_identity=body.get('loop_identity'))
 
     def _queue_status(self, record):

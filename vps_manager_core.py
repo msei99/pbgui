@@ -1,4 +1,5 @@
 import glob
+import ipaddress
 import json
 import os
 import platform
@@ -8,7 +9,7 @@ import socket
 import subprocess
 import sys
 from datetime import datetime
-from pathlib import Path, PurePath
+from pathlib import Path, PurePath, PurePosixPath
 
 import ansible_runner
 import getpass
@@ -24,6 +25,36 @@ from vps_inventory_store import delete_inventory_path, mutate_inventory_json, wr
 
 PBGDIR = Path(__file__).resolve().parent
 SERVICE = "VPSManager"
+
+
+MASTER_COMMANDS = frozenset({
+    "master-install-rustup", "master-reboot", "master-switch-pb7-branch",
+    "master-switch-pbgui-branch", "master-update-linux", "master-update-pb",
+    "master-update-pb7", "master-update-pb8", "master-update-pb9",
+    "master-update-pbgui", "master-update-pbgui-pb8",
+})
+VPS_COMMANDS = frozenset({
+    "vps-cleanup", "vps-migrate-systemd", "vps-purge-install", "vps-reboot",
+    "vps-switch-pb7-branch", "vps-switch-pbgui-branch", "vps-update",
+    "vps-update-pb", "vps-update-pb7", "vps-update-pb8", "vps-update-pb9",
+    "vps-update-pbgui", "vps-update-pbgui-pb8",
+})
+# Only internal config, deployment and remote-master routing may add these.
+VPS_RUNNER_COMMANDS = VPS_COMMANDS | {
+    "vps-apply-config", "vps-deploy-logging", "vps-update-pb7-pb8",
+    "vps-update-pbgui-pb7-pb8", "vps-update-runtime", "vps-update-pbgui-runtime",
+    "master-update-pb", "master-update-pbgui", "master-update-pbgui-pb8", "master-update-pb9",
+}
+
+
+def _playbook_path(command: str, allowed: frozenset[str]) -> str:
+    """Bind the accepted action to one project playbook before changing task state."""
+    if not isinstance(command, str) or command not in allowed:
+        raise ValueError("Unsupported playbook command.")
+    path = Path(PBGDIR) / f"{command}.yml"
+    if path.is_symlink():
+        raise ValueError("Playbook must not be a symbolic link.")
+    return str(path)
 
 
 def _runtime_profile_after_update(profile: str, command: str) -> str:
@@ -206,19 +237,110 @@ def _coerce_bool(value) -> bool:
     return str(value).strip().lower() in {"1", "true", "yes", "on"}
 
 
-def _install_dir_from_remote_pbgui_dir(remote_pbgui_dir: str | None, vps_user: str | None = None) -> str:
-    raw = str(remote_pbgui_dir or "").strip().rstrip("/")
-    home = f"/home/{vps_user}" if vps_user else str(Path.home())
-    if not raw:
-        return f"{home}/software"
+SAFE_VPS_INSTALL_PATH_RE = re.compile(r"[A-Za-z0-9._~/-]+")
+
+
+def _valid_ipv4_or_cidr(value: str) -> bool:
+    """Only allow individual IPv4 addresses or numeric IPv4 CIDR prefixes."""
+    if not isinstance(value, str) or not re.fullmatch(r"[0-9.]+(?:/[0-9]{1,2})?", value):
+        return False
+    try:
+        ipaddress.IPv4Network(value, strict=False)
+    except ValueError:
+        return False
+    return True
+
+
+def _validated_firewall(enabled, port, sources) -> tuple[bool, int, str]:
+    """Validate the complete rule set before replacing any existing firewall field."""
+    if isinstance(enabled, str) and enabled.lower() in {"true", "false", "yes", "no", "on", "off", "1", "0"}:
+        enabled = _coerce_bool(enabled)
+    if type(enabled) is not bool:
+        raise ValueError("Invalid firewall enabled flag.")
+    if isinstance(port, str) and re.fullmatch(r"[0-9]{1,5}", port):
+        port = int(port)
+    if type(port) is not int or not 1 <= port <= 65535:
+        raise ValueError("Invalid firewall SSH port.")
+    if isinstance(sources, str):
+        sources = sources.split(",") if sources else []
+    if not isinstance(sources, list):
+        raise ValueError("Invalid firewall SSH source list.")
+    validated = []
+    for item in sources:
+        if not isinstance(item, str) or not _valid_ipv4_or_cidr(item.strip(" ")):
+            raise ValueError("Invalid firewall SSH source. Expected an IPv4 address or CIDR network.")
+        validated.append(item.strip(" "))
+    return enabled, port, ",".join(validated)
+
+
+def _normalize_vps_install_dir(value: str | None, vps_user: str | None) -> str:
+    """Accept absolute install paths or expand a home-relative path."""
+    if value is None or value == "":
+        return ""
+    if not isinstance(value, str) or any(ord(ch) < 32 or ord(ch) == 127 for ch in value):
+        raise ValueError("Install path contains invalid characters.")
+    raw = value.strip().rstrip("/")
+    if not raw or raw.startswith("//"):
+        raise ValueError("Invalid install path.")
+    user = str(vps_user or "").strip()
+    home = f"/home/{user}" if user else str(Path.home())
     if raw.startswith("~/"):
-        raw = raw[2:]
-    if raw.startswith("/"):
-        return str(PurePath(raw).parent)
-    if "/" in raw:
-        parent = raw.rsplit("/", 1)[0]
-        return f"{home}/{parent}" if parent else home
-    return home
+        raw = f"{home}/{raw[2:]}"
+    elif not raw.startswith("/"):
+        raise ValueError("Install path must be absolute or start with '~/'.")
+    if not SAFE_VPS_INSTALL_PATH_RE.fullmatch(raw):
+        raise ValueError("Install path may only contain letters, numbers, '/', '.', '_', '-' and '~'.")
+    if "." in raw.split("/") or ".." in raw.split("/"):
+        raise ValueError("Install path cannot contain '.' or '..' path segments.")
+    path = PurePosixPath(raw)
+    normalized = str(path)
+    if normalized == "/":
+        raise ValueError("Install path cannot be '/'.")
+    return normalized
+
+
+def _install_dir_from_remote_pbgui_dir(remote_pbgui_dir: str | None, vps_user: str | None = None) -> str:
+    """Validate the full remote path before deriving the Ansible install directory."""
+    if vps_user and (not isinstance(vps_user, str) or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", vps_user)):
+        raise ValueError("Invalid VPS user.")
+    if remote_pbgui_dir is None or remote_pbgui_dir == "":
+        remote_pbgui_dir = "software/pbgui"
+    if not isinstance(remote_pbgui_dir, str):
+        raise ValueError("Invalid remote PBGui directory.")
+    if not remote_pbgui_dir.startswith(("/", "~/")):
+        remote_pbgui_dir = "~/" + remote_pbgui_dir
+    directory = _normalize_vps_install_dir(remote_pbgui_dir, vps_user)
+    return _normalize_vps_install_dir(str(PurePosixPath(directory).parent), vps_user)
+
+
+def _reject_ansible_templates(value) -> None:
+    """Keep template syntax out of runner input, including nested overrides and keys."""
+    if isinstance(value, str):
+        if any(marker in value for marker in ("{{", "{%", "{#")):
+            raise ValueError("VPS playbook input contains template syntax.")
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            _reject_ansible_templates(key)
+            _reject_ansible_templates(item)
+    elif isinstance(value, (list, tuple)):
+        for item in value:
+            _reject_ansible_templates(item)
+
+
+def _validated_vps_vars(values: dict) -> dict:
+    """Check the final merged variables before creating logs or starting a task."""
+    _reject_ansible_templates(values)
+    if "firewall_ssh_ips" in values:
+        enabled, port, sources = _validated_firewall(
+            values["firewall"], values["firewall_ssh_port"], values["firewall_ssh_ips"]
+        )
+        values.update(firewall=enabled, firewall_ssh_port=port, firewall_ssh_ips=sources.split(",") if sources else [])
+    if "install_dir" in values:
+        directory = _normalize_vps_install_dir(values["install_dir"], values["user"])
+        if not directory:
+            raise ValueError("Missing VPS install directory.")
+        values["install_dir"] = directory
+    return values
 
 
 def _task_log_path(base_dir: Path, task_name: str | None, fallback: str) -> Path:
@@ -424,6 +546,7 @@ class VPS:
         if "private_key_file" in config:
             self.private_key_file = config["private_key_file"]
         if "remote_pbgui_dir" in config:
+            _install_dir_from_remote_pbgui_dir(config["remote_pbgui_dir"], self.user)
             self.remote_pbgui_dir = config["remote_pbgui_dir"]
         if str(config.get("runtime_profile") or "").strip().lower() in RUNTIME_PROFILES:
             self.runtime_profile = str(config["runtime_profile"]).strip().lower()
@@ -488,26 +611,24 @@ class VPS:
         target = f"{self.user}@{self.hostname}"
         _log(SERVICE, f"Installing SSH key to {target}...", level="INFO")
         try:
-            result = subprocess.run(
-                [
-                    "sshpass",
-                    "-p",
-                    self.user_pw,
-                    "ssh-copy-id",
-                    "-o",
-                    "StrictHostKeyChecking=yes",
-                    target,
-                ],
-                capture_output=True,
-                text=True,
-            )
+            # Pass the password through a dedicated descriptor, never argv or the environment.
+            password = (self.user_pw + "\n").encode("utf-8")
+            read_fd, write_fd = os.pipe()
+            try:
+                with os.fdopen(write_fd, "wb") as writer:
+                    if len(password) > os.fpathconf(write_fd, "PC_PIPE_BUF"):
+                        raise ValueError("SSH password exceeds pipe limit")
+                    writer.write(password)
+                result = subprocess.run(
+                    ["sshpass", "-d", str(read_fd), "ssh-copy-id", "-o", "StrictHostKeyChecking=yes", target],
+                    pass_fds=(read_fd,), capture_output=True, text=True,
+                )
+            finally:
+                os.close(read_fd)
             if result.returncode == 0:
                 _log(SERVICE, f"SSH key successfully installed to {target}", level="INFO")
             else:
-                _log(SERVICE,
-                    f"Failed to install SSH key. Output:\n{result.stdout}\n{result.stderr}",
-                    level="WARNING",
-                )
+                _log(SERVICE, f"Failed to install SSH key (exit {result.returncode}).", level="WARNING")
         except FileNotFoundError:
             _log(SERVICE, "ssh-copy-id or sshpass is not installed on this machine.", level="ERROR")
         except Exception as exc:
@@ -765,14 +886,13 @@ PY"""
             matching_rules = [item for item in rules if item[0] == preferred_port] or rules
             if matching_rules:
                 detected_port = matching_rules[0][0]
-                self.firewall_ssh_port = detected_port
             for port, source in matching_rules:
                 if detected_port is not None and port != detected_port:
                     continue
                 source_lower = source.lower()
                 if "(v6)" in source_lower:
                     continue
-                if source_lower.startswith("anywhere") or source_lower == "0.0.0.0/0":
+                if source_lower == "anywhere" or source_lower == "0.0.0.0/0":
                     allowed_ips = []
                     _log(SERVICE, "SSH is open to any IP!", level="WARNING")
                     break
@@ -780,7 +900,13 @@ PY"""
                 if ip and ip not in allowed_ips:
                     allowed_ips.append(ip)
 
+            _, self.firewall_ssh_port, _ = _validated_firewall(
+                fw_enabled, detected_port if detected_port is not None else self.firewall_ssh_port, allowed_ips
+            )
             _log(SERVICE, f"Firewall enabled: {fw_enabled}, SSH port: {self.firewall_ssh_port}, Allowed SSH IPs: {allowed_ips}", level="INFO")
+        except ValueError:
+            _log(SERVICE, "Rejected invalid UFW settings.", level="WARNING")
+            raise
         except paramiko.AuthenticationException:
             _log(SERVICE, f"SSH authentication failed for {self.user}@{self.ip}.", level="ERROR")
         except (paramiko.SSHException, socket.timeout) as exc:
@@ -1104,6 +1230,18 @@ class VPSManager:
         return VPS()
 
     def init_vps(self, vps: VPS, debug=False, auto_setup=False):
+        ansible_extravars = _validated_vps_vars({
+            "hostname": vps.hostname,
+            "ip": vps.ip,
+            "initial_root_pw": vps.initial_root_pw if vps.init_methode == "root" else vps.user_sudo_pw if vps.init_methode == "password" else "",
+            "init_user": vps.private_key_user if vps.init_methode == "private_key" else vps.user_sudo if vps.init_methode == "password" else "root",
+            "privatel_key_file": vps.private_key_file,
+            "root_pw": vps.root_pw,
+            "user": vps.user,
+            "user_pw": vps.user_pw,
+            "remove_user": vps.remove_user,
+            "debug": debug,
+        })
         vps.command = "vps-init"
         vps.command_text = "Initialize"
         vps.init_status = "starting"
@@ -1131,18 +1269,7 @@ class VPSManager:
             ansible_runner.run_async(
                 playbook=str(PurePath(f"{PBGDIR}/vps-init.yml")),
                 inventory=vps.hostname,
-                extravars={
-                    "hostname": vps.hostname,
-                    "ip": vps.ip,
-                    "initial_root_pw": vps.initial_root_pw if vps.init_methode == "root" else vps.user_sudo_pw if vps.init_methode == "password" else "",
-                    "init_user": vps.private_key_user if vps.init_methode == "private_key" else vps.user_sudo if vps.init_methode == "password" else "root",
-                    "privatel_key_file": vps.private_key_file,
-                    "root_pw": vps.root_pw,
-                    "user": vps.user,
-                    "user_pw": vps.user_pw,
-                    "remove_user": vps.remove_user,
-                    "debug": debug,
-                },
+                extravars=ansible_extravars,
                 quiet=True,
                 envvars=_ansible_envvars(),
                 tags=tags,
@@ -1157,6 +1284,24 @@ class VPSManager:
             raise
 
     def setup_vps(self, vps: VPS, debug=False, extra_vars=None):
+        ansible_extravars = {
+            "hostname": vps.hostname,
+            "user": vps.user,
+            "user_pw": vps.user_pw,
+            "swap_size": vps.swap,
+            "firewall": vps.firewall,
+            "firewall_ssh_port": vps.firewall_ssh_port,
+            "firewall_ssh_ips": vps.firewall_ssh_ips,
+            "debug": debug,
+            "install_dir": _install_dir_from_remote_pbgui_dir(vps.remote_pbgui_dir, vps.user),
+            "vps_logging_services": [],
+            "runtime_profile": vps.runtime_profile,
+        }
+        ansible_extravars.update(_cluster_sync_extra_vars())
+        if extra_vars:
+            ansible_extravars.update(extra_vars)
+        _validated_vps_vars(ansible_extravars)
+
         vps.command = "vps-setup"
         vps.command_text = "Setup VPS"
         vps.setup_status = "starting"
@@ -1170,23 +1315,6 @@ class VPSManager:
         else:
             tags = None
             verbosity = 1
-        ansible_extravars = {
-            "hostname": vps.hostname,
-            "user": vps.user,
-            "user_pw": vps.user_pw,
-            "swap_size": vps.swap,
-            "firewall": vps.firewall,
-            "firewall_ssh_port": vps.firewall_ssh_port,
-            "firewall_ssh_ips": vps.firewall_ssh_ips.split(","),
-            "debug": debug,
-            "install_dir": _install_dir_from_remote_pbgui_dir(vps.remote_pbgui_dir, vps.user),
-            "vps_logging_services": [],
-            "runtime_profile": vps.runtime_profile,
-        }
-        ansible_extravars.update(_cluster_sync_extra_vars())
-        if extra_vars:
-            ansible_extravars.update(extra_vars)
-
         try:
             ansible_runner.run_async(
                 playbook=str(PurePath(f"{PBGDIR}/vps-setup.yml")),
@@ -1206,11 +1334,35 @@ class VPSManager:
             raise
 
     def update_vps(self, vps: VPS, debug=False, extra_vars=None, command=None, command_text=None):
-        if command is not None:
-            vps.command = command
+        accepted_command = command if command is not None else vps.command
+        playbook = _playbook_path(accepted_command, VPS_RUNNER_COMMANDS)
+        ansible_extravars = {
+            "hostname": vps.hostname,
+            "user": vps.user,
+            "user_pw": vps.user_pw,
+            "swap_size": vps.swap,
+            "firewall": vps.firewall,
+            "firewall_ssh_port": vps.firewall_ssh_port,
+            "firewall_ssh_ips": vps.firewall_ssh_ips,
+            "reboot": vps.reboot,
+            "debug": debug,
+            "install_dir": _install_dir_from_remote_pbgui_dir(vps.remote_pbgui_dir, vps.user),
+        }
+        if _command_updates_pbgui(accepted_command):
+            ansible_extravars.update(_cluster_sync_extra_vars())
+        if extra_vars:
+            ansible_extravars.update(extra_vars)
+
+        reboot_requested = _coerce_bool(
+            ansible_extravars.get("reboot_requested", ansible_extravars.get("reboot"))
+        )
+        ansible_extravars["reboot"] = reboot_requested
+        ansible_extravars["reboot_requested"] = reboot_requested
+        _validated_vps_vars(ansible_extravars)
+
+        vps.command = accepted_command
         if command_text is not None:
             vps.command_text = command_text
-        accepted_command = vps.command
         vps.update_status = "starting"
         vps.last_update = None
         vps.command_run_id = f"run-{int(datetime.now().timestamp() * 1000)}"
@@ -1227,32 +1379,9 @@ class VPSManager:
             tags = None
             verbosity = 1
 
-        ansible_extravars = {
-            "hostname": vps.hostname,
-            "user": vps.user,
-            "user_pw": vps.user_pw,
-            "swap_size": vps.swap,
-            "firewall": vps.firewall,
-            "firewall_ssh_port": vps.firewall_ssh_port,
-            "firewall_ssh_ips": vps.firewall_ssh_ips.split(","),
-            "reboot": vps.reboot,
-            "debug": debug,
-            "install_dir": _install_dir_from_remote_pbgui_dir(vps.remote_pbgui_dir, vps.user),
-        }
-        if _command_updates_pbgui(accepted_command):
-            ansible_extravars.update(_cluster_sync_extra_vars())
-        if extra_vars:
-            ansible_extravars.update(extra_vars)
-
-        reboot_requested = _coerce_bool(
-            ansible_extravars.get("reboot_requested", ansible_extravars.get("reboot"))
-        )
-        ansible_extravars["reboot"] = reboot_requested
-        ansible_extravars["reboot_requested"] = reboot_requested
-
         try:
             ansible_runner.run_async(
-                playbook=str(PurePath(f"{PBGDIR}/{accepted_command}.yml")),
+                playbook=playbook,
                 inventory=vps.hostname,
                 extravars=ansible_extravars,
                 quiet=True,
@@ -1278,6 +1407,15 @@ class VPSManager:
             raise
 
     def fetch_log(self, vps: VPS, debug=False):
+        playbook = _playbook_path("vps-fetch-logfile", frozenset({"vps-fetch-logfile"}))
+        ansible_extravars = _validated_vps_vars({
+            "hostname": vps.hostname,
+            "user": vps.user,
+            "vps_dir": str(vps.path) + "/" + str(PurePath(vps.logfilename).parent),
+            "logfile": vps.logfilename,
+            "debug": debug,
+            "install_dir": _install_dir_from_remote_pbgui_dir(vps.remote_pbgui_dir, vps.user),
+        })
         vps.save()
         vps.privat_data_dir = _prepare_runner_private_data_dir(vps.path)
         if debug:
@@ -1288,16 +1426,9 @@ class VPSManager:
             verbosity = 1
         try:
             ansible_runner.run(
-                playbook=str(PurePath(f"{PBGDIR}/{vps.command}.yml")),
+                playbook=playbook,
                 inventory=vps.hostname,
-                extravars={
-                    "hostname": vps.hostname,
-                    "user": vps.user,
-                    "vps_dir": str(vps.path) + "/" + str(PurePath(vps.logfilename).parent),
-                    "logfile": vps.logfilename,
-                    "debug": debug,
-                    "install_dir": _install_dir_from_remote_pbgui_dir(vps.remote_pbgui_dir, vps.user),
-                },
+                extravars=ansible_extravars,
                 quiet=True,
                 envvars=_ansible_envvars(),
                 tags=tags,
@@ -1310,14 +1441,15 @@ class VPSManager:
             raise
 
     def update_master(self, debug=False, sudo_pw=None, extra_vars=None, command=None, command_text=None):
+        accepted_command = command if command is not None else self.command
+        playbook = _playbook_path(accepted_command, MASTER_COMMANDS)
+        _reject_ansible_templates(extra_vars)
         update_lease = acquire_master_update_lock(PBGDIR)
         try:
             self._master_update_lease = update_lease
-            if command is not None:
-                self.command = command
+            self.command = accepted_command
             if command_text is not None:
                 self.command_text = command_text
-            accepted_command = self.command
             self.update_status = "starting"
             self.privat_data_dir = Path(f"{PBGDIR}/data/vpsmanager/tmp")
             self.privat_data_dir.mkdir(parents=True, exist_ok=True)
@@ -1358,7 +1490,7 @@ class VPSManager:
                         self._master_update_lease = None
 
             ansible_runner.run_async(
-                playbook=str(PurePath(f"{PBGDIR}/{self.command}.yml")),
+                playbook=playbook,
                 extravars=ansible_extravars,
                 quiet=True,
                 envvars=_ansible_envvars(),

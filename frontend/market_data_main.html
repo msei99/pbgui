@@ -2977,7 +2977,12 @@
             </article>
 
             <article class="panel-card" id="settings-hyperliquid-aws" data-settings-subsection="aws" hidden>
-              <div class="eyebrow">AWS Settings (l2Book)</div>
+              <div class="panel-head">
+                <div class="eyebrow">AWS Settings (l2Book)</div>
+                <button class="btn small secondary" id="btn-test-aws" type="button" disabled>Test saved AWS profile</button>
+              </div>
+              <div class="note settings-inline-note" id="settings-aws-status"></div>
+              <div class="note settings-inline-note" id="settings-aws-result" role="status" hidden></div>
               <div class="settings-grid settings-grid-wide">
                 <label class="settings-field">
                   <span class="field-label">AWS profile name</span>
@@ -2986,14 +2991,14 @@
                 <label class="settings-field">
                   <span class="field-label">aws_access_key_id</span>
                   <div class="pw-wrap">
-                    <input id="settings-aws-access-key-id" type="password">
+                    <input id="settings-aws-access-key-id" type="password" autocomplete="new-password" placeholder="Leave blank to keep existing">
                     <button type="button" class="pw-eye-btn" onclick="togglePwVisible('settings-aws-access-key-id', this)" tabindex="-1">&#128065;</button>
                   </div>
                 </label>
                 <label class="settings-field">
                   <span class="field-label">aws_secret_access_key</span>
                   <div class="pw-wrap">
-                    <input id="settings-aws-secret-access-key" type="password">
+                    <input id="settings-aws-secret-access-key" type="password" autocomplete="new-password" placeholder="Leave blank to keep existing">
                     <button type="button" class="pw-eye-btn" onclick="togglePwVisible('settings-aws-secret-access-key', this)" tabindex="-1">&#128065;</button>
                   </div>
                 </label>
@@ -4896,6 +4901,7 @@
             settingsAuthLost = true;
             settingsSyncMessage('Authentication lost. Sign in again.');
             stopSettingsSync();
+            clearAwsInputs();
             clearTiingoRevealedToken();
           }
           if (!response.ok || !payload || payload.success === false) {
@@ -5624,6 +5630,71 @@
           btn.textContent = '\uD83D\uDC41';
         }
       };
+
+      var awsProbeController = null;
+
+      function resetAwsProbe() {
+        if (awsProbeController) awsProbeController.abort();
+        awsProbeController = null;
+        var result = document.getElementById('settings-aws-result');
+        result.hidden = true;
+        result.textContent = '';
+        var button = document.getElementById('btn-test-aws');
+        button.disabled = button.dataset.configured !== 'true';
+      }
+
+      async function testSavedAwsProfile() {
+        var button = document.getElementById('btn-test-aws');
+        if (button.disabled || settingsAuthLost || settingsPageLeft || uiState.contextExchange !== 'hyperliquid') return;
+        var controller = new AbortController();
+        awsProbeController = controller;
+        button.disabled = true;
+        var result = document.getElementById('settings-aws-result');
+        result.hidden = false;
+        result.textContent = 'Testing saved AWS profile…';
+        var timeout = setTimeout(function () { controller.abort(); }, 12000);
+        try {
+          var response = await fetchSettingsJson('/settings/hyperliquid/aws-probe', {
+            method: 'POST', signal: controller.signal
+          });
+          if (awsProbeController === controller) result.textContent = response.message;
+        } catch (error) {
+          if (awsProbeController === controller) {
+            result.textContent = controller.signal.aborted ? 'AWS test timed out.' : error.message;
+          }
+        } finally {
+          clearTimeout(timeout);
+          if (awsProbeController === controller) {
+            awsProbeController = null;
+            button.disabled = false;
+          }
+        }
+      }
+
+      function clearAwsInputs() {
+        resetAwsProbe();
+        ['settings-aws-access-key-id', 'settings-aws-secret-access-key'].forEach(function (id) {
+          var input = document.getElementById(id);
+          input.value = '';
+          input.type = 'password';
+          if (input.nextElementSibling) input.nextElementSibling.textContent = '👁';
+        });
+      }
+
+      function renderAwsStatus(settings) {
+        var status = settings.aws_credentials_configured;
+        var label = status == null ? 'Credential status unavailable' : status ? 'Credentials stored' : 'No complete key pair stored';
+        var button = document.getElementById('btn-test-aws');
+        var identity = JSON.stringify([settings.aws_profile, settings.aws_region, status, settings.aws_masked_key_id]);
+        if (button.dataset.identity !== identity) {
+          button.dataset.identity = identity;
+          button.dataset.configured = String(status === true);
+          resetAwsProbe();
+        }
+        var masked = settings.aws_masked_key_id ? ' (' + settings.aws_masked_key_id + ')' : '';
+        document.getElementById('settings-aws-status').textContent =
+          label + ' for profile ' + settings.aws_profile + masked + '. Enter both fields to set a new key pair.';
+      }
 
       function clearTiingoRevealedToken() {
         settingsState.tiingoRevealGeneration += 1;
@@ -7392,6 +7463,7 @@
           });
           if (!confirmed || requestId !== contextExchangeRequestId) return;
         }
+        resetAwsProbe();
         uiState.contextExchange = meta.key;
         if (typeof ohlcvEditorRequest !== 'undefined' && ohlcvEditorRequest) {
           var contextUrl = new URL(window.location.href);
@@ -7453,6 +7525,7 @@
           missingBox.textContent = '';
         }
 
+        clearAwsInputs();
         var isHyperliquid = payload.exchange === 'hyperliquid';
         document.getElementById('settings-hyperliquid-aws').hidden = !isHyperliquid;
         document.getElementById('settings-hyperliquid-archive').hidden = !isHyperliquid;
@@ -7463,8 +7536,7 @@
 
         if (isHyperliquid) {
           setFieldValue('settings-aws-profile', settings.aws_profile);
-          setFieldValue('settings-aws-access-key-id', settings.aws_access_key_id);
-          setFieldValue('settings-aws-secret-access-key', settings.aws_secret_access_key);
+          renderAwsStatus(settings);
           setFieldValue('settings-aws-region', settings.aws_region);
           setFieldValue('settings-scan-timeout', settings.l2book_scan_timeout_s);
           setFieldValue('settings-scan-workers', settings.l2book_scan_workers);
@@ -9133,6 +9205,7 @@
         settingsState.payload = previous;
         if (changed) renderCoinOptions();
         if (settingsState.exchange === 'hyperliquid') {
+          renderAwsStatus(settings);
           var profileId = String(settings.tiingo_profile_id || '');
           var configured = Boolean(settings.tiingo_configured);
           if (settingsState.tiingoProfileId !== profileId || settingsState.tiingoConfigured !== configured) {
@@ -9233,8 +9306,12 @@
 
         if (settingsState.exchange === 'hyperliquid') {
           request.settings.aws_profile = readFieldValue('settings-aws-profile') || 'pbgui-hyperliquid';
-          request.settings.aws_access_key_id = readFieldValue('settings-aws-access-key-id');
-          request.settings.aws_secret_access_key = readFieldValue('settings-aws-secret-access-key');
+          var accessKey = readFieldValue('settings-aws-access-key-id');
+          var secretKey = readFieldValue('settings-aws-secret-access-key');
+          if (accessKey || secretKey) {
+            request.settings.aws_access_key_id = accessKey;
+            request.settings.aws_secret_access_key = secretKey;
+          }
           request.settings.aws_region = readFieldValue('settings-aws-region');
           request.settings.l2book_scan_timeout_s = readNumberValue('settings-scan-timeout', 5.0, false);
           request.settings.l2book_scan_workers = readNumberValue('settings-scan-workers', 8, true);
@@ -9256,6 +9333,9 @@
         var savedExchange = settingsState.exchange;
         try {
           var savedRequest = collectSettingsRequest();
+          if (Boolean(savedRequest.settings.aws_access_key_id) !== Boolean(savedRequest.settings.aws_secret_access_key)) {
+            throw new Error('Enter both AWS keys or leave both fields blank.');
+          }
           var savedRevision = settingsSaveRevision;
           var savedEditRevision = settingsEditRevision;
           var result = await fetchSettingsJson('/settings/' + encodeURIComponent(savedExchange), {
@@ -9273,6 +9353,14 @@
               setSettingsBaseline();
             } else {
               applySettingsDynamicPayload(result.settings);
+              // A concurrent edit must not retain an already saved key pair in the baseline.
+              if (savedRequest.settings.aws_access_key_id &&
+                  readFieldValue('settings-aws-access-key-id') === savedRequest.settings.aws_access_key_id &&
+                  readFieldValue('settings-aws-secret-access-key') === savedRequest.settings.aws_secret_access_key) {
+                clearAwsInputs();
+              }
+              delete savedRequest.settings.aws_access_key_id;
+              delete savedRequest.settings.aws_secret_access_key;
               settingsState.baselineRequest = JSON.stringify(savedRequest);
               syncSettingsDirtyState();
             }
@@ -10036,6 +10124,7 @@
         document.getElementById('btn-save-settings-sidebar').addEventListener('click', function () {
           saveSettings();
         });
+        document.getElementById('btn-test-aws').addEventListener('click', testSavedAwsProfile);
         document.getElementById('btn-test-tiingo').addEventListener('click', function () {
           testTiingo();
         });
@@ -10081,6 +10170,7 @@
         updateTradfiActionButtons();
       }
 
+      window.addEventListener('pagehide', clearAwsInputs);
       window.addEventListener('pagehide', clearTiingoRevealedToken);
       window.addEventListener('pagehide', function () { settingsPageLeft = true; stopSettingsSync(); });
       window.addEventListener('pageshow', function () { settingsPageLeft = false; resumeSettingsSync(); });

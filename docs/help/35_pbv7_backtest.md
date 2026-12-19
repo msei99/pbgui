@@ -249,6 +249,8 @@ The date fields use the same visible calendar button and PBGui date picker as th
 
 Community and personal config archives stored as Git repositories. PBGui treats the archive selected as **My Archive** as writable. Other archives are read-only for content: you can browse, import, compare, re-backtest, and pull remote updates, but PBGui does not add, rename, delete, commit, or push their items. Pull is blocked before contacting the remote whenever a clone has local changes; push or otherwise resolve changes in **My Archive** first, while a dirty foreign clone remains untouched.
 
+The README preview supports Markdown links, images, tables and code. It displays HTML from the archive as text. Names and coin labels retain their quotation marks.
+
 ### Archive list view
 
 | Button | Action |
@@ -282,6 +284,9 @@ The **Backtests** tab has its own **Columns** picker. Its selection is stored se
 | **▶ Add to Run** | Create a live run |
 | **📈 Compare** | Add to comparison view |
 | **🧮 Balance** | Open the selected result in the Balance Calculator |
+| **⚡ Calc Balance** | Calculate balance inline from exactly one selected archive result |
+| **🧬 Optimize from Result** | Open exactly one selected result as an unsaved Optimize draft in its PB7, PB8 or PB9 generation, with Starting Seeds set to self |
+| **Refine Optimize Preset** | Preview and create a local Optimize preset using the selected result's PB7/PB8/PB9 generation; Back to Archive restores the source selection and filters |
 | **🧬 Score Preview** | Preview archive scoring without writing the archive |
 | **🗑 Delete Selected** | Remove selected results from **My Archive** only |
 

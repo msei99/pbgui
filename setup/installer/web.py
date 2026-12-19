@@ -2,17 +2,22 @@
 
 from __future__ import annotations
 
+import base64
+import hashlib
+import hmac
 import html
+import ipaddress
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import re
+import secrets
 import shutil
+import socket
 import subprocess
 from pathlib import Path
 import tempfile
 import threading
-import time
 import urllib.parse
 import webbrowser
 
@@ -29,7 +34,6 @@ from .core import (
     default_remote_install_dir,
     default_target_user,
     detect_public_ip,
-    generate_pbgui_password,
     inspect_local_master_install,
     local_prerequisite_status,
     run_local_master_install,
@@ -148,12 +152,13 @@ def _install_networkmanager_profile(job_id: str) -> dict:
     return {"connection": connection_name, "openvpn_cidr": openvpn_cidr, "output": output.strip()}
 
 
-def _new_job(payload: dict) -> str:
-    job_id = f"job-{int(time.time() * 1000)}"
+def _new_job(payload: dict, *, owner: str) -> str:
+    """Bind the job to the initiating browser before starting the worker."""
+    job_id = "job-" + secrets.token_hex(16)
     artifact_dir = Path(tempfile.mkdtemp(prefix="pbgui-installer-"))
     qr_capture: list[str] | None = None
     with _JOBS_LOCK:
-        _JOBS[job_id] = {"status": "running", "logs": [], "result": {}, "artifact_dir": str(artifact_dir)}
+        _JOBS[job_id] = {"owner": owner, "status": "running", "logs": [], "result": {}, "artifact_dir": str(artifact_dir)}
 
     def log(message: str) -> None:
         nonlocal qr_capture
@@ -217,9 +222,13 @@ def _new_job(payload: dict) -> str:
     return job_id
 
 
+def _script_json(value: object) -> str:
+    """Keep local defaults in their JSON literal inside the wizard script."""
+    return json.dumps(value).replace("<", "\\u003c")
+
+
 def _html() -> str:
     target_user = default_target_user()
-    pbgui_password = generate_pbgui_password()
     prereqs = local_prerequisite_status()
     initial_local_status = inspect_local_master_install(default_local_install_dir())
     maintenance_default = bool(initial_local_status.get("installed"))
@@ -295,7 +304,7 @@ def _html() -> str:
   <section class="panel">
     <h2 id="mode-title">Local Master Install</h2>
     <p class="recommendation remote-only">Recommended remote master VPS: <a href="https://aklam.io/CBA3zSaZ" target="_blank" rel="noopener noreferrer">IONOS VPS Linux M+</a> with 4 vCores CPU, 4 GB RAM, and 120 GB NVMe, or <a href="https://www.netcup.com/server/vps-lite?ref=390177" target="_blank" rel="noopener noreferrer">netcup VPS Lite 1 G12s</a> with 2 vCores CPU, 4 GB RAM, 80 GB SSD and traffic included. Use netcup for a remote master without optimization; customers can be assigned via the referral link or a 5 EUR new-customer coupon such as <code>36nc17835299729</code>.</p>
-    <form id="install-form" class="grid">
+    <form id="install-form" class="grid" method="post">
       <label class="full">Install mode
         <select name="install_mode" id="install-mode">
           <option value="local-pb8" %%MAINTENANCE_SELECTED%%>Install/Update PB8</option>
@@ -368,7 +377,7 @@ def _html() -> str:
       <input type="hidden" name="swap_size" id="swap-size-value" value="6G">
       <label class="install-only">PBGui login password
         <span class="password-wrap">
-          <input id="pbgui-password" name="pbgui_password" type="password" value="%%PBGUI_PASSWORD%%" autocomplete="new-password">
+          <input id="pbgui-password" name="pbgui_password" type="password" autocomplete="new-password">
           <button class="password-toggle" type="button" data-target="pbgui-password" aria-label="Show PBGui login password" aria-pressed="false">&#128065;</button>
         </span>
         <span>Generated uniquely for this installation. Reveal and store it before starting.</span>
@@ -440,6 +449,9 @@ def _html() -> str:
 </div>
 <script>
 const form = document.getElementById('install-form');
+const passwordInput = document.getElementById('pbgui-password');
+passwordInput.value = Array.from(crypto.getRandomValues(new Uint8Array(18)),
+  byte => byte.toString(16).padStart(2, '0')).join('');
 const logEl = document.getElementById('log');
 const progressBar = document.getElementById('progress-bar');
 const progressLabel = document.getElementById('progress-label');
@@ -854,7 +866,10 @@ function installNetworkManagerProfile() {
     .catch(err => { btn.disabled = false; box.innerHTML = '<span style="color:var(--danger)">' + escapeHtml(err) + '</span>'; });
 }
 function poll(jobId) {
-  fetch('/api/status?job=' + encodeURIComponent(jobId)).then(r => r.json()).then(job => {
+  fetch('/api/status?job=' + encodeURIComponent(jobId)).then(r => {
+    if (!r.ok) throw new Error('Job unavailable in this browser session.');
+    return r.json();
+  }).then(job => {
     updateProgress(job);
     appendLogs(job.logs || []);
     renderResult(job);
@@ -976,7 +991,10 @@ function startJob(confirmedUninstall, confirmedHostKey) {
   const payload = Object.fromEntries(new FormData(form).entries());
   if (currentJobMode === 'local-uninstall') payload.uninstall_confirm = 'yes';
   fetch('/api/install', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload) })
-    .then(r => r.json()).then(data => poll(data.job_id))
+    .then(r => r.json()).then(data => {
+      if (!data.job_id) throw new Error(data.error || 'Installer session unavailable. Reopen the wizard.');
+      poll(data.job_id);
+    })
     .catch(err => { startBtn.disabled = false; stopProgressTimer(); logEl.textContent = 'Failed to start: ' + err; });
 }
 form.addEventListener('submit', ev => {
@@ -986,11 +1004,93 @@ form.addEventListener('submit', ev => {
 </script>
 </body>
 </html>
-""".replace("%%TARGET_USER%%", html.escape(target_user, quote=True)).replace("%%TARGET_USER_JSON%%", json.dumps(target_user)).replace("%%INSTALL_DIR%%", html.escape(default_remote_install_dir(target_user), quote=True)).replace("%%LOCAL_INSTALL_DIR_JSON%%", json.dumps(default_local_install_dir())).replace("%%LOCAL_MASTER_NAME_JSON%%", json.dumps(default_local_master_name())).replace("%%LOCAL_PREREQ_STATUS%%", local_prereq_status_html).replace("%%LOCAL_SUDO_PASSWORD_USEFUL_JSON%%", json.dumps(bool(prereqs.get("sudo_password_useful")))).replace("%%LOCAL_MASTER_STATUS_JSON%%", json.dumps(initial_local_status).replace("</", "<\\/")).replace("%%MAINTENANCE_SELECTED%%", "selected" if maintenance_default else "").replace("%%FRESH_SELECTED%%", "" if maintenance_default else "selected").replace("%%PBGUI_PASSWORD%%", html.escape(pbgui_password, quote=True))
+""".replace("%%TARGET_USER%%", html.escape(target_user, quote=True)).replace(
+        "%%TARGET_USER_JSON%%", _script_json(target_user)
+    ).replace("%%INSTALL_DIR%%", html.escape(default_remote_install_dir(target_user), quote=True)).replace(
+        "%%LOCAL_INSTALL_DIR_JSON%%", _script_json(default_local_install_dir())
+    ).replace("%%LOCAL_MASTER_NAME_JSON%%", _script_json(default_local_master_name())).replace(
+        "%%LOCAL_PREREQ_STATUS%%", local_prereq_status_html
+    ).replace("%%LOCAL_SUDO_PASSWORD_USEFUL_JSON%%", _script_json(bool(prereqs.get("sudo_password_useful")))).replace(
+        "%%LOCAL_MASTER_STATUS_JSON%%", _script_json(initial_local_status)
+    ).replace("%%MAINTENANCE_SELECTED%%", "selected" if maintenance_default else "").replace(
+        "%%FRESH_SELECTED%%", "" if maintenance_default else "selected"
+    )
+
+
+class InstallerServer(ThreadingHTTPServer):
+    """Bind only to a literal loopback address and trust only the advertised authority."""
+
+    def __init__(self, host: str, port: int):
+        """Resolve localhost locally without accepting arbitrary DNS names."""
+        if host == "localhost":
+            host = "127.0.0.1"
+        try:
+            address = ipaddress.ip_address(host)
+        except ValueError:
+            raise ValueError("Use localhost or a loopback IP for the installer.") from None
+        if not address.is_loopback or "%" in host:
+            raise ValueError("The installer is local only. Use a loopback address or --cli.")
+        self.address_family = socket.AF_INET6 if address.version == 6 else socket.AF_INET
+        self.session_key = secrets.token_bytes(32)
+        super().__init__((str(address), port), InstallerHandler)
+        authority = f"[{address}]" if address.version == 6 else str(address)
+        self.authority = authority if self.server_port == 80 else f"{authority}:{self.server_port}"
+        self.origin = f"http://{self.authority}"
+        self.cookie_name = f"pbgui_installer_{self.server_port}"
 
 
 class InstallerHandler(BaseHTTPRequestHandler):
     """HTTP handler for the local installer wizard."""
+
+    def end_headers(self) -> None:
+        """Never cache wizard pages, job results, downloads or errors."""
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+        self.send_header("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'; "
+                         "base-uri 'none'; form-action 'none'; connect-src 'self'; "
+                         "style-src 'unsafe-inline'; script-src " + getattr(self, "_script_source", "'none'"))
+        super().end_headers()
+
+    def _trusted_request(self, *, landing: bool = False) -> bool:
+        """Check authority and browser context before any lookup, probe or body read."""
+        if self.headers.get_all("Host", []) != [self.server.authority]:
+            return False
+        origins = self.headers.get_all("Origin", [])
+        if (self.command == "POST" or origins) and origins != [self.server.origin]:
+            return False
+        sites = self.headers.get_all("Sec-Fetch-Site", [])
+        if sites and sites != ["same-origin"] and not (landing and sites == ["none"]):
+            return False
+        refs = self.headers.get_all("Referer", [])
+        if refs and (len(refs) != 1 or not refs[0].startswith(self.server.origin + "/")):
+            return False
+        return landing or self.command == "POST" or bool(sites or refs or origins)
+
+    def _signed_cookie(self, identity: str) -> str:
+        """Authenticate an opaque browser ID for this server lifetime only."""
+        signature = hmac.digest(self.server.session_key, identity.encode("ascii"), "sha256").hex()
+        return f"{identity}.{signature}"
+
+    def _session(self) -> str | None:
+        """Reject duplicate, malformed and stale installer cookies."""
+        values = [part.strip().partition("=")[2] for header in self.headers.get_all("Cookie", [])
+                  for part in header.split(";") if part.strip().partition("=")[0] == self.server.cookie_name]
+        if len(values) != 1 or not re.fullmatch(r"[0-9a-f]{48}\.[0-9a-f]{64}", values[0]):
+            return None
+        identity = values[0][:48]
+        return identity if hmac.compare_digest(values[0], self._signed_cookie(identity)) else None
+
+    def _owned_job(self, job_id: str, owner: str) -> dict | None:
+        """Return only browser-visible fields for the initiating session."""
+        with _JOBS_LOCK:
+            job = _JOBS.get(job_id)
+            if not job or job.get("owner") != owner:
+                return None
+            return {"id": job_id, "status": job["status"], "logs": list(job["logs"]),
+                    "result": dict(job["result"]), "error": job.get("error", "")}
 
     def _send_json(self, payload: dict, status: int = 200) -> None:
         data = json.dumps(payload).encode("utf-8")
@@ -1009,21 +1109,34 @@ class InstallerHandler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_GET(self) -> None:  # noqa: N802
-        parsed = urllib.parse.urlparse(self.path)
-        if parsed.path == "/":
-            body = _html().encode("utf-8")
+        landing = self.path == "/"
+        if not self._trusted_request(landing=landing):
+            self._send_json({"error": "Local installer origin required."}, 403)
+            return
+        owner = self._session()
+        if landing:
+            page = _html()
+            script = page.split("<script>", 1)[1].split("</script>", 1)[0]
+            digest = hashlib.sha256(script.encode("utf-8")).digest()
+            self._script_source = "'sha256-" + base64.b64encode(digest).decode("ascii") + "'"
+            body = page.encode("utf-8")
             self.send_response(200)
+            if not owner:
+                cookie = self._signed_cookie(secrets.token_hex(24))
+                self.send_header("Set-Cookie", f"{self.server.cookie_name}={cookie}; Path=/; HttpOnly; SameSite=Strict")
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
             return
+        if not owner:
+            self._send_json({"error": "Reopen the installer in this browser."}, 403)
+            return
+        parsed = urllib.parse.urlsplit(self.path)
         if parsed.path == "/api/status":
             job_id = urllib.parse.parse_qs(parsed.query).get("job", [""])[0]
-            with _JOBS_LOCK:
-                job = dict(_JOBS.get(job_id) or {"status": "missing", "logs": []})
-            job["id"] = job_id
-            self._send_json(job)
+            job = self._owned_job(job_id, owner)
+            self._send_json(job or {"error": "Job unavailable."}, 200 if job else 404)
             return
         if parsed.path == "/api/public-ip":
             self._send_json({"ip": detect_public_ip()})
@@ -1056,11 +1169,11 @@ class InstallerHandler(BaseHTTPRequestHandler):
             return
         if parsed.path in {"/download/ovpn", "/download/totp"}:
             job_id = urllib.parse.parse_qs(parsed.query).get("job", [""])[0]
-            with _JOBS_LOCK:
-                result = dict((_JOBS.get(job_id) or {}).get("result") or {})
+            job = self._owned_job(job_id, owner)
+            result = job["result"] if job else {}
             key = "ovpn_local" if parsed.path.endswith("ovpn") else "totp_qr_local"
             path = Path(result.get(key) or "")
-            if not path.exists():
+            if path.is_symlink() or not path.is_file():
                 self.send_error(404)
                 return
             self._send_text(path.read_bytes(), filename=path.name)
@@ -1068,27 +1181,45 @@ class InstallerHandler(BaseHTTPRequestHandler):
         self.send_error(404)
 
     def do_POST(self) -> None:  # noqa: N802
-        if self.path == "/api/networkmanager/import":
-            length = int(self.headers.get("Content-Length", "0"))
-            payload = json.loads(self.rfile.read(length).decode("utf-8") or "{}")
-            try:
-                result = _install_networkmanager_profile(str(payload.get("job") or ""))
-            except Exception as exc:
-                self._send_json({"error": str(exc)}, status=HTTPStatus.BAD_REQUEST)
-                return
-            self._send_json(result)
+        owner = self._session()
+        if not self._trusted_request() or not owner:
+            self._send_json({"error": "Reopen the local installer in this browser."}, 403)
             return
-        if self.path != "/api/install":
+        if self.path not in {"/api/install", "/api/networkmanager/import"}:
             self.send_error(404)
             return
-        length = int(self.headers.get("Content-Length", "0"))
-        payload = json.loads(self.rfile.read(length).decode("utf-8") or "{}")
+        if len(self.headers.get_all("Content-Type", [])) != 1 or self.headers.get_content_type() != "application/json":
+            self._send_json({"error": "JSON required."}, 415)
+            return
+        lengths = self.headers.get_all("Content-Length", [])
+        if "Transfer-Encoding" in self.headers or len(lengths) != 1 or not re.fullmatch(r"[0-9]{1,9}", lengths[0]):
+            self._send_json({"error": "Invalid request length."}, 400)
+            return
+        length = int(lengths[0])
+        if length > 1024 * 1024:
+            self._send_json({"error": "Request too large."}, 413)
+            return
         try:
-            job_id = _new_job(payload)
+            body = self.rfile.read(length)
+            payload = json.loads(body.decode("utf-8"))
+            if len(body) != length or not isinstance(payload, dict):
+                raise ValueError
+        except (ValueError, RecursionError):
+            self._send_json({"error": "Invalid JSON object."}, 400)
+            return
+        try:
+            if self.path == "/api/networkmanager/import":
+                job_id = str(payload.get("job") or "")
+                if not self._owned_job(job_id, owner):
+                    self._send_json({"error": "Job unavailable."}, 404)
+                    return
+                result = _install_networkmanager_profile(job_id)
+            else:
+                result = {"job_id": _new_job(payload, owner=owner)}
         except Exception as exc:
             self._send_json({"error": str(exc)}, status=HTTPStatus.BAD_REQUEST)
             return
-        self._send_json({"job_id": job_id})
+        self._send_json(result)
 
     def log_message(self, fmt: str, *args) -> None:
         return
@@ -1096,8 +1227,8 @@ class InstallerHandler(BaseHTTPRequestHandler):
 
 def run_server(*, host: str = "127.0.0.1", port: int = 8088) -> int:
     """Run the local browser wizard."""
-    server = ThreadingHTTPServer((host, port), InstallerHandler)
-    url = f"http://{host}:{server.server_port}/"
+    server = InstallerServer(host, port)
+    url = server.origin + "/"
     print(f"PBGui master installer running at {url}")
     try:
         webbrowser.open(url)

@@ -10,7 +10,7 @@ from api import dashboard
 
 def test_discard_pending_route(monkeypatch):
     """Delete only the selected draft and preserve unrelated pending layouts."""
-    monkeypatch.setattr(dashboard, '_pending_full_configs', {'alice': {'rows':2}, 'bob':{'rows':1}})
+    monkeypatch.setattr(dashboard, '_pending_full_configs', {'alice': b'{"rows":2}', 'bob': b'{"rows":1}'})
     app=FastAPI()
     app.include_router(dashboard.router, prefix='/api/dashboard')
     app.dependency_overrides[dashboard.require_auth]=lambda: object()
@@ -23,4 +23,4 @@ def test_discard_pending_route(monkeypatch):
             response=await client.get('/api/dashboard/pending_full',params={'name':'alice'})
             assert response.json()['found'] is False
     asyncio.run(exercise())
-    assert dashboard._pending_full_configs=={'bob':{'rows':1}}
+    assert dashboard._pending_full_configs=={'bob': b'{"rows":1}'}

@@ -16,7 +16,6 @@ def test_pb9_installer_mode_uses_separate_status_and_payload(tmp_path, monkeypat
     monkeypatch.setattr(web,'inspect_local_master_install',lambda _:dict(status))
     monkeypatch.setattr(web,'default_local_install_dir',lambda:str(tmp_path))
     monkeypatch.setattr(web,'default_local_master_name',lambda:'fixture')
-    monkeypatch.setattr(web,'generate_pbgui_password',lambda:'fixture-not-a-credential')
     html=web._html()
     submitted=[];errors=[]
     def serve(route):
@@ -59,7 +58,6 @@ def test_fresh_master_runtime_selection_survives_reload_and_submits(tmp_path, mo
     monkeypatch.setattr(web, 'inspect_local_master_install', lambda _: dict(status))
     monkeypatch.setattr(web, 'default_local_install_dir', lambda: str(tmp_path))
     monkeypatch.setattr(web, 'default_local_master_name', lambda: 'fixture')
-    monkeypatch.setattr(web, 'generate_pbgui_password', lambda: 'fixture-not-a-credential')
     html = web._html()
     submitted = []
     errors = []

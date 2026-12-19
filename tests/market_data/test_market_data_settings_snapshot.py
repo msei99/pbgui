@@ -479,3 +479,110 @@ def test_tiingo_catalog_and_generation_invalidation(isolated, monkeypatch):
     assert api._settings_tiingo_identity() == ("", False, "")
     catalog.write_bytes(saved)
     assert api._settings_tiingo_identity()[1] is True
+
+
+def test_aws_keys_stay_private_and_survive_settings_updates(isolated, monkeypatch):
+    """Authenticated reads and writes never echo either key or overwrite an omitted pair."""
+    import api.auth as auth
+
+    credentials = isolated / ".aws" / "credentials"
+    monkeypatch.setattr(md, "get_aws_credentials_path", lambda: credentials)
+    monkeypatch.setattr(api, "load_aws_profile_credentials", md.load_aws_profile_credentials)
+    monkeypatch.setattr(api, "save_aws_profile_credentials", md.save_aws_profile_credentials)
+    monkeypatch.setattr(auth, "PBGDIR", isolated)
+    monkeypatch.setattr(api, "_touch_exchange_refresh_flag", lambda exchange: None)
+    original = {"aws_access_key_id": "AKIAEXAMPLE000001234", "aws_secret_access_key": "fixture-secret-old"}
+    replacement = {"aws_access_key_id": "AKIAEXAMPLE000005678", "aws_secret_access_key": "fixture-secret-new"}
+    md.save_aws_profile_credentials(profile="fixture", **original)
+    before = file_signature(credentials)
+    app = FastAPI()
+    app.include_router(api.router, prefix="/api")
+    endpoint = "/api/market-data/settings/hyperliquid"
+
+    def checked(response):
+        """Check the entire response, including nested save metadata."""
+        assert response.status_code == 200
+        for marker in (*original, *original.values(), *replacement.values()):
+            assert marker not in response.text
+        return response.json()
+
+    with TestClient(app) as client:
+        assert client.post(endpoint, json={}).status_code == 401
+        client.cookies.set(auth.SESSION_COOKIE_NAME, auth.generate_token("aws-fixture").token)
+        assert checked(client.get(endpoint))["settings"]["aws_credentials_configured"] is False
+        for fields in ({"aws_profile": "fixture"}, {"interval_seconds": 123},
+                       {"aws_access_key_id": "", "aws_secret_access_key": ""}):
+            saved = checked(client.post(endpoint, json={"settings": fields}))
+            assert saved["success"]
+            settings = saved["settings"]["settings"]
+            assert settings["aws_profile"] == "fixture"
+            assert settings["aws_credentials_configured"] is True
+            assert settings["aws_masked_key_id"] == "AKIA••••••••1234"
+            assert file_signature(credentials) == before
+        assert checked(client.get(endpoint))["settings"]["aws_credentials_configured"] is True
+        for key, value in replacement.items():
+            assert not checked(client.post(endpoint, json={"settings": {key: value}}))["success"]
+            assert file_signature(credentials) == before
+        saved = checked(client.post(endpoint, json={"settings": replacement}))
+        assert saved["success"] and saved["settings"]["settings"]["aws_credentials_configured"]
+        assert md.load_aws_profile_credentials("fixture") == replacement
+        assert saved["settings"]["settings"]["aws_masked_key_id"] == "AKIA••••••••5678"
+        assert checked(client.get(endpoint))["settings"]["aws_masked_key_id"] == "AKIA••••••••5678"
+        switched = checked(client.post(endpoint, json={"settings": {"aws_profile": "unused"}}))
+        assert switched["settings"]["settings"]["aws_credentials_configured"] is False
+        assert switched["settings"]["settings"]["aws_masked_key_id"] == ""
+        assert md.load_aws_profile_credentials("fixture") == replacement
+        assert md.load_aws_profile_credentials("unused") == {}
+
+
+@pytest.mark.parametrize("value", ["short", "A" * 15, "bad-key-id-with-punctuation"])
+def test_aws_mask_hides_unexpected_identifiers(value):
+    """A short or malformed ID must never be displayed in full."""
+    assert api._masked_aws_id(value) == "••••••••"
+
+
+def test_saved_aws_probe_is_authenticated_bounded_and_private(isolated, monkeypatch):
+    """Only the stored pair reaches STS and neither identity nor errors leave the server."""
+    from unittest.mock import MagicMock
+    import api.auth as auth
+    import boto3
+
+    aws = MagicMock()
+    aws.get_available_regions.return_value = ["us-east-2"]
+    sts = aws.client.return_value.__enter__.return_value
+    sts.get_caller_identity.return_value = {"Arn": "private-identity"}
+    monkeypatch.setattr(boto3, "Session", lambda: aws)
+    monkeypatch.setattr(auth, "PBGDIR", isolated)
+    logs = []
+    monkeypatch.setattr(api, "_log", lambda *args, **kwargs: logs.append((args, kwargs)))
+    app = FastAPI()
+    app.include_router(api.router, prefix="/api")
+    endpoint = "/api/market-data/settings/hyperliquid/aws-probe"
+    with TestClient(app) as client:
+        assert client.post(endpoint).status_code == 401
+        client.cookies.set(auth.SESSION_COOKIE_NAME, auth.generate_token("aws-probe-fixture").token)
+        assert client.post(endpoint).json()["success"] is False
+        aws.client.assert_not_called()
+        pair = {"aws_access_key_id": "fixture-id", "aws_secret_access_key": "fixture-secret"}
+        read = MagicMock(return_value=pair)
+        monkeypatch.setattr(api, "load_aws_profile_credentials", read)
+        monkeypatch.setattr(api, "load_aws_profile_region", lambda _: "invalid")
+        assert not client.post(endpoint).json()["success"]
+        aws.client.assert_not_called()
+        monkeypatch.setattr(api, "load_aws_profile_region", lambda _: "us-east-2")
+        success = client.post(endpoint, json={"aws_profile": "other", "aws_secret_access_key": "ignored"})
+        assert success.json()["success"]
+        read.assert_called_with("pbgui-hyperliquid")
+        assert aws.client.call_args.args == ("sts",)
+        options = aws.client.call_args.kwargs
+        assert all(options[k] == v for k, v in pair.items())
+        assert options["endpoint_url"] == "https://sts.us-east-2.amazonaws.com"
+        assert options["config"].connect_timeout == 3 and options["config"].read_timeout == 5
+        sts.get_caller_identity.assert_called_once_with()
+        sts.get_caller_identity.side_effect = RuntimeError("fixture-id fixture-secret private-identity")
+        failure = client.post(endpoint)
+        assert not failure.json()["success"]
+        assert aws.client.return_value.__exit__.call_count == 2
+        assert logs
+        for marker in (*pair.values(), "private-identity"):
+            assert marker not in success.text + failure.text + str(logs)

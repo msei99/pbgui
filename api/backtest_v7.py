@@ -80,6 +80,7 @@ from api.archive_helpers import (
     write_archive_json,
     write_optimize_meta,
 )
+from api.override_paths import override_path as _checked_override_path
 from api.auth import SessionToken, authenticate_websocket, require_auth, validate_token
 from api.backtest_price import build_market_price_payload
 from api.pb7_bridge import (
@@ -103,6 +104,7 @@ from pb7_config import load_pb7_config, prepare_pb7_config_dict, save_pb7_config
 from pbgui_purefunc import PBGDIR, load_ini, load_ini_section, load_ini_snapshot, save_ini, save_ini_section, pb7dir, pb7venv
 from ini_settings import apply_metadata
 from file_lock import advisory_file_lock
+from secure_files import atomic_write_private_text
 
 SERVICE = "BacktestQueueAPI"
 
@@ -3259,11 +3261,8 @@ def get_override_config(config_name: str, filename: str,
                         session: SessionToken = Depends(require_auth)):
     """Read an override config file (e.g. 1000BONKUSDT.json) from a config directory."""
     _validate_name(config_name)
-    # Sanitize filename — only allow simple filenames, no path traversal
-    if "/" in filename or "\\" in filename or ".." in filename:
-        raise HTTPException(400, "Invalid filename")
-    cfg_dir = _bt_configs_dir() / config_name
-    override_file = cfg_dir / filename
+    override_file = _checked_override_path(_bt_configs_dir(), config_name, filename, backtest=True)
+    cfg_dir = override_file.parent
     if not override_file.exists():
         # Fallback: find pre-normalization file (e.g. BONK.json → 1000BONKUSDT.json)
         stem = filename.rsplit(".", 1)[0] if "." in filename else filename
@@ -3271,7 +3270,7 @@ def get_override_config(config_name: str, filename: str,
         for f in cfg_dir.iterdir():
             if f.suffix == ".json" and f.name != "backtest.json":
                 if _normalize_coin_name(f.stem) == norm:
-                    override_file = f
+                    override_file = _checked_override_path(_bt_configs_dir(), config_name, f.name, backtest=True)
                     break
     if not override_file.exists():
         raise HTTPException(404, f"Override config '{filename}' not found in '{config_name}'")
@@ -3293,27 +3292,14 @@ def save_override_config(config_name: str, filename: str, body: dict,
     Written as-is — override files are sparse diffs, not full configs.
     """
     _validate_name(config_name)
-    if "/" in filename or "\\" in filename or ".." in filename:
-        raise HTTPException(400, "Invalid filename")
-    if not filename.endswith(".json"):
-        raise HTTPException(400, "Filename must end with .json")
-    cfg_dir = _bt_configs_dir() / config_name
-    cfg_dir.mkdir(parents=True, exist_ok=True)
-    override_file = cfg_dir / filename
+    override_file = _checked_override_path(_bt_configs_dir(), config_name, filename, backtest=True)
+    cfg_dir = override_file.parent
     # Ensure ``live`` key exists so passivbot's load_prepared_config can
     # detect the "live_only" flavor when loading the file at backtest time.
     if "live" not in body:
         body["live"] = {}
-    tmp = override_file.with_suffix(".json.tmp")
-    try:
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(body, f, indent=4)
-            f.write("\n")
-        os.replace(str(tmp), str(override_file))
-    except Exception:
-        if tmp.exists():
-            tmp.unlink(missing_ok=True)
-        raise
+    with advisory_file_lock(override_file):
+        atomic_write_private_text(override_file, json.dumps(body, indent=4) + "\n")
     return {"ok": True}
 
 
@@ -3441,13 +3427,14 @@ def _copy_override_files(cfg: dict, src_dir: Path, dst_dir: Path) -> None:
         if not fname:
             continue
         safe = Path(fname).name  # prevent path traversal
-        src_file = src_dir / safe
+        src_file = _checked_override_path(src_dir.parent, src_dir.name, safe, backtest=True)
         if not src_file.is_file():
             # Fallback: find source file via normalization
             norm = _normalize_coin_name(coin)
             src_file = src_file_map.get(norm)
         if src_file and src_file.is_file():
-            shutil.copy2(str(src_file), str(dst_dir / safe))
+            target = _checked_override_path(dst_dir.parent, dst_dir.name, safe, backtest=True)
+            shutil.copy2(str(src_file), str(target))
 
 
 @router.put("/configs/{name}")
@@ -3455,6 +3442,9 @@ def save_config(name: str, body: dict, source_name: str = None,
                session: SessionToken = Depends(require_auth)):
     _validate_name(name)
     cfg = _normalize_backtest_base_dir(body, name)
+    for override in (cfg.get("coin_overrides") or {}).values():
+        if isinstance(override, dict) and override.get("override_config_path"):
+            _checked_override_path(_bt_configs_dir(), name, Path(override["override_config_path"]).name, backtest=True)
     cfg_dir = _bt_configs_dir() / name
     cfg_dir.mkdir(parents=True, exist_ok=True)
     # Copy override_config_path files from source when saving as new name

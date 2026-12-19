@@ -524,10 +524,12 @@ def test_shared_backtest_refine_builder_routes_pb8_actions_to_pb8() -> None:
     assert "'/api/backtest-'" in source
     assert "credentials: 'same-origin'" in source
     assert "Authorization" not in source
-    assert "saveOptimizePresetConfig(name, config, BACKTEST_VERSION)" in page
-    assert "queueOptimizePreset(name, BACKTEST_VERSION)" in page
-    assert "openOptimizeSeedDraft(config, name, BACKTEST_VERSION, isCurrent)" in page
-    assert "optimize_preset_builder.js?v=7" in page
+    assert "var version = archived" in page
+    assert "restored.version : resultData.backtest_version || 'v7').toLowerCase() : BACKTEST_VERSION" in page
+    assert "saveOptimizePresetConfig(name, config, version)" in page
+    assert "queueOptimizePreset(name, version)" in page
+    assert "openOptimizeSeedDraft(config, name, version, isCurrent)" in page
+    assert "optimize_preset_builder.js?v=8" in page
 
 
 def test_concurrent_pb8_draft_creation_stays_bounded() -> None:
@@ -2653,3 +2655,86 @@ def test_autostart_shutdown_publishes_owned_launch_before_controller_finishes(mo
     finally:
         release.set()
     assert published == [('v8', 'queued', 123, 1.5, ['fixture-runner'])]
+
+
+@pytest.mark.parametrize('case', ['busy', 'started', 'failed'])
+def test_loop_backtest_reserves_shared_queue_slot(tmp_path, monkeypatch, case):
+    """Loop starts use the native CPU setting and release failed reservations."""
+    _, _, queue, _ = _patch_roots(tmp_path, monkeypatch)
+    queue.mkdir(parents=True)
+    name = 'loop-test'
+    (queue / (name + '.json')).write_text(json.dumps({'filename': name, 'loop_id': 'test'}))
+    calls = []
+    monkeypatch.setattr('pb8_loop_store.authorize_native_job', lambda *args: calls.append('authorized'))
+    monkeypatch.setattr(backtest_v8, 'load_ini_section', lambda section: {'cpu':'8', 'autostart':'False'})
+    monkeypatch.setattr(backtest_v8.multiprocessing, 'cpu_count', lambda: 16)
+    def reserve(version, job, limit, **kwargs):
+        """Confirm the same backtest slot pool is consulted."""
+        assert (version, job, limit) == ('v8', name, 8)
+        calls.append('reserve')
+        return case != 'busy'
+    def launch(filename):
+        """Stand in for the detached runner without creating a process."""
+        calls.append('launch')
+        if case == 'failed':
+            raise RuntimeError('simulated')
+        return dict(pid=1, create_time=2, command_markers=['runner'])
+    monkeypatch.setattr(backtest_v8, 'claim_backtest_slot', reserve)
+    monkeypatch.setattr(backtest_v8, 'publish_backtest_process', lambda *a, **kw: calls.append('publish'))
+    monkeypatch.setattr(backtest_v8, 'release_backtest_slot', lambda *a: calls.append('release'))
+    worker = backtest_v8.BacktestV8Worker()
+    monkeypatch.setattr(worker, '_launch_locked', launch)
+    if case == 'busy':
+        with pytest.raises(backtest_v8.HTTPException) as exc:
+            worker.launch(name, loop_id='test')
+        assert exc.value.status_code == 409
+        assert calls == ['authorized', 'reserve']
+    elif case == 'failed':
+        with pytest.raises(RuntimeError, match='simulated'):
+            worker.launch(name, loop_id='test')
+        assert calls == ['authorized', 'reserve', 'launch', 'release']
+    else:
+        worker.launch(name, loop_id='test')
+        assert calls == ['authorized', 'reserve', 'launch', 'publish']
+
+
+def test_loop_snapshot_parallel_preparation_without_queue_scan(tmp_path, monkeypatch):
+    """Distinct Loop snapshots prepare concurrently and retries read only their own UUID."""
+    from concurrent.futures import ThreadPoolExecutor
+    import threading
+    from pb8_loop_backend import LoopBackend
+    from pb8_loop_store import LoopStore
+    _, _, queue, _ = _patch_roots(tmp_path, monkeypatch)
+    queue.mkdir(parents=True)
+    backend = LoopBackend(tmp_path, LoopStore(tmp_path / 'loops'))
+    record = dict(id='a' * 32, owner='b' * 32)
+    barrier = threading.Barrier(2, timeout=5)
+    original = backtest_v8._read_json
+    def prepare(value, **kwargs):
+        """Both native helpers must enter before either is allowed to finish."""
+        barrier.wait()
+        return value
+    def checked_read(path):
+        """Fail on any unrelated history access."""
+        assert path.stem.replace('-', '') in {'c'*32, 'd'*32}
+        return original(path)
+    def enqueue(operation):
+        """Exercise the backend bridge as well as private snapshot publication."""
+        return backend._prepare_backtest(record, dict(operation=operation, queue_by_operation=True),
+            backtest_v8, 'fixture', {'config_version':'v8.0.0','backtest':{'exchanges':['bybit']}}, {})
+    monkeypatch.setattr(backtest_v8, '_read_json', checked_read)
+    monkeypatch.setattr(backtest_v8, 'prepare_pb8_config', prepare)
+    monkeypatch.setattr(backtest_v8, 'save_prepared_pb8_config',
+                        lambda value, path: path.write_text(json.dumps(value)))
+    (queue/'old.json').write_text('{}')
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(enqueue, ['c'*32, 'd'*32]))
+    for operation, result in zip(['c'*32, 'd'*32], results):
+        assert enqueue(operation) == result
+        row = original(backtest_v8._queue_file(result['id']))
+        assert row['loop_id'] == record['id'] and row['loop_owner'] == record['owner']
+        assert row['operation_id'] == operation and backtest_v8._snapshot_file(result['id']).exists()
+    record['owner'] = 'e' * 32
+    with pytest.raises(ValueError, match='different AI Loop'):
+        enqueue('c'*32)
+    assert not list(queue.glob('.loop-*'))

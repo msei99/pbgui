@@ -213,6 +213,34 @@ The **PB8 Scenario Generator** inside Suite Mode previews deterministic `rolling
 
 ### Scenario Generator
 
+The shared editor shows **PB8 Scenario Editor** here and **PB9 Scenario Editor**
+in PB9. While Suite Mode is off, stored example scenarios are inactive and are
+not drawn as training windows; their definitions remain unchanged. **Generate
+windows** creates a preview, and **Check & Apply windows** enables Suite Mode and
+replaces its scenarios. New previews default to 90-day windows with a 90-day
+stride. To create overlapping **Rolling Windows**, explicitly select **Allow
+overlapping training windows (Rolling Windows only)** and reduce the stride;
+the editor reports the shared days. **Windows + Holdouts** requires stride at
+least equal to window length, and **Sweep Cycles** also respects cooldown days.
+Changing these controls does not move existing visual windows until Generate.
+
+**Distribution** selects the placement used by **Generate windows**:
+
+- **End aligned (fixed stride)** keeps the existing placement with Holdouts last.
+- **Evenly spaced (keep length)** keeps **Window days** and places windows
+  across the full date range with equal gaps, allowing one day of rounding.
+  A single window is centered. Reduce length/count if the windows do not fit.
+- **Full range (equal windows)** assigns every day exactly once and computes
+  lengths from the selected Training/Holdout counts. Lengths differ by at most
+  one day; Window days and Stride days are calculated automatically.
+
+**Holdout placement → At end (default)** reserves the latest windows after all
+training windows in every layout, including Full range. **Distributed** is an
+explicit alternative for even spacing and full-range layouts; it spreads Holdouts
+through the period and is not chronological walk-forward validation. Holdouts
+remain outside optimizer training. Sweep Cycles retains its sequential layout.
+Distribution controls create a preview only; Apply, Save and Queue stay separate.
+
 The Scenario Generator turns one PB8 Optimize config into a reproducible group of historical tests. PB8 still performs normal Suite optimization. PBGui is responsible for generating the date windows, preserving the experiment plan, evaluating Sweep cash flows after PB8 returns scenario metrics, and preparing the final Holdout backtests.
 
 #### What Each Action Does
@@ -529,6 +557,8 @@ GPU population settings are independent of CPU/Pymoo populations. Switching a CP
 The disabled local CPU field retains its preference as **pbgui.local_n_cpus** when saving a Vast config; **optimize.n_cpus** remains Auto for cloud execution. Reopening and switching back to Local restores that preference. Legacy Vast configs capture their existing n_cpus as the local preference when saved. Values must be positive integers, and saving for Local still rejects values above the current host limit rather than silently reducing them.
 
 ## AI Loop Optimizer (PB8 only)
+
+Local AI Loop comparisons use the CPU limit in the corresponding Backtest Queue. With a limit of 8 and 3 shared backtest slots already occupied, up to 5 comparisons can start. The optimizer's parallel setting does not limit these backtests. Queue autostart applies to ordinary queued jobs. An active Loop schedules its own comparisons. **Wait** includes preparation and waiting for a free slot. **Run** measures elapsed time from process launch, including startup and data loading.
 
 **Queue Selected** shows the AI selection/preparation step and elapsed seconds
 immediately while validation runs. Success opens **AI Loops Queue** with the new

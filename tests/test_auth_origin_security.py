@@ -21,6 +21,10 @@ from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 from api import auth
 
 
+PAGE_POLICY = (
+    "frame-ancestors 'self'; base-uri 'none'; object-src 'none'; "
+    "form-action 'self'; script-src 'self' 'unsafe-inline'; worker-src 'self' blob:"
+)
 ORIGIN = "https://gui.example.test"
 BAD_ORIGINS = [
     "https://evil.example.test", "https://gui.example.test.evil.test",
@@ -42,7 +46,8 @@ BAD_ORIGINS = [
 def security_app(monkeypatch, tmp_path):
     """Mock all authentication persistence and side effects; never start real services."""
     session = auth.SessionToken(token="test-session", user_id="test", created_at=1, expires_at=9999999999)
-    state = {"error": None, "required": True, "mode": "password", "password": "secret"}
+    state = {"error": None, "required": True, "mode": "password", "password_hash": "fixture"}
+    monkeypatch.setattr(auth, "verify_password", lambda encoded, value: encoded == "fixture" and value == "secret")
     monkeypatch.setattr(auth, "PBGDIR", tmp_path)
     monkeypatch.setattr(auth, "_log", Mock())
     monkeypatch.setattr(auth, "_websocket_sessions", {})
@@ -58,7 +63,7 @@ def security_app(monkeypatch, tmp_path):
     monkeypatch.setattr(auth, "_get_or_create_passwordless_session", Mock(return_value=session))
     monkeypatch.setattr(auth, "_write_auth_secrets_toml", Mock())
     monkeypatch.setattr(auth, "_load_auth_secrets", Mock(return_value=({"password": "secret"}, None)))
-    monkeypatch.setattr(auth, "_revoke_all_sessions", AsyncMock(return_value=1))
+    monkeypatch.setattr(auth, "_revoke_all_sessions", Mock(return_value=["old"]))
     monkeypatch.setattr(auth, "save_ini_section", Mock())
     monkeypatch.setattr(auth, "pb7_runtime_status", Mock(return_value={"pbname": "test"}))
     monkeypatch.setattr(auth, "pb8_runtime_status", Mock(return_value={}))
@@ -270,7 +275,7 @@ def test_passwordless_welcome_requires_safe_navigation(security_app, headers):
         response = client.get("/api/auth/main_page", headers=headers)
     assert response.status_code == 200
     assert "set-cookie" not in response.headers
-    assert response.headers["content-security-policy"] == "frame-ancestors 'self'"
+    assert PAGE_POLICY in response.headers.get_list("content-security-policy")
     assert response.headers["x-frame-options"] == "SAMEORIGIN"
     auth._get_or_create_passwordless_session.assert_not_called()
 
@@ -403,8 +408,11 @@ def test_login_then_password_rotation_accepts_valid_bearer_without_origin(securi
         })
         assert response.status_code == 200
         assert "HttpOnly" in response.headers["set-cookie"]
-    auth._write_auth_secrets_toml.assert_called_once_with({"auth_mode": "password", "password": "replacement"})
-    auth._revoke_all_sessions.assert_awaited_once()
+    from pbgui_auth_store import verify_password
+    written = auth._write_auth_secrets_toml.call_args.args[0]
+    assert written["auth_mode"] == "password" and "password" not in written
+    assert verify_password(written["password_hash"], "replacement")
+    auth._revoke_all_sessions.assert_called_once()
 
 
 @pytest.mark.parametrize("origin", BAD_ORIGINS + [None])
@@ -523,7 +531,10 @@ def test_real_static_html_get_head_and_cached_response_are_frame_protected(secur
             response, client.head(f"/app/{page}"),
             client.get(f"/app/{page}", headers={"If-None-Match": response.headers["etag"]}),
         ):
-            assert result.headers.get_list("content-security-policy") == ["frame-ancestors 'self'"]
+            assert result.headers.get_list("content-security-policy") == [PAGE_POLICY]
+            assert result.headers["referrer-policy"] == "same-origin"
+            assert result.headers["x-content-type-options"] == "nosniff"
+            assert result.headers["permissions-policy"] == "camera=(), microphone=(), geolocation=()"
             assert result.headers["x-frame-options"] == "SAMEORIGIN"
         assert result.status_code == 304
         assert result.content == b""
@@ -556,12 +567,13 @@ def test_html_framing_policy_intersects_existing_csp_without_replacing_it(existi
     with TestClient(app) as client:
         response = client.get("/page")
     original = [value for key, value in existing if key == "content-security-policy"]
-    expected = original if "frame-ancestors 'self'" in original else [*original, "frame-ancestors 'self'"]
+    deny = any(key == "x-frame-options" and value.upper() == "DENY" for key, value in existing)
+    enforced = PAGE_POLICY.replace("frame-ancestors 'self'", "frame-ancestors 'none'") if deny else PAGE_POLICY
+    expected = [*original, enforced]
     assert response.headers.get_list("content-security-policy") == expected
     assert response.headers.get_list("content-security-policy-report-only") == [
         value for key, value in existing if key == "content-security-policy-report-only"
     ]
-    deny = any(key == "x-frame-options" and value.upper() == "DENY" for key, value in existing)
     assert response.headers["x-frame-options"] == ("DENY" if deny else "SAMEORIGIN")
     assert response.text == "<html>unchanged</html>"
 
@@ -582,7 +594,7 @@ def test_streamed_html_is_protected_without_buffering_or_changing_messages(statu
         {"type": "http", "method": "GET", "path": "/page", "headers": []}, AsyncMock(), AsyncMock(side_effect=messages.append),
     ))
     assert messages[0]["status"] == status
-    assert dict(messages[0]["headers"])[b"content-security-policy"] == b"frame-ancestors 'self'"
+    assert dict(messages[0]["headers"])[b"content-security-policy"] == PAGE_POLICY.encode()
     assert messages[1:] == [
         {"type": "http.response.body", "body": b"<html>", "more_body": True},
         {"type": "http.response.body", "body": b"</html>", "more_body": False},
@@ -605,7 +617,8 @@ def test_literal_ipv6_and_lan_urls_render_usable_login_and_welcome_origins(secur
             login = await client.get("/")
             assert login.status_code == 200
             assert f'var API_ORIGIN = "{origin}";' in login.text
-            assert login.headers["content-security-policy"] == "frame-ancestors 'self'"
+            assert login.headers["content-security-policy"] == PAGE_POLICY
+            assert login.headers["referrer-policy"] == "no-referrer"
             security_app.state.update(required=False, mode="disabled")
             welcome = await client.get("/api/auth/main_page")
             assert welcome.status_code == 200
@@ -644,3 +657,36 @@ def test_request_origin_rejects_invalid_authority_without_echoing_it(host, monke
     assert error.value.status_code == 400
     assert error.value.detail == "Invalid request origin"
     assert auth._log.call_args.args == (auth.SERVICE, "Rejected page request: invalid origin authority")
+
+
+def test_security_headers_on_rejections_and_assets(security_app):
+    """Protect early errors and keep JavaScript executable with strict MIME checks."""
+    frontend = Path(__file__).resolve().parents[1] / "frontend"
+    security_app.app.mount("/app", StaticFiles(directory=frontend))
+    with _client(security_app) as client:
+        rejected = client.post("/mutation", headers={"Origin": "https://foreign.test"})
+        missing = client.get("/app/absent-file.js")
+        script = client.get("/app/pbgui_nav.js")
+    assert [rejected.status_code, missing.status_code, script.status_code] == [403, 404, 200]
+    assert "javascript" in script.headers["content-type"]
+    for response in (rejected, missing, script):
+        assert response.headers["x-content-type-options"] == "nosniff"
+        assert response.headers["referrer-policy"] == "same-origin"
+        assert response.headers["permissions-policy"] == "camera=(), microphone=(), geolocation=()"
+        assert "content-security-policy" not in response.headers
+
+
+@pytest.mark.parametrize("path", ["/docs", "/redoc"])
+def test_only_framework_docs_can_load_their_own_bundle(security_app, path):
+    """Match the installed framework documentation without granting a CDN origin to PBGui."""
+    import re
+
+    with _client(security_app, cookie=False) as client:
+        response = client.get(path)
+        redirect = client.get("/docs/oauth2-redirect")
+    assert response.status_code == 200
+    bundle, = re.findall(r'<script src="(https://[^"]+)"', response.text)
+    assert response.headers["content-security-policy"] == PAGE_POLICY.replace(
+        "'unsafe-inline'", f"'unsafe-inline' {bundle}"
+    )
+    assert redirect.headers["content-security-policy"] == PAGE_POLICY

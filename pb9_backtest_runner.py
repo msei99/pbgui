@@ -7,10 +7,11 @@ SERVICE = "BacktestsV9"
 
 # -I excludes the script directory. Select only this trusted PBGui checkout.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from pb8_backtest_runner import main
+from pb8_backtest_runner import configure_loop_output, main
 
 if __name__ == "__main__":
     os.umask(0o077)
+    configure_loop_output()
     import logging_helpers
     logging_helpers.LOG_ROOT = Path(sys.argv[2]).parent.parent / "logs"
     raise SystemExit(main(runtime="v9"))

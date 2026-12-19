@@ -156,3 +156,33 @@ def test_native_fingerprint_excludes_only_gui_metadata(tmp_path, monkeypatch, in
         assert result['data_signature_version'] == 3 and result['data'] != result['legacy_data']
         assert calls == [[60], [120]]
     assert config == original
+
+
+def test_validation_digest_reuse_is_scoped_and_detects_replacement(snapshot, monkeypatch):
+    """A replacement with restored size and mtime must invalidate the batch cache."""
+    import hashlib
+    from pb8_loop_backend import validation_digests
+    source, backend, _, row = snapshot
+    original = hashlib.file_digest
+    reads = []
+    def count(*args):
+        """Count real file reads without altering content verification."""
+        reads.append(1)
+        return original(*args)
+    monkeypatch.setattr(hashlib, 'file_digest', count)
+    token = validation_digests.set({})
+    try:
+        initial = backend.fingerprint(row['initial_config'])
+        assert backend.fingerprint(row['initial_config']) == initial
+        assert len(reads) == 1
+        before = source.stat()
+        replacement = source.with_suffix('.tmp')
+        replacement.write_bytes(b'x' * before.st_size)
+        os.utime(replacement, ns=(before.st_atime_ns, before.st_mtime_ns))
+        replacement.replace(source)
+        assert backend.fingerprint(row['initial_config'])['data'] != initial['data']
+        assert len(reads) == 2
+    finally:
+        validation_digests.reset(token)
+    backend.fingerprint(row['initial_config'])
+    assert len(reads) == 3

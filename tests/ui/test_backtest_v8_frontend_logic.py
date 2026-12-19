@@ -2138,7 +2138,7 @@ def test_v8_apply_filters_keeps_resolved_coins_when_some_symbols_are_unavailable
 def test_backtest_v8_results_render_strategy_without_changing_v7_rows() -> None:
     """The shared local Results renderer adds Strategy only when V8 rows are visible."""
     source = (ROOT / "frontend" / "v7_backtest.html").read_text(encoding="utf-8")
-    function = _extract_function(source, "_renderResultsTableInto")
+    function = _extract_function(source, "escAttr") + "\n" + _extract_function(source, "_renderResultsTableInto")
     script = textwrap.dedent(
         f"""
         const assert = browserAssert;
@@ -2222,7 +2222,7 @@ def test_optimize_validation_results_render_as_collapsible_candidate_groups() ->
     source = (ROOT / "frontend" / "v7_backtest.html").read_text(encoding="utf-8")
     functions = "\n\n".join(
         _extract_function(source, name)
-        for name in ("resultGroupKey", "_renderResultsTableInto")
+        for name in ("escAttr", "resultGroupKey", "_renderResultsTableInto")
     )
     script = textwrap.dedent(
         f"""
@@ -2340,7 +2340,7 @@ def test_collapsed_validation_group_uses_full_metrics_and_visible_columns() -> N
     source = (ROOT / "frontend" / "v7_backtest.html").read_text(encoding="utf-8")
     functions = "\n\n".join(
         _extract_function(source, name)
-        for name in ("resultGroupKey", "_renderResultsTableInto")
+        for name in ("escAttr", "resultGroupKey", "_renderResultsTableInto")
     )
     script = textwrap.dedent(
         rf"""

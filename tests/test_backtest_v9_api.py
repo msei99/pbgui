@@ -2037,7 +2037,7 @@ def test_completed_native_retest_cleanup_failure_never_downgrades_success(native
     assert backtest_v7._load_archive_retest_runs()[0]['result']['cleanup']['complete'] is True
 
 
-@pytest.mark.parametrize('layout',['legacy','native','foreign_pid','wrong_cwd'])
+@pytest.mark.parametrize('layout',['legacy','native','loop','foreign_pid','wrong_cwd','unexpected_flag'])
 def test_process_recovery_checks_launch_cwd_and_retains_completed_state(native,monkeypatch,layout):
     """Both launch layouts remain recoverable; stale PIDs cannot hide completion."""
     from types import SimpleNamespace
@@ -2045,6 +2045,9 @@ def test_process_recovery_checks_launch_cwd_and_retains_completed_state(native,m
     job=operation('enqueue',{'name':'sample','config':source})['filename']
     command=['python','-I','-B','runner','backtest','state','pid','ready','cli',str(root/'source'),'config']
     item=bt._read(bt._job_path(job));item.update(launch_command=command,started_at=1)
+    if layout in {'loop','unexpected_flag'}:
+        item['loop_id'] = 'a' * 32
+        command.append('--loop-ready' if layout=='loop' else '--unknown')
     cwd=str(bt._working_dir(job)) if layout=='legacy' else str((root/'source').resolve())
     if layout!='legacy':item['working_directory']=cwd
     bt._write(bt._job_path(job),item)
@@ -2055,7 +2058,7 @@ def test_process_recovery_checks_launch_cwd_and_retains_completed_state(native,m
                             cwd=lambda:str(root/'foreign') if layout=='wrong_cwd' else cwd,
                             status=lambda:bt.psutil.STATUS_RUNNING)
     monkeypatch.setattr(bt.psutil,'Process',lambda _:process)
-    assert bt._job_status(job)[0]==('complete' if layout in {'foreign_pid','wrong_cwd'} else 'running')
+    assert bt._job_status(job)[0]==('complete' if layout in {'foreign_pid','wrong_cwd','unexpected_flag'} else 'running')
 
 
 def test_cancelled_native_systemd_submission_cleans_exact_owned_unit(native,monkeypatch):
@@ -2160,3 +2163,33 @@ def test_delete_batch_rejects_invalid_requests_before_moving(native, paths):
         operation('delete_results', {'paths': paths})
     assert exc.value.status_code == 422
     assert not bt._root('trash').exists()
+
+
+def test_loop_snapshot_race_publishes_once_without_history_scan(native, monkeypatch):
+    """Overlapping retries may validate concurrently but only one publishes the prepared bytes."""
+    from concurrent.futures import ThreadPoolExecutor
+    import threading
+    from pb9_loop_backtest import NativeBacktestLoopAPI
+    source, _, _ = native
+    bridge = NativeBacktestLoopAPI()
+    identity = {'loop_id': 'a'*32, 'loop_owner': 'b'*32}
+    body = dict(name='fixture', operation_id='c'*32, config=source, loop_identity=identity, queue_by_operation=True)
+    barrier = threading.Barrier(2, timeout=5)
+    save = bt._save_source
+    def prepare(*args, **kwargs):
+        """Require concurrent validation all the way through private snapshot creation."""
+        barrier.wait()
+        return save(*args, **kwargs)
+    monkeypatch.setattr(bt, '_save_source', prepare)
+    monkeypatch.setattr(bt, '_queue', lambda: pytest.fail('Unexpected queue history scan'))
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(bridge.add_to_queue, [body, body]))
+    assert sum(bool(item.get('idempotent')) for item in results) == 1
+    job = results[0]['filename']
+    assert job == results[1]['filename'] == bridge.add_to_queue(body)['filename']
+    row = bt._read(bt._job_path(job))
+    assert row['snapshot_sha256'] == hashlib.sha256(bt._job_path(job, '.config.json').read_bytes()).hexdigest()
+    assert row['loop_id'] == identity['loop_id'] and row['operation_id'] == body['operation_id']
+    with pytest.raises(ValueError, match='different AI Loop'):
+        bridge.add_to_queue({**body, 'loop_identity':{**identity, 'loop_observer':True}})
+    assert not list(bt._root('queue').glob('.loop-*'))

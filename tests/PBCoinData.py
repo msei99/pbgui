@@ -1,7 +1,7 @@
 """Mock PBCoinData module for testing.
 
 This mock module provides minimal implementations of PBCoinData functions
-needed for tests, avoiding dependencies on the full Streamlit environment.
+needed for tests without loading the application.
 """
 
 import importlib.util

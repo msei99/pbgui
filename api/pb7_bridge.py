@@ -291,7 +291,7 @@ def get_optimize_limits_meta_payload() -> dict[str, Any]:
 
 
 def get_optimize_metric_sets() -> dict[str, list[str]]:
-    """Return PB7 optimize metric sets without importing PBGui's Streamlit config."""
+    """Return optimize metric sets from the PB7 metrics module."""
     metrics_mod = _import_pb7_module("config.metrics")
     shared_metrics = set(metrics_mod.SHARED_METRICS)
     shared_metrics.update(getattr(metrics_mod, "ANALYSIS_SHARED_KEYS", ()))

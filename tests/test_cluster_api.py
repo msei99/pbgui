@@ -143,6 +143,19 @@ def _init_cluster(tmp_path: Path) -> Path:
     return root
 
 
+def _init_signed_master(tmp_path):
+    """Publish the master's signed membership before adding peers or writing data."""
+    root = _init_cluster(tmp_path)
+    append_operation(root, "ADD_NODE", {"node_id": NODE_A, "role": "master"}, created_at=100)
+    return root
+
+
+def _append_snapshot_membership(root):
+    """A local VPS receives a signed bootstrap from a master instead of self-promoting."""
+    membership, _ = _signed_bootstrap_operation(root.parent / "snapshot-upstream")
+    write_operation(root, membership, network_input=True)
+
+
 @pytest.fixture
 def snapshot_reads(tmp_path, monkeypatch):
     """Track real snapshot replays using only temporary cluster state."""
@@ -187,7 +200,7 @@ def test_cluster_read_cycle_reuses_snapshot_and_preserves_identity(snapshot_read
         metadata = json.loads(path.read_text())
         metadata["created_from_pbname"] = ""
         path.write_text(json.dumps(metadata))
-    append_operation(root, "STOP_INSTANCE", {"instance": "offline-test"}, created_at=101)
+    _append_snapshot_membership(root)
     expected_identity = read_local_identity(root)
     before = _identity_stamp(root)
     # Supply isolated OpenSSH material without depending on an OS passwd entry.
@@ -258,7 +271,7 @@ def test_status_rebuilds_once_after_new_operation(snapshot_reads):
 
     root, replay = snapshot_reads
     assert cluster.get_status(session=None)["counts"]["oplog"] == 0
-    append_operation(root, "STOP_INSTANCE", {"instance": "offline-test"}, created_at=101)
+    _append_snapshot_membership(root)
     assert cluster.get_status(session=None)["counts"]["oplog"] == 1
     assert replay.call_count == 2
     assert cluster.get_status(session=None)["counts"]["oplog"] == 1
@@ -951,7 +964,7 @@ def test_get_desired_state_returns_v7_and_pb8_instances_and_tombstones(monkeypat
             "version": "7",
             "deleted_by": NODE_A,
             "deleted_at": 102,
-            "op_id": f"{NODE_A}:00000002",
+            "op_id": f"{NODE_A}:00000003",
         }
     ]
     assert payload["pb8_instances"] == [
@@ -972,7 +985,7 @@ def test_get_desired_state_returns_v7_and_pb8_instances_and_tombstones(monkeypat
             "version": "8",
             "deleted_by": NODE_A,
             "deleted_at": 104,
-            "op_id": f"{NODE_A}:00000004",
+            "op_id": f"{NODE_A}:00000005",
         }
     ]
 
@@ -3221,6 +3234,12 @@ def test_self_join_defers_missing_historical_config_blobs(monkeypatch, tmp_path:
         },
     ]
 
+    for index in (1, 2):
+        upstream_ops[index] = sign_operation(
+            {**upstream_ops[index], "actor_role_epoch": 1, "actor_membership_op_id": upstream_membership["op_id"]},
+            upstream_keys.signing_private_key, signer_id=NODE_B,
+        )
+
     class FakePool:
         async def run(self, hostname: str, command: str, timeout: int = 30):
             del hostname, timeout
@@ -3480,7 +3499,7 @@ def test_self_join_recovery_archives_non_empty_foreign_cluster(monkeypatch, tmp_
 def test_remote_preview_compares_state_without_writes(monkeypatch, tmp_path: Path) -> None:
     """Remote preview reads vector and desired state and returns a compact diff."""
 
-    root = _init_cluster(tmp_path)
+    root = _init_signed_master(tmp_path)
     append_operation(root, "ADD_NODE", _reachable_vps_payload(), created_at=101)
     append_operation(
         root,
@@ -3531,7 +3550,7 @@ def test_remote_preview_compares_state_without_writes(monkeypatch, tmp_path: Pat
                     "items": [],
                 }
             elif "get-state-vector" in command:
-                payload = {"ok": True, "cluster_id": CLUSTER_ID, "node_id": NODE_B, "state_vector": {NODE_A: 1, NODE_B: 1}}
+                payload = {"ok": True, "cluster_id": CLUSTER_ID, "node_id": NODE_B, "state_vector": {NODE_A: 2, NODE_B: 1}}
             else:
                 payload = {
                     "ok": True,
@@ -3582,7 +3601,7 @@ def test_remote_preview_compares_state_without_writes(monkeypatch, tmp_path: Pat
 def test_remote_materialize_v7_requires_synchronized_state(monkeypatch, tmp_path: Path) -> None:
     """Remote materialization refuses to write when the remote state vector is stale."""
 
-    root = _init_cluster(tmp_path)
+    root = _init_signed_master(tmp_path)
     append_operation(root, "ADD_NODE", _reachable_vps_payload(), created_at=101)
     append_operation(
         root,
@@ -3602,7 +3621,7 @@ def test_remote_materialize_v7_requires_synchronized_state(monkeypatch, tmp_path
     class FakePool:
         async def run(self, hostname: str, command: str, timeout: int = 30):
             calls.append(command)
-            payload = {"ok": True, "cluster_id": CLUSTER_ID, "node_id": NODE_B, "state_vector": {NODE_A: 1}}
+            payload = {"ok": True, "cluster_id": CLUSTER_ID, "node_id": NODE_B, "state_vector": {NODE_A: 2}}
             return SimpleNamespace(exit_status=0, stdout=json.dumps(payload), stderr="")
 
     monkeypatch.setattr(cluster, "get_monitor", lambda: SimpleNamespace(pool=FakePool()))
@@ -3619,7 +3638,7 @@ def test_remote_materialize_v7_requires_synchronized_state(monkeypatch, tmp_path
 def test_remote_materialize_v7_writes_after_state_match(monkeypatch, tmp_path: Path) -> None:
     """Remote materialization runs only after vector and desired state match local state."""
 
-    root = _init_cluster(tmp_path)
+    root = _init_signed_master(tmp_path)
     append_operation(root, "ADD_NODE", _reachable_vps_payload(), created_at=101)
     append_operation(
         root,
@@ -3684,7 +3703,7 @@ def test_remote_materialize_v7_writes_after_state_match(monkeypatch, tmp_path: P
 def test_remote_materialize_v7_waits_to_start_pbrun_when_api_keys_pending(monkeypatch, tmp_path: Path) -> None:
     """PBRun must not restart after V7 materialization while API-key writes are pending."""
 
-    root = _init_cluster(tmp_path)
+    root = _init_signed_master(tmp_path)
     append_operation(root, "ADD_NODE", _reachable_vps_payload(), created_at=101)
     append_operation(
         root,
@@ -3736,7 +3755,7 @@ def test_remote_materialize_v7_waits_to_start_pbrun_when_api_keys_pending(monkey
 def test_remote_materialize_api_keys_writes_after_state_match(monkeypatch, tmp_path: Path) -> None:
     """Remote API-key materialization runs only after vector and desired state match local state."""
 
-    root = _init_cluster(tmp_path)
+    root = _init_signed_master(tmp_path)
     append_operation(root, "ADD_NODE", _reachable_vps_payload(), created_at=101)
     append_operation(
         root,
@@ -3833,7 +3852,7 @@ def test_remote_materialize_v8_reconciles_after_state_match(monkeypatch) -> None
 def test_remote_push_ops_writes_missing_local_ops_and_rebuilds(monkeypatch, tmp_path: Path) -> None:
     """Remote push sends missing local operations and then rebuilds remote state."""
 
-    root = _init_cluster(tmp_path)
+    root = _init_signed_master(tmp_path)
     append_operation(root, "ADD_NODE", _reachable_vps_payload(), created_at=101)
     op = append_operation(
         root,
@@ -3854,7 +3873,7 @@ def test_remote_push_ops_writes_missing_local_ops_and_rebuilds(monkeypatch, tmp_
         async def run(self, hostname: str, command: str, timeout: int = 30):
             calls.append(command)
             if "get-state-vector" in command:
-                payload = {"ok": True, "cluster_id": CLUSTER_ID, "node_id": NODE_B, "state_vector": {NODE_A: 1}}
+                payload = {"ok": True, "cluster_id": CLUSTER_ID, "node_id": NODE_B, "state_vector": {NODE_A: 2}}
             elif "put-ops" in command:
                 payload = {"ok": True, "count": 1, "operations": [{"op_id": op["op_id"], "actor": op["actor"], "seq": op["seq"]}]}
             elif "rebuild" in command:
@@ -3870,7 +3889,7 @@ def test_remote_push_ops_writes_missing_local_ops_and_rebuilds(monkeypatch, tmp_
     assert payload["ok"] is True
     assert payload["counts"]["pushed"] == 1
     assert payload["counts"]["rebuilt"] == 1
-    assert payload["pushed"] == [{"op_id": op["op_id"], "actor": NODE_A, "seq": 2, "op": "UPSERT_CONFIG", "target": "local_inst"}]
+    assert payload["pushed"] == [{"op_id": op["op_id"], "actor": NODE_A, "seq": op["seq"], "op": "UPSERT_CONFIG", "target": "local_inst"}]
     assert len(calls) == 3
     assert "get-state-vector" in calls[0]
     assert "put-ops" in calls[1]
@@ -3921,7 +3940,7 @@ def test_cluster_payload_command_streams_payload_over_stdin() -> None:
 def test_remote_push_ops_uploads_current_config_blobs_before_ops(monkeypatch, tmp_path: Path) -> None:
     """Remote push sends current config manifest and file blobs before the oplog."""
 
-    root = _init_cluster(tmp_path)
+    root = _init_signed_master(tmp_path)
     instance_dir = _write_v7_config(tmp_path, "local_inst", 2)
     (instance_dir / "override.json").write_text(json.dumps({"enabled": True}), encoding="utf-8")
     manifest_hash = compute_config_manifest_hash(build_config_manifest(instance_dir))
@@ -3945,7 +3964,7 @@ def test_remote_push_ops_uploads_current_config_blobs_before_ops(monkeypatch, tm
         async def run(self, hostname: str, command: str, timeout: int = 30):
             calls.append(command)
             if "get-state-vector" in command:
-                payload = {"ok": True, "cluster_id": CLUSTER_ID, "node_id": NODE_B, "state_vector": {NODE_A: 1}}
+                payload = {"ok": True, "cluster_id": CLUSTER_ID, "node_id": NODE_B, "state_vector": {NODE_A: 2}}
             elif "put-blobs" in command:
                 payload = {"ok": True, "count": 3, "blobs": []}
             elif "put-ops" in command:
@@ -3973,7 +3992,7 @@ def test_remote_push_ops_uploads_current_config_blobs_before_ops(monkeypatch, tm
 def test_remote_push_ops_uploads_api_key_secret_blobs_before_ops(monkeypatch, tmp_path: Path) -> None:
     """Remote push sends API-key payload and secret blobs before the oplog."""
 
-    root = _init_cluster(tmp_path)
+    root = _init_signed_master(tmp_path)
     payload_hash = _write_cluster_blob(root, "config_blobs", b'{"redacted":true}')
     secret_hash = _write_cluster_blob(root, "secret_blobs", b'{"_api_serial":7,"user":{"secret":"s"}}')
     append_operation(root, "ADD_NODE", _reachable_vps_payload(), created_at=101)
@@ -3990,7 +4009,7 @@ def test_remote_push_ops_uploads_api_key_secret_blobs_before_ops(monkeypatch, tm
         async def run(self, hostname: str, command: str, timeout: int = 30):
             calls.append(command)
             if "get-state-vector" in command:
-                payload = {"ok": True, "cluster_id": CLUSTER_ID, "node_id": NODE_B, "state_vector": {NODE_A: 1}}
+                payload = {"ok": True, "cluster_id": CLUSTER_ID, "node_id": NODE_B, "state_vector": {NODE_A: 2}}
             elif "put-blobs" in command:
                 payload = {"ok": True, "count": 1, "blobs": []}
             elif "put-secret-blob" in command:
@@ -4021,7 +4040,7 @@ def test_remote_push_ops_uploads_api_key_secret_blobs_before_ops(monkeypatch, tm
 def test_remote_push_ops_rejects_when_remote_has_unknown_ops(monkeypatch, tmp_path: Path) -> None:
     """Remote push refuses to write when the remote has operations missing locally."""
 
-    root = _init_cluster(tmp_path)
+    root = _init_signed_master(tmp_path)
     append_operation(root, "ADD_NODE", _reachable_vps_payload(), created_at=101)
     append_operation(
         root,
@@ -4041,7 +4060,7 @@ def test_remote_push_ops_rejects_when_remote_has_unknown_ops(monkeypatch, tmp_pa
     class FakePool:
         async def run(self, hostname: str, command: str, timeout: int = 30):
             calls.append(command)
-            payload = {"ok": True, "cluster_id": CLUSTER_ID, "node_id": NODE_B, "state_vector": {NODE_A: 2, NODE_B: 1}}
+            payload = {"ok": True, "cluster_id": CLUSTER_ID, "node_id": NODE_B, "state_vector": {NODE_A: 3, NODE_B: 1}}
             return SimpleNamespace(exit_status=0, stdout=json.dumps(payload), stderr="")
 
     monkeypatch.setattr(cluster, "get_monitor", lambda: SimpleNamespace(pool=FakePool()))
@@ -4098,7 +4117,7 @@ def test_remote_push_ops_uses_checkpoint_baseline_for_remote_ahead_guard(monkeyp
 def test_remote_push_ops_noops_when_remote_is_current(monkeypatch, tmp_path: Path) -> None:
     """A retry rebuilds remote materialized state when all operation files are present."""
 
-    root = _init_cluster(tmp_path)
+    root = _init_signed_master(tmp_path)
     append_operation(root, "ADD_NODE", _reachable_vps_payload(), created_at=101)
     append_operation(
         root,
@@ -4119,7 +4138,7 @@ def test_remote_push_ops_noops_when_remote_is_current(monkeypatch, tmp_path: Pat
         async def run(self, hostname: str, command: str, timeout: int = 30):
             calls.append(command)
             if "get-state-vector" in command:
-                payload = {"ok": True, "cluster_id": CLUSTER_ID, "node_id": NODE_B, "state_vector": {NODE_A: 2}}
+                payload = {"ok": True, "cluster_id": CLUSTER_ID, "node_id": NODE_B, "state_vector": {NODE_A: 3}}
             elif "rebuild" in command:
                 payload = {"ok": True, "generation": 2, "nodes": 1, "instances": 1}
             else:
@@ -4249,7 +4268,7 @@ def test_remote_push_ops_reports_operation_batch_timeout(monkeypatch, tmp_path: 
 def test_remote_push_ops_can_defer_rebuild_for_progress_batches(monkeypatch, tmp_path: Path) -> None:
     """Remote push can send a bounded batch without rebuilding until the final batch."""
 
-    root = _init_cluster(tmp_path)
+    root = _init_signed_master(tmp_path)
     op1 = append_operation(root, "ADD_NODE", _reachable_vps_payload(), created_at=101)
     append_operation(
         root,
@@ -4270,7 +4289,7 @@ def test_remote_push_ops_can_defer_rebuild_for_progress_batches(monkeypatch, tmp
         async def run(self, hostname: str, command: str, timeout: int = 30):
             calls.append(command)
             if "get-state-vector" in command:
-                payload = {"ok": True, "cluster_id": CLUSTER_ID, "node_id": NODE_B, "state_vector": {}}
+                payload = {"ok": True, "cluster_id": CLUSTER_ID, "node_id": NODE_B, "state_vector": {NODE_A: 1}}
             elif "put-ops" in command:
                 payload = {"ok": True, "op_id": op1["op_id"], "actor": op1["actor"], "seq": op1["seq"]}
             else:
@@ -4295,7 +4314,7 @@ def test_remote_push_ops_can_defer_rebuild_for_progress_batches(monkeypatch, tmp
 def test_remote_push_ops_falls_back_when_bulk_is_unavailable(monkeypatch, tmp_path: Path) -> None:
     """Remote push falls back to put-op when the remote wrapper lacks put-ops."""
 
-    root = _init_cluster(tmp_path)
+    root = _init_signed_master(tmp_path)
     append_operation(root, "ADD_NODE", _reachable_vps_payload(), created_at=101)
     op = append_operation(
         root,
@@ -4316,7 +4335,7 @@ def test_remote_push_ops_falls_back_when_bulk_is_unavailable(monkeypatch, tmp_pa
         async def run(self, hostname: str, command: str, timeout: int = 30):
             calls.append(command)
             if "get-state-vector" in command:
-                payload = {"ok": True, "cluster_id": CLUSTER_ID, "node_id": NODE_B, "state_vector": {NODE_A: 1}}
+                payload = {"ok": True, "cluster_id": CLUSTER_ID, "node_id": NODE_B, "state_vector": {NODE_A: 2}}
                 return SimpleNamespace(exit_status=0, stdout=json.dumps(payload), stderr="")
             if "put-ops" in command:
                 return SimpleNamespace(exit_status=1, stdout="", stderr=json.dumps({"ok": False, "error": "unsupported command: put-ops"}))
@@ -4344,7 +4363,7 @@ def test_remote_push_job_reports_progress_without_splitting_frontend_batches(mon
     """Remote push jobs run the full backend push while exposing local progress."""
 
     cluster._REMOTE_PUSH_JOBS.clear()
-    root = _init_cluster(tmp_path)
+    root = _init_signed_master(tmp_path)
     append_operation(root, "ADD_NODE", _reachable_vps_payload(), created_at=101)
     append_operation(
         root,
@@ -4366,7 +4385,7 @@ def test_remote_push_job_reports_progress_without_splitting_frontend_batches(mon
         async def run(self, hostname: str, command: str, timeout: int = 30):
             calls.append(command)
             if "get-state-vector" in command:
-                payload = {"ok": True, "cluster_id": CLUSTER_ID, "node_id": NODE_B, "state_vector": {}}
+                payload = {"ok": True, "cluster_id": CLUSTER_ID, "node_id": NODE_B, "state_vector": {NODE_A: 1}}
             elif "put-ops" in command:
                 payload = {"ok": True, "count": 2, "operations": []}
             elif "rebuild" in command:
@@ -4834,7 +4853,7 @@ def test_parallel_snapshot_readers_do_not_block_append(snapshot_reads, monkeypat
         readers = [pool.submit(cluster._load_cluster_snapshot) for _ in range(2)]
         try:
             barrier.wait()
-            append_operation(root, "STOP_INSTANCE", {"instance": "isolated"}, created_at=101)
+            _append_snapshot_membership(root)
         finally:
             release.set()
         assert all(reader.result(timeout=10)["cluster_nodes"]["generation"] == 1 for reader in readers)
@@ -4863,3 +4882,28 @@ def test_identity_change_during_api_snapshot_rechecks_under_lock(snapshot_reads,
     assert cluster.get_status(session=None)["identity"]["created_from_pbname"] == "changed"
     assert calls == [False, False, True]
     lock.assert_called_once_with(root / ".append_sequence")
+
+
+def test_vps_node_settings_forbid_local_ssh_target_change(monkeypatch):
+    """Local VPS settings cannot persist a new destination or trigger SSH repair."""
+    node = {"node_id": NODE_B, "role": "vps", "ssh_host": "runner.test", "sync_mode": "reachable"}
+    snapshot = {"identity": {"node_id": NODE_B}, "cluster_nodes": {"nodes": {NODE_B: node}}}
+    monkeypatch.setattr(cluster, "_load_cluster_snapshot", lambda: snapshot)
+    monkeypatch.setattr(cluster, "append_operation", lambda *args: pytest.fail("unexpected write"))
+    request = _JsonRequest({"sync_mode": "reachable", "ssh_host": "other.test"})
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(cluster.update_node_settings(NODE_B, request, session=None))
+    assert exc.value.status_code == 403
+
+
+@pytest.mark.parametrize("field,value", [("ssh_host", "-invalid"), ("ssh_user", "bad user"), ("ssh_port", 0)])
+def test_ssh_setup_and_self_join_validate_before_connect(monkeypatch, field, value):
+    """Validate stored repair targets and self-join requests without opening a connection."""
+    monkeypatch.setattr(cluster, "_known_vps_config_by_hostname", lambda _: {})
+    monkeypatch.setattr(cluster.asyncssh, "connect", lambda **kwargs: pytest.fail("unexpected connection"))
+    node = {"hostname": "runner", "ssh_host": "runner.test", "ssh_user": "bot", field: value}
+    with pytest.raises(HTTPException) as join:
+        cluster._validate_self_join_payload(node)
+    with pytest.raises(HTTPException) as setup:
+        asyncio.run(cluster._run_direct_cluster_ssh_setup(node, "hello"))
+    assert setup.value.status_code == join.value.status_code == 400

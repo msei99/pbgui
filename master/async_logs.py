@@ -12,16 +12,18 @@ import json
 import os
 import re
 import shlex
+import stat
 import subprocess
 import time
 from collections import deque
-from contextlib import nullcontext
+from contextlib import ExitStack, contextmanager, nullcontext
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path, PurePosixPath
 from typing import Optional
 
 from file_lock import advisory_file_lock
+from secure_files import private_directory_at
 from master.async_pool import AsyncSSHPool, remote_path_join, remote_shell_path
 from logging_helpers import canonical_log_lock_target, human_log as _log
 from pbgui_purefunc import pb7dir, pb8dir
@@ -297,30 +299,40 @@ def local_logs_dir() -> Path:
     return _project_root() / "data" / "logs"
 
 
-_TASK_LOG_ALIAS_RE = re.compile(r"^(?P<stem>[A-Za-z0-9_-]+)(?:\.(?P<history>\d+))?$")
-_TASK_LOG_FILE_RE = re.compile(r"^(?P<stem>[A-Za-z0-9_-]+)\.log(?:\.(?P<history>\d+))?$")
+_TASK_LOG_ALIAS_RE = re.compile(r"(?P<stem>[A-Za-z0-9_-]+)(?:\.(?P<history>[0-9]+))?")
+_TASK_LOG_FILE_RE = re.compile(r"(?P<stem>[A-Za-z0-9_-]+)\.log(?:\.(?P<history>[0-9]+))?")
+_TASK_HOST_RE = re.compile(r"(?!\.{1,2}$)[A-Za-z0-9._-]{1,255}")
 _PB7_ARCHIVE_LOG_RE = re.compile(r"^\d{8}_\d{6}__.*_config_run\..*\.log$")
 
 
-def _task_log_filename_from_action(action: str, prefix: str,
-                                   legacy_action_files: dict[str, str]) -> Optional[str]:
-    raw_action = action.strip()
-    if raw_action in legacy_action_files:
-        return legacy_action_files[raw_action]
-    if raw_action.endswith('.log'):
-        return raw_action
-    match = _TASK_LOG_ALIAS_RE.fullmatch(raw_action)
+def _task_log_filename_from_action(action: str, *, master: bool) -> Optional[str]:
+    """Apply the same basename and scope rules to aliases, run files and rotations."""
+    legacy = {"update": "vps_update.log"}
+    if not master:
+        legacy.update(init="vps_init.log", setup="vps_setup.log")
+    if action in legacy:
+        return legacy[action]
+    match = _TASK_LOG_FILE_RE.fullmatch(action) or _TASK_LOG_ALIAS_RE.fullmatch(action)
     if not match:
         return None
-    stem = match.group("stem") or ""
-    history = match.group("history")
-    legacy_stems = {Path(item).stem for item in legacy_action_files.values()}
-    if not (stem.startswith(prefix) or stem.startswith(prefix.replace("-", "_")) or stem in legacy_stems):
+    stem, history = match.groups()
+    prefixes = ("master-", "master_") if master else ("master-", "master_", "vps-", "vps_")
+    if stem in prefixes or (not stem.startswith(prefixes) and f"{stem}.log" not in legacy.values()):
         return None
-    filename = f"{stem}.log"
-    if history is not None:
-        filename += f".{history}"
-    return filename
+    name = f"{stem}.log" + (f".{history}" if history else "")
+    return name if len(name) <= 255 else None
+
+
+@contextmanager
+def _task_directory(directory: Path):
+    """Pin every directory below the project root without following symlinks."""
+    root = _project_root()
+    with ExitStack() as stack:
+        fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        stack.callback(os.close, fd)
+        for part in directory.relative_to(root).parts:
+            fd = stack.enter_context(private_directory_at(fd, part, private=False))
+        yield fd
 
 
 def _task_action_from_filename(filename: str) -> Optional[str]:
@@ -332,22 +344,25 @@ def _task_action_from_filename(filename: str) -> Optional[str]:
     return f"{stem}.{history}" if history is not None else stem
 
 
-def _task_log_names(root: Path) -> list[str]:
-    """List current task logs using directory-entry types, following links as before."""
+def _task_log_names(root: Path, *, master: bool) -> list[str]:
+    """List only regular task files that can be opened in this scope."""
     try:
-        with os.scandir(root) as entries:
+        with _task_directory(root) as fd, os.scandir(fd) as entries:
             return sorted(entry.name for entry in entries
-                          if _TASK_LOG_FILE_RE.fullmatch(entry.name) and entry.is_file())
-    except (FileNotFoundError, NotADirectoryError):
+                          if _TASK_LOG_FILE_RE.fullmatch(entry.name)
+                          and _task_log_filename_from_action(entry.name, master=master)
+                          and entry.is_file(follow_symlinks=False))
+    except (OSError, ValueError):
         return []
 
 
 def _task_host_names(root: Path) -> list[str]:
     """Enumerate current host directories without a stat call for every ordinary entry."""
     try:
-        with os.scandir(root) as entries:
-            return [entry.name for entry in entries if entry.is_dir()]
-    except (FileNotFoundError, NotADirectoryError):
+        with _task_directory(root) as fd, os.scandir(fd) as entries:
+            return [entry.name for entry in entries
+                    if _TASK_HOST_RE.fullmatch(entry.name) and entry.is_dir(follow_symlinks=False)]
+    except (OSError, ValueError):
         return []
 
 
@@ -358,7 +373,7 @@ def _list_vps_task_log_aliases() -> list[str]:
     canonical = project / "data" / "logs" / "vps-manager"
     legacy = project / "data" / "vpsmanager"
     for root in (canonical / "master", legacy):
-        for filename in _task_log_names(root):
+        for filename in _task_log_names(root, master=True):
             action = _task_action_from_filename(filename)
             alias = f"MasterAction:{action}" if action else ""
             if alias and alias not in seen:
@@ -371,7 +386,7 @@ def _list_vps_task_log_aliases() -> list[str]:
     })
     for host_name in host_names:
         for host_dir in (canonical / "hosts" / host_name, legacy / "hosts" / host_name):
-            for filename in _task_log_names(host_dir):
+            for filename in _task_log_names(host_dir, master=False):
                 action = _task_action_from_filename(filename)
                 alias = f"VPSAction:{host_name}:{action}" if action else ""
                 if alias and alias not in seen:
@@ -381,44 +396,36 @@ def _list_vps_task_log_aliases() -> list[str]:
 
 
 def _resolve_vps_action_log_path(filename: str) -> Optional[Path]:
-    root = _project_root()
-    if filename.startswith("VPSAction:"):
+    """Prefer current transcripts and allow legacy fallback only for absent files."""
+    data = _project_root() / "data"
+    current = data / "logs" / "vps-manager"
+    legacy = data / "vpsmanager"
+    master = filename.startswith("MasterAction:")
+    if master:
+        action = filename.partition(":")[2]
+        directories = (current / "master", legacy)
+    elif filename.startswith("VPSAction:"):
         parts = filename.split(":", 2)
-        if len(parts) != 3:
+        if len(parts) != 3 or not _TASK_HOST_RE.fullmatch(parts[1]):
             return None
-        action_files = {
-            "init": "vps_init.log",
-            "setup": "vps_setup.log",
-            "update": "vps_update.log",
-        }
-        hostname = parts[1].strip()
-        action = parts[2].strip()
-        resolved_name = _task_log_filename_from_action(action, "vps-", action_files)
-        if not resolved_name:
-            resolved_name = _task_log_filename_from_action(action, "master-", {})
-        if not resolved_name and action.endswith(".log"):
-            resolved_name = action
-        if not hostname or not resolved_name:
+        _, host, action = parts
+        directories = (current / "hosts" / host, legacy / "hosts" / host)
+    else:
+        return None
+    name = _task_log_filename_from_action(action, master=master)
+    if not name:
+        return None
+    for directory in directories:
+        try:
+            with _task_directory(directory) as fd:
+                info = os.stat(name, dir_fd=fd, follow_symlinks=False)
+                return directory / name if stat.S_ISREG(info.st_mode) else None
+        except FileNotFoundError:
+            continue
+        except (OSError, ValueError):
             return None
-        if not re.fullmatch(r"[A-Za-z0-9._-]+", hostname) or hostname in {".", ".."}:
-            return None
-        candidates = (
-            root / "data" / "logs" / "vps-manager" / "hosts" / hostname / resolved_name,
-            root / "data" / "vpsmanager" / "hosts" / hostname / resolved_name,
-        )
-        return next((path for path in candidates if path.is_file()), candidates[0])
-    if filename.startswith("MasterAction:"):
-        action = filename.split(":", 1)[1].strip()
-        action_files = {"update": "vps_update.log"}
-        resolved_name = _task_log_filename_from_action(action, "master-", action_files)
-        if not resolved_name:
-            return None
-        candidates = (
-            root / "data" / "logs" / "vps-manager" / "master" / resolved_name,
-            root / "data" / "vpsmanager" / resolved_name,
-        )
-        return next((path for path in candidates if path.is_file()), candidates[0])
-    return None
+    # Subscriptions may start before the writer creates the transcript.
+    return directories[0] / name
 
 
 def resolve_local_log_path(filename: str) -> Optional[Path]:
@@ -430,9 +437,10 @@ def resolve_local_log_path(filename: str) -> Optional[Path]:
     Returns None if the resolved path escapes allowed directories.
     """
     root = _project_root()
-    action_log = _resolve_vps_action_log_path(filename)
-    if action_log is not None:
-        return action_log
+    if not isinstance(filename, str):
+        return None
+    if filename.startswith(("VPSAction:", "MasterAction:")):
+        return _resolve_vps_action_log_path(filename)
     if filename.startswith("Bot:"):
         instance_name, version = _split_bot_identifier(filename[4:])
         fp = resolve_local_bot_log_path(instance_name, version)
@@ -472,8 +480,14 @@ def resolve_local_log_path(filename: str) -> Optional[Path]:
             return None
         return fp
     else:
-        fp = local_logs_dir() / filename
-        if not fp.resolve().is_relative_to(local_logs_dir().resolve()):
+        directory = local_logs_dir()
+        fp = directory / filename
+        # Action transcripts must pass through the scoped alias resolver.
+        if fp.is_relative_to(directory / "vps-manager") or ".." in Path(filename).parts:
+            return None
+        resolved = fp.resolve()
+        logs = directory.resolve()
+        if not resolved.is_relative_to(logs) or resolved.is_relative_to(logs / "vps-manager"):
             return None
         return fp
 
@@ -486,6 +500,37 @@ def _local_log_read_lock(path: Path):
     except (OSError, ValueError):
         pass
     return nullcontext()
+
+
+@contextmanager
+def _open_local_log(path: Path):
+    """Reopen action logs and their rotation locks relative to a pinned directory."""
+    data = _project_root() / "data"
+    if not path.is_relative_to(data / "logs" / "vps-manager") and not path.is_relative_to(data / "vpsmanager"):
+        with _local_log_read_lock(path), path.open("rb") as handle:
+            yield handle
+        return
+
+    import fcntl
+
+    with _task_directory(path.parent) as directory, ExitStack() as stack:
+        flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+        # A subscription can precede file creation. Never create locks for missing logs.
+        if not stat.S_ISREG(os.stat(path.name, dir_fd=directory, follow_symlinks=False).st_mode):
+            raise ValueError("Invalid task log file")
+        # Match the writer's physical lock, including for rotated generations.
+        lock_name = canonical_log_lock_target(path).name + ".lock"
+        lock = os.open(lock_name, flags | os.O_CREAT, 0o600, dir_fd=directory)
+        stack.callback(os.close, lock)
+        if not stat.S_ISREG(os.fstat(lock).st_mode):
+            raise ValueError("Invalid task log lock")
+        fcntl.flock(lock, fcntl.LOCK_SH)
+        fd = os.open(path.name, flags, dir_fd=directory)
+        stack.callback(os.close, fd)
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ValueError("Invalid task log file")
+        with os.fdopen(fd, "rb", closefd=False) as handle:
+            yield handle
 
 
 def _decode_local_log_line(line: bytes) -> str:
@@ -535,17 +580,16 @@ def _read_local_log_snapshot(
 ) -> tuple[list[str], int, Optional[tuple[int, int]], bytes]:
     """Read one path through a single opened descriptor and matching ``fstat``."""
     try:
-        with _local_log_read_lock(path):
-            with path.open("rb") as handle:
-                stat_result = os.fstat(handle.fileno())
-                size = stat_result.st_size
-                lines, partial = _tail_open_file(handle, size, n)
-                if partial and not retain_partial:
-                    lines.append(_decode_local_log_line(partial))
-                    if n > 0:
-                        lines = lines[-n:]
-                    partial = b""
-                return lines, size, (stat_result.st_dev, stat_result.st_ino), partial
+        with _open_local_log(path) as handle:
+            stat_result = os.fstat(handle.fileno())
+            size = stat_result.st_size
+            lines, partial = _tail_open_file(handle, size, n)
+            if partial and not retain_partial:
+                lines.append(_decode_local_log_line(partial))
+                if n > 0:
+                    lines = lines[-n:]
+                partial = b""
+            return lines, size, (stat_result.st_dev, stat_result.st_ino), partial
     except Exception:
         return [], 0, None, b""
 
@@ -1039,12 +1083,11 @@ class AsyncLogStreamer:
         sub = LocalLogSub(file=file, name=name, sid=sid)
         if start_at_end:
             try:
-                with _local_log_read_lock(file):
-                    with file.open("rb") as handle:
-                        stat_result = os.fstat(handle.fileno())
-                        sub.pos = stat_result.st_size
-                        sub.identity = (stat_result.st_dev, stat_result.st_ino)
-                        return [], stat_result.st_size, sub
+                with _open_local_log(file) as handle:
+                    stat_result = os.fstat(handle.fileno())
+                    sub.pos = stat_result.st_size
+                    sub.identity = (stat_result.st_dev, stat_result.st_ino)
+                    return [], stat_result.st_size, sub
             except Exception:
                 return [], 0, sub
 
@@ -1065,36 +1108,35 @@ class AsyncLogStreamer:
         """
         try:
             read_limit = max(1, int(max_bytes))
-            with _local_log_read_lock(sub.file):
-                with sub.file.open("rb") as handle:
-                    stat_result = os.fstat(handle.fileno())
-                    identity = (stat_result.st_dev, stat_result.st_ino)
-                    replaced = False
-                    if sub.identity != identity:
-                        sub.reset_cursor()
-                        sub.identity = identity
-                        sub.replacement_pending = True
-                        replaced = True
-                    elif stat_result.st_size < sub.pos:
-                        sub.pos = 0
-                        sub.partial = b""
-                        sub.replacement_pending = True
-                        replaced = True
+            with _open_local_log(sub.file) as handle:
+                stat_result = os.fstat(handle.fileno())
+                identity = (stat_result.st_dev, stat_result.st_ino)
+                replaced = False
+                if sub.identity != identity:
+                    sub.reset_cursor()
+                    sub.identity = identity
+                    sub.replacement_pending = True
+                    replaced = True
+                elif stat_result.st_size < sub.pos:
+                    sub.pos = 0
+                    sub.partial = b""
+                    sub.replacement_pending = True
+                    replaced = True
 
-                    if replaced and stat_result.st_size > read_limit:
-                        # Atomic rewrites contain the complete old history.
-                        # Start at the new tail, not byte zero, or the UI
-                        # briefly displays stale lines before catching up.
-                        handle.seek(stat_result.st_size - read_limit)
-                        handle.readline()  # Drop an incomplete first line.
-                        sub.pos = handle.tell()
-
-                    available = stat_result.st_size - sub.pos
-                    if available <= 0:
-                        return []
-                    handle.seek(sub.pos)
-                    chunk = handle.read(min(read_limit, available))
+                if replaced and stat_result.st_size > read_limit:
+                    # Atomic rewrites contain the complete old history.
+                    # Start at the new tail, not byte zero, or the UI
+                    # briefly displays stale lines before catching up.
+                    handle.seek(stat_result.st_size - read_limit)
+                    handle.readline()  # Drop an incomplete first line.
                     sub.pos = handle.tell()
+
+                available = stat_result.st_size - sub.pos
+                if available <= 0:
+                    return []
+                handle.seek(sub.pos)
+                chunk = handle.read(min(read_limit, available))
+                sub.pos = handle.tell()
         except Exception:
             return []
 

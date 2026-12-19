@@ -48,6 +48,7 @@ from credential_rolling_bootstrap import bootstrap_local_legacy_credentials
 from file_lock import advisory_file_lock
 from logging_helpers import human_log as _log
 from master.cluster_state import (
+    validate_cluster_ssh_target,
     append_operation,
     ClusterPaths,
     ClusterStateError,
@@ -1948,15 +1949,13 @@ class SshClusterPeerClient:
     def _ssh_command(self, peer: dict[str, Any], local_node_id: str, command_text: str) -> list[str]:
         """Build an ssh command for one peer."""
 
-        host = str(peer.get("ssh_host") or "").strip()
+        try:
+            host, user, port = validate_cluster_ssh_target(peer)
+        except ClusterStateError as exc:
+            raise ClusterSyncWorkerError(str(exc)) from exc
         if not host:
             raise ClusterSyncWorkerError("reachable peer has no ssh_host")
-        user = str(peer.get("ssh_user") or "").strip()
         target = f"{user}@{host}" if user else host
-        try:
-            port = int(peer.get("ssh_port") or 22)
-        except (TypeError, ValueError):
-            port = 22
         key = ensure_cluster_ssh_key(self.cluster_root)
         private_key = str(key.get("private_key_path") or "")
         # Keep one authenticated transport per peer for repeated sync commands.
@@ -1981,7 +1980,7 @@ class SshClusterPeerClient:
             "-o", "ServerAliveCountMax=3",
             "-o", f"ConnectTimeout={self.connect_timeout}",
             "-p", str(port),
-            target,
+            "--", target,
             command,
         ]
 
