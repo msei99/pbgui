@@ -88,3 +88,28 @@ def test_composed_playbook_selects_exact_runtime_imports(flags):
     ]
     assert vps_manager_core._command_updates_pbgui('vps-update-pbgui-runtime')
     assert not vps_manager_core._command_updates_pbgui('vps-update-runtime')
+
+
+@pytest.mark.parametrize("playbook", [
+    "vps-update-pbgui.yml", "vps-update-pb.yml", "vps-switch-pbgui-branch.yml",
+])
+@pytest.mark.parametrize(("role", "expected"), [
+    ("master", "requirements.txt"), ("MASTER", "requirements.txt"),
+    ("vps", "requirements_vps.txt"), ("slave", "requirements_vps.txt"),
+    (None, "requirements_vps.txt"),
+])
+def test_remote_pbgui_dependencies_follow_host_role(playbook, role, expected):
+    """Render the actual pip task for masters, workers and legacy inventories."""
+    play = yaml.safe_load(Path(playbook).read_text())[0]
+    steps = play["tasks"] + play["handlers"]
+    matches = [step["pip"] for step in steps if "requirements" in step.get("pip", {})
+               and "venv_pbgui" in step["pip"].get("virtualenv", "")]
+    assert len(matches) == 1
+    variables = {"install_dir": "/opt/software"}
+    if role is not None:
+        variables["pbgui_role"] = role
+    env = Environment(undefined=StrictUndefined)
+    requirements = env.from_string(matches[0]["requirements"]).render(**variables)
+    assert requirements == f"/opt/software/pbgui/{expected}"
+    if expected == "requirements.txt":
+        assert any(line.startswith("argon2-cffi==") for line in Path(expected).read_text().splitlines())
