@@ -22,6 +22,18 @@ verfügbar.
 
 PB8-Aufwandsschätzungen lesen eingefrorene Snapshot-Metadaten, ohne den PB8-Helper zu starten oder damit zu validieren. Historische Eingaben benötigen deshalb für diese optionale Anzeige keine Migration. Nicht unterstützte Schemata oder unaufgelöste Felder erscheinen als **—**.
 
+## Wenn ein Vast-Host offline geht
+
+Unter **Rental & Automation** legst du mit **If host goes offline** die Aktion und die Wartezeit fest (5 bis 1.440 Minuten, voreingestellt sind 15). Die Einstellung gilt für neue reguläre Queue-Mieten. Laufende Mieten behalten ihre bisherige Einstellung. Kalibrierungen und AI Loops haben eigene Regeln.
+
+- **Wait until deadline** ist voreingestellt. PBGui überwacht dieselbe Instanz weiter und verbindet sich bei ihrer Rückkehr erneut.
+- **Stop & collect** beendet die Miete nach Ablauf der Wartezeit. Solange der Host offline ist, bleibt nur die letzte lokale Sicherung verfügbar. Spätere Fortschritte können verloren gehen.
+- **Replace & restart** setzt **Auto rent & start** voraus. Nach Ablauf der Wartezeit sperrt PBGui die Maschine für 24 Stunden. Sobald Vast die Löschung zweimal bestätigt hat, kann PBGui für denselben Job einmal Ersatz mit dem Restbudget und der ursprünglichen Frist mieten. Manuelle Reservierungen enden ohne Ersatz. Bei pausierter Queue, geänderter Freigabe, fehlenden Abrechnungsdaten oder zu wenig Restzeit oder Restbudget startet keine neue Miete.
+
+Erst die bestätigte Meldung **offline** von Vast startet den Timer. Ein SSH-Fehler allein löst keine Kündigung aus. Das Log warnt nach fünf Minuten und zeigt die letzte Sicherung. Die ursprüngliche Mietfrist gilt weiterhin. Da Vast Gebühren verzögert melden kann, bleibt das Budget eine Schätzung.
+
+PB9 nutzt die gesicherte Pareto-Front als Startpopulation, sofern sie vorliegt. PB8 und Jobs ohne gesicherte Front starten mit den ursprünglichen Eingaben neu. Die bisherigen Ergebnisse bleiben getrennt erhalten.
+
 ## Collect Pareto
 
 Eine abgeschlossene Veröffentlichung wird auch nach der Rückkehr aus einem verborgenen Browser-Tab automatisch geladen. Der gewählte Results-/Paretos-Kontext bleibt erhalten, auch ohne aktive lokale Optimizer-Läufe; Browser-Neuladen oder erneutes Collect ist nicht nötig.

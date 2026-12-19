@@ -4,8 +4,6 @@
   <meta charset='utf-8'>
   <meta name='viewport' content='width=device-width, initial-scale=1.0'>
   <title>VPS Manager - PBGui</title>
-  <script src='/app/vendor/marked.min.js?v=1'></script>
-  <script src='/app/vendor/purify.min.js?v=1'></script>
   <link rel="stylesheet" href="/app/css/sidebar.css?v=6">
   <style>
     :root {
@@ -2935,11 +2933,14 @@
       flex-direction: column;
     }
   </style>
-  <script src="/app/js/sidebar_resize.js?v=3"></script>
-  <script src="/app/js/pb9_versions.js?v=1"></script>
   <link rel="stylesheet" href="/app/css/sidebar_layout.css?v=4">
 </head>
 <body>
+  <div id="managerLoading" role="status">Loading VPS Manager…</div>
+  <script src='/app/vendor/marked.min.js?v=1'></script>
+  <script src='/app/vendor/purify.min.js?v=1'></script>
+  <script src="/app/js/sidebar_resize.js?v=3"></script>
+  <script src="/app/js/pb9_versions.js?v=1"></script>
   <nav id='topnav'></nav>
   <div id='toastContainer'></div>
   <div id='dialogToastContainer' role='status' aria-live='polite'></div>
@@ -3053,7 +3054,7 @@
     </main>
   </div>
 
-  <script src='/app/js/log_viewer_panel.js?v=50'></script>
+  <script src='/app/js/log_viewer_panel.js?v=51'></script>
   <script src='/app/js/pbgui_dialogs.js?v=12'></script>
   <script>
     const API_BASE = "%%API_BASE%%";
@@ -4260,7 +4261,7 @@
       saveOverviewPrefs();
       closeAlertModal();
       renderUi({ forceSidebarActions: true, forceView: true });
-      toast('Overview columns and sorting reset.', 'success');
+      toast('Overview columns and sorting reset.', 'success', { replacePrevious: true });
     }
 
     function toggleOverviewSort(field) {
@@ -5904,6 +5905,7 @@
           wsBase: WS_BASE,
           defaultHost: 'local',
           defaultFile: requestedFile,
+          singleLocalFile: !browseMode,
           taskBrowseMode: browseMode,
           taskListSortMode: 'newest',
           startLocalAtEnd: !!(store.taskLog && store.taskLog.startEmpty),
@@ -5916,10 +5918,8 @@
           presets: 'system',
           showRestart: false
         });
+        // defaultFile is subscribed once when the socket opens.
         taskLogViewer.open();
-        if (requestedFile) {
-          taskLogViewer.setFile(requestedFile);
-        }
         taskLogViewerFile = requestedFile;
         taskLogViewerKey = viewerKey;
         return;
@@ -6448,7 +6448,13 @@
       const node = document.createElement('div');
       node.className = 'toast ' + safeType;
       node.textContent = message;
-      document.getElementById(preserveOpenDialog ? 'dialogToastContainer' : 'toastContainer').appendChild(node);
+      const container = document.getElementById(preserveOpenDialog ? 'dialogToastContainer' : 'toastContainer');
+      if (options?.replacePrevious) {
+        for (const previous of Array.from(container.children)) {
+          if (previous.className === node.className && previous.textContent === node.textContent) previous.remove();
+        }
+      }
+      container.appendChild(node);
       setTimeout(function () {
         node.style.opacity = '0';
         node.style.transform = 'translateY(8px)';
@@ -7275,6 +7281,7 @@
       const ws = new WebSocket(url);
       store.ws = ws;
       ws.onopen = function () {
+        if (store.ws !== ws) return;
         store.connected = true;
         renderSummaryBar();
         if (store._pendingView) {
@@ -7294,6 +7301,7 @@
         renderUi();
       };
       ws.onmessage = function (event) {
+        if (store.ws !== ws) return;
         try {
           handleMessage(JSON.parse(event.data));
         } catch (error) {
@@ -7301,6 +7309,7 @@
         }
       };
       ws.onerror = function () {
+        if (store.ws !== ws) return;
         store.connected = false;
         renderSummaryBar();
       };
@@ -7313,7 +7322,8 @@
         store.packageCheckHosts = [];
         store.packageCheckRequestId = '';
         renderSummaryBar();
-        renderUi(isOverviewSettingsView() ? { forceSidebarActions: true } : { forceSidebarActions: true, forceView: true });
+        const keepView = isOverviewSettingsView() || store.view === 'master-task-log' || store.view === 'vps-task-log';
+        renderUi(keepView ? { forceSidebarActions: true } : { forceSidebarActions: true, forceView: true });
         if (event.code === 4001) {
           store.authExpired = true;
           store.ws = null;
@@ -8364,6 +8374,7 @@
     }
 
     function viewHash(view, hostname) {
+      if (view === 'master-task-log' && store.taskLog.command === 'master-update-pbgui') return '#master/update-pbgui';
       if (view === 'master') return '#master';
       if (view === 'settings-vps-logging') return '#settings/vps-logging';
       if (view === 'deploys-vps-logging') return '#deploys';
@@ -8496,6 +8507,13 @@
       const hash = parts[0];
       const query = new URLSearchParams(parts[1] || '');
       if (!hash || hash === 'overview') return;
+      if (hash === 'master/update-pbgui') {
+        // Restore the existing log only. Never submit a command during navigation.
+        store.taskLog = { scope: 'master', hostname: '', command: 'master-update-pbgui',
+          title: 'Update PBGui', file: getMasterTaskLogFile('master-update-pbgui'), startEmpty: false };
+        selectView('master-task-log');
+        return;
+      }
       if (hash === 'master') {
         selectView('master');
         return;
@@ -9531,6 +9549,7 @@
         startEmpty: true
       };
       store.view = 'master-task-log';
+      history.replaceState(null, '', viewUrl(command === 'master-update-pbgui' ? store.view : 'master'));
       sendContext();
       renderUi({ forceSidebarActions: true, forceSidebarList: true, forceView: true });
     }
@@ -9546,6 +9565,7 @@
         startEmpty: false
       };
       store.view = 'master-task-log';
+      history.replaceState(null, '', viewUrl('master'));
       sendContext();
       renderUi({ forceSidebarActions: true, forceSidebarList: true, forceView: true });
     }
@@ -12234,6 +12254,11 @@
       const state = store.state || {};
       const errors = Array.isArray(state.errors) ? state.errors : [];
       const summaryBar = document.getElementById('summaryBar');
+      if (!store.connected && !store.authExpired) {
+        summaryBar.style.display = 'block';
+        summaryBar.textContent = 'Connecting to PBGui… This page will reconnect automatically.';
+        return;
+      }
       if (!errors.length) {
         if (summaryBar.innerHTML) summaryBar.innerHTML = '';
         summaryBar.style.display = 'none';
@@ -13916,11 +13941,7 @@
 
     function renderMasterTaskLogView() {
       const detail = store.detail && store.detail.kind === 'master' ? store.detail : null;
-      if (!detail) {
-        sendContext();
-        return `<div class='empty-state'>Waiting for master detail...</div>`;
-      }
-      const progress = detail.progress || {};
+      const progress = (detail && detail.progress) || {};
       const title = store.taskLog.title || progress.command_text || progress.command || 'Master command log';
       return `
 
@@ -14726,7 +14747,8 @@
 
     function renderView(force) {
       const signature = getViewShellSignature();
-      if (!force && store.renderSignatures.view === signature) return;
+      if (store.renderSignatures.view === signature && (!force ||
+          (store.view === 'master-task-log' && document.getElementById('task-log-viewer-target')))) return;
       store.renderSignatures.view = signature;
       let html = '';
       if (store.view === 'add') {
@@ -14985,6 +15007,7 @@
     renderUi({ forceSidebarActions: true, forceSidebarList: true, forceView: true });
     initSidebarResize();
     initAlertModalInteractions();
+    document.getElementById('managerLoading').remove();
     connectWs();
     window.addEventListener('pagehide', function () { interruptVpsLoggingSave('leave'); });
     fetchHlAccountLimits();

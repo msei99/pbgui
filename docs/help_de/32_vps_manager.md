@@ -183,6 +183,8 @@ Sidebar-Aktionen:
 | **Reboot Master** | Den lokalen Server neu starten |
 | **Install or Update rustup** | Rust-Toolchain installieren oder aktualisieren |
 
+Beim PBGui-Update des Masters öffnet sich nur das aktuelle Protokoll. Nach einem API-Neustart verbindet sich die Seite automatisch wieder. Ein Neuladen öffnet das Protokoll, ohne das Update erneut zu starten. Ältere Läufe findest du unter **Task Logs**.
+
 Der **Master**-Inhaltsbereich enthält zusätzlich:
 - ein Live-Statusraster für CoinData / letzten Command
 - **PBGui Versions** zum Suchen, Auswählen und Installieren von Branches aus konfigurierten Master-Remotes

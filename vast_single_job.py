@@ -196,7 +196,11 @@ def execution_status(queue, row: dict, *, by_id: dict | None = None) -> dict:
             phase = 'approval_required'
     elif phase == 'running':
         phase = 'optimizing'
-    return {'execution_phase': phase, 'optimizer_running': row.get('status') == 'running',
+    offline = bool(worker and worker.get('provider_status') == 'offline'
+                   and worker.get('rental_state') == 'active' and worker.get('active_job') == row['id']
+                   and phase in ('optimizing', 'uploading', 'provisioning'))
+    return {'execution_phase': 'offline' if offline else phase,
+            'optimizer_running': row.get('status') == 'running' and not offline,
             'worker_id': worker['id'] if worker else None,
             'worker_status': worker.get('status') if worker else None,
             'worker_rental_state': worker.get('rental_state') if worker else 'none',

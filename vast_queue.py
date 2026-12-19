@@ -61,12 +61,19 @@ def check_job_rental_settings(queue, scope: dict) -> None:
     from vast_credentials import VastCredentialStore
     state = queue.read()
     try:
-        runtime = queue.store.read(job_id(scope['job_id'])).get('runtime', 'pb8')
+        row = queue.store.read(job_id(scope['job_id']))
+        runtime = row.get('runtime', 'pb8')
         settings = RentalPreferences.model_validate({**(state.get('gpu_preferences') or {}),
             **cloud_preferences(state, runtime)}).model_dump()
     except ValueError:
         raise VastError('Vast rental settings changed after approval', 409) from None
-    if (settings != scope['settings'] or scope['hours'] != settings['hours'] or scope['budget'] != settings['budget']
+    if row.get('offline_parent'):
+        from vast_offline import check_successor
+        check_successor(queue, row, scope)
+    elif scope['hours'] != settings['hours'] or scope['budget'] != settings['budget']:
+        raise VastError('Single-job rental limits changed after approval', 409)
+    approved = {'offline_action':'wait', 'offline_minutes':15, **scope['settings']}
+    if (settings != approved
             or VastCredentialStore(queue.root).metadata()['generation'] != scope['credential_generation']):
         raise VastError('Vast rental settings or account changed after approval', 409)
     if 'queue_pause_generation' in scope:
@@ -191,12 +198,22 @@ def preflight_gpu_snapshots(store: JobStore, jobs: list[dict], *, reject: bool =
     return accepted
 
 
-def blocked_machine_ids(state: dict) -> list[int]:
+def blocked_machine_ids(state: dict, *, permanent_only=False) -> list[int]:
     """Validate persisted exclusions instead of silently ignoring corrupt state."""
     values = state.get('blocked_machine_ids', [])
     if not isinstance(values, list) or any(type(value) is not int or value <= 0 for value in values):
         raise VastError('Blocked GPU hosts cannot be read', 500)
-    return sorted(set(values))
+    blocked = set(values)
+    if not permanent_only:
+        temporary = state.get('offline_blocks', {})
+        if not isinstance(temporary, dict):
+            raise VastError('Invalid temporary offline host exclusions', 500)
+        for machine, expiry in temporary.items():
+            if not isinstance(machine, str) or not re.fullmatch(r'[1-9][0-9]{0,18}', machine) or number(expiry) is None:
+                raise VastError('Invalid temporary offline host exclusion', 500)
+            if float(expiry) > time.time():
+                blocked.add(positive_id(int(machine)))
+    return sorted(blocked)
 
 
 def offer_host_allowed(offer: dict, blocked: list[int]) -> bool:
@@ -338,7 +355,7 @@ class CloudQueue:
             state = self.read()
             from vast_host_actions import host_state
             revision = host_state(state)['host_block_revision']
-            machines = set(blocked_machine_ids(state))
+            machines = set(blocked_machine_ids(state, permanent_only=True))
             if blocked:
                 machines.add(machine_id)
             else:
@@ -580,7 +597,10 @@ class CloudQueue:
                         or reserved_intent.get('rental_job_gpu_profiles', {}) != job_profiles):
                     raise VastError('Replacement worker reservation belongs to another operation', 409)
                 return self.store.start(identifier, offer, hours, budget)
-            self.store.publish({'id': identifier, 'kind': 'worker', **({'runtime':'pb9'} if selected_runtime=='pb9' else {}), 'status': 'ready',
+            from vast_offline import rental_policy
+            policy = {} if loop_id or calibration_id else rental_policy(
+                self.read(), managed=bool(pool_authorization_id or scope))
+            self.store.publish({'id': identifier, 'kind': 'worker', 'offline_policy': policy, **({'runtime':'pb9'} if selected_runtime=='pb9' else {}), 'status': 'ready',
                        'rental_state': 'none', 'workers': max((1 if row.get('auto_cpu_workers') else row['workers'] for row in jobs), default=1),
                        'created_at': time.time(), 'generation': 0, 'idle_seconds': idle_seconds,
                        'awaiting_queue_start': manual, 'rental_gpu_profile': rental_gpu_profile,
@@ -1000,6 +1020,9 @@ def _worker_step_locked(queue: CloudQueue, identifier: str, *, now: float | None
                                creation_message if creation_message else
                                'Vast.ai instance disappeared; the last local snapshot remains available' if missing else
                                'Rental ended; the last local snapshot remains available')
+                    if worker.get('offline_job') == job['id']:
+                        stopped = True
+                        message = 'Host offline. Rental ended. Last local snapshot retained.'
                     store.update(job['id'], status='cancelled' if stopped and not current.get('final_collected') else 'failed', error=message)
             if (missing or creation_message) and not queue.read().get('pool_enabled'):
                 queue.update(paused=True)
@@ -1031,6 +1054,8 @@ def _worker_step_locked(queue: CloudQueue, identifier: str, *, now: float | None
         if active:
             store.update(identifier, active_job=None)
             worker = store.read(identifier)
+        if worker.get('provider_status') == 'offline' and not control['stop'] and not control['cleanup']:
+            return None  # Never assign new work to a disconnected host.
         from vast_job_handover import reserve
         if reserve(queue, worker, now=now):
             return None
@@ -1203,7 +1228,7 @@ def _worker_step_locked(queue: CloudQueue, identifier: str, *, now: float | None
                                  **({'rental_worker_id': identifier, 'handover_worker_id': None,
                                      'rental_allocation': worker['rental_segment'], 'start_dispatch': 'accepted'}
                                     if (worker.get('rental_segment') or {}).get('job_id') == candidate['id'] else {}))
-                    store.update(identifier, active_job=candidate['id'], idle_since=None,
+                    store.update(identifier, active_job=candidate['id'], idle_since=None, offline_seconds=0,
                                  transfer_reserved_used=used + expected, status='provisioning', awaiting_queue_start=False)
                     if state.get('start_worker_id') == identifier:
                         queue.update(start_worker_id=None)
@@ -1241,7 +1266,8 @@ def worker_loop(store: JobStore, identifier: str) -> None:
         if next_job:
             run_loop(store, next_job, lease_id=identifier)
             result = store.read(next_job)
-            if result['status'] == 'failed' and not result.get('final_collected'):
+            if (result['status'] == 'failed' and not result.get('final_collected')
+                    and store.read(identifier).get('offline_job') != next_job):
                 queue.update(paused=True)
         else:
             if worker.get('instance_id') and time.time() - last_idle_observation >= 15:

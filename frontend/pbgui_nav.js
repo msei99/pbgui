@@ -1143,7 +1143,7 @@
         if (load.failed) load.failed();
       }
     }
-    s.src = _appPath('/app/js/log_viewer_panel.js?v=50');
+    s.src = _appPath('/app/js/log_viewer_panel.js?v=51');
     s.onload = s.onerror = finish;
     document.head.appendChild(s);
   }

@@ -249,7 +249,7 @@ async function main() {
     b.assets.at(-1).onload();
     assert.equal(b.assets.at(-1).src, prefix + '/app/js/ai_drawer.js?v=110');
     b.nodes['pbgui-notify-btn'].click();
-    assert.equal(b.assets.at(-1).src, prefix + '/app/js/log_viewer_panel.js?v=50');
+    assert.equal(b.assets.at(-1).src, prefix + '/app/js/log_viewer_panel.js?v=51');
     let viewerOptions;
     c.LogViewerPanel = class {constructor(options) {viewerOptions = options;} open() {} close() {}};
     b.assets.at(-1).onload();

@@ -31,7 +31,7 @@ def host_state(state):
     revision = state.get('host_block_revision', 0)
     if type(revision) is not int or revision < 0:
         raise VastError('Host block revision cannot be read', 500)
-    return {'blocked_machine_ids': blocked_machine_ids(state), 'host_block_revision': revision}
+    return {'blocked_machine_ids': blocked_machine_ids(state, permanent_only=True), 'host_block_revision': revision}
 
 
 @contextmanager

@@ -29,8 +29,8 @@ def detail_manager(request):
         page.on('pageerror', lambda error: errors.append(str(error)))
         page.add_init_script('''window.WebSocket=class {
           static OPEN=1; static CONNECTING=0;
-          constructor() {this.readyState=1; setTimeout(()=>this.onopen?.(),0);}
-          send() {} close() {}
+          constructor(url) {this.url=url; this.readyState=1; setTimeout(()=>this.onopen?.(),0);}
+          send(raw) {(window.sent ||= []).push([this.url, JSON.parse(raw)]);} close() {}
         };''')
 
         def respond(route):
@@ -659,6 +659,7 @@ def test_overview_hide_targets_do_not_sort(manager, offset):
         assert preferences['sort'] == {'field': 'name', 'dir': 'desc'}
         assert sum(value is False for value in preferences['visible_columns'].values()) == 1
         click_overview_button(page, page.get_by_role('button', name='Reset view', exact=True), offset)
+        assert page.locator('#toastContainer .toast.success').count() == 1
         expect(page.locator(OVERVIEW + ' button[title="Hide column"]')).to_have_count(19)
         assert overview_preferences(page)['sort'] == {'field': 'name', 'dir': 'asc'}
         assert all(overview_preferences(page)['visible_columns'].values())
@@ -1353,3 +1354,36 @@ def test_ssh_exposure_warning_on_add_and_change(detail_manager):
     sources.fill('')
     expect(warning).to_contain_text('any IPv4')
     assert not fixture['posts']
+
+
+def test_master_update_log_reconnect_and_reload(detail_manager):
+    """Keep the task visible through an outage and restore only its subscription on reload."""
+    page, fixture = detail_manager
+    page.evaluate("openMasterTaskLog('master-update-pbgui', 'Update PBGui')")
+    assert page.url.endswith('#master/update-pbgui')
+    for reload in (False, True):
+        if reload:
+            page.reload()
+        page.wait_for_function("() => window.sent?.some(([,m]) => m.cmd === 'subscribe_local_logs')")
+        requests = page.evaluate("sent.filter(([url]) => url.includes('/ws/vps'))")
+        assert all(url.endswith('/ws/vps?state=0') for url, _ in requests)
+        assert not any(msg['cmd'] == 'list_local_logs' for _, msg in requests)
+        subscription = next(msg for _, msg in requests if msg['cmd'] == 'subscribe_local_logs')
+        assert subscription['file'] == 'MasterAction:master-update-pbgui'
+        assert subscription['start_at_end'] is not reload
+        assert not page.evaluate("sent.some(([,m]) => m.cmd === 'run_master_command')")
+        expect(page.locator('.lvp-sidebar')).to_be_hidden()
+        expect(page.locator('.lvp-terminal')).to_be_visible()
+    page.evaluate("""() => {
+        window.originalTerminal = document.querySelector('.lvp-terminal');
+        window.previousLogSocket = taskLogViewer._ws;
+        previousLogSocket.onmessage({data: JSON.stringify({type:'local_logs', lines:['PLAY RECAP'], streaming:true})});
+        previousLogSocket.onclose({code:1006});
+        store.ws.onclose({code:1006});
+    }""")
+    expect(page.locator('#summaryBar')).to_be_visible()
+    page.wait_for_function("() => store.connected && taskLogViewer._ws && taskLogViewer._ws !== previousLogSocket && sent.filter(([,m]) => m.cmd === 'subscribe_local_logs').length === 2")
+    assert page.evaluate("originalTerminal.isConnected && originalTerminal.textContent.includes('PLAY RECAP')")
+    page.evaluate("openMasterTaskLogs()")
+    page.wait_for_function("() => sent.some(([,m]) => m.cmd === 'list_local_logs')")
+    expect(page.locator('.lvp-sidebar')).to_be_visible()

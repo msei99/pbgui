@@ -2080,7 +2080,7 @@ class TestVpsManagerFrontendLogic:
         source = LOG_VIEWER_PATH.read_text(encoding="utf-8")
 
         assert "this._pendingRestartCommand = command" in source
-        assert "if (!me._flushPendingRestart(ws)) me._subscribe()" in source
+        assert "if (!me._flushPendingRestart(ws)) me._subscribe({ keepTerminal: me._singleLocalFile })" in source
         assert "this._prepareRestartStream(cmd)" in source
         assert "this._sendPreparedRestart(msg.sid)" in source
         assert "this._send(attempt.command)" in source

@@ -374,7 +374,7 @@ def _observe_rental(store, identifier, client, intent, now, ending, observed, ma
         # Each absence confirmation must come from a fresh, successful provider list.
         row = owned_instance(client, intent, fresh=True, expected_id=state.get('instance_id'))
     except Exception:
-        store.update(identifier, absent_checks=0)
+        store.update(identifier, absent_checks=0, offline_since=None)
         raise
     if row:
         if state.get("instance_id") and row["id"] != state["instance_id"]:
@@ -385,10 +385,14 @@ def _observe_rental(store, identifier, client, intent, now, ending, observed, ma
             # bounded allowance passes; never destroy under an in-flight collect.
             store.update(identifier, provider_checked_at=now, cleanup_error=None)
             return False
-        store.update(identifier, instance_id=row["id"], rental_state="destroy_pending" if ending else "active",
+        from vast_offline import observation, handle_outage
+        current = store.update(identifier, instance_id=row["id"], rental_state="destroy_pending" if ending else "active",
                      provider_status=str(row.get("actual_status") or "unknown")[:50], absent_checks=0, cleanup_error=None, creation_error=None,
                      provider_seen_at=now, provider_checked_at=now,
+                     **observation(state, row.get("actual_status"), now),
                      **({'host_machine_id': row['machine_id']} if type(row.get('machine_id')) is int and row['machine_id'] > 0 else {}))
+        if not ending and current and current.get('offline_since'):
+            handle_outage(store, current, now)
         if ending and now - float(state.get('destroy_requested_at') or 0) >= 60:
             client.request("DELETE", f"/instances/{positive_id(row['id'])}/")
             store.update(identifier, destroy_requested_at=now)
@@ -412,7 +416,7 @@ def _observe_rental(store, identifier, client, intent, now, ending, observed, ma
             return False
         count += 1
         verified = count >= 2
-        updates = dict(absent_checks=count, cleanup_error=None, cleanup_wait_until=None,
+        updates = dict(absent_checks=count, offline_since=None, cleanup_error=None, cleanup_wait_until=None,
                        provider_checked_at=now, rental_state="deletion_verified" if verified else
                        "destroy_pending" if ending else state['rental_state'],
                        provider_status="deleted" if verified else "not_found")
@@ -924,6 +928,10 @@ def run_loop(store: JobStore, identifier: str, lease_id: str | None = None) -> N
                 store.control(identifier, "cleanup")
             return
         lease_state = store.read(lease_id or identifier)
+        if (lease_id and lease_state.get('offline_job') == identifier
+                and store.read(lease_id, 'control.json')['cleanup']):
+            # The independent guard owns cleanup and the terminal transition.
+            return
         if lease_state["rental_state"] == "deletion_verified":
             if state["status"] not in {"completed", "failed", "cancelled"}:
                 creation_message = uncreated_rental_message(lease_state)

@@ -317,7 +317,7 @@ class JobStore:
                 value = changes.get(key)
                 if value != state.get(key) and value in {
                     'ready','preparing','provisioning','uploading','running','collecting','completed','failed','cancelled',
-                    'active','creation_pending','destroy_pending','deletion_verified','loading','starting','stopped','exited','paused'}:
+                    'active','creation_pending','destroy_pending','deletion_verified','offline','loading','starting','stopped','exited','paused'}:
                     events.append(f'{key}: {value}')
             if type(changes.get('instance_id')) is int and changes['instance_id'] != state.get('instance_id'):
                 events.append(f"Instance confirmed: {changes['instance_id']}")
@@ -1070,6 +1070,14 @@ class JobStore:
             intent.update(offer=offer, budget_usd=budget, transfer_reserve_usd=max(reserve, budget - duration / 3600 * rate),
                           deadline=now + duration, accepted_at=now, label="pbgui-vast-" + identifier,
                           credential_generation=secrets["generation"])
+            if scope:
+                child = self.read(job_id(scope['job_id']))
+                if child.get('offline_parent'):
+                    from vast_offline import check_successor
+                    limit = check_successor(CloudQueue(self), child, scope)
+                    if hours != scope['hours'] or budget != scope['budget']:
+                        raise VastError('Offline restart rental limits changed', 409)
+                    intent['deadline'] = min(intent['deadline'], limit)
             if intent.get('gpu_replacement'):
                 intent['deadline'] = min(intent['deadline'], intent['gpu_replacement']['deadline'])
                 if intent['deadline'] - now < 900:

@@ -30,7 +30,7 @@ def _eligible(queue, worker, row, intent):
     from vast_queue import worker_compatible_jobs, preflight_gpu_snapshots
     scope = _scope(queue, row)
     settings, offer = scope['settings'], intent['offer']
-    if (row.get('runtime', 'pb8') != worker.get('runtime', 'pb8') or row.get('loop_id')
+    if (row.get('offline_parent') or row.get('runtime', 'pb8') != worker.get('runtime', 'pb8') or row.get('loop_id')
             or row.get('handover_worker_id') or row.get('rental_worker_id')
             or scope['hours'] > 24
             or not offer_host_allowed(offer, blocked_machine_ids(queue.read()))
@@ -58,7 +58,7 @@ def reserve(queue, worker, *, now):
     plan = worker.get('job_handover') or {}
     if plan.get('status') in PENDING:
         return True
-    if (worker.get('rental_state') != 'active' or worker.get('loop_id')
+    if (worker.get('rental_state') != 'active' or worker.get('provider_status') == 'offline' or worker.get('loop_id')
             or not worker.get('job_authorization') or worker.get('deadline_request')
             or now >= worker.get('deadline', 0) - 600
             or any(queue.store.read(worker['id'], 'control.json').get(k) for k in ('stop', 'cleanup'))):

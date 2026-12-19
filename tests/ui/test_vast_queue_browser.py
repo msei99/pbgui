@@ -97,7 +97,12 @@ def test_vast_controls_from_real_menu_preserve_shell_and_guide(unconfirmed, vers
                 page.locator('#collect-job').click()
                 page.wait_for_function("document.getElementById('queue-message').textContent.includes('Pareto results collected')")
             assert sum(method == 'POST' and url.endswith('/collect') for method, url in calls) == int(not unconfirmed)
-            assert any('/app/js/vast.js?v=204' in url for _, url in calls)
+            if not unconfirmed:
+                job.update(execution_phase='offline', last_backup_at=1000, pareto_count=42)
+                page.wait_for_function("document.getElementById('optlog-phase').textContent.toLowerCase().includes('offline')", timeout=15000)
+                page.wait_for_function("document.getElementById('optlog-run-error').textContent.includes('42 Pareto results')")
+                assert page.locator('#optlog-run-error').is_visible()
+            assert any('/app/js/vast.js?v=208' in url for _, url in calls)
             location_before = page.url
             page.locator('#pbgui-guide-btn').click()
             page.wait_for_function("document.getElementById('pbgui-shared-help-ovl')?.getAttribute('aria-hidden')==='false'")
@@ -671,6 +676,7 @@ def test_convergence_dashboard_progress_and_completion():
     browser_api = __import__('browser_driver')
     source = (ROOT / 'frontend/js/vast.js').read_text()
     function = source[source.index('  function renderUtilization(job)'):source.index('  function openCloudLog(job)')]
+    function += source[source.index('  function executionPhaseLabel(job)'):source.index('  function cloudQueueRow(item)')]
     shell = (ROOT / 'frontend/v7_optimize.html').read_text()
     shell = re.sub(r'<script\b[^>]*>.*?</script>', '', shell, flags=re.S | re.I)
     component = (ROOT / 'frontend/vast.html').read_text()

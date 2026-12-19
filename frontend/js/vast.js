@@ -1325,10 +1325,10 @@
   }
 
   const preferenceFields = {gpu_name:'gpu-model', max_price:'max-price', min_vram:'min-vram',
-    min_ram:'min-ram', min_cpu:'min-cpu', min_tflops:'min-tflops', min_power_watts:'min-power-watts', min_reliability_pct:'min-reliability-pct', disk_gb:'disk', verified_only:'verified', hours:'job-hours', budget:'job-budget', idle_seconds:'worker-idle', max_rentals:'max-rentals', auto_rent:'auto-rent', convergence_enabled:'convergence-enabled', convergence_min_exact:'convergence-min', convergence_patience:'convergence-patience', convergence_tolerance_pct:'convergence-tolerance'};
+    min_ram:'min-ram', min_cpu:'min-cpu', min_tflops:'min-tflops', min_power_watts:'min-power-watts', min_reliability_pct:'min-reliability-pct', disk_gb:'disk', verified_only:'verified', hours:'job-hours', budget:'job-budget', idle_seconds:'worker-idle', offline_action:'offline-action', offline_minutes:'offline-minutes', max_rentals:'max-rentals', auto_rent:'auto-rent', convergence_enabled:'convergence-enabled', convergence_min_exact:'convergence-min', convergence_patience:'convergence-patience', convergence_tolerance_pct:'convergence-tolerance'};
   const preferenceGroups = {
     offers: ['gpu_name','max_price','min_vram','min_ram','min_cpu','min_tflops','min_power_watts','min_reliability_pct','disk_gb','verified_only'],
-    rental: ['hours','budget','idle_seconds','max_rentals','auto_rent','convergence_enabled','convergence_min_exact','convergence_patience','convergence_tolerance_pct']
+    rental: ['hours','budget','idle_seconds','offline_action','offline_minutes','max_rentals','auto_rent','convergence_enabled','convergence_min_exact','convergence_patience','convergence_tolerance_pct']
   };
   const preferenceEdits = {};
   let preferenceSavePending = false;
@@ -1348,7 +1348,7 @@
   el('worker-idle').addEventListener('change', syncIdleInput);
   ['input','change'].forEach(event => el('worker-idle-custom').addEventListener(event, () => { preferenceEdits.idle_seconds++; }));
   function applyPreferences(data, keys, editSnapshot) {
-    data = {max_rentals:1, auto_rent:false, min_tflops:0, ...convergenceDefaults(window.OPTIMIZE_VERSION), ...data};
+    data = {offline_action:"wait", offline_minutes:15, max_rentals:1, auto_rent:false, min_tflops:0, ...convergenceDefaults(window.OPTIMIZE_VERSION), ...data};
     savedPreferences = {...data};
     el('saved-rental-policy').textContent = 'Saved rental limits: auto rent & start ' + (data.auto_rent ? 'on' : 'off') + ' · up to ' + data.max_rentals + ' concurrent GPUs · maximum simultaneous budget targets $' + fmt(data.max_rentals * data.budget, 2) + ' · per GPU: up to ' + data.hours + ' hours · budget target $' + fmt(data.budget, 2) + ' · ' + idlePolicyLabel(data.idle_seconds) + '. Change these in Rental & Automation.';
     (keys || Object.keys(preferenceFields)).forEach(key => {
@@ -1377,13 +1377,18 @@
     keys.forEach(key => {
       const value = el(preferenceFields[key]).value;
       values[key] = key === 'idle_seconds' && value === 'custom' ? Math.round(Number(el('worker-idle-custom').value) * 60)
-        : key === 'gpu_name' ? value.trim() : ['verified_only','auto_rent','convergence_enabled'].includes(key) ? value === 'true' : Number(value);
+        : ['gpu_name','offline_action'].includes(key) ? value.trim() : ['verified_only','auto_rent','convergence_enabled'].includes(key) ? value === 'true' : Number(value);
     });
+    if (group === 'rental' && values.offline_action === 'replace' && !values.auto_rent) {
+      message('Enable Auto rent & start for replacement or select Stop & collect.', true);
+      return;
+    }
     if (group === 'rental' && values.auto_rent) {
       if (!window.PBGuiDialogs?.confirm) { message('Rental confirmation unavailable. Reload this page.', true); return; }
       const accepted = await window.PBGuiDialogs.confirm({
         title:'Enable auto rent & start',
-        message:'Automatically rent and start prepared Vast queue jobs using up to ' + values.max_rentals + ' GPUs? The budget target is $' + fmt(values.budget,2) + ' per rental (up to $' + fmt(values.max_rentals * values.budget,2) + ' simultaneously), for at most ' + values.hours + ' hours per rental. Replacement rentals may start while queued jobs remain. Pause prevents new rentals; End rentals disables automation and cleans up all rentals.',
+        message:'Automatically rent and start prepared Vast queue jobs using up to ' + values.max_rentals + ' GPUs? The budget target is $' + fmt(values.budget,2) + ' per rental (up to $' + fmt(values.max_rentals * values.budget,2) + ' simultaneously), for at most ' + values.hours + ' hours per rental. Replacement rentals may start while queued jobs remain. Pause prevents new rentals; End rentals disables automation and cleans up all rentals.' +
+          (values.offline_action === 'replace' ? ' After ' + values.offline_minutes + ' minutes offline, end the rental and allow one replacement with the remaining budget and deadline.' : ''),
         confirmText:'Enable auto rent & start'
       });
       if (!accepted || disposed) return;
@@ -1640,8 +1645,8 @@
     el('resume-worker').disabled ||= !queueState.paused;
     el('stop-job').textContent = stopRetryAvailable(job) ? 'Retry stop & collect' : stopPhase(job) || 'Stop & collect';
     el('stop-job').disabled = !canStopJob(job) || jobActions.has(job?.id);
-    el('recover-job').disabled = !canRecoverJob(job) || jobActions.has(job?.id) || collectingJobs.has(job?.id);
-    el('collect-job').disabled = !canCollectJob(job);
+    el('recover-job').disabled = job?.execution_phase === 'offline' || !canRecoverJob(job) || jobActions.has(job?.id) || collectingJobs.has(job?.id);
+    el('collect-job').disabled = job?.execution_phase === 'offline' || !canCollectJob(job);
     el('collect-job').textContent = collectingJobs.has(job?.id) ? 'Collecting Pareto…' : 'Collect Pareto';
     el('collect-job').setAttribute('aria-description', job?.collect_unavailable_reason || '');
     const collectReason = el('collect-unavailable-reason');
@@ -1704,13 +1709,14 @@
         const instance = document.createElement('span'); instance.className = 'queue-gpu-instance'; instance.textContent = 'instance ' + (item.instance_id || 'pending'); head.appendChild(instance);
         const phase = document.createElement('span'); phase.className = 'queue-gpu-phase';
         const directInputCache = job?.status === 'uploading' && job.upload_progress?.transport === 'rsync' && job.upload_progress?.mode === 'files';
-        phase.textContent = deleting ? 'Deletion pending' : ending ? 'Ending rental' : job ? (directInputCache ? 'Input cache' : ({provisioning:'Provisioning',uploading:'Upload',running:'Running',collecting:'Collecting'}[job.status] || job.status)) : observed ? 'Observed run' : (item.status || 'Idle');
+        phase.textContent = deleting ? 'Deletion pending' : ending ? 'Ending rental' : item.provider_status === 'offline' ? 'Host offline' : job ? (directInputCache ? 'Input cache' : ({provisioning:'Provisioning',uploading:'Upload',running:'Running',collecting:'Collecting'}[job.status] || job.status)) : observed ? 'Observed run' : (item.status || 'Idle');
         head.appendChild(phase);
         card.appendChild(head);
         const jobName = document.createElement('div'); jobName.className = 'queue-gpu-job'; jobName.textContent = job?.config_name || observed?.name || (ending ? 'Rental termination requested' : 'Waiting for a queued job'); card.appendChild(jobName);
         const progress = document.createElement('div'); progress.className = 'queue-gpu-progress';
         if (deleting) progress.textContent = 'Waiting for Vast.ai to confirm deletion';
         else if (ending) progress.textContent = job || observed ? 'Stopping optimizer and collecting results' : 'Waiting for rental cleanup';
+        else if (item.provider_status === 'offline') progress.textContent = offlineNotice(item, job);
         else if (job) progress.textContent = compactJobProgress(job);
         else if (observed) {
           const metrics = item.runtime_metrics || {};
@@ -2492,13 +2498,13 @@
     el('cloud-exact-queue').closest('.optlog-card').hidden = job.runtime === 'pb9';
     const queue = job.exact_queue || {};
     const age = Number.isFinite(queue.sampled_at) ? Math.max(0, Math.floor(Date.now()/1000 - queue.sampled_at)) : null;
-    const active = ['running', 'collecting'].includes(job.status);
+    const active = job.execution_phase !== 'offline' && ['running', 'collecting'].includes(job.status);
     el('cloud-exact-queue').textContent = active && Number.isInteger(queue.outstanding) && age !== null ?
       fmt(queue.outstanding, 0) + (age > 45 ? ' (last sample)' : '') : '—';
     el('cloud-exact-queue-age').textContent = active && age !== null ? 'Generation sample: ' + age + 's ago' : 'No current generation sample';
     const sample = job.runtime_metrics || {};
     el('cloud-utilization').hidden = !job.lease_id && !job.runtime_metrics;
-    const fresh = sample.available && Date.now()/1000 - sample.sampled_at <= 45 && ['running','uploading','provisioning','collecting'].includes(job.status);
+    const fresh = job.execution_phase !== 'offline' && sample.available && Date.now()/1000 - sample.sampled_at <= 45 && ['running','uploading','provisioning','collecting'].includes(job.status);
     const percent = value => fresh && Number.isFinite(value) ? fmt(value, 1) + '%' : '—';
     const memory = (used, total) => fresh && Number.isFinite(used) && total > 0 ?
       fmt(used/1073741824, 2) + ' / ' + fmt(total/1073741824, 2) + ' GiB · ' + fmt(100*used/total, 1) + '%' : '—';
@@ -2531,7 +2537,7 @@
     const age = sample && Number.isFinite(sample.sampled_at) ? Math.max(0, Math.floor(Date.now()/1000 - sample.sampled_at)) : null;
     const current = age !== null && (terminal || (['running', 'collecting'].includes(job.status) && age <= 90));
     const number = value => Number.isFinite(value) ? value.toLocaleString(undefined, {maximumFractionDigits:1}) : '—';
-    const rate = value => number(value);
+    const rate = value => job.execution_phase === 'offline' ? '—' : number(value);
     el('cloud-proxy-rate').textContent = rate(sample?.proxy_per_minute);
     el('cloud-exact-rate').textContent = rate(sample?.exact_per_minute);
     el('cloud-proxy-total').textContent = sample ? number(sample.proxy_total) + (candidates ? ' logged screening evaluations' : ' logged proxy evaluations') : '';
@@ -2616,16 +2622,30 @@
     }
   });
 
+  function offlineNotice(item, job) {
+    const seconds = item.offline_since ? Math.max(0, Date.now() / 1000 - item.offline_since) : 0;
+    const policy = item.offline_policy || {};
+    const action = policy.action === 'replace' ? 'Replace & restart' : 'Stop & collect';
+    const plan = !job || !policy.action || policy.action === 'wait' ? 'Waiting for reconnection'
+      : action + ' after ' + policy.minutes + ' min offline';
+    const backup = job?.last_backup_at ? ' · Last backup ' + new Date(job.last_backup_at * 1000).toLocaleString()
+      + ' · ' + (job.pareto_count || 0) + ' Pareto results' : '';
+    return (seconds >= 300 ? 'Warning · ' : '') + 'Host offline' + (seconds ? ' for ' + formatDurationCompact(seconds) : '')
+      + ' · ' + plan + ' · No GPU or storage charges while offline' + backup;
+  }
+
   function renderCloudDashboard(job) {
     if (!window.state || window.state.cloudLogId !== job.id) return;
     if (typeof renderOptimizeLogDashboard !== 'function') return;
     const rentalWorker = typeof workers !== 'undefined' ? workers.find(item => item.id === (job.lease_id || job.worker_id)) : worker;
+    const offline = job.execution_phase === 'offline' || (rentalWorker?.provider_status === 'offline'
+      && rentalWorker.active_job === job.id && rentalWorker.rental_state === 'active');
     const directInputCache = job.status === 'uploading' && job.upload_progress?.transport === 'rsync' && job.upload_progress?.mode === 'files';
     const uploadPhase = job.status === 'uploading' ? (directInputCache
       ? ({preparing_worker:'Transferring job metadata', installing:'Publishing cached input', synchronized:'Cached input ready', reconnecting:'Waiting to retry input sync'}[job.upload_progress?.stage] || 'Checking GPU input cache')
       : {preparing_files:'Preparing file synchronization', preparing_worker:'Transferring job metadata', checking_cache:'Checking cache', packing:'Preparing transfer archive', installing:'Installing input data', verifying:'Verifying input data', reconnecting:'Waiting to retry upload'}[job.upload_progress?.stage]) : null;
     const preparingNative = job.runtime === 'pb9' && job.status === 'running' && job.throughput?.native_phase === 'seeds';
-    renderOptimizeLogDashboard({name:job.config_name, phase:stopPhase(job) || uploadPhase || (preparingNative ? 'Preparing initial candidates' : executionPhaseLabel(job) || job.status),
+    renderOptimizeLogDashboard({name:job.config_name, phase:stopPhase(job) || (offline && 'Host offline') || uploadPhase || (preparingNative ? 'Preparing initial candidates' : executionPhaseLabel(job) || job.status),
       progress:{counter_kind:job.runtime === 'pb9' ? 'pb9_candidates' : 'proxy_exact',
         pending_candidates:job.runtime === 'pb9' ? job.throughput?.pending_candidates : null,
         exact_evaluations:job.exact_completed || 0,target_exact_evaluations:job.iterations,
@@ -2634,8 +2654,12 @@
       process:{started_at:job.started_at ? new Date(job.started_at*1000).toISOString() : null},
       queue:{running:jobRows.filter(row => ['running','provisioning','uploading','collecting'].includes(row.status)).length,
         queued:jobRows.filter(row => row.status==='ready').length,error:jobRows.filter(row => row.status==='failed').length},
-      log:{last_error:jobLastError(job, rentalWorker),last_line:jobActivity(job, rentalWorker),
+      log:{last_error:offline ? offlineNotice(rentalWorker || {}, job) : jobLastError(job, rentalWorker),last_line:jobActivity(job, rentalWorker),
         updated_at:job.updated_at ? new Date(job.updated_at*1000).toISOString() : null}});
+    if (job.started_at && rentalWorker && (offline || rentalWorker.offline_seconds) && job.status === 'running') {
+      const until = offline ? rentalWorker.offline_since || job.updated_at : Date.now() / 1000;
+      el('optlog-elapsed').textContent = formatDurationCompact(Math.max(0, until - job.started_at - (rentalWorker.offline_seconds || 0)));
+    }
     if (job.elapsed_seconds != null && ['completed','cancelled','failed'].includes(job.status)) {
       el('optlog-elapsed').textContent = formatDurationCompact(job.elapsed_seconds);
     }
@@ -2870,7 +2894,7 @@
       waiting_handover:'Preparing same-GPU handover',
       approval_required:'Start approval required',
       provisioning:'Setting up GPU rental', uploading:'Uploading optimizer input',
-      optimizing:'Optimizer running', blocked:'Start blocked'})[job.execution_phase];
+      offline:'Host offline', optimizing:'Optimizer running', blocked:'Start blocked'})[job.execution_phase];
   }
 
   function cloudQueueRow(item) {

@@ -307,6 +307,8 @@ class RentalPreferences(GpuPreferences):
     hours: RentalHours = Field(default=1, ge=.25, allow_inf_nan=False)
     budget: float = Field(default=1, ge=.1, le=100)
     idle_seconds: int = Field(default=-1, ge=-1, strict=True)
+    offline_action: Literal['wait', 'stop', 'replace'] = 'wait'
+    offline_minutes: int = Field(default=15, ge=5, le=1440, strict=True)
     max_rentals: int = Field(default=1, ge=1, le=16, strict=True)
     auto_rent: bool = False
     convergence_enabled: bool = False
@@ -1149,6 +1151,8 @@ def _rental_details(store, identifier):
               'location', 'verified', 'reliability', 'machine_id')
     offer = intent.get('offer') or {}
     return {'id': identifier, 'deadline_protocol': state.get('deadline_protocol', 0),
+            'active_job': state.get('active_job'), 'offline_since': state.get('offline_since'),
+            'offline_seconds': state.get('offline_seconds', 0),
             'deadline_pending': bool(state.get('deadline_request')), 'deadline_error': state.get('deadline_error'),
             'offer': {**{key: offer.get(key) for key in fields},
                       'machine_id': offer.get('machine_id') or state.get('host_machine_id')},
@@ -1165,7 +1169,12 @@ def _run_cost_estimate(row, rental, now):
     end = min(now, rental.get('deadline') or now, rental.get('accounted_until') or now)
     if row.get('status') in ('failed', 'cancelled', 'completed'):
         end = min(end, row.get('updated_at') or end)
-    compute = max(0, end - started) / 3600 * (offer.get('price_hour_usd') or 0)
+    offline = 0
+    if row.get('id') and row['id'] == rental.get('active_job'):
+        if rental.get('offline_since'):
+            end = min(end, rental['offline_since'])
+        offline = rental.get('offline_seconds', 0)
+    compute = max(0, end - started - offline) / 3600 * (offer.get('price_hour_usd') or 0)
     incoming = row.get('transfer_input_bytes', 0) if row.get('uploaded') else (row.get('upload_progress') or {}).get('bytes', 0)
     transfer = incoming / 1e9 * (offer.get('download_gb_usd') or 0) + row.get('downloaded_bytes', 0) / 1e9 * (offer.get('upload_gb_usd') or 0)
     return {'compute_usd': compute, 'transfer_usd': transfer, 'total_usd': compute + transfer}

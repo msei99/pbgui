@@ -281,7 +281,8 @@ class LogViewerPanel {
         this._serviceListOverride = typeof opts.serviceListOverride === 'function' ? opts.serviceListOverride : null;
         this._restartServiceProvider = typeof opts.restartServiceProvider === 'function' ? opts.restartServiceProvider : null;
         this._restartHandler = typeof opts.restartHandler === 'function' ? opts.restartHandler : null;
-        this._needsState = opts.needsState !== false;
+        this._singleLocalFile = !!opts.singleLocalFile && this._host === 'local' && !!this._file;
+        this._needsState = opts.needsState !== false && !this._singleLocalFile;
         this._serviceStatusProvider = typeof opts.serviceStatusProvider === 'function' ? opts.serviceStatusProvider : null;
         this._taskBrowseMode = !!opts.taskBrowseMode;
         this._taskListSortMode = opts.taskListSortMode || 'newest';
@@ -341,6 +342,13 @@ class LogViewerPanel {
 
         LogViewerPanel._injectStyles();
         this._build();
+        if (this._singleLocalFile) {
+            this._q('sidebar').style.display = 'none';
+            this._q('host-sel').parentElement.style.display = 'none';
+            this._q('fetch-btn').style.display = 'none';
+            this._q('item-badge').style.display = 'inline-block';
+            this._updateBadge();
+        }
         this._q('search').value = this._searchTerm;
         this._bindEvents();
     }
@@ -824,8 +832,8 @@ class LogViewerPanel {
             if (me._ws !== ws || me._wsGeneration !== generation) return;
             var ce = me._q('conn');
             if (ce) ce.textContent = 'connected';
-            ws.send(JSON.stringify({ cmd: 'list_local_logs' }));
-            if (!me._flushPendingRestart(ws)) me._subscribe();
+            if (!me._singleLocalFile) ws.send(JSON.stringify({ cmd: 'list_local_logs' }));
+            if (!me._flushPendingRestart(ws)) me._subscribe({ keepTerminal: me._singleLocalFile });
         };
         ws.onmessage = function(evt) {
             if (me._ws !== ws || me._wsGeneration !== generation) return;
@@ -1192,6 +1200,7 @@ class LogViewerPanel {
     }
 
     _updateFileList(files) {
+        if (this._singleLocalFile) return;
         var nextFiles = (files || []).slice();
         if (this._localFileFilter)
             nextFiles = nextFiles.filter(this._localFileFilter);
@@ -1752,7 +1761,7 @@ class LogViewerPanel {
         }
         if (!this._ws || this._ws.readyState !== WebSocket.OPEN) return null;
         this._unsubscribe();
-        this._clear();
+        this._clear(options.keepTerminal);
         var sid = ++this._sid;
         if (this._isLocal()) {
             if (!this._file) return null;
@@ -1845,7 +1854,7 @@ class LogViewerPanel {
         }
     }
 
-    _clear() {
+    _clear(keepTerminal) {
         ++this._searchAbort;
         if (this._searchTimer) clearTimeout(this._searchTimer);
         this._searchTimer = null;
@@ -1867,7 +1876,7 @@ class LogViewerPanel {
         this._serverRecords = [];
         ++this._renderAbort;
         var term = this._q('terminal');
-        if (term) term.innerHTML = '';
+        if (term && !keepTerminal) term.innerHTML = '';
         var ctx = this._q('ctx-sel');
         var grp = this._q('grp-actions');
         if (ctx) ctx.style.display = 'none';

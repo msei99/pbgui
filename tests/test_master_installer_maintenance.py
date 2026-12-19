@@ -335,7 +335,11 @@ def test_vps_manager_logs_automatic_pb8_writer_recovery(tmp_path: Path, monkeypa
     assert callbacks["playbook"].endswith("master-update-pb8.yml")
 
 
+@pytest.mark.parametrize("command,debug,verbosity", [
+    ("master-update-pb8", False, 1), ("master-update-pbgui", False, 0), ("master-update-pbgui", True, 3),
+])
 def test_vps_manager_holds_shared_lock_until_runner_finishes(
+    command: str, debug: bool, verbosity: int,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -367,8 +371,9 @@ def test_vps_manager_holds_shared_lock_until_runner_finishes(
     manager.remove_update_log = lambda: None
     manager.update_finished = lambda _runner=None: callbacks.update(finished=True)
 
-    manager.update_master()
+    manager.update_master(command=command, debug=debug)
 
+    assert callbacks["verbosity"] == verbosity
     assert lease.released is False
     callbacks["finished_callback"]()
     assert callbacks["finished"] is True

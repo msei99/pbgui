@@ -1469,7 +1469,7 @@ class VPSManager:
                 verbosity = 3
             else:
                 tags = None
-                verbosity = 1
+                verbosity = 0 if accepted_command == "master-update-pbgui" else 1
 
             ansible_extravars = {
                 "pbgdir": str(PBGDIR),

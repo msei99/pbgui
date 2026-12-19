@@ -21,6 +21,18 @@ an API restart; existing historical results remain available.
 
 PB8 workload labels read frozen snapshot metadata without starting or validating through the PB8 helper. Historical inputs therefore do not need migration merely to display this optional estimate. Unsupported schemas or unresolved fields show **—**.
 
+## When a Vast host goes offline
+
+In **Rental & Automation**, set **If host goes offline** and the timeout (5–1,440 minutes, initially 15). Saving affects future ordinary queue rentals. Existing rentals keep their policy. Calibration and AI Loops use separate controls.
+
+- **Wait until deadline** is the default. PBGui monitors the same instance and reconnects if it returns.
+- **Stop & collect** ends the rental after the timeout. Only the last local snapshot is available while the machine is offline. Work since that backup may be lost.
+- **Replace & restart** requires **Auto rent & start**. After the timeout PBGui excludes that machine for 24 hours. After Vast confirms deletion twice, PBGui can start one replacement for the same job with the remaining budget and original deadline. Manual reservations stop instead. A paused queue, changed authorization, missing billing data or insufficient time or budget prevents a new rental.
+
+A fresh provider status of **offline** starts the timer. A failed SSH connection alone cannot trigger cleanup. The log warns after five minutes and shows the latest backup. The original deadline still applies. The provider's reported charges can lag, so the budget remains an estimate.
+
+PB9 uses the saved Pareto front as starting candidates when available. PB8 and jobs without a saved front restart from the original input. This starts a new optimization and keeps the previous results separate.
+
 ## Collect Pareto
 
 A completed publication is also loaded automatically when returning from a hidden browser tab. The selected Results/Paretos context is retained, even without active local optimizer runs; no browser reload or repeated Collect is needed.

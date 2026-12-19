@@ -156,3 +156,20 @@ def test_custom_idle_timeout_preserves_inflight_edits(cloud_page):
     page.wait_for_function("!document.getElementById('save-rental-preferences').disabled")
     assert page.locator('#worker-idle').input_value() == 'custom'
     assert page.locator('#worker-idle-custom').input_value() == '17.5'
+
+
+def test_offline_policy_persists(cloud_page):
+    """A user can opt into offline cleanup independently of paid auto-start."""
+    page, _, _, _, _ = cloud_page
+    page.locator('[data-vast-view=rental]').click()
+    assert page.locator('#offline-action').input_value() == 'wait'
+    page.locator('#offline-action').select_option('stop')
+    page.locator('#offline-minutes').fill('25')
+    with page.expect_request('**/gpu-preferences') as pending:
+        page.locator('#save-rental-preferences').click()
+    assert pending.value.post_data_json['offline_action'] == 'stop'
+    assert pending.value.post_data_json['offline_minutes'] == 25
+    page.wait_for_function("!document.getElementById('save-rental-preferences').disabled")
+    page.reload()
+    page.wait_for_function("document.getElementById('offline-action').value === 'stop'")
+    assert page.locator('#offline-minutes').input_value() == '25'

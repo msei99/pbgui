@@ -171,7 +171,7 @@ def select_offer(queue: CloudQueue, settings: dict, *, job_authorization: dict |
     active_offers = {r.get('offer_id') for r in queue.workers()}
     client = VastClient(VastCredentialStore(queue.root).secrets()['api_key'])
     rows = search_host_offers(client, state, **preferences, min_cuda=13,
-                             min_duration=settings['hours'] * 3600, excluded_machine_ids=blocked)
+                             min_duration=(scope['hours'] if job_authorization else settings['hours']) * 3600, excluded_machine_ids=blocked)
     matches = [r for r in rows if r.get('id') not in active_offers and offer_host_allowed(r, blocked)
                and gpu_name_matches(r.get('gpu_name', ''), preferences['gpu_name'])
                and r.get('num_gpus') == 1 and (r.get('cuda_max_good') or 0) >= 13
@@ -208,6 +208,8 @@ def pool_step(queue: CloudQueue) -> dict | None:
     """Create at most one lease per pass; serialize concurrent scheduler instances."""
     ensure_private_directory(queue.root)
     with advisory_file_lock(queue.root / '.pool-tick-lock'):
+        from vast_offline import resume_pending
+        resume_pending(queue)
         from vast_single_job import resume_authorized
         approved = resume_authorized(queue)
         if approved is not None:
