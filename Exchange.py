@@ -193,6 +193,11 @@ def _ccxt_should_retry(exchange_instance, exc: Exception) -> bool:
     )
 
 
+def _ccxt_client_id(exchange_id: str) -> str:
+    """Translate PBGui names only at the CCXT constructor boundary."""
+    return {"gateio": "gate", "kucoin": "kucoinfutures"}.get(exchange_id, exchange_id)
+
+
 def _mapping_exchange_id(exchange_id: str) -> str:
     """Return the CoinData mapping directory name for an exchange id."""
     exchange_id = str(exchange_id or "").strip().lower()
@@ -221,6 +226,7 @@ def _resolve_ccxt_symbol_from_mapping(exchange_id: str, symbol: str) -> str | No
         return None
 
     value_upper = value.upper()
+    coin_alias = None
     for row in rows:
         if not isinstance(row, dict):
             continue
@@ -231,13 +237,21 @@ def _resolve_ccxt_symbol_from_mapping(exchange_id: str, symbol: str) -> str | No
             str(row.get("symbol") or "").strip().upper(),
             ccxt_symbol.upper(),
         }
-        coin = str(row.get("coin") or "").strip().upper()
-        quote = str(row.get("quote") or "").strip().upper()
-        if coin and quote:
-            candidates.add(f"{coin}{quote}")
+        if exchange_key == "hyperliquid" and row.get("swap") is True:
+            # Match the position key persisted by Database, retaining contract
+            # prefixes that CoinData removes from the coin alias (KSHIB -> SHIB).
+            pair = ccxt_symbol.split(":", 1)[0]
+            candidates.add(pair.replace("/", "").replace("-", "").upper())
         if value_upper in candidates:
             return ccxt_symbol
-    return None
+        coin = str(row.get("coin") or "").strip().upper()
+        quote = str(row.get("quote") or "").strip().upper()
+        if coin and quote and value_upper == f"{coin}{quote}":
+            if exchange_key != "hyperliquid":
+                return ccxt_symbol
+            # A later exact contract takes precedence over a normalized alias.
+            coin_alias = coin_alias or ccxt_symbol
+    return coin_alias
 
 # Per-exchange limits for how many private (per-user) websocket clients
 # the process will create. When the limit is reached `get_private_ws_client`
@@ -409,7 +423,7 @@ class Exchange:
             self.instance = PB8ExchangeInstance(self.id, self.user)
             return
         # Create a ccxt sync instance and apply sensible defaults for timeouts
-        self.instance = getattr(ccxt, self.id) ()
+        self.instance = getattr(ccxt, _ccxt_client_id(self.id))()
         try:
             # Apply default network timeout and rate limit behavior
             self.instance.timeout = DEFAULT_CCXT_TIMEOUT_MS
@@ -553,7 +567,7 @@ class Exchange:
             if client is not None and key in cls._shared_ws_markets_loaded:
                 cls._shared_ws_owners.setdefault(key, set()).add(owner)
                 return client
-            ex_id = "kucoinfutures" if id == "kucoin" else id
+            ex_id = _ccxt_client_id(id)
             ccxt_pro = await _load_ccxt_pro_owned()
             if not hasattr(ccxt_pro, ex_id):
                 return None
@@ -707,7 +721,7 @@ class Exchange:
                 if client is not None:
                     cls._private_ws_owners.setdefault(key, set()).add(owner)
                     return client
-                ex_id = "kucoinfutures" if id == "kucoin" else id
+                ex_id = _ccxt_client_id(id)
                 # Enforce per-exchange private-ws client caps to avoid resource
                 # exhaustion on constrained VPS. If the cap is reached return None
                 # so callers can fall back to REST polling.

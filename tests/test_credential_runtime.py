@@ -74,7 +74,7 @@ def _runner(setup, name='instance-a', user='alice'):
     runner = SimpleNamespace(user=name, path=str(folder), pbgdir=setup.root, pb7dir=setup.root/'pb7',
                              _v7_config={'live': {'user': user}}, starts=0, allowed=True, fail=False)
     runner.current = Process(runner, 10, 105)
-    runner.pid = lambda: runner.current
+    runner.pid = lambda *, use_inventory=False: runner.current
 
     @pbrun._credential_launch('pb7')
     def start(self):

@@ -463,7 +463,7 @@ def test_rotated_hyperliquid_signer_cannot_submit_old_nonce_but_can_reconcile(mo
     user = _user("hyperliquid")
     descriptor_a = transfers.prepare_transfer(user, operation_id="signer-a", amount="1", asset="USDC", route="perp_to_spot", snapshot=_snapshot("hyperliquid"))
     assert descriptor_a["schema_version"] == 3
-    assert descriptor_a["signer_address"] == ccxt.hyperliquid().privateKeyToAddress(PRIVATE_KEY)
+    assert descriptor_a["signer_address"] == ccxt.hyperliquid.eth_get_address_from_private_key(PRIVATE_KEY)
     original = deepcopy(descriptor_a)
     user.private_key = "3" * 64
     descriptor_b = transfers.prepare_transfer(user, operation_id="signer-b", amount="1", asset="USDC", route="perp_to_spot", snapshot=_snapshot("hyperliquid"))
@@ -574,7 +574,7 @@ def test_browser_submission_recovers_the_reserved_signer_before_dispatch(monkeyp
 
     user = _user("hyperliquid", vault=True)
     client = ccxt.hyperliquid()
-    signer = client.privateKeyToAddress("1" * 64)
+    signer = client.eth_get_address_from_private_key("1" * 64)
     snapshot = _snapshot("hyperliquid", vault=True)
     snapshot["leader"]["address"] = signer
     descriptor = transfers.prepare_transfer(user, operation_id="browser-bound", amount="5", asset="USDC", route="vault_to_main_perps", snapshot=snapshot, browser_signer=signer)
@@ -584,8 +584,12 @@ def test_browser_submission_recovers_the_reserved_signer_before_dispatch(monkeyp
     monkeypatch.setattr(transfers, "_post_hyperliquid_exchange", lambda payload: posts.append(payload) or {"status": "ok"})
     wrong = transfers.submit_browser_signed_transfer(user, descriptor, client.sign_message(encoded, "3" * 64))
     assert wrong["status"] == "failed" and wrong["no_transfer"] is True
+    valid = client.sign_message(encoded, "1" * 64)
+    for invalid in ({"r": "0x0"}, {"s": "0x0"}, {"v": 29}):
+        rejected = transfers.submit_browser_signed_transfer(user, descriptor, {**valid, **invalid})
+        assert rejected["status"] == "failed" and rejected["no_transfer"] is True
     assert posts == []
-    assert transfers.submit_browser_signed_transfer(user, descriptor, client.sign_message(encoded, "1" * 64))["status"] == "submitted"
+    assert transfers.submit_browser_signed_transfer(user, descriptor, valid)["status"] == "submitted"
     assert len(posts) == 1
 
 
@@ -1014,7 +1018,7 @@ def test_browser_wallet_signature_preserves_hyperliquid_wire_fields() -> None:
 
     leader_key = "1" * 64
     client = ccxt.hyperliquid()
-    leader = client.privateKeyToAddress(leader_key).lower()
+    leader = client.eth_get_address_from_private_key(leader_key).lower()
     user = SimpleNamespace(
         name="vault-browser-test",
         exchange="hyperliquid",

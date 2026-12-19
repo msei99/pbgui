@@ -13,11 +13,13 @@ Areas tested:
 - Module constants (DEFAULT_CCXT_TIMEOUT_MS, MAX_PRIVATE_WS_*)
 """
 
+import asyncio
 import sys
 import json
 import configparser
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -61,7 +63,7 @@ def mock_ccxt():
 
     # Make getattr(ccxt, exchange_id)() return our mock instance
     for ex_id in ['binance', 'bybit', 'bitget', 'hyperliquid', 'okx',
-                   'kucoinfutures', 'gateio']:
+                   'kucoinfutures', 'gate']:
         mock_class = MagicMock(return_value=mock_instance)
         setattr(mock, ex_id, mock_class)
 
@@ -439,6 +441,45 @@ class TestConnect:
 # Mapping Symbol Resolver Tests
 # ============================================================================
 
+def test_gateio_uses_gate_client_without_renaming_exchange(mock_ccxt):
+    """CCXT removed gateio, but existing accounts and mappings retain it."""
+    module, instance = mock_ccxt
+    with patch.object(ExchangeModule, "ccxt", module):
+        exchange = Exchange("gateio")
+        exchange.connect()
+        module.gate.assert_called_once_with()
+        assert exchange.instance is instance
+        assert exchange.id == exchange.name == "gateio"
+
+
+def test_gateio_websocket_clients_keep_pbgui_identity(monkeypatch):
+    """Both public and private Gate clients retain PBGui's ownership keys."""
+    public = SimpleNamespace(load_markets=AsyncMock(), close=AsyncMock())
+    private = SimpleNamespace(load_markets=AsyncMock(), close=AsyncMock())
+    module = SimpleNamespace(gate=MagicMock(side_effect=[public, private]))
+    monkeypatch.setattr(ExchangeModule, "_load_ccxt_pro_owned", AsyncMock(return_value=module))
+    monkeypatch.setattr(ExchangeModule, "_log", MagicMock())
+    for name in ("_shared_ws_clients", "_shared_ws_owners", "_shared_ws_locks",
+                 "_private_ws_clients", "_private_ws_owners", "_private_ws_locks",
+                 "_private_creation_locks"):
+        monkeypatch.setattr(Exchange, name, {})
+    monkeypatch.setattr(Exchange, "_shared_ws_markets_loaded", set())
+
+    async def check():
+        """Verify both clients are released through the original exchange ID."""
+        user = SimpleNamespace(name="alice")
+        assert await Exchange.get_shared_ws_client("gateio") is public
+        assert await Exchange.get_private_ws_client("gateio", user) is private
+        assert Exchange._shared_ws_clients == {"gateio": public}
+        assert Exchange._private_ws_clients == {"gateio:alice": private}
+        await Exchange.release_shared_ws_client("gateio")
+        await Exchange.release_private_ws_client("gateio", user)
+        public.close.assert_awaited_once()
+        private.close.assert_awaited_once()
+
+    asyncio.run(check())
+
+
 class TestMappingSymbolResolver:
     """Test mapping-only execution symbol resolution."""
 
@@ -484,6 +525,31 @@ class TestMappingSymbolResolver:
         with patch.object(ExchangeModule, 'PBGDIR', tmp_path):
             assert ExchangeModule._resolve_ccxt_symbol_from_mapping("kucoinfutures", "XBTUSDTM") == "BTC/USDT:USDT"
             assert ExchangeModule._resolve_ccxt_symbol_from_mapping("kucoinfutures", "BTCUSDT") == "BTC/USDT:USDT"
+
+    @pytest.mark.parametrize("coin", ["SHIB", "PEPE", "BONK", "LUNC", "FLOKI", "DOGS", "NEIRO"])
+    def test_hyperliquid_contract_and_coin_alias(self, tmp_path, coin):
+        """Resolve the stored position and the normalized CoinData alias."""
+        contract = f"K{coin}/USDC:USDC"
+        self._write_mapping(tmp_path, "hyperliquid", [{
+            "symbol": "38", "ccxt_symbol": contract, "base": f"K{coin}",
+            "coin": coin, "quote": "USDC", "swap": True,
+        }])
+        with patch.object(ExchangeModule, "PBGDIR", tmp_path):
+            resolve = ExchangeModule._resolve_ccxt_symbol_from_mapping
+            for value in (f"K{coin}USDC", f"{coin}USDC", contract, "38"):
+                assert resolve("hyperliquid", value) == contract
+            assert resolve("hyperliquid", f"K{coin}USDT") is None
+
+    def test_hyperliquid_contract_precedes_normalized_alias(self, tmp_path):
+        """A real position must not resolve to another contract's coin alias."""
+        self._write_mapping(tmp_path, "hyperliquid", [
+            {"ccxt_symbol": "KSHIB/USDC:USDC", "coin": "SHIB", "quote": "USDC", "swap": True},
+            {"ccxt_symbol": "SHIB/USDC:USDC", "coin": "SHIB", "quote": "USDC", "swap": True},
+        ])
+        with patch.object(ExchangeModule, "PBGDIR", tmp_path):
+            assert ExchangeModule._resolve_ccxt_symbol_from_mapping(
+                "hyperliquid", "SHIBUSDC"
+            ) == "SHIB/USDC:USDC"
 
     def test_missing_mapping_does_not_fallback(self, tmp_path):
         """Missing symbols return None instead of constructing a symbol."""

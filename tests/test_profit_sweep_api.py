@@ -28,7 +28,7 @@ API_SECRET = "API-SECRET-MUST-NOT-ESCAPE"
 API_KEY = "API-KEY-MUST-NOT-ESCAPE"
 SESSION_TOKEN = "SESSION-TOKEN-MUST-NOT-ESCAPE"
 LEADER_PRIVATE_KEY = "1" * 64
-LEADER_ADDRESS = ccxt.hyperliquid().privateKeyToAddress(LEADER_PRIVATE_KEY).lower()
+LEADER_ADDRESS = ccxt.hyperliquid.eth_get_address_from_private_key(LEADER_PRIVATE_KEY).lower()
 
 
 def _save_policy(*args, **kwargs):

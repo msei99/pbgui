@@ -223,7 +223,10 @@ def test_oplog_waits_for_history_writer_before_identity_or_load(oplog_client, mo
             append_operation(root, "START_INSTANCE", {"instance": "second"}, created_at=1000)
         payload = future.result(timeout=5)
     assert calls == [1]
-    assert [op["seq"] for op in payload["operations"]] == [2, 1]
+    # The first signed write also publishes the local node's public keys.
+    assert [(op["seq"], op["op"]) for op in payload["operations"]] == [
+        (3, "START_INSTANCE"), (2, "STOP_INSTANCE"), (1, "ADD_NODE"),
+    ]
 
 
 def test_oplog_reads_validated_checkpoint_tail(oplog_client, monkeypatch):
@@ -278,7 +281,8 @@ def test_oplog_waits_for_other_process_writer(oplog_client, monkeypatch):
             finally:
                 release.set()
             payload = future.result(timeout=10)
-        assert payload["count"] == 1
+        assert payload["count"] == 2
+        assert [op["op"] for op in payload["operations"]] == ["STOP_INSTANCE", "ADD_NODE"]
         assert payload["operations"][0]["instance"] == "process-write"
     finally:
         release.set()

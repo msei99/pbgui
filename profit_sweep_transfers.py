@@ -860,7 +860,7 @@ def _hyperliquid_signer_address(private_key: Any) -> str:
     if not isinstance(private_key, str) or re.fullmatch(r"(?:0x)?[0-9a-fA-F]{64}", private_key) is None:
         raise TransferRequestError("Hyperliquid signing key is invalid")
     try:
-        return ccxt.hyperliquid().privateKeyToAddress(private_key.removeprefix("0x")).lower()
+        return ccxt.hyperliquid.eth_get_address_from_private_key(private_key).lower()
     except Exception:
         raise TransferRequestError("Hyperliquid signing key is invalid") from None
 
@@ -1060,7 +1060,8 @@ def submit_browser_signed_transfer(
     submission_started = False
     try:
         # A browser signature must consume the nonce reserved for its actual recovered signer.
-        from ccxt.static_dependencies import ecdsa
+        from coincurve import PublicKey
+        from coincurve.utils import GROUP_ORDER_INT
 
         _require_hyperliquid_signer(validated, validated.get("signer_address", ""))
         client = ccxt.hyperliquid()
@@ -1070,13 +1071,15 @@ def submit_browser_signed_transfer(
         if recovery_id not in {0, 1}:
             raise TransferRequestError("Browser signature recovery id is invalid")
         r, s = int(signature["r"], 16), int(signature["s"], 16)
-        if not (0 < r < ecdsa.SECP256k1.order and 0 < s < ecdsa.SECP256k1.order):
+        if not (0 < r < GROUP_ORDER_INT and 0 < s < GROUP_ORDER_INT):
             raise TransferRequestError("Browser signature scalars are invalid")
-        keys = ecdsa.ecdsa.Signature(r, s, recovery_id).recover_public_keys(
-            int(client.hash(encoded, "keccak"), 16), ecdsa.SECP256k1.generator
-        )
-        point = keys[recovery_id].point
-        public_key = point.x().to_bytes(32, "big") + point.y().to_bytes(32, "big")
+        compact = r.to_bytes(32, "big") + s.to_bytes(32, "big") + bytes([recovery_id])
+        digest = bytes.fromhex(client.hash(encoded, "keccak"))
+        try:
+            recovered = PublicKey.from_signature_and_message(compact, digest, hasher=None)
+        except ValueError:
+            raise TransferRequestError("Browser signature is invalid") from None
+        public_key = recovered.format(compressed=False)[1:]
         signer = "0x" + client.hash(public_key, "keccak")[-40:]
         _require_hyperliquid_signer(validated, signer)
         payload = {

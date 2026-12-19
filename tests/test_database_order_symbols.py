@@ -12,6 +12,33 @@ import Exchange as exchange_module
 from ccxt.base.errors import BadSymbol
 
 
+def test_hyperliquid_prefixed_position_polls_and_stores_orders(monkeypatch, tmp_path):
+    """Keep the KSHIB contract prefix through the complete order sync."""
+    monkeypatch.setattr(database_module, "PBGDIR", tmp_path)
+    monkeypatch.setattr(exchange_module, "PBGDIR", tmp_path)
+    monkeypatch.setattr(database_module, "_human_log", Mock())
+    mapping = tmp_path / "data/coindata/hyperliquid/mapping.json"
+    mapping.parent.mkdir(parents=True)
+    symbol = "KSHIB/USDC:USDC"
+    mapping.write_text(json.dumps([{
+        "symbol": "38", "ccxt_symbol": symbol, "coin": "SHIB",
+        "base": "KSHIB", "quote": "USDC", "swap": True,
+    }]))
+    db = object.__new__(database_module.Database)
+    db._write_lock = threading.Lock()
+    db.fetch_positions = Mock(return_value=[[1, "KSHIBUSDC"]])
+    db.fetch_orders = Mock(return_value=[])
+    db._connect = Mock(return_value=nullcontext(object()))
+    db.add_order = Mock()
+    exchange = SimpleNamespace(fetch_all_open_orders=Mock(return_value=[{
+        "id": "fresh", "timestamp": 1, "amount": 2, "price": 3,
+        "side": "buy", "symbol": symbol,
+    }]))
+    db.update_orders(SimpleNamespace(name="alice", exchange="hyperliquid"), exchange)
+    exchange.fetch_all_open_orders.assert_called_once_with(symbol)
+    assert db.add_order.call_args.args[1] == [1, 2, 3, "buy", "fresh", "KSHIBUSDC", "alice"]
+
+
 @pytest.mark.parametrize("failure", ["missing", "unsupported", "transient", "none"])
 def test_symbol_failure_does_not_discard_cached_orders(monkeypatch, tmp_path, failure):
     """A failed symbol preserves its cache while later symbols are still polled."""

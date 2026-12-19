@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import time
 from contextvars import ContextVar
 from decimal import Decimal, InvalidOperation
@@ -667,12 +668,11 @@ def _configured_agent_address(user: Any) -> str | None:
         candidate = extra.get("agent_address")
     if not _is_address(candidate):
         private_key = str(getattr(user, "private_key", "") or "")
-        if private_key:
+        if re.fullmatch(r"(?:0x)?[0-9a-fA-F]{64}", private_key):
             try:
                 import ccxt
 
-                signer = ccxt.hyperliquid()
-                candidate = signer.privateKeyToAddress(private_key.removeprefix("0x"))
+                candidate = ccxt.hyperliquid.eth_get_address_from_private_key(private_key)
             except Exception:
                 candidate = None
     return str(candidate).lower() if _is_address(candidate) else None

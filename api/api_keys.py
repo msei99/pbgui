@@ -471,11 +471,9 @@ def _get_agent_address(private_key: str) -> Optional[str]:
     """Derive the agent/wallet address from a private key using ccxt."""
     try:
         import ccxt
-        pk = private_key
-        if pk.startswith("0x"):
-            pk = pk[2:]
-        hl = ccxt.hyperliquid()
-        return hl.privateKeyToAddress(pk)
+        if not re.fullmatch(r"(?:0x)?[0-9a-fA-F]{64}", private_key):
+            return None
+        return ccxt.hyperliquid.eth_get_address_from_private_key(private_key)
     except Exception:
         return None
 
