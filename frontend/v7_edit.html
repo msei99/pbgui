@@ -581,7 +581,7 @@ textarea.json-invalid:focus {
       <button class="sb-btn" data-run-capability="supportsStrategyExplorer" onclick="goStrategyExplorer()" title="Open Strategy Explorer">🔍 Strategy Explorer</button>
       <button class="sb-btn" onclick="goBalanceCalc()" title="Open Balance Calculator page">💰 Balance Calculator</button>
       <button class="sb-btn" onclick="calculateBalance()" title="Calculate needed balance from current config (shown inline)">⚡ Calc Balance</button>
-      <button class="sb-btn" id="btn-apply-filters" onclick="applyRunFilters()" title="Apply market cap, volume, tag, CPT, and notice filters to approved/ignored coins">🔎 Apply Filters</button>
+      <button class="sb-btn" id="btn-apply-filters" onclick="applyRunFilters()" title="Apply minimum coin age, market cap, volume, tag, CPT, and notice filters to approved/ignored coins">🔎 Apply Filters</button>
       <hr class="sb-sep">
       <button class="sb-btn" id="btn-log" onclick="toggleLogPanel()" title="Live passivbot log">📋 Log</button>
     </div>
@@ -1259,11 +1259,12 @@ graceful_stop: manage with graceful_stop semantics during cooldown">hsl_position
 <div id="cov-tooltip"></div>
 <div id="data-tip-tooltip"></div>
 
+<script src="/app/js/editor_coin_filters.js?v=1"></script>
 <script src="/app/js/editor_shared.js?v=34"></script>
 <script src="/app/js/pbgui_dialogs.js?v=12"></script>
-<script src="/app/js/run_editor_adapter.js?v=19"></script>
+<script src="/app/js/run_editor_adapter.js?v=20"></script>
 <script src="/app/js/log_viewer_panel.js?v=51"></script>
-<script src="/app/js/coin_overrides_editor.js?v=28"></script>
+<script src="/app/js/coin_overrides_editor.js?v=29"></script>
 <script>
 /* ─── Injected Vars ────────────────────────────────────────── */
 var API_BASE       = "%%API_BASE%%";
@@ -3947,6 +3948,8 @@ async function applyRunFilters() {
     return;
   }
   try {
+    var bot = runEditorAdapter.isV9 ? collectNativeRunConfig().bot : null;
+    var filters = editorCoinFilters(getNum('f-min-coin-age'), bot, null, runEditorAdapter.isV9 ? 'PB9' : 'PB8');
     var tags = getMultiselectValues('ms-tags').join(',');
     var url = '/coins/filter?exchange=' + encodeURIComponent(exchange) +
       '&market_cap=' + getInt('f-market-cap') +
@@ -3954,21 +3957,12 @@ async function applyRunFilters() {
       '&only_cpt=' + getChk('f-only-cpt') +
       '&notices_ignore=' + getChk('f-notices-ignore') +
       '&tags=' + encodeURIComponent(tags);
-    var resp = await apiFetch(url);
+    var resp = await apiFetch(url + filters.query);
     var data = await resp.json();
     if (!resp.ok) throw new Error((data && data.detail) || resp.statusText || 'Filter request failed');
-    var approved = data.approved || [];
-    var ignored = data.ignored || [];
-    var unresolvedCount = runEditorAdapter.isV8 && Array.isArray(data.unresolved) ? data.unresolved.length : 0;
-    setMultiselectValues('ms-approved-long', approved);
-    setMultiselectValues('ms-approved-short', approved);
-    setMultiselectValues('ms-ignored-long', ignored);
-    setMultiselectValues('ms-ignored-short', ignored);
-    var unresolvedSuffix = unresolvedCount ? '; ' + unresolvedCount + ' unavailable PB8 symbols skipped' : '';
-    toast(
-      'Filters applied: ' + approved.length + ' approved, ' + ignored.length + ' ignored' + unresolvedSuffix,
-      unresolvedCount ? 'info' : 'ok'
-    );
+    if (getVal('f-user') !== user) return;
+    filters.add(data);
+    filters.apply(setMultiselectValues, 'ms-approved-', 'ms-ignored-');
   } catch (e) {
     toast('Filter error: ' + e.message, 'err');
   } finally {

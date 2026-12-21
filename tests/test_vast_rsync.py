@@ -177,3 +177,26 @@ def test_rsync_retries_transient_disconnect(transfer, monkeypatch):
     assert any(row['stage'] == 'reconnecting' for row in reports)
     assert any(row['transferred_bytes'] == 65536 for row in reports)
     assert (remote / 'input.tar.gz').read_bytes() == source.read_bytes()
+
+
+def test_slow_transfer_reaps_sender_before_publication(transfer, monkeypatch):
+    """Simulate a confirmed slow window during a real local throttled transfer."""
+    connection, source, remote, reports, controls, throttle = transfer
+    throttle[0] = True
+    observed = []
+
+    def accept(owner, count, total, rate, elapsed):
+        """Only the currently reported sending process is eligible for cleanup."""
+        assert owner is connection and reports[-1]['stage'] == 'sending'
+        assert 0 < count == reports[-1]['transferred_bytes'] < total
+        observed.append((rate, elapsed))
+        return True
+
+    monkeypatch.setattr(vast_rsync.UploadWatch, 'sample',
+                        lambda self, now, count, total: (13000, 120) if count else None)
+    monkeypatch.setattr('vast_offline.handle_slow_upload', accept)
+    with pytest.raises(VastError, match='Sustained slow upload'):
+        vast_rsync.upload(connection, source, timeout=20)
+    assert observed == [(13000, 120)]
+    assert not (remote / 'input.tar.gz').exists()
+    assert not any(row['stage'] == 'verified' for row in reports)

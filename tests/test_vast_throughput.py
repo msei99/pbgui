@@ -301,3 +301,130 @@ def test_overlapping_multi_line_tails_keep_earlier_persisted_baseline():
     assert result['window_seconds'] == 60
     assert len(result['samples']) == 3
     assert result['proxy_per_minute'] == 600
+
+
+def test_pb9_run_average_survives_batch_jump_and_quiet_minutes():
+    """One posted cohort must never masquerade as a one-minute rate."""
+    raw = pb9_line(0, 1024) + pb9_line(60, 2048).replace(
+        b'completed/s=9999 screened/s=9999 phase_elapsed=1m run_elapsed=5m',
+        b'completed/s=0.5246 screened/s=0.0000 run_elapsed=1h05m04s')
+    first = parse_throughput(raw)
+    assert first['exact_per_minute'] == pytest.approx(31.476)
+    assert first['run_seconds'] == 3904
+    assert first['proxy_per_minute'] == 0
+    quiet = parse_throughput(pb9_line(120, 2048).replace(b'completed/s=9999', b'completed/s=0.5166'), first)
+    assert quiet['exact_per_minute'] == pytest.approx(30.996)
+    assert parse_throughput(pb9_line(180, 2048), quiet)['exact_per_minute'] == 0
+
+
+def test_pb9_replay_is_independent_of_candidate_samples():
+    """Replay progress, completion and the next scenario may arrive between counters."""
+    line = b'2026-09-16T10:00:30Z INFO GPU replay progress | phase=gpu_backtest group=1/1 replay=14 | progress=28.0% eta_batch=2m36s\n'
+    first = parse_throughput(pb9_line(0, 1024))
+    result = parse_throughput(line, first)
+    assert result['replay']['eta_seconds'] == 156
+    assert result['replay']['percent'] == 28
+    assert result['samples'] == first['samples']
+    done = parse_throughput(line.replace(b'progress |', b'complete |').replace(b'28.0%', b'100%'), result)
+    assert done['replay']['complete'] and 'eta_seconds' not in done['replay']
+    new = parse_throughput(line.replace(b'progress |', b'start |').replace(b'replay=14', b'replay=15'), done)
+    assert new['replay']['id'] == 15 and new['replay']['percent'] == 0
+    assert 'eta_seconds' not in new['replay']
+    assert 'replay' not in parse_throughput(pb9_line(60, 0), new)
+
+
+def _cohort(gen, attempts, seconds, minute):
+    """Return an actual PB9 INFO cohort line, including its elapsed wall time."""
+    return (f'2026-09-16T10:{minute:02}:00Z INFO GPU cohort | gen={gen} phase=generation '
+            f'status=complete | attempts={attempts} prefilter=0 gpu_rows={attempts*6} wall_s={seconds}\n').encode()
+
+
+def test_finished_blocks_ignore_pending_time_and_partial_candidates(tmp_path):
+    """Hold rates across overlapping tails, old runner writes and incomplete work."""
+    from secure_files import ensure_private_directory
+    from vast_jobs import JobStore, write_json
+    from vast_throughput import observe_throughput
+    store = JobStore(tmp_path)
+    identifier = 'a' * 32
+    folder = ensure_private_directory(tmp_path / 'jobs' / identifier)
+    write_json(folder / 'state.json', dict(id=identifier, runtime='pb9', status='running'))
+    def progress(minutes, count):
+        """Keep the same optimizer start across snapshots."""
+        return pb9_line(minutes * 60, count).replace(b'run_elapsed=5m', f'run_elapsed={minutes}m'.encode())
+    first = progress(1, 0)
+    assert observe_throughput(store, identifier, first)['exact_per_minute'] is None
+    raw = first + _cohort(0, 1024, 1800, 30) + progress(31, 1024)
+    result = observe_throughput(store, identifier, raw)
+    assert result['exact_per_minute'] == pytest.approx(1024 / 30)
+    assert observe_throughput(store, identifier, raw) == result
+    partial = progress(40, 1536)
+    store.update(identifier, throughput=parse_throughput(partial))
+    held = observe_throughput(store, identifier, partial)
+    assert held['exact_total'] == 1536 and held['exact_per_minute'] == result['exact_per_minute']
+    last = _cohort(1, 0, 20, 41) + _cohort(2, 512, 600, 42)
+    last += _cohort(3, 800, 100, 43).replace(b'status=complete', b'status=cancelled')
+    changed = observe_throughput(store, identifier, last + progress(44, 1536))
+    assert changed['finished_blocks'] == 2
+    assert changed['exact_per_minute'] == pytest.approx(1536 / 40)
+    assert observe_throughput(store, identifier, raw)['exact_per_minute'] == changed['exact_per_minute']
+    reset = observe_throughput(store, identifier, progress(45, 0).replace(b'45m', b'0s'))
+    assert reset['finished_blocks'] == 0 and reset['exact_per_minute'] is None
+
+
+def test_finished_block_screening_is_not_counted_as_completed():
+    """Native attempts include screening, so match the counters before splitting."""
+    from vast_throughput import completed_block_stats, with_block_rates
+    sample = parse_throughput(pb9_line(300, 100, 20))
+    stats = completed_block_stats(_cohort(0, 120, 300, 5), sample)
+    measured = with_block_rates(sample, stats)
+    assert measured['exact_per_minute'] == 20
+    assert measured['proxy_per_minute'] == 4
+
+
+def test_comparison_replays_trials_backfill_and_stability():
+    """Backfill old totals, distinguish trial targets, and never recount a rotated tail."""
+    from vast_throughput import block_comparison, completed_block_stats
+    sample = parse_throughput(pb9_line(300, 300))
+    raw = b''.join(_cohort(i, 100, sec, i+1) for i, sec in enumerate([60, 61, 59]))
+    old = dict(generation=2, count=3, attempts=300, seconds=180)
+    stats = completed_block_stats(raw, sample, old)
+    assert stats['count'] == len(stats['blocks']) == 3
+    assert block_comparison(stats)['stability'] == 'Stable'
+    trial = b'2026-09-16T10:04:00Z INFO GPU auto-tune trial | batch=200 previous=100 reason=throughput_probe\n'
+    stats = completed_block_stats(raw + trial, sample, stats)
+    result = block_comparison(stats)
+    assert result['batch'] == 100 and result['target'] == 200 and result['tuning'] == 'trial'
+    start = b'2026-09-16T10:04:10Z INFO GPU replay start | phase=gpu_backtest group=1/1 replay=5 | batch_candidates=200 history_bars=123\n'
+    stats = completed_block_stats(start, sample, stats)
+    assert block_comparison(stats)['stability'] == 'Testing'
+    assert block_comparison(stats)['batch'] == 200
+    stats = completed_block_stats(_cohort(3, 200, 100, 5), sample, stats)
+    assert block_comparison(stats)['gain'] == pytest.approx(18)
+    assert completed_block_stats(raw + trial, sample, stats) == stats
+    decision = b'2026-09-16T10:05:01Z INFO GPU auto-tune retained | batch=100 trial_batch=200\n'
+    result = block_comparison(completed_block_stats(decision, sample, stats))
+    assert result['target'] == 100 and result['tuning'] == 'retained'
+
+
+def test_comparison_history_bounded_and_unstable():
+    """Detect variable speed and keep a bounded series without trimming totals."""
+    from vast_throughput import block_comparison, completed_block_stats, BLOCK_HISTORY_LIMIT
+    sample = parse_throughput(pb9_line(1800, 3000).replace(b'run_elapsed=5m', b'run_elapsed=30m'))
+    raw = b''.join(_cohort(i, 100, 60 if i%2 else 30, i+1) for i in range(30))
+    stats = completed_block_stats(raw, sample)
+    assert stats['count'] == 30 and len(stats['blocks']) == BLOCK_HISTORY_LIMIT
+    assert block_comparison(stats)['stability'] == 'Unstable'
+    assert completed_block_stats(raw, sample, stats) == stats
+
+
+def test_comparison_keeps_only_latest_tuning_decision():
+    """Legacy details do not leak into the compact comparison on repeated reads."""
+    from vast_throughput import block_comparison, completed_block_stats
+    sample = parse_throughput(pb9_line(300, 300))
+    event = b'2026-09-16T10:02:04Z INFO GPU auto-tune trial | batch=5120 previous=4096\n'
+    raw = event * 2 + _cohort(7, 6144, 100, 3) + event.replace(b'02:04', b'03:05').replace(b'trial', b'retained')
+    stats = completed_block_stats(raw, sample)
+    assert completed_block_stats(raw, sample, stats) == stats
+    result = block_comparison(dict(stats, scenario_states={'old': {}}, tuning_pending=[1]))
+    assert result['tuning'] == 'retained' and result['target'] == 5120
+    assert not {'scenarios', 'tuning_round', 'tuning_pending'}.intersection(result)

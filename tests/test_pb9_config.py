@@ -491,6 +491,21 @@ def result_runtime(validation_runtime):
     return runtime
 
 
+@pytest.mark.parametrize("initial,maximum", [(None, None), (1024, None), (None, 16384)])
+def test_result_cuda_hints(result_runtime, initial, maximum):
+    """Both result paths preserve explicit values and unrelated fields."""
+    gpu = dict(initial_batch_size=initial, max_batch_size=maximum, batch_size=None, tuning_mode="max")
+    document = {"config_version": "v9.0.0", "bot": {}, "optimize": {"gpu": gpu}}
+    before = copy.deepcopy(document)
+    args = result_runtime.root, result_runtime.python
+    single = pb9_config.validate_pb9_document(document, *args, validation_target="result")
+    batch = pb9_config.validate_pb9_result_documents([document], *args)
+    expected = {k: v for k, v in gpu.items() if v is not None or k == "batch_size"}
+    assert single["config"]["optimize"]["gpu"] == expected
+    assert batch[0]["config"] == single["config"]
+    assert document == before
+
+
 def test_native_result_reader_extracts_authored_config_without_expanding_defaults(result_runtime):
     """Runtime dataset membership is removed natively; sparse policy and GUI values survive."""
     runtime = result_runtime

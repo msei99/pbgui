@@ -67,6 +67,8 @@ Ein ungespeicherter Editor-Draft bleibt aktiv, waehrend Queue, Results, Archive 
 | **Market settings sources** | Quelle für marktspezifische Einstellungen |
 | **Bot-Parameter** | Strategie-Parameter (Long/Short-Seite, TWE, etc.) |
 
+**Apply Filters** prüft `minimum_coin_age_days` zum Enddatum der Basiskonfiguration (UTC), höchstens bis heute. Null deaktiviert die Prüfung. Als Nachweis dienen das Listingdatum oder ausreichend alte Kerzendaten. Zu junge Märkte und Märkte ohne Altersnachweis kommen auf die Liste Ignored. Ein Coin muss auf mindestens einer ausgewählten Börse alle Filter erfüllen.
+
 **Aktionsschaltflächen im Editor:**
 
 | Schaltfläche | Aktion |

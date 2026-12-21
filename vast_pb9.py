@@ -40,6 +40,49 @@ def _launch_options(source):
         raise VastError(str(exc.detail), exc.status_code) from exc
 
 
+def suite_coin_errors(config, *, selected=False):
+    """PB9 validates both universes even when one trading direction is disabled."""
+    bt = config.get('backtest') or {}
+    if not (selected or (bt.get('suite_enabled') and bt.get('scenarios'))):
+        return []
+    bot = config.get('bot') or {}
+    errors = []
+    for field in ('approved_coins', 'ignored_coins'):
+        sides = [(bot.get(side, {}).get('universe') or {}).get(field, []) for side in ('long', 'short')]
+        if all(isinstance(items, list) and all(isinstance(item, str) for item in items) for items in sides):
+            equal = set(sides[0]) == set(sides[1])
+        else:
+            equal = sides[0] == sides[1]
+        if not equal:
+            errors.append({'path': 'bot.short.universe.' + field,
+                           'message': f'PB9 Suite requires identical Long and Short {field} lists, '
+                                      'even for a disabled side. Match the lists without enabling that side.',
+                           'suggestions': []})
+    return errors
+
+
+def require_frozen_suite(store, identifier):
+    """Check persisted CLI scenario selection too, including jobs prepared before this guard."""
+    import json
+    from secure_files import read_regular_file_nofollow
+
+    config = store.read(identifier, 'input/optimize.json')
+    folder = store.prepared_input_directory(identifier)
+    path = folder / 'launch_options.json'
+    selected = False
+    if path.exists() or path.is_symlink():
+        try:
+            options = json.loads(read_regular_file_nofollow(path, folder, max_bytes=4 * 1024**2))
+            if not isinstance(options, dict):
+                raise ValueError('Invalid launch options')
+            selected = bool(options.get('scenarios'))
+        except (OSError, ValueError, RuntimeError) as exc:
+            raise VastError('PB9 launch options cannot be verified. Prepare the job again.', 422) from exc
+    issues = suite_coin_errors(config, selected=selected)
+    if issues:
+        raise VastError('; '.join(issue['message'] for issue in issues), 422)
+
+
 def validate(config,iterations=None,workers=None,*,use_adg=False):
     """Validate native schema/search and cloud data boundaries without requiring local CUDA."""
     from pb9_config import PB9ConfigError
@@ -68,6 +111,9 @@ def validate(config,iterations=None,workers=None,*,use_adg=False):
         return [{'path': 'worker', 'code': 'source_unverified', 'status': 409,
                  'message': 'The local PB9 source identity cannot be verified. A clean, release-matched PB9 installation is required for Vast.',
                  'suggestions': []}]
+    gui = config.get('pbgui')
+    runtime = gui.get('optimize_runtime') if isinstance(gui, dict) else None
+    errors.extend(suite_coin_errors(source, selected=isinstance(runtime, dict) and bool(runtime.get('scenarios'))))
     bt=source.get('backtest',{})
     opt=source.get('optimize',{})
     if bt.get('hlcvs_data_dir'):
@@ -108,6 +154,9 @@ def prepare(source,iterations,workers,use_adg):
     plan_config = copy.deepcopy(config)
     selected = launch_options.get('scenarios') or []
     if selected:
+        issues = suite_coin_errors(config, selected=True)
+        if issues:
+            raise VastError('; '.join(issue['message'] for issue in issues), 422)
         plan_config['backtest']['suite_enabled'] = True
         plan_config['backtest']['scenarios'] = [item for item in plan_config['backtest']['scenarios'] if isinstance(item, dict) and item.get('label') in selected]
     plan=get_pb9_optimize_cloud_plan(plan_config,*native.options(),cancel_event=native.stop_flag())
@@ -172,8 +221,14 @@ def save(config,path):
 def snapshot_errors(config,revision):
     """Check the pinned native worker contract without importing a local bot runtime."""
     import json
-    contract=json.loads((Path(__file__).parent/'setup/vast_gpu_benchmark/pb9_worker_contract.json').read_text())
-    errors=[]
+    from vast_worker_profiles import PB9_PREVIOUS
+    directory = Path(__file__).parent / 'setup/vast_gpu_benchmark'
+    if revision == PB9_PREVIOUS.revision:
+        receipt = json.loads((directory / 'pb9_worker_release_pr2440.json').read_text())
+        contract = dict(receipt['native_contract'], commit=receipt['source'])
+    else:
+        contract = json.loads((directory / 'pb9_worker_contract.json').read_text())
+    errors=suite_coin_errors(config)
     def error(path,message):errors.append({'path':path,'message':message})
     if revision!=contract['commit'] or config.get('config_version')!=contract['schema']:
         error('config_version','Native worker source/schema mismatch.')

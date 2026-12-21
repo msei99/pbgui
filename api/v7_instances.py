@@ -2185,12 +2185,16 @@ def filter_coins(
     notices_ignore: bool = Query(False),
     tags: str = Query("", description="Comma-separated tags"),
     session: SessionToken = Depends(require_auth),
+    minimum_coin_age_days: float = 0,
+    short_age_days: float | None = None,
+    end_date: str | None = None,
 ):
     """Preview dynamic-ignore filter results."""
-    from api.editor_market_data import filter_symbols
+    from api.editor_market_data import filter_age, filter_symbols
 
     approved, ignored = filter_symbols(exchange, market_cap, vol_mcap, only_cpt, notices_ignore, tags)
-    return {"approved": approved, "ignored": ignored}
+    return filter_age({"approved": approved, "ignored": ignored}, exchange, "pb7",
+                      minimum_coin_age_days, short_age_days, end_date)
 
 
 @router.post("/coins/status")

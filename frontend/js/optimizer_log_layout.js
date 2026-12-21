@@ -269,7 +269,7 @@
       const age = Number.isFinite(sample?.sampled_at) ? Math.max(0, Math.floor(Date.now() / 1000 - sample.sampled_at)) : null;
       const terminal = ['completed', 'cancelled', 'failed'].includes(job.status);
       const current = !terminal && ['running', 'collecting'].includes(job.status) && age !== null && age <= 90;
-      putText(hint, 'GPU ' + (el('cloud-gpu-util')?.textContent || '—') + ' · Exact/min ' + (el('cloud-exact-rate')?.textContent || '—') + ' · ' + (age === null ? 'No sample' : (current ? 'Sample ' : 'Last interval ') + age + 's ago'));
+      putText(hint, 'GPU ' + (el('cloud-gpu-util')?.textContent || '—') + (sample?.counter_kind === 'pb9_candidates' || job.runtime === 'pb9' ? ' · Completed/min ' : ' · Exact/min ') + (el('cloud-exact-rate')?.textContent || '—') + ' · ' + (age === null ? 'No sample' : (current ? 'Sample ' : 'Last interval ') + age + 's ago'));
       putText(el('optlog-convergence-hint'), cloudVisible() ? (el('convergence-phase')?.textContent || '') + ' · ' + (el('convergence-progress')?.textContent || '') : (el('local-convergence-phase')?.textContent || '') + ' · ' + (el('local-convergence-progress')?.textContent || ''));
       schedule();
     }

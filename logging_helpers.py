@@ -39,6 +39,7 @@ LOG_GROUPS: dict[str, str] = {
     "StrategyExplorer": "PBGui",
     "PB8Config": "PBGui",
     "PB9Config": "PBGui",
+    "PB9CandleSnapshot": "PBGui",
     "BacktestV9": "PBGui",
     "OptimizeV9": "PBGui",
     "PB8Loop": "PBGui",

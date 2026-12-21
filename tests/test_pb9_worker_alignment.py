@@ -227,7 +227,7 @@ def test_published_worker_and_installers_share_the_same_reviewed_source():
     from vast_image_layers import IMAGE_LAYERS
     from vast_calibration import calibration_worker_available
     root = Path(__file__).resolve().parents[1]
-    receipt = json.loads((root/'setup/vast_gpu_benchmark/pb9_worker_release_pr2440.json').read_text())
+    receipt = json.loads((root/'setup/vast_gpu_benchmark/pb9_worker_release_cuda_growth.json').read_text())
     contract = json.loads((root/'setup/vast_gpu_benchmark/pb9_worker_contract.json').read_text())
     profile = worker_profile('pb9')
     assert profile.revision == receipt['source'] == contract['commit'] == passivbot_runtime.pb9_release_commit()
@@ -235,6 +235,11 @@ def test_published_worker_and_installers_share_the_same_reviewed_source():
     assert profile.image == 'ghcr.io/msei99/pbgui-pb9-worker@' + receipt['digest']
     assert IMAGE_LAYERS[profile.image] == {key[7:19]: size for key, size in receipt['layers'].items()}
     assert calibration_worker_available(profile.image)
-    assert receipt['overlays'] == [] and receipt['anonymous_manifest_verified'] is True
+    import hashlib
+    patch = root/'setup/vast_gpu_benchmark/patches/pb9-cuda-growth.patch'
+    assert receipt['overlays'] == [dict(name='pb9-cuda-growth', sha256=hashlib.sha256(patch.read_bytes()).hexdigest())]
+    assert receipt['anonymous_manifest_verified'] is True
+    assert receipt['native_contract'] == contract
+    assert SUPPORTED_RENTAL_IMAGE_REVISIONS['ghcr.io/msei99/pbgui-pb9-worker@sha256:a6b690a270caa7d7c73b5a7ec63fe5f44c522f3967aae196404138561bf4d930'] == 'bb93d8d9f95658d9c2933dd2da32ad3216df3e58'
     previous = 'ghcr.io/msei99/pbgui-pb9-worker@sha256:7ee6a7bf0f6bb0c235e87ab2988efd1d2f0529f4348f1d9c20a13d8384395bcb'
     assert SUPPORTED_RENTAL_IMAGE_REVISIONS[previous] == 'bf7329b039595e65acdf5c14475078912aeede96'

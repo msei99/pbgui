@@ -355,7 +355,7 @@ def test_auto_cpu_uses_explicit_cloud_minimum(queue, monkeypatch, minimum, cores
     queue.store.update('b'*32, auto_cpu_workers=True, workers=32)
     monkeypatch.setattr(vast, 'CloudQueue', lambda: queue)
     monkeypatch.setattr(vast, 'VastCredentialStore', lambda: SimpleNamespace(secrets=lambda: {'api_key': 'fake'}))
-    offer = dict(id=42, machine_id=70, gpu_name='RTX 5090', num_gpus=1, cuda_max_good=13, price_hour_usd=.2,
+    offer = dict(id=42, machine_id=70, gpu_name='RTX 5090', num_gpus=1, cuda_max_good=13, compute_cap=860, price_hour_usd=.2,
                  vram_gb=32, ram_gb=64, cpu_cores=cores, disk_gb=40, verified=True)
     queries = []
 

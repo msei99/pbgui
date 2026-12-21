@@ -579,7 +579,7 @@ def test_manual_rent_uses_selected_specs_after_filter_edits(cloud_page):
     page, data, calls, overrides, held = cloud_page
     data['worker'] = None
     offer = dict(id=7, machine_id=77, gpu_name='RTX 5090', price_hour_usd=.35, vram_gb=32, ram_gb=64,
-                 cpu_cores=16, tflops=100, disk_gb=80, verified=False, cuda_max_good=13,
+                 cpu_cores=16, tflops=100, disk_gb=80, verified=False, cuda_max_good=13, compute_cap=860,
                  duration_seconds=86400, location='Test')
     overrides['/api/vast/offers'] = (200, json.dumps({'offers': [offer]}), {'Content-Type': 'application/json'})
     page.reload()
@@ -621,7 +621,7 @@ def test_known_host_badges_and_preference_reorder_offers(cloud_page):
                  rentals=2, opt_runs=1, gpu_names=['RTX 5090'],
                  gpu_history=[dict(gpu_name='RTX 5090', rentals=2, opt_runs=1)], preferred=False)
     offers = [dict(id=i, machine_id=machine, gpu_name='RTX 5090', price_hour_usd=price,
-                   cuda_max_good=13, duration_seconds=86400, location='Test')
+                   cuda_max_good=13, compute_cap=860, duration_seconds=86400, location='Test')
               for i, machine, price in [(1, 8, .1), (2, 7, .3)]]
     offers.append(dict(offers[1], id=3, gpu_name='RTX 3060', price_hour_usd=.4))
     overrides['/api/vast/offers'] = (200, json.dumps(dict(offers=offers, hosts=[known])), {'Content-Type': 'application/json'})
@@ -663,7 +663,7 @@ def test_manual_working_mark_does_not_invent_usage(cloud_page):
     assert 'No recorded use · Working' in page.locator('#known-hosts-list').inner_text()
     overrides['/api/vast/offers'] = (200, json.dumps(dict(
         hosts=[profile], offers=[dict(id=2, machine_id=7, gpu_name='RTX 3060',
-                                     price_hour_usd=.2, cuda_max_good=13, location='Test')])),
+                                     price_hour_usd=.2, cuda_max_good=13, compute_cap=860, location='Test')])),
         {'Content-Type': 'application/json'})
     page.locator('[data-vast-view=offers]').click()
     page.locator('#find-offers').click()
@@ -841,7 +841,7 @@ def test_block_offer_removes_same_machine_offers(cloud_page):
     """One block excludes every displayed offer from that machine."""
     page, data, calls, overrides, _ = cloud_page
     offers = [dict(id=i, machine_id=machine, gpu_name='RTX 5090', price_hour_usd=.2,
-                   duration_seconds=86400, cuda_max_good=13, location='Test')
+                   duration_seconds=86400, cuda_max_good=13, compute_cap=860, location='Test')
               for i, machine in [(1, 7), (2, 7), (3, 8)]]
     overrides['/api/vast/offers'] = (200, json.dumps(dict(offers=offers)), {'Content-Type': 'application/json'})
     page.locator('#find-offers').click()
@@ -870,7 +870,7 @@ def test_pending_offer_response_cannot_restore_blocked_host(cloud_page):
     page.locator('#block-machine-submit').click()
     page.wait_for_function("document.getElementById('blocked-hosts-list').textContent.includes('Machine 7')")
     held.pop().fulfill(json={'offers': [dict(id=1, machine_id=7, gpu_name='RTX 5090', price_hour_usd=.2,
-                                           cuda_max_good=13, location='Test')]})
+                                           cuda_max_good=13, compute_cap=860, location='Test')]})
     page.wait_for_timeout(100)
     assert page.locator('#offers-body tr[data-offer]').count() == 0
 
@@ -881,7 +881,7 @@ def test_persisted_host_change_prunes_offers_and_preserves_valid_selection(cloud
     """Assistant/background policy changes remove all host offers without resetting valid edits."""
     page, data, _, overrides, _ = cloud_page
     offers = [dict(id=i, machine_id=machine, gpu_name='RTX 5090', price_hour_usd=.2,
-                   duration_seconds=86400, cuda_max_good=13, location='Test')
+                   duration_seconds=86400, cuda_max_good=13, compute_cap=860, location='Test')
               for i, machine in [(1, 7), (2, 7), (3, 8)]]
     overrides['/api/vast/offers'] = (200, json.dumps(dict(offers=offers)), {'Content-Type': 'application/json'})
     page.locator('#find-offers').click()
@@ -923,7 +923,7 @@ def test_assistant_block_invalidates_inflight_offer_response(cloud_page, blocked
     else:
         page.wait_for_timeout(100)
     held.pop().fulfill(json={'offers':[dict(id=99, machine_id=7, gpu_name='RTX 5090', price_hour_usd=.2,
-                                         duration_seconds=86400, cuda_max_good=13, location='Test')]})
+                                         duration_seconds=86400, cuda_max_good=13, compute_cap=860, location='Test')]})
     page.wait_for_timeout(100)
     assert page.locator('#offers-body tr[data-offer]').count() == (0 if blocked else 1)
     assert page.locator('#find-offers').is_enabled()
@@ -1101,7 +1101,7 @@ def cloud_page(request):
                 calibration_worker=False)
         elif path == '/api/vast/offers':
             payload = dict(offers=[dict(id=1, machine_id=7, gpu_name='RTX 3090', price_hour_usd=.15,
-                 duration_seconds=86400, cuda_max_good=13, location='test', tflops=35.58)])
+                 duration_seconds=86400, cuda_max_good=13, compute_cap=860, location='test', tflops=35.58)])
         else:
             payload = {}
         route.fulfill(json=payload)
@@ -1993,6 +1993,14 @@ def test_metadata_submission_progress_is_not_reported_as_received(cloud_page):
     assert page.locator('#optlog-progress-fill').evaluate('(el) => el.style.width') == '50%'
     assert 'not confirmation of remote receipt' in page.locator('#optlog-progress-label').get_attribute('data-tip')
 
+    # A reconnect can resend metadata while the worker already has input files.
+    data['jobs'][0]['upload_progress'].update(transferred_bytes=75_000_000, total=100_000_000)
+    page.reload()
+    page.wait_for_function('window.PBGuiVast && PBGuiVast.queueItems().length === 1')
+    page.locator('[title="Open log"]').click()
+    assert 'Input progress 75.0 / 100.0 MB' in page.locator('#optlog-progress-label').inner_text()
+    assert page.locator('#optlog-progress-fill').evaluate('(el) => el.style.width') == '75%'
+
 
 
 def test_collect_keeps_stop_available_and_recovers_after_failure(cloud_page):
@@ -2246,3 +2254,86 @@ def test_editor_validation_coalesces_drafts_and_queue_uses_current_payload(cloud
     validation_calls = [url for method, url in calls if method == 'POST' and '/validate-config' in url]
     assert len(validation_calls) == (2 if edited else 1) + baseline
     assert len([url for method, url in calls if method == 'POST' and '/jobs/prepare' in url]) == 1
+
+
+@pytest.mark.parametrize('cloud_page', ['v9'], indirect=True)
+def test_pb9_run_average_and_replay(cloud_page):
+    """Render native averages, rental efficiency and a separate, live replay."""
+    from datetime import datetime, timezone
+    from vast_throughput import parse_throughput
+    page, data, _, _, _ = cloud_page
+    stamp = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+    raw = (f'{stamp} INFO GPU optimizer progress | gen=3 phase=generation | completed=2048 screened=0 '
+           f'pending=1024 completed/s=0.5246 screened/s=0.0000 run_elapsed=1h05m04s\n'
+           f'{stamp} INFO GPU replay progress | phase=gpu_backtest group=1/1 replay=14 | progress=28.0% eta_batch=2m36s\n')
+    job = data['jobs'][0]
+    job.update(status='running', runtime='pb9', exact_completed=2048, gpu_candidates=2048,
+               throughput=parse_throughput(raw.encode()))
+    job['rental']['offer']['price_hour_usd'] = .5
+    page.reload()
+    page.wait_for_function('window.PBGuiVast && PBGuiVast.queueItems().length === 1')
+    page.locator('[title="Open log"]').click()
+    assert page.locator('#cloud-exact-rate').inner_text() == '31.5'
+    assert page.locator('#cloud-cost-efficiency').inner_text() == '3,777.1'
+    summary = page.locator('#cloud-throughput-sample')
+    assert 'Average since optimizer start' in summary.inner_text()
+    assert 'GPU replay #14' in summary.inner_text() and 'Replay ETA 2m' in summary.inner_text()
+    assert summary.locator('progress').get_attribute('value') == '28'
+    job['throughput']['replay']['complete'] = True
+    page.wait_for_function("!document.querySelector('#cloud-throughput-sample progress')")
+
+
+@pytest.mark.parametrize('cloud_page', ['v9'], indirect=True)
+def test_pb9_finished_blocks_hold_rates_between_replays(cloud_page):
+    """A live replay changes progress independently of completed throughput and cost."""
+    import time
+    from vast_throughput import with_block_rates
+    page, data, _, _, _ = cloud_page
+    job = data['jobs'][0]
+    sample = dict(sampled_at=time.time(), counter_kind='pb9_candidates', exact_total=0, proxy_total=0)
+    job.update(status='running', runtime='pb9', throughput=with_block_rates(sample, {}))
+    job['rental']['offer']['price_hour_usd'] = .5
+    page.reload()
+    page.wait_for_function('window.PBGuiVast && PBGuiVast.queueItems().length === 1')
+    page.locator('[title="Open log"]').click()
+    assert page.locator('#cloud-exact-rate').inner_text() == '—'
+    assert page.locator('#cloud-cost-efficiency').inner_text() == '—'
+    stats = dict(measured_count=2, measured_seconds=2400, completed=1536, screened=0)
+    job['throughput'] = with_block_rates(dict(sample, exact_total=1536), stats)
+    page.wait_for_function("document.getElementById('cloud-exact-rate').textContent === '38.4'")
+    assert '2 finished blocks' in page.locator('#cloud-throughput-sample').inner_text()
+    job['throughput'].update(exact_total=1700, run_seconds=4400,
+                             replay=dict(id=8, percent=43, sampled_at=time.time()))
+    page.wait_for_function("document.querySelector('#cloud-throughput-sample progress')?.value === 43")
+    assert page.locator('#cloud-exact-rate').inner_text() == '38.4'
+    assert page.locator('#cloud-cost-efficiency').inner_text() == '4,608'
+
+
+@pytest.mark.parametrize('cloud_page', ['v9'], indirect=True)
+def test_gpu_comparison_history_is_retained_filtered_and_escaped(cloud_page):
+    """Display retained block metrics without live leases and preserve scoped filtering."""
+    page, _, _, overrides, _ = cloud_page
+    for asset in ('vast_gpu_compare.js', 'vast_performance.js'):
+        page.add_init_script(script=(ROOT/'frontend/js'/asset).read_text())
+    rows = performance_rows()
+    for row in rows:
+        row.update(throughput=dict(finished_blocks=3, exact_per_minute=96,
+                   comparison=dict(workload='b'*64, completed=3072, batch=1024,
+                                   stability='Stable', blocks=[dict(size=1024, rate=99, seconds=620, generation=2)])))
+    overrides['/api/vast/performance'] = (200, json.dumps(dict(runs=rows, total=2)), {'Content-Type':'application/json'})
+    page.evaluate('''() => localStorage.setItem("pbgui.pb9.gpu-compare.history",
+        JSON.stringify({columns:["gpu","cost","status","tune"],sort:"status"}))''')
+    page.reload()
+    page.get_by_role('button', name='Performance History', exact=True).click()
+    panel = page.locator('#history-gpu-compare')
+    panel.locator('.gc-panel > summary').click()
+    assert panel.locator('tbody tr').count() == 2
+    assert panel.locator('img').count() == 0
+    assert 'Stable' not in panel.inner_text() and 'Stability' not in panel.inner_text()
+    assert panel.locator('th').filter(has_text='Last PB9 event').count() == 1
+    assert 'Variation %' in panel.inner_text()
+    assert panel.locator('tbody tr').first.inner_text().count('—') == 2
+    assert '$0.0868' in panel.inner_text()
+    page.locator('#performance-filter').fill('GPU a')
+    assert panel.locator('tbody tr').count() == 1
+    assert 'GPU b' not in panel.inner_text()

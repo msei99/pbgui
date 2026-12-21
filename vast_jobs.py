@@ -26,7 +26,7 @@ from file_lock import advisory_file_lock
 from logging_helpers import human_log as _log
 from secure_files import atomic_write_private_bytes, atomic_write_private_text, ensure_private_directory, read_regular_file_nofollow
 from vast_credentials import VastCredentialStore
-from vast_provider import VastClient, VastError, number, positive_id
+from vast_provider import VastClient, VastError, number, positive_id, supports_cuda_worker
 
 from vast_exchanges import SUPPORTED_EXCHANGES
 from vast_worker_compatibility import config_for_worker
@@ -40,6 +40,7 @@ PREVIOUS_REVISION = "69227b75e808f8ce1f4b8949350b3311916bd377"
 ORIGINAL_REVISION = "ee2b7d49fd53ef790a66a28e2c85f2a6c8faebe8"
 # Persisted rental intents keep their own immutable image/revision pair.
 SUPPORTED_RENTAL_IMAGE_REVISIONS = {
+    'ghcr.io/msei99/pbgui-pb9-worker@sha256:a6b690a270caa7d7c73b5a7ec63fe5f44c522f3967aae196404138561bf4d930': 'bb93d8d9f95658d9c2933dd2da32ad3216df3e58',
     'ghcr.io/msei99/pbgui-pb9-worker@sha256:ced3a905d4f6ce68e0fab57c47ac65f48b26a0c9a67ef647e714ee99742b2db7': 'ce9c2e4e1d1cd9089f55fbd10f9badf78a50f782',
     'ghcr.io/msei99/pbgui-pb9-worker@sha256:edc3d288dd52a6bed79cc3bd0ef11a3da5b669643002a918f23943f396fb9e76': '4c278756e0c85450cee8e12f3a788ad3e3372168',
     'ghcr.io/msei99/pbgui-pb9-worker@sha256:f61226848312a7be731a987b2db9ab43be83db2184c9b9f3da36cb9243bb6690': '9004fcd799586a217c65d6d71500b2672694687f',
@@ -277,6 +278,10 @@ def services_available() -> bool:
         return False
 
 
+class MissingJobDirectory(VastError):
+    """A validated job ID has no remaining directory in the local store."""
+
+
 class JobStore:
     """Own the local cloud job namespace and cross-process state transitions."""
 
@@ -287,7 +292,11 @@ class JobStore:
     def directory(self, identifier: str) -> Path:
         """Resolve only existing owned job directories without following links."""
         path = self.root / "jobs" / job_id(identifier)
-        if not path.is_dir() or path.is_symlink() or (self.root / "jobs").is_symlink():
+        if path.is_symlink() or (self.root / "jobs").is_symlink():
+            raise VastError("Cloud job not found", 404)
+        if not path.is_dir():
+            if not path.exists():
+                raise MissingJobDirectory("Cloud job not found", 404)
             raise VastError("Cloud job not found", 404)
         return path
 
@@ -545,8 +554,8 @@ class JobStore:
             for key in (
                 'lease_id', 'dispatch_at', 'setup_started_at', 'worker_ready', 'hardware',
                 'uploaded', 'upload_progress', 'upload_attempts', 'upload_recovery_since',
-                'upload_retry_at', 'upload_retry_failures', 'upload_retry_bytes', 'started_at',
-                'stop_reason', 'completion_reason', 'throughput', 'runtime_metrics',
+                'upload_retry_at', 'upload_use_relay', 'upload_retry_failures', 'upload_retry_bytes', 'started_at',
+                'stop_reason', 'completion_reason', 'throughput', 'runtime_metrics', 'gpu_summary',
                 'exact_queue', 'convergence', 'gpu_tuning', 'finished_at', 'elapsed_seconds', 'exit_code',
                 'stop_results_published', 'stop_snapshot_collected', 'collection_incomplete',
                 'final_collection_at', 'stop_requested_at', 'stop_deadline',
@@ -959,8 +968,8 @@ class JobStore:
             raise VastError("Choose at least 0.25 hours and a budget of $0.10–$100", 422)
         positive_id(offer.get("id"))
         rate = number(offer.get("price_hour_usd"))
-        if rate is None or rate <= 0 or (number(offer.get("cuda_max_good")) or 0) < 13:
-            raise VastError("This worker image needs a CUDA 13 compatible offer with a known price", 422)
+        if rate is None or rate <= 0 or not supports_cuda_worker(offer):
+            raise VastError("This worker image needs a known price, CUDA 13 and compute capability 7.5 or higher", 422)
         if offer.get("disk_gb", 0) < 40:
             raise VastError("This image requires at least 40 GB disk", 422)
         directory = self.directory(identifier)

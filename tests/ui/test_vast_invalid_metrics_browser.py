@@ -73,11 +73,19 @@ def test_invalid_metrics_do_not_abort_vast_renderers():
             page.evaluate(r'''() => {
               const test = window.__vastMetricsTest;
               test.stop();
+              for (const [compute_cap, expected] of [[610, 'Requires compute capability 7.5'],
+                  [700, 'Requires compute capability 7.5'], [null, 'Compute capability unknown'],
+                  [750, 'Compatible']]) {
+                test.renderOffers([{id:1, machine_id:101, gpu_name:'Test GPU',
+                  cuda_max_good:13, compute_cap, duration_seconds:86400}]);
+                const cell = document.querySelector('#offers-body tr').cells[9];
+                if (!cell.textContent.includes(expected)) throw Error(cell.textContent);
+              }
               const values = [null, undefined, NaN, Infinity, -Infinity, 'abc',
                 JSON.parse('{"toString":null,"valueOf":null}'), 0, 12.5, '12.5'];
               for (const value of values) {
                 const rental = {id:'b'.repeat(32), rental_state:'active', status:'running',
-                  offer:{id:1,machine_id:101,gpu_name:'Test GPU',cuda_max_good:13,
+                  offer:{id:1,machine_id:101,gpu_name:'Test GPU',cuda_max_good:13,compute_cap:860,
                     vram_gb:value,price_hour_usd:value},transfer_reserve_usd:value};
                 const job = {id:'a'.repeat(32),config_name:'Metric regression',status:'running',
                   iterations:512,exact_completed:0,gpu_candidates:0,rental,

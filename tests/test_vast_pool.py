@@ -244,7 +244,7 @@ def test_real_start_admits_three_and_no_more(queue, monkeypatch):
     monkeypatch.setattr(vast_jobs, 'VastCredentialStore', lambda *args: SimpleNamespace(
         secrets=lambda: {'api_key':'fake', 'generation':1}))
     monkeypatch.setattr(vast_jobs, 'VastClient', lambda *args: SimpleNamespace(account=lambda: {'balance_usd':100}))
-    offer = {'id':1, 'machine_id':1, 'price_hour_usd':.1, 'cuda_max_good':13,
+    offer = {'id':1, 'machine_id':1, 'price_hour_usd':.1, 'cuda_max_good':13, 'compute_cap': 860,
              'cpu_cores':8, 'disk_gb':40, 'download_gb_usd':.001, 'upload_gb_usd':.001}
     monkeypatch.setattr(pool, 'select_offer', lambda *args: offer)
     for i in range(10, 15):
@@ -402,7 +402,7 @@ def test_fresh_offer_selection_respects_exclusions(queue, monkeypatch):
     queue.store.update(worker, offer_id=1)
     queue.set_host_block(2, True)
     settings = RentalPreferences(max_rentals=3).model_dump()
-    base = dict(gpu_name='RTX 3090', num_gpus=1, cuda_max_good=13, price_hour_usd=.1,
+    base = dict(gpu_name='RTX 3090', num_gpus=1, cuda_max_good=13, compute_cap=860, price_hour_usd=.1,
                 vram_gb=24, ram_gb=32, cpu_cores=8, tflops=20, disk_gb=40, verified=True)
     offers = [dict(base, id=i, machine_id=i) for i in range(1, 5)]
     offers[2]['cpu_cores'] = 1

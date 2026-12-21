@@ -24,7 +24,7 @@ def function_source(source, name):
 def test_editors_share_overwrite_and_calendar(filename, renderer):
     """Both editors and re-backtest dialogs load and use the same input code."""
     source = (ROOT / 'frontend' / filename).read_text()
-    assert re.search(r'<script[^>]+src="/app/js/date_overwrite.js\?v=2"', source)
+    assert re.search(r'<script[^>]+src="/app/js/date_overwrite.js\?v=3"', source)
     with sync_browser() as pw:
         browser = pw.chromium.launch()
         page = browser.new_page()

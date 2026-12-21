@@ -264,7 +264,7 @@ def test_pb8_run_editor_exposes_cookie_authenticated_strategy_handoff() -> None:
 
     assert "supportsStrategyExplorer: true" in adapter
     assert 'data-v7-only onclick="goStrategyExplorer()"' not in page
-    assert '/app/js/run_editor_adapter.js?v=19' in page
+    assert '/app/js/run_editor_adapter.js?v=20' in page
     assert "'/api/strategy-explorer-v8'" in page
     assert "coinOvSnapshotAllFiles()" in handoff
     assert "override_configs: overrideConfigs || {}" in handoff
@@ -354,6 +354,7 @@ def test_run_apply_filters_is_a_button_and_pb8_dynamic_ignore_is_explicitly_unsu
     """Run filters use an action button while PB8 does not persist unsupported dynamic_ignore."""
     page = (ROOT / "frontend" / "v7_edit.html").read_text(encoding="utf-8")
     function = _exact_page_function(page, "applyRunFilters")
+    function = (ROOT / "frontend/js/editor_coin_filters.js").read_text(encoding="utf-8") + "\n" + function
     assert 'id="btn-apply-filters"' in page
     assert 'id="f-apply-filters"' not in page
     assert "PB7-only runtime feature. PB8 uses the explicit lists produced by Apply Filters." in page

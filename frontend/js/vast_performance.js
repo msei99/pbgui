@@ -17,6 +17,26 @@
     const events = new AbortController();
     let rows = [], selected = new Map(), offset = 0, total = 0, fingerprint = null;
     let active = false, disposed = false, generation = 0, drag = null, comparing = false, timer = null, loading = false;
+    let exporting = false, pendingRefresh = false;
+    const stateKey = 'pbgui.vast.history.' + global.OPTIMIZE_VERSION;
+    let restoreMode = null;
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(stateKey) || '{}');
+      if (Number.isInteger(saved.offset) && saved.offset >= 0 && saved.offset <= 100000) offset = saved.offset;
+      if (/^[a-f0-9]{64}$/.test(saved.fingerprint)) fingerprint = saved.fingerprint;
+      if (typeof saved.filter === 'string') el('performance-filter').value = saved.filter.slice(0, 120);
+      for (const item of (Array.isArray(saved.selection) ? saved.selection.slice(0,4) : [])) {
+        if (/^[a-f0-9]{32}$/.test(item.id)) selected.set(item.id, {id:item.id, fingerprint:item.fingerprint});
+      }
+      if (['hardware','config'].includes(saved.mode)) restoreMode = saved.mode;
+    } catch { /* Storage can be disabled. */ }
+    function remember(mode = null) {
+      try {
+        sessionStorage.setItem(stateKey, JSON.stringify({offset, fingerprint, mode,
+          filter:el('performance-filter').value,
+          selection:[...selected.values()].map(({id, fingerprint}) => ({id, fingerprint}))}));
+      } catch { /* Navigation remains available without storage. */ }
+    }
     const colors = ['#4da6ff', '#5eead4', '#fbbf24', '#c084fc'];
     const number = value => Number.isFinite(value) ? value.toLocaleString(undefined, {maximumFractionDigits: 1}) : '—';
     const money = value => Number.isFinite(value) ? value.toFixed(4) : '—';
@@ -31,10 +51,14 @@
     const comparable = () => selected.size >= 2 && [...selected.values()].every(row =>
       row.fingerprint && row.fingerprint === selected.values().next().value.fingerprint);
     function updateSelection() {
+      if (el('performance-comparison').hidden && !restoreMode) remember();
       el('performance-rows').querySelectorAll('tr[data-run]').forEach(row => {
         row.classList.toggle('selected', selected.has(row.dataset.run));
         row.setAttribute('aria-selected', String(selected.has(row.dataset.run)));
       });
+      const canExport = !comparing && !exporting && (selected.size === 1 || comparable());
+      el('performance-html').disabled = el('performance-csv').disabled = !canExport;
+      el('performance-report').disabled = !canExport || selected.size !== 1 || !selected.values().next().value.fingerprint;
       el('performance-compare').disabled = comparing || !comparable();
       el('performance-config-compare').disabled = comparing || selected.size < 2;
       el('performance-view').disabled = comparing || selected.size !== 1;
@@ -59,16 +83,22 @@
     }
     function renderRows() {
       const body = el('performance-rows'); body.replaceChildren();
+      if (nativeCandidates) global.PBGuiGpuCompare?.render(el('history-gpu-compare'),
+        visibleRows().filter(job => job.throughput?.comparison).map(job => ({
+          job:{...job, throughput:{...job.throughput, comparison:{...job.throughput.comparison, workload:job.fingerprint}}}
+        })), true);
       visibleRows().forEach((row, index) => {
         const tr = document.createElement('tr'); tr.dataset.run = row.id; tr.tabIndex = 0;
         const w = row.workload || {}, h = row.hardware || {}, s = row.summary || {};
+        const rate = row.throughput?.comparison ? row.throughput.exact_per_minute : s.exact_per_minute;
+        const efficiency = row.throughput?.comparison ? (rate > 0 && h.price_hour_usd > 0 ? rate * 60 / h.price_hour_usd : null) : s.exact_per_usd;
         const date = row.created_at ? new Date(row.created_at * 1000).toLocaleString() : 'Unknown date';
         const values = [String(row.config_name || row.id) + ' · ' + (row.status || 'unknown') + ' · ' + date,
           (h.gpu_name || 'Unknown GPU') + ' / ' + (h.machine_id ?? '—'),
           row.cpu_allocation_resolved ? number(row.workers) : 'Unverified', number(w.coin_count),
           (w.exchanges || []).join(', ') || '—', number(w.scenario_count), number(w.exported_candles), number(w.estimated_coin_candles),
-          number(s.proxy_per_minute), number(s.exact_per_minute), number(s.proxy_rate_min) + ' – ' + number(s.proxy_rate_max),
-          number(row.startup_to_first_counter_seconds), number(s.exact_per_usd), number(s.exact_per_minute > 0 ? 1000 / s.exact_per_minute : null), money(s.exact_per_usd > 0 ? 1000 / s.exact_per_usd : null), money(row.cost_estimate?.total_usd), number(row.comparable_host_runs),
+          number(s.proxy_per_minute), number(rate), number(s.proxy_rate_min) + ' – ' + number(s.proxy_rate_max),
+          number(row.startup_to_first_counter_seconds), number(efficiency), number(rate > 0 ? 1000 / rate : null), money(efficiency > 0 ? 1000 / efficiency : null), money(row.cost_estimate?.total_usd), number(row.comparable_host_runs),
           row.fingerprint ? row.fingerprint.slice(0, 12) : 'Unverified'];
         values.forEach((value, column) => {
           const cell = text('td', column ? value : '', tr);
@@ -100,18 +130,30 @@
       updateSelection();
     }
     async function refresh() {
-      if (loading || disposed || !active) return;
+      if (exporting || disposed || !active) return;
+      if (loading) { generation++; pendingRefresh = true; return; }
       loading = true;
       const current = ++generation;
-      status('Loading performance history…');
+      if (!rows.length) status('Loading performance history…');
       try {
         const data = await request('/performance?limit=100&offset=' + offset + (fingerprint ? '&fingerprint=' + encodeURIComponent(fingerprint) : ''));
         if (disposed || !active || current !== generation) return;
         rows = data.runs || []; total = data.total || 0;
+        if (offset && offset >= total) {
+          offset = Math.max(0, Math.floor((total - 1) / 100) * 100);
+          pendingRefresh = true; return;
+        }
         for (const row of rows) if (selected.has(row.id)) selected.set(row.id, row);
         renderRows(); status('History updates automatically approximately every 60 seconds.');
+        if (restoreMode) {
+          const mode = restoreMode; restoreMode = null;
+          await compare(selected.size === 1, mode);
+        }
       } catch (error) { if (!disposed && active && current === generation) status(error.message); }
-      finally { loading = false; }
+      finally {
+        loading = false;
+        if (pendingRefresh) { pendingRefresh = false; if (active && !disposed) void refresh(); }
+      }
     }
     function drawChart(hostId, runs, key, title) {
       const host = el(hostId); host.replaceChildren(); text('h3', title, host);
@@ -184,10 +226,25 @@
       try {
         const data = await request('/performance/compare', {method:'POST', body:JSON.stringify({ids:[...selected.keys()], mode})});
         if (disposed || !active || current !== generation) return;
+        for (const row of data.runs) selected.set(row.id, row);
         const details = el('performance-details'); details.replaceChildren();
         for (const run of data.runs) {
           const card = text('div', '', details, 'optlog-card'), w = run.workload || {}, h = run.hardware || {}, s = run.summary || {};
           text('strong', (run.config_name || run.id) + ' · ' + (h.gpu_name || 'Unknown GPU') + ' · machine ' + (h.machine_id ?? '—'), card);
+          const metrics = run.observations || {}, speed = run.throughput || {};
+          if (speed.comparison) {
+            s.exact_per_minute = speed.exact_per_minute;
+            s.exact_per_usd = h.price_hour_usd > 0 ? speed.exact_per_minute * 60 / h.price_hour_usd : null;
+          }
+          if (w.runtime === 'pb9') {
+            text('p', 'Batch ' + number(speed.comparison?.batch) + ' · ' + number(speed.finished_blocks) +
+              ' blocks · ' + number(metrics.trials) + ' trials · ' + number(metrics.plateaus) + ' plateaus', card);
+            if (metrics.plateau_batches?.length) {
+              text('p', 'Batch sizes at plateau · ' + metrics.plateau_batches.map(number).join(' / '), card);
+            }
+            text('p', 'Sample averages · ' + number(metrics.mhz ?? run.gpu_summary?.gpu_clock_mhz) +
+              ' MHz · ' + number(metrics.watts ?? run.gpu_summary?.gpu_power_watts) + ' W · ' + number(metrics.temp) + ' °C', card);
+          }
           [number(run.workers) + ' CPU workers · ' + number(h.ram_gb) + ' GB RAM · ' + number(h.vram_gb) + ' GB VRAM',
             number(s.proxy_per_minute) + (w.runtime === 'pb9' ? ' screened/min · ' : ' proxy/min · ') + number(s.exact_per_minute) + (w.runtime === 'pb9' ? ' completed/min' : ' exact/min'),
             'Est. coin candles / full candidate: ' + number(w.estimated_coin_candles),
@@ -206,14 +263,41 @@
         drawChart('performance-proxy-chart', data.runs, 'proxy_total', candidates ? 'Screened candidates / minute' : 'Proxy evaluations / minute');
         drawChart('performance-exact-chart', data.runs, 'exact_total', candidates ? 'Completed candidates / minute' : 'Exact evaluations / minute');
         el('performance-browser').hidden = true; el('performance-comparison').hidden = false;
-        el('performance-back').hidden = false; status(mode === 'config' ? 'Config workload comparison · rates also depend on GPU, CPU allocation, worker version and search settings. This is not an isolated hardware benchmark.' : (data.runs.length > 1 ? 'Identical frozen workload · ' : 'Workload · ') + (data.runs[0].fingerprint || 'Unverified — comparison unavailable'));
+        remember(mode); el('performance-back').hidden = false; status(mode === 'config' ? 'Config workload comparison · rates also depend on GPU, CPU allocation, worker version and search settings. This is not an isolated hardware benchmark.' : (data.runs.length > 1 ? 'Identical frozen workload · ' : 'Workload · ') + (data.runs[0].fingerprint || 'Unverified — comparison unavailable'));
       } catch (error) { if (!disposed && active && current === generation) status(error.message); }
       finally { comparing = false; if (!disposed) updateSelection(); }
     }
     function browse() {
       generation++; el('performance-browser').hidden = false; el('performance-comparison').hidden = true;
-      el('performance-back').hidden = true;
+      el('performance-back').hidden = true; remember();
     }
+    async function downloadReport(format, entire = false) {
+      if (disposed || !active || exporting || !selected.size) return;
+      const ids = [...selected.keys()];
+      exporting = true; updateSelection();
+      const current = ++generation;
+      try {
+        const data = await request('/performance/export', {method:'POST',
+          body:JSON.stringify({ids, format, entire_workload:entire})});
+        if (disposed || !active || current !== generation) return;
+        const link = document.createElement('a');
+        const type = format === 'html' ? 'text/html' : 'text/csv';
+        const url = URL.createObjectURL(new Blob([data.content], {type:type + ';charset=utf-8'}));
+        try {
+          link.href = url; link.download = 'pbgui-gpu-benchmarks.' + format;
+          link.click();
+          status('English report exported without account, job or host identifiers.');
+        } finally { URL.revokeObjectURL(url); }
+      } catch (error) {
+        if (!disposed && active && current === generation) status(error.message);
+      } finally {
+        exporting = false;
+        if (!disposed) updateSelection();
+      }
+    }
+    on('performance-html', 'click', () => downloadReport('html'));
+    on('performance-report', 'click', () => downloadReport('html', true));
+    on('performance-csv', 'click', () => downloadReport('csv'));
     on('performance-filter', 'input', renderRows);
     on('performance-prev', 'click', () => { offset = Math.max(0, offset-100); refresh(); });
     on('performance-next', 'click', () => { offset += 100; refresh(); });

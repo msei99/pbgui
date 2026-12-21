@@ -58,7 +58,9 @@ def candle_rows(path):
             raise ValueError('Unsupported candle header')
         shape, _, dtype = (fmt.read_array_header_1_0(stream) if version == (1, 0)
                            else fmt.read_array_header_2_0(stream))
-        if dtype.hasobject or len(shape) != 2 or shape[1] < 5:
+        structured = (len(shape) == 1 and dtype.names and
+                      all(name in dtype.names and dtype[name].kind in 'iuf' for name in ('ts','o','h','l','c')))
+        if dtype.hasobject or not (structured or (len(shape) == 2 and shape[1] >= 5 and dtype.kind in 'iuf')):
             raise ValueError('Invalid candle shape')
         return int(shape[0])
 
@@ -108,12 +110,30 @@ def workload_metadata(store, row, image, stop=None):
         bt.pop(key, None)
     opt.pop('n_cpus', None)
     opt.get('gpu', {}).pop('exact_workers', None)
+    # Compact PB9 snapshots retain only the config and checksummed manifest locally.
+    compact = native and not (folder / 'ohlcv').exists()
+    job_intent = {}
+    if native and (folder.parent / 'intent.json').is_file():
+        job_intent = store.read(row['id'], 'intent.json')
+    if compact and hashlib.sha256((folder / 'manifest.json').read_bytes()).hexdigest() != job_intent.get('manifest_sha256'):
+        return {'fingerprint': None, 'reason': 'Frozen manifest checksum mismatch'}
+    launch = None
     files = []
     rows, counted, symbols, exchanges, resolutions = 0, 0, set(), set(), set()
     for entry in manifest.get('files', []):
         if stop and stop.is_set():
             raise InterruptedError('Performance collection stopped')
         relative = Path(entry.get('path', ''))
+        if native and entry.get('path') == 'launch_options.json':
+            options = folder / relative
+            if launch is not None or not re.fullmatch('[0-9a-f]{64}', str(entry.get('sha256', ''))):
+                return {'fingerprint': None, 'reason': 'Invalid launch options'}
+            if not compact and (options.is_symlink() or not options.is_file()
+                    or options.stat().st_size > 1024**2 or options.stat().st_size != entry.get('bytes')
+                    or hashlib.sha256(options.read_bytes()).hexdigest() != entry.get('sha256')):
+                return {'fingerprint': None, 'reason': 'Invalid launch options'}
+            launch = entry['sha256']
+            continue
         if (relative.is_absolute() or '..' in relative.parts or '\\' in str(relative)
                 or any(ord(c) < 32 for c in str(relative)) or len(relative.parts) != 5
                 or relative.parts[0] != 'ohlcv' or relative.suffix not in ('.npz', '.npy')
@@ -122,6 +142,8 @@ def workload_metadata(store, row, image, stop=None):
         files.append({key: entry.get(key) for key in ('path', 'sha256', 'bytes')})
         exchanges.add(relative.parts[1]); resolutions.add(relative.parts[2])
         symbols.add((relative.parts[1], relative.parts[3]))
+        if compact:
+            continue
         path = folder / relative
         try:
             path.resolve(strict=True).relative_to(folder.resolve(strict=True))
@@ -130,11 +152,16 @@ def workload_metadata(store, row, image, stop=None):
             rows += candle_rows(path); counted += 1
         except (OSError, ValueError, KeyError, zipfile.BadZipFile):
             # Metadata explicitly records incomplete coverage; no estimated row count.
-            _log(SERVICE, 'Exported candle header unavailable for ' + row['id'], level='WARNING')
+            if len(files) - counted == 1:
+                _log(SERVICE, 'Exported candle header unavailable for ' + row['id'], level='WARNING')
     revision = manifest.get('pb8_revision')
     identity = {'schema': 1, 'config': config, 'files': sorted(files, key=lambda x: x['path']),
                 'revision': revision, 'image': image,
                 'sweep_plan': manifest.get('sweep_plan'), 'validation_plan': manifest.get('validation_plan')}
+    if job_intent.get('overlay_image') or job_intent.get('history_multiplier'):
+        identity.update(overlay=job_intent.get('overlay_image'), history_multiplier=job_intent.get('history_multiplier'))
+    if launch:
+        identity['launch_sha256'] = launch
     approved = config.get('live', {}).get('approved_coins', {})
     unresolved_coins = False
     if native:
@@ -170,7 +197,8 @@ def workload_metadata(store, row, image, stop=None):
     fingerprint = digest(identity) if files and revision and image else None
     return dict(estimated_coin_candles=None if native else estimate_coin_candles(config),
                 **({'runtime':'pb9'} if native else {}), fingerprint=fingerprint, reason=None if fingerprint else 'Incomplete workload identity',
-                revision=revision, image=image, coins=coins, coin_count=None if unresolved_coins else len(coins), exchanges=sorted(exchanges),
+                revision=revision, image=image, worker_image=job_intent.get('overlay_image') or image,
+                history_multiplier=job_intent.get('history_multiplier'), coins=coins, coin_count=None if unresolved_coins else len(coins), exchanges=sorted(exchanges),
                 exported_symbols=len(symbols), resolutions=sorted(resolutions),
                 scenario_count=len(bt.get('scenarios') or []) or 1, scenarios=bt.get('scenarios') or [],
                 start_date=bt.get('start_date'), end_date=bt.get('end_date'),
@@ -239,6 +267,10 @@ class PerformanceHistory:
                     CREATE TABLE IF NOT EXISTS samples (
                       run_id TEXT NOT NULL, kind TEXT NOT NULL, bucket INTEGER NOT NULL,
                       stamp REAL NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(run_id,kind,bucket));
+                    CREATE TABLE IF NOT EXISTS measurements (
+                      run_id TEXT NOT NULL, kind TEXT NOT NULL, ts_ms INTEGER NOT NULL, payload TEXT NOT NULL,
+                      PRIMARY KEY(run_id,kind,ts_ms,payload)) WITHOUT ROWID;
+                    CREATE TABLE IF NOT EXISTS erased_runs (id TEXT PRIMARY KEY);
                     PRAGMA user_version=1;
                 ''')
                 with connection:
@@ -273,10 +305,14 @@ class PerformanceHistory:
             ).fetchall()
         return {job_id(row['id']) for row in rows}
 
-    def record(self, run, samples, telemetry=None):
+    def record(self, run, samples, telemetry=None, *, events=()):
         """Idempotently keep the latest counter/telemetry observation per minute."""
         identifier = job_id(run['id'])
         with self.connection() as db:
+            if db.execute('SELECT 1 FROM erased_runs WHERE id=?', (identifier,)).fetchone():
+                return None
+            db.executemany('INSERT OR IGNORE INTO measurements VALUES (?,?,?,?)',
+                           ((identifier, *event) for event in events))
             for kind, values in (('counter', samples), ('telemetry', [telemetry] if telemetry else [])):
                 for sample in values:
                     stamp = sample['sampled_at']
@@ -333,13 +369,82 @@ class PerformanceHistory:
         return {kind: [json.loads(row['payload']) for row in rows if row['kind'] == kind]
                 for kind in ('counter', 'telemetry')}
 
-    def delete_runs(self, identifiers):
+    def complete_series(self, store, identifier, stop=None):
+        """Recover gaps from the verified final snapshot in bounded, interruptible batches."""
+        from vast_measurements import observations
+        from itertools import islice
+
+        folder = store.directory(job_id(identifier)) / 'final-results'
+        log = folder / 'optimizer.log'
+        if folder.is_symlink() or log.is_symlink() or not log.is_file():
+            return
+        with log.open('rb') as stream:
+            def lines():
+                """Skip overlong diagnostic lines and check shutdown between reads."""
+                while stream.tell() < 128 * 1024**2:
+                    if stop and stop.is_set():
+                        raise InterruptedError('Performance collection stopped')
+                    line = stream.readline(8193)
+                    if not line:
+                        return
+                    if len(line) <= 8192 and line.endswith(b'\n'):
+                        yield line
+            source = observations(lines())
+            while chunk := list(islice(source, 512)):
+                with self.connection() as db:
+                    if not db.execute('SELECT 1 FROM runs WHERE id=?', (identifier,)).fetchone():
+                        return
+                    db.executemany('INSERT OR IGNORE INTO measurements VALUES (?,?,?,?)',
+                                   ((identifier, *event) for event in chunk))
+
+    def report_run(self, identifier):
+        """Summarize private numeric series without including raw worker output."""
+        run = self.get(identifier)
+        if run is None:
+            return None
+        with self.connection() as db:
+            observations = db.execute("""
+                SELECT avg(CASE WHEN kind='hardware' THEN json_extract(payload,'$.sm_mhz') END) mhz,
+                       avg(CASE WHEN kind='hardware' THEN json_extract(payload,'$.watts') END) watts,
+                       avg(CASE WHEN kind='hardware' THEN json_extract(payload,'$.temp_c') END) temp,
+                       sum(kind='trial') trials, sum(kind='plateau') plateaus
+                FROM measurements WHERE run_id=?""", (identifier,)).fetchone()
+            widths = db.execute('''
+                SELECT DISTINCT json_extract(payload,'$.batch') AS width FROM measurements
+                WHERE run_id=? AND kind='plateau' AND width BETWEEN 1 AND 10000000
+                ORDER BY width LIMIT 32''', (identifier,)).fetchall()
+        run['observations'] = dict(observations, plateau_batches=[int(row[0]) for row in widths])
+        return run
+
+    def storage_rows(self):
+        """List logical payload sizes without attributing shared SQLite pages to files."""
+        if not self.path.exists():
+            return []
+        with self.connection() as db:
+            return db.execute("""
+                WITH sizes AS (
+                    SELECT run_id, sum(length(payload)) AS n FROM samples GROUP BY run_id
+                    UNION ALL SELECT run_id, sum(length(payload)) FROM measurements GROUP BY run_id)
+                SELECT id, updated, json_extract(payload,'$.status') AS status,
+                       json_extract(payload,'$.hardware.gpu_name') AS gpu,
+                       length(payload)+coalesce(extra.n,0) AS bytes
+                FROM runs LEFT JOIN (SELECT run_id,sum(n) n FROM sizes GROUP BY run_id) extra
+                  ON extra.run_id=runs.id""").fetchall()
+
+    def delete_runs(self, identifiers, *, expected_updated=None):
         """Delete aggregate and sampled performance history for validated run IDs."""
         values = sorted({job_id(identifier) for identifier in identifiers})
         if not values:
             return 0
         placeholders = ','.join('?' for _ in values)
         with self.connection() as db:
+            if expected_updated is not None:
+                current = db.execute("SELECT updated FROM runs WHERE id=?", (values[0],)).fetchone()
+                if len(values) != 1 or not current or current[0] != expected_updated:
+                    return 0
+            # An in-flight final sample must never resurrect a user-erased run.
+            db.executemany('INSERT OR IGNORE INTO erased_runs VALUES (?)', [(i,) for i in values])
+            db.execute(f'DELETE FROM measurements WHERE run_id IN ({placeholders})', values)
             removed = db.execute(
                 f'DELETE FROM runs WHERE id IN ({placeholders})', values).rowcount
             db.execute(f'DELETE FROM samples WHERE run_id IN ({placeholders})', values)
@@ -372,12 +477,20 @@ def collect_run(store, history, row, log_root, stop=None):
         except Exception as exc:
             _log(SERVICE, 'Workload identity unavailable: ' + type(exc).__name__, level='WARNING')
             workload = {'fingerprint': None, 'reason': 'Workload metadata unavailable', 'image': image}
+    events = []
     log = Path(log_root) / ('vast_' + identifier + '.log')
     if log.is_file() and not log.is_symlink():
         with log.open('rb') as stream:
             stream.seek(max(0, os.fstat(stream.fileno()).st_size - LOG_TAIL_BYTES))
-            observe_throughput(store, identifier, stream.read(LOG_TAIL_BYTES))
+            tail = stream.read(LOG_TAIL_BYTES)
+            observe_throughput(store, identifier, tail)
+            if row.get('runtime') == 'pb9':
+                from vast_measurements import observations
+                events = list(observations(tail.splitlines()))
         row = store.read(identifier)
+    if row.get('runtime') == 'pb9':
+        from vast_runtime_metrics import GPU_FIELDS, capture_legacy_gpu_sample
+        row = capture_legacy_gpu_sample(store, row)
     throughput = row.get('throughput') or {}
     now = time.time()
     run = {key: row.get(key) for key in ('id', 'config_name', 'status', 'created_at', 'started_at',
@@ -405,10 +518,33 @@ def collect_run(store, history, row, log_root, stop=None):
                  **{key: metrics.get(key) if fresh else None for key in METRICS},
                  'exact_outstanding': (row.get('exact_queue') or {}).get('outstanding')
                      if now - (row.get('exact_queue') or {}).get('sampled_at', 0) <= 90 else None}
+    if row.get('runtime') == 'pb9':
+        from vast_throughput import with_block_rates
+        stats = row.get('pb9_block_stats')
+        if stats is not None:
+            run['throughput'] = with_block_rates({'sampled_at': throughput.get('sampled_at')}, stats)
+        elif prior and prior.get('throughput'):
+            run['throughput'] = prior['throughput']
+        run['workload'] = dict(workload, runtime='pb9', estimated_coin_candles=row.get('estimated_coin_candles'))
+        run['deadline'] = intent.get('deadline')
+        if fresh:
+            telemetry.update({key: metrics.get(key) for key in GPU_FIELDS})
+        run['runtime_metrics'] = {key: metrics.get(key) for key in
+                                  (*METRICS, *GPU_FIELDS, 'sampled_at')}
+        run['gpu_summary'] = row.get('gpu_summary') or {}
+        if lease != identifier and (store.directory(lease) / 'state.json').is_file():
+            worker = store.read(lease)
+            billing = worker.get('billing') or {}
+            if billing.get('instance_id') == worker.get('instance_id'):
+                run['instance_cost_usd'] = billing.get('amount_usd')
+        if run.get('instance_cost_usd') is None and prior:
+            run['instance_cost_usd'] = prior.get('instance_cost_usd')
     run['last_metrics_sampled_at'] = stamp if fresh else (prior or {}).get('last_metrics_sampled_at')
     if prior and prior.get('status') == row.get('status') and (not fresh or stamp == prior.get('last_metrics_sampled_at')):
         telemetry = None
-    return history.record(run, throughput.get('samples') or [], telemetry)
+    if row.get('runtime') == 'pb9' and row.get('status') in TERMINAL and prior:
+        history.complete_series(store, identifier, stop)
+    return history.record(run, throughput.get('samples') or [], telemetry, events=events)
 
 
 class PerformanceCollector:

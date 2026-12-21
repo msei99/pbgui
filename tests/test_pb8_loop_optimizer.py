@@ -2782,3 +2782,45 @@ def test_validation_updates_before_slow_sibling_is_prepared(record, tmp_path):
     updated = asyncio.run(controller.sync_jobs(row))
     assert observed.is_set()
     assert [job['status'] for job in updated['jobs']] == ['completed', 'completed']
+
+
+def test_loop_editor_gpu_probe_is_separate_and_source_bound(tmp_path, monkeypatch):
+    """Draft defaults skip GPU work and the probe checks only the authorized snapshot."""
+    from api import loop_optimizer_v8 as api_loop, optimize_v8 as opt
+    import vast_queue, vast_credentials
+    calls = []
+    session = SimpleNamespace(user_id='fixture-user')
+    bundle = {'config': config(), 'override_configs': {}}
+
+    def snapshot(source, owner):
+        """Check the owner and immutable source reference before returning test data."""
+        assert owner is session and source.kind == 'definition' and source.id == 'saved'
+        return bundle, 'starter', {}, None
+
+    def probe(name, settings, data):
+        """Capture GPU validation inputs without invoking a runtime."""
+        calls.append((name, settings['execution'], data))
+
+    monkeypatch.setattr(opt, 'list_configs', lambda *args, **kwargs: {'configs': [{'name': 'starter'}]})
+    monkeypatch.setattr(opt, 'get_config', lambda name, session: bundle)
+    monkeypatch.setattr(vast_queue, 'CloudQueue', lambda: SimpleNamespace(root=tmp_path, read=lambda: {}))
+    monkeypatch.setattr(vast_credentials, 'VastCredentialStore', lambda root: SimpleNamespace(metadata=lambda: {}))
+    monkeypatch.setattr(api_loop, '_controller', SimpleNamespace(backend=SimpleNamespace(initial=probe)))
+    monkeypatch.setattr(api_loop, '_source_bundle', snapshot)
+    defaults = json.loads(asyncio.run(api_loop.options('starter', session, skip_gpu=True)).body)
+    assert defaults['config_defaults'] and not calls
+    monkeypatch.setattr(opt, 'list_configs', lambda *args, **kwargs: pytest.fail('Unexpected list scan'))
+    response = asyncio.run(api_loop.options('', session, source_kind='definition', source_id='saved', probe_only=True))
+    assert json.loads(response.body) == {'gpu_available': True, 'gpu_reason': '', 'bundle_digest': defaults['bundle_digest']}
+    assert calls == [('starter', 'gpu', bundle)]
+
+
+def test_loop_editor_slow_read_logs_stage_without_config(monkeypatch):
+    """Slow steps identify the runtime and duration without logging the input or result."""
+    from api import loop_optimizer_v8 as api_loop
+    times = iter([100.0, 102.75])
+    messages = []
+    monkeypatch.setattr(api_loop, 'time', SimpleNamespace(monotonic=lambda: next(times)))
+    monkeypatch.setattr(api_loop, '_log', lambda service, message, **kwargs: messages.append(message))
+    assert asyncio.run(api_loop._editor_read('source snapshot', str, 'private-config')) == 'private-config'
+    assert messages == ['PB8 AI Loop editor source snapshot took 2.75s']

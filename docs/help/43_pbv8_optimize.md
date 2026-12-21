@@ -331,6 +331,8 @@ PB8 market selection uses the official resolver across the complete exchange set
 
 Use **Apply Filters** after changing Market Cap, volume ratio, tags, CPT, or notice settings. The action filters every selected exchange, projects results through PB8's market resolver, and writes the combined result to both Long and Short approved/ignored lists. Saving without applying keeps the filter metadata but does not change explicit coin lists.
 
+**Apply Filters** checks `minimum_coin_age_days` as of the base end date (UTC), capped at today. Zero disables this check. A market needs a known listing date or enough verified candle history. Younger and unverified markets go to Ignored. A coin qualifies if it passes all filters on at least one selected exchange.
+
 ## Queue
 
 The log window is nonmodal: page controls and other queue logs remain accessible. Results, Open PB8 optimizer results and Pareto Explorer open the selected job's results without blocking the destination. Restoring the log after browser reload preserves the current page instead of returning to Queue. Returning through the browser history revalidates the selected queue log before resuming updates; a newer selection takes precedence.
@@ -753,6 +755,8 @@ Select one run under **AI Loops Queue** or **AI Loops Results** and use **Compar
 Under **Open → User evaluation**, mark the reports to compare. **Compare selected Holdouts** and **Compare selected Full Time Ranges** use only selected completed reports of that type in the current run or round view. Each button shows its selected count and requires at least two reports. **Compare selected** also supports mixed types. Selections survive automatic updates, reload and return from Backtest Compare. Hovering in the comparison chart shows only the nearest curve's full name and value.
 
 ### Create a loop from Optimize
+
+**Create AI Loop** opens a draft once the starting snapshot and configuration list are available. If loading fails, the message appears beside the action. Selecting **Local GPU** starts a background compatibility check. You can edit and save the draft while it runs. **Save & Queue** for Local GPU requires a successful check. PBGui logs editor reads taking at least two seconds with the step and elapsed time.
 
 Select one entry in the ordinary PB8 **Configs**, **Queue** or **Results** view and click **Create AI Loop** in the sidebar. It opens an unsaved draft in **AI Loops Config** with an editable name. Configs use the selected config; Queue uses the actual local/Vast job snapshot; Results uses the recoverable executed result config. Sparse coin overrides and source provenance are retained. No config is saved or job started until you use Save or Save & Queue. Saved definitions are private per account under `data/loop_optimizer/<owner>/configs/`; deleting a definition preserves its runs and history. Selections, filters, expanded groups and report navigation survive automatic updates and browser reload; an open unsaved editor is restored as a draft.
 

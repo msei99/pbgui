@@ -34,6 +34,10 @@ Wähle **Add PB9 Instance**, ein Börsenkonto und bearbeite Strategie, Portfolio
 
 Die Coin-Auswahl verwendet den gemeinsamen PB8-Katalogablauf mit dem nativen PB9-Resolver und vorhandenen lokalen öffentlichen Marktmetadaten. Normale Coins erscheinen einmal unter ihrem Namen; exakte Kennungen unterscheiden tatsächlich mehrdeutige Märkte. Bereits gewählte exakte Kennungen behalten ihre Identität. Apply Filters verwendet dieselbe Filterzuordnung wie PB8. Coin-Overrides sind eingebettete PB9-Patches. Dateibasierte Overrides und externe Konfigurationsverweise werden abgelehnt.
 
+Unter **Coin Overrides** legt `wallet_exposure_limit_ratio` für **Bot Long** oder **Bot Short** das Basislimit (WEL) eines Coins fest. Beispielsweise steht `0.25` für 25 % des Wallet-Guthabens. Das Gesamtlimit der jeweiligen Seite (`risk.total_wallet_exposure_limit_ratio`) bleibt unverändert. HSL-Overrides pro Coin setzen `bot.portfolio.risk.hsl.scope` auf dem Wert `coin` voraus.
+
+**Apply Filters** prüft `minimum_coin_age_days` zum heutigen Stand. Null deaktiviert die Prüfung. Als Nachweis dienen das Listingdatum oder ausreichend alte Kerzendaten. Zu junge Märkte und Märkte ohne Altersnachweis kommen auf die Liste Ignored. Für Long und Short gilt jeweils das eigene Mindestalter.
+
 Der Katalog verwendet die native Standard-Abrechnungswährung der Börse: USDT für die üblichen Börsen und USDC für Hyperliquid/Lighter. Hyperliquid-HIP-3-Namensräume und numerische native Marktkennungen bleiben unterscheidbar.
 
 Save erzeugt eine neue Konfigurationsversion. Bei vorhandenen Instanzen muss die geladene Version noch aktuell sein; konkurrierende Änderungen werden abgelehnt. PBGui speichert Laufzeit, Version, Notiz und Host-Zuordnung in einer privaten Begleitdatei. Die native Konfiguration enthält ausschließlich Passivbot-Felder. Für fortgeschrittene Bearbeitung gibt es Raw JSON.

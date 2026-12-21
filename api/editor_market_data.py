@@ -55,8 +55,12 @@ def filter_symbols(
     selected_tags: str,
 ) -> tuple[list[str], list[str]]:
     """Apply the common PBGui coin filters for an editor preview."""
+    import re
+    from fastapi import HTTPException
     from PBCoinData import CoinData
 
+    if not re.fullmatch(r"[a-z0-9_-]{1,64}", exchange):
+        raise HTTPException(422, "Invalid exchange")
     tag_list = [item.strip() for item in selected_tags.split(",") if item.strip()]
     return CoinData().filter_mapping(
         exchange=exchange,
@@ -248,3 +252,131 @@ def exact_market_catalog(root, exchanges, identifiers=None) -> dict:
             record["display"] += " (" + record["config_id"] + ")"
     return {"symbols": [r["config_id"] for r in catalog], "catalog": catalog,
             "statuses": statuses, "exchanges": list(dict.fromkeys(exchanges))}
+
+
+def _first_candles(runtime, exchange):
+    """Read only venue-specific first candles, with exact symbol binding for PB8/9."""
+    import json
+    from pathlib import Path
+    from pbgui_purefunc import load_ini
+    from secure_files import read_regular_file_nofollow
+
+    configured = load_ini("main", runtime + "dir")
+    if not configured or not Path(configured).is_absolute():
+        return {}
+    root = Path(configured) / "caches"
+    stem = "first_ohlcv_timestamps_unified_exchange_specific"
+
+    def read(suffix):
+        """Read an existing local cache without invoking the runtime or downloading data."""
+        path = root / (stem + suffix + ".json")
+        if not path.is_file():
+            return {}
+        value = json.loads(read_regular_file_nofollow(path, root, max_bytes=16 * 1024**2))
+        return value if isinstance(value, dict) else {}
+
+    try:
+        times = read("")
+        symbols = read("_symbols") if runtime != "pb7" else {}
+    except (OSError, ValueError, RuntimeError) as exc:
+        _log(SERVICE, f"Cannot read {runtime} first candles: {type(exc).__name__}", level="WARNING")
+        return {}
+    result = {}
+    for coin, venues in times.items():
+        if not isinstance(venues, dict):
+            continue
+        names = symbols.get(coin)
+        key = coin.upper() if runtime == "pb7" else names.get(exchange) if isinstance(names, dict) else None
+        if isinstance(key, str):
+            result[key] = venues.get(exchange)
+    return result
+
+
+def _listing_dates(runtime, exchange, identities):
+    """Resolve exchange listings, then use validated local candles as age evidence."""
+    from contextlib import closing
+    import sqlite3
+    import time
+    from PBCoinData import CoinData
+    from pbgui_purefunc import PBGDIR
+
+    venue = "binanceusdm" if exchange == "binance" else exchange
+    candles = _first_candles(runtime, venue)
+    data = CoinData()
+    markets = data.load_ccxt_markets(exchange)
+    now = time.time() * 1000
+    dates, missing = {}, {}
+    if identities is None:
+        identities = {row["coin"].upper(): row["ccxt_symbol"] for row in data.load_mapping(exchange)
+                      if row.get("swap") and row.get("linear") is not False and row.get("coin")
+                      and row.get("ccxt_symbol") and row.get("quote") == (
+                          "USDC" if exchange in ("hyperliquid", "lighter") else "USDT")}
+    for key, symbol in identities.items():
+        market = markets.get(symbol) or {}
+        info = market.get("info") or {}
+        for value in (candles.get(key if runtime == "pb7" else symbol), market.get("created"),
+                      info.get("launchTime"), info.get("onboardDate"), info.get("openTime")):
+            if isinstance(value, str) and value.isascii() and value.isdigit() and len(value) <= 13:
+                value = int(value)
+            if type(value) in (float, int) and 1262304000000 < value <= now:
+                dates[key] = value
+                break
+        else:
+            missing[key] = symbol.replace("/", "_")
+    path = PBGDIR / "data" / "ohlcv" / "checksums.sqlite"
+    if missing and path.is_file():
+        try:
+            with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=1)) as db:
+                for key, coin in missing.items():
+                    row = db.execute(
+                        "SELECT first_ts FROM daily_checksums WHERE exchange=? AND timeframe='1m' "
+                        "AND coin=? AND status IN ('valid','inception_partial','terminal_partial','current') "
+                        "AND first_ts > 1262304000000 AND first_ts <= ? ORDER BY day LIMIT 1",
+                        (venue, coin, now)).fetchone()
+                    if row:
+                        dates[key] = row[0]
+        except sqlite3.Error as exc:
+            _log(SERVICE, f"Cannot read local candle dates: {type(exc).__name__}", level="WARNING")
+    return dates
+
+
+def filter_age(result, exchange, runtime, minimum_coin_age_days=0, short_age_days=None, end_date=None, catalog=None):
+    """Restrict already approved markets separately for each side at the UTC cutoff."""
+    from datetime import date, datetime, timezone
+    import math
+    import re
+    from fastapi import HTTPException
+
+    long = minimum_coin_age_days
+    short = long if short_age_days is None else short_age_days
+    if any(type(days) not in (int, float) or not math.isfinite(days) or days < 0 for days in (long, short)):
+        raise HTTPException(422, "Minimum coin age must be a finite non-negative number")
+    if not (long or short):
+        return result
+    now = datetime.now(timezone.utc)
+    cutoff = now.timestamp() * 1000
+    if end_date and end_date != "now":
+        try:
+            end = date.fromisoformat(end_date)
+        except ValueError:
+            raise HTTPException(422, "Invalid filter end date") from None
+        cutoff = min(cutoff, datetime(end.year, end.month, end.day, tzinfo=timezone.utc).timestamp() * 1000)
+    identities = None
+    if catalog is not None:
+        identities = {item["config_id"]: res["symbol"] for item in catalog["catalog"]
+                      for res in item.get("resolutions", []) if res.get("exchange") == exchange
+                      and isinstance(res.get("symbol"), str)}
+    approved = result["approved"]
+    if identities is not None:
+        identities = {key: identities[key] for key in approved if key in identities}
+    dates = _listing_dates(runtime, exchange, identities) if approved else {}
+    unknown = [key for key in approved if key not in dates]
+    output = {**result, "age_unknown": unknown}
+    for suffix, days in (("", long), ("_short", short)):
+        if suffix and short == long:
+            break
+        rejected = {key for key in approved if days and (
+            key not in dates or cutoff - dates[key] < days * 86400000)}
+        output["approved" + suffix] = [key for key in approved if key not in rejected]
+        output["ignored" + suffix] = sorted(set(result["ignored"]) | rejected)
+    return output

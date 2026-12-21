@@ -52,6 +52,8 @@ dem nativen PB9-Resolver. Normale Coins erscheinen einmal unter ihrem Namen;
 exakte Kennungen bleiben für mehrdeutige Märkte und bestehende exakte Auswahlen
 erhalten. Die Auswahl liest nur vorhandene lokale öffentliche Marktmetadaten.
 
+**Apply Filters** prüft `minimum_coin_age_days` zum Enddatum der Basiskonfiguration (UTC), höchstens bis heute. Null deaktiviert die Prüfung. Als Nachweis dienen das Listingdatum oder ausreichend alte Kerzendaten. Zu junge Märkte und Märkte ohne Altersnachweis kommen auf die Liste Ignored. Ein Coin muss auf mindestens einer ausgewählten Börse alle Filter erfüllen. Für Long und Short gilt jeweils das eigene Mindestalter.
+
 Die Exchange-Auswahl zeigt alle von den installierten PB9-Konnektoren und CCXT unterstützten Börsen für historische Daten. Das Template legt nur die Vorauswahl fest. Suite Mode und Coin Sources verwenden denselben Katalog.
 
 Öffne **PBv9 → Backtest** oder wähle **Backtest** im PB9-Run-Editor. Dabei wird die aktuelle, auch ungespeicherte native Konfiguration als privater Entwurf mit zehn Minuten Gültigkeit übernommen. Die gemeinsame PB8-Backtest-Seite verwendet getrennte PB9-Verzeichnisse für Konfigurationen, Warteschlange und Ergebnisse.
@@ -63,6 +65,8 @@ Beim Öffnen aus **AI Loops Results** führt **Back to AI Loop** zum ursprüngli
 Der Editor folgt dem PB8-Aufbau: Börsen/Name/Zeitraum, Zeilen für Guthaben und Gebühren, OHLCV-Einstellungen, Quellen-Zuordnungen, **Coins & Filters**, **Coin Overrides**, **Suite Mode** und anschließend **Long** und **Short** nebeneinander. Die üblichen Zahlenfelder verwenden die gemeinsamen Plus-/Minus-Schaltflächen. Die Felder behalten ihre nativen PB9-Namen. Zusätzliche native Einstellungen stehen unter **Advanced Settings**.
 
 Coin-Auswahl, Filter, Quellen-Chips, Market-Settings-Overrides und Suite-Editor verwenden die bestehenden Backtest-Komponenten. Apply Filters schreibt die eigenen Approved-/Ignored-Listen jeder PB9-Seite. Suite Mode verwendet native PB9-Parameterpfade und speichert die Aggregation als `backtest.reducer`. Die Börsenauswahl stammt aus der installierten nativen Vorlage und dem aktuellen Dokument.
+
+Unter **Coin Overrides** legt `wallet_exposure_limit_ratio` für **Bot Long** oder **Bot Short** das Basislimit (WEL) eines Coins fest. Beispielsweise steht `0.25` für 25 % des Wallet-Guthabens. Das Gesamtlimit der jeweiligen Seite (`risk.total_wallet_exposure_limit_ratio`) bleibt unverändert. HSL-Overrides pro Coin setzen `bot.portfolio.risk.hsl.scope` auf dem Wert `coin` voraus.
 
 Jede Seite zeigt zunächst **Full Config JSON** einschließlich geerbter Vorgaben. Änderungen erzeugen nur die tatsächlich geänderten Seiten-Overrides. **Overrides only** zeigt eigene Werte; lösche dort einen Override, um wieder zu erben. Auch die kleinen **Explicit value**-Kontrollkästchen unter Advanced Settings stellen beim Entfernen die Vererbung wieder her. Raw JSON enthält die ursprüngliche Konfiguration. Offene Abschnitte und JSON-Ansichten bleiben nach Neuladen erhalten. Ungespeicherte Entwürfe werden geschützt im jeweiligen Browser-Tab wiederhergestellt; Felder mit Zugangsdaten werden dabei abgelehnt. Die Run-Instanz wird durch die Übergabe nicht geändert.
 
@@ -137,9 +141,9 @@ Nach **Open PB9 draft** zeigt der native Editor den Migrationsbericht, Zeitraum,
 
 Der Editor verwendet dasselbe Feld **ohlcv_source_dir** und denselben Button **PBGui Data** wie PB7/PB8. Neue PB9-Backtests und Entwürfe aus Run verwenden standardmäßig das gemeinsame PBGui-OHLCV-Verzeichnis. Gespeicherte und importierte Konfigurationen behalten ihre gewählte Quelle. Leere das Feld für die eigene Candle-Verwaltung von Passivbot oder gib ein anderes Quellverzeichnis ein. Die Auswahl wird in Konfiguration und unveränderlichem Queue-Snapshot gespeichert; der Start ersetzt sie nicht stillschweigend. Die getrennte Einstellung **offline** steht unter **Additional Parameters**. Ein Wechsel der Quelle ändert den Offline-Modus nicht automatisch.
 
-PB9 liest bestehende PBGui-Candles direkt. Candle-Verzeichnisse und Metadatendateien werden nicht kopiert. Offline-Ausführung liest die eigenen gespeicherten Markt-/Listing-Metadaten und den Abdeckungskatalog der PB9-Installation. Bereite diesen nativen Cache vor dem Offline-Einsatz online vor. Die Ausführung erzeugt keine Links zu Metadaten anderer Runtimes. PB9 prüft weiterhin Cache-Versionen und Marktkennungen.
+PB9 liest bestehende PBGui-Candles direkt. Fehlt beim Offline-Start die markets.json einer Börse, prüft PBGui die lokalen Daten aus Coin Data und legt die Datei einmalig im PB9-Cache an. Vorhandene Dateien bleiben unverändert. PB9 prüft weiterhin Marktkennungen, Listing-Metadaten und Abdeckung. Zum Anlegen der Datei sind weder ein Netzwerkzugriff noch Links zu anderen Installationen nötig.
 
-Fehlen Offline-Marktmetadaten, bleibt der Job mit einer konkreten Meldung in der Warteschlange. Bereite den nativen PB9-Cache online vor oder deaktiviere offline bewusst. Offline lädt fehlende Daten nicht stillschweigend nach. Vorhandene Quelldateien bleiben unverändert.
+Fehlen Offline-Marktmetadaten, bleibt der Job mit einer konkreten Meldung in der Warteschlange. Aktualisiere die Börse in Coin Data, prüfe den nativen PB9-Cache oder deaktiviere offline bewusst. Offline lädt fehlende Daten nicht stillschweigend nach. Vorhandene Quelldateien bleiben unverändert.
 
 ## Kursüberlagerung
 

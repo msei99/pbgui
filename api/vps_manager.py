@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import re
 import threading
@@ -37,7 +38,8 @@ _CLUSTER_ONBOARD_ACTIVE: dict[str, str] = {}
 _CLUSTER_ONBOARD_JOB_TTL_SECONDS = 3600
 _HL_RATE_LIMIT_INTERVAL_SECONDS = 300
 _HL_RATE_LIMIT_IMPORT_INTERVAL_SECONDS = 30
-_HL_RATE_LIMIT_HISTORY_SECONDS = 24 * 60 * 60
+_HL_HISTORY_DAYS = (1, 3, 7, 14, 30)
+_HL_RATE_LIMIT_HISTORY_SECONDS = max(_HL_HISTORY_DAYS) * 86400
 _HL_RATE_LIMIT_HISTORY_DIR = Path(__file__).resolve().parent.parent / "data" / "vpsmanager" / "hl_rate_limit_history"
 _HL_RATE_LIMIT_HISTORY_FILE = _HL_RATE_LIMIT_HISTORY_DIR / "samples.json"
 _HL_WALLET_PATTERN = re.compile(r"0x[0-9a-fA-F]{40}\Z")
@@ -174,54 +176,90 @@ def _read_hl_rate_limit_now(address: str) -> tuple[int, int]:
     return used, cap
 
 
-def _read_hl_rate_limit_history() -> dict[str, list[list[int]]]:
-    """Read account samples from the private on-disk history."""
-    if not _HL_RATE_LIMIT_HISTORY_FILE.exists():
+def _hl_history_path(address: str) -> Path:
+    """Keep thirty days of updates local to one private wallet file."""
+    if not _HL_WALLET_PATTERN.fullmatch(address):
+        raise ValueError("Invalid Hyperliquid wallet")
+    key = hashlib.sha256(address.lower().encode("ascii")).hexdigest()
+    return _HL_RATE_LIMIT_HISTORY_DIR / f"wallet-{key}.json"
+
+
+def _read_hl_rate_limit_history(address: str, path: Path, cutoff: int) -> dict[int, list[int]]:
+    """Seed each wallet from the former shared day file until its first write."""
+    legacy = not path.exists()
+    source = _HL_RATE_LIMIT_HISTORY_FILE if legacy else path
+    if not source.exists():
         return {}
-    raw = read_regular_file_nofollow(_HL_RATE_LIMIT_HISTORY_FILE, _HL_RATE_LIMIT_HISTORY_DIR)
-    payload = json.loads(raw)
-    if not isinstance(payload, dict):
-        raise ValueError("Invalid Hyperliquid rate-limit history")
-    return payload
+    payload = json.loads(read_regular_file_nofollow(source, _HL_RATE_LIMIT_HISTORY_DIR))
+    if legacy:
+        if not isinstance(payload, dict):
+            raise ValueError("Invalid Hyperliquid rate-limit history")
+        payload = payload.get(address.lower(), [])
+    if not isinstance(payload, list):
+        raise ValueError("Invalid Hyperliquid wallet history")
+    return {sample[0]: sample for sample in payload
+            if isinstance(sample, list) and len(sample) == 3
+            and all(type(value) is int and value >= 0 for value in sample)
+            and sample[0] >= cutoff}
 
 
-def _append_hl_rate_limit_sample(address: str, sampled_at: int, used: int, cap: int) -> None:
-    """Persist one sample per wallet, pruning old samples under a process lock."""
+_HL_CHANGE_WINDOWS = {"5m": 300, "1h": 3600, "24h": 86400}
+
+
+def _hl_remaining_changes(points: dict[int, list[int]], sampled_at: int, used: int, cap: int) -> dict:
+    """Compare with the nearest actual reading within half a sampling period."""
+    tolerance = _HL_RATE_LIMIT_INTERVAL_SECONDS // 2
+    current = max(0, cap - used)
+    changes = {}
+    for key, seconds in _HL_CHANGE_WINDOWS.items():
+        target = sampled_at - seconds
+        # Prefer the older observation if both timestamps are equally close.
+        stamp = min((t for t in points if abs(t-target) <= tolerance),
+                    key=lambda t: (abs(t-target), t), default=None)
+        if stamp is not None:
+            _, old_used, old_cap = points[stamp]
+            changes[key] = {"since": stamp, "delta": current - max(0, old_cap - old_used)}
+    return changes
+
+
+def _hl_live_changes(address: str, sampled_at: int, used: int, cap: int) -> dict:
+    """One-time reads use stored references without adding a history observation."""
+    path = _hl_history_path(address)
+    if not path.exists() and not _HL_RATE_LIMIT_HISTORY_FILE.exists():
+        return {}
+    try:
+        with advisory_file_lock(path):
+            points = _read_hl_rate_limit_history(address, path, sampled_at - 86400 - _HL_RATE_LIMIT_INTERVAL_SECONDS)
+        return _hl_remaining_changes(points, sampled_at, used, cap)
+    except (OSError, ValueError, RuntimeError) as exc:
+        _log(SERVICE, f"Hyperliquid comparison unavailable: {type(exc).__name__}", level="WARNING")
+        return {}
+
+
+def _append_hl_rate_limit_sample(address: str, sampled_at: int, used: int, cap: int) -> dict:
+    """Persist one observation and calculate all comparisons from the same snapshot."""
+    path = _hl_history_path(address)
     ensure_private_directory(_HL_RATE_LIMIT_HISTORY_DIR)
-    with advisory_file_lock(_HL_RATE_LIMIT_HISTORY_FILE):
-        history = _read_hl_rate_limit_history()
-        cutoff = sampled_at - _HL_RATE_LIMIT_HISTORY_SECONDS
-        history = {
-            wallet: [sample for sample in samples
-                     if isinstance(sample, list) and len(sample) == 3
-                     and isinstance(sample[0], int) and sample[0] >= cutoff][-300:]
-            for wallet, samples in history.items()
-            if _HL_WALLET_PATTERN.fullmatch(wallet) and isinstance(samples, list)
-        }
-        points = history.setdefault(address, [])
-        points[:] = [sample for sample in points if sample[0] != sampled_at]
-        points.append([sampled_at, used, cap])
-        points.sort(key=lambda sample: sample[0])
-        history[address] = points[-300:]
-        atomic_write_private_text(_HL_RATE_LIMIT_HISTORY_FILE, json.dumps(history, indent=4))
+    with advisory_file_lock(path):
+        cutoff = int(time.time()) - _HL_RATE_LIMIT_HISTORY_SECONDS
+        if sampled_at < cutoff:
+            return {}
+        points = _read_hl_rate_limit_history(address, path, cutoff)
+        points[sampled_at] = [sampled_at, used, cap]
+        # Bound even anomalous input at the master's maximum polling frequency.
+        limit = _HL_RATE_LIMIT_HISTORY_SECONDS // _HL_RATE_LIMIT_IMPORT_INTERVAL_SECONDS + 1
+        atomic_write_private_text(path, json.dumps(sorted(points.values())[-limit:], indent=4))
+        return _hl_remaining_changes(points, sampled_at, used, cap)
 
 
-def _get_hl_rate_limit_history(address: str) -> list[dict[str, int]]:
-    """Return recent counter samples for one validated wallet."""
+def _get_hl_rate_limit_history(address: str, days: int = 1) -> list[dict[str, int]]:
+    """Keep one day as the default for existing API clients."""
+    path = _hl_history_path(address)
     ensure_private_directory(_HL_RATE_LIMIT_HISTORY_DIR)
-    with advisory_file_lock(_HL_RATE_LIMIT_HISTORY_FILE):
-        history = _read_hl_rate_limit_history()
-    cutoff = int(time.time()) - _HL_RATE_LIMIT_HISTORY_SECONDS
-    samples = history.get(address, [])
-    if not isinstance(samples, list):
-        raise ValueError("Invalid Hyperliquid rate-limit account history")
-    return [
-        {"sampled_at": sample[0], "used": sample[1], "cap": sample[2]}
-        for sample in samples
-        if isinstance(sample, list) and len(sample) == 3
-        and all(isinstance(value, int) and not isinstance(value, bool) and value >= 0 for value in sample)
-        and sample[0] >= cutoff
-    ]
+    with advisory_file_lock(path):
+        points = _read_hl_rate_limit_history(address, path, int(time.time()) - days * 86400)
+    return [{"sampled_at": stamp, "used": used, "cap": cap}
+            for stamp, used, cap in sorted(points.values())]
 
 
 async def _poll_hl_rate_limits() -> None:
@@ -284,11 +322,21 @@ async def _poll_hl_rate_limits() -> None:
                     entry.update(sample)
                     entry["state"] = "ok" if now - sample["sampled_at"] <= 2 * _HL_RATE_LIMIT_INTERVAL_SECONDS else "stale"
                     prior_sampled_at = int(previous.get(address, {}).get("sampled_at") or 0)
-                    if sample["sampled_at"] != prior_sampled_at:
+                    prior = previous.get(address, {})
+                    if (sample["sampled_at"] == prior_sampled_at and "remaining_changes" in prior
+                            and prior.get("used") == sample["used"] and prior.get("cap") == sample["cap"]):
+                        entry["remaining_changes"] = prior["remaining_changes"]
+                    else:
                         try:
-                            await asyncio.to_thread(_append_hl_rate_limit_sample, address, sample["sampled_at"], sample["used"], sample["cap"])
+                            entry["remaining_changes"] = await asyncio.to_thread(
+                                _append_hl_rate_limit_sample, address, sample["sampled_at"], sample["used"], sample["cap"])
                         except (OSError, ValueError, RuntimeError) as exc:
                             _log(SERVICE, f"Hyperliquid VPS sample history write failed: {type(exc).__name__}", level="WARNING")
+                elif bots and previous.get(address, {}).get("sampled_at"):
+                    prior = previous[address]
+                    if now - prior["sampled_at"] <= 86400:
+                        entry.update({key: prior[key] for key in ("used", "cap", "sampled_at", "remaining_changes") if key in prior})
+                        entry["state"] = "stale"
                 elif not bots and previous.get(address, {}).get("source") == "on_demand":
                     prior = previous[address]
                     entry.update({key: prior[key] for key in ("used", "cap", "sampled_at") if key in prior})
@@ -303,6 +351,7 @@ async def _poll_hl_rate_limits() -> None:
                         entry.update({key: current[key] for key in ("used", "cap", "sampled_at") if key in current})
                         entry["state"] = "on_demand"
                         entry["source"] = current["source"]
+                        entry["remaining_changes"] = current.get("remaining_changes")
                 _hl_rate_limit_accounts = next_accounts
         except Exception as exc:
             _log(SERVICE, f"Hyperliquid VPS sample import failed: {type(exc).__name__}", level="WARNING")
@@ -315,6 +364,9 @@ def get_hl_user_rate_limits(session: SessionToken = Depends(require_auth)) -> JS
     del session
     with _hl_rate_limit_accounts_lock:
         accounts = sorted((dict(item) for item in _hl_rate_limit_accounts.values()), key=lambda item: item.get("users") or [])
+    for item in accounts:
+        # Keep the original short-term field for existing clients.
+        item["remaining_change"] = (item.get("remaining_changes") or {}).get("5m")
     return JSONResponse(
         content={"accounts": accounts, "interval_seconds": _HL_RATE_LIMIT_INTERVAL_SECONDS},
         headers={"Cache-Control": "no-store"},
@@ -340,12 +392,14 @@ def get_hl_user_rate_limit_live(
         _log(SERVICE, f"Hyperliquid live userRateLimit read failed: {type(exc).__name__}", level="WARNING")
         raise HTTPException(status_code=502, detail="Hyperliquid account limit unavailable") from exc
     sampled_at = int(time.time())
+    changes = _hl_live_changes(address, sampled_at, used, cap)
     with _hl_rate_limit_accounts_lock:
         prior = _hl_rate_limit_accounts.get(address, {})
-        _hl_rate_limit_accounts[address] = {
-            **prior, "users": wallets[address], "used": used, "cap": cap,
-            "sampled_at": sampled_at, "state": "on_demand", "source": "on_demand",
-        }
+        if int(prior.get("sampled_at") or 0) <= sampled_at:
+            _hl_rate_limit_accounts[address] = {
+                **prior, "users": wallets[address], "used": used, "cap": cap, "remaining_changes": changes,
+                "sampled_at": sampled_at, "state": "on_demand", "source": "on_demand",
+            }
     return JSONResponse(
         content={"account": user_name, "used": used, "cap": cap, "remaining": max(0, cap - used),
                  "sampled_at": sampled_at, "source": "Hyperliquid userRateLimit"},
@@ -412,19 +466,27 @@ def purchase_hl_request_credits(
         try:
             used, cap = _read_hl_rate_limit_now(address)
             verified = True
+            wallet = address.lower()
             with _hl_rate_limit_accounts_lock:
-                prior = _hl_rate_limit_accounts.get(address.lower(), {})
-                _hl_rate_limit_accounts[address.lower()] = {
-                    **prior, "users": sorted(set((prior.get("users") or []) + [name])),
-                    "used": used, "cap": cap, "sampled_at": sampled_at,
-                    "state": "ok" if prior.get("bots") else "on_demand",
-                    "source": "purchase" if prior.get("bots") else "on_demand",
-                }
-            if prior.get("bots"):
+                active = bool(_hl_rate_limit_accounts.get(wallet, {}).get("bots"))
+            if active:
                 try:
-                    _append_hl_rate_limit_sample(address.lower(), sampled_at, used, cap)
+                    changes = _append_hl_rate_limit_sample(wallet, sampled_at, used, cap)
                 except (OSError, ValueError, RuntimeError) as exc:
                     _log(SERVICE, f"Hyperliquid post-purchase history write failed: {type(exc).__name__}", level="WARNING")
+                    changes = _hl_live_changes(wallet, sampled_at, used, cap)
+            else:
+                changes = _hl_live_changes(wallet, sampled_at, used, cap)
+            with _hl_rate_limit_accounts_lock:
+                prior = _hl_rate_limit_accounts.get(wallet, {})
+                if int(prior.get("sampled_at") or 0) <= sampled_at:
+                    _hl_rate_limit_accounts[wallet] = {
+                        **prior, "users": sorted(set((prior.get("users") or []) + [name])),
+                        "used": used, "cap": cap, "sampled_at": sampled_at,
+                        "state": "ok" if prior.get("bots") else "on_demand",
+                        "source": "purchase" if prior.get("bots") else "on_demand",
+                        "remaining_changes": changes,
+                    }
         except (httpx.HTTPError, ValueError) as exc:
             _log(SERVICE, f"Hyperliquid post-purchase limit read failed: {type(exc).__name__}", level="WARNING")
 
@@ -449,9 +511,12 @@ def purchase_hl_request_credits(
 def get_hl_user_rate_limit_history(
     user_name: str,
     session: SessionToken = Depends(require_auth),
+    days: int = 1,
 ) -> JSONResponse:
     """Return one account's stored history without exposing its wallet address."""
     del session
+    if days not in _HL_HISTORY_DAYS:
+        raise HTTPException(status_code=400, detail="Unsupported history range")
     if not user_name or user_name in {".", ".."} or any(char in user_name for char in ("/", "\\", "\x00")) or any(ord(char) < 32 for char in user_name):
         raise HTTPException(status_code=400, detail="Invalid account name")
     wallets = _configured_hl_wallets()
@@ -463,12 +528,12 @@ def get_hl_user_rate_limit_history(
     user = Users().find_user(user_name)
     is_vault = bool(user.is_vault) if user is not None else None
     try:
-        points = _get_hl_rate_limit_history(address)
+        points = _get_hl_rate_limit_history(address, days)
     except (OSError, ValueError, RuntimeError) as exc:
         _log(SERVICE, f"Hyperliquid rate-limit history read failed: {type(exc).__name__}", level="WARNING")
         raise HTTPException(status_code=500, detail="Account history unavailable") from exc
     return JSONResponse(
-        content={"account": user_name, "source": "Hyperliquid userRateLimit", "window_seconds": _HL_RATE_LIMIT_HISTORY_SECONDS,
+        content={"account": user_name, "source": "Hyperliquid userRateLimit", "window_seconds": days * 86400,
                  "step_seconds": _HL_RATE_LIMIT_INTERVAL_SECONDS, "samples": points, "is_vault": is_vault},
         headers={"Cache-Control": "no-store"},
     )

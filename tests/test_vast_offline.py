@@ -42,6 +42,17 @@ def outage(approved_queue, monkeypatch):
     return queue, worker, calls
 
 
+def test_restart_rejects_changed_archive(outage):
+    """A corrupted original must never be linked into an approved successor."""
+    queue, worker, calls = outage
+    store = queue.store
+    source = store.update(worker['active_job'], status='cancelled')
+    (store.directory(source['id'])/'input.tar.gz').write_bytes(b'changed')
+    with pytest.raises(VastError, match='integrity proof'):
+        prepare_restart(store, source, worker['id'])
+    assert not calls
+
+
 def test_offline_observation():
     """Online, unknown and long gaps cannot inherit a prior outage timer."""
     prior = dict(provider_status='offline', provider_checked_at=1000, offline_since=50)
@@ -115,13 +126,14 @@ def test_no_budget_reset(outage, amount):
         remaining(worker,dict(amount_usd=amount,instance_id=12,reported_at=time.time()),time.time())
 
 
-def test_native_restart_seeds_only_local_partial(outage):
+@pytest.mark.parametrize('with_seeds', [False, True])
+def test_native_restart_seeds_only_local_partial(outage, monkeypatch, with_seeds):
     """PB9 successor carries the saved front without changing the frozen original."""
     from vast_worker_profiles import worker_profile
     from vast_ohlcv_integrity import seal_manifest
     queue, worker, _ = outage
     store, active = queue.store,worker['active_job']
-    source=store.update(active,status='cancelled',runtime='pb9',pareto_count=1)
+    source=store.update(active,status='cancelled',runtime='pb9',pareto_count=int(with_seeds))
     base=store.directory(active)
     path=base/'partial-results/optimize_results/run/pareto/a.json'
     path.parent.mkdir(parents=True)
@@ -137,6 +149,21 @@ def test_native_restart_seeds_only_local_partial(outage):
     intent=store.read(active,'intent.json')
     intent.update(runtime='pb9',image=profile.image,pb8_revision=profile.revision,manifest_sha256=digest(base/'input/manifest.json'))
     write_json(base/'intent.json',intent)
+    if not with_seeds:
+        from vast_ohlcv_integrity import require_manifest_proof
+        monkeypatch.setattr('vast_offline._write_input_archive',
+                            lambda *a, **kw: pytest.fail('Repacked unchanged input'))
+        child = prepare_restart(store, source, worker['id'])
+        folder = store.directory(child['id'])
+        assert child['requeue_from'] == child['snapshot_source_id'] == active
+        assert (folder/'input.tar.gz').samefile(base/'input.tar.gz')
+        assert not (folder/'input/launch_options.json').exists()
+        assert require_manifest_proof(store, child['id']) == manifest
+        assert prepare_restart(store, source, worker['id'])['id'] == child['id']
+        write_json(launch, {'mode': 'changed'})
+        with pytest.raises(VastError, match='bytes changed'):
+            require_manifest_proof(store, child['id'])
+        return
     child=prepare_restart(store,source,worker['id'])
     assert child['offline_seeds']==1
     assert json.loads((store.directory(child["id"])/"input/launch_options.json").read_text())['mode']=='pareto_seed'
@@ -178,3 +205,93 @@ def test_approval_rechecked_after_cleanup(outage, monkeypatch, case):
     resume_pending(queue)
     assert store.read(lease)['offline_result']=='blocked'
     assert not resume_authorized(queue) and not calls
+
+
+@pytest.mark.parametrize('rates,expected', [
+    ((13000, 13000), True), ((128*1024, 13000), False), ((13000, 500000), False),
+    ((500000, 13000, 13000), True), ((0, 0), True)])
+def test_slow_payload_windows(rates, expected):
+    """Require consecutive slow windows after the first payload instead of a lifetime average."""
+    from vast_rsync import UploadWatch
+    watch = UploadWatch()
+    total = 1139837815
+    for second in range(200):
+        assert watch.sample(second, 0, total) is None
+    count = 4096
+    assert watch.sample(200, count, total) is None
+    for i, rate in enumerate(rates):
+        for second in range(1, 61):
+            count += rate
+            decision = watch.sample(200 + i * 60 + second, count, total)
+            if i < len(rates)-1 or second < 60:
+                assert decision is None
+    assert bool(decision) == expected
+
+
+@pytest.mark.parametrize('case', ['small', 'quick', 'reset', 'gap', 'finished'])
+def test_upload_watch_rejects_false_positives(case):
+    """A short remaining transfer, reset or interrupted observation cannot evict the GPU."""
+    from vast_rsync import UploadWatch
+    watch = UploadWatch()
+    total = {'small':10_000_000, 'quick':30_000_000}.get(case, 10**9)
+    for second in range(121):
+        count = (second + 1) * (60000 if case == 'quick' else 13000)
+        if case == 'gap' and 40 <= second < 55:
+            continue
+        if case == 'reset' and second == 90:
+            count = 1
+        if case == 'finished' and second == 120:
+            count = total
+        assert watch.sample(second, count, total) is None
+
+
+@pytest.mark.parametrize('case', ['slow','paused','cancel','legacy','started','reuse','replaced','stale','retry','handover','wait','changed'])
+def test_slow_upload_ownership(outage, case):
+    """Only a fresh first upload can spend the original one-replacement allowance."""
+    from types import SimpleNamespace
+    from vast_offline import handle_slow_upload
+    queue, worker, calls = outage
+    store, lease, active = queue.store, worker['id'], worker['active_job']
+    connection = SimpleNamespace(store=store, lease_id=lease, identifier=active)
+    progress = dict(stage='sending', transport='rsync', transferred_bytes=1600000, total=10**9)
+    store.update(lease, provider_status='running', offline_since=None, first_upload_job=active)
+    store.update(active, status='uploading', upload_attempts=1, upload_progress=progress)
+    if case == 'paused':
+        queue.update(paused=True)
+    elif case == 'cancel':
+        store.control(active, 'stop')
+    elif case == 'legacy':
+        store.update(lease, offline_policy={})
+    elif case == 'started':
+        store.update(active, started_at=time.time())
+    elif case == 'reuse':
+        store.update(lease, first_upload_job='b'*32)
+    elif case == 'replaced':
+        store.update(active, offline_parent='c'*32)
+    elif case == 'stale':
+        store.update(lease, provider_checked_at=time.time()-100)
+    elif case == 'retry':
+        store.update(active, upload_attempts=2)
+    elif case == 'handover':
+        store.update(lease, job_handover={'status':'pending'})
+    elif case == 'wait':
+        store.update(lease, offline_policy={'action':'wait','slow_upload':False})
+    elif case == 'changed':
+        queue.update(gpu_preferences={})
+    handled = handle_slow_upload(connection, 1600000, 10**9, 13000, 120)
+    assert handled == (case in ('slow','replaced'))
+    assert store.read(lease,'control.json')['cleanup'] == handled
+    assert bool(queue.read().get('offline_pending')) == (case == 'slow')
+    assert blocked_machine_ids(queue.read()) == ([88] if handled else [])
+    assert not calls
+    if case == 'slow':
+        assert not handle_slow_upload(connection, 1600000, 10**9, 13000, 120)
+        resume_pending(queue)
+        assert not calls
+        store.update(lease, rental_state='deletion_verified', active_job=None)
+        store.update(active, status='cancelled')
+        resume_pending(queue)
+        assert store.read(lease)['offline_result']=='queued', store.read(active).get('error')
+        new = resume_authorized(queue)
+        assert new['deadline'] <= worker['deadline'] and new['budget_usd'] == 3.75
+        assert calls.count('offer') == 1

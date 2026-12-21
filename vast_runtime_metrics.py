@@ -14,7 +14,7 @@ from vast_provider import VastError
 SERVICE = 'VastRunner'
 OPTIMIZER_OBSERVATION_MAX_AGE = 45
 PROBE = r'''
-import json, os, time, subprocess
+import json, math, os, time, subprocess
 from pathlib import Path
 r = {'clock': time.monotonic()}
 try:
@@ -44,16 +44,28 @@ try:
     r['ram_used_bytes'] = used
     r['ram_total_bytes'] = host_total if maximum == 'max' else min(int(maximum), host_total)
 except (OSError, ValueError, StopIteration): pass
+base = 'utilization.gpu,memory.used,memory.total,power.draw,power.limit'
+extended = ',power.default_limit,clocks.current.graphics,clocks.current.memory,temperature.gpu'
+reasons = ('sw_power_cap','hw_power_brake_slowdown','sw_thermal_slowdown','hw_thermal_slowdown')
+fields = ['gpu_percent','vram_used_bytes','vram_total_bytes','gpu_power_watts','gpu_power_limit_watts',
+          'gpu_default_watts','gpu_clock_mhz','memory_clock_mhz','gpu_temperature_c']
 try:
-    p = subprocess.run(['nvidia-smi', '--query-gpu=utilization.gpu,memory.used,memory.total,power.draw,power.limit', '--format=csv,noheader,nounits'], capture_output=True, text=True, timeout=3)
-    if p.returncode == 0:
-        values = p.stdout.splitlines()[0].split(',')
-        for key, value, scale in zip(
-            ['gpu_percent','vram_used_bytes','vram_total_bytes','gpu_power_watts','gpu_power_limit_watts'],
-            values, [1,1048576,1048576,1,1]
-        ):
-            try: r[key] = float(value.strip()) * scale
+    flags = ''.join(',clocks_throttle_reasons.' + name for name in reasons)
+    for query in (base + extended + flags, base + extended, base):
+        p = subprocess.run(['nvidia-smi', '--query-gpu=' + query, '--format=csv,noheader,nounits'],
+                           capture_output=True, text=True, timeout=2)
+        if p.returncode != 0 or not p.stdout.strip():
+            continue
+        values = [v.strip() for v in p.stdout.splitlines()[0].split(',')]
+        for key, value, scale in zip(fields, values, [1,1048576,1048576,1,1,1,1,1,1]):
+            try:
+                number = float(value) * scale
+                if math.isfinite(number): r[key] = number
             except ValueError: pass
+        for key, value in zip(reasons, values[len(fields):]):
+            if value.lower() in ('active','not active'):
+                r[key] = value.lower() == 'active'
+        break
 except (OSError, subprocess.TimeoutExpired, IndexError): pass
 print(json.dumps(r, allow_nan=False))
 '''
@@ -169,12 +181,57 @@ def observe_optimizer(connection, store, identifier: str) -> dict | None:
         return previous
 
 
+GPU_FLAGS = ('sw_power_cap', 'hw_power_brake_slowdown', 'sw_thermal_slowdown', 'hw_thermal_slowdown')
+GPU_FIELDS = ('gpu_power_watts', 'gpu_power_limit_watts', 'gpu_default_watts',
+              'gpu_clock_mhz', 'memory_clock_mhz', 'gpu_temperature_c', *GPU_FLAGS)
+
+
+def gpu_summary(row, metrics):
+    """Count each observed optimization sample once, with independent denominators."""
+    summary = dict(row.get('gpu_summary') or {})
+    stamp = metrics.get('sampled_at')
+    if (row.get('status') != 'running' or not metrics.get('available')
+            or not row.get('started_at') or not isinstance(stamp, (int, float))
+            or stamp < row['started_at'] or stamp <= summary.get('sampled_at', 0)):
+        return summary
+    summary['sampled_at'] = stamp
+    for key in ('gpu_power_watts', 'gpu_clock_mhz', 'memory_clock_mhz'):
+        value = metrics.get(key)
+        if type(value) not in (int, float) or not math.isfinite(value) or value < 0:
+            continue
+        count = summary.get(key + '_count', 0) + 1
+        mean = summary.get(key, 0)
+        summary[key] = mean + (value - mean) / count
+        summary[key + '_count'] = count
+        if key == 'gpu_power_watts':
+            summary['peak_watts'] = max(summary.get('peak_watts', 0), value)
+    for flag in GPU_FLAGS:
+        if type(metrics.get(flag)) is bool:
+            summary[flag] = summary.get(flag, False) or metrics[flag]
+    return summary
+
+
+def capture_legacy_gpu_sample(store, row):
+    """Include snapshots from already running supervisors without restarting them."""
+    from file_lock import advisory_file_lock
+
+    if gpu_summary(row, row.get('runtime_metrics') or {}) == (row.get('gpu_summary') or {}):
+        return row
+    identifier = row['id']
+    with advisory_file_lock(store.directory(identifier) / '.state-lock'):
+        current = store.read(identifier)
+        summary = gpu_summary(current, current.get('runtime_metrics') or {})
+        if summary != (current.get('gpu_summary') or {}):
+            return store.update(identifier, gpu_summary=summary)
+        return current
+
+
 def normalize_sample(raw, previous, now):
     """Whitelist finite values and derive CPU percent against allocated capacity."""
     result = {'sampled_at': now, 'available': True}
     for key in ('clock', 'cpu_seconds', 'cpu_cores', 'gpu_percent', 'ram_used_bytes',
                 'ram_total_bytes', 'vram_used_bytes', 'vram_total_bytes',
-                'gpu_power_watts', 'gpu_power_limit_watts'):
+                *GPU_FIELDS):
         value = raw.get(key)
         if type(value) in (int, float) and math.isfinite(value) and value >= 0:
             result[key] = value
@@ -182,6 +239,13 @@ def normalize_sample(raw, previous, now):
         result.pop('gpu_percent')
     if result.get('gpu_power_limit_watts', 0) <= 0:
         result.pop('gpu_power_limit_watts', None)
+    for key in GPU_FLAGS:
+        result.pop(key, None)
+        if type(raw.get(key)) is bool:
+            result[key] = raw[key]
+    for key in ('gpu_default_watts', 'gpu_clock_mhz', 'memory_clock_mhz'):
+        if not result.get(key):
+            result.pop(key, None)
     old = previous or {}
     elapsed = result.get('clock', 0) - old.get('clock', 0)
     consumed = result.get('cpu_seconds', 0) - old.get('cpu_seconds', 0)
@@ -206,4 +270,12 @@ def sample_metrics(connection, store, identifier):
         if previous.get('available') is not False:
             _log(SERVICE, f'{identifier}: utilization temporarily unavailable', level='WARNING')
         result = {**previous, 'available': False, 'checked_at': now}
-    store.update(identifier, runtime_metrics=result)
+    if row.get('runtime') == 'pb9' and result['available']:
+        from file_lock import advisory_file_lock
+
+        with advisory_file_lock(store.directory(identifier) / '.state-lock'):
+            current = store.read(identifier)
+            if now > (current.get('runtime_metrics') or {}).get('sampled_at', 0):
+                store.update(identifier, runtime_metrics=result, gpu_summary=gpu_summary(current, result))
+    else:
+        store.update(identifier, runtime_metrics=result)

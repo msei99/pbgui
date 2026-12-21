@@ -594,3 +594,37 @@ def test_incomplete_move_keeps_draft_and_retry_version(editor):
     assert editor.saved[-1]['expected_version'] == 2
     assert editor.saved[-1]['config']['pbgui']['enabled_on'] == 'remote'
     assert not editor.errors and not editor.unexpected
+
+
+def test_apply_filters_coin_age(editor):
+    """Run uses the unsaved age without a historical cutoff."""
+    page = editor.page
+    page.locator('#f-min-coin-age').fill('1000')
+    with page.expect_request('**/coins/filter?*') as sent:
+        page.locator('#btn-apply-filters').click()
+    assert 'minimum_coin_age_days=1000' in sent.value.url
+    assert 'end_date=' not in sent.value.url
+    assert not editor.errors
+
+
+def test_pb9_coin_override_wallet_limits(editor):
+    """Registry-only limits are selectable and remain numeric through a Run save."""
+    page = editor.page
+    expect(page.locator('#f-user')).to_have_value('fixture')
+    page.evaluate("""() => {
+        coinOvLoad({coin_overrides:{BTC:{bot:{long:{wallet_exposure_limit_ratio:0.25}}}}});
+        coinOvEdit('BTC');
+    }""")
+    expect(page.locator('#coin-overrides-container')).not_to_contain_text('Unsupported inline')
+    assert page.evaluate("_covState.allowedParams.bot.short.wallet_exposure_limit_ratio.type") == 'number'
+    page.evaluate("""() => {
+        document.getElementById('cov-bot-long-wallet_exposure_limit_ratio').value='0.35';
+        document.getElementById('cov-ps-bot-short-input').value='wallet_exposure_limit_ratio';
+        document.getElementById('cov-pv-bot-short').value='0';
+        covAddCurrentParam('bot.short');
+    }""")
+    page.locator('#btn-save').click()
+    page.wait_for_function('document.getElementById("f-version").value === "1"')
+    assert editor.saved[-1]['config']['coin_overrides']['BTC']['bot'] == {
+        'long': {'wallet_exposure_limit_ratio': 0.35}, 'short': {'wallet_exposure_limit_ratio': 0}}
+    assert not editor.errors

@@ -147,19 +147,6 @@
     if (lookup) window.loadCfgSymbols(view);
   }
 
-  function allowedOverrides() {
-    var allowed = {bot:{long:{},short:{}},live:{}};
-    metadata.fields.forEach(function(field) {
-      var permission = field.coinOverride || field.coin_override;
-      if (!permission || /forbidden|unsupported|never|none/.test(permission) || field.path.indexOf('*') >= 0) return;
-      var target = field.path[0] === 'live' ? allowed.live : field.path[0] === 'bot' ? allowed.bot[field.path[1]] : null;
-      if (!target) return;
-      var types = field.types || [], type = types.some(function(t){return t === 'object' || t === 'array';}) ? 'json' : types[0] === 'boolean' ? 'boolean' : types.some(function(t){return t === 'float' || t === 'integer';}) ? (field.nullable ? 'number_or_null' : 'number') : 'string';
-      target[field.path.slice(field.path[0] === 'live' ? 1 : 2).join('.')] = {type:type,default:field.default};
-    });
-    return allowed;
-  }
-
   function loadMetadata() {
     if (!metadataPromise) metadataPromise = window.apiFetchFrom(window.backtestApiBase('v9'), '/editor/metadata').then(function(value) {
       metadata = value; return value;
@@ -321,8 +308,8 @@
     return {market_cap:Number(document.getElementById('cfg-market-cap').value),vol_mcap:Number(document.getElementById('cfg-vol-mcap').value),tags:window.cfgGetMs('ms-cfg-tags'),only_cpt:document.getElementById('cfg-only-cpt').checked,notices_ignore:document.getElementById('cfg-notices-ignore').checked};
   }
 
-  function components() {
-    return {coin_sources:window.kvCollect('kv-cs'),market_settings_sources:window.kvCollect('kv-mss'),market_settings:window.marketSettingsCollect(),coin_overrides:window.coinOvCollect().coin_overrides || {},suite:window.suiteCollect()};
+  function components(config) {
+    return {coin_sources:window.kvCollect('kv-cs'),market_settings_sources:window.kvCollect('kv-mss'),market_settings:window.marketSettingsCollect(),coin_overrides:window.coinOvCollect(config).coin_overrides || {},suite:window.suiteCollect()};
   }
 
   async function render(name, config) {
@@ -351,7 +338,7 @@
         var location = new URL(window.location.href); location.searchParams.set('config', name);
         location.searchParams.delete('panel');history.replaceState(null,'',location);
       }
-      window.coinOvInit('coin-overrides-container',{apiBase:window.API_BASE,inlineOnly:true,preserveMarketIdentifiers:true,runtimeLabel:'PB9',allowedParams:allowedOverrides()});
+      window.coinOvInit('coin-overrides-container',{apiBase:window.API_BASE,inlineOnly:true,preserveMarketIdentifiers:true,runtimeLabel:'PB9',pb9Fields:metadata.fields});
       window.coinOvSetConfigName(name);
       var params = metadata.fields.filter(function(field){return field.path[0] === 'bot' && field.path[1] === 'long' && field.path.indexOf('*') < 0;}).map(function(field){return {key:field.path.slice(2).join('.'),type:field.types[0]};});
       var optimize=metadata.template.optimize || {};
@@ -430,7 +417,7 @@
       if (JSON.stringify(currentFilters[key]) !== JSON.stringify(filterShown[key])) filterDirty.add(key);
       if (filterDirty.has(key)) {config.pbgui=config.pbgui || {};config.pbgui[key]=currentFilters[key];}
     });
-    var currentComponents=components();
+    var currentComponents=components(config);
     Object.keys(currentComponents).forEach(function(key) {
       if (JSON.stringify(currentComponents[key]) !== JSON.stringify(componentShown[key])) componentDirty.add(key);
       if (!componentDirty.has(key)) return;

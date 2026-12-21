@@ -3063,3 +3063,19 @@ def test_page_context_retains_exact_selected_backtest_resource(version):
                 entity['resource'] + '?token=fixture', None):
         with pytest.raises(AIChatError, match='Invalid page context'):
             AIChatService._validate_page_context({'entities': [{**entity, 'resource': bad}]})
+
+
+def test_optimizer_selection_context_limits():
+    """Only the matching Optimize results page may expand the entity budget."""
+    context = dict(page_key='v9_optimize', section='results', selected_optimizer_run_count=300,
+                   entities=[dict(kind='optimizer_run', version='v9', name='same', result_id=f'run-{i}')
+                             for i in range(256)])
+    validated = AIChatService._validate_page_context(context)
+    assert validated['selected_optimizer_run_count'] == 300
+    assert 'run-255' in AIChatService._context_prompt_suffix(validated)
+    for change in (dict(section='queue'), dict(page_key='v8_optimize'),
+                   dict(selected_optimizer_run_count=1), dict(entities=context['entities'] * 2)):
+        with pytest.raises(AIChatError):
+            AIChatService._validate_page_context(context | change)
+    with pytest.raises(AIChatError):
+        AIChatService._validate_page_context(dict(entities=context['entities'][:9]))

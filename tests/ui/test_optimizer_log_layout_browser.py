@@ -910,3 +910,32 @@ def test_live_stagnation_can_be_enabled_from_log_and_preserves_drafts(log_page):
     page.locator('#job-convergence-discard').click()
     assert page.locator('#job-convergence-patience').input_value() == '1024'
     assert not errors
+
+
+@pytest.mark.parametrize('log_page', ['v8', 'v9'], indirect=True)
+def test_ai_optimizer_result_selection(log_page):
+    """Send every marked same-name run through the real menu and context collector."""
+    from ai_chat import AIChatService
+
+    page, _, _, errors, _, _, control = log_page
+    control['results'] = [
+        dict(name='suite_example', result=f'run-{i}', path=f'results/run-{i}', pareto_count=1)
+        for i in range(20)
+    ]
+    page.locator('[data-panel="results"]').click()
+    page.wait_for_function('state.results.length === 20')
+    rows = page.locator('#results-tbody tr[data-path]')
+    for index in range(19):
+        rows.nth(index).locator('td').first.click()
+    context = AIChatService._validate_page_context(page.evaluate('PBGuiAI.collectContext()'))
+    assert context['selected_optimizer_run_count'] == len(context['entities']) == 19
+    assert {item['result_id'] for item in context['entities']} == {
+        row['result'] for row in control['results']
+    } - {rows.nth(19).locator('td').nth(1).inner_text()}
+    assert 'results/run-' not in str(context['entities'])
+    for index in range(19):
+        rows.nth(index).locator('td').first.click()
+    cleared = page.evaluate('PBGuiAI.collectContext({include_controls:false})')
+    assert cleared['selected_optimizer_run_count'] == 0
+    assert not cleared['entities']
+    assert not errors

@@ -1700,3 +1700,18 @@ def test_native_loop_ready_cloud_log_opens_before_rental(native_page):
     assert page.locator('#log-panel').is_visible()
     assert 'Prepared native job' in page.locator('#log-panel-title').inner_text()
     assert not errors
+
+
+def test_apply_filters_coin_age(native_page):
+    """Submit the current shared age and the explicit Short override with the end date."""
+    page, source, errors, calls, saved = native_page
+    source['bot'].setdefault('short', {}).setdefault('universe', {})['minimum_coin_age_days'] = 0
+    page.locator('#btn-new-config').click()
+    page.wait_for_function("document.getElementById('opted-starting-balance')?.value==='1000'")
+    page.locator('#opted-min-coin-age').fill('1000')
+    with page.expect_request('**/coins/filter?*') as sent:
+        page.locator('#opted-sidebar-apply-filters-btn').click()
+    assert 'minimum_coin_age_days=1000' in sent.value.url
+    assert 'short_age_days=0' in sent.value.url
+    assert 'end_date=2025-02-01' in sent.value.url
+    assert not errors

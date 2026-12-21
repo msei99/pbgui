@@ -1,5 +1,19 @@
 # Vast.ai GPU queue
 
+**GPU Performance Comparison** opens above the GPU cards when multiple PB9 rentals are active. Sort by a heading, choose **Columns** or mark a reference with the star to compare speed, hourly price and candidates per dollar. Rankings require matching verified inputs and worker versions. **Performance History** compares filtered runs on the current page. Older records may lack block data.
+
+Under **Columns**, **Power Limit** compares the configured wattage with the NVIDIA desktop reference for RTX 3060, 3090, 4060 Ti, 5060 Ti and 5080. An asterisk marks a board default used instead. **Power Limit %** shows a power budget, not relative speed. Green means at least 100%, amber 85–99.9%, red below 85%. **Average Power**, **Peak Power**, **GPU Clock** and **Memory Clock** use available optimization samples. **Temperature** is the latest reading. **Throttling** retains power and thermal limits observed by the driver during the run. Short events between samples can be missed. A dash means unavailable. Supervisors started before this update only supply power data from the time recording starts. These columns do not affect rentals.
+
+**Avg/min** uses finished candidates and their combined block time. **Last/min** covers the latest completed block. **Batch** is the latest replay size. Hover over a history bar or focus it to inspect a block.
+
+The current PB9 cloud worker can adjust automatic CUDA batches in **max** mode after one full warm replay of at least three seconds when the optimizer can expand its cohorts. Growth doubles below 4,096 and adds up to 2,048 thereafter. If 8,192 fails to improve on 6,144 by at least 3%, PB9 can try 7,168 after cooldown. Manual batches and existing rentals keep their respective settings.
+
+**Last PB9 event** shows the most recent auto-tuning log entry across scenarios. **Trial** tests a size, **Accepted** adopts it and **Retained** keeps the previous size. PB9 may continue tuning after any decision. A dash means no event was recorded.
+
+**Variation %** is PBGui’s largest absolute percentage deviation from the mean throughput of the last three completed blocks. All three must match the current batch size, otherwise the value is unavailable. Low variation does not imply tuning has finished. **Stalled** beside a GPU flags an offline rental or five minutes without progress.
+
+**USD/1k** estimates compute cost per 1,000 candidates at the measured speed. **Effective USD/1k** includes estimated setup, upload, idle time and transfers. **Billed USD** shows the last available charge for the whole instance and may include other jobs.
+
 An older failed start can leave prepared input in Queue without valid automatic-start consent. **Start approval required** distinguishes this from an authorized capacity wait. The AI uses `list_vast_optimizer_jobs` to find complete job IDs and reports `approval.state`, `approval.automatic_start` and whether the prepared job can be reused. A failed start journal is shown only to its owner. Ask for a new review with `existing_job_id` to reuse that exact ready, unpaid input; approval rechecks its frozen input, saved source, account and limits before dispatch. Reading this status never repairs or starts a job.
 
 AI-approved optimizer starts wait durably for a free GPU slot when **Max rentals** is reached, including while another rental is being created or cleaned up. With two occupied slots and a limit of two, approving DD40 queues it without renting a third GPU. PBGui first tries to reuse a compatible GPU after its previous job finishes and final results are collected. The successor receives its own full approved time and budget allowance, starting at handover, after the independent guard confirms the new deadline. Previous costs remain attributed to the previous job. An uncertain confirmation shows **Preparing same-GPU handover** and retains one reservation across restarts; it cannot create another rental. Without a reusable GPU, the job starts after a slot is verifiably released, even with Auto rent disabled or the shared queue already paused when reviewed. Waiting uses no rental budget or runtime; the reviewed limits begin at rental acceptance or same-GPU handover. API restarts and repeated approval do not create another job or rental. A later Pause/End, stopped job, changed rental settings or changed account blocks the waiting approval; review a new start rather than assuming it will continue.
@@ -28,6 +42,14 @@ In **Rental & Automation**, set **If host goes offline** and the timeout (5–1,
 - **Wait until deadline** is the default. PBGui monitors the same instance and reconnects if it returns.
 - **Stop & collect** ends the rental after the timeout. Only the last local snapshot is available while the machine is offline. Work since that backup may be lost.
 - **Replace & restart** requires **Auto rent & start**. After the timeout PBGui excludes that machine for 24 hours. After Vast confirms deletion twice, PBGui can start one replacement for the same job with the remaining budget and original deadline. Manual reservations stop instead. A paused queue, changed authorization, missing billing data or insufficient time or budget prevents a new rental.
+
+**Slow first upload:** On new managed rentals, **Replace & restart** also checks the first rsync transfer after payload data begins. Both consecutive one-minute intervals must stay below 128 KiB/s, with at least 16 MiB left and at least 15 minutes of estimated upload time left at that speed. This check is independent of the offline timeout. It excludes the machine for 24 hours and shares the single replacement allowance, budget and deadline with offline recovery. If the replacement is also too slow, PBGui ends that rental without renting a third GPU. Wait, Stop & collect, manual reservations, reused GPUs, calibration and AI Loops are unaffected.
+
+For PB9 Suite runs, use the same approved and ignored coins on Long and Short, even when one side is disabled. To trade Long only, keep Short disabled and match its lists to Long. PBGui checks these lists before renting and uploading, including when selecting individual scenarios.
+
+**Upload recovery.** API restarts leave the active upload supervisor running. After a temporary SSH failure PBGui can retry through the Vast relay with the same pinned host key. During file transfer, three minutes without rsync progress trigger recovery. The progress bar includes complete files already on the GPU and counts each distinct file once. The bar shows metadata submission until input progress is available. Resending metadata keeps the existing input progress visible. The last position remains visible until the cache is checked again.
+
+When switching GPUs, PBGui reuses the verified local files and archive. Only new PB9 Pareto starting configurations require repacking. The replacement GPU still needs any files missing from its cache.
 
 A fresh provider status of **offline** starts the timer. A failed SSH connection alone cannot trigger cleanup. The log warns after five minutes and shows the latest backup. The original deadline still applies. The provider's reported charges can lag, so the budget remains an estimate.
 
@@ -90,7 +112,13 @@ Vast system page. Each installation uses its own Vast account and rental credit.
 
 The log dashboard shows **Proxy / min**, **Exact / min**, **Proxy / exact** and **Exact / USD (estimate)**. Proxy uses timestamped counter differences when available or PB8's last reported native proxy rate; Exact uses cumulative native Exact progress over at least 10 seconds. The interval and sample age are displayed; the last valid measured rates remain visible until newer counters arrive. Finished jobs show the last recorded interval, not a whole-run average. Proxy/exact is cumulative screening workload, not result quality or acceptance rate. Exact/USD uses the rental hourly price and excludes transfers, startup and idle time. Missing counters remain unavailable; population size is never used as a substitute. Current PB8 progress uses the logged completed evolution counters, including generation, Exact-wait and completion phases; separate seed and pending counts are excluded. Older GPU log formats remain supported. PBGui reads the latest 512 KiB of the remote optimizer log and saves a bounded observation history while polling jobs, so counter samples survive log-tail replacement and page/API reloads. No remote worker update is required.
 
+For PB9, **Completed / min** divides the total completed candidates in finished blocks by their combined runtime. Rates stay blank until the first block finishes and hold steady while the next block runs. **Completed / USD** uses that rate and the hourly rental price. Older logs without a rate use the measured counter interval. The GPU replay bar and ETA cover only the current scenario batch. Pending candidates count once PB9 reports completion.
+
 ## Performance History
+
+**Export HTML** and **Export CSV** export one to four selected runs. **HTML · all matching runs** builds an English report for the verified workload of one selected run, across pages (up to 200 runs). The report works offline and can be committed to a Git archive. No upload happens automatically. It includes observed rates, costs and hardware specifications. It omits config names, job IDs, machine IDs, accounts and logs. Review prices and performance before publishing. CSV contains summary rows.
+
+The existing collector keeps structured measurements from regular optimizer jobs. PB9 workers can report numeric hardware observations, replay widths, batch timings, completed blocks and tuner decisions. Overlapping observations are deduplicated. Missing hardware readings stay unknown. The last replay width can differ from the tuning target. A plateau describes a tuner event for one scenario. It does not guarantee that all scenarios have finished tuning. Worker overlays and history settings separate hardware comparisons. Use **System → Storage → Jobs & Results → GPU performance measurements** to erase specific histories independently.
 
 PB9 performance history reads frozen inputs verified against their manifest checksum. Historical v9 values remain readable without an installed current PB9 runtime, and collection starts no config helpers. Unresolved coin selectors remain unknown. Starting an optimizer still requires normal native validation.
 
@@ -219,8 +247,9 @@ duration and compatibility alongside price, transfer cost, network, location
 and reliability. **Details** expands PCIe generation/lanes/bandwidth, disk model
 and read speed without selecting a GPU type. Missing metadata is **Unknown**.
 Missing or invalid numeric metrics also display **Unknown** instead of interrupting the display.
-By default CUDA below 13 (including unknown CUDA) and known availability shorter
-than the requested rental hours are excluded. **Show incompatible hosts** includes
+The worker requires both a CUDA 13 or newer driver and GPU compute capability
+7.5 or higher. Unknown values, Tesla P40 and V100 cards, and offers with
+insufficient rental duration are excluded by default. **Show incompatible hosts** includes
 them with a reason; click **Preview available GPUs** to apply changed filters.
 Compatibility is a marketplace check, not a benchmark or a guarantee of runtime
 performance. Availability is reported at search time and rechecked at start.
@@ -454,7 +483,7 @@ GPU validation offers **Replace metric** with supported scoring metrics, **Edit 
 
 The pinned worker accepts 1–64 distinct approved coins across both sides. The previous one-coin restriction belonged to PBGui’s initial benchmark profile and has been removed. Multi-coin cloud execution has not yet been benchmarked here.
 
-**Open log** appears when a downloaded log exists or the cloud job is provisioning/running. Waiting cloud jobs have a trash action instead of Stop. Deleting an inactive queue entry removes its retry history, local job snapshots, logs and performance measurements; already imported optimizer results remain available in Results. Old inactive entries can also be deleted while another job is **preparing**. Entries disappear automatically before large snapshot folders finish deleting, and that file cleanup does not hold the queue lock or interrupt queue updates. If PBGui restarts during cleanup, it finishes marked deletion leftovers in the background after startup. Active jobs must finish stopping/collection before removal. Older entries already hidden by the previous deletion bug are also purged automatically at API startup. A hidden job linked to a visible or active retry is retained until the entire retry lineage can be removed safely.
+**Open log** appears when a downloaded log exists or the cloud job is provisioning/running. Waiting cloud jobs have a trash action instead of Stop. Deleting an inactive queue entry removes its retry history, local job snapshots, and job logs. Measurements remain in Performance History and imported results stay in Results. Old inactive entries can also be deleted while another job is **preparing**. Entries disappear automatically before large snapshot folders finish deleting, and that file cleanup does not hold the queue lock or interrupt queue updates. If PBGui restarts during cleanup, it finishes marked deletion leftovers in the background after startup. Active jobs must finish stopping/collection before removal. Older entries already hidden by the previous deletion bug are also purged automatically at API startup. A hidden job linked to a visible or active retry is retained until the entire retry lineage can be removed safely.
 
 The queue's **Exchange** column reflects the frozen cloud job snapshot. Older entries use their exported market-data manifest; later edits to the source config do not change this display.
 

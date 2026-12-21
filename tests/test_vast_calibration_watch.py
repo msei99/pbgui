@@ -66,7 +66,7 @@ def test_unsupported_persisted_duration_cancels_without_offer_search(armed, monk
 def compatible_offer(**changes):
     """Return an offer that satisfies every frozen watch requirement."""
     return dict(id=42, machine_id=43, gpu_name='RTX 3090', num_gpus=1,
-                cuda_max_good=13, price_hour_usd=.19, vram_gb=24, ram_gb=32,
+                cuda_max_good=13, compute_cap=860, price_hour_usd=.19, vram_gb=24, ram_gb=32,
                 cpu_cores=24, tflops=35, gpu_max_power_watts=350, reliability=.99,
                 disk_gb=40, verified=True, duration_seconds=7200, **changes)
 

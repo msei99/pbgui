@@ -18,7 +18,10 @@ def instance_charges(store, lease_id):
             return None
         previous = row.get('billing') or {}
         now = time.time()
-        if 0 <= now - previous.get('checked_at', 0) < 300:
+        # A quick replacement can finish before the initial five-minute cache expires.
+        stale = (row.get('rental_state') == 'deletion_verified' and row.get('offline_result') == 'pending'
+                 and previous.get('checked_at', 0) < (row.get('outage_started_at') or 0))
+        if not stale and 0 <= now - previous.get('checked_at', 0) < 300:
             return previous
         intent = store.read(lease_id, 'intent.json')
         instance = positive_id(row['instance_id'])

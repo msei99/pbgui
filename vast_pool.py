@@ -16,7 +16,7 @@ from secure_files import ensure_private_directory
 from vast_credentials import VastCredentialStore
 from vast_hosts import offer_priority, search_host_offers
 from vast_jobs import PROJECT, TERMINAL, job_id, services_available
-from vast_provider import VastClient, VastError, gpu_name_matches, number
+from vast_provider import VastClient, VastError, gpu_name_matches, number, supports_cuda_worker
 from vast_queue import CloudQueue, blocked_machine_ids, offer_host_allowed, worker_compatible_jobs
 
 SERVICE = 'VastPool'
@@ -174,7 +174,7 @@ def select_offer(queue: CloudQueue, settings: dict, *, job_authorization: dict |
                              min_duration=(scope['hours'] if job_authorization else settings['hours']) * 3600, excluded_machine_ids=blocked)
     matches = [r for r in rows if r.get('id') not in active_offers and offer_host_allowed(r, blocked)
                and gpu_name_matches(r.get('gpu_name', ''), preferences['gpu_name'])
-               and r.get('num_gpus') == 1 and (r.get('cuda_max_good') or 0) >= 13
+               and r.get('num_gpus') == 1 and supports_cuda_worker(r)
                and 0 < (r.get('price_hour_usd') or 0) <= preferences['max_price']
                and (r.get('vram_gb') or 0) >= preferences['min_vram']
                and (r.get('ram_gb') or 0) >= preferences['min_ram']

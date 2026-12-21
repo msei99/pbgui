@@ -98,6 +98,13 @@ def worker_compatible_jobs(store: JobStore, jobs: list[dict], *, image: str = IM
             from vast_worker_profiles import config_runtime,worker_profile
             native=config_runtime(snapshot)=='pb9'
             profile=worker_profile('pb9')
+            from vast_worker_profiles import PB9_PREVIOUS
+            if native and (image == PB9_PREVIOUS.image or image == profile.image):
+                intent = store.read(row['id'], 'intent.json')
+                if image == PB9_PREVIOUS.image:
+                    profile = PB9_PREVIOUS
+                if (intent.get('image'), intent.get('pb8_revision')) != (image, revision):
+                    raise VastError('Prepared PB9 input belongs to a different worker revision', 409)
             if native:
                 from vast_pb9 import snapshot_errors
                 errors=snapshot_errors(snapshot,revision) if profile.image==image else [{'message':'Native PB9 job requires its own worker image.'}]
@@ -720,8 +727,6 @@ class CloudQueue:
                     if row['status'] == 'ready':
                         changes['status'] = 'cancelled'
                     self.store.update(job_identifier, **changes)
-                from vast_performance import PerformanceHistory
-                PerformanceHistory(self.root).delete_runs(lineage)
                 staged = []
                 for job_identifier in lineage:
                     directory = self.store.directory(job_identifier)
@@ -769,9 +774,6 @@ class CloudQueue:
                            and row['id'] in protected for row in rows)
             from vast_snapshot import deletion_snapshots
             with deletion_snapshots(self.store, candidates):
-                if candidates:
-                    from vast_performance import PerformanceHistory
-                    PerformanceHistory(self.root).delete_runs(candidates)
                 for identifier in candidates:
                     try:
                         directory = self.store.directory(identifier)
@@ -1022,7 +1024,9 @@ def _worker_step_locked(queue: CloudQueue, identifier: str, *, now: float | None
                                'Rental ended; the last local snapshot remains available')
                     if worker.get('offline_job') == job['id']:
                         stopped = True
-                        message = 'Host offline. Rental ended. Last local snapshot retained.'
+                        message = ('Slow upload. Host excluded for 24 hours. Rental ended.'
+                                   if worker.get('replacement_reason') == 'slow_upload' else
+                                   'Host offline. Rental ended. Last local snapshot retained.')
                     store.update(job['id'], status='cancelled' if stopped and not current.get('final_collected') else 'failed', error=message)
             if (missing or creation_message) and not queue.read().get('pool_enabled'):
                 queue.update(paused=True)
@@ -1229,6 +1233,7 @@ def _worker_step_locked(queue: CloudQueue, identifier: str, *, now: float | None
                                      'rental_allocation': worker['rental_segment'], 'start_dispatch': 'accepted'}
                                     if (worker.get('rental_segment') or {}).get('job_id') == candidate['id'] else {}))
                     store.update(identifier, active_job=candidate['id'], idle_since=None, offline_seconds=0,
+                                 first_upload_job=worker.get('first_upload_job') or candidate['id'],
                                  transfer_reserved_used=used + expected, status='provisioning', awaiting_queue_start=False)
                     if state.get('start_worker_id') == identifier:
                         queue.update(start_worker_id=None)

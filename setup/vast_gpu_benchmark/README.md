@@ -596,3 +596,23 @@ the globally registered key was rejected by its SSH server.
 ### Published EMA span-alias correction
 
 The candidate is now published as `ghcr.io/msei99/pbgui-pb8-worker:b9d6692-ema-span-alias-v1`, pinned at `sha256:3aa5c16b22a62983ec5dc46862c21c2d959856bf2362d4d9b39e3ded61f000cf`. See `worker_release_ema_span_alias_b9d6692.json` for anonymous manifest verification, exact layer sizes, Rust fingerprint and offline reproduction. The base PB8 revision remains unchanged; only the Rust backtest EMA publication is corrected. Existing rentals retain their saved image. CUDA validation is pending the authorized resumed optimizer run.
+
+## PB9 CUDA growth worker
+
+The installer tracks official upstream commit `8cdfeca8bd00bfdc6978e665daf94bc5b05f3478`.
+The worker adds only the three Python files changed by `patches/pb9-cuda-growth.patch`.
+The published manifest, build input hashes and source hashes are recorded in
+`pb9_worker_release_cuda_growth.json`. Do not reapply this patch to an upstream
+revision that already contains the change.
+
+To reproduce the base, use the allowlisted PB9 context files from
+`build_worker_context.py` and the full `Dockerfile.pb9-runtime` recipe.
+Use the official repository and commit above. The build stage uses the
+previous PR #2440 image. The runtime stage and the candidate metadata use
+`ghcr.io/msei99/pbgui-pb9-worker@sha256:edc3d288dd52a6bed79cc3bd0ef11a3da5b669643002a918f23943f396fb9e76`
+to stay below Docker's layer limit. Compare the context hashes against the
+receipt before building. Tag the verified result `pbgui-pb9-growth:base`.
+Build the final stage in an empty context containing only
+`Dockerfile.pb9-cuda-growth` as `Dockerfile` and the patch as `pb9-cuda-growth.patch`.
+Check the loaded module hashes and Rust source stamp with networking disabled.
+An offline policy trace verifies decisions, not CUDA throughput.

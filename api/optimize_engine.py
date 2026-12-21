@@ -4891,13 +4891,17 @@ class OptimizeEngine:
                     default_metrics.append(name)
         return {'paretos': paretos, 'meta': {'mode': contract['mode'], 'has_suite_metrics': contract['mode'] == 'suite', 'scenario_count': contract['scenario_count'], 'scenario_labels': contract['scenario_labels'], 'objectives': contract['objectives'], 'available_metrics': available_metrics, 'default_metrics': default_metrics or available_metrics[:1], 'available_statistics': list(self._PARETO_STATISTICS), 'selected_scenario': selected_scenario, 'selected_statistic': selected_statistic, 'statistic_enabled': contract['mode'] != 'suite' or selected_scenario == 'Aggregated', 'validation_holdout_count': len(self.validation_holdouts(result_dir)), 'sweep_cycles': {'enabled': sweep_plan is not None, 'policy': self.copy.deepcopy(sweep_plan.get('policy')) if sweep_plan else None, 'holdout_count': int(sweep_plan.get('holdout_count') or 0) if sweep_plan else 0}}}
 
+    def _pareto_file_config(self, result_dir: Path, record: dict) -> dict:
+        """Prepare the selected candidate for inspection, backtest or validation."""
+        return self._restore_result_window_plan(result_dir, self._result_record_config(record))
+
     def get_pareto_file(self, path: str, session: SessionToken=Depends(require_auth)) -> dict:
         with self._result_lock():
             pareto = self._resolve_result_path(path, require_directory=False)
             if not pareto.is_file() or pareto.parent.name != 'pareto':
                 raise self.HTTPException(status_code=400, detail='Path is not a managed PB8 pareto file')
             record = self._read_json(pareto)
-            config = self._restore_result_window_plan(pareto.parent.parent, self._result_record_config(record))
+            config = self._pareto_file_config(pareto.parent.parent, record)
             response = {'config': config, 'override_configs': self._result_override_payloads(pareto.parent.parent, config)}
             response['validation_holdouts'] = self.validation_holdouts(pareto.parent.parent)
             sweep_plan = self._load_sweep_plan(pareto.parent.parent)

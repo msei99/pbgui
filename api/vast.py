@@ -25,7 +25,7 @@ from api.page_templates import render_page_urls
 from optimizer_workload import estimate_coin_candles, estimate_snapshot
 from logging_helpers import human_log as _log
 from vast_credentials import VastCredentialStore
-from vast_provider import REFERRAL_URL, VastClient, VastError, gpu_name_matches, positive_id
+from vast_provider import REFERRAL_URL, VastClient, VastError, gpu_name_matches, positive_id, supports_cuda_worker
 from vast_jobs import JobStore, config_name, digest, services_available, job_id, _warn_unreadable
 from vast_config_validation import MAX_ITERATIONS
 from vast_queue import CloudQueue, can_remove_job, blocked_machine_ids, offer_host_allowed
@@ -1292,7 +1292,11 @@ def _jobs(response: Response, session: SessionToken, *, runtime: str | None = No
             if row.get('status') == 'preparing' and row.get('preparation_owner'):
                 row = queue.store.recover_interrupted_preparation(row['id'])
             replacement = replacements.get(row['id'])
-            if replacement and replacement.get('status') not in {'failed', 'cancelled'}:
+            # A failed GPU replacement owns the diagnostic and collected log.
+            # Never fall back to its cancelled predecessor after the lease closes.
+            if replacement and (replacement.get('status') not in {'failed', 'cancelled'}
+                                or (replacement.get('offline_source') == row['id']
+                                    and row.get('status') in {'failed', 'cancelled'})):
                 continue
             if row.get('requeue_from') and row.get('status') in {'failed', 'cancelled'}:
                 latest = replacements.get(row['requeue_from'])
@@ -1300,7 +1304,9 @@ def _jobs(response: Response, session: SessionToken, *, runtime: str | None = No
                         and latest.get('status') not in {'failed', 'cancelled'}):
                     continue
                 original = next((item for item in stored if item['id'] == row['requeue_from']), None)
-                if original and not original.get('deleted_at'):
+                if (original and not original.get('deleted_at')
+                        and not (row.get('offline_source') == original['id'] and latest is row
+                                 and original.get('status') in {'failed', 'cancelled'})):
                     continue
             log = CLOUD_LOG_ROOT / ('vast_' + job_id(row['id']) + '.log')
             provider_log = CLOUD_LOG_ROOT / ('vast_' + row['id'] + '_provider.log')
@@ -1359,7 +1365,13 @@ def _jobs(response: Response, session: SessionToken, *, runtime: str | None = No
                 row['cost_estimate'] = _run_cost_estimate(row, row['rental'], time.time()) if row['rental'] else None
             if isinstance(row.get('throughput'), dict):
                 row['throughput'] = {key: value for key, value in row['throughput'].items() if key != 'samples'}
-            if row['has_log'] and len(rows) < 100 and (not is_terminal or not row.get('throughput')):
+            block_stats = row.pop('pb9_block_stats', None)
+            native = (row.get('throughput') or {}).get('counter_kind') == 'pb9_candidates'
+            if native and block_stats is not None:
+                from vast_throughput import with_block_rates
+                row['throughput'] = with_block_rates(row['throughput'], block_stats)
+            if row['has_log'] and len(rows) < 100 and (
+                    not is_terminal or not row.get('throughput') or (native and block_stats is None)):
                 _observe_log_throughput(queue.store, row, log)
             rows.append(row)
         _prune_throughput_log_seen({row.get('id') for row in stored})
@@ -1674,7 +1686,7 @@ def _start_queue(body:StartJobRequest,session=None,*,runtime='pb8')->dict:
                    offer_host_allowed(row, blocked)
                    and gpu_name_matches(row.get('gpu_name', ''), preferences['gpu_name'])
                    and row.get('num_gpus') == 1
-                   and (row.get('cuda_max_good') or 0) >= 13
+                   and supports_cuda_worker(row)
                    and (row.get('duration_seconds') is None or row['duration_seconds'] >= body.hours * 3600)
                    and 0 < (row.get('price_hour_usd') or 0) <= preferences['max_price']
                    and (row.get('vram_gb') or 0) >= preferences['min_vram']
@@ -2026,6 +2038,39 @@ class PerformanceCompareRequest(BaseModel):
         return result
 
 
+class PerformanceExportRequest(PerformanceCompareRequest):
+    """Select a small set of comparable results or their full workload."""
+    format: Literal['html', 'csv']
+    entire_workload: bool = False
+
+
+@router.post('/performance/export')
+def export_performance(body: PerformanceExportRequest, response: Response,
+                       session: SessionToken = Depends(require_auth)) -> dict:
+    """Return an offline report built entirely from publishable measurement fields."""
+    from vast_benchmark_report import html_report, csv_report
+    from vast_performance import PerformanceHistory
+    response.headers['Cache-Control'] = 'no-store'
+    history = PerformanceHistory(CloudQueue().store.root)
+    ids = body.ids
+    if body.entire_workload:
+        first = history.get(ids[0])
+        if not first or not first.get('fingerprint') or len(ids) != 1:
+            raise HTTPException(409, 'Choose one verified workload')
+        page = history.list_runs(200, 0, first['fingerprint'],
+                                 runtime=first.get('workload', {}).get('runtime','pb8'))
+        if page['total'] > 200:
+            raise HTTPException(409, 'More than 200 runs. Export a selection instead.')
+        ids = [row['id'] for row in page['runs']]
+    runs = [history.report_run(i) for i in ids]
+    if not runs or any(r is None for r in runs):
+        raise HTTPException(404, 'Performance run not found')
+    try:
+        return {'content': html_report([runs]) if body.format == 'html' else csv_report(runs)}
+    except ValueError as exc:
+        raise HTTPException(409, 'Select runs with the same verified workload') from exc
+
+
 @router.post('/performance/compare')
 def compare_performance(body: PerformanceCompareRequest, response: Response,
                         session: SessionToken = Depends(require_auth)) -> dict:
@@ -2033,7 +2078,7 @@ def compare_performance(body: PerformanceCompareRequest, response: Response,
     from vast_performance import PerformanceHistory
     response.headers['Cache-Control'] = 'no-store'
     history = PerformanceHistory(CloudQueue().store.root)
-    rows = [history.get(identifier) for identifier in body.ids]
+    rows = [history.report_run(identifier) for identifier in body.ids]
     if any(row is None for row in rows):
         raise HTTPException(status_code=404, detail='Performance run not found')
     if body.mode == 'hardware' and len(rows) > 1 and (not rows[0].get('fingerprint') or len({row.get('fingerprint') for row in rows}) != 1):

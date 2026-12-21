@@ -121,7 +121,7 @@ def test_preference_respects_limits_and_falls_back(queue, monkeypatch, bad):
     if bad.get('blocked'):
         queue.set_host_block(7, True)
     monkeypatch.setattr(queue, 'waiting', lambda: [{'workers': 1}])
-    offer = dict(num_gpus=1, gpu_name='RTX 5090', cuda_max_good=13, vram_gb=32,
+    offer = dict(num_gpus=1, gpu_name='RTX 5090', cuda_max_good=13, compute_cap=860, vram_gb=32,
                  ram_gb=64, cpu_cores=16, disk_gb=40, verified=True)
     preferred = dict(offer, id=2, machine_id=7, price_hour_usd=.4)
     preferred.update({key: value for key, value in bad.items() if key not in {'blocked', 'missing'}})

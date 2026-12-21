@@ -65,7 +65,7 @@
   }
   var watchGeneration = 0, stopped = false, listSignature = '', detailSignature = '', renderedLoop = '';
   var expandedEvidence = new Map();
-  var starting = false, formEdited = false, setupGeneration = 0, initialSetupRestored = false, optionsReady;
+  var starting = false, formEdited = false, setupGeneration = 0, listGeneration = 0, optionsReady, gpuRequest, sourceRequest, defaultsRequest;
   var jevEnabled=true;
   var uiError = '', uiErrorPanel = 'loops-config', definitions = [], editingName = '', editingRevision = null, editingQueue = '';
   var pollError = '', pollErrorPanel = 'loops-config', definitionsLoaded = false;
@@ -107,18 +107,22 @@
   }
   function executionAvailable() {
     var input = byId('execution'), option = Array.from(input.options).find(function (item) { return item.value === input.value; });
-    return Boolean(option && !option.disabled);
+    return Boolean(option && !option.disabled && (input.value !== 'gpu' || options.gpu_available));
   }
   function syncStart() { byId('start').disabled = starting || editorLoading || !byId('config').value || !executionAvailable(); if (byId('save')) byId('save').disabled = starting || editorLoading || !byId('config').value; }
   function syncDirection() { var both = byId('direction').value === 'both'; byId('long').disabled = byId('short').disabled = !both; byId('position-split').hidden = !both; }
   async function loadSettings(row) {
     var token = ++setupGeneration;
-    await optionsReady;
+    await ensureOptions();
     if (token !== setupGeneration) return false;
     var settings = row.settings, goals = settings.goals;jevEnabled=settings.jev_enabled!==false;
-    if (!options.configs.includes(settings.config_name)) { var option = element('option',settings.config_name + ' · snapshot'); option.value=settings.config_name; byId('config').appendChild(option); }
+    if (!Array.from(byId('config').options).some(function(item){return item.value===settings.config_name;})) { var option = element('option',settings.config_name + ' · snapshot'); option.value=settings.config_name; byId('config').appendChild(option); }
     byId('config').value = settings.config_name;
-    await loadOptions();
+    if (editorSource && sourceDefaults) {
+      options.config_defaults = sourceDefaults;
+      byId('execution').querySelector('[value="vast"]').disabled=!options.vast_connected;
+      resetGpuCheck();
+    } else if (!await loadOptions()) return false;
     if (token !== setupGeneration) return false;
     byId('execution').value = settings.execution;
     byId('direction').value = goals.direction || 'config';
@@ -149,12 +153,16 @@
     executionSummary();
     var shortened = Number(byId('hours').value) > Number(byId('hours').max);
     if (shortened) byId('hours').value = byId('hours').max;
-    if (settings.execution === 'vast') byId('parallel').value = Math.min(settings.parallel, options.vast.max_rentals);
+    if (settings.execution === 'vast' && options.vast) byId('parallel').value = Math.min(settings.parallel, options.vast.max_rentals);
     if (byId('run-mode').value === 'hours' && Number(byId('run-hours').value) > Number(byId('hours').value)) byId('run-hours').value = byId('hours').value;
     syncDirection(); syncRunLimit(); showConfigValues(); syncStart(); saveNavigation();
     formEdited = false; uiError = '';
     byId('setup-source').textContent = 'Source: ' + settings.config_name + (shortened ? ' · duration reduced to current rental limit' : '');
-    if (!executionAvailable()) uiError='The saved execution target is unavailable. Connect Vast.ai or choose an available execution target before queueing.';
+    if (settings.execution === 'gpu') checkGpu();
+    else if (!executionAvailable()) {
+      uiErrorPanel='loops-config';
+      uiError='The saved execution target is unavailable. Connect Vast.ai or choose an available execution target before queueing.';
+    }
     return true;
   }
   function defaultSettings(name, execution) {
@@ -163,34 +171,56 @@
   function editorLocation() {
     var url=new URL(location.href); if(editorVisible)url.searchParams.set('loop_edit',byId('name').value || 'new');else url.searchParams.delete('loop_edit');history.replaceState(null,'',url);
   }
+  function beginOpening() {
+    editorGeneration++;setupGeneration++;optionsGeneration++;
+    if(sourceRequest)sourceRequest.abort();
+    if(defaultsRequest)defaultsRequest.abort();
+    resetGpuCheck();
+    editorLoading=true;editorVisible=false;uiError='';
+    syncContext();syncStart();showMessages();
+    return editorGeneration;
+  }
+  function finishOpening() {
+    if(sourceRequest)sourceRequest.abort();
+    sourceRequest=null;editorLoading=false;syncStart();syncContext();showMessages();
+  }
   async function openDefinition(row, duplicate) {
     row=row&&definitions.find(function(item){return item.name===row.name;});if(!row)return;
-    var token=++editorGeneration, navigation=state.navigationSeq;editorLoading=true;editorVisible=false;syncContext();syncStart();
+    var token=beginOpening(), navigation=state.navigationSeq;
     try {
     closeReport(); editorSource={kind:'definition',id:row.name}; sourceDefaults=row.config_defaults;sourceDigest=row.bundle_digest || null;
     editingName=duplicate?'':row.name; editingRevision=duplicate?null:row.revision; editingQueue='';
     byId('name').value=duplicate?row.name+'_copy':row.name;
     var loaded=await loadSettings({settings:row.settings});if(!loaded||token!==editorGeneration||navigation!==state.navigationSeq)return;showEditor();saveDraft();
-    } finally {if(token===editorGeneration){editorLoading=false;syncStart();}}
+    } catch(exc) {
+      if(token===editorGeneration && navigation===state.navigationSeq) throw exc;
+    } finally {if(token===editorGeneration)finishOpening();}
   }
   function showEditor(activate) {
     editorVisible=true; byId('form').hidden=false; byId('config-list').hidden=true;
     byId('config').disabled=false;if(activate!==false)selectPanel('loops-config'); editorLocation(); renderWorkflow();scheduleStudyPreview();
   }
   async function newDefinition() {
-    var token=++editorGeneration,navigation=state.navigationSeq;editorLoading=true;editorVisible=false;syncContext();syncStart();
+    var token=beginOpening(), navigation=state.navigationSeq;
     try {
-    await optionsReady;closeReport();editingName='';editingRevision=null;editingQueue='';editorSource=null;sourceDefaults=null;sourceDigest=null;if(!options.configs.includes(byId('config').value))byId('config').value=options.configs[0]||'';await loadOptions();if(token!==editorGeneration||navigation!==state.navigationSeq)return;
+    await ensureOptions();if(token!==editorGeneration||navigation!==state.navigationSeq)return;closeReport();editingName='';editingRevision=null;editingQueue='';editorSource=null;sourceDefaults=null;sourceDigest=null;if(!options.configs.includes(byId('config').value))byId('config').value=options.configs[0]||'';
     byId('name').value='';var loaded=await loadSettings({settings:defaultSettings(byId('config').value || options.config_name)});if(!loaded||token!==editorGeneration||navigation!==state.navigationSeq)return;showEditor();saveDraft();byId('name').focus();
-    } finally {if(token===editorGeneration){editorLoading=false;syncStart();}}
+    } catch(exc) {
+      if(token===editorGeneration && navigation===state.navigationSeq) throw exc;
+    } finally {if(token===editorGeneration)finishOpening();}
   }
   async function createFromSource(source) {
-    var token=++editorGeneration,navigation=state.navigationSeq;editorLoading=true;editorVisible=false;syncContext();syncStart();
+    var token=beginOpening(), navigation=state.navigationSeq;
     try {
-    await optionsReady;var draft=await request('/sources',source);if(token!==editorGeneration||navigation!==state.navigationSeq)return;
+    var controller = sourceRequest = new AbortController();
+    var results = await Promise.all([ensureOptions(), editorRead('/sources',source,controller.signal,'starting snapshot')]);
+    if(token!==editorGeneration||navigation!==state.navigationSeq)return;
+    var draft = results[1];
     closeReport();editorSource=source;sourceDefaults=draft.config_defaults;sourceDigest=draft.bundle_digest || null;editingName='';editingRevision=null;editingQueue='';
     byId('name').value=draft.config_name+'_ai_loop';var values=draft.settings || defaultSettings(draft.config_name,draft.execution);if(!draft.settings)values.hours='';var loaded=await loadSettings({settings:values});if(!loaded||token!==editorGeneration||navigation!==state.navigationSeq)return;showEditor();saveDraft();byId('name').focus();return true;
-    } finally {if(token===editorGeneration){editorLoading=false;syncStart();}}
+    } catch(exc) {
+      if(token===editorGeneration && navigation===state.navigationSeq) throw exc;
+    } finally {if(token===editorGeneration)finishOpening();}
   }
   async function editRun(row) {
     if(!await createFromSource({kind:'run',id:row.id}))return;
@@ -223,14 +253,14 @@
     } finally{clearInterval(queueFeedbackTimer);queueFeedbackTimer=null;queueing=false;syncContext();}
   }
   async function saveDefinition(andQueue) {
-    if(starting)return; starting=true;syncStart();uiError='';
+    if(starting || editorLoading || !editorVisible || !byId('config').value || (andQueue && !executionAvailable()))return; starting=true;syncStart();uiError='';
     try {
       if(!byId('form').reportValidity())return;
       var name=byId('name').value.trim(), settings=body();delete settings.authorization;
       var saved=await request('/configs/'+encodeURIComponent(name),{settings:settings,source:editorSource || {kind:'config',id:settings.config_name},revision:name===editingName?editingRevision:null,queue_id:name===editingName && editingQueue?editingQueue:null,source_digest:sourceDigest},'PUT');
       definitions=[saved].concat(definitions.filter(function(row){return row.name!==saved.name;}));
       editingName=saved.name;editingRevision=saved.revision;editorSource={kind:'definition',id:saved.name};sourceDefaults=saved.config_defaults;sourceDigest=saved.bundle_digest || null;
-      selectedDefinitions=new Set([saved.name]); formEdited=false;editorVisible=false;workflow.draft=null;persistWorkflow();editorLocation();
+      resetGpuCheck();selectedDefinitions=new Set([saved.name]); formEdited=false;editorVisible=false;workflow.draft=null;persistWorkflow();editorLocation();
       if(andQueue)await queueDefinitions([saved.name]);else{byId('form').hidden=true;byId('config-list').hidden=false;renderWorkflow();}
     } catch(exc){error(exc);} finally{starting=false;syncStart();renderWorkflow();}
   }
@@ -269,18 +299,23 @@
     if(options.readOnly||!body&&(!method||method==='GET'))readRequests.set(controller,path);
     try {
       var response = await fetch(base + path, {signal:controller.signal,credentials: 'same-origin', cache: 'no-store', headers: body ? {'Content-Type': 'application/json'} : {}, method: method || (body ? 'POST' : 'GET'), body: body ? JSON.stringify(body) : undefined});
-      var data = await response.json();
+      var data;
+      try {data=await response.json();}
+      catch(parseError) {
+        if(response.ok || controller.signal.aborted)throw parseError;
+        data={detail:'Loop request failed (HTTP '+response.status+')'};
+      }
       if (!response.ok) {
         if(response.status===401){stopped=true;clearTimeout(timer);clearInterval(queueFeedbackTimer);queueFeedbackTimer=null;clearTimeout(queueFeedbackExpiry);queueFeedbackExpiry=null;watchGeneration++;generation++;cancelLoopReads();}
         var failure=new Error(typeof data.detail === 'string' ? data.detail : Array.isArray(data.detail) ? data.detail.map(function(item){return item.msg;}).join('; ') : data.detail && data.detail.message ? data.detail.message : 'Loop request failed');failure.status=response.status;failure.transient=[502,503,504].includes(response.status);throw failure;
       }
       return data;
-    } catch(exc) {if(expired){var failure=new Error('Loop request timed out. Please try again.');failure.transient=true;throw failure;}if(exc instanceof TypeError)exc.transient=true;throw exc;}
+    } catch(exc) {if(expired){var failure=new Error('Loop request timed out. Please try again.');failure.timedOut=true;failure.transient=true;throw failure;}if(exc instanceof TypeError)exc.transient=true;throw exc;}
     finally {clearTimeout(timeoutId);readRequests.delete(controller);if(external)external.removeEventListener('abort',abort);}
   }
   function showMessages(){
     var pending=queueFeedback&&queueFeedback.pending,elapsed=pending?Math.floor((performance.now()-queueFeedback.started)/1000):0;
-    [byId('message'),document.getElementById('loops-queue-message'),document.getElementById('loops-results-message'),document.getElementById('loops-knowledge-message')].forEach(function(node){if(node){var panel=node===byId('message')?'loops-config':node.id.replace('-message',''),failure=(panel===uiErrorPanel?uiError:'')||(panel===pollErrorPanel?pollError:''),feedback=queueFeedback&&['loops-config','loops-queue'].includes(panel)?queueFeedback.text+(pending?' · '+elapsed+'s':''):'';node.textContent=failure||feedback;node.className=failure?'loop-error':'muted-line';node.setAttribute('role',failure?'alert':'status');node.setAttribute('aria-live','polite');}});
+    [byId('message'),document.getElementById('loops-queue-message'),document.getElementById('loops-results-message'),document.getElementById('loops-knowledge-message')].forEach(function(node){if(node){var panel=node===byId('message')?'loops-config':node.id.replace('-message',''),failure=(panel===uiErrorPanel?uiError:'')||(panel===pollErrorPanel?pollError:''),feedback=queueFeedback&&['loops-config','loops-queue'].includes(panel)?queueFeedback.text+(pending?' · '+elapsed+'s':''):'';node.textContent=failure||feedback||(editorLoading && panel===state.panel?'Opening AI Loop…':'');node.className=failure?'loop-error':'muted-line';node.setAttribute('role',failure?'alert':'status');node.setAttribute('aria-live','polite');}});
     var control=byId('queue-config');if(control){control.textContent=pending?'Preparing… '+elapsed+'s':'Queue Selected';control.setAttribute('aria-busy',pending?'true':'false');}
   }
   function error(exc) { if(exc.name==='AbortError')return;uiErrorPanel=(window.state && state.panel)||'loops-config';uiError=exc.message || String(exc);showMessages(); }
@@ -459,26 +494,104 @@
     byId('positions').placeholder = 'From config: ' + range(values.total_positions);
     hint('positions', 'Config · ' + sides.map(function (side) { return names[side] + ': ' + range(values.positions[side]); }).join(' · '));
   }
-  async function loadOptions(listOnly) {
-    var token = ++optionsGeneration, navigation = savedNavigation(), config = byId('config').value || navigation.config_name;
-    var query=new URLSearchParams();if(listOnly)query.set('list_only','true');if(config)query.set('config_name',config);if(editorSource){query.set('source_kind',editorSource.kind);query.set('source_id',editorSource.id);}var value=await request('/options'+(query.size?'?'+query.toString():''));
-    if (token !== optionsGeneration) return;
-    if (listOnly && options.configs) {
-      options.configs = value.configs;
-      options.vast = value.vast;
-      options.vast_connected = value.vast_connected;
-      return;
+  async function editorRead(path, body, signal, stage) {
+    for (var attempt=0;attempt<2;attempt++) {
+      try {
+        return await request(path,body,null,{readOnly:true,signal:signal,timeout:stage==='GPU check'?120000:60000});
+      } catch(exc) {
+        if(exc.name==='AbortError' || stopped || signal && signal.aborted)throw exc;
+        if(!exc.transient || attempt || exc.timedOut) {
+          exc.message='AI Loop '+stage+': '+exc.message;
+          throw exc;
+        }
+      }
     }
-    options = value;
-    if(!editorSource)sourceDigest=value.bundle_digest || null;
-    if(value.missing_config)uiError='Starting config '+value.missing_config+' is no longer available. Choose a configuration.';
-    if (sourceDefaults) options.config_defaults=sourceDefaults;
-    var configNames=value.configs.slice();if(editorSource && config && !configNames.includes(config))configNames.push(config);
-    choices(byId('config'), configNames.map(function (id) { return {id: id}; }), config || value.config_name);
-    choices(byId('execution'), [{id: 'cpu', label: 'Local CPU'}, {id: 'gpu', label: 'Local GPU', disabled: !value.gpu_available}, {id: 'vast', label: 'Vast.ai', disabled: !value.vast_connected}], byId('execution').value || navigation.execution);
-    showConfigValues();
-    executionSummary();
+  }
+  function ensureOptions() {
+    if(options.configs)return Promise.resolve();
+    return optionsReady || refreshOptions();
+  }
+  function refreshOptions() {
+    var pending=loadOptions(true);
+    optionsReady=pending;
+    function clear(){if(optionsReady===pending)optionsReady=null;}
+    pending.then(clear,clear);
+    return pending;
+  }
+  function resetGpuCheck() {
+    if(gpuRequest)gpuRequest.abort();
+    gpuRequest=null;
+    options.gpu_available=false;
+    options.gpu_reason='Checking local GPU compatibility…';
+  }
+  async function checkGpu() {
+    resetGpuCheck();
     syncStart();
+    if(byId('execution').value!=='gpu' || !byId('config').value)return;
+    var controller=gpuRequest=new AbortController();
+    var source=editorSource || {kind:'config',id:byId('config').value};
+    var query=new URLSearchParams({probe_only:'true',source_kind:source.kind,source_id:source.id});
+    byId('resources').textContent=options.gpu_reason;
+    try {
+      var result=await editorRead('/options?'+query,null,controller.signal,'GPU check');
+      if(controller!==gpuRequest)return;
+      if(sourceDigest && result.bundle_digest!==sourceDigest)throw new Error('Starting snapshot changed. Reopen the loop before queueing.');
+      options.gpu_available=result.gpu_available===true;
+      options.gpu_reason=result.gpu_reason || 'Local GPU is unavailable.';
+    } catch(exc) {
+      if(controller!==gpuRequest || exc.name==='AbortError')return;
+      options.gpu_reason=exc.message;
+    } finally {
+      if(controller===gpuRequest) {
+        gpuRequest=null;
+        byId('resources').textContent=options.gpu_available?'Compatible local GPU':options.gpu_reason;
+        syncStart();
+      }
+    }
+  }
+  async function loadOptions(listOnly) {
+    var token=listOnly?++listGeneration:++optionsGeneration;
+    var navigation=savedNavigation(), config=byId('config').value || navigation.config_name;
+    var query=new URLSearchParams(),controller;
+    if(listOnly)query.set('list_only','true');
+    else {
+      if(defaultsRequest)defaultsRequest.abort();
+      controller=defaultsRequest=new AbortController();
+      resetGpuCheck();
+      query.set('skip_gpu','true');
+      if(config)query.set('config_name',config);
+      if(editorSource){query.set('source_kind',editorSource.kind);query.set('source_id',editorSource.id);}
+    }
+    var value;
+    try {
+      value=await editorRead('/options?'+query,null,controller && controller.signal,listOnly?'configuration list':'configuration defaults');
+    } catch(exc) {
+      if(listOnly && token!==listGeneration)return optionsReady;
+      if(!listOnly && token!==optionsGeneration)return false;
+      throw exc;
+    } finally {
+      if(controller && controller===defaultsRequest)defaultsRequest=null;
+    }
+    if(listOnly && token!==listGeneration)return optionsReady;
+    if(!listOnly && token!==optionsGeneration)return false;
+    if(!listOnly && value.missing_config)throw new Error('Starting config is no longer available. Choose a configuration.');
+    if (listOnly && options.configs) {
+      options.configs=value.configs;
+      options.vast=value.vast;
+      options.vast_connected=value.vast_connected;
+      options.scoring_study_supported=value.scoring_study_supported;
+      byId('execution').querySelector('[value="vast"]').disabled=!value.vast_connected;
+      syncStart();
+      return true;
+    }
+    options=value;
+    if(!listOnly && !editorSource)sourceDigest=value.bundle_digest || null;
+    var configNames=value.configs.slice();
+    if(editorSource && config && !configNames.includes(config))configNames.push(config);
+    choices(byId('config'), configNames.map(function (id) { return {id: id}; }), config || value.config_name);
+    choices(byId('execution'), [{id:'cpu',label:'Local CPU'}, {id:'gpu',label:'Local GPU'}, {id:'vast',label:'Vast.ai',disabled:!value.vast_connected}], byId('execution').value || navigation.execution);
+    showConfigValues();executionSummary();syncStart();
+    return true;
   }
   function syncRunLimit() {
     var mode = byId('run-mode'), cpu = byId('execution').value === 'cpu';
@@ -1512,7 +1625,9 @@
     ['queue','results'].forEach(function(panel){['observer_holdout','observer_full_range'].forEach(function(kind){byId(panel+'-compare-'+kind).disabled=currentRuns.length!==1||!hasEvaluationResults(run,kind);});});
     ['queue','results'].forEach(function(panel){var targets=rows.filter(function(row){return selectedRuns.has(row.id) && (panel==='results'?row.ended:!row.ended);});var node=byId(panel+'-delete');node.disabled=!targets.length||targets.some(function(row){return !row.deletable;});node.title=targets.some(function(row){return !row.deletable;})?'Stop the loop and wait for collection to finish before deleting it.':'';});
     ['start','pause','resume','stop'].forEach(function(action){var eligible=rows.filter(function(row){return selectedRuns.has(row.id) && (!['start','resume'].includes(action)||!row.summary_only) && (action==='start'?row.status==='queued':action==='pause'?['running','finishing','replacing_gpu'].includes(row.status):action==='resume'?row.status==='paused':!row.ended && row.status!=='stopping');});byId('queue-'+action).disabled=!eligible.length;});
-    document.querySelectorAll('[data-create-ai-loop]').forEach(function(button){button.disabled=!nativeSource(button.dataset.createAiLoop);});
+    document.querySelectorAll('[data-create-ai-loop]').forEach(function(button){button.disabled=editorLoading||!nativeSource(button.dataset.createAiLoop);
+      button.textContent=editorLoading?'Opening AI Loop…':'Create AI Loop';
+      button.setAttribute('aria-busy',String(editorLoading));});
     document.querySelectorAll('.ctx-actions [data-busy]').forEach(function(button){button.disabled=true;});byId('form').hidden=!editorVisible;byId('config-list').hidden=editorVisible;root.querySelector('.panel-toolbar').hidden=editorVisible;
   }
   function nativeSource(panel) {
@@ -1649,7 +1764,7 @@
     if(previous&&previous.panel===panel&&previous.navigation===navigation)return;
     if(previous)previous.controller.abort();
     var flight={panel:panel,navigation:navigation,controller:new AbortController()};auxiliaryFlights.set(path,flight);
-    request(path,null,null,{signal:flight.controller.signal}).then(function(value){
+    request(path,null,null,{signal:flight.controller.signal,timeout:path==='/configs'?60000:15000}).then(function(value){
       if(stopped||panel!==state.panel||navigation!==state.navigationSeq)return;
       apply(value);renderWorkflow();
     }).catch(function(exc){
@@ -1813,7 +1928,13 @@
     ['queue','results'].forEach(function(kind){side(kind,kind+'-edit','Edit Selected',function(){return editRun(rows.find(function(row){return selectedRuns.has(row.id) && (kind==='results'?row.ended:!row.ended);}));});side(kind,kind+'-delete','Delete Selected',function(){return deleteRuns(kind);}).classList.add('danger');});
     ['queue','results'].forEach(function(panel){['observer_holdout','observer_full_range'].forEach(function(kind){side(panel,panel+'-compare-'+kind,kind==='observer_holdout'?'Compare all Holdouts':'Compare all Full Time Ranges',function(){var run=rows.find(function(row){return selectedRuns.has(row.id)&&(panel==='results'?row.ended:!row.ended);});openEvaluationComparison(run,kind);});});});
     ['start','pause','resume','stop'].forEach(function(name){side('queue','queue-'+name,name[0].toUpperCase()+name.slice(1)+' Selected',async function(){for(var row of rows.filter(function(row){return selectedRuns.has(row.id);})) {if(name==='start'&&row.status!=='queued'||name==='pause'&&!['running','finishing','replacing_gpu'].includes(row.status)||name==='resume'&&row.status!=='paused'||name==='stop'&&(row.ended||row.status==='stopping'))continue;await action(row.id,name);}});});
-    ['configs','queue','results'].forEach(function(panel){var node=button(document.getElementById('ctx-'+panel),'Create AI Loop',function(){var source=nativeSource(panel);if(source)createFromSource(source).catch(error);});node.className='sb-btn info';node.dataset.createAiLoop=panel;node.disabled=true;});
+    ['configs','queue','results'].forEach(function(panel){var node=button(document.getElementById('ctx-'+panel),'Create AI Loop',function(){var source=nativeSource(panel);if(source && !editorLoading)createFromSource(source).catch(function(exc){
+      if(exc.name==='AbortError')return;
+      var status=document.getElementById('loop-open-error-'+panel);
+      status.textContent=exc.message;status.hidden=false;
+    });});node.className='sb-btn info';node.dataset.createAiLoop=panel;node.disabled=true;
+      var status=element('p','','loop-error');status.id='loop-open-error-'+panel;status.hidden=true;
+      status.setAttribute('role','alert');node.after(status);node.addEventListener('click',function(){status.hidden=true;});});
     root.appendChild(element('div')).id='loop-config-list';
     var form = element('form', undefined, 'loop-form editor-shell'); root.appendChild(form);form.id='loop-form';form.hidden=true;
     var setup = section(form, 'Starting configuration');
@@ -1891,27 +2012,35 @@
     field(row,'ai-confirm','Confirm paid decision limits','checkbox',undefined,undefined,4);
 
     var startBar = element('div', undefined, 'loop-start-bar'); form.appendChild(startBar);
-    startBar.appendChild(element('span','Queue authorizes automatic config changes, jobs and AI usage.','muted-line'));var save=button(startBar,'Save',function(){saveDefinition(false);});save.id='loop-save';var cancel=button(startBar,'Cancel',function(){editorVisible=false;workflow.draft=null;persistWorkflow();editorLocation();renderWorkflow();});
+    startBar.appendChild(element('span','Queue authorizes automatic config changes, jobs and AI usage.','muted-line'));var save=button(startBar,'Save',function(){saveDefinition(false);});save.id='loop-save';var cancel=button(startBar,'Cancel',function(){editorGeneration++;optionsGeneration++;editorLoading=false;resetGpuCheck();if(defaultsRequest)defaultsRequest.abort();editorVisible=false;workflow.draft=null;persistWorkflow();editorLocation();renderWorkflow();});
     var start = element('button','Save & Queue','btn primary'); start.id = 'loop-start'; start.type = 'submit'; startBar.appendChild(start);
     var loopMessage=element('p', '', 'loop-error');loopMessage.id='loop-message';root.insertBefore(loopMessage,root.firstChild);
     makeReportDialog();
     form.addEventListener('submit', function (event) { event.preventDefault(); saveDefinition(true); });
     ['input','change'].forEach(function (event) { form.addEventListener(event, function () { formEdited = true; setupGeneration++; saveNavigation();saveDraft();byId('setup-source').textContent='Edited';scheduleStudyPreview(); }); });
-    byId('config').addEventListener('change', function () { editorSource=null;sourceDefaults=null;sourceDigest=null;loadOptions().then(saveDraft).catch(error); });
+    byId('config').addEventListener('change', function () { editorSource=null;sourceDefaults=null;sourceDigest=null;
+      var generation=editorGeneration;
+      editorLoading=true;uiError='';options.config_defaults=null;showConfigValues();syncStart();showMessages();
+      loadOptions().then(function(loaded){
+        if(!loaded || generation!==editorGeneration)return;
+        editorLoading=false;checkGpu();saveDraft();showMessages();
+      }).catch(function(exc){if(generation===editorGeneration && exc.name!=='AbortError'){editorLoading=false;byId('config').value='';syncStart();error(exc);}});
+     });
     byId('coins').addEventListener('input', showConfigValues); byId('positions').addEventListener('input', showConfigValues);
-    window.addEventListener('pbgui:ai-action-completed', function () { if (isLoopPanel()) loadOptions(true).catch(error); });
+    window.addEventListener('pbgui:ai-action-completed', function () { if (isLoopPanel()) refreshOptions().catch(error); });
     direction.addEventListener('change', syncDirection); syncDirection();
     byId('hours').addEventListener('input', function () { hoursEdited = true; syncRunLimit(); });
     runMode.addEventListener('change', syncRunLimit); syncRunLimit();
-    byId('execution').addEventListener('change', function () { executionSummary(); if (this.value === 'vast' && Number(byId('hours').value) > Number(byId('hours').max)) byId('hours').value = byId('hours').max; syncRunLimit(); syncStart(); });
+    byId('execution').addEventListener('change', function () { checkGpu();executionSummary(); if (this.value === 'vast' && Number(byId('hours').value) > Number(byId('hours').max)) byId('hours').value = byId('hours').max; syncRunLimit(); syncStart(); });
     selected = new URL(location.href).searchParams.get('loop_id') || workflow.selected || '';selectedDefinitions=new Set(workflow.config_selection||[]);selectedRuns=new Set(workflow.run_selection|| (selected?[selected]:[]));expanded=new Set(workflow.expanded||[]);syncContext();
     var reportUrl=new URL(location.href);reportView=['cycle','initial','run'].includes(reportUrl.searchParams.get('loop_view'))?reportUrl.searchParams.get('loop_view'):'';reportRound=/^\d{1,4}$/.test(reportUrl.searchParams.get('loop_cycle')||'')?Number(reportUrl.searchParams.get('loop_cycle')):0;reportTab=Object.keys(tabNames).includes(reportUrl.searchParams.get('loop_tab'))?reportUrl.searchParams.get('loop_tab'):'overview';diffOperation=/^[0-9a-f]{32}$/.test(reportUrl.searchParams.get('loop_variant')||'')?reportUrl.searchParams.get('loop_variant'):'';diffBaseline=/^(initial|[0-9a-f]{32})$/.test(reportUrl.searchParams.get('loop_compare')||'')?reportUrl.searchParams.get('loop_compare'):'';
-    document.addEventListener('visibilitychange', function () { if (!document.hidden) { auxiliaryBlocked.clear();if (isLoopPanel()) loadOptions(true).catch(error); watch(); } }); window.addEventListener('hashchange', function () { if (isLoopPanel()) { loadOptions(true).catch(error); watch(); } });
-    window.addEventListener('pagehide', function (event) { saveLoopScroll();cancelLoopReads();clearInterval(queueFeedbackTimer);queueFeedbackTimer=null;clearTimeout(queueFeedbackExpiry);queueFeedbackExpiry=null;clearInterval(continuationTimer);continuationTimer=null;recoveryActions.clear();if(reportWindow){if(event.persisted)reportWindow.cancel();else reportWindow.dispose();} stopped = true; if(rentalBillingRequest)rentalBillingRequest.abort();rentalBillingChecked=0;resetDiff();reportSignature=''; clearTimeout(timer); watchGeneration++; generation++; optionsGeneration++; });
-    window.addEventListener('pageshow', function (event) { if (event.persisted) { stopped = false;if(queueFeedback&&queueFeedback.pending)setQueueFeedback(queueFeedback.text,true);else setQueueFeedback('',false);if(continuing&&continuationTick){clearInterval(continuationTimer);continuationTimer=setInterval(continuationTick,1000);}updateRecoveryFeedback();loopRenderStarted=performance.now();pollAgain=!!pollFlight;optionsReady=loadOptions(true);optionsReady.catch(error);watch(); } });
-    optionsReady = loadOptions(true);
-    optionsReady.then(async function(){
-      if(workflow.draft && new URL(location.href).searchParams.has('loop_edit')){var draft=workflow.draft;editorSource=draft.source;sourceDefaults=draft.defaults;sourceDigest=draft.digest || null;editingName=draft.editing_name;editingRevision=draft.revision;editingQueue=draft.queue_id||'';byId('name').value=draft.name;await loadSettings({settings:draft.settings});showEditor(false);}
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) { auxiliaryBlocked.clear();if (isLoopPanel()) refreshOptions().catch(error); watch(); } }); window.addEventListener('hashchange', function () { if (isLoopPanel()) { refreshOptions().catch(error); watch(); } });
+    window.addEventListener('pagehide', function (event) { saveLoopScroll();editorGeneration++;setupGeneration++;listGeneration++;optionsReady=null;editorLoading=false;resetGpuCheck();cancelLoopReads();clearInterval(queueFeedbackTimer);queueFeedbackTimer=null;clearTimeout(queueFeedbackExpiry);queueFeedbackExpiry=null;clearInterval(continuationTimer);continuationTimer=null;recoveryActions.clear();if(reportWindow){if(event.persisted)reportWindow.cancel();else reportWindow.dispose();} stopped = true; if(rentalBillingRequest)rentalBillingRequest.abort();rentalBillingChecked=0;resetDiff();reportSignature=''; clearTimeout(timer); watchGeneration++; generation++; optionsGeneration++; });
+    window.addEventListener('pageshow', function (event) { if (event.persisted) { stopped = false;if(queueFeedback&&queueFeedback.pending)setQueueFeedback(queueFeedback.text,true);else setQueueFeedback('',false);if(continuing&&continuationTick){clearInterval(continuationTimer);continuationTimer=setInterval(continuationTick,1000);}updateRecoveryFeedback();loopRenderStarted=performance.now();pollAgain=!!pollFlight;refreshOptions().catch(error);if(editorVisible)checkGpu();watch(); } });
+    var mountGeneration=editorGeneration;
+    refreshOptions().then(async function(){
+      if(mountGeneration!==editorGeneration || stopped)return;
+      if(workflow.draft && new URL(location.href).searchParams.has('loop_edit')){var draft=workflow.draft;editorSource=draft.source;sourceDefaults=draft.defaults;sourceDigest=draft.digest || null;editingName=draft.editing_name;editingRevision=draft.revision;editingQueue=draft.queue_id||'';byId('name').value=draft.name;if(await loadSettings({settings:draft.settings}) && mountGeneration===editorGeneration)showEditor(false);}
     }).catch(error);watch();
     function finishSelection(){document.querySelectorAll('[data-selecting]').forEach(function(table){delete table.dataset.selecting;delete table._loop_range;});persistWorkflow();syncContext();}
     document.addEventListener('pointerup',finishSelection);document.addEventListener('pointercancel',finishSelection);window.addEventListener('blur',finishSelection);

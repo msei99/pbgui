@@ -413,6 +413,8 @@ def _stop(job):
                 _, remaining = psutil.wait_procs(alive, timeout=2)
                 if remaining:
                     raise HTTPException(409, 'PB9 process has not stopped; its slot stays reserved')
+                from pb9_candle_snapshot import cleanup_after_stop
+                cleanup_after_stop(Path(PBGDIR) / 'data')
             except (psutil.NoSuchProcess, psutil.ZombieProcess):
                 pass
             # A natural completion between verification and signal keeps its result.
@@ -451,9 +453,11 @@ def _start(job, cancel, automatic=False, *, loop_id=None):
         # to the configured bot installation and are reused across both tools.
         work = Path(paths['pb9dir']).resolve()
         try:
-            require_cached_market_metadata(work, _read(snapshot))
+            require_cached_market_metadata(work, _read(snapshot), Path(PBGDIR) / 'data' / 'coindata')
         except (OSError, ValueError) as exc:
-            _log(SERVICE, 'PB9 offline metadata preflight failed', level='WARNING')
+            # The automatic worker already logs each distinct deferral once per job.
+            if not automatic:
+                _log(SERVICE, f'PB9 offline metadata preflight failed for {job}: {exc}', level='WARNING')
             raise HTTPException(409, str(exc)) from None
         process = None
         unit_started = False
@@ -1381,6 +1385,11 @@ class BacktestV9Worker(BacktestQueueWorker):
     async def _loop(self):
         """Retry transient controller failures while retaining durable queue state."""
         try:
+            from pb9_candle_snapshot import cleanup
+            try:
+                await self.run_sync(cleanup, Path(PBGDIR) / 'data')
+            except Exception as exc:
+                _log(SERVICE, f'PB9 snapshot recovery failed: {type(exc).__name__}', level='ERROR')
             while self._running:
                 try:
                     await self._cycle()

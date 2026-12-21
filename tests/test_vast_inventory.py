@@ -412,7 +412,7 @@ def test_store_and_queue_start_never_rent_from_partial_inventory(inventory, monk
     freeze_test_proof(queue.store, healthy)
     queue.update(worker_id=None)
     offer = {'id': 42, 'machine_id': 1, 'price_hour_usd': .1,
-             'cpu_cores': 4, 'cuda_max_good': 13, 'disk_gb': 40}
+             'cpu_cores': 4, 'cuda_max_good': 13, 'compute_cap': 860, 'disk_gb': 40}
     with pytest.raises(IncompleteJobStore):
         queue.store.start(healthy, offer, 1, 1)
     with pytest.raises(IncompleteJobStore):

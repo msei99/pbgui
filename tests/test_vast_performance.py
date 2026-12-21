@@ -503,3 +503,128 @@ def test_legacy_history_estimate_uses_retained_snapshot(bundle):
     assert history.list_runs()['runs'][0]['workload']['estimated_coin_candles'] == 32 * 1440
     (store.directory(row['id']) / 'input/optimize.json').unlink()
     assert history.get(row['id'])['workload']['estimated_coin_candles'] is None
+
+
+def test_pb9_retained_block_comparison_survives_removal(bundle, monkeypatch, tmp_path):
+    """Preserve the comparison, price and last hardware sample independently of live jobs."""
+    store, row, _ = _native_bundle(bundle, monkeypatch)
+    identifier = row['id']
+    intent = store.read(identifier, 'intent.json')
+    write_json(store.directory(identifier) / 'intent.json', dict(intent, bundle_sha256='a'*64, pb8_revision='native'))
+    row = store.update(identifier, status='running', started_at=10, runtime_metrics={
+        'gpu_power_watts': 112, 'gpu_clock_mhz': 1375, 'sampled_at': 12, 'available': True,
+        'gpu_temperature_c': 55, 'sw_power_cap': True})
+    logs = tmp_path / 'logs'
+    logs.mkdir(exist_ok=True)
+    (logs / ('vast_' + identifier + '.log')).write_text(
+        '2026-01-01T00:01:00Z INFO GPU cohort | gen=0 phase=seeds status=complete | attempts=128 wall_s=60\n'
+        '2026-01-01T00:01:00Z INFO GPU optimizer progress | gen=1 phase=generation | completed=128 screened=0 run_elapsed=1m00s\n')
+    history = performance.PerformanceHistory(store.root)
+    performance.collect_run(store, history, row, logs)
+    row = store.update(identifier, status='completed')
+    performance.collect_run(store, history, row, logs)
+    store.directory(identifier).rename(tmp_path / 'archived')
+    retained = performance.PerformanceHistory(store.root).list_runs(runtime='pb9')['runs'][0]
+    assert retained['throughput']['comparison']['blocks'][0]['rate'] == 128
+    assert retained['throughput']['exact_per_minute'] == 128
+    assert len(retained['throughput']['comparison']['workload']) == 64
+    assert retained['hardware']['price_hour_usd'] == .5
+    assert retained['runtime_metrics']['gpu_power_watts'] == 112
+    assert retained['runtime_metrics']['gpu_temperature_c'] == 55
+    assert retained['gpu_summary']['gpu_clock_mhz'] == 1375
+    assert retained['gpu_summary']['gpu_power_watts_count'] == 1
+    assert retained['gpu_summary']['sw_power_cap'] is True
+
+
+def test_compact_manifest_identity(bundle, monkeypatch):
+    """Bound a stripped snapshot to its saved manifest, launch settings and worker."""
+    store, row, path = _native_bundle(bundle, monkeypatch)
+    folder = path.parent
+    (folder / 'ohlcv').rename(folder / 'offline')
+    manifest = store.read(row['id'], 'input/manifest.json')
+    manifest['files'].append({'path':'launch_options.json', 'bytes':2, 'sha256':'d'*64})
+    write_json(folder / 'manifest.json', manifest)
+    intent = {'manifest_sha256':hashlib.sha256((folder/'manifest.json').read_bytes()).hexdigest(),
+              'history_multiplier':1}
+    write_json(folder.parent/'intent.json', intent)
+    first = performance.workload_metadata(store, row, IMAGE)
+    assert first['fingerprint'] and first['data_files'] == 1
+    assert first['exported_candles'] is None
+    write_json(folder.parent/'intent.json', dict(intent,history_multiplier=4))
+    assert performance.workload_metadata(store, row, IMAGE)['fingerprint'] != first['fingerprint']
+    write_json(folder.parent/'intent.json', dict(intent,manifest_sha256='a'*64))
+    assert performance.workload_metadata(store, row, IMAGE)['fingerprint'] is None
+
+
+def test_numeric_archive_and_public_report(tmp_path):
+    """Overlapping log tails cannot duplicate events or expose private fields."""
+    from vast_benchmark_report import html_report, csv_report
+    from vast_measurements import observations
+    history = performance.PerformanceHistory(tmp_path)
+    identifier = 'a'*32
+    tail = [b'PBGUI_GPU_V2 {"kind":"hardware","ts_ms":1000,"sm_mhz":2100,"watts":90,"temp_c":47,"device_id":123,"secret":"private"}',
+            b'2026-12-21T09:15:10Z INFO GPU auto-tune trial | batch=2048 reason=private',
+            b'2026-12-21T09:15:12Z INFO GPU auto-tune plateau | batch=2048 ceiling=8192',
+            b'PBGUI_GPU_V2 {"kind":"bad","ts_ms":1000,"watts":0}',
+            b'PBGUI_GPU_V2 {invalid']
+    events = list(observations(tail))
+    assert len(events)==3 and 'private' not in str(events) and 'device_id' not in str(events)
+    for _ in range(2):
+        history.record(dict(id=identifier, captured_at=123, config_name='private', hardware={
+            'gpu_name':'=HYPERLINK("private")','machine_id':987654321,'price_hour_usd':0.12},
+            workload={'fingerprint':'f'*64,'runtime':'pb9'},status='completed'),
+            [{'sampled_at':100,'proxy_total':0,'exact_total':0},
+             {'sampled_at':160,'proxy_total':100,'exact_total':100}],events=events)
+    run=history.report_run(identifier)
+    assert run['observations']==dict(mhz=2100,watts=90,temp=47,trials=1,plateaus=1,plateau_batches=[2048])
+    for output in (html_report([[run]]),csv_report([run])):
+        assert '0.02000' in output and '2100' in output
+        assert all(x not in output for x in ('private','987654321',identifier,'HYPERLINK','<script'))
+    with pytest.raises(ValueError):
+        html_report([[run,dict(run,fingerprint='b'*64)]])
+
+
+def test_structured_pb9_headers(tmp_path):
+    """Read native record-array headers without loading or executing array contents."""
+    path = tmp_path / 'candles.npz'
+    fields = [('ts','<i8')] + [(name,'<f4') for name in ('o','h','l','c','bv')]
+    np.savez_compressed(path, candles=np.zeros(1440, dtype=fields))
+    assert performance.candle_rows(path) == 1440
+    np.savez_compressed(path, candles=np.zeros(1, dtype=[('ts','O')]))
+    with pytest.raises(ValueError):
+        performance.candle_rows(path)
+
+
+def test_final_history_backfills_dropped_tail(bundle):
+    """Merge the full final series once even when a live sample was already present."""
+    from vast_measurements import observations
+    store, create = bundle
+    row = create()
+    job = row['id']
+    history = performance.PerformanceHistory(store.root)
+    folder = ensure_private_directory(store.directory(job) / 'final-results')
+    line = b'2026-12-21T09:15:10Z INFO GPU auto-tune trial | batch=2048\n'
+    (folder/'optimizer.log').write_bytes(line+b'PBGUI_GPU_V2 {"kind":"hardware","ts_ms":42,"watts":140}\n')
+    history.record(dict(row,captured_at=12,workload={},hardware={}),[],events=observations([line]))
+    history.complete_series(store,job)
+    history.complete_series(store,job)
+    result = history.report_run(job)['observations']
+    assert result['trials']==1 and result['watts']==140
+
+
+def test_geometry_probe_archive(tmp_path):
+    """Only retain numeric block measurements in both result and performance archives."""
+    from vast_measurements import observations
+    from vast_transfer import _retain_gpu_series
+
+    root = tmp_path / 'optimize_results' / 'one'
+    root.mkdir(parents=True)
+    line = (b'PBGUI_GPU_V2 {"kind":"geometry","ts_ms":1234,"selected":16,"default":8,'
+            b'"verified":1,"ms_8":20.5,"ms_16":17,"device_id":54,"private":"text",'
+            b'"ms_64":null,"ms_4":-1,"ms_32":true,"watts":12}\n')
+    (tmp_path / 'optimizer.log').write_bytes(line)
+    _retain_gpu_series(tmp_path, lambda: None)
+    expected = dict(selected=16, default=8, verified=1, ms_8=20.5, ms_16=17)
+    assert json.loads((root / '.pbgui_gpu_v2.jsonl').read_text()) == dict(kind='geometry', ts_ms=1234, **expected)
+    [(kind, stamp, data)] = observations([line])
+    assert (kind, stamp, json.loads(data)) == ('geometry', 1234, expected)

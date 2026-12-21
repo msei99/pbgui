@@ -417,7 +417,7 @@ def test_invalid_proof_blocks_callers(preparation, monkeypatch, fault):
     p.store.update(row['id'], status='ready')
     monkeypatch.setattr('vast_jobs.services_available', lambda: True)
     with pytest.raises(VastError):
-        p.store.start(row['id'], dict(id=1, price_hour_usd=.1, cuda_max_good=13, disk_gb=40, cpu_cores=8), 1, 1)
+        p.store.start(row['id'], dict(id=1, price_hour_usd=.1, cuda_max_good=13, compute_cap=860, disk_gb=40, cpu_cores=8), 1, 1)
     with pytest.raises(VastError):
         p.store.create_calibration(row['id'], configurable_calibration_plan(4096, 512, 8192, .03))
     with pytest.raises(VastError):
@@ -522,7 +522,7 @@ def test_expired_frozen_metadata_is_rejected_by_direct_start(preparation, monkey
         integrity.require_manifest_proof(p.store, row['id'])
     monkeypatch.setattr('vast_jobs.services_available', lambda: True)
     with pytest.raises(VastError, match='expired'):
-        p.store.start(row['id'], dict(id=1, price_hour_usd=.1, cuda_max_good=13, disk_gb=40, cpu_cores=8), 1, 1)
+        p.store.start(row['id'], dict(id=1, price_hour_usd=.1, cuda_max_good=13, compute_cap=860, disk_gb=40, cpu_cores=8), 1, 1)
     assert p.store.read(row['id'])['rental_state'] == 'none'
 
 

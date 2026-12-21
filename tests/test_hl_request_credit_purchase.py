@@ -37,6 +37,7 @@ def _install_fakes(monkeypatch, response=None, failure=None):
     monkeypatch.setattr(vps_manager, "_append_hl_rate_limit_sample", lambda *args: calls.append(("sample", args)))
     monkeypatch.setattr(vps_manager, "_read_hl_rate_limit_now", lambda address: (100, 10000))
     monkeypatch.setattr(vps_manager, "_hl_rate_limit_accounts", {})
+    monkeypatch.setattr(vps_manager, "_hl_live_changes", lambda *args: {})
 
     class FakeExchange:
         """Capture the requested credits without exchange traffic."""

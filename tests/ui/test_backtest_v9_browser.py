@@ -56,7 +56,11 @@ def backtest():
             elif path == '/api/v9/tags':
                 route.fulfill(json={'tags':['defi']})
             elif path == '/api/v9/coins/filter':
-                route.fulfill(json={'approved':['HYPE'],'ignored':['BTC']})
+                if 'short_age_days=50' in route.request.url:
+                    route.fulfill(json={'approved':[], 'ignored':['HYPE','BTC'],
+                                        'approved_short':['HYPE'], 'ignored_short':['BTC']})
+                else:
+                    route.fulfill(json={'approved':['HYPE'],'ignored':['BTC']})
             elif path == '/api/v9/draft':
                 state.run_drafts.append(route.request.post_data_json)
                 route.fulfill(json={'draft_id':'native-run-draft'})
@@ -521,14 +525,24 @@ def test_readiness_ignores_response_from_older_native_inputs(backtest):
     assert backtest.preflight_requests[-1]['config']['backtest']['starting_balance']==4800
 
 
+def assert_calendar_centered(page):
+    """The end button stays inside the input when lookup feedback stretches the grid row."""
+    field = page.locator('#cfg-end-date').bounding_box()
+    icon = page.locator('[data-dp="cfg-end-date"]').bounding_box()
+    assert abs(icon['y'] + icon['height'] / 2 - field['y'] - field['height'] / 2) <= 1
+    assert field['x'] <= icon['x'] <= field['x'] + field['width'] - icon['width']
+
+
 def test_native_first_and_all_use_current_config_and_keep_sparse_sides(backtest):
     """The existing date controls call PB9, never a PB8 planning endpoint."""
     page=backtest.page
     expect(page.locator('#cfg-name')).to_have_value('fixture')
     page.locator('[aria-label="Set earliest OHLCV start date"]').click()
     expect(page.locator('#cfg-start-date')).to_have_value('2025-01-05')
+    assert_calendar_centered(page)
     page.locator('[aria-label="Set common OHLCV start date"]').click()
     expect(page.locator('#cfg-start-date')).to_have_value('2025-02-01')
+    assert_calendar_centered(page)
     assert len(backtest.lookups)==2
     assert backtest.lookups[0]['config']['bot']['long']=={'enabled':True}
     assert backtest.lookups[0]['config']['config_version']=='v9.0.0'
@@ -546,6 +560,7 @@ def test_native_date_lookup_stop_and_changed_input_guard(backtest):
     backtest.hold_lookup=True
     page.locator('[aria-label="Set earliest OHLCV start date"]').click()
     expect(page.locator('#cfg-ohlcv-start-progress')).to_be_visible()
+    assert_calendar_centered(page)
     original=page.locator('#cfg-start-date').input_value()
     page.locator('#cfg-starting-balance').fill('5200')
     backtest.hold_lookup=False
@@ -1659,3 +1674,45 @@ def test_pb9_ai_variant_comparison(backtest):
     page.reload()
     expect(page.locator('#compare-chart-div .legendtext')).to_have_count(4)
     assert backtest.errors == [] and backtest.unexpected == []
+
+
+def test_apply_filters_coin_age(backtest):
+    """The native editor submits both ages and applies the distinct results."""
+    page = backtest.page
+    page.locator('#cfg-min-age-long').fill('1000')
+    page.locator('#cfg-min-age-short').fill('50')
+    with page.expect_request('**/coins/filter?*') as sent:
+        page.locator('#sidebar-editor button[onclick="cfgApplyFilters()"]').click()
+    assert 'minimum_coin_age_days=1000' in sent.value.url
+    assert 'short_age_days=50' in sent.value.url
+    assert 'end_date=' in sent.value.url
+    expect(page.locator('#ms-cfg-ign-long')).to_contain_text('HYPE')
+    expect(page.locator('#ms-cfg-app-short')).to_contain_text('HYPE')
+
+
+def test_pb9_coin_override_wallet_limits(backtest):
+    """Backtest preserves native limits and applies conditional HSL permissions."""
+    page = backtest.page
+    backtest.config['coin_overrides'] = {'BTC': {'bot': {
+        'long': {'wallet_exposure_limit_ratio': 0.25, 'risk': {'hsl': {'enabled': False}}},
+        'short': {'wallet_exposure_limit_ratio': 0.5}}}}
+    page.reload()
+    expect(page.locator('#cfg-name')).to_have_value('fixture')
+    page.evaluate("coinOvEdit('BTC')")
+    container = page.locator('#coin-overrides-container')
+    expect(container).not_to_contain_text('Unsupported inline')
+    assert page.evaluate("_covState.allowedParams.bot.long.wallet_exposure_limit_ratio.type") == 'number'
+    assert page.evaluate("_covState.allowedParams.live['account.leverage'].type") == 'number'
+    assert page.evaluate("!_covState.allowedParams.bot.long['risk.total_wallet_exposure_limit_ratio']")
+    page.locator('#cfg-hsl-scope').select_option(label='portfolio')
+    expect(container).to_contain_text('Unsupported inline')
+    expect(container).to_contain_text('bot.long.risk.hsl.enabled')
+    page.locator('#cfg-hsl-scope').select_option(label='coin')
+    expect(container).not_to_contain_text('Unsupported inline')
+    page.evaluate("document.getElementById('cov-bot-short-wallet_exposure_limit_ratio').value='0.125'")
+    page.locator('#sidebar-editor button[onclick="saveAndQueue()"]').click()
+    page.wait_for_function('currentPanel === "queue"')
+    saved = backtest.queued[0]['config']['coin_overrides']['BTC']['bot']
+    assert saved['long'] == backtest.config['coin_overrides']['BTC']['bot']['long']
+    assert saved['short'] == {'wallet_exposure_limit_ratio': 0.125}
+    assert not backtest.errors

@@ -2080,3 +2080,65 @@ def test_selected_scoring_confirmations_review_restore_and_queue(loop_sort_brows
     assert run==original
     assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
     assert not errors,errors
+
+
+@pytest.mark.parametrize('loop_sort_browser', ['v8', 'v9'], indirect=True)
+def test_loop_starter_recovers_and_opens_before_gpu_probe(loop_sort_browser):
+    """An unavailable list or source cannot poison the next click or block editing on GPU."""
+    page, _, _, _ = loop_sort_browser
+    runtime = 'v9' if 'optimize-v9' in page.url else 'v8'
+    base = '**/api/optimize-' + runtime + '/loops/'
+    lists, probes, sources = [], [], []
+    defaults = {'coins': {}, 'positions': {}, 'direction': 'long', 'iters': 100}
+
+    def options(route):
+        """Fail the first page initialization and hold the independent GPU read."""
+        query = parse_qs(urlparse(route.request.url).query)
+        if 'probe_only' in query:
+            probes.append(route)
+            return
+        assert 'list_only' in query
+        lists.append(query)
+        if len(lists) == 1:
+            route.fulfill(status=422, json={'detail': 'Initial list failed'})
+            return
+        route.fulfill(json={'configs': ['fixture'], 'config_name': 'fixture', 'vast_connected': False,
+                            'vast': {'hours': 12, 'max_rentals': 1}})
+
+    def snapshot(route):
+        """A permanent error is visible on the starter and a transient one retries once."""
+        sources.append(route.request.post_data_json)
+        if len(sources) <= 2:
+            route.fulfill(status=422 if len(sources) == 1 else 503, json={'detail': 'Snapshot unavailable'})
+            return
+        route.fulfill(json={'config_name': 'fixture', 'config_defaults': defaults,
+                            'bundle_digest': 'a' * 64, 'execution': 'gpu'})
+
+    page.route(base + 'options*', options)
+    page.route(base + 'sources', snapshot)
+    page.route('**/api/optimize-' + runtime + '/configs*', lambda route: route.fulfill(
+        json={'configs': [{'name': 'fixture', 'exchange': 'binance', 'modified': '2026-10-01'}]}))
+    page.reload()
+    page.wait_for_function("performance.getEntriesByType('resource').some(e=>e.name.includes('/loops/options?') && e.responseEnd>0)")
+    assert lists
+    page.locator('#configs-tbody tr[data-name="fixture"]').click()
+    button = page.locator('[data-create-ai-loop="configs"]')
+    button.click()
+    page.wait_for_function("document.querySelector('#loop-open-error-configs').textContent.includes('Snapshot unavailable')")
+    assert page.locator('#loop-open-error-configs').is_visible()
+    button.click()
+    page.wait_for_function("!document.querySelector('#loop-form').hidden")
+    assert len(sources) == 3 and len(probes) == 1
+    assert page.locator('#loop-start').is_disabled()
+    assert not page.locator('#loop-save').is_disabled()
+    page.locator('#loop-name').fill('Edited while waiting')
+    page.locator('#loop-execution').select_option('cpu')
+    assert not page.locator('#loop-start').is_disabled()
+    probes[0].fulfill(json={'gpu_available': False, 'gpu_reason': 'Obsolete GPU result', 'bundle_digest': 'a' * 64})
+    page.wait_for_function("document.querySelector('#loop-execution').value==='cpu'")
+    assert page.locator('#loop-name').input_value() == 'Edited while waiting'
+    assert 'Obsolete' not in page.locator('#loop-resources').inner_text()
+    page.locator('#loop-execution').select_option('gpu')
+    page.wait_for_function("document.querySelector('#loop-start').disabled")
+    probes[-1].fulfill(json={'gpu_available': True, 'bundle_digest': 'a' * 64})
+    page.wait_for_function("!document.querySelector('#loop-start').disabled")

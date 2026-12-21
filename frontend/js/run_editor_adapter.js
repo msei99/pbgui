@@ -66,7 +66,7 @@
     { id: 'additional', host: 'settings', title: 'Additional Parameters', additional: true, prefix: [] }
   ];
   var V9_UNSAFE_SEGMENTS = ['__proto__', 'constructor', 'prototype'];
-  var V9_NO_COIN_OVERRIDE = /^(never|none|no|false|forbidden|disabled|unsupported)$/i;
+
 
   /* PB9 edits the native source document. bot.long/bot.short stay sparse:
    * a side value is written only once the user edits it or marks it explicit;
@@ -518,28 +518,6 @@
       });
     }
 
-    function coinOverrideType(field) {
-      var types = field.types;
-      if (types.indexOf('array') >= 0 || types.indexOf('object') >= 0) return 'json';
-      if (types.length === 1 && types[0] === 'boolean') return 'boolean';
-      var numeric = types.length > 0 && types.every(function (type) { return type === 'integer' || type === 'float'; });
-      return numeric ? (field.nullable ? 'number_or_null' : 'number') : 'string';
-    }
-
-    function coinOverrideParams() {
-      var allowed = { bot: { long: {}, short: {} }, live: {} };
-      fields.forEach(function (field) {
-        if (!field.coinOverride || V9_NO_COIN_OVERRIDE.test(field.coinOverride)) return;
-        var target = field.path[0] === 'live' ? allowed.live
-          : field.path[0] === 'bot' && V9_SIDES.indexOf(field.path[1]) >= 0 ? allowed.bot[field.path[1]] : null;
-        if (!target) return;
-        var entry = { type: coinOverrideType(field) };
-        if (field.hasDefault) entry.default = field.default;
-        target[field.path.slice(field.path[0] === 'live' ? 1 : 2).join('.')] = entry;
-      });
-      return allowed;
-    }
-
     function sideNumber(source, side, name) {
       var value = Number(resolve(source, ['bot', side].concat(V9_RISK_PATHS[name])).value);
       return Number.isFinite(value) ? value : 0;
@@ -659,7 +637,7 @@
           inlineOnly: true,
           preserveMarketIdentifiers: true,
           runtimeLabel: 'PB9',
-          allowedParams: coinOverrideParams()
+          pb9Fields: registeredFields
         };
       },
       populateForm: function (config, page) {
@@ -705,7 +683,7 @@
         collectCoinInputs(page, result);
         collectSideJson(result, page);
         renderSideJson(result, false);
-        var overrides = object(page.coinOvCollect().coin_overrides);
+        var overrides = object(page.coinOvCollect(result).coin_overrides);
         if (Object.keys(overrides).length || cp.has(result, ['coin_overrides'])) result.coin_overrides = overrides;
         result.pbgui = Object.assign({}, basePbgui, {
           version: page.getInt('f-version'),

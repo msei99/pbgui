@@ -169,13 +169,16 @@ def publish(worker):
     return result
 
 
-def cache_complete(worker):
-    """Confirm that every immutable blob from the prepared manifest is cached."""
+def cache_status(worker):
+    """Count distinct, complete blobs without including any partial files."""
     if reusable_input(worker) is not None:
-        return True
+        return {'complete': True}
     manifest = json.loads(worker.safe_path(worker.ROOT, 'incoming/manifest.json').read_text())
     seen = {'manifest.json', 'optimize.json'}
-    total = 0
+    total = cached = 0
+    complete = True
+    sizes = {}
+    folder = worker.safe_path(worker.GUARD_ROOT, 'rsync-data')
     for item in manifest['files']:
         key, size = item['sha256'], item['bytes']
         if (not isinstance(key, str) or not re.fullmatch(r'[0-9a-f]{64}', key)
@@ -185,10 +188,17 @@ def cache_complete(worker):
         total += size
         if total > 12 * 1024**3:
             raise ValueError('Invalid input manifest')
-        blob = worker.safe_path(worker.GUARD_ROOT, 'rsync-data/' + key)
+        if key in sizes:
+            if sizes[key] != size:
+                raise ValueError('Conflicting cache identity')
+            continue
+        sizes[key] = size
+        blob = folder / key
         if not blob.is_file() or blob.is_symlink() or blob.stat().st_size != size:
-            return False
-    return True
+            complete = False
+        else:
+            cached += size
+    return {'complete': True} if complete else {'complete': False, 'cached_bytes': cached}
 
 
 def read_metadata(stream):
@@ -222,7 +232,7 @@ def main():
     if sys.argv[1:] == ['prepare']:
         prepare(worker, read_metadata(sys.stdin.buffer))
     elif sys.argv[1:] == ['cache-complete']:
-        print(json.dumps({'complete': cache_complete(worker)}))
+        print(json.dumps(cache_status(worker)))
     elif sys.argv[1:] == ['publish']:
         print(json.dumps(publish(worker)))
     else:

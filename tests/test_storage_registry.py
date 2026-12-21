@@ -442,3 +442,35 @@ def test_pb9_results_cannot_follow_external_symlinks(layout, tmp_path):
                          registry.TrashRegistry(tmp_path / "trash-state"))
     assert not result.is_symlink()
     assert outside.exists()
+
+
+def test_gpu_measurements_independent_cleanup(layout):
+    """Storage checks the job again and never removes results or revives erased data."""
+    from vast_jobs import write_json
+    from vast_performance import PerformanceHistory
+    root=layout.data/'vast'
+    history=PerformanceHistory(root)
+    identifier='b'*32
+    job=root/'jobs'/identifier
+    job.mkdir(parents=True, exist_ok=True)
+    state=dict(id=identifier,status='completed')
+    write_json(job/'state.json',state)
+    run=dict(state,captured_at=100,workload={},hardware={'gpu_name':'RTX 4090'})
+    history.record(run,[],events=[('trial',123,'{"batch":2048}')])
+    category=registry.CATEGORY_BY_ID['vast_measurements']
+    item,=_listing(layout,'vast_measurements')['items']
+    assert not item['blocked'] and item['size']>0
+    write_json(job/'state.json',dict(state,status='running'))
+    with pytest.raises(registry.ItemBlocked):
+        registry.delete_item(layout,category,item,None)
+    write_json(job/'state.json',state)
+    history.record(dict(run,captured_at=200),[])
+    with pytest.raises(registry.ItemBlocked):
+        registry.delete_item(layout,category,item,None)
+    item,=_listing(layout,'vast_measurements')['items']
+    registry.delete_item(layout,category,item,None)
+    assert (job/'state.json').is_file()
+    history.record(run,[])
+    assert history.get(identifier) is None
+    with history.connection() as db:
+        assert db.execute('SELECT count(*) FROM measurements').fetchone()[0]==0

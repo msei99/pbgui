@@ -8,7 +8,7 @@ from file_lock import advisory_file_lock
 from vast_credentials import VastCredentialStore
 from vast_hosts import offer_priority, search_host_offers
 from vast_jobs import job_id
-from vast_provider import VastClient, VastError, gpu_name_matches, number
+from vast_provider import VastClient, VastError, gpu_name_matches, number, supports_cuda_worker
 from vast_queue import CloudQueue, blocked_machine_ids, offer_host_allowed
 
 SERVICE = 'VastPool'
@@ -64,7 +64,7 @@ def offer_matches(watch: dict, offer: dict, blocked: list[int]) -> bool:
         and gpu_name_matches(offer.get('gpu_name') or '', preferences['gpu_name'])
         and offer.get('num_gpus') == 1
         and type(offer.get('machine_id')) is int
-        and (offer.get('cuda_max_good') or 0) >= 13
+        and supports_cuda_worker(offer)
         and 0 < (offer.get('price_hour_usd') or 0) <= preferences['max_price']
         and (offer.get('vram_gb') or 0) >= preferences['min_vram']
         and (offer.get('ram_gb') or 0) >= preferences['min_ram']

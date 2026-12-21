@@ -83,7 +83,7 @@ def test_api_cannot_rent_blocked_offer(queue, monkeypatch, manual):
     """Manual and automatic selection recheck even mocked provider responses."""
     queue.set_host_block(7, True)
     monkeypatch.setattr(queue, 'waiting', lambda: [{'workers': 1}])
-    row = dict(id=42, machine_id=7, num_gpus=1, gpu_name='RTX 5090', cuda_max_good=13,
+    row = dict(id=42, machine_id=7, num_gpus=1, gpu_name='RTX 5090', cuda_max_good=13, compute_cap=860,
                price_hour_usd=.2, vram_gb=32, ram_gb=64, cpu_cores=16, disk_gb=40, verified=True)
     monkeypatch.setattr(vast, 'VastClient', lambda key: SimpleNamespace(offers=lambda **kwargs: [row]))
     body = vast.StartJobRequest(preferences=vast.GpuPreferences(), accept_rental_and_cleanup=True,
@@ -117,7 +117,7 @@ def test_auto_selection_uses_allowed_machine(queue, monkeypatch):
     """The cheapest blocked host is skipped in favor of an allowed machine."""
     queue.set_host_block(7, True)
     monkeypatch.setattr(queue, 'waiting', lambda: [{'workers': 1}])
-    offer = dict(num_gpus=1, gpu_name='RTX 5090', cuda_max_good=13, vram_gb=32,
+    offer = dict(num_gpus=1, gpu_name='RTX 5090', cuda_max_good=13, compute_cap=860, vram_gb=32,
                  ram_gb=64, cpu_cores=16, disk_gb=40, verified=True)
     rows = [dict(offer, id=41, machine_id=7, price_hour_usd=.1),
             dict(offer, id=42, machine_id=8, price_hour_usd=.2)]

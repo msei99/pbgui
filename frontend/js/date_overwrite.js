@@ -11,7 +11,7 @@
     render: function (id, value, options) {
       options = options || {};
       var date = attribute(value || '');
-      return '<div style="position:relative;min-width:0;flex:1">' +
+      return '<div style="position:relative;min-width:0;flex:1;max-height:max-content">' +
         '<input type="text" data-date-overwrite="true" id="' + attribute(id) +
         '" value="' + date + '" data-prev="' + date + '" class="' + attribute(options.className || '') +
         '"' + (options.clearSemantic ? ' data-date-clear-semantic="true"' : '') +

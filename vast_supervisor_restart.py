@@ -9,6 +9,22 @@ SERVICE = 'VastSupervisorRestart'
 UNIT_PATTERN = re.compile(r'pbgui-vast-([0-9a-f]{32})-(run|guard)\.service')
 
 
+def _upload_in_progress(root, state):
+    """Protect direct jobs and the current child of a shared rental during transfer."""
+    from vast_jobs import JobStore
+    from vast_provider import VastError
+    active = state.get('active_job')
+    if active:
+        try:
+            state = JobStore(root / 'data/vast').read(active)
+        except (VastError, OSError, TypeError):
+            # An unresolved owner is unsafe to interrupt during API maintenance.
+            return True
+    return (state.get('status') == 'uploading' or (
+        state.get('status') == 'provisioning' and state.get('worker_ready')
+    )) and not state.get('uploaded')
+
+
 def stale_supervisors(root, current_serial):
     """Read process identity and startup serial; never start, stop, or modify a job."""
     root = Path(root).resolve()
@@ -34,6 +50,8 @@ def stale_supervisors(root, current_serial):
             if path.exists():
                 try:
                     state = json.loads(path.read_text())
+                    if mode == 'run' and _upload_in_progress(root, state):
+                        continue
                     record = state.get('supervisor_' + mode) or {}
                 except (ValueError, AttributeError):
                     record = {}

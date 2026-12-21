@@ -1,5 +1,7 @@
 # PBv9 Optimize
 
+Öffne in **Queue** über den GPU-Karten **GPU Performance Comparison**. Mit dem Stern vergleichst du passende PB9-Läufe mit einer Referenz. Die Hilfe zur Vast.ai GPU-Queue erklärt Kosten, Blockverlauf, PB9-Ereignisse und Durchsatzschwankungen.
+
 Die KI kann beim Lesen denselben offiziellen Converter automatisch für eine validierte Arbeitskopie verwenden. Das Original bleibt unverändert; Migrationsänderungen und Warnungen begleiten die gelesene Config und neue AI-Loop-Vorschläge. Nötige ausdrückliche Regelentscheidungen erfolgen weiterhin über **Migrate**; für die Ausführung gelten die bestehenden Freigaben.
 
 
@@ -50,6 +52,8 @@ Coin-Auswahl und Apply Filters verwenden dieselbe Katalog- und Filterlogik wie
 PB8, mit dem nativen PB9-Resolver. Normale Coins erscheinen einmal unter ihrem
 Namen. Exakte Marktkennungen bleiben für mehrdeutige Märkte und bereits exakt
 gespeicherte Auswahlen erhalten.
+
+**Apply Filters** prüft `minimum_coin_age_days` zum Enddatum der Basiskonfiguration (UTC), höchstens bis heute. Null deaktiviert die Prüfung. Als Nachweis dienen das Listingdatum oder ausreichend alte Kerzendaten. Zu junge Märkte und Märkte ohne Altersnachweis kommen auf die Liste Ignored. Ein Coin muss auf mindestens einer ausgewählten Börse alle Filter erfüllen. Für Long und Short gilt jeweils das eigene Mindestalter.
 
 Die gemeinsame Coin-Suche berücksichtigt Namen und native Kontrakte, jedoch
 keine Börsenpräfixe oder Anzeigezusätze: `hype` findet HYPE/HYPER statt STX auf
@@ -574,6 +578,8 @@ gespeicherte, wartende, laufende oder abgeschlossene Loops behalten ihren bisher
 Entscheidungsvertrag. Erstelle einen neuen Lauf aus der gespeicherten Definition,
 um die Forschung zu nutzen. Recovery-Folgeläufe übernehmen den Vertrag ihres
 Elternlaufs und benötigen neue Trainingsnachweise.
+
+**Create AI Loop** öffnet einen Entwurf, sobald die Startkonfiguration und die Konfigurationsliste vorliegen. Ladefehler erscheinen direkt bei der Aktion. Bei **Local GPU** prüft PBGui die Kompatibilität im Hintergrund. Währenddessen kannst du den Entwurf bearbeiten und speichern. **Save & Queue** für die lokale GPU wird erst nach erfolgreicher Prüfung freigegeben. Dauert ein Lesevorgang im Editor mindestens zwei Sekunden, protokolliert PBGui den Schritt und die Dauer.
 
 KI-Vorschläge und **AI Loop Template**, **AI Loops Config**, **AI Loops Queue**
 sowie **AI Loops Results** verwenden denselben Ablauf wie PB8 mit eigener

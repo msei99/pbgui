@@ -1655,9 +1655,12 @@ def filter_v8_coins(
     notices_ignore: bool = Query(False),
     tags: str = Query(""),
     session: SessionToken = Depends(require_auth),
+    minimum_coin_age_days: float = 0,
+    short_age_days: float | None = None,
+    end_date: str | None = None,
 ) -> dict[str, Any]:
     """Apply common PBGui filters for a PB8 Run editor preview."""
-    from api.editor_market_data import filter_symbols
+    from api.editor_market_data import filter_age, filter_symbols
 
     approved, ignored = filter_symbols(exchange, market_cap, vol_mcap, only_cpt, notices_ignore, tags)
     try:
@@ -1665,7 +1668,8 @@ def filter_v8_coins(
     except (PB8ConfigurationError, PB8MarketDataUnavailableError, PB8MarketRequestError) as exc:
         raise _market_data_http_error("PB8 filtered market catalog", exc) from exc
     from api.editor_market_data import project_filtered_catalog
-    return project_filtered_catalog(resolved, approved, ignored)
+    return filter_age(project_filtered_catalog(resolved, approved, ignored), exchange, "pb8",
+                      minimum_coin_age_days, short_age_days, end_date, resolved)
 
 
 @router.post("/coins/status")

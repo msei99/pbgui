@@ -17,6 +17,7 @@ def test_vast_controls_from_real_menu_preserve_shell_and_guide(unconfirmed, vers
     from urllib.parse import urlsplit
     browser_api = __import__('browser_driver')
     calls, errors = [], []
+    comparisons = []
     job = dict(id='a'*32, config_name='isolated-test', status='running', has_log=True,
                runtime='pb9' if version == 'v9' else 'pb8', workers=4, iterations=100, rental_state='none', created_at=1, uploaded=True, collect_available=True)
     if unconfirmed:
@@ -53,7 +54,10 @@ def test_vast_controls_from_real_menu_preserve_shell_and_guide(unconfirmed, vers
         elif path == '/api/vast/fragment':
             route.fulfill(body=(ROOT/'frontend/vast.html').read_text(), content_type='text/html')
         elif path == '/api/vast/jobs':
-            route.fulfill(json=dict(jobs=[job], workers=[], worker=None, queue={}, supervision_available=True))
+            route.fulfill(json=dict(jobs=comparisons or [job], workers=[
+                dict(id=j['lease_id'], active_job=j['id'], rental_state='active', provider_status='running',
+                     gpu_name=j['rental']['offer']['gpu_name'], price_hour_usd=j['rental']['offer']['price_hour_usd'])
+                for j in comparisons], worker=None, queue={}, supervision_available=True))
         elif path == '/api/help/index':
             route.fulfill(json=[dict(file='48_vast_gpu', title='Vast.ai GPU')])
         elif path == '/api/help/content':
@@ -102,7 +106,7 @@ def test_vast_controls_from_real_menu_preserve_shell_and_guide(unconfirmed, vers
                 page.wait_for_function("document.getElementById('optlog-phase').textContent.toLowerCase().includes('offline')", timeout=15000)
                 page.wait_for_function("document.getElementById('optlog-run-error').textContent.includes('42 Pareto results')")
                 assert page.locator('#optlog-run-error').is_visible()
-            assert any('/app/js/vast.js?v=208' in url for _, url in calls)
+            assert any('/app/js/vast.js?v=215' in url for _, url in calls)
             location_before = page.url
             page.locator('#pbgui-guide-btn').click()
             page.wait_for_function("document.getElementById('pbgui-shared-help-ovl')?.getAttribute('aria-hidden')==='false'")
@@ -121,6 +125,56 @@ def test_vast_controls_from_real_menu_preserve_shell_and_guide(unconfirmed, vers
             for width in (740, 780, 1280):
                 page.set_viewport_size(dict(width=width, height=900))
                 assert page.locator('#sidebar-inner').evaluate('node=>node.scrollWidth<=node.clientWidth')
+            if version == 'v9' and not unconfirmed:
+                import time
+                for index, (gpu, price, rate) in enumerate([('Fast GPU', .25, 100), ('Value GPU', .1, 80), ('RTX 3060', .05, 150)]):
+                    measurements = dict(workload=('f' if index < 2 else 'd') * 64, batch=1024,
+                                        completed=3072, stability='Stable', tuning=('accepted','retained','trial')[index],
+                                        target=2048 if index == 2 else 1024,
+                                        blocks=[dict(size=512 if index == 2 and i == 0 else 1024,
+                                                     rate=rate+delta, generation=i, seconds=700)
+                                                for i, delta in enumerate((-4, 0, 4))])
+                    comparisons.append(dict(job, id='abc'[index]*32, lease_id='def'[index]*32,
+                        runtime_metrics=dict(gpu_power_limit_watts=115, gpu_temperature_c=67, sampled_at=time.time()),
+                        gpu_summary=dict(peak_watts=109, gpu_power_watts=99, sw_power_cap=True),
+                        rental=dict(offer=dict(gpu_name=gpu, price_hour_usd=price, machine_id=index+10)),
+                        throughput=dict(comparison=measurements, exact_per_minute=rate, finished_blocks=3,
+                                        counter_kind='pb9_candidates', sampled_at=time.time())))
+                page.reload()
+                panel = page.locator('#queue-gpu-compare')
+                panel.locator('tbody tr').first.wait_for()
+                assert panel.locator('table').count() == 2
+                assert 'Last PB9 event' in panel.inner_text() and 'Variation %' in panel.inner_text()
+                assert 'Stable' not in panel.inner_text() and 'Stability' not in panel.inner_text()
+                compact = panel.inner_text().replace(',', '')
+                assert 'Accepted 1024' in compact and 'Retained 1024' in compact and 'Trial 2048' in compact
+                assert '4%' in compact and '5%' in compact
+                assert '—' in panel.locator('tbody tr').last.inner_text()
+                assert 'Best value · Value GPU' in panel.inner_text()
+                assert 'Fastest · Fast GPU' in panel.inner_text()
+                assert 'Fastest · RTX 3060' not in panel.inner_text()
+                assert 'Value GPU' in panel.locator('tbody tr').first.inner_text()
+                panel.get_by_role('button', name='Use as reference · Value GPU').click()
+                assert '+25%' in panel.inner_text() and '+150%' in panel.inner_text()
+                assert '−50%' in panel.inner_text() or '-50%' in panel.inner_text()
+                panel.locator('th button').filter(has_text='Avg/min').first.click()
+                assert 'Fast GPU' in panel.locator('tbody tr').first.inner_text()
+                panel.locator('.gc-controls summary').click()
+                panel.locator('.gc-options label').filter(has_text='Cand/USD').locator('input').click()
+                assert 'Cand/USD' in panel.locator('thead').first.inner_text()
+                for label in ('Power Limit %', 'Average Power', 'Peak Power', 'Temperature', 'Throttling'):
+                    panel.locator('.gc-options label').filter(has_text=label).locator('input').click()
+                assert '67.6%' in panel.locator('td.gc-stalled').inner_text()
+                assert '99 W' in panel.inner_text() and '109 W' in panel.inner_text()
+                assert '67 °C' in panel.inner_text() and 'Power' in panel.locator('td.gc-testing').first.inner_text()
+                assert '1024' in panel.locator('.gc-chart span').first.get_attribute('title').replace(',', '')
+                page.reload()
+                panel.get_by_role('button', name='Remove reference · Value GPU').wait_for()
+                assert 'Cand/USD' in panel.locator('thead').first.inner_text()
+                assert 'Fast GPU' in panel.locator('tbody tr').first.inner_text()
+                for width in (740, 780, 1280):
+                    page.set_viewport_size(dict(width=width, height=900))
+                    assert panel.evaluate('node=>node.scrollWidth<=node.clientWidth+1')
             assert not errors
             assert not any(method == 'POST' and ('/stop' in url or '/queue/start' in url) for method, url in calls)
         finally:
@@ -171,7 +225,7 @@ def test_cloud_setup_editor_selection_and_queue(tmp_path):
             elif route == '/api/vast/offers':
                 data = json.dumps({'offers':[{'id':1,'machine_id':101,'gpu_name':'RTX 3090','disk_gb':40,'price_hour_usd':.15,'gpu_max_power_watts':200,
                     'cpu_name':'Xeon test','gpu_mem_bw_gbps':805,'pci_gen':3,'gpu_lanes':8,'pcie_bw_gbps':5.5,'disk_name':'NVMe test','disk_bw_mbps':1810,'duration_seconds':172800,
-                    'cpu_cores':8,'ram_gb':32,'vram_gb':24,'cuda_max_good':13,'location':'test','verified':True}]})
+                    'cpu_cores':8,'ram_gb':32,'vram_gb':24,'cuda_max_good':13, 'compute_cap': 860,'location':'test','verified':True}]})
             else:
                 self.send_error(404); return
             self.send_response(200); self.send_header('Content-Type', content_type); self.end_headers(); self.wfile.write(data.encode())
@@ -1037,7 +1091,11 @@ def test_pool_summary_and_explicit_start_consent():
             assert '102' in page.evaluate('workerActivity()')
             assert 'Downloading worker image · 42.5%' in page.evaluate('workerActivity()')
             assert page.evaluate("compactJobProgress(jobRows[2])") == 'Uploading input · 2.3 / 54.1 MB · 4.3% · 0.4 Mbps · 0.03% of host bandwidth'
-            assert page.evaluate("compactJobProgress(jobRows[3])") == 'Checking and synchronizing GPU input cache · 70.0 / 191.6 MB compared'
+            assert page.evaluate("compactJobProgress(jobRows[3])") == 'Checking and synchronizing GPU input cache · 634.8 KiB/s · 70.0 / 191.6 MB compared'
+            page.evaluate("jobRows[3].upload_progress.cached_bytes = 50000000")
+            assert '50.0 MB already cached' in page.evaluate("compactJobProgress(jobRows[3])")
+            page.evaluate("jobRows[3].upload_progress.stage = 'checking_cache'")
+            assert page.evaluate("uploadProgressMetrics(jobRows[3]).percent") == pytest.approx(100 * 70 / 191.6)
             page.evaluate('renderQueueOverview()')
             assert page.locator('.queue-gpu-card').count() == 2
             first_card = page.locator('.queue-gpu-card').first

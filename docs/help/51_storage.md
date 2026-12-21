@@ -45,6 +45,7 @@ The header shows when the last scan finished. Disk usage per filesystem is alway
 - **PB7 prepared backtest data** is blocked while a PB7 backtest or optimize is running.
 - **PB9 optimize results** lists `pb9/optimize_results/<run>`. **PB9 backtests** includes PBGui-managed `data/bt_v9_results/<config>` and native/optimizer-generated `pb9/backtests/<group>/<config>`. The `managed/` and `native/` prefixes distinguish equal names. Selecting a configuration folder includes all results inside it. Both categories require manual Review selection and never participate in automatic cleanup. Recent folders are kept for 24 hours; while a PB9 backtest or optimization is running, both categories are blocked. The running-process check is repeated before each deletion.
 - PB9 candle stores, Run configs and its configured Python environment remain protected. Result cleanup never includes candle stores, source code or configuration roots.
+- **GPU performance measurements** deletes only selected archived runs and samples. Active jobs are protected. The displayed size estimates data in SQLite. SQLite reuses freed pages internally, so free disk space may stay unchanged.
 - **Cloud jobs** are deleted through the Vast queue's own purge, together with their retry attempts. Lineages with a completed attempt are listed under **Completed cloud jobs**.
 - **Release worktrees** are removed with `git worktree remove`.
 - **Market data** (PBGui archive, PB7 OHLCV cache and store) is managed in **Information -> Market Data**.

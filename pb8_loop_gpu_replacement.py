@@ -662,8 +662,8 @@ def validate_rental_authorization(queue, record, authorization, *, offer=None):
     if (selected != authorization['offer'] or selected.get('machine_id') in operation['excluded_machine_ids']
             or not _number(selected.get('price_hour_usd')) or not 0 < selected['price_hour_usd'] <= limits['max_price']):
         raise VastError('Replacement offer no longer meets its approved limits', 409)
-    from vast_provider import gpu_name_matches
-    if (selected.get('num_gpus') != 1 or (selected.get('cuda_max_good') or 0) < 13
+    from vast_provider import gpu_name_matches, supports_cuda_worker
+    if (selected.get('num_gpus') != 1 or not supports_cuda_worker(selected)
             or not gpu_name_matches(selected.get('gpu_name', ''), limits.get('gpu_name', ''))
             or any(not _number(selected.get(field)) or selected[field] < limits.get(requirement, 0)
                    for field, requirement in (('vram_gb', 'min_vram'), ('ram_gb', 'min_ram'), ('cpu_cores', 'min_cpu'),

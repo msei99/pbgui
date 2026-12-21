@@ -3528,6 +3528,7 @@ def test_optimize_apply_filters_updates_both_sides_across_exchanges() -> None:
     """Optimize market filters must populate approved/ignored lists like Backtest."""
     page = (ROOT / "frontend" / "v7_optimize.html").read_text(encoding="utf-8")
     function = _page_function(page, "applyOptimizeFilters")
+    function = (ROOT / "frontend/js/editor_coin_filters.js").read_text(encoding="utf-8") + "\n" + function
     assert 'id="opted-sidebar-apply-filters-btn"' in page
     script = textwrap.dedent(
         f"""

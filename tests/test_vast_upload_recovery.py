@@ -141,6 +141,9 @@ def test_generic_rsync_exit_255_uses_bounded_recovery(recovery):
     state = store.read(identifier)
     assert state['status'] == 'uploading'
     assert state['upload_retry_at'] == clock[0] + 15
+    assert state['upload_use_relay']
+    runner.schedule_upload_retry(store, identifier, error, 5000)
+    assert not store.read(identifier)['upload_use_relay']
     assert state['upload_progress']['stage'] == 'reconnecting'
 
 def test_new_transfer_progress_renews_recovery_window(recovery):
@@ -239,3 +242,53 @@ def test_rental_deadline_limits_recovery(recovery, monkeypatch):
     assert clock[0] <= 1020
     assert 'collection reserve' in store.read(identifier)['error']
     assert store.read(identifier, 'intent.json')['deadline'] == 1200
+
+
+@pytest.mark.parametrize('host,port,accepted', [
+    ('ssh2.vast.ai', '12345', True), ('ssh2.vast.ai.invalid', 22, False),
+    ('ssh2.vast.ai', 65536, False), ('localhost', 22, False), ('ssh2.vast.ai', '-o', False)])
+def test_relay_keeps_pinned_identity(recovery, host, port, accepted):
+    """Relay fallback is constrained to provider endpoints and the original lease key."""
+    from vast_transfer import WorkerConnection
+    from vast_rsync import ssh_arguments
+    store, identifier, _, _ = recovery
+    row = dict(public_ipaddr='8.8.8.8', ports={'22/tcp': [{'HostPort': 22}]},
+               ssh_host=host, ssh_port=port)
+    conn = WorkerConnection(store, identifier, row)
+    assert conn.use_upload_relay() is accepted
+    assert conn.host == (host if accepted else '8.8.8.8')
+    args = ssh_arguments(conn)
+    assert 'StrictHostKeyChecking=yes' in args
+    assert 'HostKeyAlias=pbgui-' + identifier in args
+    assert args[-1] == ('12345' if accepted else '22')
+
+
+def test_setup_uses_lease_relay_after_unreachable_route(recovery, monkeypatch):
+    """A pre-upload SSH routing failure changes the next connection, never its host pin."""
+    import subprocess
+    import sys
+    import vast_transfer
+    from vast_rsync import ssh_arguments
+    store, identifier, _, _ = recovery
+    store.update(identifier, instance_id=23, worker_ready=False, status='provisioning')
+    row = dict(id=23, public_ipaddr='8.8.8.8', ports={'22/tcp':[{'HostPort':22}]},
+               ssh_host='ssh2.vast.ai', ssh_port=14222)
+    direct = vast_transfer.WorkerConnection(store, identifier, row)
+    direct._record_transport_failure('host identity verification failed')
+    assert not store.read(identifier).get('ssh_relay_instance_id')
+    popen = subprocess.Popen
+    calls = []
+    def fail_route(args, **kwargs):
+        """Reproduce an unreachable direct SSH route without network I/O."""
+        calls.append(args)
+        return popen([sys.executable, '-c', 'import sys; sys.stderr.write("No route to host"); sys.exit(255)'], **kwargs)
+    monkeypatch.setattr(vast_transfer.subprocess, 'Popen', fail_route)
+    with pytest.raises(VastError, match='no route to host'):
+        direct.command('true')
+    assert len(calls) == 1
+    relay = vast_transfer.WorkerConnection(store, identifier, row)
+    assert (relay.host, relay.port) == ('ssh2.vast.ai', 14222)
+    assert 'HostKeyAlias=pbgui-' + identifier in ssh_arguments(relay)
+    assert 'StrictHostKeyChecking=yes' in ssh_arguments(relay)
+    relay._record_transport_failure('connection refused')
+    assert vast_transfer.WorkerConnection(store, identifier, row).host == '8.8.8.8'

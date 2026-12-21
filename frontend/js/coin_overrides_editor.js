@@ -466,6 +466,44 @@ function covRevealCfgJsonError(side) {
 }
 
 /* ── Init ───────────────────────────────────────────────────── */
+// PB9 also registers fields that exist only inside coin_overrides.<coin>.
+function _covPb9Params(fields, coinHsl) {
+  var allowed = {bot: {long: {}, short: {}}, live: {}};
+  fields.forEach(function(field) {
+    var policy = field.coinOverride || field.coin_override;
+    if (policy !== 'allowed' && !(coinHsl && policy === 'coin HSL scope only')) return;
+    var path = field.path;
+    if (path[0] === 'coin_overrides' && path[1] === '*') path = path.slice(2);
+    if (!path.every(function(part) {
+      return typeof part === 'string' && /^[a-zA-Z0-9_]+$/.test(part) &&
+        !['__proto__', 'prototype', 'constructor'].includes(part);
+    })) return;
+    var live = path[0] === 'live';
+    if (!live && !(path[0] === 'bot' && ['long', 'short'].includes(path[1]))) return;
+    var key = path.slice(live ? 1 : 2).join('.');
+    if (!key) return;
+    var types = field.types || [];
+    var type = 'string';
+    if (types.includes('array') || types.includes('object')) type = 'json';
+    else if (types.includes('boolean')) type = 'boolean';
+    else if (types.includes('integer') || types.includes('float')) type = field.nullable ? 'number_or_null' : 'number';
+    var entry = {type: type};
+    if (field.default !== undefined) entry.default = field.default;
+    var target = live ? allowed.live : allowed.bot[path[1]];
+    target[key] = entry;
+  });
+  return allowed;
+}
+
+function _covSyncPb9Scope(config) {
+  if (!_covState.pb9Fields || !config) return;
+  var scope = _covGetNested(config, ['bot', 'portfolio', 'risk', 'hsl', 'scope']);
+  var coinHsl = scope == null || scope === 'coin';
+  if (coinHsl === _covState.coinHsl) return;
+  _covState.coinHsl = coinHsl;
+  coinOvSetAllowedParams(_covPb9Params(_covState.pb9Fields, coinHsl));
+}
+
 function coinOvInit(containerId, opts) {
   _covState.containerId = containerId;
   _covState.apiBase = (opts && opts.apiBase) || '';
@@ -483,6 +521,12 @@ function coinOvInit(containerId, opts) {
   _covState.runtimeLabel = (opts && opts.runtimeLabel) || 'PB8';
   _covState.staticAllowedParams = false;
   _covEnsureValidationStyles();
+  _covState.pb9Fields = opts && opts.pb9Fields;
+  _covState.coinHsl = null;
+  if (_covState.pb9Fields) {
+    _covSyncPb9Scope({});
+    return;
+  }
   if (opts && opts.allowedParams) {
     coinOvSetAllowedParams(opts.allowedParams);
     return;
@@ -555,6 +599,7 @@ function coinOvLoad(cfg, opts) {
   });
   _covState.overrides = {};
   _covState.editCoin = null;
+  _covSyncPb9Scope(cfg);
   if (!preservePending) {
     _covState.overrideConfigs = {};
     _covState.pendingConfigFileWrites = {};
@@ -724,10 +769,11 @@ function _covFilterOverrideConfig(cfg) {
 }
 
 /* ── Collect → config ───────────────────────────────────────── */
-function coinOvCollect() {
+function coinOvCollect(config) {
   if (_covState.editCoin && _covSaveEdit() === false) {
     throw new Error('Coin override values are invalid');
   }
+  _covSyncPb9Scope(config);
   var ov = _covState.overrides;
   if (Object.keys(ov).length === 0) return {};
   return { coin_overrides: JSON.parse(JSON.stringify(ov)) };
@@ -1400,9 +1446,12 @@ function covAddParam(coin, secKey) {
   var data = _covState.overrides[coin];
   if (!data) return;
   var parts = secKey.split('.');
-  _covEnsureNested(data, parts);
-  var target = _covGetNested(data, parts);
   var allowed = _covGetNested(_covState.allowedParams || {}, parts) || {};
+  if (!Object.prototype.hasOwnProperty.call(allowed, param)) {
+    toast('Select an allowed parameter', 'err');
+    return;
+  }
+  var target = _covEnsureNested(data, parts);
   try {
     _covSetDotted(target, param, _covParseParamValue(rawVal, allowed[param], param));
   } catch (e) {
@@ -1455,14 +1504,23 @@ function _covSaveEdit() {
     var target = _covGetNested(data, sec.akey);
     if (!target) continue;
     var allowed = _covGetNested(_covState.allowedParams || {}, sec.akey) || {};
-    var keys = Object.keys(_covFlattenForAllowed(target, allowed));
+    var values = _covFlattenForAllowed(target, allowed);
+    var keys = Object.keys(values);
     for (var k = 0; k < keys.length; k++) {
       var param = keys[k];
       var inputId = 'cov-' + sec.key.replace('.', '-') + '-' + param;
       var el = document.getElementById(inputId);
       if (!el) continue;
       try {
-        _covSetDotted(target, param, _covParseParamValue(el.value, allowed[param], param));
+        var metadata = allowed[param];
+        if (!metadata && _covState.pb9Fields) {
+          // An unsupported value must survive opening and closing the editor unchanged.
+          var original = values[param];
+          var shown = original == null ? '' : typeof original === 'object' ? JSON.stringify(original) : String(original);
+          if (el.value === shown) continue;
+          metadata = {type: _covParamType(null, original)};
+        }
+        _covSetDotted(target, param, _covParseParamValue(el.value, metadata, param));
       } catch (e) {
         toast('Invalid value for ' + param + ': ' + ((e && e.message) || e), 'err');
         el.focus();

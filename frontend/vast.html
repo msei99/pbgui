@@ -113,7 +113,7 @@
       <label><span data-tip="Maximum duration of each GPU rental. PBGui deletes the instance at the deadline.">Maximum rental hours</span><input id="job-hours" type="number" min="0.25" step="0.25" value="1" required></label>
       <label><span data-tip="Budget estimate per GPU rental, including reserved transfers. This is not a provider spending cap.">Budget per GPU (USD)</span><input id="job-budget" type="number" min="0.1" max="100" step="0.1" value="1" required></label>
       <label><span data-tip="Keep the rented instance and its uploaded data available for follow-up jobs. The rental deadline always applies.">When idle</span><select id="worker-idle"><option value="-1" selected>Keep until rental deadline</option><option value="3600">Delete after 1 hour</option><option value="1800">Delete after 30 minutes</option><option value="300">Delete after 5 minutes</option><option value="0">Delete immediately</option><option value="custom">Custom</option></select></label>
-      <label><span data-tip="Only a confirmed Vast.ai outage starts this timer. SSH errors alone cannot end a rental.">If host goes offline</span><select id="offline-action"><option value="wait">Wait until deadline</option><option value="stop">Stop &amp; collect</option><option value="replace">Replace &amp; restart</option></select></label>
+      <label><span data-tip="Only a confirmed outage starts the offline timer. Replace &amp; restart also covers a slow first upload: two minutes below 128 KiB/s with at least 16 MiB and 15 minutes remaining to upload.">If host goes offline</span><select id="offline-action"><option value="wait">Wait until deadline</option><option value="stop">Stop &amp; collect</option><option value="replace">Replace &amp; restart (offline or slow upload)</option></select></label>
       <label><span data-tip="Minutes of continuous offline status before cleanup. The original deadline still applies.">Offline timeout (minutes)</span><input id="offline-minutes" type="number" min="5" max="1440" step="1" required value="15"></label>
       <label id="worker-idle-custom-field" hidden><span data-tip="Custom delay before deleting an idle worker, in minutes. Rounded to whole seconds; the rental deadline still applies.">Idle timeout (minutes)</span><input id="worker-idle-custom" type="number" min="0.016666666666666666" step="any" value="5" disabled></label>
     </div><h3>Stop on stagnation</h3><div class="fields">
@@ -166,18 +166,22 @@
   </section>
   <section id="vast-performance" class="card" hidden aria-labelledby="performance-title">
     <div class="heading"><h2 id="performance-title">Performance History</h2><span id="performance-count" class="muted"></span></div>
-    <p class="muted">Recorded locally while the API is running. Select up to four runs. Compare configs describes different workloads; Compare hardware requires identical workloads. Exported candles include reference and warm-up data; actual consumed candles are not reported. Costs are estimates.</p>
+    <p class="muted">Measurements survive job cleanup. Select up to four runs or select one to export its entire workload. Reports omit private identifiers. Compare configs describes different workloads; Compare hardware requires identical workloads. Exported candles include reference and warm-up data; actual consumed candles are not reported. Costs are estimates.</p>
     <p id="performance-status" role="status" aria-live="polite"></p>
     <div id="vast-performance-actions" class="fields" role="toolbar" aria-label="Performance history actions" hidden>
       <button type="button" class="btn" id="performance-view" disabled>View selected run</button>
       <button type="button" class="btn" id="performance-compare" disabled>Compare hardware</button>
       <button type="button" class="btn" id="performance-config-compare" disabled>Compare configs</button>
+      <button type="button" class="btn" id="performance-html" disabled>Export HTML</button>
+      <button type="button" class="btn" id="performance-csv" disabled>Export CSV</button>
+      <button type="button" class="btn" id="performance-report" disabled>HTML · all matching runs</button>
       <button type="button" class="btn" id="performance-same" disabled>Same workload only</button>
       <button type="button" class="btn" id="performance-clear">Clear selection / filter</button>
       <button type="button" class="btn" id="performance-back" hidden>Back to history</button>
     </div>
     <div id="performance-browser">
       <label>Filter this page<input id="performance-filter" type="search" placeholder="Config, GPU, machine, coin, exchange…" maxlength="120"></label>
+      <div id="history-gpu-compare" hidden></div>
       <div class="table-wrap"><table aria-label="Recorded optimizer performance"><thead><tr>
         <th>Run / status</th><th>GPU / machine</th><th>CPU</th><th>Coins</th><th>Exchanges</th><th>Scenarios</th><th>Exported candles</th><th title="Estimated coin candles per full candidate evaluation, summed across active training scenarios. Excludes warm-up and actual data availability; not the total optimizer run.">Est. coin candles / candidate</th><th>Proxy/min</th><th>Exact/min</th><th>Proxy/min range</th><th>First counter (s)</th><th>Exact/USD</th><th title="Projected from measured Exact/min; excludes startup and idle time.">Minutes / 1k exact</th><th title="Projected compute cost from measured Exact/USD; excludes startup, transfers and idle time.">USD / 1k exact</th><th>Run cost (USD)</th><th>Comparable host runs</th><th>Workload</th>
       </tr></thead><tbody id="performance-rows"></tbody></table></div>

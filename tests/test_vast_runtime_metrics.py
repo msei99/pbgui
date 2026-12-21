@@ -238,3 +238,42 @@ def test_failed_optimizer_probe_expires_stale_observation(monkeypatch):
     connection = SimpleNamespace(command=lambda *args, **kwargs: (_ for _ in ()).throw(VastError('timeout')))
     assert observe_optimizer(connection, store, 'a' * 32) is None
     assert store.row['observed_optimizer'] is None
+
+
+def test_gpu_sample_summary_is_bounded_and_skips_duplicate_or_setup():
+    """Missing readings have independent counts and reported throttling survives recovery."""
+    from vast_runtime_metrics import gpu_summary
+    row = dict(status='running', started_at=10)
+    raw = dict(gpu_power_watts=90, gpu_clock_mhz=1800, sw_power_cap=True,
+               hw_power_brake_slowdown='yes', memory_clock_mhz=0, gpu_temperature_c=68)
+    assert not gpu_summary(row, normalize_sample(raw, {}, 9))
+    first = normalize_sample(raw, {}, 11)
+    assert 'hw_power_brake_slowdown' not in first and 'memory_clock_mhz' not in first
+    row['gpu_summary'] = gpu_summary(row, first)
+    assert gpu_summary(row, first) == row['gpu_summary']
+    second = normalize_sample(dict(gpu_power_watts=110, sw_power_cap=False, memory_clock_mhz=7000), {}, 15)
+    result = gpu_summary(row, second)
+    assert result['gpu_power_watts'] == 100 and result['peak_watts'] == 110
+    assert result['gpu_clock_mhz'] == 1800 and result['memory_clock_mhz'] == 7000
+    assert result['sw_power_cap'] is True
+    assert gpu_summary(dict(row, status='completed'), second) == row['gpu_summary']
+
+
+@pytest.mark.parametrize('legacy', [True, False])
+def test_gpu_optional_query_fallback(monkeypatch, capsys, legacy):
+    """Unsupported reason fields must not break original utilization readings."""
+    def command(args, **kwargs):
+        """Simulate NVIDIA driver query support."""
+        if legacy and 'temperature.gpu' in args[1]:
+            return SimpleNamespace(returncode=1, stdout='')
+        if legacy:
+            return SimpleNamespace(returncode=0, stdout='93,1024,12288,89,115')
+        return SimpleNamespace(returncode=0, stdout='93,1024,12288,89,115,170,1530,7000,61,Active,Not Active,N/A,Not Active')
+    monkeypatch.setattr(subprocess, 'run', command)
+    exec(PROBE, {})
+    result = json.loads(capsys.readouterr().out)
+    assert result['gpu_power_limit_watts'] == 115
+    if not legacy:
+        assert result['gpu_clock_mhz'] == 1530 and result['gpu_default_watts'] == 170
+        assert result['gpu_temperature_c'] == 61 and result['sw_power_cap'] is True
+        assert result['hw_thermal_slowdown'] is False and 'sw_thermal_slowdown' not in result

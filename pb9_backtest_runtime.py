@@ -111,7 +111,7 @@ def publish_result_source(config_path: Path) -> None:
 
 
 
-def _public_metadata(root: Path, relative: Path, *, version=False):
+def _public_metadata(root: Path, relative: Path, *, version=False, market_bytes=False):
     """Validate bounded public metadata through no-follow descriptors."""
     import stat
     descriptors = []
@@ -132,6 +132,8 @@ def _public_metadata(root: Path, relative: Path, *, version=False):
         if len(raw) > limit:
             return None
         value = int(raw.strip()) if version else json.loads(raw)
+        if market_bytes:
+            return raw if _valid_markets(value) else None
         return value if (isinstance(value, int) and value > 0 if version else isinstance(value, dict)) else None
     except (OSError, ValueError, UnicodeError, RecursionError):
         return None
@@ -140,8 +142,36 @@ def _public_metadata(root: Path, relative: Path, *, version=False):
             os.close(descriptor)
 
 
-def require_cached_market_metadata(repo: Path, config: dict) -> None:
-    """Reject missing offline exchange inputs without creating cache files or links."""
+def _valid_markets(value):
+    """Match PB9's offline market reader before publishing a cache entry."""
+    return isinstance(value, dict) and bool(value) and all(
+        isinstance(item, dict) and isinstance(item.get('symbol'), str) and item['symbol'].strip()
+        for item in value.values()
+    )
+
+
+def _seed_missing_markets(repo: Path, exchange: str, coindata: Path) -> bool:
+    """Publish validated public data once, even when multiple launches race."""
+    from secure_files import create_private_file_at, private_directory_at
+
+    raw = _public_metadata(coindata, Path(exchange) / 'ccxt_markets.json', market_bytes=True)
+    if not raw:
+        return False
+    root = os.open(repo, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        with private_directory_at(root, 'caches', create=True, private=False) as cache:
+            with private_directory_at(cache, exchange, create=True) as venue:
+                try:
+                    create_private_file_at(venue, 'markets.json', raw)
+                except FileExistsError:
+                    return _valid_markets(_public_metadata(repo / 'caches', Path(exchange) / 'markets.json'))
+                return True
+    finally:
+        os.close(root)
+
+
+def require_cached_market_metadata(repo: Path, config: dict, coindata: Path | None = None) -> None:
+    """Check native inputs. Only an explicit launch may seed a missing file from Coin Data."""
     import re
 
     backtest = config.get('backtest', {})
@@ -153,10 +183,18 @@ def require_cached_market_metadata(repo: Path, config: dict) -> None:
     for exchange in exchanges:
         if not isinstance(exchange, str) or not re.fullmatch(r'[a-z][a-z0-9_]{0,39}', exchange):
             raise ValueError('Invalid offline PB9 exchange')
-        markets = _public_metadata(repo / 'caches', Path(exchange) / 'markets.json')
-        if not markets or not all(isinstance(item, dict) and isinstance(item.get('symbol'), str)
-                                  and item['symbol'] for item in markets.values()):
-            raise ValueError(f'Offline PB9 market metadata missing for {exchange}. Prepare the PB9 cache online first.')
+        relative = Path(exchange) / 'markets.json'
+        if coindata is None or os.path.lexists(repo / 'caches' / relative):
+            if _valid_markets(_public_metadata(repo / 'caches', relative)):
+                continue
+        else:
+            try:
+                if _seed_missing_markets(repo, exchange, coindata):
+                    continue
+            except (OSError, ValueError) as exc:
+                raise ValueError(f'Cannot initialize PB9 cache for {exchange}. Check cache permissions and links.') from exc
+        raise ValueError(f'Offline PB9 market metadata missing or invalid for {exchange}. '
+                         'Update Coin Data or prepare the native PB9 cache online.')
 
 
 def prepare_market_metadata(work: Path, config: dict, coindata: Path, repo: Path, metadata_roots=()) -> None:
@@ -192,8 +230,7 @@ def prepare_market_metadata(work: Path, config: dict, coindata: Path, repo: Path
         selected = None
         for root, relative in candidates:
             markets = _public_metadata(root, relative)
-            if (markets and all(isinstance(item, dict) and isinstance(item.get('symbol'), str)
-                                and item['symbol'] for item in markets.values())):
+            if _valid_markets(markets):
                 selected = root / relative
                 break
         if selected is None:

@@ -32,8 +32,13 @@ def test_instance_billing_is_scoped_cached_and_preserved(tmp_path, monkeypatch):
     assert result['amount_usd']==.044 and result['breakdown']=={'gpu':.034,'disk':.01}
     assert 'metadata' not in str(result) and '999' not in str(result)
     assert instance_charges(store,lease)==result and len(calls)==1
-    failing[0]=True; clock[0]=2400
+    # A short upload can end before the five-minute cache has expired.
+    store.update(lease, rental_state='deletion_verified', offline_result='pending', outage_started_at=2010)
+    clock[0]=2150
+    assert instance_charges(store,lease)['reported_at']==2150
+    assert instance_charges(store,lease)['reported_at']==2150 and len(calls)==2
+    failing[0]=True; clock[0]=2500
     result=instance_charges(store,lease)
-    assert result['amount_usd']==.044 and result['reported_at']==2000
+    assert result['amount_usd']==.044 and result['reported_at']==2150
     assert result['error']=='permission unavailable'
-    assert len(calls)==2
+    assert len(calls)==3

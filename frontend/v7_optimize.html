@@ -30,7 +30,7 @@
 <script src="/app/js/ai_loop_templates.js?v=25"></script>
 <script src="/app/js/pb8_loop_instructions.js?v=2"></script>
 <script src="/app/js/loop_gpu_replacement.js?v=1"></script>
-<script src="/app/js/pb8_loop_optimizer.js?v=122"></script>
+<script src="/app/js/pb8_loop_optimizer.js?v=123"></script>
 <link rel="stylesheet" href="/app/css/pb8_loop_optimizer.css?v=18">
 <style>
 :root {
@@ -2346,7 +2346,7 @@ input.cloud-invalid, select.cloud-invalid { border-color:#ef4444 !important; out
 </style>
 <link rel="stylesheet" href="/app/css/pb8_parameter_help.css?v=1">
 <script defer src="/app/js/pb8_parameter_help.js?v=6"></script>
-<link rel="stylesheet" href="/app/css/vast.css?v=21">
+<link rel="stylesheet" href="/app/css/vast.css?v=24">
 <link rel="stylesheet" href="/app/css/optimizer_log_layout.css?v=4">
   <script src="/app/js/sidebar_resize.js?v=3"></script>
   <link rel="stylesheet" href="/app/css/sidebar_layout.css?v=4">
@@ -2472,7 +2472,7 @@ input.cloud-invalid, select.cloud-invalid { border-color:#ef4444 !important; out
         <button class="sb-btn info" id="btn-cloud-save-queue" onclick="saveAndQueue()" title="Save config and queue it">▶ Save &amp; Queue</button>
         <hr class="sb-sep">
         <button class="sb-btn" id="opted-sidebar-ohlcv-preflight-btn" title="Check PB7 OHLCV readiness for the current config" aria-expanded="false">🧭 OHLCV Readiness</button>
-        <button class="sb-btn" id="opted-sidebar-apply-filters-btn" onclick="applyOptimizeFilters()" title="Apply market cap, volume, tag, CPT, and notice filters to approved/ignored coins">🔎 Apply Filters</button>
+        <button class="sb-btn" id="opted-sidebar-apply-filters-btn" onclick="applyOptimizeFilters()" title="Apply minimum coin age, market cap, volume, tag, CPT, and notice filters to approved/ignored coins">🔎 Apply Filters</button>
       </div>
     </div>
     <div id="sidebar-resize"></div>
@@ -2567,6 +2567,7 @@ input.cloud-invalid, select.cloud-invalid { border-color:#ef4444 !important; out
       <p id="cloud-inventory-warning" class="muted-line" role="status" aria-live="polite" hidden></p>
       <section id="queue-rental" class="queue-gpu-overview" aria-label="GPU rentals" hidden>
         <div id="queue-rental-status" class="queue-gpu-summary"></div>
+        <div id="queue-gpu-compare" hidden></div>
         <div id="queue-worker-cards" class="queue-gpu-grid"></div>
       </section>
       <div id="queue-list-wrap">
@@ -2894,8 +2895,9 @@ input.cloud-invalid, select.cloud-invalid { border-color:#ef4444 !important; out
 <div id="toast-stack"></div>
 <div id="data-tip-tooltip"></div>
 
+<script src="/app/js/editor_coin_filters.js?v=1"></script>
 <script src="/app/js/editor_shared.js?v=34"></script>
-<script src="/app/js/date_overwrite.js?v=2"></script>
+<script src="/app/js/date_overwrite.js?v=3"></script>
 <link rel="stylesheet" href="/app/css/scenario_visual_editor.css?v=9">
 <script src="/app/js/scenario_visual_editor.js?v=25"></script>
 <script src="/app/js/suite_editor.js?v=50"></script>
@@ -9352,10 +9354,10 @@ async function applyOptimizeFilters() {
   var onlyCpt = !!el('opted-only-cpt').checked;
   var noticesIgnore = !!el('opted-notices-ignore').checked;
   var tags = optGetMs('ms-opt-tags');
-  var approved = new Set();
-  var ignored = new Set();
-  var unresolved = new Set();
   try {
+    var bot = optimizeEditorAdapter.isV9 ? collectEditorConfig(null, {strict:false}).config.bot : null;
+    var filters = editorCoinFilters(el('opted-min-coin-age')?.value, bot, el('opted-end-date')?.value,
+      optimizeEditorAdapter.isV9 ? 'PB9' : 'PB8');
     for (var index = 0; index < exchanges.length; index++) {
       var exchange = String(exchanges[index] || '').trim().toLowerCase();
       if (!exchange || exchange === 'combined') continue;
@@ -9365,25 +9367,9 @@ async function applyOptimizeFilters() {
         + '&only_cpt=' + encodeURIComponent(onlyCpt)
         + '&notices_ignore=' + encodeURIComponent(noticesIgnore);
       if (tags.length) url += '&tags=' + encodeURIComponent(tags.join(','));
-      var data = await authFetch(url);
-      (data.approved || []).forEach(function(coin) { approved.add(coin); });
-      (data.ignored || []).forEach(function(coin) { ignored.add(coin); });
-      if (optimizeEditorAdapter.isV8 && Array.isArray(data.unresolved)) {
-        data.unresolved.forEach(function(coin) { unresolved.add(coin); });
-      }
+      filters.add(await authFetch(url + filters.query));
     }
-    approved.forEach(function(coin) { ignored.delete(coin); });
-    var approvedCoins = Array.from(approved).sort();
-    var ignoredCoins = Array.from(ignored).sort();
-    optSetMs('ms-opt-app-long', approvedCoins);
-    optSetMs('ms-opt-app-short', approvedCoins);
-    optSetMs('ms-opt-ign-long', ignoredCoins);
-    optSetMs('ms-opt-ign-short', ignoredCoins);
-    var unresolvedSuffix = unresolved.size ? '; ' + unresolved.size + ' unavailable PB8 symbols skipped' : '';
-    toast(
-      'Filters applied: ' + approvedCoins.length + ' approved, ' + ignoredCoins.length + ' ignored' + unresolvedSuffix,
-      unresolved.size ? 'info' : 'ok'
-    );
+    filters.apply(optSetMs, 'ms-opt-app-', 'ms-opt-ign-');
   } catch (error) {
     toast('Filter error: ' + error.message, 'err');
   } finally {
@@ -16844,7 +16830,7 @@ init().catch(handleError);
 
 window.PBGUI_AI_PAGE_CONTEXT = function () {
   var editorNameInput = document.getElementById('editor-name');
-  var editorName = String((editorNameInput && editorNameInput.value) || state.editingConfig || '').trim();
+  var editorName = state.panel !== 'configs' ? '' : String((editorNameInput && editorNameInput.value) || state.editingConfig || '').trim();
   var names = editorName && editorName !== '__new__'
     ? [editorName]
     : Array.from(state.selectedConfigs || []).slice(0, 8);
@@ -16860,14 +16846,15 @@ window.PBGUI_AI_PAGE_CONTEXT = function () {
       entities.push({ kind: 'optimizer_queue_item', version: optimizeEditorAdapter.version, name: String(queueItem.filename) });
     });
   }
-  if (state.selectedResultName && (state.panel === 'results' || state.panel === 'paretos')) {
-    var selectedRun = (state.results || []).find(function (item) {
-      return item.path === state.selectedResultPath;
-    }) || {};
-    var runIdentity = String(state.selectedResultName);
-    if (selectedRun.pareto_count != null) runIdentity += ' | paretos=' + String(selectedRun.pareto_count);
-    if (selectedRun.modified) runIdentity += ' | modified=' + String(selectedRun.modified);
-    entities.push({ kind: 'optimizer_run', version: optimizeEditorAdapter.version, name: runIdentity, result_id: String(selectedRun.result || '') });
+  if (state.panel === 'results' || state.panel === 'paretos') {
+    (state.results || []).forEach(function (selectedRun) {
+      if (state.panel === 'results' ? !state.selectedResults.has(selectedRun.path)
+          : selectedRun.path !== state.selectedResultPath) return;
+      var runIdentity = String(selectedRun.name || selectedRun.result || state.selectedResultName);
+      if (selectedRun.pareto_count != null) runIdentity += ' | paretos=' + String(selectedRun.pareto_count);
+      if (selectedRun.modified) runIdentity += ' | modified=' + String(selectedRun.modified);
+      entities.push({ kind: 'optimizer_run', version: optimizeEditorAdapter.version, name: runIdentity, result_id: String(selectedRun.result || '') });
+    });
   }
   if (state.panel === 'paretos' && state.selectedParetos && state.selectedParetos.size) {
     Array.from(state.selectedParetos).slice(0, Math.max(0, 8 - entities.length)).forEach(function (path) {
@@ -16877,7 +16864,7 @@ window.PBGUI_AI_PAGE_CONTEXT = function () {
       }
     });
   }
-  if (!editorName && entities.length < 8) {
+  if (!editorName && state.panel !== 'results' && state.panel !== 'paretos' && entities.length < 8) {
     aiQueueItems.filter(function(item) {
       return ['running', 'optimizing', 'provisioning', 'preparing', 'queued'].includes(item.status);
     }).slice(0, 8 - entities.length).forEach(function(item) {
@@ -16930,8 +16917,9 @@ window.PBGUI_NAV_CONFIG = {
 
 <script src="/app/js/backtest_queue_actions.js?v=5"></script>
 <script src="/app/js/backtest_v9_migration.js?v=5" defer></script>
-<script src="/app/js/vast_performance.js?v=5"></script>
-<script src="/app/js/optimizer_log_layout.js?v=7"></script>
-<script src="/app/js/vast.js?v=208"></script>
+<script src="/app/js/vast_gpu_compare.js?v=5"></script>
+<script src="/app/js/vast_performance.js?v=7"></script>
+<script src="/app/js/optimizer_log_layout.js?v=8"></script>
+<script src="/app/js/vast.js?v=215"></script>
 </body>
 </html>

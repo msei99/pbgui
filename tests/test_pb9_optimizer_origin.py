@@ -12,6 +12,18 @@ from tests.test_backtest_v9_api import native, operation
 from tests.test_pb9_backtest_presets import preset_result
 
 
+def test_pareto_config_rejection_is_client_error(monkeypatch):
+    """An invalid native result must not cause an unhandled server error."""
+    def reject(*args, **kwargs):
+        """Simulate native validation of an unsupported result."""
+        raise optimize_v9.PB9ConfigError("native_config_rejected")
+
+    monkeypatch.setattr(optimize_v9.OptimizeEngine, "get_pareto_file", reject)
+    with pytest.raises(HTTPException) as error:
+        optimize_v9.engine.get_pareto_file("fixture", session=None)
+    assert error.value.status_code == 422
+
+
 @pytest.fixture
 def origin_case(preset_result, monkeypatch):
     """Keep real endpoints/persistence; fake only the verified cloud-input reader."""
@@ -58,6 +70,39 @@ def origin_case(preset_result, monkeypatch):
     (result / '.pbgui_vast.json').write_text(json.dumps({'job_id': identifier,
                                                      'source_config_sha256': fingerprint}))
     return source, editor, engine, result, candidate_id
+
+
+@pytest.mark.parametrize('missing', ['job', 'snapshot'])
+def test_pareto_backtest_outlives_vast_job(origin_case, monkeypatch, missing):
+    """A missing job cannot block candidate drafts or weaken later Refine checks."""
+    from vast_jobs import JobStore
+    source, _, engine, directory, candidate_id = origin_case
+    path = directory / 'pareto' / (candidate_id + '.json')
+    before = path.read_bytes()
+
+    def unavailable(store, job, *args, **kwargs):
+        """Resolve a removed job or the removed owner of its input snapshot."""
+        return store.directory(job if missing == 'job' else 'd' * 32)
+
+    monkeypatch.setattr(JobStore, 'read' if missing == 'job' else 'editor_config', unavailable)
+    monkeypatch.setattr(engine, '_result_record_config', lambda record: copy.deepcopy(record['config']))
+    response = engine.get_pareto_file(str(path), session=None)
+    config = response['config']
+    assert config['bot'] == source['bot']
+    assert config['backtest'] == source['backtest']
+    assert response['validation_holdouts'][0]['label'] == 'holdout_01'
+    assert config['pbgui']['optimizer_origin']['job_id'] == 'a' * 32
+    assert 'optimize_runtime' not in config['pbgui']
+    prepared = operation('prepare', {'config': config})['config']
+    draft = operation('draft_create', {'config': prepared}, owner='alice')['draft_id']
+    restored = operation('draft_get', id=draft, owner='alice')['config']
+    assert restored['bot'] == prepared['bot']
+    with pytest.raises(ValueError, match='unavailable'):
+        restore_backtest_origin(restored, 'unused', engine)
+    with pytest.raises(HTTPException) as error:
+        engine._restore_result_window_plan(directory, copy.deepcopy(source))
+    assert error.value.status_code == 422
+    assert path.read_bytes() == before
 
 
 @pytest.mark.parametrize('legacy', [False, True])
@@ -195,6 +240,9 @@ def test_invalid_cloud_origin_never_silently_falls_back_to_local(origin_case, in
         engine._restore_result_window_plan(directory, copy.deepcopy(source))
     assert error.value.status_code == 422
     assert 'Vast settings' in error.value.detail
+    with pytest.raises(HTTPException) as error:
+        engine._restore_result_window_plan(directory, copy.deepcopy(source), allow_missing_job=True)
+    assert error.value.status_code == 422
 
 
 def test_local_result_without_cloud_marker_does_not_inherit_vast(origin_case):

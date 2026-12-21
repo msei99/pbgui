@@ -33,6 +33,10 @@ Choose **Add PB9 Instance**, select an exchange account and edit the strategy, p
 
 Coin selections use PB8's shared catalog algorithm with the native PB9 resolver and existing local public market metadata. Normal coins appear once by name; exact identifiers distinguish genuinely ambiguous markets. Existing exact selections retain their identity. Apply Filters shares PB8's filter projection. Coin overrides are inline PB9 patches. File-backed overrides and external config references are rejected.
 
+In **Coin Overrides**, select `wallet_exposure_limit_ratio` under **Bot Long** or **Bot Short** to set a coin’s base exposure limit (WEL). For example, `0.25` means 25% of the wallet balance. This leaves the side’s total limit (`risk.total_wallet_exposure_limit_ratio`) unchanged. Per-coin HSL overrides require `bot.portfolio.risk.hsl.scope` to be `coin`.
+
+**Apply Filters** checks `minimum_coin_age_days` as of today. Zero disables this check. A market needs a known listing date or enough verified candle history. Younger and unverified markets go to Ignored. Long and Short use their own effective thresholds.
+
 The catalog uses the native venue's default settlement quote: USDT for standard venues and USDC for Hyperliquid/Lighter. Hyperliquid HIP-3 namespaces and numeric native market IDs remain distinct.
 
 Save creates a new config version. Existing instances require the version you opened; conflicting saves are rejected. PBGui stores its runtime, version, note and host assignment in a private sidecar; the native config contains only Passivbot fields. Raw JSON is available for advanced editing.

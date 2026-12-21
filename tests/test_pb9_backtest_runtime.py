@@ -139,3 +139,57 @@ def test_execution_offline_metadata_uses_only_persistent_native_cache(tmp_path,o
         with pytest.raises(ValueError,match='PB9 cache'):require_cached_market_metadata(repo,config)
     else:require_cached_market_metadata(repo,config)
     assert {str(p.relative_to(repo)):p.read_bytes() for p in repo.rglob('*') if p.is_file()}==before
+
+
+def test_offline_seed_is_atomic_and_native_cache_wins(tmp_path):
+    """Concurrent launches may only create one native file and never replace it."""
+    from concurrent.futures import ThreadPoolExecutor
+    from pb9_backtest_runtime import require_cached_market_metadata
+    repo = tmp_path / 'pb9'
+    repo.mkdir()
+    source = tmp_path / 'coins/binance/ccxt_markets.json'
+    source.parent.mkdir(parents=True)
+    source.write_text('{"BTC": {"symbol":"BTC/USDT:USDT"}}')
+    config = {'backtest': {'offline': True, 'exchanges': ['binance']}}
+    with ThreadPoolExecutor(4) as pool:
+        list(pool.map(lambda _: require_cached_market_metadata(repo, config, tmp_path / 'coins'), range(8)))
+    target = repo / 'caches/binance/markets.json'
+    assert not target.is_symlink() and target.read_bytes() == source.read_bytes()
+    assert target.stat().st_mode & 0o777 == 0o600
+    source.write_text('{"ETH":{"symbol":"ETH/USDT:USDT"}}')
+    require_cached_market_metadata(repo, config, tmp_path / 'coins')
+    assert 'BTC' in target.read_text()
+
+
+@pytest.mark.parametrize('bad', ['source_link', 'bad_json', 'bad_symbol', 'target_link', 'parent_link', 'existing'])
+def test_offline_seed_rejects_unsafe_or_invalid_inputs(tmp_path, bad):
+    """Links and existing invalid files must fail closed without writes outside the cache."""
+    from pb9_backtest_runtime import require_cached_market_metadata
+    repo = tmp_path / 'pb9'
+    repo.mkdir()
+    source = tmp_path / 'coins/binance/ccxt_markets.json'
+    source.parent.mkdir(parents=True)
+    public = tmp_path / 'public'
+    public.write_text('{"BTC":{"symbol":"BTC/USDT:USDT"}}')
+    target = repo / 'caches/binance/markets.json'
+    if bad == 'source_link':
+        source.symlink_to(public)
+    else:
+        source.write_text({'bad_json': '{', 'bad_symbol': '{"BTC":{"symbol":1}}'}.get(bad, public.read_text()))
+    if bad == 'parent_link':
+        (repo / 'caches').symlink_to(tmp_path)
+    elif bad in ('target_link', 'existing'):
+        target.parent.mkdir(parents=True)
+        if bad == 'target_link':
+            target.symlink_to(public)
+        else:
+            target.write_text('invalid')
+    with pytest.raises(ValueError, match='PB9 cache'):
+        require_cached_market_metadata(repo, {'backtest': {'offline': True, 'exchanges': ['binance']}}, tmp_path / 'coins')
+    assert not (tmp_path / 'binance').exists()
+    if bad == 'target_link':
+        assert target.is_symlink()
+    elif bad == 'existing':
+        assert target.read_text() == 'invalid'
+    else:
+        assert not target.exists()

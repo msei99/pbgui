@@ -67,6 +67,8 @@ An unsaved editor draft remains active when you inspect Queue, Results, Archive,
 | **Market settings sources** | Source for market-specific settings |
 | **Bot parameters** | Strategy parameters (long/short side, TWE, etc.) |
 
+**Apply Filters** checks `minimum_coin_age_days` as of the base end date (UTC), capped at today. Zero disables this check. A market needs a known listing date or enough verified candle history. Younger and unverified markets go to Ignored. A coin qualifies if it passes all filters on at least one selected exchange.
+
 **Editor action buttons:**
 
 | Button | Action |

@@ -20,6 +20,7 @@ def _operation(operation, cancel_event, payload):
     keys = {'symbols': {'exchange'}, 'tags': {'exchange'},
             'status': {'exchanges', 'coins'},
             'filter': {'exchange', 'market_cap', 'vol_mcap', 'only_cpt', 'notices_ignore', 'tags'}}
+    keys['filter_age'] = keys['filter'] | {'minimum_coin_age_days', 'short_age_days', 'end_date'}
     body = _request_envelope(payload, keys[operation])
     exchanges = body['exchanges'] if operation == 'status' else [body['exchange']]
     identifiers = body['coins'] if operation == 'status' else []
@@ -64,7 +65,9 @@ def _operation(operation, cancel_event, payload):
         return catalog
     approved, ignored = markets.filter_symbols(exchange, body['market_cap'], body['vol_mcap'],
                                                body['only_cpt'], body['notices_ignore'], body['tags'])
-    return markets.project_filtered_catalog(catalog, approved, ignored)
+    result = markets.project_filtered_catalog(catalog, approved, ignored)
+    return markets.filter_age(result, exchange, 'pb9', body.get('minimum_coin_age_days', 0),
+                              body.get('short_age_days'), body.get('end_date'), catalog)
 
 
 async def _get(request, operation, body):
@@ -88,9 +91,13 @@ async def tags(request: Request, exchange: str = Query(...), session: SessionTok
 async def filter_coins(request: Request, exchange: str = Query(...), market_cap: int = Query(0),
                        vol_mcap: float = Query(10.0), only_cpt: bool = Query(False),
                        notices_ignore: bool = Query(False), tags: str = Query(''),
+                       minimum_coin_age_days: float = Query(0, ge=0, allow_inf_nan=False),
+                       short_age_days: float | None = Query(None, ge=0, allow_inf_nan=False),
+                       end_date: str | None = None,
                        session: SessionToken = Depends(require_auth)):
     """Project shared coin filters back onto exact native market IDs."""
-    return await _get(request, 'filter', dict(exchange=exchange, market_cap=market_cap,
+    return await _get(request, 'filter_age', dict(exchange=exchange, market_cap=market_cap,
+                      minimum_coin_age_days=minimum_coin_age_days, short_age_days=short_age_days, end_date=end_date,
                       vol_mcap=vol_mcap, only_cpt=only_cpt, notices_ignore=notices_ignore, tags=tags))
 
 

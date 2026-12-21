@@ -16,10 +16,11 @@ import time
 
 from logging_helpers import human_log
 from vast_jobs import digest, job_id
-from vast_provider import VastError
+from vast_provider import VastError, vast_relay_endpoint
 from setup.vast_gpu_benchmark.cloud_worker import safe_path
 
 SERVICE = "VastRunner"
+FILE_PROGRESS_TIMEOUT = 180
 _PROGRESS = re.compile(rb"^\s*([\d,]+)\s+\d+%\s")
 
 
@@ -52,7 +53,9 @@ def ssh_arguments(connection):
     """Preserve the same pinned host identity used by the worker command channel."""
     job_id(connection.identifier)
     job_id(connection.lease_id)
-    if not ipaddress.ip_address(connection.host).is_global or not 1 <= int(connection.port) <= 65535:
+    relay = vast_relay_endpoint(getattr(connection, 'row', {}))
+    if relay != (connection.host, connection.port) and (
+            not ipaddress.ip_address(connection.host).is_global or not 1 <= int(connection.port) <= 65535):
         raise VastError('Invalid rsync SSH endpoint', 422)
     return ['ssh', '-F', '/dev/null', '-o', 'ForwardAgent=no', '-o', 'ClearAllForwardings=yes', '-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10',
             '-o', 'ServerAliveInterval=10', '-o', 'ServerAliveCountMax=2',
@@ -71,6 +74,38 @@ def _cancelled(connection):
     return False
 
 
+class UploadWatch:
+    """Measure two separate minutes of actual rsync progress within a single transfer."""
+
+    def __init__(self):
+        """Start the clock only once rsync reports payload bytes."""
+        self.window = None
+        self.slow_since = None
+        self.previous = None
+
+    def sample(self, now, count, total):
+        """Return rate and duration only for sustained, materially costly slowdowns."""
+        previous = self.previous
+        self.previous = now, count
+        if (not 0 < count < total or self.window is None or previous is None
+                or not 0 <= now - previous[0] <= 10 or count < previous[1]):
+            self.window = (now, count) if 0 < count < total else None
+            self.slow_since = None
+            return None
+        start, initial = self.window
+        if now - start < 60:
+            return None
+        self.window = now, count
+        rate = (count - initial) / (now - start)
+        if rate >= 128 * 1024 or total - count < max(16 * 1024**2, 900 * rate):
+            self.slow_since = None
+            return None
+        if self.slow_since is None:
+            self.slow_since = start
+            return None
+        return rate, now - self.slow_since
+
+
 def _attempt(connection, args, deadline, total, offset, report, *, statistics=None):
     """Drain bounded progress/error streams and always reap rsync plus its SSH child."""
     process = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
@@ -80,6 +115,8 @@ def _attempt(connection, args, deadline, total, offset, report, *, statistics=No
     started = time.monotonic()
     last_report = 0.0
     processed = offset
+    last_progress = started
+    watch = UploadWatch()
     try:
         with selectors.DefaultSelector() as selector:
             selector.register(process.stdout, selectors.EVENT_READ)
@@ -92,6 +129,16 @@ def _attempt(connection, args, deadline, total, offset, report, *, statistics=No
                     if _cancelled(connection):
                         raise VastError('Rsync upload cancelled; partial data retained', 422)
                     report(processed, max(0, processed - offset) / max(.001, now - started))
+                    # SSH keepalives and file-list traffic can keep rsync's own
+                    # timeout alive while no data reaches the GPU.
+                    if (statistics is not None and now - last_progress >= FILE_PROGRESS_TIMEOUT
+                            and process.poll() is None):
+                        raise VastError('Rsync input transfer stalled; partial files retained', 502)
+                    slow = watch.sample(now, processed - offset, total - offset)
+                    if slow and not offset and process.poll() is None:
+                        from vast_offline import handle_slow_upload
+                        if handle_slow_upload(connection, processed, total, *slow):
+                            raise VastError('Sustained slow upload. Rental cleanup requested.', 422)
                     last_report = now
                 for key, _ in selector.select(.25):
                     value = os.read(key.fileobj.fileno(), 65536)
@@ -120,6 +167,8 @@ def _attempt(connection, args, deadline, total, offset, report, *, statistics=No
                                 # progress2 then includes both passes cumulatively.
                                 if not 0 <= count <= 2 * total:
                                     raise VastError('Invalid rsync progress count', 422)
+                                if min(total, count) > processed:
+                                    last_progress = now
                                 processed = min(total, count)
             code = process.wait(timeout=max(.01, deadline - time.monotonic()))
             report(processed, max(0, processed - offset) / max(.001, time.monotonic() - started))
@@ -237,12 +286,23 @@ def sync_files(connection, config_root: Path, *, timeout: int):
             raise VastError('Rsync synchronization deadline reached; partial files retained')
         return seconds
 
-    def report(count, rate=0, stage='sending', **final_statistics):
-        """Persist logical rsync work; actual network bytes are known at completion."""
+    previous = connection.store.read(identifier).get('upload_progress') or {}
+    retained = previous.get('transferred_bytes', 0) if previous.get('mode') == 'files' else 0
+    retained = retained if type(retained) is int and retained > 0 else 0
+    total = previous.get('total', 0)
+    cached = 0
+
+    def report(count, rate=0, stage='sending', **fields):
+        """Keep the last known position until the worker reports its actual cache."""
+        nonlocal retained
+        if stage == 'sending':
+            retained = min(total, cached + count)
+        elif stage in ('installing', 'synchronized'):
+            retained = total
         connection.store.update(identifier, upload_progress={
             'transport': 'rsync', 'mode': 'files', 'stage': stage,
-            'bytes': 0, 'transferred_bytes': count, 'total': total,
-            'bytes_per_second': rate, **final_statistics})
+            'bytes': 0, 'transferred_bytes': retained, 'total': total,
+            'cached_bytes': cached, 'bytes_per_second': rate, **fields})
 
     def worker_step(action):
         """Retry idempotent remote preparation/publication without spending an upload attempt."""
@@ -273,10 +333,8 @@ def sync_files(connection, config_root: Path, *, timeout: int):
                         """Report bytes submitted to SSH separately from acknowledged input data."""
                         remaining()
                         if payload is not None:
-                            connection.store.update(identifier, upload_progress={
-                                'transport': 'rsync', 'mode': 'files', 'stage': 'preparing_worker',
-                                'metadata_total': len(payload),
-                                'metadata_submitted': min(len(payload), max(0, stream.tell() - 8))})
+                            report(0, stage='preparing_worker', metadata_total=len(payload),
+                                   metadata_submitted=min(len(payload), max(0, stream.tell() - 8)))
                     metadata_progress()
                     return connection.command('PBGUI_WORKDIR=' + root + ' /usr/local/bin/python -c '
                                               + shlex.quote(helper.decode()) + ' ' + action,
@@ -289,8 +347,7 @@ def sync_files(connection, config_root: Path, *, timeout: int):
                 human_log(SERVICE, 'Worker input ' + action + ' interrupted; retrying pinned SSH operation '
                      + str(attempt + 2) + '/3', level='WARNING')
 
-    connection.store.update(identifier, upload_progress={
-        'transport': 'rsync', 'mode': 'files', 'stage': 'preparing_files'})
+    report(0, stage='preparing_files')
     entries = {}
     seen = {'manifest.json', 'optimize.json'}
     for item in manifest['files']:
@@ -309,15 +366,25 @@ def sync_files(connection, config_root: Path, *, timeout: int):
     total = sum(size for _, size in entries.values())
     if total > 12 * 1024**3:
         raise VastError('Input files exceed the transfer limit', 422)
+    def check_cache():
+        """Refresh the baseline after a disconnect before counting new rsync bytes."""
+        nonlocal cached, retained
+        report(0, stage='checking_cache')
+        try:
+            status = json.loads(worker_step('cache-complete'))
+        except (TypeError, ValueError):
+            raise VastError('Invalid worker cache status', 422) from None
+        if not isinstance(status, dict) or type(status.get('complete')) is not bool:
+            raise VastError('Invalid worker cache status', 422)
+        size = total if status['complete'] else status.get('cached_bytes')
+        if type(size) is not int or not 0 <= size <= total:
+            raise VastError('Invalid worker cache size', 422)
+        cached = retained = size
+        report(0, stage='checking_cache')
+        return status['complete']
+
     worker_step('prepare')
-    connection.store.update(identifier, upload_progress={
-        'transport': 'rsync', 'mode': 'files', 'stage': 'checking_cache',
-        'bytes': 0, 'transferred_bytes': 0, 'total': total, 'bytes_per_second': 0})
-    try:
-        cache_status = json.loads(worker_step('cache-complete'))
-    except (TypeError, ValueError, json.JSONDecodeError):
-        raise VastError('Invalid worker cache status', 422) from None
-    if cache_status == {'complete': True}:
+    if check_cache():
         statistics = {'total_bytes': total, 'changed_bytes': 0, 'literal_bytes': 0,
                       'sent_bytes': 0, 'reused_bytes': total}
         connection.store.update(identifier, transfer_input_bytes=0)
@@ -326,8 +393,6 @@ def sync_files(connection, config_root: Path, *, timeout: int):
         report(total, stage='synchronized', network_bytes=0, changed_bytes=0, reused_bytes=total)
         connection.store.update(identifier, sync_statistics=statistics)
         return
-    if cache_status != {'complete': False}:
-        raise VastError('Invalid worker cache status', 422)
 
     with tempfile.TemporaryDirectory(prefix='rsync-input-', dir=connection.directory) as temporary:
         source = Path(temporary)
@@ -360,6 +425,8 @@ def sync_files(connection, config_root: Path, *, timeout: int):
         sent_bytes = 0
         for attempt in range(3):
             remaining()
+            if attempt:
+                check_cache()
             report(0)
             statistics = {}
             code, diagnostic = _attempt(connection, args, deadline, total, 0, report, statistics=statistics)

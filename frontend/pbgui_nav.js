@@ -209,6 +209,10 @@
     return aiContextText(heading ? heading.textContent : shell.id, 160).replace(/\s+/g, ' ');
   }
 
+  function aiEntityLimit(page, section) {
+    return /^v[789]_optimize$/.test(page) && section === 'results' ? 256 : 8;
+  }
+
   function aiControlPageIdentity() {
     var state = { page_key: String(cfg().current || ''), sections: [], entities: [] };
     Object.keys(_aiContextProviders).sort().forEach(function (id) {
@@ -216,7 +220,7 @@
         var value = _aiContextProviders[id]();
         if (!value || typeof value !== 'object') return;
         if (value.section) state.sections.push(aiContextText(value.section, 128));
-        (Array.isArray(value.entities) ? value.entities : []).slice(0, 8).forEach(function (entity) {
+        (Array.isArray(value.entities) ? value.entities : []).slice(0, aiEntityLimit(state.page_key, value.section)).forEach(function (entity) {
           var projected = aiContextEntity(entity);
           if (projected) state.entities.push(projected);
         });
@@ -490,7 +494,9 @@
           if (filters) context.result_filters = filters;
         }
         if (Array.isArray(value.entities)) {
-          value.entities.slice(0, 8).forEach(function (entity) {
+          var limit = aiEntityLimit(context.page_key, context.section);
+          if (limit > 8) context.selected_optimizer_run_count = value.entities.length;
+          value.entities.slice(0, limit).forEach(function (entity) {
             var projected = aiContextEntity(entity);
             if (projected) context.entities.push(projected);
           });
@@ -504,7 +510,7 @@
         if (value.focused_field && !context.focused_field) context.focused_field = aiContextFocusedField(value.focused_field);
       } catch (_) {}
     });
-    context.entities = context.entities.slice(0, 8);
+    context.entities = context.entities.slice(0, aiEntityLimit(context.page_key, context.section));
     // Match the backend's compact UTF-8 JSON budget. Counting JS characters
     // underestimates Unicode, while ASCII-escaped JSON overestimates it.
     var encoder = new TextEncoder();
@@ -1868,7 +1874,7 @@
     'system_services':    '/api/services/main_page',
     'system_db_tools':    '/api/db-tools/main_page',
     'system_storage':     '/api/storage/main_page',
-    'help':               '/app/help.html?v=1784',
+    'help':               '/app/help.html?v=1785',
     'v7_run':             '/api/v7/main_page',
     'v7_backtest':        '/api/backtest-v7/main_page',
     'v7_optimize':        '/api/optimize-v7/main_page',
@@ -2224,7 +2230,7 @@
           return;
         }
         var script = document.createElement('script');
-        script.src = _appPath('/app/js/ai_drawer.js?v=110');
+        script.src = _appPath('/app/js/ai_drawer.js?v=111');
         script.onload = function () { _aiDrawerLoading = false; if (show && window.PBGuiAI && window.PBGuiAI.open) window.PBGuiAI.open(); window.dispatchEvent(new Event('pbgui:ai-ready')); };
         script.onerror = function () { _aiDrawerLoading = false; };
         document.head.appendChild(script);

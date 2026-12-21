@@ -31,7 +31,7 @@ def rental(monkeypatch):
 
 def offer(identifier=2, **changes):
     """Produce one available matching offer with explicit hardware capabilities."""
-    return {'id':identifier,'machine_id':70,'gpu_name':'RTX 3090','num_gpus':1,'cuda_max_good':13,
+    return {'id':identifier,'machine_id':70,'gpu_name':'RTX 3090','num_gpus':1,'cuda_max_good':13, 'compute_cap': 860,
             'price_hour_usd':.2,'vram_gb':24,'ram_gb':32,'cpu_cores':8,
             'disk_gb':40,'verified':True, **changes}
 
@@ -188,7 +188,7 @@ def test_partial_model_search_filters_before_marketplace_limit(monkeypatch, sear
         return {'offers':[{'id':42, 'machine_id':70, 'gpu_name':'RTX 3090', 'dph_total':.2,
                           'cpu_name':'Xeon test','gpu_mem_bw':805.4, 'pci_gen':3,
                           'gpu_lanes':8, 'pcie_bw':5.5,'disk_name':'NVMe test',
-                          'disk_bw':1810,'duration':86400,'cuda_max_good':13}]}
+                          'disk_bw':1810,'duration':86400,'cuda_max_good':13, 'compute_cap': 860}]}
     monkeypatch.setattr(VastClient, 'request', provider)
     rows = VastClient('fake').offers(gpu_name=search, min_cuda=13, min_duration=3600)
     assert queries[0]['gpu_name'] == {'in':['RTX 3090']}
@@ -207,8 +207,8 @@ def test_compatibility_filter_and_unknown_metadata(monkeypatch):
     from vast_provider import VastClient
     payload = {'offers':[
         {'id':1,'machine_id':70,'dph_total':.1,'cuda_max_good':12.6,'duration':90000},
-        {'id':2,'machine_id':70,'dph_total':.1,'cuda_max_good':13,'duration':600},
-        {'id':3,'machine_id':70,'dph_total':.1,'cuda_max_good':13,'duration':90000,'disk_bw':'nan'},
+        {'id':2,'machine_id':70,'dph_total':.1,'cuda_max_good':13, 'compute_cap': 860,'duration':600},
+        {'id':3,'machine_id':70,'dph_total':.1,'cuda_max_good':13, 'compute_cap': 860,'duration':90000,'disk_bw':'nan'},
         {'id':4,'machine_id':70,'dph_total':.1},
     ]}
     monkeypatch.setattr(VastClient, 'request', lambda *args: payload)
@@ -331,3 +331,27 @@ def test_queue_start_repairs_unpaused_manual_reservation(rental):
     queue.action = lambda action: calls.append(action)
     assert vast.start_queue(vast.StartJobRequest(use_saved_settings=True, accept_rental_and_cleanup=True), session=None) == current
     assert calls == ['resume']
+
+
+@pytest.mark.parametrize("cap,compatible", [
+    (610, False), (700, False), (720, False), (750, True), (860, True), (1200, True),
+    (None, False), ("750", False), (True, False), (750.5, False),
+])
+def test_driver_version_does_not_replace_compute_capability(monkeypatch, cap, compatible):
+    """Recheck provider responses even when Vast ignores the requested architecture."""
+    from vast_provider import VastClient
+    queries = []
+
+    def provider(self, method, path, body):
+        """Simulate an unfiltered provider response to both types of preview."""
+        queries.append(body)
+        return {"offers": [dict(id=1, machine_id=2, dph_total=.1, cuda_max_good=13,
+                                compute_cap=cap, duration=6000)]}
+
+    monkeypatch.setattr(VastClient, "request", provider)
+    client = VastClient("fake")
+    assert bool(client.offers(min_cuda=13)) == compatible
+    assert queries[0]["compute_cap"] == {"gte": 750}
+    preview = client.offers(min_cuda=0)
+    assert "compute_cap" not in queries[1]
+    assert preview[0]["compute_cap"] == (cap if type(cap) is int else None)

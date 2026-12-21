@@ -3272,6 +3272,7 @@ class AIChatService:
             "section",
             "pages",
             "entities",
+            "selected_optimizer_run_count",
             "evidence",
             "actions",
             "controls",
@@ -3327,7 +3328,8 @@ class AIChatService:
         if safe_pages:
             result["pages"] = safe_pages
         entities = context.get("entities") or []
-        if not isinstance(entities, list) or len(entities) > 8:
+        selection = "selected_optimizer_run_count" in context
+        if not isinstance(entities, list) or len(entities) > (256 if selection else 8):
             raise AIChatError("Invalid page context")
         safe_entities = []
         for item in entities:
@@ -3349,6 +3351,17 @@ class AIChatService:
                     raise AIChatError("Invalid page context")
                 projected['resource'] = resource
             safe_entities.append(projected)
+        if selection:
+            count = context["selected_optimizer_run_count"]
+            page = result.get("page_key", "")
+            if (page not in {"v7_optimize", "v8_optimize", "v9_optimize"}
+                    or result.get("section") != "results"
+                    or type(count) is not int or not 0 <= count <= 2**53 - 1
+                    or len(safe_entities) != min(count, 256)
+                    or any(item["kind"] != "optimizer_run" or item["version"] != page[:2]
+                           for item in safe_entities)):
+                raise AIChatError("Invalid optimizer selection")
+            result["selected_optimizer_run_count"] = count
         if safe_entities:
             result["entities"] = safe_entities
         evidence = context.get("evidence") or []

@@ -176,13 +176,17 @@ def test_direct_sync_skips_legacy_cache_query_and_archive(tmp_path, monkeypatch)
     import vast_transfer
     connection = object.__new__(WorkerConnection)
     connection.identifier = 'a'*32
-    connection.store = SimpleNamespace(read=lambda *_: {'stop': False, 'cleanup': False})
+    updates = []
+    connection.store = SimpleNamespace(
+        read=lambda *_: {'stop': False, 'cleanup': False, 'upload_retry_failures': 1},
+        update=lambda identifier, **fields: updates.append(fields))
     monkeypatch.setattr(vast_transfer, 'execution_input', lambda *args: tmp_path)
     monkeypatch.setattr(vast_rsync, 'available', lambda *args: True)
     calls = []
     monkeypatch.setattr(vast_rsync, 'sync_files', lambda *args, **kwargs: calls.append(args))
     connection.upload(30)
     assert calls == [(connection, tmp_path)]
+    assert updates == [dict(error=None, upload_retry_at=None)]
 
 
 def test_direct_sync_does_not_publish_when_receiver_fails(sync_transfer, monkeypatch):
@@ -349,3 +353,33 @@ def test_metadata_progress_and_stop_reach_silent_ssh(sync_transfer, monkeypatch,
     assert len(children) == 1  # Stop is never retried as an SSH failure.
     assert children[0].poll() is not None
     assert not list(connection.directory.glob('rsync-input-*'))
+
+
+def test_resume_counts_only_distinct_cached_blobs(sync_transfer):
+    """The first rsync report includes confirmed cache bytes without counting duplicates."""
+    connection, source, remote, reports, controls, _, _ = sync_transfer
+    content = [b'a'*100000, b'b'*80000, b'a'*100000]
+    manifest = prepare_input(source, content)
+    cache = remote/'rsync-data'
+    cache.mkdir()
+    (cache/manifest['files'][0]['sha256']).write_bytes(content[0])
+    controls.update(error='Upload connection interrupted', upload_progress={
+        'mode': 'files', 'transferred_bytes': 90000, 'total': 180000})
+    vast_rsync.sync_files(connection, source, timeout=20)
+    progress = [row['upload_progress'] for row in reports if 'upload_progress' in row]
+    assert progress[0]['transferred_bytes'] == 90000
+    first = next(row for row in progress if row['stage'] == 'sending')
+    assert first['cached_bytes'] == first['transferred_bytes'] == 100000
+    assert first['total'] == 180000
+    assert reports[-1]['sync_statistics']['changed_bytes'] == 80000
+
+
+def test_open_connection_without_progress_is_bounded(sync_transfer, monkeypatch):
+    """A silent rsync process is reaped so the runner can retry through the relay."""
+    connection, _, _, _, _, _, _ = sync_transfer
+    import time
+    monkeypatch.setattr(vast_rsync, 'FILE_PROGRESS_TIMEOUT', 0)
+    with pytest.raises(VastError, match='stalled') as error:
+        vast_rsync._attempt(connection, [sys.executable, '-c', 'import time; time.sleep(30)'],
+                            time.monotonic()+5, 1000, 0, lambda *_: None, statistics={})
+    assert error.value.status == 502

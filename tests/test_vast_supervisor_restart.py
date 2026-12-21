@@ -75,3 +75,26 @@ def test_vast_restart_activity_reads_only_local_job_state(monkeypatch, rows, exp
 
     monkeypatch.setattr(vast_queue, 'CloudQueue', lambda: SimpleNamespace(store=SimpleNamespace(list=lambda: rows)))
     assert api._vast_restart_activity() == expected
+
+
+@pytest.mark.parametrize('shared', [False, True])
+def test_protect_upload_during_restart(tmp_path, shared):
+    """API maintenance defers direct and pooled transfers until input is installed."""
+    child = {'status': 'uploading', 'uploaded': False}
+    state = child
+    if shared:
+        state = {'active_job': 'a'*32}
+        folder = tmp_path/'data/vast/jobs'/state['active_job']
+        folder.mkdir(parents=True)
+        (folder/'state.json').write_text(json.dumps(child))
+    assert restart._upload_in_progress(tmp_path, state)
+    child.update(uploaded=True)
+    if shared:
+        (folder/'state.json').write_text(json.dumps(child))
+    assert not restart._upload_in_progress(tmp_path, state)
+
+
+def test_provisioning_without_transfer_can_receive_transport_fix(tmp_path):
+    """A failed health probe has no in-flight upload to interrupt."""
+    assert not restart._upload_in_progress(tmp_path, {'status':'provisioning'})
+    assert restart._upload_in_progress(tmp_path, {'status':'provisioning', 'worker_ready':True})

@@ -2088,6 +2088,7 @@ def test_v8_apply_filters_keeps_resolved_coins_when_some_symbols_are_unavailable
     """PB8 filter projection gaps must not discard the valid approved and ignored selections."""
     source = (ROOT / "frontend" / "v7_backtest.html").read_text(encoding="utf-8")
     function = _extract_function(source, "cfgApplyFilters")
+    function = (ROOT / "frontend/js/editor_coin_filters.js").read_text(encoding="utf-8") + "\n" + function
     script = textwrap.dedent(
         f"""
         const assert = browserAssert;

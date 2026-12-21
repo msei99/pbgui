@@ -44,6 +44,8 @@ def test_stored_balances_and_dates_cannot_create_modal_markup(name, balance, exp
     script = r"""
 const cfg = CONFIG;
 const archiveResults = [];
+const currentPanel = 'archive';
+let rebacktestRequest = 0;
 let body = null;
 const errors = [];
 const window = globalThis;

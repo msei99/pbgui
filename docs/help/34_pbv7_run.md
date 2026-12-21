@@ -94,6 +94,8 @@ The Import dialog's **User** field is searchable. Type part of a configured exch
 | **Coin Overrides** | Per-coin parameter overrides (bot params, live mode, separate config files). Allowed inline parameters load from the installed PB7 runtime; an already open editor refreshes when metadata arrives and shows an explicit error instead of empty sections if loading fails |
 | **Dynamic Ignore** | PB7-only runtime watcher that continuously rebuilds coin lists. PB8 shows this disabled because its supervisor currently uses explicit lists produced by Apply Filters. |
 
+**Apply Filters** checks `minimum_coin_age_days` as of today. Zero disables this check. A market needs a known listing date or enough verified candle history. Younger and unverified markets go to Ignored.
+
 ### Dynamic Ignore and the CMC pool
 
 Dynamic Ignore is a target-host capability, not a per-instance or per-VPS key setting. Before save, sync, or start, PBGui checks secret-free host metadata for credential protocol v2, an active local CMC pool, and matching catalog/materialized generations. If the target reports no active pool or its status is still unknown, the action is blocked with the reported reason. Materialize the Cluster CMC pool on that host first. Disabled instances do not require pool readiness.

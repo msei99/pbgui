@@ -688,6 +688,18 @@ def _cloud_export_plan(prepared):
     return {'data_plans':plans}
 
 
+def _extract_result_config(records, document):
+    """Omit unset experimental CUDA hints from the native reader's result copy."""
+    authored = records.extract_result_config(document)
+    optimize = authored.get("optimize") if isinstance(authored, dict) else None
+    gpu = optimize.get("gpu") if isinstance(optimize, dict) else None
+    if isinstance(gpu, dict):
+        for key in ("initial_batch_size", "max_batch_size"):
+            if gpu.get(key) is None:
+                gpu.pop(key, None)
+    return authored
+
+
 def _result_batch(documents, src, schema):
     """Apply the single-result reader and canonical validator with one import lifetime."""
     try:
@@ -701,7 +713,7 @@ def _result_batch(documents, src, schema):
     configs = []
     for document in documents:
         try:
-            authored = records.extract_result_config(document)
+            authored = _extract_result_config(records, document)
             check_inline_config(authored,schema.CONFIG_SCHEMA_VERSION,allow_inline_overrides=True)
             prepared = loader.prepare_config(deepcopy(authored),base_config_path='',verbose=False,
                                              target='canonical',runtime=None)
@@ -850,7 +862,7 @@ def handle(request: dict) -> dict:
                 if request["operation"] == "result_config":
                     records = importlib.import_module("config.result_records")
                     records_file = _module_path(records, src)
-                    authored = records.extract_result_config(authored)
+                    authored = _extract_result_config(records, authored)
                     check_inline_config(authored, schema_version, allow_inline_overrides=True)
                 options = {"live_only": True} if request["operation"] == "validate_live" else {}
                 prepared = loader.prepare_config(

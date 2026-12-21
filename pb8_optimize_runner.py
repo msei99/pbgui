@@ -215,7 +215,11 @@ def main(argv: list[str] | None = None, *, runtime: str = 'v8') -> int:
                 )
                 sweep_thread.start()
             try:
-                result = asyncio.run(optimize_module.main())
+                if runtime == 'v9':
+                    from pb9_candle_snapshot import run_optimizer
+                    result = asyncio.run(run_optimizer(optimize_module))
+                else:
+                    result = asyncio.run(optimize_module.main())
                 returncode = int(result) if isinstance(result, int) else 0
             except SystemExit as exc:
                 returncode = int(exc.code) if isinstance(exc.code, int) else (0 if exc.code is None else 1)

@@ -11,6 +11,7 @@
     "recommended_disk_space": 40,
     "extra_filters": {
         "cuda_max_good": {"gte": 13.0},
+        "compute_cap": {"gte": 750},
         "num_gpus": {"eq": 1}
     },
     "desc": "Private PB8 CUDA benchmark image; RTX 3090 execution verified. Use the rental supervisor for deadline and verified cleanup.",

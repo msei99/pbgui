@@ -212,6 +212,7 @@ def test_open_key_reads_once_without_creating_history(monkeypatch):
     monkeypatch.setattr(vps_manager, "_configured_hl_wallets", lambda: {ADDRESS: ["hl_one"]})
     monkeypatch.setattr(vps_manager, "_hl_rate_limit_accounts", {})
     reads = []
+    monkeypatch.setattr(vps_manager, "_hl_live_changes", lambda *args: {})
     monkeypatch.setattr(vps_manager, "_read_hl_rate_limit_now", lambda address: (reads.append(address) or (120, 100)))
     monkeypatch.setattr(vps_manager, "_append_hl_rate_limit_sample", lambda *args: pytest.fail("Idle account history written"))
     payload = json.loads(vps_manager.get_hl_user_rate_limit_live("hl_one", session=object()).body)
@@ -254,3 +255,26 @@ def test_overview_page_is_registered_and_renders(monkeypatch):
     assert '"/team/pbgui/api/vps-manager"' in html
     assert '/team/pbgui/app/pbgui_nav.js' in html
     assert '%%API_BASE%%' not in html
+
+
+def test_missing_vps_sample_preserves_stale_comparisons(monkeypatch):
+    """A temporary gap keeps the last known observation and marks its age explicitly."""
+    now = int(vps_manager.time.time())
+    changes = {'1h': {'delta': -42, 'since': now-3900}}
+    monkeypatch.setattr(vps_manager, "_configured_hl_wallets", lambda: {ADDRESS: ["hl_one"]})
+    monkeypatch.setattr(vps_manager, "_hl_rate_limit_accounts", {
+        ADDRESS: dict(sampled_at=now-300, used=80, cap=100, remaining_changes=changes)})
+    monkeypatch.setattr(vps, "get_monitor_state_snapshot", lambda: {
+        "v8_instances": {"host": [dict(name="bot", user="hl_one", running=True)]}})
+
+    async def stop_sleep(seconds):
+        """Stop immediately after the first snapshot."""
+        raise asyncio.CancelledError
+
+    monkeypatch.setattr(vps_manager.asyncio, "sleep", stop_sleep)
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(vps_manager._poll_hl_rate_limits())
+    snapshot = vps_manager._hl_rate_limit_accounts[ADDRESS]
+    assert snapshot['state'] == 'stale'
+    assert snapshot['sampled_at'] == now-300
+    assert snapshot['remaining_changes'] == changes

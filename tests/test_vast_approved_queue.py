@@ -27,7 +27,7 @@ def approved_queue(tmp_path, monkeypatch):
     queue.update(gpu_preferences=settings, paused=True)
     calls = []
     offer = {'id': 123, 'machine_id': 123, 'gpu_name': 'RTX 3060', 'num_gpus': 1,
-             'price_hour_usd': .1, 'cuda_max_good': 13, 'cpu_cores': 8, 'disk_gb': 40,
+             'price_hour_usd': .1, 'cuda_max_good': 13, 'compute_cap': 860, 'cpu_cores': 8, 'disk_gb': 40,
              'download_gb_usd': .001, 'upload_gb_usd': .001}
     monkeypatch.setattr(pool, 'select_offer', lambda *args, **kwargs: calls.append('offer') or dict(offer))
     monkeypatch.setattr(pool, 'launch_pool', lambda *args: calls.append('scheduler'))

@@ -29,7 +29,7 @@ def _source_digest(value):
     return match[1]
 
 
-def cloud_preferences(directory, store_root):
+def cloud_preferences(directory, store_root, *, allow_missing_job=False):
     """Use the imported result's job/hash binding and the shared verified editor reader."""
     marker = directory / '.pbgui_vast.json'
     if not marker.exists() and not marker.is_symlink():
@@ -37,13 +37,13 @@ def cloud_preferences(directory, store_root):
     provenance = _read(marker, directory, 64 * 1024)
     origin = {key: provenance.get(key) for key in ('job_id', 'source_config_sha256')}
     origin['source_config_sha256'] = _source_digest(origin['source_config_sha256'])
-    saved = _cloud_config(origin, store_root)
+    saved = _cloud_config(origin, store_root, allow_missing_job=allow_missing_job)
     return {**optimizer_preferences(saved.get('pbgui') or {}), 'optimizer_origin': origin}
 
 
-def _cloud_config(origin, store_root):
+def _cloud_config(origin, store_root, *, allow_missing_job=False):
     """Resolve only a validated job identity with its matching immutable input hash."""
-    from vast_jobs import JobStore
+    from vast_jobs import JobStore, MissingJobDirectory
     from vast_provider import VastError
     origin = optimizer_preferences({'optimizer_origin': origin})['optimizer_origin']
     try:
@@ -54,6 +54,9 @@ def _cloud_config(origin, store_root):
             raise ValueError('Optimizer import source identity mismatch')
         return store.editor_config(identifier, expected_runtime='pb9')['config']
     except VastError as exc:
+        if allow_missing_job and isinstance(exc, MissingJobDirectory):
+            # Keep the job/hash binding for strict Refine without guessing settings.
+            return {}
         raise ValueError('Original cloud optimizer settings are unavailable') from exc
 
 

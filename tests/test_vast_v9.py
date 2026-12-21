@@ -79,13 +79,13 @@ def test_unknown_worker_profile_never_uses_pb8(value):
 def test_native_published_profile_is_bound_to_reviewed_digest_and_source():
     """Native rentals use the exact verified native image, independently of PB8."""
     profile = worker_profile('pb9').require_published()
-    assert profile.image == 'ghcr.io/msei99/pbgui-pb9-worker@sha256:a6b690a270caa7d7c73b5a7ec63fe5f44c522f3967aae196404138561bf4d930'
-    assert profile.revision == 'bb93d8d9f95658d9c2933dd2da32ad3216df3e58'
+    assert profile.image == 'ghcr.io/msei99/pbgui-pb9-worker@sha256:c548499b9e10a8be341bfe13157aadac0661b3845a38c545e6bc7b227af09af3'
+    assert profile.revision == '8cdfeca8bd00bfdc6978e665daf94bc5b05f3478'
     assert profile.image != worker_profile('pb8').image
     from vast_calibration import calibration_worker_available
     assert calibration_worker_available(profile.image, protocol=6)
     from vast_image_layers import IMAGE_LAYERS
-    assert len(IMAGE_LAYERS[profile.image]) == 117
+    assert len(IMAGE_LAYERS[profile.image]) == 111
     assert all(size > 0 for size in IMAGE_LAYERS[profile.image].values())
 
 
@@ -126,7 +126,7 @@ def test_native_calibration_rejects_before_credentials_or_provider(tmp_path, mon
     store.update(row['id'], kind='calibration')
     monkeypatch.setattr('vast_jobs.services_available', lambda: True)
     with pytest.raises(VastError, match='PB9 performance tuning requires'):
-        store.start(row['id'], {'id': 1, 'price_hour_usd': .1, 'cuda_max_good': 13,
+        store.start(row['id'], {'id': 1, 'price_hour_usd': .1, 'cuda_max_good': 13, 'compute_cap': 860,
                                'disk_gb': 40, 'cpu_cores': 4}, .25, .1)
 
 
@@ -286,6 +286,19 @@ def test_native_snapshot_contract_rejects_legacy_fields():
     assert any(item['path']=='config_version' for item in snapshot_errors(config,'wrong-source'))
 
 
+def test_rolling_median_metric_requires_updated_worker():
+    """An archived worker cannot silently accept a newer replay metric."""
+    from vast_pb9 import snapshot_errors
+    from vast_worker_profiles import PB9_PREVIOUS
+    config = json.loads((ROOT/'tests/fixtures/pb9_optimize_metadata.json').read_text())['template']
+    config['backtest']['offline'] = True
+    config['optimize']['backend'] = 'gpu'
+    assert not snapshot_errors(config, PB9_PREVIOUS.revision)
+    config['optimize']['scoring'] = [{'metric': 'cagr_fraction_strategy_equity_median'}]
+    assert not snapshot_errors(config, worker_profile('pb9').revision)
+    assert snapshot_errors(config, PB9_PREVIOUS.revision)[0]['path'] == 'optimize.scoring.0.metric'
+
+
 def test_native_rental_sizing_retains_authored_audit_and_retries_from_source():
     """Transfer retries derive the same launch policy from the immutable authored snapshot."""
     import copy
@@ -331,6 +344,10 @@ def test_native_performance_remains_readable_after_job_removal(client,monkeypatc
     assert [row['id'] for row in response.json()['runs']]==['b'*32]
     response=client.post('/api/vast-v9/performance/compare',json={'ids':['b'*32]})
     assert response.status_code==200,response.text
+    export='/api/vast-v9/performance/export'
+    result=client.post(export,json={'ids':['b'*32],'format':'html','entire_workload':True})
+    assert result.status_code==200 and 'PB9 · Workload' in result.json()['content']
+    assert client.post(export,json={'ids':['a'*32],'format':'html'}).status_code==404
     assert not (store.root/'jobs'/('b'*32)).exists()
     assert client.post('/api/vast-v9/performance/compare',json={'ids':['a'*32]}).status_code==404
 
@@ -408,3 +425,41 @@ def test_native_preparation_checks_patch_hash_before_creating_context(tmp_path, 
         builder.prepare('pb9', tmp_path/'bad', revision='9004fcd799586a217c65d6d71500b2672694687f',
                         reuse_runtime_base=True, native_preparation=True)
     assert not (tmp_path/'bad').exists()
+
+
+@pytest.mark.parametrize('field', ['approved_coins', 'ignored_coins'])
+def test_suite_lists_checked_before_rent_and_transfer(tmp_path, monkeypatch, field):
+    """A disabled short side still needs the same PB9 Suite universe as long."""
+    from vast_jobs import write_json
+    from vast_pb9 import suite_coin_errors, snapshot_errors
+    from vast_queue import preflight_gpu_snapshots
+    from vast_transfer import WorkerConnection
+    from secure_files import ensure_private_directory
+    config = json.loads((ROOT/'tests/fixtures/pb9_optimize_metadata.json').read_text())['template']
+    config['backtest'].update(suite_enabled=True, scenarios=[{'label':'train'}], offline=True)
+    config['optimize']['backend'] = 'gpu'
+    config['bot']['short']['enabled'] = False
+    for side in ('long', 'short'):
+        config['bot'][side].setdefault('universe', {})[field] = ['BTC', 'ETH'] if side == 'long' else []
+    assert any(field in issue['message'] for issue in snapshot_errors(config, worker_profile('pb9').revision))
+    store = JobStore(tmp_path/'vast')
+    row = store.create_preparation('suite', 512, 4, False, runtime='pb9')
+    folder = ensure_private_directory(store.directory(row['id'])/'input')
+    write_json(folder/'optimize.json', config)
+    with pytest.raises(VastError, match=field):
+        preflight_gpu_snapshots(store, [row], reject=True)
+    connection = WorkerConnection(store, row['id'], {'public_ipaddr':'8.8.8.8','ports':{'22/tcp':[{'HostPort':22}]}})
+    monkeypatch.setattr(connection, 'command', lambda *a,**kw: pytest.fail('unexpected SSH'))
+    with pytest.raises(VastError, match=field):
+        connection.upload(10)
+    config['backtest']['suite_enabled'] = False
+    assert not suite_coin_errors(config)
+    assert suite_coin_errors(config, selected=True)
+    write_json(folder/'optimize.json', config)
+    write_json(folder/'launch_options.json', {'scenarios':['train']})
+    with pytest.raises(VastError, match=field):
+        connection.upload(10)
+    config['backtest']['suite_enabled'] = True
+    config['bot']['short']['universe'][field] = ['ETH', 'BTC', 'BTC']
+    assert not suite_coin_errors(config)
+    assert config['bot']['short']['enabled'] is False

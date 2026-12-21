@@ -842,46 +842,76 @@ class LoopOptimizerEngine:
             'deletable': self.run_deletable(row),
         }
 
-    async def options(self, config_name: str = Query(default='', max_length=120), session: SessionToken = Depends(require_auth), source_kind: str = '', source_id: str = '', list_only: bool = False):
-        """Offer only compatible local GPU execution and the saved Vast limits."""
+    async def _editor_read(self, stage, function, *args):
+        """Measure editor reads including worker wait, without logging names or settings."""
+        started = self.time.monotonic()
         try:
-            opt = self.profile.api()
-            from api.vast import RentalPreferences
-            from vast_queue import CloudQueue
-            from vast_credentials import VastCredentialStore
-            configs = await self.asyncio.to_thread(lambda: [row['name'] for row in opt.list_configs(
-                session, include_result_summary=False, include_backtest_counts=False)['configs']])
-            if config_name:
-                opt._validate_name(config_name)
-            selected_name = config_name if config_name in configs else (configs[0] if configs else '')
-            defaults, bundle = None, None
-            missing = config_name if config_name and config_name not in configs and not source_kind else ''
-            if source_kind and not list_only:
-                bundle, selected_name, _source, _settings = await self.asyncio.to_thread(self._source_bundle, self.LoopSource(kind=source_kind, id=source_id), session)
-                defaults = self.config_defaults(bundle['config'])
-            elif selected_name and not list_only:
-                bundle = await self.asyncio.to_thread(opt.get_config, selected_name, session)
-                defaults = self.config_defaults(bundle['config'])
-            gpu_available, gpu_reason = False, 'Choose a configuration to check GPU compatibility'
-            if selected_name and not list_only:
-                settings = self.LoopStart(config_name=selected_name, provider='chatgpt', model='probe', execution='gpu', max_rounds=1).model_dump()
+            return await self.owned_thread(function, *args)
+        except self.HTTPException as exc:
+            self._log(self.SERVICE, f'{self.profile.label} AI Loop editor {stage} failed (HTTP {exc.status_code})',
+                      level='WARNING')
+            raise
+        finally:
+            elapsed = self.time.monotonic() - started
+            if elapsed >= 2:
+                self._log(self.SERVICE, f'{self.profile.label} AI Loop editor {stage} took {elapsed:.2f}s', level='WARNING')
 
-                try:
-                    args = (selected_name, settings, bundle) if source_kind else (selected_name, settings)
-                    await self.asyncio.to_thread(self._controller.backend.initial, *args)
-                    gpu_available, gpu_reason = True, ''
-                except Exception as exc:
-                    gpu_reason = str(exc)[:500]
-            queue = CloudQueue()
-            vast = RentalPreferences.model_validate(queue.read().get('gpu_preferences') or {}).model_dump()
-            return self.JSONResponse({'configs': configs, 'config_name': selected_name, 'config_defaults': defaults, 'missing_config': missing,
-                                 'bundle_digest': self.digest({'config': bundle['config'], 'override_configs': bundle.get('override_configs') or {}}) if bundle else None,
-                                 'gpu_available': gpu_available, 'gpu_reason': gpu_reason,
-                                 'scoring_study_supported': self.profile.native,
-                                 'vast': vast, 'vast_connected': VastCredentialStore(queue.root).metadata().get('configured', False),
-                                 'presets': sorted(self.PRESETS)}, headers={'Cache-Control': 'no-store'})
+    async def options(self, config_name: str = Query(default='', max_length=120), session: SessionToken = Depends(require_auth),
+                      source_kind: str = '', source_id: str = '', list_only: bool = False,
+                      skip_gpu: bool = False, probe_only: bool = False):
+        """Keep the legacy full response and allow an independent local GPU check."""
+        stage = 'GPU check' if probe_only else 'configuration list' if list_only else 'configuration defaults'
+        try:
+            data = await self._editor_read(stage, self._editor_options, config_name, session, source_kind,
+                                           source_id, list_only, skip_gpu, probe_only)
+            return self.JSONResponse(data, headers={'Cache-Control': 'no-store'})
         except Exception as exc:
             raise self._error(exc) from exc
+
+    def _editor_options(self, config_name, session, source_kind, source_id, list_only, skip_gpu, probe_only):
+        """Keep filesystem reads and native preflight off the API event loop."""
+        opt = self.profile.api()
+        from api.vast import RentalPreferences
+        from vast_queue import CloudQueue
+        from vast_credentials import VastCredentialStore
+        if probe_only and (list_only or skip_gpu or not source_kind):
+            raise self.HTTPException(422, 'GPU checks require a loop source')
+        configs = [] if probe_only else [row['name'] for row in opt.list_configs(
+            session, include_result_summary=False, include_backtest_counts=False)['configs']]
+        if config_name:
+            opt._validate_name(config_name)
+        selected_name = config_name if config_name in configs else (configs[0] if configs else '')
+        defaults, bundle = None, None
+        missing = config_name if config_name and config_name not in configs and not source_kind else ''
+        if source_kind and not list_only:
+            bundle, selected_name, _source, _settings = self._source_bundle(self.LoopSource(kind=source_kind, id=source_id), session)
+            if not probe_only:
+                defaults = self.config_defaults(bundle['config'])
+        elif selected_name and not list_only:
+            bundle = opt.get_config(selected_name, session)
+            defaults = self.config_defaults(bundle['config'])
+        gpu_available, gpu_reason = False, 'Choose a configuration to check GPU compatibility'
+        digest = self.digest({'config': bundle['config'], 'override_configs': bundle.get('override_configs') or {}}) if bundle else None
+        if selected_name and not list_only and not skip_gpu:
+            settings = self.LoopStart(config_name=selected_name, provider='chatgpt', model='probe', execution='gpu', max_rounds=1).model_dump()
+
+            try:
+                self._controller.backend.initial(selected_name, settings, bundle)
+                gpu_available, gpu_reason = True, ''
+            except Exception as exc:
+                gpu_reason = str(exc)[:500]
+        if probe_only:
+            return {'gpu_available': gpu_available, 'gpu_reason': gpu_reason, 'bundle_digest': digest}
+        queue = CloudQueue()
+        vast = RentalPreferences.model_validate(queue.read().get('gpu_preferences') or {}).model_dump()
+        return {
+            'configs': configs, 'config_name': selected_name, 'config_defaults': defaults,
+            'missing_config': missing, 'bundle_digest': digest,
+            'gpu_available': gpu_available, 'gpu_reason': gpu_reason,
+            'scoring_study_supported': self.profile.native, 'vast': vast,
+            'vast_connected': VastCredentialStore(queue.root).metadata().get('configured', False),
+            'presets': sorted(self.PRESETS),
+        }
 
     async def models(self, provider: str, profile: str = 'default', session: SessionToken = Depends(require_auth)):
         """List explicitly selected provider models for the owning account."""
@@ -1038,7 +1068,7 @@ class LoopOptimizerEngine:
     async def loop_source(self, body: LoopSource, session: SessionToken = Depends(require_auth)):
         """Open an unsaved loop draft from the selected native snapshot."""
         try:
-            bundle, name, source, settings = await self.asyncio.to_thread(self._source_bundle, body, session)
+            bundle, name, source, settings = await self._editor_read('source snapshot', self._source_bundle, body, session)
             return self.JSONResponse({'config_name': name, 'source': source, 'settings': settings,
                                  'config_defaults': self.config_defaults(bundle['config']),
                                  'bundle_digest': self.digest(bundle),
@@ -1049,8 +1079,8 @@ class LoopOptimizerEngine:
     async def loop_configs(self, session: SessionToken = Depends(require_auth)):
         """List named loop definitions belonging to the signed-in owner."""
         try:
-            rows = await self.asyncio.to_thread(self._controller.store.definitions, self._owner(session))
-            projected = await self.owned_thread(lambda: [self._definition_projection(row) for row in rows])
+            rows = await self._editor_read('saved configurations', self._controller.store.definitions, self._owner(session))
+            projected = await self._editor_read('saved previews', lambda: [self._definition_projection(row) for row in rows])
             return self.JSONResponse({'configs': projected}, headers={'Cache-Control': 'no-store'})
         except Exception as exc:
             raise self._error(exc) from exc

@@ -82,6 +82,16 @@ def number(value: object, *, minimum: float | None = 0) -> float | None:
     return result if math.isfinite(result) and (minimum is None or result >= minimum) else None
 
 
+MIN_COMPUTE_CAP = 750  # Vast encodes NVIDIA compute capability 7.5 as 750.
+
+
+def supports_cuda_worker(offer: dict) -> bool:
+    """Check driver and hardware separately. A CUDA 13 driver can serve a Volta GPU."""
+    cap = offer.get("compute_cap")
+    return (type(cap) is int and cap >= MIN_COMPUTE_CAP
+            and (number(offer.get("cuda_max_good")) or 0) >= 13)
+
+
 def positive_id(value: object) -> int:
     """Validate a provider identifier without accepting floats or booleans."""
     if type(value) is not int or value <= 0:
@@ -98,6 +108,15 @@ def gpu_name_matches(name: str, search: str) -> bool:
     """Match model fragments regardless of case, spaces, underscores or hyphens."""
     normalize = lambda value: ''.join(char for char in value.casefold() if char.isalnum())
     return normalize(search) in normalize(name)
+
+
+def vast_relay_endpoint(row):
+    """Only allow a numbered Vast relay and its provider-assigned SSH port."""
+    host, port = row.get('ssh_host'), row.get('ssh_port')
+    if (isinstance(host, str) and re.fullmatch(r'ssh[0-9]{1,6}\.vast\.ai', host)
+            and re.fullmatch(r'[0-9]{1,5}', str(port)) and 1 <= int(port) <= 65535):
+        return host, int(port)
+    return None
 
 
 class VastClient:
@@ -168,7 +187,14 @@ class VastClient:
                 fields = ('id', 'label', 'actual_status', 'public_ipaddr', 'ports')
                 rows = result['instances']
                 if all(isinstance(row, dict) and type(row.get('id')) is int for row in rows):
-                    state.update(instances=[{key: row[key] for key in fields if key in row} for row in rows], instances_at=time.time())
+                    cached = []
+                    for row in rows:
+                        item = {key: row[key] for key in fields if key in row}
+                        relay = vast_relay_endpoint(row)
+                        if relay:
+                            item['ssh_host'], item['ssh_port'] = relay
+                        cached.append(item)
+                    state.update(instances=cached, instances_at=time.time())
             elif method != 'GET' and not (method == 'PUT' and path.startswith('/instances/request_logs/')):
                 state.pop('instances', None)
                 state.pop('instances_at', None)
@@ -327,6 +353,8 @@ class VastClient:
             query["total_flops"] = {"gte": min_tflops}
         if min_cuda:
             query["cuda_max_good"] = {"gte": min_cuda}
+        if min_cuda >= 13:
+            query["compute_cap"] = {"gte": MIN_COMPUTE_CAP}
         if min_duration:
             query["duration"] = {"gte": min_duration}
         if verified_only:
@@ -368,6 +396,8 @@ class VastClient:
             duration = number(row.get("duration"))
             if min_cuda and (cuda is None or cuda < min_cuda):
                 continue
+            if min_cuda >= 13 and not supports_cuda_worker(row):
+                continue
             if min_duration and duration is not None and duration < min_duration:
                 continue
             tflops = number(row.get("total_flops"))
@@ -405,7 +435,8 @@ class VastClient:
                 "reliability": reliability,
                 "verified": row.get("verification") == "verified" or row.get("verified") is True,
                 "location": public_text(row.get("geolocation")),
-                "cuda_max_good": number(row.get("cuda_max_good")),
+                "cuda_max_good": cuda,
+                "compute_cap": row.get("compute_cap") if type(row.get("compute_cap")) is int else None,
             })
         return sorted(output, key=lambda row: row["price_hour_usd"])
 

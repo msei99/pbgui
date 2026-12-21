@@ -184,7 +184,7 @@ def test_preserved_retry_and_successful_same_round_recovery(environment, monkeyp
     assert attempts_used(row) == 2
     row = service.step(row)
     offer = {'id': 999, 'machine_id': 202, 'price_hour_usd': .1, 'num_gpus': 1,
-             'cuda_max_good': 13, 'gpu_name': 'Fixture GPU', 'vram_gb': 24, 'ram_gb': 64,
+             'cuda_max_good': 13, 'compute_cap': 860, 'gpu_name': 'Fixture GPU', 'vram_gb': 24, 'ram_gb': 64,
              'cpu_cores': 16, 'tflops': 100, 'gpu_max_power_watts': 500,
              'disk_gb': 80, 'reliability': 1, 'verified': True}
     selected = []
@@ -449,7 +449,7 @@ def test_reservation_duration_does_not_expire_after_one_second(environment, monk
     from pb8_loop_gpu_replacement import remaining_limits
     operation = open_replacement(row)
     limits, deadline = remaining_limits(queue, row, operation)
-    offer = {'machine_id': 202, 'price_hour_usd': .1, 'num_gpus': 1, 'cuda_max_good': 13,
+    offer = {'machine_id': 202, 'price_hour_usd': .1, 'num_gpus': 1, 'cuda_max_good': 13, 'compute_cap': 860,
              'gpu_name': 'Fixture GPU', 'vram_gb': 24, 'ram_gb': 64, 'cpu_cores': 16,
              'tflops': 100, 'gpu_max_power_watts': 500, 'disk_gb': 80, 'reliability': 1, 'verified': True}
     authorization = dict(operation_id=operation['id'], generation=row['control_generation'],
@@ -980,7 +980,7 @@ def authorized_lease(environment):
     loops, queue, _, _ = environment
     operation = open_replacement(row)
     limits, deadline = remaining_limits(queue, row, operation)
-    offer = dict(id=999, machine_id=202, price_hour_usd=.1, num_gpus=1, cuda_max_good=13,
+    offer = dict(id=999, machine_id=202, price_hour_usd=.1, num_gpus=1, cuda_max_good=13, compute_cap=860,
         gpu_name='Fixture GPU', vram_gb=24, ram_gb=64, cpu_cores=16, tflops=100,
         gpu_max_power_watts=500, disk_gb=80, reliability=1, verified=True,
         download_gb_usd=0, upload_gb_usd=0)

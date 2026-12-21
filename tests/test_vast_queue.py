@@ -599,7 +599,7 @@ def test_private_image_blocks_before_any_provider_call(queue, monkeypatch):
         raise AssertionError('Provider called before image verification')
     monkeypatch.setattr(vast_jobs,'VastClient',no_provider)
     with pytest.raises(VastError,match='Image not public'):
-        queue.start({'id':42,'machine_id':70,'price_hour_usd':.15,'cuda_max_good':13,'disk_gb':40,'cpu_cores':8},1,1,300)
+        queue.start({'id':42,'machine_id':70,'price_hour_usd':.15,'cuda_max_good':13, 'compute_cap': 860,'disk_gb':40,'cpu_cores':8},1,1,300)
     assert queue.worker()['id'] == worker
     assert queue.worker()['rental_state'] == 'deletion_verified'
     assert not queue.workers()
@@ -628,7 +628,7 @@ def test_repeated_start_reuses_authorization_and_reserves_remaining_budget(queue
     monkeypatch.setattr(vast_jobs, 'VastClient', lambda key: SimpleNamespace(account=lambda:{'balance_usd':10}))
     launches=[]
     monkeypatch.setattr(queue.store,'launch_service',lambda identifier,mode:launches.append((identifier,mode)))
-    offer={'id':42,'machine_id':70,'price_hour_usd':.15,'cuda_max_good':13,'disk_gb':40,'cpu_cores':8,
+    offer={'id':42,'machine_id':70,'price_hour_usd':.15,'cuda_max_good':13, 'compute_cap': 860,'disk_gb':40,'cpu_cores':8,
            'download_gb_usd':.01,'upload_gb_usd':.01}
     first=queue.start(offer,1,1,300)
     second=queue.start(offer,1,1,300)
@@ -651,8 +651,8 @@ def test_remove_waiting_job_prevents_claim_and_preserves_artifacts(queue):
     assert worker_step(queue, worker, now=100) == 'c' * 32
 
 
-def test_purge_job_history_removes_complete_retry_lineage_and_performance(queue):
-    """Explicit deletion removes every retry attempt and its retained measurements."""
+def test_purge_job_history_removes_lineage_but_keeps_performance(queue):
+    """Job deletion preserves independent measurements for every retry."""
     from vast_performance import PerformanceHistory
     queue, _ = queue
     original = 'b' * 32
@@ -670,8 +670,8 @@ def test_purge_job_history_removes_complete_retry_lineage_and_performance(queue)
     assert result['purged_ids'] == [original, retry]
     assert not (queue.store.root / 'jobs' / original).exists()
     assert not (queue.store.root / 'jobs' / retry).exists()
-    assert history.get(original) is None
-    assert history.get(retry) is None
+    assert history.get(original) is not None
+    assert history.get(retry) is not None
 
 
 def test_purge_job_history_rejects_lineage_with_active_attempt(queue):
@@ -717,7 +717,7 @@ def test_legacy_deleted_jobs_are_purged_without_touching_visible_retry(queue):
     assert removed == [obsolete]
     assert retained == 1
     assert failed == []
-    assert history.get(obsolete) is None
+    assert history.get(obsolete) is not None
     assert not directory.exists()
     assert queue.store.directory(original).exists()
     assert queue.store.directory(retry).exists()
@@ -1178,7 +1178,7 @@ def test_second_manual_rental_preserves_running_worker_and_waits_for_start(queue
         account=lambda: {'balance_usd': 10}))
     launches = []
     monkeypatch.setattr(queue.store, 'launch_service', lambda identifier, mode: launches.append((identifier, mode)))
-    offer = {'id': 42, 'machine_id': 70, 'price_hour_usd': .15, 'cuda_max_good': 13,
+    offer = {'id': 42, 'machine_id': 70, 'price_hour_usd': .15, 'cuda_max_good': 13, 'compute_cap': 860,
              'disk_gb': 40, 'cpu_cores': 8, 'download_gb_usd': .01, 'upload_gb_usd': .01}
     second = queue.start(offer, 1, 1, 300, manual=True)
     assert second['id'] != original

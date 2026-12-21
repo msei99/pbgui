@@ -1,7 +1,8 @@
-"""Provider-confirmed outages for supervised Vast queue rentals."""
+"""Provider-confirmed outages and sustained slow uploads for supervised Vast queue rentals."""
 import json
 import math
 import os
+import stat
 import time
 import uuid
 from pathlib import Path
@@ -27,7 +28,7 @@ def rental_policy(state, *, managed):
     if action == 'replace' and not (managed and settings.get('auto_rent') is True
             and state.get('pool_enabled') and approval.get('id') and not state.get('paused')):
         action = 'stop'
-    return dict(action=action, minutes=minutes, pool_id=approval.get('id'),
+    return dict(action=action, minutes=minutes, pool_id=approval.get('id'), slow_upload=action == 'replace',
                 pause_generation=queue_pause_generation(state), settings=settings)
 
 
@@ -81,23 +82,72 @@ def handle_outage(store, worker, now):
             return
         state = queue.read()
         machine = current.get('host_machine_id')
-        updates = {}
         replace = (policy['action'] == 'replace' and not row.get('offline_parent')
                    and type(machine) is int and machine > 0 and not current.get('job_handover')
                    and consent(state, policy))
-        if policy['action'] == 'replace' and type(machine) is int and machine > 0:
-            blocks = {k:v for k,v in state.get('offline_blocks', {}).items() if v > now}
-            blocks[str(machine)] = now + 86400
-            updates['offline_blocks'] = blocks
-        if replace:
-            updates['offline_pending'] = {**state.get('offline_pending', {}), lease: active}
-        if updates:
-            queue.update(**updates)
-        store.update(lease, offline_job=active, outage_started_at=since, offline_result='pending' if replace else 'stopped')
-        # The remote filesystem cannot be collected while offline. Preserve the
-        # committed snapshot and let the independent guard verify deletion.
-        store.control(lease, 'cleanup')
+        _request_cleanup(queue, current, state, since, now, replace, 'offline')
         _log(SERVICE, f'{lease}: confirmed offline for {minutes} minutes, cleanup requested', level='WARNING')
+
+
+def _request_cleanup(queue, worker, state, since, now, replace, reason):
+    """Under the queue lock, block the machine and defer spending until verified deletion."""
+    lease, active = worker['id'], worker['active_job']
+    machine = worker.get('host_machine_id')
+    updates = {}
+    if worker['offline_policy']['action'] == 'replace' and type(machine) is int and machine > 0:
+        blocks = {k:v for k,v in state.get('offline_blocks', {}).items() if v > now}
+        blocks[str(machine)] = now + 86400
+        updates['offline_blocks'] = blocks
+    if replace:
+        updates['offline_pending'] = {**state.get('offline_pending', {}), lease: active}
+    if updates:
+        queue.update(**updates)
+    queue.store.update(lease, offline_job=active, outage_started_at=since, replacement_reason=reason,
+                       offline_result='pending' if replace else 'stopped')
+    queue.store.control(lease, 'cleanup')
+
+
+def handle_slow_upload(connection, count, total, rate, elapsed):
+    """Recheck ownership and consent while the sending process is still under our control."""
+    from vast_queue import CloudQueue
+    store = connection.store
+    lease, active = connection.lease_id, connection.identifier
+    if lease == active:
+        return False
+    queue = CloudQueue(store)
+    with advisory_file_lock(queue.root / '.queue-lock'):
+        now = time.time()
+        worker = store.read(lease)
+        policy = worker.get('offline_policy') or {}
+        machine = worker.get('host_machine_id')
+        if (policy.get('slow_upload') is not True or worker.get('first_upload_job') != active
+                or worker.get('active_job') != active or worker.get('kind') != 'worker'
+                or worker.get('rental_state') != 'active' or worker.get('provider_status') != 'running'
+                or not 0 <= now - (worker.get('provider_checked_at') or 0) <= 60
+                or worker.get('deadline', 0) <= now + 900 or worker.get('offline_result')
+                or worker.get('job_handover') or worker.get('calibration_job_id') or worker.get('loop_id')
+                or type(machine) is not int or machine <= 0):
+            return False
+        row = store.read(active)
+        progress = row.get('upload_progress') or {}
+        if (row.get('lease_id') != lease or row.get('status') != 'uploading'
+                or row.get('kind') == 'calibration' or row.get('upload_attempts') != 1
+                or any(row.get(key) for key in ('loop_id','uploaded','started_at','exact_completed',
+                                               'gpu_candidates','result_path','final_collected','deleted_at'))
+                or progress.get('stage') != 'sending' or progress.get('transport') != 'rsync'
+                or progress.get('transferred_bytes') != count or progress.get('total') != total
+                or any(any(store.read(key, 'control.json').values()) for key in (lease, active))):
+            return False
+        state = queue.read()
+        if not consent(state, policy):
+            return False
+        replace = not row.get('offline_parent')
+        _request_cleanup(queue, worker, state, now - elapsed, now, replace, 'slow_upload')
+        message = f'Slow upload ({rate / 1024:.1f} KiB/s). Host {machine} excluded for 24 hours. '
+        message += 'Waiting for verified deletion before replacement.' if replace else 'Replacement limit reached.'
+        store.update(active, error=message)
+        _log(SERVICE, f'{lease}: {message}', level='WARNING')
+        return True
 
 
 def consent(state, policy):
@@ -152,7 +202,7 @@ def _seeds(directory, count):
 
 def prepare_restart(store, source, lease):
     """Build an idempotent isolated successor from immutable local inputs."""
-    from vast_ohlcv_integrity import require_manifest_proof, seal_manifest
+    from vast_ohlcv_integrity import require_manifest_proof
     parent = source['id']
     manifest = require_manifest_proof(store, parent)
     intent = store.read(parent, 'intent.json')
@@ -162,18 +212,68 @@ def prepare_restart(store, source, lease):
     workers = store.read(parent, 'input/optimize.json')['optimize']['n_cpus']
     seeds = _seeds(store.directory(parent), source.get('pareto_count')) if runtime == 'pb9' else []
     row = store.create_preparation(source['config_name'], source['iterations'], workers,
-                                   source['use_adg'], runtime=runtime, operation_id=operation)
+                                   source['use_adg'], runtime=runtime, operation_id=operation,
+                                   requeue_from=None if seeds else parent)
     if row['status'] != 'preparing':
         if row.get('offline_parent') != lease:
             raise VastError('Offline restart was interrupted or cancelled', 409)
         return row
     directory = store.directory(row['id'])
     folder = ensure_private_directory(directory / 'input')
-    files, extra, markets = [], [], []
     atomic_write_private_bytes(folder/'optimize.json', read_regular_file_nofollow(original/'optimize.json', original))
+    fresh = {k:intent[k] for k in ('image','pb8_revision','results_root','source_config_sha256')}
+    fresh.update(id=row['id'], runtime=runtime)
+    if seeds:
+        _prepare_seeded_archive(directory, original, manifest, seeds)
+        archive = directory/'input.tar.gz'
+        fresh.update(bundle_bytes=archive.stat().st_size, bundle_sha256=digest(archive),
+                     manifest_sha256=digest(folder/'manifest.json'))
+    else:
+        # As for a normal requeue, retain the owner via retry lineage and only
+        # duplicate the small per-job metadata. Execution settings stay job-local.
+        _reuse_archive(store.directory(parent), directory, intent, manifest)
+        fresh.update({key: intent[key] for key in ('bundle_bytes', 'bundle_sha256', 'manifest_sha256')})
+    write_json(directory/'intent.json', fresh)
+    if seeds:
+        require_manifest_proof(store, row['id'])
+    return store.update(row['id'], status='ready',
+                        offline_parent=lease, offline_source=parent, offline_seeds=len(seeds),
+                        **({} if seeds else dict(snapshot_source_id=original.parent.name)),
+                        input_bytes=fresh['bundle_bytes'],
+                        **{k:source[k] for k in ('auto_cpu_workers','input_progress','exchanges',
+                           'estimated_coin_candles','convergence_config','sweep_enabled') if k in source})
+
+
+def _reuse_archive(parent, directory, intent, manifest):
+    """Keep the verified archive and its exact manifest, including after a retry."""
+    archive = parent / 'input.tar.gz'
+    target = directory / 'input.tar.gz'
+    info = archive.lstat()
+    if not stat.S_ISREG(info.st_mode) or info.st_size != intent.get('bundle_bytes'):
+        raise VastError('Offline restart archive changed', 409)
+    try:
+        os.link(archive, target, follow_symlinks=False)
+    except FileExistsError:
+        # A previous attempt may have stopped after linking but before publication.
+        pass
+    if not os.path.samestat(info, target.lstat()):
+        raise VastError('Offline restart archive link changed', 409)
+    folder = directory / 'input'
+    atomic_write_private_bytes(folder/'manifest.json',
+                               read_regular_file_nofollow(parent/'input/manifest.json', parent))
+    if (digest(folder/'manifest.json') != intent['manifest_sha256']
+            or digest(folder/'optimize.json') != manifest['config_sha256']):
+        raise VastError('Offline restart metadata changed', 409)
+
+
+def _prepare_seeded_archive(directory, original, manifest, seeds):
+    """Only a changed Pareto front needs a newly sealed launch package."""
+    from vast_ohlcv_integrity import seal_manifest
+    folder = directory / 'input'
+    files, extra, markets = [], [], []
     for entry in manifest['files']:
         path = Path(entry['path'])
-        if seeds and path.parts[0] == 'starting_configs':
+        if path.parts[0] == 'starting_configs':
             continue
         target = folder / path
         ensure_private_directory(target.parent)
@@ -187,14 +287,14 @@ def prepare_restart(store, source, lease):
             markets.append(path.relative_to('ohlcv'))
         else:
             data = read_regular_file_nofollow(original/path, original)
-            if seeds and str(path) == 'launch_options.json':
+            if str(path) == 'launch_options.json':
                 options = json.loads(data)
                 options.update(mode='pareto_seed', source='starting_configs')
                 data = json.dumps(options, indent=4, allow_nan=False).encode()
             atomic_write_private_bytes(target, data)
             extra.append(path)
         files.append(dict(path=str(path), bytes=target.stat().st_size, sha256=digest(target)))
-    if seeds and Path('launch_options.json') not in extra:
+    if Path('launch_options.json') not in extra:
         raise VastError('Native launch options are missing', 409)
     for index, data in enumerate(seeds):
         path = Path('starting_configs') / f'{index:04d}.json'
@@ -212,15 +312,6 @@ def prepare_restart(store, source, lease):
     _write_input_archive(folder, markets, temporary, lambda _: None, extra_files=extra)
     temporary.chmod(0o600)
     os.replace(temporary, archive)
-    fresh = {k:intent[k] for k in ('image','pb8_revision','results_root','source_config_sha256')}
-    fresh.update(id=row['id'], runtime=runtime, bundle_bytes=archive.stat().st_size,
-                 bundle_sha256=digest(archive), manifest_sha256=digest(folder/'manifest.json'))
-    write_json(directory/'intent.json', fresh)
-    require_manifest_proof(store, row['id'])
-    return store.update(row['id'], status='ready', offline_parent=lease, offline_source=parent,
-                        offline_seeds=len(seeds), input_bytes=fresh['bundle_bytes'],
-                        **{k:source[k] for k in ('auto_cpu_workers','input_progress','exchanges',
-                           'estimated_coin_candles','convergence_config','sweep_enabled') if k in source})
 
 
 def check_successor(queue, row, scope):
@@ -286,7 +377,8 @@ def resume_pending(queue):
                 continue
             successor = _restart(queue, lease, job_id(active))
             result = 'queued'
-            message = 'Offline GPU released. Replacement queued with remaining time and budget.'
+            reason = 'Slow upload' if worker.get('replacement_reason') == 'slow_upload' else 'Offline GPU released'
+            message = reason + '. Replacement queued with remaining time and budget.'
         except (VastError, KeyError, ValueError, TypeError, OSError, RuntimeError) as exc:
             result = 'blocked'
             message = str(exc) if isinstance(exc, VastError) else 'Offline restart blocked. Check the saved input and billing.'

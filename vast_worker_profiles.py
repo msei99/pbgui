@@ -30,8 +30,15 @@ class WorkerProfile:
 
 
 PB9 = WorkerProfile('pb9',pb9_release_commit(),
-                    'ghcr.io/msei99/pbgui-pb9-worker@sha256:a6b690a270caa7d7c73b5a7ec63fe5f44c522f3967aae196404138561bf4d930','v9.0.0',
+                    'ghcr.io/msei99/pbgui-pb9-worker@sha256:c548499b9e10a8be341bfe13157aadac0661b3845a38c545e6bc7b227af09af3','v9.0.0',
                     'https://github.com/enarjord/passivbot')
+
+
+# Keep existing rentals bound to the previous official source and worker.
+PB9_PREVIOUS = WorkerProfile(
+    'pb9', 'bb93d8d9f95658d9c2933dd2da32ad3216df3e58',
+    'ghcr.io/msei99/pbgui-pb9-worker@sha256:a6b690a270caa7d7c73b5a7ec63fe5f44c522f3967aae196404138561bf4d930', 'v9.0.0',
+)
 
 
 def worker_profile(runtime='pb8'):

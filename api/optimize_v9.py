@@ -165,16 +165,36 @@ class NativeOptimizeEngine(OptimizeEngine):
                 additions.update(filter_starting_configs=False, compress_starting_configs=None)
             return super()._reset_queue_item(filename, {**additions, **options})
 
+    def _terminate_verified(self, filename):
+        """Collect any candle leases left by a terminated local optimizer."""
+        super()._terminate_verified(filename)
+        from pb9_candle_snapshot import cleanup_after_stop
+        cleanup_after_stop(Path(self.PBGDIR) / 'data')
+
+    def get_pareto_file(self, path: str, session: SessionToken = Depends(require_auth)) -> dict:
+        """Report native validation errors before the browser submits a backtest."""
+        from api.v9_instances import _native_http_error
+        try:
+            return super().get_pareto_file(path, session=session)
+        except PB9ConfigError as exc:
+            raise _native_http_error(exc) from None
+
     def _result_record_config(self, record):
         """Decode native result envelopes before checking their saved window plan."""
         return super()._result_record_config(self.native.result_config(record))
 
-    def _restore_result_window_plan(self, result_dir, config, *, template=None):
+    def _pareto_file_config(self, result_dir, record):
+        """Allow a self-contained candidate to outlive its Vast snapshot owner."""
+        return self._restore_result_window_plan(
+            result_dir, self._result_record_config(record), allow_missing_job=True)
+
+    def _restore_result_window_plan(self, result_dir, config, *, template=None, allow_missing_job=False):
         """Restore native windows and exact cloud execution provenance for editable handoffs."""
         from pb9_optimizer_origin import cloud_preferences
         restored = super()._restore_result_window_plan(result_dir, config, template=template)
         try:
-            preferences = cloud_preferences(Path(result_dir), Path(self.PBGDIR) / 'data/vast')
+            preferences = cloud_preferences(
+                Path(result_dir), Path(self.PBGDIR) / 'data/vast', allow_missing_job=allow_missing_job)
         except (ValueError, RuntimeError, OSError) as exc:
             self._log(SERVICE, 'Cannot restore PB9 cloud optimizer settings', level='WARNING',
                       meta={'error_type': type(exc).__name__})

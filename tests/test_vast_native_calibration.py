@@ -290,7 +290,7 @@ def test_persisted_native_plan_is_checked_before_credentials(tmp_path, monkeypat
     write_json(store.directory(row['id'])/'intent.json', {'image': profile.image,
                                                         'pb8_revision': profile.revision})
     with pytest.raises(VastError, match='Invalid native calibration plan'):
-        store.start(row['id'], {'id': 1, 'price_hour_usd': .1, 'cuda_max_good': 13,
+        store.start(row['id'], {'id': 1, 'price_hour_usd': .1, 'cuda_max_good': 13, 'compute_cap': 860,
                                'disk_gb': 40, 'cpu_cores': 4}, .75, .1)
 
 

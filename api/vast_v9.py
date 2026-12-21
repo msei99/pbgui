@@ -93,7 +93,7 @@ def _native_endpoint(route):
         identities.extend((payload.get('gpu_job_profile_overrides') or {}).keys())
         for identity in identities:
             try:
-                if route.path=='/performance/compare':
+                if route.path in {'/performance/compare','/performance/export'}:
                     from vast_performance import PerformanceHistory
                     row=PerformanceHistory(JobStore().root).get(job_id(identity)) or {}
                     owner=(row.get('workload') or {}).get('runtime','pb8')
@@ -101,7 +101,7 @@ def _native_endpoint(route):
                 if owner!='pb9':
                     raise HTTPException(404,'PB9 cloud job not found')
             except VastError as exc:raise shared._error(exc) from None
-        account_paths={'/gpu-preferences','/credentials','/account','/blocked-hosts','/host-preferences','/performance/compare'}
+        account_paths={'/gpu-preferences','/credentials','/account','/blocked-hosts','/host-preferences','/performance/compare','/performance/export'}
         if route.methods-{'GET','HEAD','OPTIONS'} and route.path not in account_paths:
             try:worker_profile('pb9').require_published()
             except VastError as exc:raise shared._error(exc) from None

@@ -79,6 +79,8 @@ V8 verwendet die bestehenden PBGui-Komponenten fuer Coin-Metadaten, Filter, Suit
 
 **Apply Filters** waehlt nur PB8-Katalogeintraege aus, die sich auf mindestens einen geeigneten Markt der gewaehlten Exchange aufloesen lassen. CoinData-Eintraege, die PB8 nicht verlustfrei aufloesen kann, werden als nicht verfuegbar gemeldet und uebersprungen, statt unter einem heuristisch gekuerzten Coin-Namen in die Queue zu gelangen.
 
+**Apply Filters** prüft `minimum_coin_age_days` zum Enddatum der Basiskonfiguration (UTC), höchstens bis heute. Null deaktiviert die Prüfung. Als Nachweis dienen das Listingdatum oder ausreichend alte Kerzendaten. Zu junge Märkte und Märkte ohne Altersnachweis kommen auf die Liste Ignored. Ein Coin muss auf mindestens einer ausgewählten Börse alle Filter erfüllen.
+
 Häufig verwendete PB8-spezifische Backtest-Felder besitzen strukturierte Controls:
 
 - **Market Settings Overrides** steht unter `market_settings_sources`. Dort lassen sich globale oder Exchange-spezifische Coin-Zeilen mit Quantity-/Price-Step, Mindestmenge/-wert und Contract-Multiplier anlegen. Leere Werte werden von der gewählten Quelle übernommen; Exchange-spezifische Zeilen haben Vorrang. Der aktuellen PBGui-Version unbekannte Felder bleiben unverändert erhalten. Backtest-Gebühren werden weiterhin über die separaten Maker-/Taker-Fee-Overrides oberhalb gesteuert, weil PB8 sie vor den Market-Settings-Overrides auflöst.

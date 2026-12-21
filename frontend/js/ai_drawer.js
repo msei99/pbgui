@@ -411,7 +411,11 @@
     var values = [];
     if (context.title || context.page_key) values.push(context.title || context.page_key);
     if (context.section) values.push('Section: ' + context.section);
-    (context.entities || []).slice(0, 4).forEach(function (entity) {
+    if (context.selected_optimizer_run_count != null) {
+      var total = context.selected_optimizer_run_count;
+      var included = (context.entities || []).length;
+      values.push('Optimizer runs: ' + (included < total ? included + ' of ' : '') + total + ' selected');
+    } else (context.entities || []).slice(0, 4).forEach(function (entity) {
       values.push(String(entity.kind || 'item') + ': ' + String(entity.name || ''));
     });
     (context.evidence || []).slice(0, 2).forEach(function (item) {

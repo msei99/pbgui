@@ -1,5 +1,7 @@
 # PBv9 Optimize
 
+In **Queue**, open **GPU Performance Comparison** above the GPU cards. Use the star to compare matching PB9 runs against a reference. See the Vast.ai GPU queue guide for costs, block history, PB9 events and throughput variation.
+
 AI config reads can use the same official converter automatically in a validated working copy. The original stays unchanged; migration changes and warnings accompany the read and any new AI Loop proposal. Required explicit policy choices still go through **Migrate**, and execution keeps its existing approvals.
 
 
@@ -28,6 +30,8 @@ The exchange picker lists all historical-data venues supported by the installed 
 Coin selection and Apply Filters share PB8's market-catalog and filter logic,
 using the native PB9 resolver. Normal coins appear once by name. Exact market
 IDs remain available for ambiguous markets and existing exact selections.
+
+**Apply Filters** checks `minimum_coin_age_days` as of the base end date (UTC), capped at today. Zero disables this check. A market needs a known listing date or enough verified candle history. Younger and unverified markets go to Ignored. A coin qualifies if it passes all filters on at least one selected exchange. Long and Short use their own effective thresholds.
 
 The shared coin search matches names and native contracts, not exchange prefixes
 or display qualifiers: `hype` finds HYPE/HYPER rather than STX on Hyperliquid.
@@ -532,6 +536,8 @@ winning bot. Short-run recommendations do not prove performance in a later deep
 search. Older saved/queued/running/completed Loops keep their original decision
 contract; create a new run from the saved definition to use research. Recovery
 children inherit their parent's contract and require fresh training evidence.
+
+**Create AI Loop** opens a draft once the starting snapshot and configuration list are available. If loading fails, the message appears beside the action. Selecting **Local GPU** starts a background compatibility check. You can edit and save the draft while it runs. **Save & Queue** for Local GPU requires a successful check. PBGui logs editor reads taking at least two seconds with the step and elapsed time.
 
 AI suggestions and **AI Loop Template**, **AI Loops Config**, **AI Loops Queue**
 and **AI Loops Results** use the same workflow as PB8, bound to the PB9 runtime.

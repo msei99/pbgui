@@ -2193,3 +2193,27 @@ def test_loop_snapshot_race_publishes_once_without_history_scan(native, monkeypa
     with pytest.raises(ValueError, match='different AI Loop'):
         bridge.add_to_queue({**body, 'loop_identity':{**identity, 'loop_observer':True}})
     assert not list(bt._root('queue').glob('.loop-*'))
+
+
+def test_offline_launch_retries_quietly_and_uses_coin_data(native, monkeypatch, tmp_path):
+    """A deferred job can acquire a slot after local metadata arrives without re-enqueue."""
+    source, _, _ = native
+    source['backtest'].update(offline=True, exchanges=['binance'])
+    job = operation('enqueue', {'name': 'offline_binance', 'config': source})['filename']
+    snapshot = bt._job_path(job, '.config.json').read_bytes()
+    messages = []
+    monkeypatch.setattr(bt, '_log', lambda service, message, **kwargs: messages.append(message))
+    monkeypatch.setattr(bt, '_queue_settings', lambda: {'cpu': 1, 'autostart': True})
+    monkeypatch.setattr(bt, 'claim_backtest_slot', lambda *args, **kwargs: False)
+    for _ in range(2):
+        with pytest.raises(HTTPException, match='PB9 cache'):
+            bt._start(job, PB9CancelSignal(), automatic=True)
+    assert not any('metadata preflight failed' in msg for msg in messages)
+    data = tmp_path / 'data/coindata/binance/ccxt_markets.json'
+    data.parent.mkdir(parents=True)
+    data.write_text('{"BTC":{"symbol":"BTC/USDT:USDT"}}')
+    (tmp_path / 'source').mkdir(exist_ok=True)
+    with pytest.raises(bt._QueueCapacityUnavailable):
+        bt._start(job, PB9CancelSignal(), automatic=True)
+    assert (tmp_path / 'source/caches/binance/markets.json').read_bytes() == data.read_bytes()
+    assert bt._job_path(job, '.config.json').read_bytes() == snapshot

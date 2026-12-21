@@ -386,6 +386,8 @@
       const reasons = [];
       if (offer.cuda_max_good == null) reasons.push('CUDA unknown');
       else if (offer.cuda_max_good < 13) reasons.push('Requires CUDA 13');
+      if (!Number.isInteger(offer.compute_cap)) reasons.push('Compute capability unknown');
+      else if (offer.compute_cap < 750) reasons.push('Requires compute capability 7.5 or higher');
       if (offer.duration_seconds != null && offer.duration_seconds < Number(el('job-hours').value) * 3600) reasons.push('Rental duration too short');
       const values = [offer.gpu_name, fmt(offer.vram_gb, 1) + ' GB', fmt(offer.cpu_cores, 1) + ' / ' + fmt(offer.ram_gb, 1) + ' GB',
         '$' + fmt(offer.price_hour_usd, 4), fmt(offer.download_gb_usd, 4) + ' / ' + fmt(offer.upload_gb_usd, 4),
@@ -1388,7 +1390,7 @@
       const accepted = await window.PBGuiDialogs.confirm({
         title:'Enable auto rent & start',
         message:'Automatically rent and start prepared Vast queue jobs using up to ' + values.max_rentals + ' GPUs? The budget target is $' + fmt(values.budget,2) + ' per rental (up to $' + fmt(values.max_rentals * values.budget,2) + ' simultaneously), for at most ' + values.hours + ' hours per rental. Replacement rentals may start while queued jobs remain. Pause prevents new rentals; End rentals disables automation and cleans up all rentals.' +
-          (values.offline_action === 'replace' ? ' After ' + values.offline_minutes + ' minutes offline, end the rental and allow one replacement with the remaining budget and deadline.' : ''),
+          (values.offline_action === 'replace' ? ' After ' + values.offline_minutes + ' minutes offline or a sustained slow first upload (two minutes below 128 KiB/s with at least 16 MiB and 15 minutes of upload remaining), end the rental and allow one replacement with the remaining budget and deadline.' : ''),
         confirmText:'Enable auto rent & start'
       });
       if (!accepted || disposed) return;
@@ -1430,7 +1432,7 @@
     const filesTotal = Number(upload.files_total), filesChecked = Number(upload.files_checked);
     const fileProgress = checkingCache && Number.isInteger(filesTotal) && filesTotal >= 0
       && Number.isInteger(filesChecked) && filesChecked >= 0 && filesChecked <= filesTotal;
-    const percent = checkingCache ? (fileProgress && filesTotal > 0 ? 100 * filesChecked / filesTotal : 0)
+    const percent = checkingCache && !directFiles ? (fileProgress && filesTotal > 0 ? 100 * filesChecked / filesTotal : 0)
       : total > 0 && sent != null ? Math.min(100, 100 * sent / total) : 0;
     const networkBytesValue = Number(upload.network_bytes ?? job?.sync_statistics?.sent_bytes);
     const networkBytes = Number.isFinite(networkBytesValue) && networkBytesValue >= 0 ? networkBytesValue : null;
@@ -1451,8 +1453,10 @@
       return parts.join(' · ');
     }
     const parts = ['Checking and synchronizing GPU input cache'];
+    if (metrics.upload.cached_bytes > 0) parts.push(fmt(metrics.upload.cached_bytes / 1e6, 1) + ' MB already cached');
+    if (metrics.upload.stage === 'sending' && metrics.measured > 0) parts.push(fmt(metrics.measured / 1024, 1) + ' KiB/s');
     if (total > 0) {
-      parts.push(fmt((sent || 0) / 1e6, 1) + ' / ' + fmt(total / 1e6, 1) + ' MB compared');
+      parts.push(fmt((sent || 0) / 1e6, 1) + ' / ' + fmt(total / 1e6, 1) + (metrics.upload.cached_bytes != null ? ' MB processed' : ' MB compared'));
     }
     return parts.join(' · ');
   }
@@ -1695,6 +1699,13 @@
         resume.disabled = startingQueue || !!workerAction || !supervision;
         resume.addEventListener('click', () => startCloudQueue());
         summary.appendChild(resume);
+      }
+      if (typeof nativeRuntime !== 'undefined' && nativeRuntime) {
+        window.PBGuiGpuCompare?.render(el('queue-gpu-compare'), active.map(rental => {
+          const job = jobRows.find(row => row.id === rental.active_job) ||
+            jobRows.find(row => row.lease_id === rental.id && ['provisioning','uploading','running','collecting'].includes(row.status));
+          return {job, rental};
+        }));
       }
       const cards = el('queue-worker-cards'); cards.replaceChildren();
       active.forEach(item => {
@@ -2521,8 +2532,8 @@
     const sample = job.throughput;
     const candidates = sample?.counter_kind === 'pb9_candidates' || (!sample && nativeRuntime);
     const labels = [
-      ['cloud-proxy-label', 'Screened / min', 'Completed screening evaluations per minute from native PB9 counters. Zero is valid when screening is disabled. These are not PB8 proxy rows.'],
-      ['cloud-exact-label', 'Completed / min', 'Completed PB9 candidate evaluations per minute over the measured log interval. Includes configuration prefilter rejections counted by PB9; excludes pending work. Not an independent CPU validation rate.'],
+      ['cloud-proxy-label', 'Screened / min', 'Screening evaluations per minute across finished PB9 blocks. Zero is valid when screening is disabled. These are not PB8 proxy rows.'],
+      ['cloud-exact-label', 'Completed / min', 'Completed PB9 candidate evaluations per minute averaged over finished blocks. Unfinished blocks contribute neither candidates nor time. Includes configuration prefilter rejections counted by PB9; excludes pending work. Not an independent CPU validation rate.'],
       ['cloud-ratio-label', 'Screened / completed', 'Cumulative PB9 screening evaluations divided by completed candidate evaluations. Not a quality or hardware-utilization measure.'],
       ['cloud-efficiency-label', 'Completed / USD (estimate)', 'Estimated completed PB9 candidates per USD from the measured rate and hourly rental price. Excludes transfer, startup and idle costs.']
     ];
@@ -2546,10 +2557,31 @@
     const price = job.rental?.offer?.price_hour_usd;
     const efficiency = Number.isFinite(price) && price > 0 && Number.isFinite(sample?.exact_per_minute) ? sample.exact_per_minute * 60 / price : null;
     el('cloud-cost-efficiency').textContent = rate(efficiency);
-    el('cloud-throughput-sample').textContent = !sample ? 'Waiting for timestamped optimizer counters.' :
+    const summary = el('cloud-throughput-sample');
+    const average = candidates && Number.isFinite(sample?.completed_per_minute);
+    const blocks = sample?.finished_blocks;
+    summary.textContent = candidates && Number.isInteger(blocks) ?
+      (blocks ? 'Average over ' + number(blocks) + (blocks === 1 ? ' finished block' : ' finished blocks') +
+        ' · ' + formatElapsedSeconds(sample.finished_seconds) : 'Waiting for the first finished block') +
+      ' · sample ' + age + 's ago' : average ?
+      'Average since optimizer start' + (Number.isFinite(sample.run_seconds) ? ' · ' + formatElapsedSeconds(sample.run_seconds) : '') +
+      ' · sample ' + age + 's ago' : !sample ? 'Waiting for timestamped optimizer counters.' :
       (terminal ? 'Last recorded interval' : !current ? 'Last measured interval' : 'Latest measured interval') +
       ' · ' + number(sample.window_seconds) + 's · sample ' + age + 's ago' +
       (sample.proxy_per_minute == null ? ' · waiting for at least 10 seconds between counters' : '');
+    const replay = sample?.replay;
+    const replayAge = Math.max(0, Math.floor(Date.now()/1000 - replay?.sampled_at));
+    if (candidates && job.status === 'running' && job.execution_phase !== 'offline' &&
+        replayAge <= 90 && !replay.complete && Number.isFinite(replay.percent)) {
+      const bar = document.createElement('progress');
+      bar.max = 100;
+      bar.value = replay.percent;
+      bar.setAttribute('aria-label', 'GPU replay progress');
+      const eta = Number.isFinite(replay.eta_seconds) && replay.eta_seconds > replayAge ?
+        formatElapsedSeconds(replay.eta_seconds - replayAge) : 'estimating';
+      summary.append(document.createElement('br'), 'GPU replay #' + replay.id + ' ', bar,
+        ' ' + number(replay.percent) + '% · Replay ETA ' + eta);
+    }
   }
 
   let jobConvergenceDraft = null;
@@ -2784,15 +2816,17 @@
       const metadataDetail = metadata ? 'Job metadata · ' + fmt(Number(upload.metadata_submitted || 0) / 1e6, 2) + ' / ' + fmt(Number(upload.metadata_total || 0) / 1e6, 2) + ' MB submitted to SSH · waiting for worker acknowledgement' : '';
       const directDetail = directFiles && !metadata && upload.stage !== 'reconnecting'
         ? directFileSyncText(metrics, ['installing', 'synchronized'].includes(upload.stage)) : '';
-      const detail = metadataDetail || cacheDetail || directDetail || stageLabel || label + ' · ' + (sent != null ? fmt(sent / 1e6, 1) + ' / ' : '') + fmt(total / 1e6, 1) + ' MB'
+      const hasInputProgress = directFiles && sent > 0 && total > 0;
+      const previousInput = hasInputProgress ? ' · Input progress ' + fmt(sent / 1e6, 1) + ' / ' + fmt(total / 1e6, 1) + ' MB' : '';
+      const detail = (metadataDetail && metadataDetail + previousInput) || cacheDetail || directDetail || stageLabel || label + ' · ' + (sent != null ? fmt(sent / 1e6, 1) + ' / ' : '') + fmt(total / 1e6, 1) + ' MB'
         + (sent != null ? (directFiles ? ' processed (' : rsync && !verified ? ' transferred (' : ' verified (') + fmt(percent, 1) + '%)' : '')
         + (upload.in_flight_bytes > 0 ? ' · current block: ' + fmt(upload.in_flight_bytes / 1e6, 2) + ' MB received' : '')
         + speed + eta;
-      el('optlog-progress-fill').style.width = (metadata && upload.metadata_total > 0 ? Math.min(100, 100 * (upload.metadata_submitted || 0) / upload.metadata_total) : percent) + '%';
+      el('optlog-progress-fill').style.width = (metadata && !hasInputProgress && upload.metadata_total > 0 ? Math.min(100, 100 * (upload.metadata_submitted || 0) / upload.metadata_total) : percent) + '%';
       el('optlog-progress-label').textContent = detail;
       el('optlog-progress-label').dataset.tip = metadata ? 'Compressed config and file manifest submitted to the local SSH process. This is not confirmation of remote receipt. Input candle transfer starts after worker acknowledgement.' : checkingCache ? 'Cache checking counts files acknowledged by the worker, before input transfer begins. Each confirmed page updates the counter; this is not uploaded bytes.' : 'Progress counts checksum-verified blocks. Current block bytes are acknowledged by the receiver and may be retried. Speed is verified data per second during this attempt. Remaining time uses remaining verified bytes divided by measured speed and excludes final verification/install. The theoretical remaining time uses the rented host download Mbps and is shown alongside the measured estimate. 1 byte = 8 bits. Local uplink, network route, SSH overhead and retries can limit throughput; the reached percentage alone does not prove an inaccurate host claim.';
       if (rsync && !metadata) el('optlog-progress-label').dataset.tip = 'Rsync resumes the partial archive over one SSH connection. Progress and estimated speed come from rsync, excluding the retained prefix; buffered data may still be in transit. The complete archive is SHA256-verified before installation. Remaining time excludes this final check and installation. Host-rate remaining uses advertised download Mbps and is theoretical; local uplink and routing also limit speed. 1 byte = 8 bits.';
-      if (directFiles && !metadata) el('optlog-progress-label').dataset.tip = 'Rsync compares immutable content-hash files with the GPU cache and sends only missing data. While synchronization runs, the bar shows logical data compared, not network traffic. After rsync finishes, PBGui shows its actual sent and reused byte totals.';
+      if (directFiles && !metadata) el('optlog-progress-label').dataset.tip = 'Rsync compares immutable content-hash files with the GPU cache and sends only missing data. The bar shows logical data compared, not network traffic. It includes complete files on the GPU and current rsync progress. The last position is retained until the next cache check. Job metadata is tracked separately. After rsync finishes, PBGui shows its actual sent and reused byte totals.';
       el('optlog-activity').textContent = detail;
     }
     const rentalLog = rentalWorker && rentalWorker.has_provider_log && !['none','deletion_verified'].includes(rentalWorker.rental_state)

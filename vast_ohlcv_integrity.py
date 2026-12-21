@@ -280,7 +280,8 @@ def seal_manifest(manifest):
     return {'contract': CONTRACT, 'sha256': hashlib.sha256(payload).hexdigest()}
 
 
-@lru_cache(maxsize=32768)
+# Keep a large (~54k files) snapshot warm across successive rental checks.
+@lru_cache(maxsize=65536)
 def _stable_digest(path: str, stamp: tuple) -> str:
     """Bound immutable-input hash caching by inode, size, mtime and ctime."""
     with Path(path).open('rb') as stream:
@@ -316,8 +317,15 @@ def _require_manifest_proof(store, identifier):
 
     manifest = store.read(identifier, 'input/manifest.json')
     intent = store.read(identifier, 'intent.json')
-    runtime = store.read(identifier).get('runtime', 'pb8')
+    row = store.read(identifier)
+    runtime = row.get('runtime', 'pb8')
     profile = worker_profile(runtime)
+    # Only an existing rental can reuse the old proof.
+    if runtime == 'pb9' and row.get('lease_id'):
+        from vast_worker_profiles import PB9_PREVIOUS
+        if (intent.get('image') == PB9_PREVIOUS.image
+                and intent.get('pb8_revision') == PB9_PREVIOUS.revision):
+            profile = PB9_PREVIOUS
     folder = store.directory(identifier)
     markets = (manifest.get('metadata_snapshot') or {}).get('markets')
     if (not isinstance(markets, dict) or not markets or any(
@@ -332,6 +340,9 @@ def _require_manifest_proof(store, identifier):
             or _frozen_digest(folder / 'input.tar.gz', store.root) != intent.get('bundle_sha256')
             or _frozen_digest(folder / 'input/manifest.json', store.root) != intent.get('manifest_sha256')):
         raise VastError('OHLCV integrity proof is missing or changed; prepare this job again before rental or dispatch.', 422)
+    if runtime == 'pb9':
+        from vast_pb9 import require_frozen_suite
+        require_frozen_suite(store, identifier)
     source = store.prepared_input_directory(identifier)
     for entry in manifest.get('files', []):
         relative = Path(entry['path'])

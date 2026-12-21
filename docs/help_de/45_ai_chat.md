@@ -28,6 +28,8 @@ Global-/Portfolio-/Long-/Short-Policies. Die Freigabe eines Optimizer-Vorschlags
 speichert ihn. Ein Loop benötigt eine eigene ausdrückliche Lauf- und
 Budgetfreigabe. Prüfgrenzen: [PB9 Optimize](55_pbv9_optimize.md).
 
+Unter **Optimize → Results** übermittelt **Include page context** die markierten Läufe mit ihren Ergebnis-IDs, auch bei identischen Namen. Der Chat zeigt die Anzahl der übermittelten Läufe an. Vergleiche bei mehr als 256 Markierungen Gruppen von jeweils höchstens 256 Läufen.
+
 Mit **Include page context** werden bis zu acht markierte PB7/PB8/PB9-Backtestergebnisse einschließlich AI-Loop-Vergleichen als eindeutige Ergebnisreferenzen übergeben. Die Auswahl wird bei jeder Nachricht neu erfasst. So kann der Assistent „das markierte Ergebnis“ auch bei gleichen Namen zuordnen. Die Referenzen enthalten keine Hostpfade; bestehende Leseprüfungen und Änderungsfreigaben gelten weiterhin.
 
 Der Assistent kann die tatsächliche native Equity-/Balance-Kurve, skalare Kennzahlen und begrenzte Fill-Stichproben eines markierten PB9-Ergebnisses mit demselben Tool **get_backtest_projection** wie bei PB7/PB8 lesen. Für PB9 wird das NPZ-Artefakt mit dem vorhandenen nativen Chart-Leser geöffnet. Die Kurve wird gleichmäßig auf höchstens 1.000 Punkte reduziert; bei mindestens zwei angeforderten Punkten bleiben Anfang und Ende enthalten. Sie enthält Stichproben, nicht jede Kerze oder ein Bild des Charts. Für den exakten Drawdown dienen die nativen Kennzahlen. Fehlende Equity-Daten werden als nicht verfügbar gemeldet. Der Lesezugriff startet keine Backtests und verändert keine Ergebnisse.

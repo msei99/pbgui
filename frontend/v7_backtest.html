@@ -9,7 +9,7 @@
 <link rel="stylesheet" href="/app/css/modals_shared.css?v=3">
 <script src="/app/js/backtest_shell.js?v=7"></script>
 <script src="/app/js/backtest_editor_adapter.js?v=23"></script>
-<script src="/app/js/backtest_v9_editor.js?v=26"></script>
+<script src="/app/js/backtest_v9_editor.js?v=27"></script>
 <script src="/app/js/backtest_result_filters.js?v=4"></script>
 <script src="/app/js/backtest_v9_migration.js?v=5" defer></script>
 <script src="/app/js/backtest_advanced_fields.js?v=2"></script>
@@ -729,7 +729,7 @@ textarea.json-invalid:focus {
 <link rel="stylesheet" href="/app/css/backtest_shell.css?v=9">
 <link rel="stylesheet" href="/app/css/backtest_result_filters.css?v=2">
 <link rel="stylesheet" href="/app/css/pb8_parameter_help.css?v=1">
-<script src="/app/js/date_overwrite.js?v=2"></script>
+<script src="/app/js/date_overwrite.js?v=3"></script>
 <script defer src="/app/js/pb8_parameter_help.js?v=6"></script>
   <script src="/app/js/sidebar_resize.js?v=3"></script>
   <link rel="stylesheet" href="/app/css/sidebar_layout.css?v=4">
@@ -881,7 +881,7 @@ textarea.json-invalid:focus {
         <hr class="sb-sep">
         <button class="sb-btn" onclick="openLogPanel()" title="Open log viewer">📋 Log</button>
         <hr class="sb-sep">
-        <button class="sb-btn" onclick="cfgApplyFilters()" title="Apply market cap &amp; tag filters to approved/ignored coins">🔎 Apply Filters</button>
+        <button class="sb-btn" onclick="cfgApplyFilters()" title="Apply minimum coin age and market filters to approved/ignored coins">🔎 Apply Filters</button>
       </div>
     </div>
     <div id="sidebar-resize"></div>
@@ -1106,6 +1106,7 @@ textarea.json-invalid:focus {
 <div id="cov-tooltip"></div>
 <div id="data-tip-tooltip"></div>
 
+<script src="/app/js/editor_coin_filters.js?v=1"></script>
 <script src="/app/js/editor_shared.js?v=34"></script>
 <script src="/app/js/pb8_hsl_report.js?v=1"></script>
 <script src="/app/js/json_panel.js?v=1"></script>
@@ -5016,43 +5017,30 @@ async function cfgApplyFilters() {
   var noticesIgnore = document.getElementById('cfg-notices-ignore').checked;
   var tags = cfgGetMs('ms-cfg-tags');
 
-  var allApproved = new Set();
-  var allIgnored  = new Set();
-  var allUnresolved = new Set();
-  for (var j = 0; j < exchanges.length; j++) {
-    var ex = exchanges[j];
-    if (ex === 'combined') continue;
-    try {
+  try {
+    var bot = backtestEditorAdapter.version === 'v9' ? {
+      long: {universe:{minimum_coin_age_days:document.getElementById('cfg-min-age-long').value}},
+      short: {universe:{minimum_coin_age_days:document.getElementById('cfg-min-age-short').value}}
+    } : null;
+    var filters = editorCoinFilters(document.getElementById('cfg-min-coin-age')?.value, bot,
+      document.getElementById('cfg-end-date')?.value, backtestEditorAdapter.version === 'v9' ? 'PB9' : 'PB8');
+    for (var ex of exchanges) {
+      if (ex === 'combined') continue;
       var url = v7Base + '/coins/filter?exchange=' + encodeURIComponent(ex) +
         '&market_cap=' + mcap + '&vol_mcap=' + volMcap +
         '&only_cpt=' + onlyCpt + '&notices_ignore=' + noticesIgnore;
       if (tags.length) url += '&tags=' + encodeURIComponent(tags.join(','));
-      var resp = await fetch(url, { credentials: 'same-origin' });
+      var resp = await fetch(url + filters.query, { credentials: 'same-origin' });
       var data = await resp.json();
       if (!resp.ok) throw new Error((data && data.detail) || resp.statusText || ('Filter failed for ' + ex));
-      if (backtestEditorAdapter.isV8 && Array.isArray(data.unresolved)) {
-        data.unresolved.forEach(function(c) { allUnresolved.add(c); });
-      }
-      (data.approved || []).forEach(function(c) { allApproved.add(c); });
-      (data.ignored || []).forEach(function(c) { allIgnored.add(c); });
-    } catch(e) {
-      console.error('filter failed for', ex, e);
-      toast('Filter error for ' + ex + ': ' + e.message, 'err');
-      return;
+      filters.add(data);
     }
+    if (!filters.current()) return;
+    filters.apply(cfgSetMs, 'ms-cfg-app-', 'ms-cfg-ign-');
+    if (backtestEditorAdapter.metadataDriven) scheduleStructuredEditorSync();
+  } catch (e) {
+    toast('Filter error: ' + e.message, 'err');
   }
-  // ignored = ignored minus approved
-  allApproved.forEach(function(c) { allIgnored.delete(c); });
-  var appArr = Array.from(allApproved).sort();
-  var ignArr = Array.from(allIgnored).sort();
-  cfgSetMs('ms-cfg-app-long',  appArr);
-  cfgSetMs('ms-cfg-app-short', appArr);
-  cfgSetMs('ms-cfg-ign-long',  ignArr);
-  cfgSetMs('ms-cfg-ign-short', ignArr);
-  var unresolvedSuffix = allUnresolved.size ? '; ' + allUnresolved.size + ' unavailable PB8 symbols skipped' : '';
-  toast('Filters applied: ' + appArr.length + ' approved, ' + ignArr.length + ' ignored' + unresolvedSuffix,
-    allUnresolved.size ? 'info' : 'ok');
-  if (backtestEditorAdapter.metadataDriven) scheduleStructuredEditorSync();
 }
 
 
@@ -12338,7 +12326,7 @@ window.PBGUI_AI_PAGE_ACTIONS = ['set_result_filters', 'read_result_filters'].map
 <link rel="stylesheet" href="/app/css/scenario_visual_editor.css?v=2">
 <script src="/app/js/scenario_visual_editor.js?v=25"></script>
 <script src="/app/js/suite_editor.js?v=50"></script>
-<script src="/app/js/coin_overrides_editor.js?v=27"></script>
+<script src="/app/js/coin_overrides_editor.js?v=29"></script>
 <script>
 /* ── Coin Override Badge Tooltip ── */
 (function() {

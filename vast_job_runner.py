@@ -17,7 +17,7 @@ from logging_helpers import human_log as _log
 from file_lock import advisory_file_lock
 from vast_credentials import VastCredentialStore
 from vast_jobs import SUPPORTED_RENTAL_IMAGES, SUPPORTED_RENTAL_IMAGE_REVISIONS, PROJECT, JobStore, digest, job_id, write_json
-from vast_provider import VastRateLimit, VastClient, VastError, positive_id
+from vast_provider import VastRateLimit, VastClient, VastError, positive_id, supports_cuda_worker
 from vast_transfer import WorkerConnection, import_results
 from vast_snapshot import snapshot, bounded_lock
 
@@ -45,6 +45,7 @@ def schedule_upload_retry(store: JobStore, identifier: str, exc: Exception, dead
         raise VastError(reason, 422) from None
     transient = runtime_busy or any(token in reason.lower() for token in ('timed out', 'timeout',
         'connection', 'interrupted', 'reconnecting', 'stalled', 'hostname resolution',
+        'no route to host', 'network is unreachable',
         'remote rsync or ssh operation failed',
         'authentication or permission denied'))
     if not transient:
@@ -65,8 +66,12 @@ def schedule_upload_retry(store: JobStore, identifier: str, exc: Exception, dead
     delay = min(60, 15 * 2 ** min(failures - 1, 2))
     retry_at = min(now + delay, since + UPLOAD_RECOVERY_SECONDS, deadline - UPLOAD_FINISH_RESERVE_SECONDS)
     progress = dict(progress, stage='reconnecting', bytes_per_second=0)
+    # Alternate paths on transient network failures only. Neither path may
+    # bypass authentication, host identity checks or the recovery deadline.
+    relay = (not runtime_busy and 'permission denied' not in reason.lower()
+             and not state.get('upload_use_relay'))
     store.update(identifier, upload_recovery_since=since, upload_retry_bytes=max(count, previous),
-                 upload_retry_failures=failures, upload_retry_at=retry_at,
+                 upload_retry_failures=failures, upload_retry_at=retry_at, upload_use_relay=relay,
                  upload_progress=progress, status='uploading',
                  error=f'Upload connection interrupted; retrying in {max(1, int(retry_at - now))}s '
                        f'(up to 15 minutes to recover; partial data retained). Last error: {reason}')
@@ -206,6 +211,12 @@ def guard_step(store: JobStore, identifier: str, client: VastClient, intent: dic
         return True
     observed = bool(state.get('provider_seen_at')) or state.get('rental_state') == 'active'
     if not marker.exists() and not ending and not state.get('instance_id') and not observed:
+        # Previously accepted offers may predate hardware checks. Only block
+        # unsent creates, preserving reconciliation for any existing instance.
+        if not supports_cuda_worker(intent.get('offer') or {}):
+            store.update(identifier, creation_error='Requires CUDA 13 and compute capability 7.5 or higher')
+            store.control(identifier, 'cleanup')
+            return False
         if intent.get('gpu_replacement'):
             from pb8_loop_store import LoopStore
             from pb8_loop_gpu_replacement import validate_rental_authorization
@@ -538,7 +549,7 @@ def _finalization_complete(store: JobStore, identifier: str, state: dict, finish
     if status != 'failed' and state.get('error') is not None:
         return False
     if status == 'failed' and not str(state.get('error', '')).startswith(
-            f"PB8 optimizer exited with code {finished.get('exit_code')}"):
+            f"{state.get('runtime', 'pb8').upper()} optimizer exited with code {finished.get('exit_code')}"):
         return False
     binaries = list((store.directory(identifier) / 'final-results/optimize_results').glob('*/all_results.bin'))
     if (status == 'cancelled' and len(binaries) == 1 and binaries[0].is_file()
@@ -631,7 +642,7 @@ def _optimizer_execution_outcome(store, identifier, state, finished):
                                                'completed' if finished.get('exit_code') == 0 else 'failed')
     error = None
     if status == 'failed':
-        error = f"PB8 optimizer exited with code {finished.get('exit_code')}; see collected optimizer.log"
+        error = f"{state.get('runtime', 'pb8').upper()} optimizer exited with code {finished.get('exit_code')}; see collected optimizer.log"
         log_path = store.directory(identifier) / 'final-results/optimizer.log'
         excerpt = b''
         try:
@@ -642,12 +653,16 @@ def _optimizer_execution_outcome(store, identifier, state, finished):
             # The verified exit code is authoritative; optional diagnostics
             # must not prevent either finalization or its error persistence.
             _log(SERVICE, 'Optimizer diagnostic unavailable: ' + type(exc).__name__, level='WARNING')
-            error = f"PB8 optimizer exited with code {finished.get('exit_code')}; optimizer.log could not be read"
-        if b'suite mode does not support asymmetric live.approved_coins' in excerpt:
-            error = (f"PB8 optimizer exited with code {finished.get('exit_code')}: Suite requires identical "
+            error = f"{state.get('runtime', 'pb8').upper()} optimizer exited with code {finished.get('exit_code')}; optimizer.log could not be read"
+        if b'suite mode does not support asymmetric bot.<side>.universe.' in excerpt:
+            field = 'ignored_coins' if b'universe.ignored_coins' in excerpt else 'approved_coins'
+            error = (f"PB9 optimizer exited with code {finished.get('exit_code')}: "
+                     f"Suite requires identical Long and Short {field} lists, even for a disabled side.")
+        elif b'suite mode does not support asymmetric live.approved_coins' in excerpt:
+            error = (f"{state.get('runtime', 'pb8').upper()} optimizer exited with code {finished.get('exit_code')}: Suite requires identical "
                      'live.approved_coins.long and .short lists')
         elif b'constraint agreement fell below safety threshold' in excerpt:
-            error = (f"PB8 optimizer exited with code {finished.get('exit_code')}: "
+            error = (f"{state.get('runtime', 'pb8').upper()} optimizer exited with code {finished.get('exit_code')}: "
                      'GPU proxy/exact constraint agreement failed the Passivbot safety check')
             if b'backtest_completion_ratio_min:' in excerpt and b'bound=1.0' in excerpt:
                 error += '; strict completion limit 1.0 disagreed between GPU proxy and exact CPU results'
@@ -1000,6 +1015,10 @@ def run_loop(store: JobStore, identifier: str, lease_id: str | None = None) -> N
                 continue
             connection = WorkerConnection(store, identifier, row, lease_id=lease_id)
             connection.bootstrap(client)
+            if (state.get('upload_use_relay') and not state.get('uploaded')
+                    and state.get('worker_ready') and row.get('ssh_host')):
+                if connection.use_upload_relay():
+                    _log(SERVICE, f"{identifier}: retrying upload through pinned Vast SSH relay", level="INFO")
             control = store.read(identifier, "control.json")
             if control["cleanup"]:
                 return
@@ -1037,7 +1056,7 @@ def run_loop(store: JobStore, identifier: str, lease_id: str | None = None) -> N
                 store.update(identifier, upload_attempts=attempts + 1, upload_retry_at=None)
                 connection.upload(timeout=max(1, int(intent["deadline"] - time.time() - UPLOAD_FINISH_RESERVE_SECONDS)))
                 store.update(identifier, uploaded=True, error=None, upload_recovery_since=None,
-                             upload_retry_at=None, upload_retry_failures=0, upload_retry_bytes=0)
+                             upload_retry_at=None, upload_retry_failures=0, upload_retry_bytes=0, upload_use_relay=False)
             control = store.read(identifier, 'control.json')
             if lease_id and store.read(lease_id, 'control.json')['stop']:
                 store.control(identifier, 'stop')
@@ -1155,7 +1174,9 @@ def run_loop(store: JobStore, identifier: str, lease_id: str | None = None) -> N
                 stopped = any(store.read(owner, 'control.json').get(key)
                               for owner in {identifier, lease_id or identifier} for key in ('stop', 'cleanup'))
                 if stopped:
-                    store.update(identifier, status='cancelled', error=None, upload_retry_at=None)
+                    slow = lease_id and store.read(lease_id).get('replacement_reason') == 'slow_upload'
+                    store.update(identifier, status='cancelled', error=current.get('error') if slow else None,
+                                 upload_retry_at=None)
                     if not lease_id:
                         store.control(identifier, 'cleanup')
                     return

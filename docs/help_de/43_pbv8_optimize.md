@@ -335,6 +335,8 @@ Die PB8-Marktauswahl verwendet den offiziellen Resolver fuer das vollstaendige E
 
 Nach Aenderungen an Market Cap, Volumenverhaeltnis, Tags, CPT oder Notices muss **Apply Filters** verwendet werden. Die Aktion filtert jede gewaehlte Exchange, projiziert das Ergebnis durch PB8s Marktresolver und schreibt die vereinigten Werte in beide Long-/Short-Listen fuer Approved und Ignored. Speichern ohne Apply erhaelt nur die Filtermetadaten und veraendert explizite Coin-Listen nicht.
 
+**Apply Filters** prüft `minimum_coin_age_days` zum Enddatum der Basiskonfiguration (UTC), höchstens bis heute. Null deaktiviert die Prüfung. Als Nachweis dienen das Listingdatum oder ausreichend alte Kerzendaten. Zu junge Märkte und Märkte ohne Altersnachweis kommen auf die Liste Ignored. Ein Coin muss auf mindestens einer ausgewählten Börse alle Filter erfüllen.
+
 ## Queue
 
 Das Logfenster ist nicht modal: Seitensteuerung und andere Queue-Logs bleiben zugänglich. Results, Open PB8 optimizer results und Pareto Explorer öffnen die Ergebnisse des ausgewählten Jobs, ohne das Ziel zu blockieren. Die Log-Wiederherstellung nach Browser-Reload erhält die aktuelle Seite, statt zur Queue zurückzukehren. Bei der Rückkehr über den Browserverlauf wird das ausgewählte Queue-Log vor der Wiederaufnahme der Updates erneut geprüft; eine neuere Auswahl hat Vorrang.
@@ -760,6 +762,8 @@ Wähle unter **AI Loops Queue** oder **AI Loops Results** einen Run und nutze **
 Unter **Open → User evaluation** markierst du die zu vergleichenden Berichte. **Compare selected Holdouts** und **Compare selected Full Time Ranges** verwenden nur ausgewählte abgeschlossene Berichte dieses Typs in der aktuellen Lauf- oder Rundenansicht. Die Knöpfe zeigen die Anzahl und benötigen mindestens zwei Berichte. **Compare selected** erlaubt auch gemischte Typen. Die Auswahl bleibt bei automatischen Updates, Neuladen und Rückkehr aus Backtest Compare erhalten. Beim Überfahren im Vergleich erscheint nur der vollständige Name und Wert der nächstgelegenen Kurve.
 
 ### Loop aus Optimize erstellen
+
+**Create AI Loop** öffnet einen Entwurf, sobald die Startkonfiguration und die Konfigurationsliste vorliegen. Ladefehler erscheinen direkt bei der Aktion. Bei **Local GPU** prüft PBGui die Kompatibilität im Hintergrund. Währenddessen kannst du den Entwurf bearbeiten und speichern. **Save & Queue** für die lokale GPU wird erst nach erfolgreicher Prüfung freigegeben. Dauert ein Lesevorgang im Editor mindestens zwei Sekunden, protokolliert PBGui den Schritt und die Dauer.
 
 Selektiere genau einen Eintrag in den normalen PB8-Ansichten **Configs**, **Queue** oder **Results** und klicke in der Sidebar auf **Create AI Loop**. Es oeffnet sich eine ungespeicherte Config mit bearbeitbarem Namen in **AI Loops Config**. Configs verwendet die gewaehlte Config, Queue den tatsaechlichen lokalen/Vast-Job-Snapshot und Results die rekonstruierte ausgefuehrte Resultat-Config. Coin-Overrides und Herkunft bleiben erhalten. Erst Save bzw. Save & Queue speichert die Config bzw. erzeugt einen Queue-Eintrag. Gespeicherte Definitionen liegen privat pro Konto unter `data/loop_optimizer/<owner>/configs/`; deren Loeschen erhaelt Laeufe und Historie. Auswahl, Filter, aufgeklappte Gruppen und Berichts-Navigation bleiben bei Updates und Browser-Neuladen erhalten; ein offener ungespeicherter Editor wird als Entwurf wiederhergestellt.
 

@@ -27,6 +27,8 @@ Global/Portfolio/Long/Short policy. Approving an optimizer suggestion saves it;
 starting a Loop requires its separate explicit execution and budget authorization.
 See [PB9 Optimize](55_pbv9_optimize.md) for verification limits.
 
+In **Optimize → Results**, **Include page context** sends the selected runs with their result IDs, even when names match. The drawer shows how many runs are included. For more than 256 selections, compare in batches of up to 256.
+
 With **Include page context** enabled, selected PB7/PB8/PB9 Backtest Results (including AI Loop comparisons) are sent as up to eight exact result references. Selection is collected again for each message, so the assistant can resolve “the selected result” even when names repeat. Host paths are not included in these references; existing read checks and change approvals still apply.
 
 The assistant can read a selected PB9 result's actual native equity/balance curve, scalar metrics and bounded fill samples using the same **get_backtest_projection** tool as PB7/PB8. PB9 reads its NPZ artifact through the existing native chart reader. The curve is evenly sampled to at most 1,000 points, retaining the first and last points when at least two are requested. It is a sampled curve, not every candle or an image of the chart; use native metrics for exact drawdown. Missing equity is reported as unavailable. Reading does not launch backtests or change results.

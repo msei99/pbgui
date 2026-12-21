@@ -27,7 +27,10 @@ async def run_backtest(backtest_module):
         for attempt in range(len(RETRY_DELAYS) + 1):
             working = deepcopy(original)
             try:
-                result = await prepare(working, *args, **kwargs)
+                from pb9_candle_snapshot import prepared_source
+                exchange = args[0] if args else kwargs.get('exchange')
+                with prepared_source(backtest_module, working, exchange):
+                    result = await prepare(working, *args, **kwargs)
             except conflict:
                 if attempt == len(RETRY_DELAYS):
                     raise

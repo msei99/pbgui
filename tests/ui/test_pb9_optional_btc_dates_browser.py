@@ -61,6 +61,14 @@ def _date_options(config, root, reads):
         warmup_minutes=0, end_ts=end, modules=modules, repo=root))
 
 
+def assert_calendar_centered(page):
+    """The end button stays inside the input when lookup feedback stretches the grid row."""
+    field = page.locator('#opted-end-date').bounding_box()
+    icon = page.locator('[data-dp="opted-end-date"]').bounding_box()
+    assert abs(icon['y'] + icon['height'] / 2 - field['y'] - field['height'] / 2) <= 1
+    assert field['x'] <= icon['x'] <= field['x'] + field['width'] - icon['width']
+
+
 @pytest.mark.parametrize('mode', ['earliest', 'all_markets'])
 @pytest.mark.parametrize('collateral', [0, 0.5])
 def test_native_date_buttons_do_not_require_btc_for_usd_only_draft(native_page, tmp_path, mode, collateral):
@@ -88,6 +96,7 @@ def test_native_date_buttons_do_not_require_btc_for_usd_only_draft(native_page, 
     name = 'Set earliest OHLCV start date' if mode == 'earliest' else 'Set common OHLCV start date'
     page.get_by_role('button', name=name, exact=True).click()
     page.wait_for_function('_optOhlcvStartDateRun === null')
+    assert_calendar_centered(page)
     assert submitted[0]['backtest']['btc_collateral_target_ratio'] == collateral
     if collateral == 0:
         assert reads == []

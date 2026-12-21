@@ -1,0 +1,9 @@
+# Base is the offline-verified Dockerfile.pb9-runtime build for the upstream commit.
+FROM pbgui-pb9-growth:base
+COPY pb9-cuda-growth.patch /opt/pbgui/
+RUN set -eu; cd /opt/passivbot; \
+    test "$(git rev-parse HEAD)" = 8cdfeca8bd00bfdc6978e665daf94bc5b05f3478; \
+    git diff --quiet HEAD -- src; git apply /opt/pbgui/pb9-cuda-growth.patch; \
+    python -B -c 'import hashlib,json,pathlib; p=pathlib.Path("/opt/pb8-worker-provenance.json"); data=json.loads(p.read_text()); assert data["overlays"]==[]; data["overlays"]=[{"name":"pb9-cuda-growth","sha256":hashlib.sha256(pathlib.Path("/opt/pbgui/pb9-cuda-growth.patch").read_bytes()).hexdigest()}]; p.write_text(json.dumps(data,indent=4)+"\n")'
+LABEL pbgui.worker.overlays="pb9-cuda-growth"
+RUN python -B /opt/pbgui/verify_native_calibration.py && python -B /opt/pbgui/verify_native_pipeline.py

@@ -473,6 +473,43 @@ def _vast_listing(ctx: StorageContext, *, completed: bool) -> Listing:
     return Listing(items=items)
 
 
+def _measurement_block(root, identifier):
+    """Protect live jobs and fail closed if their state cannot be established."""
+    from vast_jobs import JobStore
+    from vast_performance import TERMINAL
+    from vast_provider import VastError
+
+    if not _VAST_ID_RE.fullmatch(identifier):
+        return "Invalid measurement identifier"
+    directory = root / "jobs" / identifier
+    if directory.is_symlink():
+        return "Invalid job directory"
+    if directory.exists():
+        try:
+            row = JobStore(root).read(identifier)
+        except (VastError, OSError, ValueError):
+            return "Job state unavailable"
+        if row.get("status") not in TERMINAL:
+            return "Active or unfinished job"
+    return None
+
+
+def _list_vast_measurements(ctx: StorageContext) -> Listing:
+    """List SQL rows independently of the lifetime of their original job folders."""
+    from vast_performance import PerformanceHistory
+
+    root = ctx.data / "vast"
+    items = []
+    for row in PerformanceHistory(root).storage_rows():
+        ctx.check_stop()
+        identifier = row["id"]
+        item = make_item(ctx, identifier, [], label=f"{row['gpu'] or 'Unknown GPU'} · {identifier[:10]} · {row['status']}",
+                         blocked=_measurement_block(root, identifier), sort_mtime=row["updated"])
+        item.update(size=row["bytes"], mtime=row["updated"])
+        items.append(item)
+    return Listing(items=items)
+
+
 def _list_vast_inactive(ctx: StorageContext) -> Listing:
     return _vast_listing(ctx, completed=False)
 
@@ -751,6 +788,9 @@ CATEGORIES: tuple[Category, ...] = (
              "Run logs for PB7, PB8 and PB9 backtests and optimizations under data/logs.",
              _list_run_logs, lambda ctx: [ctx.data / "logs" / name for name in _RUN_LOG_DIRS],
              default_days=60, auto_allowed=True),
+    Category("vast_measurements", "results", "review", "GPU performance measurements",
+             "Delete archived measurements only. SQLite reuses this space internally. Jobs and results stay intact.",
+             _list_vast_measurements, _r("vast"), deleter="measurements"),
     Category("vast_inactive", "results", "optional", "Cancelled & failed cloud jobs",
              "Vast job histories whose retry lineage contains no completed attempt. Uses the Vast queue's own purge.",
              _list_vast_inactive, _r("vast", "jobs"), deleter="vast", default_days=14),
@@ -1132,6 +1172,17 @@ def delete_item(ctx: StorageContext, category: Category, item: dict[str, Any], t
             raise ItemBlocked(reason)
     roots = category.roots(ctx)
     paths = [Path(path) for path in item["paths"]]
+    if category.deleter == "measurements":
+        from vast_performance import PerformanceHistory
+
+        root = ctx.data / "vast"
+        with advisory_file_lock(root / ".queue-lock"):
+            reason = _measurement_block(root, item["id"])
+            if reason:
+                raise ItemBlocked(reason)
+            if not PerformanceHistory(root).delete_runs([item["id"]], expected_updated=item["mtime"]):
+                raise ItemBlocked("Measurements have changed")
+        return 0, 0  # The shared SQLite file reuses pages internally.
     if category.deleter == "vast":
         from vast_jobs import JobStore
         from vast_queue import CloudQueue

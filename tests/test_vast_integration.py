@@ -514,7 +514,7 @@ def test_start_uses_persisted_rental_settings(client, monkeypatch, tmp_path):
     assert saved.status_code == 200
     assert http.get('/api/vast/gpu-preferences').json()['hours'] == 3
     monkeypatch.setattr(queue, 'waiting', lambda: [{'workers':4}])
-    offer = dict(id=1,machine_id=70,gpu_name='RTX 3090',num_gpus=1,cuda_max_good=13,duration_seconds=20000,
+    offer = dict(id=1,machine_id=70,gpu_name='RTX 3090',num_gpus=1,cuda_max_good=13, compute_cap=860,duration_seconds=20000,
                  price_hour_usd=.1,vram_gb=24,ram_gb=32,cpu_cores=8,disk_gb=40,verified=True)
     searches, starts = [], []
     class Provider:
@@ -1018,3 +1018,41 @@ def test_jobs_poll_does_not_reparse_unchanged_terminal_logs(client, monkeypatch,
         stream.write('another line\n')
     http.get('/api/vast/jobs')
     assert observed == [identifier, identifier]
+
+
+def test_failed_offline_successor_keeps_own_diagnostic(tmp_path, monkeypatch):
+    """Show the most recent GPU failure instead of the superseded slow upload."""
+    from vast_jobs import JobStore, write_json
+    from vast_queue import CloudQueue
+    from secure_files import ensure_private_directory
+    from fastapi import Response
+    store = JobStore(tmp_path/'queue')
+    for row in [dict(id='a'*32, status='cancelled', created_at=1),
+                dict(id='b'*32, status='failed', created_at=2, requeue_from='a'*32,
+                     offline_source='a'*32, error='PB9 Suite failed')]:
+        folder = ensure_private_directory(store.root/'jobs'/row['id'])
+        write_json(folder/'state.json', dict(rental_state='none', **row))
+    monkeypatch.setattr(vast, 'CloudQueue', lambda: CloudQueue(store))
+    monkeypatch.setattr(vast, 'services_available', lambda: False)
+    rows = vast.jobs(Response(), None)['jobs']
+    assert [(row['id'],row['error']) for row in rows] == [('b'*32, 'PB9 Suite failed')]
+
+
+def test_public_performance_export(client):
+    """Both exports enforce verified workloads and exclude private names."""
+    from vast_performance import PerformanceHistory
+    http,store,_=client
+    history=PerformanceHistory(store.root)
+    for char in 'abc':
+        history.record(dict(id=char*32,captured_at=100,config_name='sensitive-config',
+                            workload={'fingerprint':('f' if char!='c' else '0')*64},
+                            hardware={'gpu_name':'RTX 4090','machine_id':99887766}),[])
+    url='/api/vast/performance/export'
+    for fmt in ('csv','html'):
+        body=dict(ids=['a'*32],format=fmt,entire_workload=True)
+        res=http.post(url,json=body)
+        assert res.status_code==200 and res.headers['cache-control']=='no-store'
+        content=res.json()['content']
+        assert content.count('RTX 4090')==2 and '99887766' not in content and 'sensitive-config' not in content
+        assert http.post(url,json=dict(body,entire_workload=False,ids=['a'*32,'c'*32])).status_code==409
+    assert http.post(url,json=dict(body,ids=['../bad'])).status_code==422

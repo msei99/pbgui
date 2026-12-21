@@ -122,11 +122,12 @@ def test_instances_share_cache_but_cleanup_reads_are_fresh(monkeypatch):
     def request(self, method, path, body=None):
         """Return a provider record including data that must never be cached."""
         calls.append((method, path))
-        return {'instances':[{'id':1,'label':'owned','actual_status':'running','env':{'secret':'must-not-cache'}}]}
+        return {'instances':[{'id':1,'label':'owned','actual_status':'running','ssh_host':'ssh8.vast.ai','ssh_port':12345,'env':{'secret':'must-not-cache'}}]}
     monkeypatch.setattr(provider.VastClient, '_request', request)
     with ThreadPoolExecutor(max_workers=4) as pool:
         rows = list(pool.map(lambda _: provider.VastClient('test-key').instances(), range(8)))
     assert all(row[0]['id'] == 1 for row in rows)
+    assert all(provider.vast_relay_endpoint(row[0]) == ('ssh8.vast.ai', 12345) for row in rows)
     assert len(calls) == 1
     state = (provider.COORDINATION_ROOT / 'state.json').read_text()
     assert 'must-not-cache' not in state and 'test-key' not in state

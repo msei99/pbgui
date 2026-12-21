@@ -73,3 +73,35 @@
 .calibration-watch-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.calibration-watch-head strong{font-size:15px;color:var(--text)}.calibration-watch-phase{padding:3px 8px;border-radius:999px;background:rgba(77,166,255,.16);color:var(--accent);font-size:12px;font-weight:650}.calibration-watch-head button{margin-left:auto}
 .calibration-watch-target{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}.calibration-watch-target span{padding:3px 8px;border:1px solid var(--border);border-radius:999px;background:var(--bg2);font-size:12px}.calibration-watch-panel #calibration-watch-status{margin:8px 0 0;color:var(--text-dim);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .offer-saved-settings{margin:8px 0;color:var(--text-dim);font-size:12px}.offer-saved-settings summary{width:max-content;max-width:100%}.offer-saved-settings p{margin:6px 0 0}
+
+/* Shared PB9 rental and retained-run comparison. */
+.gc-panel{margin:6px 0 10px;border:1px solid var(--border);border-radius:6px;min-width:0;background:var(--bg);color:var(--text);font-size:var(--fs-xs,12px);font-variant-numeric:tabular-nums}
+.gc-panel summary{cursor:pointer;font-weight:600;padding:8px 10px;overflow-wrap:anywhere}
+.gc-panel>summary{background:var(--bg2);border-radius:6px}
+.gc-panel .gc-controls{padding:0 8px}
+.gc-panel .gc-controls summary{color:var(--accent);padding:5px 2px;width:fit-content}
+.gc-panel .gc-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(148px,100%),1fr));gap:5px;padding:6px}
+.gc-panel .gc-options label{display:flex;align-items:center;gap:4px;font-size:inherit;min-width:0;cursor:pointer}
+.gc-panel .gc-options input{width:auto;margin:0;accent-color:var(--accent)}
+.gc-heading{display:flex;flex-wrap:wrap;align-items:baseline;gap:5px 20px;padding:6px 10px 9px;color:var(--text-dim);overflow-wrap:anywhere}
+.gc-heading strong{color:var(--text)}
+.gc-scroll{overflow:auto;max-height:370px;max-width:100%;margin-bottom:6px}
+.gc-panel .gc-scroll table{width:100%;border-spacing:0;border-collapse:separate;white-space:nowrap}
+.gc-panel .gc-scroll td,.gc-panel .gc-scroll th{padding:4px 8px;border-bottom:1px solid var(--border);text-align:right}
+.gc-panel .gc-scroll th{position:sticky;top:0;background:var(--bg2);border-bottom:2px solid var(--border);z-index:2}
+.gc-panel .gc-scroll td:first-child,.gc-panel .gc-scroll th:first-child{text-align:left;position:sticky;left:0;background:var(--bg);z-index:1}
+.gc-panel .gc-scroll th:first-child{background:var(--bg2);z-index:3}
+.gc-panel .gc-scroll small{color:var(--text-dim);font-size:inherit}
+.gc-panel .gc-scroll button{background:none;color:inherit;border:none;padding:3px;cursor:pointer;font-size:inherit;min-height:0}
+.gc-panel .gc-scroll td button{font-size:16px;color:var(--accent);line-height:1}
+.gc-panel .gc-scroll button:disabled{color:var(--text-dim);cursor:default}
+.gc-panel .gc-scroll tr:hover td{background:var(--bg3)}
+.gc-panel .gc-scroll button:hover{color:var(--accent)}
+.gc-panel .gc-best,.gc-panel .gc-stable{color:#50d7a1;font-weight:600}
+.gc-panel .gc-fast,.gc-panel .gc-warming{color:var(--accent);font-weight:600}
+.gc-panel .gc-testing,.gc-panel .gc-unstable{color:#f5b84b}
+.gc-panel .gc-stalled{color:#ff8585}
+.gc-chart{height:23px;display:inline-flex;align-items:end;gap:2px;vertical-align:middle}
+.gc-chart span{display:block;width:5px;background:var(--accent);border-radius:2px 2px 0 0;cursor:help}
+.gc-chart span:hover,.gc-chart span:focus{background:var(--text)}
+@media(max-width:600px){.gc-panel .gc-scroll td:first-child,.gc-panel .gc-scroll th:first-child{position:static}.gc-panel .gc-scroll th:first-child{position:sticky;left:auto}}

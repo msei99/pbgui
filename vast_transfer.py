@@ -27,10 +27,11 @@ import urllib.parse
 import urllib.request
 
 from file_lock import advisory_file_lock
+from logging_helpers import human_log as _log
 from vast_snapshot import bounded_lock, snapshot_method, snapshot_import, check_work
 from secure_files import atomic_write_private_text, ensure_private_directory, read_regular_file_nofollow
 from vast_jobs import PROJECT, JobStore, digest, write_json, job_id
-from vast_provider import NoRedirect, VastClient, VastError, positive_id
+from vast_provider import NoRedirect, VastClient, VastError, positive_id, vast_relay_endpoint
 from setup.vast_gpu_benchmark.cloud_worker import safe_path
 
 from vast_exchanges import SUPPORTED_EXCHANGES
@@ -153,6 +154,36 @@ class WorkerConnection:
         except (ValueError, KeyError, IndexError, TypeError):
             raise VastError("Waiting for a direct public SSH endpoint") from None
         self.host, self.port = host, port
+        if (vast_relay_endpoint(row) and type(row.get('id')) is int
+                and self.store.read(self.lease_id).get('ssh_relay_instance_id') == row['id']):
+            self.use_upload_relay()
+
+    def _record_transport_failure(self, category):
+        """Change the next connection path without replaying the failed command."""
+        relay = vast_relay_endpoint(self.row)
+        instance = self.row.get('id')
+        if not relay or type(instance) is not int or instance <= 0 or category not in {
+                'connection timed out', 'connection reset by peer', 'connection interrupted',
+                'connection refused', 'no route to host', 'network is unreachable'}:
+            return
+        with advisory_file_lock(self.identity_directory / '.state-lock'):
+            state = self.store.read(self.lease_id)
+            if state.get('instance_id') != instance or state.get('rental_state') != 'active':
+                return
+            failed_relay = (self.host, self.port) == relay
+            if failed_relay != (state.get('ssh_relay_instance_id') == instance):
+                return
+            self.store.update(self.lease_id, ssh_relay_instance_id=None if failed_relay else instance)
+            route = 'direct SSH' if failed_relay else 'pinned Vast relay'
+            _log(SERVICE, f'{self.lease_id}: {category}, next connection via {route}', level='WARNING')
+
+    def use_upload_relay(self):
+        """Switch transport only, keeping the lease key, pinned alias and identity."""
+        endpoint = vast_relay_endpoint(self.row)
+        if not endpoint:
+            return False
+        self.host, self.port = endpoint
+        return True
 
     def bootstrap(self, client: VastClient) -> None:
         """Attach a job-specific client key and authenticate the server via Vast."""
@@ -251,12 +282,16 @@ class WorkerConnection:
                         ('permission denied', 'authentication or permission denied'),
                         ('host key verification failed', 'host identity verification failed'),
                         ('no space left', 'remote disk full'),
+                        ('no route to host', 'no route to host'),
+                        ('network is unreachable', 'network is unreachable'),
                         ('connection timed out', 'connection timed out'),
                         ('connection reset', 'connection reset by peer'),
                         ('broken pipe', 'connection interrupted'),
                         ('connection refused', 'connection refused'),
                         ('could not resolve', 'hostname resolution failed'),
                     ) if token in detail), 'remote command or connection failed')
+                    if process.returncode == 255:
+                        self._record_transport_failure(category)
                     raise VastError('SSH worker operation failed: ' + category)
                 if progress is not None:
                     progress()
@@ -428,10 +463,16 @@ class WorkerConnection:
             if seconds <= 0:
                 raise VastError('Upload deadline reached; verified chunks retained')
             return seconds
+        if self.store.read(self.identifier).get('runtime') == 'pb9':
+            from vast_pb9 import require_frozen_suite
+            require_frozen_suite(self.store, self.identifier)
         config_root = execution_input(self.store, self.identifier)
         from vast_rsync import available as rsync_available
         if rsync_available(self, remaining()):
             from vast_rsync import sync_files
+            # The capability check just proved the authenticated SSH path works.
+            if self.store.read(self.identifier).get('upload_retry_failures'):
+                self.store.update(self.identifier, error=None, upload_retry_at=None)
             sync_files(self, config_root, timeout=remaining())
             return
         manifest = json.loads((config_root / 'manifest.json').read_text())
@@ -926,6 +967,63 @@ class WorkerConnection:
                          stdin=source, stdout=subprocess.DEVNULL, timeout=remaining())
 
 
+_GPU_SERIES = ".pbgui_gpu_v2.jsonl"
+
+
+def _retain_gpu_series(stage: Path, check) -> None:
+    """Derive bounded numeric telemetry from a verified log inside private staging."""
+    log = stage / "optimizer.log"
+    roots = list((stage / "optimize_results").glob("*"))
+    if not log.is_file() or len(roots) != 1 or not roots[0].is_dir():
+        return
+    def token(value):
+        """Accept only short machine labels."""
+        return isinstance(value, str) and re.fullmatch(r"[a-zA-Z0-9_-]{1,48}", value)
+
+    marker = b"PBGUI_GPU_V2 "
+    target = roots[0] / _GPU_SERIES
+    with log.open("rb") as stream, target.open("xb") as output:
+        target.chmod(0o600)
+        remaining = 0
+        continuation = False
+        while line := stream.readline(8192):
+            remaining -= len(line)
+            if remaining <= 0:
+                check()
+                remaining = 1024 * 1024
+            skip = continuation
+            continuation = not line.endswith(b"\n")
+            if skip or continuation or marker not in line:
+                continue
+            try:
+                row = json.loads(line.partition(marker)[2])
+            except (ValueError, RecursionError):
+                continue
+            if (not isinstance(row, dict) or row.get("kind") not in ("hardware", "round", "replay", "batch", "scenario", "geometry")
+                    or type(row.get("ts_ms")) is not int or len(row) > 64):
+                continue
+            if row["kind"] == "geometry":
+                from vast_measurements import geometry_values
+                fields = geometry_values(row)
+                if not fields:
+                    continue
+                row = dict(kind="geometry", ts_ms=row["ts_ms"], **fields)
+            # No free-form log messages, device IDs or arbitrary nested payloads.
+            if not all(token(key) and (value is None or type(value) is int
+                       or (type(value) is float and math.isfinite(value))
+                       or (key in ("kind", "phase", "status") and token(value))
+                       or (key in ("limits", "reasons") and isinstance(value, list)
+                           and len(value) <= 16 and all(token(item) for item in value)))
+                       for key, value in row.items()):
+                continue
+            output.write(json.dumps(row, separators=(",", ":")).encode() + b"\n")
+            if output.tell() >= 128 * 1024**2:
+                _log(SERVICE, "GPU telemetry export capped at 128 MiB. Full data in optimizer.log", level="WARNING")
+                break
+    if not target.stat().st_size:
+        target.unlink()
+
+
 def extract_results(archive_path: Path, directory: Path, name: str, *, check=lambda: None, merge: bool = False) -> Path:
     """Extract only regular expected result files and validate their manifest."""
     destination = directory / (name + "-results")
@@ -963,6 +1061,8 @@ def extract_results(archive_path: Path, directory: Path, name: str, *, check=lam
             expected.add(entry["path"])
         if expected != names:
             raise VastError("Result manifest does not match the archive")
+        if name == "final" and "optimizer.log" in names:
+            _retain_gpu_series(stage, check)
         if destination.is_symlink():
             raise VastError("Invalid snapshot destination")
         if merge:
@@ -1165,6 +1265,8 @@ def _import_result_batches(store, identifier, source, target, intent, partial, c
                     os.replace(stage, target)
             else:
                 files = ([binary] if published == 0 and binary.is_file() else []) + batch
+                if last and not partial and (source / _GPU_SERIES).is_file():
+                    files.append(source / _GPU_SERIES)
                 stale = [path for path in (target / 'pareto').glob('*.json')
                          if not (source / 'pareto' / path.name).exists()] if last else []
                 _publish_result_batch(target.parent, source, target, files, stale,
@@ -1220,6 +1322,8 @@ def import_results(store: JobStore, identifier: str, *, partial: bool = False, c
     if len(sources) != 1:
         raise VastError("No single complete native result directory found")
     source = sources[0]
+    if (source / _GPU_SERIES).is_symlink():
+        raise VastError("Invalid GPU series source")
     binary = source / "all_results.bin"
     if partial and not list((source / 'pareto').glob('*.json')):
         raise VastError('No Pareto results are ready yet; previous results are retained', 409)
@@ -1269,6 +1373,8 @@ def import_results(store: JobStore, identifier: str, *, partial: bool = False, c
                 with tempfile.TemporaryDirectory(prefix='.vast-update-', dir=root) as temporary:
                     stage = Path(temporary)
                     files = ([binary] if binary.is_file() else []) + sorted((source / 'pareto').glob('*.json'))
+                    if not partial and (source / _GPU_SERIES).is_file():
+                        files.append(source / _GPU_SERIES)
                     replacements, backups, created = [], [], []
                     old_files = list((target / 'pareto').glob('*.json'))
                     affected = {target / item.relative_to(source) for item in files} | set(old_files)

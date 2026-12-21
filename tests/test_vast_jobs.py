@@ -863,7 +863,7 @@ def job(tmp_path):
     directory = ensure_private_directory(store.root / 'jobs' / identifier)
     intent = {'id': identifier, 'image': IMAGE, 'pb8_revision': REVISION,
               'label': 'pbgui-vast-' + identifier, 'accepted_at': 1000, 'deadline': 2000,
-              'budget_usd': 1, 'offer': {'id': 42, 'disk_gb': 40},
+              'budget_usd': 1, 'offer': {'id': 42, 'disk_gb': 40, 'cuda_max_good': 13, 'compute_cap': 860},
               'results_root': str(tmp_path / 'pb8' / 'optimize_results'), 'source_config_sha256': 'source'}
     write_json(directory / 'intent.json', intent)
     write_json(directory / 'state.json', {'id': identifier, 'status': 'provisioning', 'rental_state': 'creation_pending'})
@@ -895,7 +895,7 @@ def test_single_job_account_change_is_rejected_before_account_or_rental_access(j
     monkeypatch.setattr(vast_jobs, 'VastCredentialStore', lambda root: SimpleNamespace(
         secrets=lambda: {'generation': 2, 'api_key': 'isolated-placeholder'}))
     monkeypatch.setattr(vast_jobs, 'VastClient', lambda key: pytest.fail('No account access after account changed'))
-    offer = {'id': 123, 'price_hour_usd': .1, 'cuda_max_good': 13, 'disk_gb': 40, 'cpu_cores': 4}
+    offer = {'id': 123, 'price_hour_usd': .1, 'cuda_max_good': 13, 'compute_cap': 860, 'disk_gb': 40, 'cpu_cores': 4}
     with pytest.raises(VastError, match='credentials changed after single-job approval'):
         store.start(identifier, offer, 1, 1)
     assert store.read(identifier)['rental_state'] == 'none'
@@ -924,7 +924,7 @@ def test_single_job_current_account_consent_is_independent_of_stale_pool_consent
         raise RuntimeError('reached native account validation')
 
     monkeypatch.setattr(vast_jobs, 'VastClient', lambda key: SimpleNamespace(account=account))
-    offer = {'id': 123, 'price_hour_usd': .1, 'cuda_max_good': 13, 'disk_gb': 40, 'cpu_cores': 4}
+    offer = {'id': 123, 'price_hour_usd': .1, 'cuda_max_good': 13, 'compute_cap': 860, 'disk_gb': 40, 'cpu_cores': 4}
     with pytest.raises(RuntimeError if scoped else VastError,
                        match='native account validation' if scoped else 'start the GPU pool again'):
         store.start(identifier, offer, 1, 1)
@@ -963,7 +963,7 @@ def test_single_job_rechecks_child_after_account_preflight(job, monkeypatch, cha
         return {'balance_usd': 100}
 
     monkeypatch.setattr(vast_jobs, 'VastClient', lambda key: SimpleNamespace(account=account))
-    offer = {'id': 123, 'price_hour_usd': .1, 'cuda_max_good': 13, 'disk_gb': 40,
+    offer = {'id': 123, 'price_hour_usd': .1, 'cuda_max_good': 13, 'compute_cap': 860, 'disk_gb': 40,
              'cpu_cores': 4, 'download_gb_usd': 0, 'upload_gb_usd': 0}
     if change == 'unchanged':
         assert store.start(identifier, offer, 1, 1)['rental_state'] == 'creation_pending'
@@ -995,7 +995,7 @@ def test_multi_day_start_requires_published_capability_and_keeps_budget(job, mon
         account=lambda: {'balance_usd': 100}))
     launched = []
     monkeypatch.setattr(store, 'launch_service', lambda identifier, mode: launched.append(mode))
-    offer = {'id': 123, 'price_hour_usd': .01, 'cuda_max_good': 13, 'disk_gb': 40,
+    offer = {'id': 123, 'price_hour_usd': .01, 'cuda_max_good': 13, 'compute_cap': 860, 'disk_gb': 40,
              'cpu_cores': 4, 'download_gb_usd': 0, 'upload_gb_usd': 0}
     if not supported:
         with pytest.raises(VastError, match='verified multi-day worker image'):
@@ -1940,7 +1940,7 @@ def _publish_worker_with_job(store, worker_id, job_id, *, job_status='collecting
     """Create a worker/lease record bound to a job record for teardown-race tests."""
     intent = {'id': worker_id, 'image': IMAGE, 'pb8_revision': REVISION,
               'label': 'pbgui-vast-' + worker_id, 'accepted_at': 1000, 'deadline': 2000,
-              'budget_usd': 1, 'offer': {'id': 42, 'disk_gb': 40},
+              'budget_usd': 1, 'offer': {'id': 42, 'disk_gb': 40, 'cuda_max_good': 13, 'compute_cap': 860},
               'results_root': 'unused', 'source_config_sha256': 'source'}
     worker_dir = ensure_private_directory(store.root / 'jobs' / worker_id)
     write_json(worker_dir / 'intent.json', intent)
@@ -2262,3 +2262,66 @@ def test_partial_stop_transfer_resumes_only_within_original_window(job, monkeypa
     runner.publish_stopping_snapshot(Connection(), store, identifier, intent)
     assert windows == [180, 160]
     assert store.read(identifier)['stop_partial_collection_at'] == 1000
+
+
+def test_pb9_suite_error_uses_native_diagnostic(tmp_path):
+    """Report the failed PB9 list without exposing arbitrary worker log text."""
+    from vast_job_runner import _optimizer_execution_outcome
+    store = JobStore(tmp_path/'vast')
+    row = store.create_preparation('native', 512, 4, False, runtime='pb9')
+    final = ensure_private_directory(store.directory(row['id'])/'final-results')
+    (final/'optimizer.log').write_text('suite mode does not support asymmetric bot.<side>.universe.approved_coins; secret')
+    outcome = _optimizer_execution_outcome(store, row['id'], row, {'exit_code':1})
+    assert outcome['error'].startswith('PB9 optimizer exited with code 1')
+    assert 'approved_coins' in outcome['error'] and 'secret' not in outcome['error']
+
+
+@pytest.mark.parametrize("cap", [610, 700, None])
+def test_incompatible_gpu_never_creates_rental(job, monkeypatch, cap):
+    """Reject incompatible offers at admission and before any unsent provider request."""
+    store, identifier, intent = job
+    monkeypatch.setattr("vast_jobs.services_available", lambda: True)
+    offer = intent["offer"]
+    offer.update(price_hour_usd=.1, compute_cap=cap)
+    if cap is None:
+        del offer["compute_cap"]
+    with pytest.raises(VastError, match="compute capability"):
+        store.start(identifier, offer, 1, 1)
+    assert not guard_step(store, identifier, object(), intent, "", now=1100)
+    assert store.read(identifier, "control.json")["cleanup"]
+    assert not (store.directory(identifier) / "attempt.json").exists()
+
+
+@pytest.mark.parametrize("prior,batch", [(False, 100), (True, 100), (True, 1)])
+def test_gpu_series_follows_verified_results(job, monkeypatch, prior, batch):
+    """Keep compact worker records on fresh and staged imports, including batched updates."""
+    import hashlib
+    import vast_transfer
+    monkeypatch.setattr(vast_transfer, "collection_setting", lambda *a, **kw: batch)
+    store, identifier, _ = job
+    root = store.directory(identifier)
+    write_json(ensure_private_directory(root / "input") / "manifest.json", {})
+    if prior:
+        previous = ensure_private_directory(root / "partial-results/optimize_results/run/pareto")
+        (previous / "a.json").write_text("{}")
+        import_results(store, identifier, partial=True)
+    row = {"kind": "replay", "ts_ms": 100, "batch": 8192, "limits": ["candidate_steps"]}
+    log = (b"ignored\nPBGUI_GPU_V2 {invalid}\n" + b"x" * 9500 + b"\n"
+           + b'PBGUI_GPU_V2 {"kind":"batch","ts_ms":2,"message":"private"}\n'
+           + b"INFO PBGUI_GPU_V2 " + json.dumps(row).encode() + b"\n")
+    files = {"optimizer.log": log, "optimize_results/run/all_results.bin": msgpack.packb({"metrics": {}}),
+             "optimize_results/run/pareto/a.json": b"{}", "optimize_results/run/pareto/b.json": b"{}"}
+    files["manifest.json"] = json.dumps({"files": [
+        {"path": name, "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+        for name, data in files.items()]}).encode()
+    with tarfile.open(root / "final.tar.gz", "w:gz") as archive:
+        for name, data in files.items():
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            archive.addfile(info, io.BytesIO(data))
+    extract_results(root / "final.tar.gz", root, "final")
+    result = import_results(store, identifier)
+    series = Path(result["result_path"]) / ".pbgui_gpu_v2.jsonl"
+    assert json.loads(series.read_text()) == row
+    assert series.stat().st_mode & 0o777 == 0o600
+    assert import_results(store, identifier) == result
