@@ -156,9 +156,20 @@ def test_gpt_selection_survives_navigation_reload_and_old_deepseek_chat(unavaila
                 route.fulfill(json={'conversations': [{'conversation_id': conversation_id,
                     'title': 'Old DeepSeek chat', 'model': 'deepseek'}]})
             elif path == '/api/ai/conversations/' + conversation_id:
+                chart = {'source':'v7','target':'v9','name':'alice_v9_AI_test',
+                        'points':[[100,100],[110,115]],'first':'2025-01-01','last':'2025-01-02',
+                        'completed':1,'status':'complete','original':'alice_reference',
+                        'gain':[1.1,1.15], 'final':[1100,1150], 'drawdown':[0.2,0.1],
+                        'hsl':[None,0], 'windows':{'90':{'reference':-0.02,'candidate':0.03}}}
+                if unavailable:
+                    chart = dict(name='alice_v9_AI_test', score=0.12,
+                                 markets=[dict(chart, exchange=m) for m in ('bybit','binance')])
                 route.fulfill(json={'conversation_id': conversation_id, 'provider': 'opencode-go',
-                    'model': 'deepseek', 'busy': False, 'messages': [
-                        {'role': 'assistant', 'content': 'Previous DeepSeek answer'}]})
+                    'migration_chart': dict(chart, message_index=0,run_offer=dict(proposal_id='a'*32,
+                        account='alice',version='v9',winner='alice_v9_AI_test')), 'model': 'deepseek', 'busy': False, 'messages': [
+                        {'role': 'assistant', 'content': 'Previous DeepSeek answer'},
+                        {'role': 'user', 'content': 'Follow-up question'},
+                        {'role': 'assistant', 'content': 'Follow-up answer'}]})
             elif path.endswith('/stream'):
                 route.fulfill(status=204, body='')
             else:
@@ -168,6 +179,21 @@ def test_gpt_selection_survives_navigation_reload_and_old_deepseek_chat(unavaila
         page.goto('http://selection.test/app/first.html')
         page.locator('#pbgui-ai-btn').click()
         expect(page.locator('#pai-model')).to_have_value('deepseek')
+        expect(page.locator('.pai-messages')).to_contain_text('alice_v9_AI_test')
+        if unavailable:
+            expect(page.locator('.pai-messages')).to_contain_text('mean score 0.1200')
+            expect(page.locator('.pai-messages')).to_contain_text('binance')
+        assert page.locator('.pai-migration-chart polyline').count() == (4 if unavailable else 2)
+        expect(page.locator('.pai-messages')).to_contain_text('alice_reference')
+        expect(page.locator('button.pai-migration-chart')).to_have_count(1)
+        page.evaluate('window.PBGuiDialogs={confirm:async options=>{window.runQuestion=options.message;return false;}}')
+        page.locator('button.pai-migration-chart').click()
+        assert 'alice_v9_AI_test' in page.evaluate('window.runQuestion')
+        expect(page.locator('.pai-migration-chart + .pai-message.user')).to_contain_text('Follow-up question')
+        assert page.locator('.pai-messages > .pai-migration-chart:last-child').count() == 0
+        assert page.locator('.pai-migration-chart tbody tr').all_text_contents() == [
+            'Final equity1100.001150.00', 'Return (shared days)10.00%15.00%',
+            'Max drawdown20.00%10.00%', 'HSL triggers—0', '90d return-2.00%3.00%'] * (2 if unavailable else 1)
         provider_value = 'chatgpt:'+profile if chosen_provider=='chatgpt' else chosen_provider
         chosen_model = 'gpt-6.1-sol' if chosen_provider=='chatgpt' else 'claude-fixture'
         page.locator('#pai-provider').select_option(provider_value)
@@ -197,4 +223,66 @@ def test_gpt_selection_survives_navigation_reload_and_old_deepseek_chat(unavaila
                 assert page.evaluate('window.PBGuiAI.getSelection()') == selection
         assert writes[-1] == selection
         assert not errors
+        browser.close()
+
+
+@pytest.mark.parametrize(("catalog", "expected"), [
+    (["claude-sonnet-5-6", "claude-opus-5-6"], "claude-opus-5-6"),
+    (["claude-opus-5-10", "claude-opus-5-9"], "claude-opus-5-10"),
+    (["claude-opus-5-6", "claude-opus-5-5"], "claude-opus-5-5"),
+    (["claude-fable-5-6", "claude-opus-5-4"], "claude-opus-5-5"),
+])
+def test_saved_claude_upgrade(catalog, expected):
+    """Only upgrade a missing preference within its family, once across reloads."""
+    original = "claude-opus-5-5"
+    preferences = {"selection": {"provider": "claude-code", "model": original,
+                                  "profile": "default", "effort": "high", "service_tier": ""}}
+    writes = []
+    with sync_browser() as driver:
+        browser = driver.chromium.launch()
+        page = browser.new_page()
+        page.set_default_timeout(7000)
+
+        def respond(route):
+            """Serve a synthetic subscription and only local assets."""
+            path = urlparse(route.request.url).path
+            if path == "/app/fixture.html":
+                route.fulfill(content_type="text/html", body='<nav id="topnav"></nav><script>'
+                    'window.PBGUI_NAV_CONFIG={current:"welcome",authenticated:true};'
+                    '</script><script src="/app/pbgui_nav.js"></script>')
+            elif path.startswith("/app/"):
+                asset = ROOT / "frontend" / path.removeprefix("/app/")
+                route.fulfill(body=asset.read_bytes() if asset.is_file() else b"",
+                              content_type="text/css" if asset.suffix == ".css" else "text/javascript")
+            elif path == "/api/ai/preferences":
+                if route.request.method == "PUT":
+                    body = route.request.post_data_json
+                    preferences.update(body)
+                    if "selection" in body:
+                        writes.append(body["selection"])
+                route.fulfill(json=preferences)
+            elif path == "/api/ai/status":
+                route.fulfill(json={"providers": {"claude-code": {"connected": True}}})
+            elif path == "/api/ai/models":
+                route.fulfill(json={"models": [{"id": name, "name": name, "default": i == 0,
+                    "reasoning_variants": [{"id": "high", "label": "High"}]} for i, name in enumerate(catalog)]})
+            elif path == "/api/ai/conversations":
+                route.fulfill(json={"conversations": []})
+            else:
+                route.fulfill(json={})
+
+        page.route("**/*", respond)
+        page.goto("http://selection.test/app/fixture.html")
+        page.locator("#pbgui-ai-btn").click()
+        expect(page.locator("#pai-model")).to_have_value(expected)
+        if expected != original:
+            expect(page.locator("#pai-model-notice")).to_contain_text(expected)
+            assert page.evaluate("window.PBGuiAI.getSelection()")["effort"] == "high"
+            assert preferences["selection"]["model"] == expected
+            page.reload()
+            expect(page.locator("#pai-model")).to_have_value(expected)
+            expect(page.locator("#pai-model-notice")).to_have_count(0)
+        elif original not in catalog:
+            assert "Unavailable model" in page.locator("#pai-model").inner_text()
+        assert len(writes) == int(expected != original)
         browser.close()

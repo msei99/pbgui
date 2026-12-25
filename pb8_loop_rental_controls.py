@@ -111,8 +111,8 @@ def extend_rental(store, queue, owner, loop_id, worker_id, expected_deadline, ex
     """Persist recoverable intent and request an extension within the existing budget."""
     owner, loop_id = identifier(owner), identifier(loop_id)
     identifier(worker_id)
-    if type(minutes) is not int or not 1 <= minutes <= 1440:
-        raise VastError('Choose an extension between 1 and 1,440 minutes', 422)
+    if type(minutes) is not int or not 1 <= minutes <= 168 * 60:
+        raise VastError('Choose a positive extension within the 168-hour Loop allowance', 422)
     # Match the controller's actual flock, not an advisory helper's .lock suffix.
     path = store.owner_dir(owner) / (loop_id + '.controller')
     fd = os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
@@ -134,8 +134,6 @@ def extend_rental(store, queue, owner, loop_id, worker_id, expected_deadline, ex
             if target - record['started_at'] > 168 * 3600:
                 raise VastError('Loop allowance cannot exceed 168 hours', 422)
             rental_minutes = max(0, math.ceil((target - expected_deadline) / 60))
-            if rental_minutes > 1440:
-                raise VastError('Required rental extension exceeds 1,440 minutes', 422)
             pending = dict(worker_id=worker_id, expected_deadline=expected_deadline,
                            rental_deadline=expected_deadline + rental_minutes * 60,
                            expected_loop_deadline=expected_loop_deadline, loop_deadline=target)

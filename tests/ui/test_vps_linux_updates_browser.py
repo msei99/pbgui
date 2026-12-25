@@ -1387,3 +1387,92 @@ def test_master_update_log_reconnect_and_reload(detail_manager):
     page.evaluate("openMasterTaskLogs()")
     page.wait_for_function("() => sent.some(([,m]) => m.cmd === 'list_local_logs')")
     expect(page.locator('.lvp-sidebar')).to_be_visible()
+
+
+def test_overview_double_click_fits_name(manager):
+    """Fit the longest host button, retaining neighboring widths, order and storage."""
+    page = manager
+
+    def hosts():
+        """Publish a longer name on the second row through the VPS renderer."""
+        page.evaluate("""() => handleMessage({type:'state',data:{overview:{rows:[
+          {name:'alpha',hostname:'alpha',nav:'vps',role:'slave',online:true},
+          {name:'localmaster (local)',hostname:'localmaster',nav:'master',role_icon:'🧠',role:'master',online:true}
+        ]},vps:[],deploys:{}}})""")
+
+    hosts()
+    name = page.locator(OVERVIEW + ' thead th').nth(0)
+    role = page.locator(OVERVIEW + ' thead th').nth(1)
+    grip = name.locator('.pbg-column-grip')
+    grip.wait_for(state='visible')
+    assert page.locator(OVERVIEW + ' tbody tr').nth(0).evaluate("""row => {
+        const text = document.createRange();
+        text.selectNodeContents(row.cells[1]);
+        const name = document.createRange();
+        name.selectNodeContents(row.cells[0].querySelector('button'));
+        return text.toString() === '🧠 master' && Array.from(text.getClientRects()).every(r => Math.abs(r.top - text.getBoundingClientRect().top) < 5) &&
+          name.getClientRects().length === 1 && document.documentElement.scrollWidth <= innerWidth;
+    }""")
+    for _ in range(10):
+        grip.press('ArrowLeft')
+    role_width = role.bounding_box()['width']
+    narrow = name.bounding_box()['width']
+    grip.dblclick()
+    fitted = name.bounding_box()['width']
+    assert fitted > narrow + 20
+    assert role.bounding_box()['width'] == pytest.approx(role_width, abs=1)
+    assert page.locator(OVERVIEW + ' tbody tr').nth(0).locator('td').nth(0).evaluate("""cell => {
+        const button = cell.querySelector('button');
+        const range = document.createRange();
+        range.selectNodeContents(button);
+        const style = getComputedStyle(cell);
+        const padding = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+        return button.textContent === 'localmaster (local)' && range.getClientRects().length === 1 &&
+          Math.abs(cell.offsetWidth - button.offsetWidth - padding) <= 2;
+    }""")
+    page.reload()
+    hosts()
+    grip.wait_for(state='visible')
+    assert name.bounding_box()['width'] == pytest.approx(fitted, abs=1)
+    grip.press('ArrowRight')
+    grip.press('Enter')
+    assert name.bounding_box()['width'] == pytest.approx(fitted, abs=1)
+    grip.press('Home')
+    assert name.evaluate("el => !el.closest('table').classList.contains('pbg-sized')")
+
+
+def test_overview_last_column_scroll_and_live_updates(manager):
+    """Reach PB9 GitHub and Reset on a narrow screen after live table replacement."""
+    page = manager
+    page.set_viewport_size({'width': 1100, 'height': 900})
+    label = 'custom ' + '0090fe9' + 'a' * 33 + ' (0090fe9)'
+
+    def update(count):
+        """Use the real live route with a custom build and a changing bot count."""
+        page.evaluate("""([branch,count]) => handleMessage({type:'state',data:{overview:{rows:[
+          {name:'host',hostname:'host',nav:'vps',role:'slave',online:true,running_bots:count,
+           pb9_installed:true,pb9:'v9.0.0',pb9_branch:branch,pb9_github:'✅'}
+        ]},vps:[],deploys:{}}})""", [label, count])
+
+    update(1)
+    wrapper = page.locator(OVERVIEW)
+    assert wrapper.locator('tbody span[title^="custom "]').get_attribute('title') == label
+    expect(wrapper.locator('tbody')).to_contain_text('custom (0090fe9)')
+    assert wrapper.evaluate("""node => {
+        node.scrollLeft = node.scrollWidth;
+        return node.scrollLeft > 0 && node.getBoundingClientRect().right <=
+          node.closest('.panel').getBoundingClientRect().right;
+    }""")
+    for count in (1, 2):
+        if count == 2:
+            update(count)
+        assert wrapper.evaluate("""node => {
+            const reset = node.querySelector('th.reset-col button');
+            const github = reset.closest('th').previousElementSibling;
+            const rect = reset.getBoundingClientRect();
+            return github.textContent.includes('PB9 GitHub') &&
+              github.getBoundingClientRect().left >= node.getBoundingClientRect().left &&
+              rect.right <= node.getBoundingClientRect().right &&
+              document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2) === reset &&
+              document.documentElement.scrollWidth <= innerWidth;
+        }""")

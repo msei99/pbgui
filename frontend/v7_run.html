@@ -1,6 +1,8 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+<link rel="stylesheet" href="/app/css/ai_migration.css?v=2">
+<script src="/app/js/ai_migration.js?v=7"></script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>%%RUN_LABEL%% Run</title>
@@ -830,7 +832,8 @@ function buildCells(r) {
     (forcedSummary ? '<button class="btn-normal" data-forced-mode="normal" data-forced-name="' + esc(r.name) + '" data-forced-version="' + String(r.version || 0) + '" title="Clear global forced mode">N</button>' : '') : '') +
     '<button class="btn-edit" data-edit="' + esc(r.name) + '" title="Edit">\u270E</button>' +
     (runListAdapter.supportsBalanceCalculator === false ? '' : '<button class="btn-edit" data-balance="' + esc(r.name) + '" title="Open Balance Calculator">$</button>') +
-    (runListAdapter.supportsConversion ? '<button class="btn-v8" data-convert-v8="' + esc(r.name) + '" title="Convert this V7 run config to V8">V8</button>' : '') +
+    (!runListAdapter.isV9 ? '<button class="btn-v8" data-ai-migration="' + esc(r.name) + '" title="AI Migration">✨ AI</button>' : '') +
+    (runListAdapter.supportsConversion ? '<button class="btn-v8" data-convert-v8="' + esc(r.name) + '" title="Convert this V7 run config to V8">V8</button><button class="btn-v8" data-convert-v9="' + esc(r.name) + '" title="Preview an approximate disabled PB9 Run without backtests">V9</button>' : '') +
     '<button class="btn-del" data-delete="' + esc(r.name) + '" title="Delete">\u2716</button>',
   ]);
 }
@@ -1087,11 +1090,12 @@ function setV8RunConversionStatus(message) {
 }
 
 var conversionBusy = false;
-async function convertInstanceToV8(name) {
+async function convertRunInstance(name, target = 'v8') {
+  const label = target.toUpperCase();
   if (conversionBusy) return;
   conversionBusy = true;
-  var targetName = String(name || '').replace(/[\\/\x00-\x1f]/g, '_').slice(0, 120) + '_v8';
-  setV8RunConversionStatus('Converting V7 Run config with PB8...');
+  var targetName = String(name || '').replace(/[\\/\x00-\x1f]/g, '_').slice(0, 120) + '_' + target;
+  setV8RunConversionStatus('Converting V7 Run config to ' + label + '...');
   try {
     var response = await fetch(window.location.origin + '/api/backtest-v8/migrate-v7', {
       method: 'POST',
@@ -1099,13 +1103,14 @@ async function convertInstanceToV8(name) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         source_type: 'run_config',
+        target_version: target,
         source_name: name,
         target_name: targetName,
         allow_manual_review_output: true
       })
     });
     var payload = await response.json().catch(function() { return {}; });
-    if (response.status === 409) {
+    if (target === 'v8' && response.status === 409) {
       var existingMessage = typeof payload.detail === 'string'
         ? payload.detail
         : (payload.detail && payload.detail.message) || ('Config "' + targetName + '" already exists.');
@@ -1120,16 +1125,16 @@ async function convertInstanceToV8(name) {
     }
     if (!response.ok) throw v8RunMigrationError(payload, response.status);
     if (payload.editor === 'run' && payload.draft_id) {
-      setV8RunConversionStatus('Opening unsaved PB8 Run preview...');
-      window.location.href = window.location.origin + '/api/v8/edit_page?new=1&draft_id=' + encodeURIComponent(payload.draft_id);
+      setV8RunConversionStatus('Opening unsaved ' + label + ' Run preview...');
+      window.location.href = window.location.origin + '/api/' + target + '/edit_page?new=1&draft_id=' + encodeURIComponent(payload.draft_id);
       return;
     }
     window.location.href = window.location.origin + '/api/backtest-v8/main_page?config=' + encodeURIComponent(payload.name || targetName);
   } catch (error) {
     setV8RunConversionStatus('');
-    toast('V8 conversion failed: ' + error.message, 'err');
+    toast(label + ' conversion failed: ' + error.message, 'err');
     await window.PBGuiDialogs.alert({
-      title: 'V8 conversion failed',
+      title: label + ' conversion failed',
       message: error.message,
       detail: v8RunMigrationDetail(error),
       confirmText: 'OK'
@@ -1691,8 +1696,12 @@ document.getElementById('tbody').addEventListener('click', function(e) {
   if (btn) { editInstance(btn.dataset.edit); return; }
   btn = e.target.closest('[data-balance]');
   if (btn) { openBalanceCalculator(btn.dataset.balance); return; }
+  btn = e.target.closest('[data-ai-migration]');
+  if (btn) { window.PBGuiMigration.open(runListAdapter.version, true, btn.dataset.aiMigration, btn.dataset.aiMigration); return; }
+  btn = e.target.closest('[data-convert-v9]');
+  if (btn) { convertRunInstance(btn.dataset.convertV9, 'v9'); return; }
   btn = e.target.closest('[data-convert-v8]');
-  if (btn) { convertInstanceToV8(btn.dataset.convertV8); return; }
+  if (btn) { convertRunInstance(btn.dataset.convertV8); return; }
   btn = e.target.closest('[data-forced-mode]');
   if (btn) { confirmForcedMode(btn.dataset.forcedName, btn.dataset.forcedMode, Number(btn.dataset.forcedVersion || 0)); return; }
   btn = e.target.closest('[data-delete]');
@@ -1700,7 +1709,7 @@ document.getElementById('tbody').addEventListener('click', function(e) {
 });
 
 document.getElementById('tbody').addEventListener('dblclick', function(e) {
-  if (e.target.closest('[data-edit],[data-balance],[data-delete],[data-forced-mode],[data-convert-v8]')) return;
+  if (e.target.closest('[data-edit],[data-balance],[data-delete],[data-forced-mode],[data-ai-migration],[data-convert-v8],[data-convert-v9]')) return;
   var tr = e.target.closest('tr[data-key]');
   if (tr) editInstance(tr.dataset.key);
 });

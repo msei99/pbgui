@@ -27,6 +27,8 @@ from ai_model_routing import DECISION_ADAPTER, is_decision_model, model_adapter
 from ai_openrouter import OPENROUTER_API, OpenRouterJevTransport
 from ai_openrouter_chat import CATALOG_MAX_BYTES, CHAT_BASE_URL as OPENROUTER_CHAT_BASE_URL, IMAGE_TOKEN_RESERVE, ModelCatalog, apply_reasoning as apply_openrouter_reasoning, assistant_turn as openrouter_assistant_turn, models as openrouter_models, request as openrouter_request, run_tool_probe as run_openrouter_tool_probe, validate_tool_calls as validate_openrouter_tool_calls, with_tool_status as openrouter_tool_status
 
+from fastapi import HTTPException
+
 from ai_capabilities import (
     AICapabilityError,
     AICapabilityService,
@@ -157,6 +159,7 @@ _CAPABILITY_ACTIVITY = {
     "select_backtest_results": "Opening selected Backtest results in Compare",
     "perform_page_action": "Controlling the current PBGui page",
     "list_dashboard_templates": "Listing dashboard templates",
+    "get_live_daily_income": "Reading realized dashboard income",
     "get_dashboard_layout": "Reading dashboard layout",
     "propose_pb8_optimizer_config": "Preparing a PB8 configuration proposal",
     "propose_queue_pb8_config": "Preparing a PB8 queue proposal",
@@ -166,6 +169,9 @@ _CAPABILITY_ACTIVITY = {
     "propose_backtest_from_result": "Preparing a backtest result rerun proposal",
     "propose_pb9_training_baseline": "Preparing local PB9 training suite for review",
     "get_pb9_training_baseline": "Reading PB9 training windows and baseline metrics",
+    "propose_ai_migration": "Preparing migration for review",
+    "propose_pb9_strategy_study": "Preparing local PB9 strategy study",
+    "get_pb9_strategy_study": "Reading PB9 study results",
     "propose_pb9_backtest_variants": "Preparing a PB9 backtest variants proposal",
     "propose_dashboard_from_template": "Preparing a dashboard proposal",
     "propose_dashboard_layout": "Preparing a dashboard layout proposal",
@@ -197,6 +203,7 @@ _CAPABILITY_RESULT_ACTIVITY = {
     "select_backtest_results": "Backtest result comparison sent to the open PBGui page",
     "perform_page_action": "Page action sent to the open PBGui page",
     "list_dashboard_templates": "Dashboard templates loaded; model is processing results",
+    "get_live_daily_income": "Realized dashboard income loaded",
     "get_dashboard_layout": "Dashboard layout loaded; model is processing results",
     "propose_pb8_optimizer_config": "PB8 proposal prepared; model is processing results",
     "propose_queue_pb8_config": "PB8 queue proposal prepared; model is processing results",
@@ -206,6 +213,9 @@ _CAPABILITY_RESULT_ACTIVITY = {
     "propose_backtest_from_result": "Backtest result rerun proposal prepared; model is processing results",
     "propose_pb9_training_baseline": "Local PB9 training suite proposal prepared",
     "get_pb9_training_baseline": "PB9 training baseline status received",
+    "propose_ai_migration": "Migration ready for review",
+    "propose_pb9_strategy_study": "PB9 strategy study ready for review",
+    "get_pb9_strategy_study": "Received PB9 study results",
     "propose_pb9_backtest_variants": "PB9 backtest variants proposal prepared; model is processing results",
     "propose_dashboard_from_template": "Dashboard proposal prepared; model is processing results",
     "propose_dashboard_layout": "Dashboard layout proposal prepared; model is processing results",
@@ -717,7 +727,7 @@ class CodexRuntime:
 
     @staticmethod
     def available() -> bool:
-        """Return whether the pinned Codex binary package is installed."""
+        """Return whether the bundled Codex executable is installed."""
         try:
             from codex_cli_bin import bundled_codex_path
 
@@ -2289,9 +2299,12 @@ class AIChatService:
                     raise AIChatError("Unsupported AI provider")
                 if len(reply) > _MAX_REPLY_CHARS:
                     raise AIChatError("AI provider response is too large")
+                report_id = None
                 if pending_user is not None and pending_user.get("hidden"):
                     conversation.messages.remove(pending_user)
-                    conversation.job_watches.pop(pending_user.get("job_watch"), None)
+                    watch = conversation.job_watches.pop(pending_user.get("job_watch"), None)
+                    if watch and watch.get("kind") == "strategy_study":
+                        report_id = pending_user["job_watch"]
                 conversation.messages.extend(
                     [
                         *(
@@ -2306,6 +2319,7 @@ class AIChatService:
                             ]
                         ),
                         {"role": "assistant", "content": reply,
+                         **({"job_report_id": report_id} if report_id else {}),
                          **({"reasoning_content": (self.deepseek_live.get(conversation.id) or [{}])[-1].get("reasoning_content", "")}
                             if provider == "deepseek" else {})},
                     ]
@@ -2696,13 +2710,46 @@ class AIChatService:
             raise AIChatError("Invalid AI preference owner")
         return self.preference_root / f"{owner}.json"
 
+    @staticmethod
+    def _migration_report_index(messages, proposal_id):
+        """Locate the visible report, including older chats with only a generated result name."""
+        visible = [m for m in messages if m.get("role") in ("user", "assistant") and not m.get("hidden")]
+        for index, message in enumerate(visible):
+            if message["role"] == "assistant" and message.get("job_report_id") == proposal_id:
+                return index
+        marker = f"_AI_{proposal_id[:12]}_"
+        for index, message in enumerate(visible):
+            if message["role"] == "assistant" and marker in str(message.get("content", "")):
+                return index
+        # A pending comparison may be shown under the migration request, never under later questions.
+        if visible and str(visible[0].get("content", "")).startswith("Use propose_ai_migration once "):
+            return next((i - 1 for i, m in enumerate(visible) if i and m["role"] == "user"), len(visible) - 1)
+        return None
+
     async def get_conversation(self, owner: str, conversation_id: str) -> dict[str, Any]:
         """Return one owner-safe persistent conversation snapshot."""
         await self._ensure_owner_loaded(owner)
         async with self.state_lock:
-            return self._conversation_projection(
-                self._owned_conversation(owner, conversation_id), include_messages=True
-            )
+            conversation = self._owned_conversation(owner, conversation_id)
+            snapshot = self._conversation_projection(conversation, include_messages=True)
+            latest = conversation.watched_proposals[-1] if conversation.watched_proposals else None
+            report_index = self._migration_report_index(conversation.messages, latest) if latest else None
+        if latest and report_index is not None:
+            try:
+                proposal = await self.capabilities._owned_proposal(owner, latest)
+                if (proposal.conversation_id == conversation_id and proposal.status == 'executed'
+                        and (proposal.result or {}).get('kind') == 'strategy_study'
+                        and (proposal.config or {}).get('migration')):
+                    from ai_migration import chart
+                    comparison = await self.capabilities._to_thread_uncancellable(chart, self.capabilities, proposal)
+                    if comparison:
+                        snapshot['migration_chart'] = dict(comparison, message_index=report_index)
+            except AICapabilityError:
+                # Chat retention may exceed proposal retention.
+                pass
+            except (OSError, KeyError, ValueError, HTTPException) as exc:
+                _log(SERVICE, f'Migration chart unavailable ({type(exc).__name__})', level='WARNING')
+        return snapshot
 
     async def acknowledge_ui_action(
         self, owner: str, conversation_id: str, action_id: str, context: dict[str, Any] | None = None
@@ -3968,7 +4015,12 @@ class AIChatService:
             self._owned_conversation(owner, conversation_id)
             if name not in allowed:
                 raise AIChatError("Claude requested an unsupported capability")
-            result = await self._agent_capability_result(owner, conversation_id, name, arguments, seen_requests)
+            from ai_strategy_advisor import chat_model
+            token = chat_model.set(model)
+            try:
+                result = await self._agent_capability_result(owner, conversation_id, name, arguments, seen_requests)
+            finally:
+                chat_model.reset(token)
             # Claude's final result can be just "see the plan above". Keep only
             # the text immediately preceding the accepted question, never tool output.
             if (name == "present_user_choices" and result.get("success")

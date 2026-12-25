@@ -100,7 +100,42 @@ def test_native_prefix_handles_metric_diffs_infeasible_rows_and_partial_tail(tmp
     with path.open('ab') as stream:
         stream.write(msgpack.packb(_record())[:5])
     result = native_result_snapshot(path)
-    assert result == {'basis': 'native_records_v1', 'exact_completed': 3, 'points': [[.5, .5]]}
+    assert result == {'basis': 'native_records_v1', 'exact_completed': 3, 'valid_count': 2, 'points': [[.5, .5]]}
+
+
+def test_live_counts_without_convergence_and_final_recount(tmp_path, monkeypatch):
+    """A count-only scan cannot activate early stopping, even for a large flat front."""
+    from vast_job_runner import observe_native_results
+    from types import SimpleNamespace
+    store, identifier, _ = _job(tmp_path, monkeypatch)
+    store.update(identifier, convergence_config={**DEFAULTS, 'convergence_enabled': False})
+    path = store.directory(identifier) / 'final-results/optimize_results/run/all_results.bin'
+    _write(path, [_record(violation=1)] * 512)
+
+    def snapshot(*, counts_only):
+        """Exercise the same counter as the real worker without any SSH connection."""
+        assert counts_only
+        return native_result_snapshot(path, incremental=True, counts_only=True)
+
+    observe_native_results(store, identifier, SimpleNamespace(native_convergence_snapshot=snapshot))
+    assert store.read(identifier)['valid_results'] == {'valid': 0, 'checked': 512}
+    _write(path, [_record()] * 1024 + [_record((2, 2)), {'metrics': {'liquidated': True}}])
+    assert not observe(store, identifier, final=True)
+    assert store.read(identifier)['valid_results'] == {'valid': 1025, 'checked': 1026}
+    assert 'convergence' not in store.read(identifier)
+    assert not store.read(identifier, 'control.json')['stop']
+
+
+def test_existing_checkpoint_recounts_valid_without_changing_source(tmp_path):
+    """Upgrade active runs without losing dominated evaluations or resetting patience."""
+    path = tmp_path / 'results.bin'
+    _write(path, [_record(), _record((2, 2)), _record(violation=2)])
+    old = native_result_snapshot(path, incremental=True)['checkpoint']
+    del old['valid_count'], old['counts_only']
+    result = native_result_snapshot(path, old, incremental=True)
+    assert result['valid_count'] == 2 and result['exact_completed'] == 3
+    assert result['source_id'] == old['source_id']
+    assert result['points'] == [[1, 1]]
 
 
 @pytest.mark.parametrize('rejection', [
@@ -115,7 +150,7 @@ def test_rejected_native_records_without_objectives_count_and_do_not_block_later
     recovered = {'result_version': 1, **_record((.5, .5))}
     _write(path, [_record()] * 1195 + [rejected, {}, recovered])
     assert native_result_snapshot(path) == {
-        'basis':'native_records_v1', 'exact_completed':1198, 'points':[[.5, .5]]}
+        'basis':'native_records_v1', 'exact_completed':1198, 'valid_count':1196, 'points':[[.5, .5]]}
 
 
 def test_rejected_rows_never_become_feasible_through_inherited_objectives(tmp_path):
@@ -153,7 +188,7 @@ def test_noop_diffs_and_explicit_false_values_are_preserved(tmp_path):
     _write(path, [rejected, {'metrics': {'constraint_violation': 0, 'liquidated': False,
                                       'unpenalized_objectives': [.5, .5]}}, {}, {'config': {}}])
     assert native_result_snapshot(path) == {
-        'basis': 'native_records_v1', 'exact_completed': 4, 'points': [[.5, .5]]}
+        'basis': 'native_records_v1', 'exact_completed': 4, 'valid_count': 3, 'points': [[.5, .5]]}
 
 
 def test_deleted_required_metric_never_inherits_old_value(tmp_path):
@@ -272,6 +307,10 @@ def test_remote_reader_executes_the_identical_self_contained_function(tmp_path):
     later = recovered.native_convergence_snapshot()
     assert later['exact_completed'] == 1025 and later['points'] == [[.5, .5]]
     assert later['source_id'] == result['source_id']
+    assert later['valid_count'] == 1025
+    counts = recovered.native_convergence_snapshot(counts_only=True)
+    assert counts['valid_count'] == 1025 and not counts['points']
+    assert recovered.native_convergence_snapshot()['points'] == [[.5, .5]]
 
 
 @pytest.mark.parametrize('payload', [[], {'basis': 'native_records_v1', 'exact_completed': True, 'points': []},

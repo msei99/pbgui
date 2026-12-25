@@ -107,11 +107,17 @@ def test_balance_updates_on_position_only_event(surface):
             page.goto('http://dashboard.test/fixture')
             table = page.locator('.db-table tbody')
             expect(table).to_contain_text('-34.74')
+            header = page.locator('.db-table thead th').first
+            grip = header.locator('.pbg-column-grip')
+            grip.wait_for(state='visible')
+            width = header.bounding_box()['width']
+            grip.press('ArrowRight')
             count = len(requests)
             upnl = -57.32
             assert sockets
             sockets[-1].send(json.dumps({'type': 'positions_updated', 'user': 'fixture'}))
             expect(table).to_contain_text('-57.32')
+            assert header.bounding_box()['width'] == pytest.approx(width + 10, abs=1)
             assert len(requests) > count
             assert errors == []
         finally:

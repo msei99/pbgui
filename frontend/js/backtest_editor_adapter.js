@@ -24,6 +24,18 @@
     };
   }
 
+  function rerunName(result, configs) {
+    var base = String(result.config_name || result.result_name || '').trim();
+    if (!/^[A-Za-z0-9][A-Za-z0-9_. -]*$/.test(base)) base = 'backtest';
+    var taken = new Set(configs.map(function(item) { return item.name; }));
+    taken.add(base);
+    for (var i = 1; ; i++) {
+      var suffix = i === 1 ? '_rerun' : '_rerun_' + i;
+      var name = base.slice(0, 120 - suffix.length) + suffix;
+      if (!taken.has(name)) return name;
+    }
+  }
+
   function createV9() {
     return {
       version:'v9', isV8:false, metadataDriven:true,
@@ -89,12 +101,18 @@
         window.rebacktestSelected=function() {
           var selected=window.getSelectedResults();if(selected.length!==1){window.toast('Select exactly 1 result','err');return;}
           var request=++window.rebacktestRequest;
-          window.apiFetch('/results/config?path='+encodeURIComponent(selected[0])+'&for_backtest=true').then(function(config) {
+          var result = window.results.find(function(row) { return row.path === selected[0]; }) || {};
+          Promise.all([
+            window.apiFetch('/results/config?path='+encodeURIComponent(selected[0])+'&for_backtest=true'),
+            window.apiFetch('/configs')
+          ]).then(function(payload) {
+            var config = payload[0];
             var rows=window.getSelectedResults();
             if(request!==window.rebacktestRequest||window.currentPanel!=='results'||rows.length!==1||rows[0]!==selected[0])return;
             if(config.migration_required===true)return window.reviewPB9BacktestResult(selected[0]);
-            window.selectPanel('configs');window._nativeConfigRevision=null;window.editingConfig='__new__';window.showConfigEditor('',config);
-          }).catch(function(error){window.toast(error.message,'err');});
+            var name = rerunName(result, payload[1].configs || []);
+            window.selectPanel('configs');window._nativeConfigRevision=null;window.editingConfig='__new__';window.showConfigEditor(name,config);
+          }).catch(function(error){if(request===window.rebacktestRequest && window.currentPanel==='results')window.toast(error.message,'err');});
         };
       }
     };

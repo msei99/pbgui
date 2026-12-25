@@ -1,0 +1,24 @@
+---
+- name: Recheck PBGui changes after fetching the selected version
+  ansible.builtin.import_tasks: pbgui_clean_checkout.yml
+
+- name: Look for an existing local destination branch
+  ansible.builtin.command:
+    argv: [git, show-ref, --verify, --quiet, "refs/heads/{{ target_branch }}"]
+    chdir: "{{ checkout_dir }}"
+  register: pbgui_local_branch
+  failed_when: pbgui_local_branch.rc not in [0, 1]
+  changed_when: false
+
+- name: Protect unpublished destination commits even when selecting an older release
+  ansible.builtin.command:
+    argv: [git, merge-base, --is-ancestor, "refs/heads/{{ target_branch }}", "refs/remotes/pbgui-selected/{{ target_branch }}"]
+    chdir: "{{ checkout_dir }}"
+  when: pbgui_local_branch.rc == 0
+  changed_when: false
+
+- name: Switch to the selected PBGui version without forcing file changes
+  ansible.builtin.command:
+    argv: [git, checkout, --no-overwrite-ignore, -B, "{{ target_branch }}", "{{ target_commit or ('refs/remotes/pbgui-selected/' ~ target_branch) }}"]
+    chdir: "{{ checkout_dir }}"
+  notify: restart pbgui

@@ -282,6 +282,7 @@ def test_tool_catalog_separates_reads_from_proposals(tmp_path: Path) -> None:
         "get_backtest_projection",
         "list_dashboard_templates",
         "get_dashboard_layout",
+        "get_live_daily_income",
         "list_config_drafts",
         "get_config_draft",
         "create_config_draft",
@@ -294,6 +295,9 @@ def test_tool_catalog_separates_reads_from_proposals(tmp_path: Path) -> None:
         "propose_pareto_backtests",
         "propose_pb9_training_baseline",
         "get_pb9_training_baseline",
+        "propose_ai_migration",
+        "propose_pb9_strategy_study",
+        "get_pb9_strategy_study",
         "propose_pb9_backtest_variants",
         "propose_backtest_from_result",
         "propose_dashboard_from_template",
@@ -2536,3 +2540,23 @@ def test_native_pb8_error_retains_safe_reason(tmp_path, monkeypatch):
         await service.shutdown()
 
     asyncio.run(scenario())
+
+
+def test_recent_study_checkpoint_keeps_old_proposal(tmp_path):
+    """Keep both halves of an active study through memory and startup pruning."""
+    import os
+    from types import SimpleNamespace
+
+    service = AICapabilityService(tmp_path / "capabilities")
+    proposal = SimpleNamespace(id="b"*32, owner="a"*32, created_at=1, status="executed")
+    service.proposals[proposal.id] = proposal
+    path = service._owner_path(service.proposal_root, proposal.owner, proposal.id)
+    study = path.with_suffix(".study")
+    service._write_private_json(path, vars(proposal))
+    service._write_private_json(study, {"status": "running"})
+    service._cleanup_proposals_unlocked()
+    service._prune_durable_state()
+    assert path.exists() and study.exists() and proposal.id in service.proposals
+    os.utime(study, (1, 1))
+    service._cleanup_proposals_unlocked()
+    assert not path.exists() and not study.exists() and proposal.id not in service.proposals

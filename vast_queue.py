@@ -56,14 +56,14 @@ def queue_pause_generation(state: dict) -> int:
 
 def check_job_rental_settings(queue, scope: dict) -> None:
     """Revalidate the exact account and limits at the native rental boundary."""
-    from api.vast import RentalPreferences
+    from api.vast import rental_preferences_for
     from optimize_convergence import cloud_preferences
     from vast_credentials import VastCredentialStore
     state = queue.read()
     try:
         row = queue.store.read(job_id(scope['job_id']))
         runtime = row.get('runtime', 'pb8')
-        settings = RentalPreferences.model_validate({**(state.get('gpu_preferences') or {}),
+        settings = rental_preferences_for(runtime).model_validate({**rental_preferences_for(runtime).stored(state),
             **cloud_preferences(state, runtime)}).model_dump()
     except ValueError:
         raise VastError('Vast rental settings changed after approval', 409) from None
@@ -98,11 +98,13 @@ def worker_compatible_jobs(store: JobStore, jobs: list[dict], *, image: str = IM
             from vast_worker_profiles import config_runtime,worker_profile
             native=config_runtime(snapshot)=='pb9'
             profile=worker_profile('pb9')
-            from vast_worker_profiles import PB9_PREVIOUS
-            if native and (image == PB9_PREVIOUS.image or image == profile.image):
+            from vast_worker_profiles import PB9_PREVIOUS, PB9_PRIOR_GROWTH, PB9_LAST_GROWTH
+            for legacy in (PB9_PREVIOUS, PB9_PRIOR_GROWTH, PB9_LAST_GROWTH):
+                if image == legacy.image:
+                    profile = legacy
+                    break
+            if native and image == profile.image:
                 intent = store.read(row['id'], 'intent.json')
-                if image == PB9_PREVIOUS.image:
-                    profile = PB9_PREVIOUS
                 if (intent.get('image'), intent.get('pb8_revision')) != (image, revision):
                     raise VastError('Prepared PB9 input belongs to a different worker revision', 409)
             if native:
@@ -534,11 +536,11 @@ class CloudQueue:
             active_workers = self.workers()
             if loop_id is not None:
                 from pb8_loop_store import LoopStore, identifier, ACTIVE
-                from api.vast import RentalPreferences
+                from api.vast import rental_preferences_for
                 from loop_runtime import store_for_job
                 loop = store_for_job(PROJECT, {'loop_runtime': 'v9' if selected_runtime == 'pb9' else 'v8'}).read(identifier(loop_owner), identifier(loop_id))
                 frozen = loop['settings'].get('vast') or {}
-                current_limits = RentalPreferences.model_validate(self.read().get('gpu_preferences') or {}).model_dump()
+                current_limits = rental_preferences_for(selected_runtime).from_queue(self.read()).model_dump()
                 if replacement_authorization is not None:
                     from pb8_loop_gpu_replacement import validate_rental_authorization
                     operation, derived = validate_rental_authorization(self, loop, replacement_authorization, offer=offer)

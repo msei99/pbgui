@@ -322,7 +322,7 @@ def test_notification_on_help_through_real_menu(nav):
     page.locator('.nav-group-btn[data-group="information"]').click()
     page.locator('.nav-item[data-page="help"]').click()
     nav.expect(page).to_have_url(re.compile(
-        re.escape("http://notify.test" + nav.prefix + "/app/help.html?v=1785") + r"(?:&.*)?$"
+        re.escape("http://notify.test" + nav.prefix + "/app/help.html?v=1792") + r"(?:&.*)?$"
     ))
     nav.expect(page.locator("#help-content")).to_contain_text("Isolated guide content")
     destination = page.url
@@ -398,3 +398,32 @@ def test_notification_delayed_open_preserves_newer_focus(nav, overlay):
     nav.expect(focus).to_be_focused()
     if overlay == "draft":
         nav.expect(focus).to_have_value("Keep typing here")
+
+
+@pytest.mark.parametrize("serial, service", [(4153, "PBRun"), (4171, "VastPool")])
+def test_restart_overlay_recovers_once_after_replacement(nav, serial, service):
+    """A rollback or a known stale pool can request one follow-up after API replacement."""
+    nav.page.evaluate("""([serial, service]) => {
+        const original = window.fetch;
+        const timer = window.setTimeout;
+        window.restartPosts = 0;
+        window.probes = 0;
+        window.setTimeout = (fn, ms, ...args) =>
+            timer(fn, fn.name === 'probe' ? 20 : ms, ...args);
+        window.fetch = async (url, options) => {
+            if (String(url).endsWith('/api/server-status')) {
+                window.probes++;
+                return Response.json({api_instance_id:'new' + window.probes, current_serial:serial,
+                    needs_restart:true, service_restart_required:true, api_restart_required:false,
+                    restart_services:[{service}]});
+            }
+            if (String(url).endsWith('/api/server-restart')) {
+                window.restartPosts++;
+                return Response.json({api_instance_id:'new1'});
+            }
+            return original(url, options);
+        };
+        window.showRestartOverlay(location.origin, [{service}], 'old', false, 4171);
+    }""", [serial, service])
+    nav.page.wait_for_function("window.probes >= 4")
+    assert nav.page.evaluate("window.restartPosts") == 1

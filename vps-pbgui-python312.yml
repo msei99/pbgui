@@ -38,28 +38,16 @@
       register: current_branch
       changed_when: false
 
-    - name: Get selected PBGui source
-      command:
-        argv: [git, remote, get-url, origin]
-      args:
-        chdir: "{{ install_dir }}/pbgui"
-      register: current_pbgui_source
-      changed_when: false
-      no_log: true
+    - name: Update PBGui from the selected origin
+      import_tasks: setup/pbgui_update_checkout.yml
+      vars:
+        checkout_dir: "{{ install_dir }}/pbgui"
+        update_branch: "{{ current_branch.stdout }}"
+        update_refspec: "+refs/heads/{{ current_branch.stdout }}:refs/remotes/origin/{{ current_branch.stdout }}"
 
-    - name: Update PBGui repository (keep current branch)
-      git:
-        repo: "{{ current_pbgui_source.stdout }}"
-        dest: "{{ install_dir }}/pbgui"
-        version: "{{ (current_branch.stdout != 'HEAD') | ternary(current_branch.stdout, omit) }}"
-        update: yes
-        force: yes
-      register: pbgui_repo_update
-      no_log: true
-
-    - name: print pbgui_repo_update
+    - name: print pbgui_repo
       debug:
-        var: pbgui_repo_update
+        var: pbgui_repo
       tags: debug,never
 
     - name: Stop PBRun, PBCoinData and PBMonitorAgent

@@ -35,25 +35,12 @@
       register: current_pbgui_branch
       changed_when: false
 
-    - name: Get selected PBGui source
-      command:
-        argv: [git, remote, get-url, origin]
-      args:
-        chdir: "{{ install_dir }}/pbgui"
-      register: current_pbgui_source
-      changed_when: false
-      no_log: true
-
-    - name: clone pbgui repository
-      git:
-        repo: "{{ current_pbgui_source.stdout }}"
-        dest: "{{ install_dir }}/pbgui"
-        version: "{{ current_pbgui_branch.stdout }}"
-        refspec: "+refs/heads/{{ current_pbgui_branch.stdout }}:refs/remotes/origin/{{ current_pbgui_branch.stdout }}"
-        update: yes
-        force: yes
-      register: pbgui_repo
-      no_log: true
+    - name: Update PBGui from the selected origin
+      import_tasks: setup/pbgui_update_checkout.yml
+      vars:
+        checkout_dir: "{{ install_dir }}/pbgui"
+        update_branch: "{{ current_pbgui_branch.stdout }}"
+        update_refspec: "+refs/heads/{{ current_pbgui_branch.stdout }}:refs/remotes/origin/{{ current_pbgui_branch.stdout }}"
 
     - name: Reconcile pbgui requirements
       pip:
@@ -270,6 +257,14 @@
         PBGUI_PYTHON: "{{ install_dir }}/venv_pbgui/bin/python"
         PBGUI_USER: "{{ user }}"
       when: not (pb7_update_required | default(false) | bool)
+      listen: "restart pbgui"
+
+    - name: Restart the Vast GPU pool only if already running
+      shell: |
+        if systemctl --user is-active --quiet pbgui-vast-pool.service; then
+          systemctl --user try-restart pbgui-vast-pool.service
+        fi
+      when: (pbgui_role | default('') | string | lower) == 'master'
       listen: "restart pbgui"
 
     - name: Restart remote master PBApiServer

@@ -290,7 +290,8 @@ def test_partial_and_buffered_cohorts_cannot_inflate_rate(tmp_path):
     assert result['completed_candidates']==1024 and result['rate_window_seconds']==360
 
 
-def test_finalize_complete_matrix_through_shared_boundary(tmp_path,monkeypatch,measured_profile):
+@pytest.mark.parametrize('prior_growth', [False, True])
+def test_finalize_complete_matrix_through_shared_boundary(tmp_path,monkeypatch,measured_profile,prior_growth):
     """Only a complete reviewed matrix from the bound worker becomes a local profile."""
     from vast_calibration import finalize_calibration_result
     import vast_pb9
@@ -316,7 +317,16 @@ def test_finalize_complete_matrix_through_shared_boundary(tmp_path,monkeypatch,m
             """Keep every source/result read in the test root."""
             return tmp_path/owner
     monkeypatch.setattr(vast_pb9,'_adapter',lambda:SimpleNamespace(load=lambda _:deepcopy(config)))
+    if prior_growth:
+        from vast_worker_profiles import PB9_PRIOR_GROWTH
+        import vast_calibration as calibration
+        evidence['worker_image'] = PB9_PRIOR_GROWTH.image
+        evidence['pb8_revision'] = PB9_PRIOR_GROWTH.revision
+        registry = 'WIDE_PIPELINE_CALIBRATION_IMAGES' if evidence['protocol'] == 7 else 'PIPELINE_CALIBRATION_IMAGES'
+        monkeypatch.setattr(calibration, registry, {PB9_PRIOR_GROWTH.image})
+        assert not calibration.calibration_worker_available(PB9_PRIOR_GROWTH.image, evidence['protocol'])
     profile=finalize_calibration_result(Store(),identifier)
+    assert profile['worker_image'] == evidence['worker_image']
     assert profile['requested_batch_size']==6144 and profile['population_size']==512
     assert profile['host_identity']['cpu_model']=='EXAMPLE CPU'
     assert profile['hardware_identity']['provider']['machine_id']==7

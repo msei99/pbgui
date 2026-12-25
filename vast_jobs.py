@@ -77,7 +77,9 @@ SUPPORTED_RENTAL_IMAGE_REVISIONS = {
     "ghcr.io/msei99/pbgui-pb8-worker@sha256:ea52a9ea51f1945b5c3c5133246fd125ee7793faa288754b21e095b95e138743": ORIGINAL_REVISION,
     "ghcr.io/msei99/pbgui-pb8-worker@sha256:0d827eb097a9d26c9088421097b4a9f0eacf660f08613871c48946ddf71a0a88": ORIGINAL_REVISION,
 }
-from vast_worker_profiles import PB9 as _PB9_WORKER_PROFILE
+from vast_worker_profiles import PB9 as _PB9_WORKER_PROFILE, PB9_PRIOR_GROWTH, PB9_LAST_GROWTH
+SUPPORTED_RENTAL_IMAGE_REVISIONS[PB9_LAST_GROWTH.image] = PB9_LAST_GROWTH.revision
+SUPPORTED_RENTAL_IMAGE_REVISIONS[PB9_PRIOR_GROWTH.image] = PB9_PRIOR_GROWTH.revision
 if _PB9_WORKER_PROFILE.published:
     SUPPORTED_RENTAL_IMAGE_REVISIONS[_PB9_WORKER_PROFILE.image]=_PB9_WORKER_PROFILE.revision
 SUPPORTED_RENTAL_IMAGES = tuple(SUPPORTED_RENTAL_IMAGE_REVISIONS)
@@ -1076,7 +1078,8 @@ class JobStore:
             if number(duration) is None or duration < 900:
                 raise VastError("Budget must cover at least 15 minutes plus transfer reserve", 422)
             now = time.time()
-            intent.update(offer=offer, budget_usd=budget, transfer_reserve_usd=max(reserve, budget - duration / 3600 * rate),
+            intent.update(offer=offer, budget_usd=budget, multi_day_guard=supports(image, 'multi_day'),
+                          transfer_reserve_usd=max(reserve, budget - duration / 3600 * rate),
                           deadline=now + duration, accepted_at=now, label="pbgui-vast-" + identifier,
                           credential_generation=secrets["generation"])
             if scope:

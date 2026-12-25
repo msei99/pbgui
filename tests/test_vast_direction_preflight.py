@@ -364,7 +364,7 @@ def test_snapshot_symlink_is_deferred_without_reading_target(queue, tmp_path):
 def test_reusing_older_rental_does_not_apply_current_direction_rule(queue, monkeypatch):
     """start() returning an existing old worker preserves that worker's pending jobs."""
     row = prepared(queue.store, unstable_config())
-    image, revision = next((i, r) for i, r in SUPPORTED_RENTAL_IMAGE_REVISIONS.items() if i != IMAGE)
+    image, revision = next((i, r) for i, r in SUPPORTED_RENTAL_IMAGE_REVISIONS.items() if i != IMAGE and 'pbgui-pb8-worker@' in i)
     identifier = worker(queue, image, revision)
     monkeypatch.setattr(vast_queue, 'preflight_gpu_snapshots', lambda *args, **kwargs: pytest.fail('Older rental was checked'))
     assert queue.start({'id': 42, 'machine_id': 7}, 1, 1, 300)['id'] == identifier

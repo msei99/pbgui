@@ -19,7 +19,7 @@ from secure_files import ensure_private_directory_tree
 
 SERVICE = "AIChat"
 RUNTIME = Path(__file__).resolve().parent / "runtime" / "claude_agent"
-SDK_VERSION = "0.2.175"
+MIN_SDK_VERSION = "0.2.175"
 CLAUDE_UNAVAILABLE = "Claude subscription is not connected"
 MAX_LINE = 2 * 1024 * 1024
 CHAT_IDLE_TIMEOUT = 180
@@ -62,12 +62,14 @@ class ClaudeRuntime:
 
     @classmethod
     def available(cls) -> bool:
-        """Check pinned dependencies locally without installing or calling a model."""
+        """Check the SDK minimum and bundled executable without contacting Claude."""
         try:
-            return (importlib.metadata.version("claude-agent-sdk") == SDK_VERSION
+            from packaging.version import Version
+
+            return (Version(importlib.metadata.version("claude-agent-sdk")) >= Version(MIN_SDK_VERSION)
                     and cls.executable().is_file() and os.access(cls.executable(), os.X_OK)
                     and (RUNTIME / "worker.py").is_file())
-        except (importlib.metadata.PackageNotFoundError, OSError, ValueError, KeyError):
+        except (ImportError, OSError, ValueError, KeyError):
             return False
 
     def profile(self, owner: str) -> Path:

@@ -82,9 +82,10 @@ def chain_spending(queue, chain):
 
 def remaining_limits(queue, record, operation):
     """Intersect the original chain authorization with stricter current shared limits."""
-    from api.vast import RentalPreferences
+    from api.vast import rental_preferences_for
+    from vast_worker_profiles import config_runtime
     frozen = operation['limits']
-    current = RentalPreferences.model_validate(queue.read().get('gpu_preferences') or {}).model_dump()
+    current = rental_preferences_for(config_runtime(record.get('initial_config') or {})).from_queue(queue.read()).model_dump()
     limits = copy.deepcopy(frozen['vast'])
     for key in ('max_price', 'max_rentals'):
         limits[key] = min(limits[key], current[key])
@@ -647,6 +648,8 @@ def validate_rental_authorization(queue, record, authorization, *, offer=None):
     limits, deadline = remaining_limits(queue, record, operation)
     from vast_queue import blocked_machine_ids, offer_host_allowed
     from vast_pool import MAX_RENTALS
+    from api.vast import rental_preferences_for
+    from vast_worker_profiles import config_runtime
     others = [worker for worker in queue.store.list() if worker['id'] != operation['worker_id']
               and worker.get('rental_state', 'none') not in {'none', 'deletion_verified'}]
     if len(others) >= min(MAX_RENTALS, limits['max_rentals']):
@@ -655,7 +658,7 @@ def validate_rental_authorization(queue, record, authorization, *, offer=None):
         raise VastError('Replacement GPU host is blocked or unidentified; review the reserved offer before Create', 409)
     if (authorization['budget'] > limits['budget'] + 1e-9 or authorization['deadline'] > deadline
             or authorization['hours'] > min(operation['limits']['vast']['hours'],
-                queue.read().get('gpu_preferences', {}).get('hours', 0))
+                rental_preferences_for(config_runtime(record.get('initial_config') or {})).stored(queue.read()).get('hours', 0))
             or attempts_used(record) > record['settings']['max_runs']):
         raise VastError('Remaining replacement authorization changed; review the current limits', 409)
     selected = authorization['offer'] if offer is None else offer

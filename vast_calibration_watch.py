@@ -153,13 +153,13 @@ def watch_step(queue: CloudQueue) -> dict | None:
     if watch is None:
         return None
     from vast_worker_capabilities import maximum_rental_hours
-    maximum = maximum_rental_hours()
+    job = queue.store.read(watch['job_id'])
+    maximum = maximum_rental_hours(job.get('runtime', 'pb8'))
     if maximum is not None and watch['hours'] > maximum:
         cancel_watch(queue, watch['id'],
                      f'The active worker image supports at most {maximum:g} rental hours')
         return None
     now = time.time()
-    job = queue.store.read(watch['job_id'])
     if job.get('status') in {'cancelled', 'completed'}:
         cancel_watch(queue, watch['id'], 'Waiting performance test ended without a rental')
         return None

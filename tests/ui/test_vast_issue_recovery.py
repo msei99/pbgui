@@ -1515,7 +1515,9 @@ def test_deadline_controls_wait_for_worker_confirmation(cloud_page, protocol):
     page.locator('[title="Open log"]').click()
     minutes = page.get_by_role('spinbutton', name='Deadline adjustment in minutes', exact=True)
     assert minutes.input_value() == '60'
-    minutes.fill('75')
+    step = 2880 if protocol == 3 else 75
+    minutes.fill(str(step))
+    assert minutes.evaluate('e => e.checkValidity()')
     button = page.get_by_role('button', name='Extend deadline by entered minutes', exact=True)
     assert button.is_enabled()
     overrides['/api/vast/queue/deadline'] = 'hold'
@@ -1523,7 +1525,7 @@ def test_deadline_controls_wait_for_worker_confirmation(cloud_page, protocol):
     assert button.is_disabled()
     page.wait_for_timeout(50)
     assert sum('/queue/deadline' in url for _, url in calls) == 1
-    assert json.loads(held[0].request.post_data)['minutes'] == 75
+    assert json.loads(held[0].request.post_data)['minutes'] == step
     data['jobs'][0]['rental']['deadline_pending'] = True
     held.pop().fulfill(json={'pending':True})
     page.wait_for_timeout(100)
@@ -2316,6 +2318,7 @@ def test_gpu_comparison_history_is_retained_filtered_and_escaped(cloud_page):
     for asset in ('vast_gpu_compare.js', 'vast_performance.js'):
         page.add_init_script(script=(ROOT/'frontend/js'/asset).read_text())
     rows = performance_rows()
+    rows[0]['valid_results'] = dict(valid=42, checked=3072)
     for row in rows:
         row.update(throughput=dict(finished_blocks=3, exact_per_minute=96,
                    comparison=dict(workload='b'*64, completed=3072, batch=1024,
@@ -2332,7 +2335,9 @@ def test_gpu_comparison_history_is_retained_filtered_and_escaped(cloud_page):
     assert 'Stable' not in panel.inner_text() and 'Stability' not in panel.inner_text()
     assert panel.locator('th').filter(has_text='Last PB9 event').count() == 1
     assert 'Variation %' in panel.inner_text()
-    assert panel.locator('tbody tr').first.inner_text().count('—') == 2
+    assert 'Gen 2 complete' in panel.locator('tbody tr').first.inner_text()
+    assert '42 / 3072' in panel.locator('tbody tr').first.inner_text().replace(',', '')
+    assert panel.locator('tbody tr').first.inner_text().count('—') == 1
     assert '$0.0868' in panel.inner_text()
     page.locator('#performance-filter').fill('GPU a')
     assert panel.locator('tbody tr').count() == 1

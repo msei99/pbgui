@@ -322,10 +322,11 @@ def _require_manifest_proof(store, identifier):
     profile = worker_profile(runtime)
     # Only an existing rental can reuse the old proof.
     if runtime == 'pb9' and row.get('lease_id'):
-        from vast_worker_profiles import PB9_PREVIOUS
-        if (intent.get('image') == PB9_PREVIOUS.image
-                and intent.get('pb8_revision') == PB9_PREVIOUS.revision):
-            profile = PB9_PREVIOUS
+        from vast_worker_profiles import PB9_PREVIOUS, PB9_PRIOR_GROWTH, PB9_LAST_GROWTH
+        for legacy in (PB9_PREVIOUS, PB9_PRIOR_GROWTH, PB9_LAST_GROWTH):
+            if (intent.get("image"), intent.get("pb8_revision")) == (legacy.image, legacy.revision):
+                profile = legacy
+                break
     folder = store.directory(identifier)
     markets = (manifest.get('metadata_snapshot') or {}).get('markets')
     if (not isinstance(markets, dict) or not markets or any(

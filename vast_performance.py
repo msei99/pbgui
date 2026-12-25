@@ -506,7 +506,8 @@ def collect_run(store, history, row, log_root, stop=None):
     end = run.get('ended_at') or now
     price = offer.get('price_hour_usd')
     incoming = row.get('transfer_input_bytes', 0) if row.get('uploaded') else (row.get('upload_progress') or {}).get('bytes', 0)
-    transfer = (incoming or 0) / 1e9 * (offer.get('download_gb_usd') or 0) + (row.get('downloaded_bytes') or 0) / 1e9 * (offer.get('upload_gb_usd') or 0)
+    outgoing = (row.get('downloaded_bytes') or 0) + (row.get('live_pareto_bytes') or 0)
+    transfer = (incoming or 0) / 1e9 * (offer.get('download_gb_usd') or 0) + outgoing / 1e9 * (offer.get('upload_gb_usd') or 0)
     compute = max(0, min(end, intent.get('deadline') or end) - start) / 3600 * price if start and price else None
     run['cost_estimate'] = {'compute_usd': compute, 'transfer_usd': transfer,
                             'total_usd': compute + transfer if compute is not None else None}
@@ -520,6 +521,7 @@ def collect_run(store, history, row, log_root, stop=None):
                      if now - (row.get('exact_queue') or {}).get('sampled_at', 0) <= 90 else None}
     if row.get('runtime') == 'pb9':
         from vast_throughput import with_block_rates
+        run['valid_results'] = row.get('valid_results')
         stats = row.get('pb9_block_stats')
         if stats is not None:
             run['throughput'] = with_block_rates({'sampled_at': throughput.get('sampled_at')}, stats)

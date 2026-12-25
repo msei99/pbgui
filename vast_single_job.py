@@ -256,7 +256,7 @@ def _read_review(queue, review_id: str) -> dict:
 
 def _snapshot(queue, identifier: str, *, replacement_lease: str | None = None) -> tuple[dict, str | None]:
     """Check a ready, unleased ordinary input and bind its spending/control state."""
-    from api.vast import RentalPreferences
+    from api.vast import rental_preferences_for
     from optimize_convergence import cloud_preferences
     store = queue.store
     row = store.read(identifier)
@@ -279,7 +279,7 @@ def _snapshot(queue, identifier: str, *, replacement_lease: str | None = None) -
     if not state.get('gpu_preferences'):
         raise VastError('Save GPU requirements and rental limits in Settings first', 422)
     try:
-        settings = RentalPreferences.model_validate({**state['gpu_preferences'],
+        settings = rental_preferences_for(row.get('runtime', 'pb8')).model_validate({**rental_preferences_for(row.get('runtime', 'pb8')).stored(state),
             **cloud_preferences(state, row.get('runtime', 'pb8'))}).model_dump()
         convergence = validate_config(row.get('convergence_config') or {key: settings[key] for key in DEFAULTS})
     except ValueError:

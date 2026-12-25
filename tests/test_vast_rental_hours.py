@@ -34,7 +34,7 @@ def test_maximum_deadline_requires_verified_image_capability(monkeypatch, featur
     from vast_deadline import maximum_deadline
     monkeypatch.setattr('vast_worker_capabilities.supports', lambda *args: feature_supported)
     intent = dict(accepted_at=1000, deadline=2000, budget_usd=10, bundle_bytes=0,
-                  image='candidate', offer=dict(download_gb_usd=0, upload_gb_usd=0, price_hour_usd=.01))
+                  image='candidate', multi_day_guard=True, offer=dict(download_gb_usd=0, upload_gb_usd=0, price_hour_usd=.01))
     deadline = maximum_deadline(intent)
     assert deadline == 1000 + ((10 - .05) / .01 * 3600 if feature_supported else 86400)
 
@@ -47,7 +47,7 @@ def test_persisted_multi_day_intent_requires_verified_image(monkeypatch, feature
     from vast_provider import VastError
     monkeypatch.setattr('vast_worker_capabilities.supports', lambda *args: feature_supported)
     identifier = 'a' * 32
-    intent = dict(id=identifier, image=IMAGE, pb8_revision=REVISION,
+    intent = dict(id=identifier, image=IMAGE, pb8_revision=REVISION, multi_day_guard=True,
                   label='pbgui-vast-' + identifier, accepted_at=1000,
                   deadline=1000 + 120 * 3600, budget_usd=10, offer={'id': 1})
     if feature_supported:
@@ -64,7 +64,11 @@ def test_candidate_worker_protocol_offline(tmp_path):
     import json
     import shutil
     source = Path(__file__).resolve().parents[1] / 'setup/vast_gpu_benchmark'
-    receipt = json.loads((source / 'pb9_worker_release_v900.json').read_text())
+    from vast_worker_profiles import PB9
+    from vast_worker_capabilities import supports
+    receipt = json.loads((source / 'pb9_worker_release_ec674b9.json').read_text())
+    assert receipt['published'] and receipt['anonymous_manifest_verified']
+    assert PB9.image.endswith('@' + receipt['digest']) and supports(PB9.image, 'multi_day')
     worker = tmp_path / 'cloud_worker.py'
     shutil.copy2(source / worker.name, worker)
     (tmp_path / 'worker_candidate_rental_protocol.json').write_text(json.dumps({
@@ -162,6 +166,9 @@ def test_stored_long_preferences_remain_readable_but_require_correction(tmp_path
     monkeypatch.setattr(vast, 'CloudQueue', lambda: queue)
     monkeypatch.setattr('vast_worker_capabilities.supports', lambda *args: False)
     assert vast.gpu_preferences(Response(), object())['hours'] == 120
+    assert RentalPreferences.from_queue(queue.read(), display_only=True).hours == 120
+    with pytest.raises(ValueError):
+        RentalPreferences.from_queue(queue.read())
     with pytest.raises(ValidationError):
         RentalPreferences.model_validate(queue.read()['gpu_preferences'])
 
@@ -175,3 +182,55 @@ def test_settings_expose_image_duration_capability(monkeypatch, supported, maxim
     monkeypatch.setattr('vast_worker_capabilities.supports', lambda *args: supported)
     monkeypatch.setattr(vast, 'VastCredentialStore', lambda: SimpleNamespace(metadata=lambda: {}))
     assert vast.settings(Response(), object())['maximum_rental_hours'] == maximum
+
+
+def test_native_routes_use_their_own_worker_for_settings_and_saved_hours(tmp_path, monkeypatch):
+    """Native settings accept long rentals without authorizing the same duration on PB8."""
+    from types import SimpleNamespace
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from api import vast, vast_v9
+    from vast_jobs import JobStore
+    from vast_queue import CloudQueue
+    queue = CloudQueue(JobStore(tmp_path / 'vast'))
+    monkeypatch.setattr(vast, 'CloudQueue', lambda: queue)
+    monkeypatch.setattr(vast, 'VastCredentialStore', lambda: SimpleNamespace(metadata=lambda: {}))
+    app = FastAPI()
+    app.include_router(vast.router, prefix='/pb8')
+    app.include_router(vast_v9.router, prefix='/pb9')
+    app.dependency_overrides[vast.require_auth] = lambda: object()
+    with TestClient(app) as client:
+        assert client.get('/pb9/settings').json()['maximum_rental_hours'] is None
+        assert client.get('/pb8/settings').json()['maximum_rental_hours'] == 24
+        assert client.post('/pb9/gpu-preferences', json={'hours': 40, 'budget': 8}).status_code == 200
+        assert client.patch('/pb9/gpu-preferences', json={'budget': 9}).status_code == 200
+        assert client.get('/pb9/gpu-preferences').json()['hours'] == 40
+        assert client.post('/pb8/gpu-preferences', json={'hours': 40}).status_code == 422
+        assert client.post('/pb9/gpu-preferences', json={'hours': 40, 'budget': 101}).status_code == 422
+        assert queue.read()['gpu_preferences']['hours'] == 40
+        assert client.get('/pb8/gpu-preferences').json()['hours'] == 1
+        assert client.patch('/pb8/gpu-preferences', json={'budget': 9}).status_code == 200
+        assert client.patch('/pb8/gpu-preferences', json={'hours': 6}).status_code == 200
+        assert client.get('/pb9/gpu-preferences').json()['hours'] == 40
+        assert vast.RentalPreferences.from_queue(queue.read()).hours == 6
+        authorizations = []
+        monkeypatch.setattr('vast_pool.authorize_pool', lambda queue, values, **kw: authorizations.append((values['hours'], kw['runtime'])))
+        assert client.patch('/pb9/gpu-preferences', json={'auto_rent': True}).status_code == 200
+        assert authorizations == [(40, 'pb9')]
+
+
+def test_pb9_models_and_unknown_digest(monkeypatch):
+    """The native request types must follow a verified digest, never a mutable name."""
+    from dataclasses import replace
+    from api import vast_v9
+    import vast_worker_profiles as profiles
+    for model in vast_v9._NATIVE_WINDOWS.values():
+        payload = dict(hours=120, budget=30)
+        if model is vast_v9.NativeCalibrationWatch:
+            payload['preferences'] = dict(gpu_name='RTX 3090')
+        if model in {vast_v9.NativeCalibrationStart, vast_v9.NativeConfigurableCalibration}:
+            payload['offer'] = dict(id=1, machine_id=2, gpu_name='RTX 3090', vram_gb=24, price_hour_usd=.1)
+        assert model.model_validate(payload).hours == 120
+    monkeypatch.setattr(profiles, 'PB9', replace(profiles.PB9, image=profiles.PB9_PREVIOUS.image))
+    with pytest.raises(ValidationError, match='at most 24'):
+        vast_v9.NativeStartJobRequest(hours=40)

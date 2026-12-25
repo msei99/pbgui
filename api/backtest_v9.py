@@ -1216,8 +1216,16 @@ def _operation(operation, cancel, payload=None):
             times, balance, equity = _equity_arrays(_read_result(args['path']))
             output = io.StringIO(); writer = csv.writer(output)
             writer.writerow(['timestamp', 'usd_total_balance', 'usd_total_equity'])
-            stride = max(1, math.ceil(len(times) / 10000))
-            for index in sorted(set(range(0, len(times), stride)) | ({len(times) - 1} if len(times) else set())):
+            # Preserve UTC closes for realized comparisons within the chart budget.
+            anchors = {len(times) - 1} if len(times) else set()
+            if len(times) > 10000:
+                day = 86_400_000
+                start_day, end_day = int(times[0]) // day, int(times[-1]) // day
+                if 0 < end_day - start_day <= 3660:
+                    boundaries = np.arange(start_day + 1, end_day + 1) * day
+                    anchors.update((np.searchsorted(times, boundaries) - 1).tolist())
+            stride = 1 if len(times) <= 10000 else math.ceil(len(times) / (10000 - len(anchors)))
+            for index in sorted(set(range(0, len(times), stride)) | anchors):
                 writer.writerow([dt.datetime.fromtimestamp(int(times[index]) / 1000, tz=dt.timezone.utc).isoformat(),
                                  float(balance[index]) if math.isfinite(float(balance[index])) else '', float(equity[index])])
             return {'csv': output.getvalue()}

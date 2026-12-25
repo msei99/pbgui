@@ -294,3 +294,56 @@ def test_migrated_confirmation_keeps_pending_on_transport_failure(rental, monkey
         assert confirm_migrated_request(queue.store, identifier, connection, request) == (response == 'confirmed')
         assert bool(queue.store.read(identifier)['deadline_request']) == (response != 'confirmed')
     assert effective_intent(queue.store, identifier, intent)['deadline'] == (8420 if response == 'confirmed' else 8000)
+
+
+@pytest.mark.parametrize('extra_hours', [24, 48])
+def test_pb9_budget_extension_crosses_first_day_only_after_ack(rental, extra_hours):
+    """Extend 16 hours by full days with the actual published guard's request handler."""
+    from vast_job_runner import rental_payload
+    from vast_worker_profiles import PB9
+    queue, identifier, intent = rental
+    start = intent['accepted_at']
+    intent.update(image=PB9.image, multi_day_guard=True, label='pbgui-vast-' + identifier,
+                  deadline=start + 16 * 3600, budget_usd=2.1)
+    intent['offer']['disk_gb'] = 40
+    write_json(queue.store.directory(identifier) / 'intent.json', intent)
+    queue.store.update(identifier, deadline_protocol=3, deadline=intent['deadline'])
+    env = rental_payload(intent)['env']
+    guard = dict(job_id=identifier, deadline=float(env['PBGUI_DEADLINE']),
+                 max_deadline=float(env['PBGUI_MAX_DEADLINE']), hard_deadline=float(env['PBGUI_HARD_DEADLINE']))
+    new_budget = (16 + extra_hours) * .1 + .5
+    result = request_budget(queue, identifier, 2.1, new_budget)
+    assert result['requested_deadline'] == pytest.approx(start + (16 + extra_hours) * 3600)
+    assert effective_intent(queue.store, identifier, intent)['deadline'] == start + 16 * 3600
+    request = queue.store.read(identifier)['deadline_request']
+    ack = apply_deadline_request(guard, request, now=1000)
+    assert ack['request_id'] == request['id']
+    queue.store.update(identifier, deadline_confirmed=request, budget_confirmed=new_budget, deadline_request=None)
+    assert effective_intent(queue.store, identifier, intent)['deadline'] == ack['deadline']
+    assert ack['deadline'] == pytest.approx(start + (16 + extra_hours) * 3600)
+
+
+@pytest.mark.parametrize('hours', [16, 24])
+def test_same_pb9_digest_does_not_expand_a_pre_activation_guard(rental, hours):
+    """Old guards still enforce their original hard stop even after image verification."""
+    from vast_worker_profiles import PB9
+    from vast_deadline import budget_deadline
+    queue, identifier, intent = rental
+    intent.update(image=PB9.image, budget_usd=3, deadline=intent['accepted_at'] + hours * 3600)
+    write_json(queue.store.directory(identifier) / 'intent.json', intent)
+    assert maximum_deadline(intent) == budget_deadline(intent, 10) == intent['accepted_at'] + 86400
+    with pytest.raises(VastError, match='24-hour guard'):
+        request_budget(queue, identifier, 3, 10)
+    assert not queue.store.read(identifier).get('deadline_request')
+
+
+def test_pb9_deadline_step_longer_than_one_day_stays_within_budget(rental):
+    """The browser API and the locked controller accept a 48-hour step with sufficient funds."""
+    from api.vast import DeadlineRequest
+    from vast_worker_profiles import PB9
+    queue, identifier, intent = rental
+    intent.update(image=PB9.image, multi_day_guard=True, budget_usd=10)
+    write_json(queue.store.directory(identifier) / 'intent.json', intent)
+    queue.store.update(identifier, deadline_protocol=3)
+    body = DeadlineRequest(worker_id=identifier, expected_deadline=8000, minutes=48 * 60)
+    assert request_deadline(queue, identifier, 8000, body.minutes)['requested_deadline'] == 8000 + 48 * 3600

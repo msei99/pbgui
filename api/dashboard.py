@@ -3232,3 +3232,27 @@ def get_orders_data(
         "orders_source":  orders_source,
         "timeframe":     timeframe,
     }
+
+
+class LiveCompareRequest(BaseModel):
+    """One named dashboard account and an inclusive UTC window."""
+
+    user: str
+    start: str
+    end: str
+
+
+@router.post("/compare-live")
+def compare_live(request: LiveCompareRequest, session: SessionToken = Depends(require_auth)):
+    """Read daily realized balances for the Backtest Compare chart."""
+    from dashboard_live_compare import live_daily
+
+    try:
+        return live_daily(request.user, request.start, request.end, maximum=3660)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except HTTPException:
+        raise
+    except Exception as exc:
+        _log(SERVICE, f"Live comparison failed ({type(exc).__name__})", level="ERROR")
+        raise HTTPException(503, "Dashboard history unavailable") from exc

@@ -597,9 +597,23 @@ the globally registered key was rejected by its SSH server.
 
 The candidate is now published as `ghcr.io/msei99/pbgui-pb8-worker:b9d6692-ema-span-alias-v1`, pinned at `sha256:3aa5c16b22a62983ec5dc46862c21c2d959856bf2362d4d9b39e3ded61f000cf`. See `worker_release_ema_span_alias_b9d6692.json` for anonymous manifest verification, exact layer sizes, Rust fingerprint and offline reproduction. The base PB8 revision remains unchanged; only the Rust backtest EMA publication is corrected. Existing rentals retain their saved image. CUDA validation is pending the authorized resumed optimizer run.
 
-## PB9 CUDA growth worker
+## PB9 official worker for v2.17.0
 
-The installer tracks official upstream commit `8cdfeca8bd00bfdc6978e665daf94bc5b05f3478`.
+The recommended source and new rentals use `ec674b99519068a3f56a5be74a50f530c03c5801`.
+The official source includes #2536. No overlays are applied. The worker uses
+pymoo 0.6.2. See `pb9_worker_release_ec674b9.json` for the public digest,
+input hashes, Rust stamp and native contract.
+
+To reproduce this build, generate the allowlisted PB9 context and render
+`Dockerfile.pb9-runtime` with the official repository and revision above.
+Use the image in `pb9_worker_release_pr2440.json` for the build stage and
+the runtime base below for the runtime stage and candidate metadata.
+Verify the input hashes before building. The calibration and pipeline
+checks run offline. They do not measure physical GPU performance.
+
+## Historical PB9 CUDA growth worker
+
+The previous installer tracked official upstream commit `8cdfeca8bd00bfdc6978e665daf94bc5b05f3478`.
 The worker adds only the three Python files changed by `patches/pb9-cuda-growth.patch`.
 The published manifest, build input hashes and source hashes are recorded in
 `pb9_worker_release_cuda_growth.json`. Do not reapply this patch to an upstream

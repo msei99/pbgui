@@ -608,12 +608,29 @@
         state.savedSelection = saved;
         state.selectionDirty = true;
         state.profile = saved.profile || 'default';
-        var restoring = rebuildProviders(saved.provider === 'chatgpt' ? 'chatgpt:' + state.profile : saved.provider, saved.model, true);
+        var restoring = rebuildProviders(saved.provider === 'chatgpt' ? 'chatgpt:' + state.profile : saved.provider, saved.model, 'saved');
         var restoreGeneration = state.modelGeneration;
-        await restoring;
+        var restored = await restoring;
         if (restoreGeneration === state.modelGeneration && state.savedSelection === saved) {
           rebuildEfforts(saved.effort || '');
           rebuildSpeeds(saved.service_tier || '');
+          var selected = currentSelection();
+          if (restored && saved.provider === 'claude-code' && selected.provider === saved.provider &&
+              selected.model && selected.model !== saved.model && state.models[selected.model]) {
+            var notice = el('div', 'pai-usage');
+            notice.id = 'pai-model-notice';
+            notice.setAttribute('role', 'status');
+            notice.textContent = saved.model + ' is no longer listed. Selected ' + state.models[selected.model].name + '.';
+            root.querySelector('#pai-model-cost').before(notice);
+            function clearNotice() {
+              notice.remove();
+              root.querySelector('#pai-model').removeEventListener('change', clearNotice);
+              root.querySelector('#pai-provider').removeEventListener('change', clearNotice);
+            }
+            root.querySelector('#pai-model').addEventListener('change', clearNotice);
+            root.querySelector('#pai-provider').addEventListener('change', clearNotice);
+            await persistSelection();
+          }
         }
       } else {
         await rebuildProviders();
@@ -773,6 +790,24 @@
     return loadModels(preferredModel, strictModel);
   }
 
+  function newerClaudeModel(saved, models) {
+    // Compare numeric versions only. Unknown aliases and variants need an explicit choice.
+    var pattern = /^claude-([a-z][a-z0-9]*)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?$/;
+    var best = pattern.exec(saved);
+    if (!best) return '';
+    var result = '';
+    models.forEach(function (model) {
+      var candidate = pattern.exec(model.id);
+      if (!candidate || candidate[1] !== best[1]) return;
+      if (Number(candidate[2]) > Number(best[2]) ||
+          (Number(candidate[2]) === Number(best[2]) && Number(candidate[3] || 0) > Number(best[3] || 0))) {
+        best = candidate;
+        result = model.id;
+      }
+    });
+    return result;
+  }
+
   async function loadModels(preferred, strictModel) {
     var provider = selectedProvider();
     var profile = selectedProfile();
@@ -825,6 +860,9 @@
         empty.value = '';
         empty.disabled = true;
         select.appendChild(empty);
+      }
+      if (provider === 'claude-code' && strictModel === 'saved' && preferred && !state.models[preferred]) {
+        current = newerClaudeModel(preferred, data.models || []) || preferred;
       }
       if (current && Array.from(select.options).some(function (option) { return option.value === current; })) select.value = current;
       else if (current && (strictModel || (provider === 'openrouter' && preferred))) {
@@ -916,7 +954,8 @@
       var data = await api('/conversations');
       if (generation !== state.listGeneration) return;
       state.conversations = data.conversations || [];
-      var requestedId = preferredId || state.current;
+      var requestedId = preferredId || state.current || window.PBGuiAI.compareChat;
+      delete window.PBGuiAI.compareChat;
       var available = state.conversations.some(function (item) { return item.conversation_id === requestedId; });
       var removed = !!requestedId && !available;
       state.current = available ? requestedId : (state.conversations.length ? state.conversations[0].conversation_id : '');
@@ -978,11 +1017,22 @@
         state.messageSignature = '';
       }
       renderMessages(messages, !!conversation.busy);
+      renderMigrationChart(box, conversation.migration_chart, conversation.analysis_only);
       if (window.PBGuiAIResearch) window.PBGuiAIResearch.render(root.querySelector('.pai-messages'), conversation, apiBase);
       renderReasoningSummary(conversation.reasoning_summary || '');
       renderActivityHistory(conversation.activity_history || [], !!conversation.busy, conversation.streaming_messages || []);
       var uiActions = conversation.analysis_only ? [] : (conversation.ui_actions || []);
       dispatchUiActions(id, uiActions, !!conversation.busy);
+      if (!conversation.analysis_only && conversation.migration_chart) {
+        const pairs = conversation.migration_chart.markets || [conversation.migration_chart];
+        const pending = window.PBGuiAI.pendingMigrationCompare?.(id);
+        const pair = pairs.find(p => p.proposal_id && p.proposal_id === pending?.proposal &&
+          (!pending.market || pending.market === p.exchange));
+        if (pair && state.open) {
+          if (uiActions.some(a => a.type === 'backtest.compare_results')) window.PBGuiAI.pendingMigrationCompare?.(id, null);
+          else openMigrationCompare(id, pair);
+        }
+      }
       window.PBGuiAIMessageView.restore(box, savedScroll);
       if (conversation.retry_message) state.retryMessages[id] = conversation.retry_message;
       state.retryImages[id] = conversation.retry_images || [];
@@ -1007,7 +1057,7 @@
       }
       await reconcileProposals(id, generation);
       var pendingPageAction = uiActions.some(function (action) {
-        return action && action.type === 'page.perform_action';
+        return action && (action.type === 'page.perform_action' || state.uiActionAcks.has(action.action_id));
       });
       if (conversation.busy || pendingPageAction) schedulePoll(id);
       else if (conversation.pending_jobs) scheduleJobPoll(id, conversation.revision);
@@ -1036,7 +1086,10 @@
     }).catch(function (error) {
       // The click already completed. Retry only its receipt, never the action.
       receipt.retryAt = Date.now() + 2000;
-      if (state.current === receipt.conversationId) setStatus(error && error.message ? error.message : 'PBGui action confirmation failed.', true);
+      if (state.current === receipt.conversationId) {
+        setStatus(error && error.message ? error.message : 'PBGui action confirmation failed.', true);
+        if (state.open) schedulePoll(receipt.conversationId);
+      }
     }).finally(function () { receipt.inFlight = false; });
   }
 
@@ -1056,6 +1109,7 @@
         if (!busy) renderQuickReplies(conversationId, action);
         return;
       }
+      if (action.type === 'backtest.compare_results') action.conversationId = conversationId;
       var event = new CustomEvent('pbgui:ai-ui-action', {
         cancelable: true,
         detail: action
@@ -1152,6 +1206,152 @@
       if (index === activityAfter) box.appendChild(activityNode);
     });
     box.scrollTop = box.scrollHeight;
+  }
+
+  // Store only the intent. Resolve the result selectors from the owning chat on arrival.
+  async function openMigrationCompare(id, pair) {
+    if (id !== state.current || !Array.isArray(pair.selectors)) return;
+    const action = {type:'backtest.compare_results', conversationId:id,
+      target:{version:pair.target, page_key:pair.target + '_backtest'},
+      payload:{mode:'replace', selectors:pair.selectors}};
+    try {
+      window.PBGuiAI.pendingMigrationCompare?.(id, {proposal:pair.proposal_id, market:pair.exchange});
+      const event = new CustomEvent('pbgui:ai-ui-action', {cancelable:true, detail:action});
+      window.dispatchEvent(event);
+      if (action.browser_navigation) return;
+      window.PBGuiAI.pendingMigrationCompare?.(id, null);
+      if (!event.defaultPrevented) throw action.browser_error || new Error('Results Compare is unavailable.');
+      await action.browser_completion;
+    } catch (error) {
+      if (state.current === id) setStatus(error.message, true);
+    }
+  }
+
+  function renderMigrationChart(box, chart, analysisOnly) {
+    const rows = box.querySelectorAll(':scope > .pai-message');
+    const index = chart && chart.message_index;
+    const anchor = Number.isInteger(index) ? rows[index] : rows[rows.length - 1];
+    const signature = chart && JSON.stringify([chart, analysisOnly]);
+    if (anchor && signature && anchor.nextElementSibling?.migrationSignature === signature) return;
+    box.querySelectorAll('.pai-migration-chart').forEach(node => node.remove());
+    if (!chart || !anchor) return;
+    const fragment = document.createDocumentFragment();
+    if (Array.isArray(chart.markets)) {
+      const title = el('strong', 'pai-migration-chart', 'Overall closest match: ' + chart.name +
+        ' · mean score ' + Number(chart.score).toFixed(4) + ' (lower is closer)');
+      fragment.appendChild(title);
+      chart.markets.forEach(pair => appendMigrationChart(fragment, pair, analysisOnly));
+    } else appendMigrationChart(fragment, chart, analysisOnly);
+    if (chart.run_offer) {
+      const offer = chart.run_offer, conversation = state.current;
+      const button = el('button', 'pai-btn pai-migration-chart', 'Create disabled PB' + offer.version.slice(1) + ' Run');
+      button.type = 'button';
+      button.onclick = async function () {
+        if (button.disabled || state.current !== conversation) return;
+        button.disabled = true;
+        try {
+          if (!await confirmAction({title:'Create disabled Run',
+            message:'Save ' + offer.winner + ' as ' + offer.account + ' (' + offer.version + ')? Existing bots stay unchanged. The copy will remain disabled.',
+            confirmText:'Create disabled Run'})) return;
+          if (state.current !== conversation || !button.isConnected) return;
+          await api('/conversations/' + encodeURIComponent(conversation) + '/migration-run', {
+            method:'POST', headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({proposal_id:offer.proposal_id,winner:offer.winner,confirmed:true})
+          });
+          if (state.current === conversation) await loadConversation(conversation);
+        } catch (error) {
+          if (state.current === conversation) setStatus(error.message, true);
+        } finally { button.disabled = false; }
+      };
+      fragment.appendChild(button);
+    }
+    if (fragment.firstElementChild) {
+      fragment.firstElementChild.migrationSignature = signature;
+      anchor.after(fragment);
+    }
+  }
+
+  function appendMigrationChart(box, chart, analysisOnly) {
+    if (!chart || !Array.isArray(chart.points) || chart.points.length < 2 ||
+        chart.points.length > 240 || !chart.points.every(pair => Array.isArray(pair) &&
+          pair.length === 2 && pair.every(Number.isFinite))) return;
+    const panel = el('div', 'pai-migration-chart');
+    panel.style.cssText = 'padding:12px;flex:none;overflow-wrap:anywhere';
+    panel.appendChild(el('strong', '', (chart.exchange || 'AI Migration') + ' · ' + chart.status + ' · ' + chart.completed + ' compared' +
+      (chart.disqualified ? ' · ' + chart.disqualified + ' disqualified' : '')));
+    if (chart.original) panel.appendChild(el('div', '', 'Original: ' + chart.original));
+    panel.appendChild(el('div', '', (chart.exchange ? 'Compared result: ' : 'Closest match: ') + chart.name));
+    const values = chart.points.flat(), min = Math.min(...values), max = Math.max(...values);
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 480 134');
+    svg.setAttribute('width', '100%');
+    svg.setAttribute('role', 'img');
+    svg.setAttribute('aria-label', 'Equity indexed to 100 from ' + chart.first + ' to ' + chart.last);
+    [max, min].forEach((value, i) => {
+      const text = document.createElementNS(svg.namespaceURI, 'text');
+      text.setAttribute('y', i ? '130' : '13');
+      text.setAttribute('fill', 'currentColor');
+      text.setAttribute('font-size', '12');
+      text.textContent = value.toPrecision(4);
+      svg.appendChild(text);
+    });
+    panel.appendChild(svg);
+    [chart.source, chart.target].forEach((version, i) => {
+      const line = document.createElementNS(svg.namespaceURI, 'polyline');
+      const color = i ? '#65dca9' : '#ffae55';
+      line.setAttribute('points', chart.points.map((pair, j) =>
+        (68 + j*408/(chart.points.length-1)) + ',' + (126 - 118*(pair[i]-min)/(max-min || 1))).join(' '));
+      line.setAttribute('stroke', color);
+      line.setAttribute('stroke-width', i ? '2' : '3');
+      if (i) line.setAttribute('stroke-dasharray', '6 3');
+      line.setAttribute('fill', 'none');
+      svg.appendChild(line);
+      const legend = el('span', '', 'PB' + version.slice(1) + (i ? ' candidate' : ' reference') +
+        ' · ' + chart.points[chart.points.length-1][i].toFixed(2) + '  ');
+      legend.style.color = color;
+      panel.appendChild(legend);
+    });
+    panel.appendChild(el('div', '', 'Equity (start = 100) · ' + chart.first + ' – ' + chart.last));
+    if (chart.final && chart.gain && chart.drawdown) {
+      const wrap = el('div', '');
+      wrap.style.overflowX = 'auto';
+      const table = el('table', '');
+      table.style.cssText = 'width:100%;white-space:nowrap;text-align:right';
+      const header = table.createTHead().insertRow();
+      ['Metric', 'Original PB' + chart.source.slice(1), 'Match PB' + chart.target.slice(1)].forEach(label => {
+        header.appendChild(el('th', '', label));
+      });
+      header.cells[0].style.textAlign = 'left';
+      const body = table.createTBody();
+      const percent = value => (value * 100).toFixed(2) + '%';
+      function metric(label, pair, format) {
+        const row = body.insertRow();
+        row.appendChild(el('th', '', label)).style.textAlign = 'left';
+        pair.forEach(value => { row.insertCell().textContent = Number.isFinite(value) ? format(value) : '\u2014'; });
+      }
+      metric('Final equity', chart.final, value => value.toFixed(2));
+      metric('Return (shared days)', chart.gain, value => percent(value - 1));
+      metric('Max drawdown', chart.drawdown, percent);
+      metric('HSL triggers', chart.hsl, String);
+      Object.entries(chart.windows || {}).forEach(([days, values]) => {
+        metric(days + 'd return', [values.reference, values.candidate], percent);
+      });
+      wrap.appendChild(table);
+      panel.appendChild(wrap);
+    }
+    if (!analysisOnly && chart.selectors?.length >= 2) {
+      const id = state.current;
+      const button = el('button', 'pai-btn', 'Open Compare');
+      button.type = 'button';
+      button.onclick = async () => {
+        button.disabled = true;
+        try { await openMigrationCompare(id, chart); }
+        finally { button.disabled = false; }
+      };
+      panel.appendChild(button);
+    }
+    if (chart.disabled_run) panel.appendChild(el('div', '', 'Run created (disabled): ' + chart.disabled_run));
+    box.appendChild(panel);
   }
 
   function renderReasoningSummary(summary) {
@@ -1258,6 +1458,24 @@
     if (preview.action === 'jev_analysis') return String(preview.version || '') + ' ' + String(preview.run_name || '') + ' - ' + String(preview.candidate_count || 0) + ' candidates assessed - ' + (preview.max_candidates == null ? 'Jev decides how many to mark' : 'mark at most ' + String(preview.max_candidates)) + ' - USD ' + String(preview.max_cost_usd || '') + ' maximum';
     if (preview.action === 'python_analysis') return String(preview.code_bytes || 0) + ' bytes of code - ' + String((preview.input_summary || {}).bytes || 0) + ' bytes of sanitized JSON input';
     if (preview.action === 'queue_backtests') {
+      if (preview.kind === 'strategy_study') {
+        const migration = preview.reference_job !== undefined;
+        return (migration ? preview.source_version.toUpperCase() + ' → ' + preview.version.toUpperCase() + ' · ' : '') +
+          preview.source_name + (preview.markets ? ' · ' + preview.markets.map(m =>
+            m + ' ' + preview.periods[m].start_date + ' – ' + preview.periods[m].end_date).join(' · ') +
+            ' · up to ' + preview.total_jobs + ' local backtests including one original per exchange · equal weighting' +
+            (preview.reference_autostart ? '' : ' (reference autostart off)') : (migration ? ' · ' + (preview.exchanges || []).join(', ') +
+            ' · ' + preview.start_date + ' – ' + preview.end_date : '') + (preview.reference_job ? ' · one additional local reference' +
+            (preview.reference_autostart ? '' : ' (autostart off)') : '')) +
+          (preview.create_run ? ' · CREATE DISABLED RUN for the same account, no overwrite or start' : '') +
+          (preview.approximation ? ' · approximate grid conversion' : '') +
+          ' · up to ' + preview.max_backtests + (preview.version === 'v8' ? ' local PB8 validation backtest' : ' local PB9 backtests in adaptive rounds') + (preview.markets ? ' per exchange' : '') +
+          (preview.advisor ? ' · up to ' + preview.advisor.max_calls + ' additional ' + preview.advisor.model +
+            ' calls using subscription quota · ' + preview.advisor.focus_days + 'd focus · share result summaries' +
+            ' · may vary numeric strategy fields beyond initial values, including entries and exits' : '') +
+          ' · save up to ' + preview.save_top + ' new backtest configs' +
+          (preview.may_start_immediately ? ' · may start immediately' : ' · queue autostart off');
+      }
       if (preview.kind === 'training_baseline') {
         return preview.source_name + ' · 1 local CPU suite · ' + preview.training_windows.length +
           ' training windows from ' + preview.optimizer_name + ' · no Holdout or Full Time Range' +
@@ -1563,6 +1781,9 @@
           var issueRow = el('div', 'pai-message assistant'), issueLink = el('a', '', 'Open published GitHub issue');
           issueLink.href = result.issue_url; issueLink.target = '_blank'; issueLink.rel = 'noopener noreferrer';
           issueRow.appendChild(issueLink); root.querySelector('.pai-messages').appendChild(issueRow);
+        }
+        if (result.kind === 'strategy_study' && proposal.preview?.reference_job !== undefined) {
+          window.PBGuiAI.pendingMigrationCompare?.(conversationId, {proposal:proposal.proposal_id});
         }
         if (window.PBGuiAI && typeof window.PBGuiAI.openQueuedBacktestCompare === 'function') {
           window.PBGuiAI.openQueuedBacktestCompare(result);

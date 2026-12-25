@@ -23,6 +23,8 @@ PIPELINE_PROTOCOLS = frozenset({PIPELINE_PROTOCOL_VERSION, WIDE_PIPELINE_PROTOCO
 WIDE_PIPELINE_CALIBRATION_IMAGES = frozenset()
 # Anonymous manifest and native protocol verified; physical qualification is separate.
 PIPELINE_CALIBRATION_IMAGES = frozenset({
+    'ghcr.io/msei99/pbgui-pb9-worker@sha256:a96a0c9d61a64bdbe7b86efdee14a8ea5761e265a56f5e0c0ba66233a5daa441',
+    'ghcr.io/msei99/pbgui-pb9-worker@sha256:66d91fcc830f35dd966cfb814b5186ff3cef39623a2ab7226598380ca2ecb43f',
     'ghcr.io/msei99/pbgui-pb9-worker@sha256:c548499b9e10a8be341bfe13157aadac0661b3845a38c545e6bc7b227af09af3',
     'ghcr.io/msei99/pbgui-pb9-worker@sha256:a6b690a270caa7d7c73b5a7ec63fe5f44c522f3967aae196404138561bf4d930',
     'ghcr.io/msei99/pbgui-pb9-worker@sha256:ced3a905d4f6ce68e0fab57c47ac65f48b26a0c9a67ef647e714ee99742b2db7',
@@ -33,6 +35,8 @@ PIPELINE_CALIBRATION_IMAGES = frozenset({
 # Public immutable image with its native format/protocol verified offline.
 # Physical calibration verification is recorded separately in the build receipt.
 NATIVE_CALIBRATION_IMAGES = frozenset({
+    'ghcr.io/msei99/pbgui-pb9-worker@sha256:a96a0c9d61a64bdbe7b86efdee14a8ea5761e265a56f5e0c0ba66233a5daa441',
+    'ghcr.io/msei99/pbgui-pb9-worker@sha256:66d91fcc830f35dd966cfb814b5186ff3cef39623a2ab7226598380ca2ecb43f',
     'ghcr.io/msei99/pbgui-pb9-worker@sha256:c548499b9e10a8be341bfe13157aadac0661b3845a38c545e6bc7b227af09af3',
     'ghcr.io/msei99/pbgui-pb9-worker@sha256:a6b690a270caa7d7c73b5a7ec63fe5f44c522f3967aae196404138561bf4d930',
     'ghcr.io/msei99/pbgui-pb9-worker@sha256:ced3a905d4f6ce68e0fab57c47ac65f48b26a0c9a67ef647e714ee99742b2db7',
@@ -99,6 +103,14 @@ PRESET_SCENARIOS = {
     'large': (('2024-01-01', '2024-03-31'), ('2024-04-01', '2024-06-30'),
               ('2024-07-01', '2024-09-30'), ('2024-10-01', '2024-12-31')),
 }
+def native_calibration_protocol_verified(image: str, protocol: int | None) -> bool:
+    """Check protocol evidence independently of eligibility for a new rental."""
+    if protocol == WIDE_PIPELINE_PROTOCOL_VERSION:
+        return image in WIDE_PIPELINE_CALIBRATION_IMAGES
+    return (image in (PIPELINE_CALIBRATION_IMAGES | WIDE_PIPELINE_CALIBRATION_IMAGES) if protocol in (None, PIPELINE_PROTOCOL_VERSION)
+            else image in NATIVE_CALIBRATION_IMAGES and protocol == NATIVE_PROTOCOL_VERSION)
+
+
 def calibration_worker_available(image: str, protocol: int | None = None) -> bool:
     """Require an immutable image pin for the exact protocol sent to the worker."""
     if not isinstance(image, str):
@@ -106,10 +118,7 @@ def calibration_worker_available(image: str, protocol: int | None = None) -> boo
     from vast_worker_profiles import worker_profile
     native=worker_profile('pb9')
     if native.published and image==native.image:
-        if protocol == WIDE_PIPELINE_PROTOCOL_VERSION:
-            return image in WIDE_PIPELINE_CALIBRATION_IMAGES
-        return (image in (PIPELINE_CALIBRATION_IMAGES | WIDE_PIPELINE_CALIBRATION_IMAGES) if protocol in (None, PIPELINE_PROTOCOL_VERSION)
-                else image in NATIVE_CALIBRATION_IMAGES and protocol == NATIVE_PROTOCOL_VERSION)
+        return native_calibration_protocol_verified(image, protocol)
     if protocol is None:
         protocol = PROTOCOL_VERSION
     return (protocol in (PROTOCOL_VERSION, CONFIGURABLE_PROTOCOL_VERSION)
@@ -669,8 +678,8 @@ def finalize_calibration_result(store, identifier: str) -> dict:
         raise ValueError('Runtime GPU identity was not verified')
     own_intent = store.read(identifier, 'intent.json')
     if native:
-        from vast_worker_profiles import worker_profile
-        profile = worker_profile('pb9')
+        from vast_worker_profiles import pb9_result_profile
+        profile = pb9_result_profile(own_intent, lease_intent)
         if (own_intent.get('image') not in NATIVE_CALIBRATION_IMAGES
                 or own_intent.get('image') != profile.image
                 or own_intent.get('pb8_revision') != profile.revision):

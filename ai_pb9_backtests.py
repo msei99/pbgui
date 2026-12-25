@@ -1,4 +1,4 @@
-"""Approval-gated PB9 training baselines and one-factor backtests from managed results."""
+"""Approval-gated PB9 training baselines and local experiments from managed results."""
 from datetime import date
 import copy
 import math
@@ -26,24 +26,61 @@ def _number(value):
 
 
 def _variant(source, change):
-    """Apply exactly one existing numeric leaf to an independent working copy."""
+    """Apply one edit or a group to an independent working copy."""
+    if isinstance(change, dict) and set(change) == {'changes'}:
+        edits = change['changes']
+        if not isinstance(edits, list) or not 1 <= len(edits) <= 12:
+            raise HTTPException(422, 'Specify 1–12 changes per variant')
+        details = []
+        config = source
+        for edit in edits:
+            if not isinstance(edit, dict) or set(edit) != {'path', 'value'}:
+                raise HTTPException(422, 'Expected path and value')
+            config, detail = _variant(config, edit)
+            if any(row['path'] == detail['path'] for row in details):
+                raise HTTPException(422, 'Duplicate variant path')
+            details.append(detail)
+        group = {'changes': details}
+        if any('warning' in detail for detail in details):
+            group['warning'] = 'Outside optimizer bounds'
+        return config, group
     path = change.get('path') if isinstance(change, dict) else None
     if (not isinstance(path, str) or len(path) > 180 or not _PARAMETER.fullmatch(path)
             or set(change) != {'path', 'value'}):
         raise HTTPException(422, 'Specify one existing numeric PB9 strategy, risk or entry cooldown path and value')
     keys = path.split('.')
     old, value = _lookup(source, keys), change['value']
-    if not _number(old) or not _number(value) or old == value:
+    gate = (path.endswith('.strategy.trailing_martingale.entry.ema_gate_mode')
+            and isinstance(old, str) and value in ('initial', 'all', 'reentry', 'disabled'))
+    if (not gate and (not _number(old) or not _number(value))) or old == value:
         raise HTTPException(422, f'{path} needs an existing numeric value and a different finite replacement')
     config = copy.deepcopy(source)
     _lookup(config, keys[:-1])[keys[-1]] = value
     detail = {'path': path, 'before': old, 'after': value}
     bounds = _lookup(source, ['optimize', 'bounds', *keys[1:]])
-    if isinstance(bounds, list) and len(bounds) >= 2 and all(map(_number, bounds[:2])):
+    if not gate and isinstance(bounds, list) and len(bounds) >= 2 and all(map(_number, bounds[:2])):
         detail['optimizer_bounds'] = bounds[:2]
         if not bounds[0] <= value <= bounds[1]:
             detail['warning'] = 'Outside optimizer bounds. Backtest only. Search bounds remain unchanged.'
     return config, detail
+
+
+def _same_bot(source, executed):
+    """Compare native inherited policies without ignoring genuine changes."""
+    if source.get('bot') == executed.get('bot'):
+        return True
+    from api import backtest_v9 as bt
+    from pb9_config import get_pb9_optimize_effective
+    paths = bt._paths()
+    other = {k: v for k, v in paths.items() if not k.startswith('pb9')}
+
+    def resolve(bot):
+        """Use the same native defaults and validate both bot layouts."""
+        return get_pb9_optimize_effective(
+            {**source, 'bot': bot}, paths['pb9dir'], paths['pb9venv'], other,
+            cancel_event=bt.PB9CancelSignal())['effective']['bot']
+
+    return resolve(source['bot']) == resolve(executed['bot'])
 
 
 def _source(service, args):
@@ -57,7 +94,7 @@ def _source(service, args):
     executed = bt._result_config_view(bt._read(bt._safe(directory, 'config.json')))
     settings = source['backtest']
     if (settings.get('suite_enabled') or executed['backtest'].get('suite_enabled')
-            or any(source.get(key) != executed.get(key) for key in ('bot', 'coin_overrides'))
+            or source.get('coin_overrides') != executed.get('coin_overrides') or not _same_bot(source, executed)
             or any(settings.get(key) != executed['backtest'].get(key)
                    for key in ('start_date', 'end_date', 'exchanges', 'starting_balance'))):
         raise HTTPException(422, 'Choose a single PB9 result whose authored settings match its executed config')
@@ -77,7 +114,7 @@ def prepare(service, args):
     cancel = bt.PB9CancelSignal()
     for index, change in enumerate(variants, 1):
         config, detail = _variant(source, change)
-        identity = (detail['path'], detail['after'])
+        identity = tuple(sorted((row['path'], row['after']) for row in detail.get('changes', [detail])))
         if identity in seen:
             raise HTTPException(422, 'Duplicate PB9 backtest variant')
         seen.add(identity)
@@ -88,7 +125,7 @@ def prepare(service, args):
         details.append(detail)
     preview = {'action': 'queue_backtests', 'version': 'v9', 'name': 'PB9_variants',
                'source_resource': resource, 'source_name': bt._name(item['config_name']),
-               'job_count': len(details), 'changed_count': len(details), 'variants': details,
+               'job_count': len(details), 'changed_count': sum(len(d.get('changes', [d])) for d in details), 'variants': details,
                'may_start_immediately': bt._queue_settings()['autostart'], 'compare_after_completion': True,
                **{key: settings.get(key) for key in ('start_date', 'end_date', 'exchanges', 'starting_balance')}}
     return {'version': 'v9', 'source': source, 'resource': resource, 'variants': variants}, preview
@@ -108,7 +145,8 @@ def execute(proposal):
                 'queued_count': 1, 'compare_after_completion': False}
     for index, change in enumerate(payload['variants'], 1):
         config, detail = _variant(payload['source'], change)
-        name = f"ai_{proposal.id[:12]}_{index:02d}_{detail['path'].split('.')[-1][:60]}"
+        label = detail.get('path', 'group').split('.')[-1][:60]
+        name = f'ai_{proposal.id[:12]}_{index:02d}_{label}'
         response = bt._enqueue({'name': name, 'config': config,
                                 'operation_id': f'ai_{proposal.id}_{index}'}, cancel)
         queued.append({'candidate': name, 'filename': response['filename'], **change})

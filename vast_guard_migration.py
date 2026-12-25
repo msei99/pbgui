@@ -67,8 +67,15 @@ def upgrade_guard(store, identifier, intent, *, renewal=None):
                    hard_deadline=intent['accepted_at'] + 86400,
                    source=source, sha256=hashlib.sha256(source.encode()).hexdigest())
     if renewal is not None:
+        from vast_worker_capabilities import multi_day_guard
         request.update(renewal_id=renewal['id'], renewal_started_at=renewal['accepted_at'],
                        renewal_deadline=renewal['deadline'], hard_deadline=renewal['deadline'])
+        if multi_day_guard(intent):
+            from vast_job_runner import _guard_hard_deadline
+            request.update(renewal_hours=renewal['job_authorization']['hours'],
+                           renewal_budget=renewal['budget_usd'], renewal_reserve=renewal['transfer_reserve_usd'],
+                           renewal_rate=intent['offer']['price_hour_usd'],
+                           hard_deadline=_guard_hard_deadline(dict(intent, **renewal)))
     try:
         with tempfile.TemporaryFile() as stream:
             stream.write(json.dumps(request).encode()); stream.seek(0)
@@ -79,7 +86,8 @@ def upgrade_guard(store, identifier, intent, *, renewal=None):
         if (response.get('ok') is not True or guard.get('job_id') != identifier
                 or guard.get('instance_id') != row['id'] or guard.get('deadline_protocol') not in (2, 3)
                 or guard.get('deadline') != (renewal['deadline'] if renewal else intent['deadline'])
-                or (renewal and guard.get('renewal_id') != renewal['id'])
+                or (renewal and (guard.get('renewal_id') != renewal['id']
+                                 or guard.get('hard_deadline') != request['hard_deadline']))
                 or type(guard.get('guard_pid')) is not int):
             raise ValueError('Invalid guard migration acknowledgement')
         store.update(identifier, deadline_protocol=guard['deadline_protocol'], deadline_guard_upgraded_at=time.time())

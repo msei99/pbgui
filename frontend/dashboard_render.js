@@ -26,6 +26,13 @@
 (function (global) {
     'use strict';
 
+    // Standalone dashboard frames have no application navigation.
+    if (document.currentScript && document.currentScript.src && !document.getElementById('pbg-column-style')) {
+        const columns = document.createElement('script');
+        columns.src = new URL('./js/table_columns.js?v=3', document.currentScript.src).href;
+        document.head.appendChild(columns);
+    }
+
     /* ──────────────────────────────── CSS ──────────────────────────────── */
 
     var _CSS = [
@@ -4485,7 +4492,7 @@
     /* ──────────────────────────── Export ───────────────────────────────── */
 
     global.DashRender = {
-        VERSION:            '20261205a',
+        VERSION:            '20261224c',
         injectCSS:          injectCSS,
         tweColor:           tweColor,
         upnlColor:          upnlColor,

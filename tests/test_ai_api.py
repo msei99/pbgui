@@ -647,3 +647,29 @@ def test_training_baseline_continuation(monkeypatch):
     message = chat.start_turn.await_args.args[2]
     assert 'get_pb9_training_baseline' in message and 'a' * 32 in message
     assert 'never-forward' not in message and 'Do not start other jobs' in message
+
+
+def test_confirmed_migration_winner_is_bound_to_current_report(monkeypatch):
+    """Only a matching, confirmed offer from the owner's visible chat reaches the writer."""
+    import asyncio
+    from unittest.mock import AsyncMock
+    from fastapi import HTTPException
+
+    offer = dict(proposal_id='a'*32, winner='test_winner')
+    chat = SimpleNamespace(get_conversation=AsyncMock(return_value={'migration_chart':{'run_offer':offer}}))
+    caps = SimpleNamespace(_owned_proposal=AsyncMock(return_value=object()),
+                           _to_thread_uncancellable=AsyncMock(return_value={'disabled_run':'test'}))
+    monkeypatch.setattr(ai_api,'get_ai_chat_service',lambda:chat)
+    monkeypatch.setattr(ai_api,'get_ai_capability_service',lambda:caps)
+    session = SimpleNamespace(user_id='test-owner')
+    conversation = 'b'*32
+    for changes, status in [({'confirmed':False},422),({'winner':'other'},409),({'proposal_id':'c'*32},409)]:
+        body = ai_api.WinnerRunRequest(**(offer | {'confirmed':True} | changes))
+        with pytest.raises(HTTPException) as error:
+            asyncio.run(ai_api.migration_run(conversation,body,session))
+        assert error.value.status_code == status
+    caps._to_thread_uncancellable.assert_not_called()
+    response = asyncio.run(ai_api.migration_run(conversation,ai_api.WinnerRunRequest(**offer,confirmed=True),session))
+    caps._owned_proposal.assert_awaited_once_with(ai_api._owner(session),offer['proposal_id'])
+    assert response.headers['cache-control'] == 'no-store'
+    caps._to_thread_uncancellable.assert_awaited_once()

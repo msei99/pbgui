@@ -25,6 +25,13 @@ _OPENCODE_GO_REFERRAL_URL = "https://opencode.ai/go?ref=XPFTXPFZVF"
 router = APIRouter()
 
 
+@router.post("/migration-request")
+async def migration_request(body: dict, session: SessionToken = Depends(require_auth)):
+    """Bind browser choices to the authenticated owner before opening a new chat."""
+    from ai_migration import register
+    return _json(register(get_ai_capability_service(), _owner(session), body))
+
+
 @router.get("/providers/opencode-go/subscribe")
 def open_opencode_go_subscription(
     session: SessionToken = Depends(require_auth),
@@ -497,6 +504,39 @@ async def get_conversation(
         raise _provider_error("get_conversation", exc) from exc
 
 
+class WinnerRunRequest(BaseModel):
+    """Bind explicit user intent to the exact winner displayed in the report."""
+
+    model_config = ConfigDict(extra="forbid")
+    proposal_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    winner: str = Field(min_length=1, max_length=256)
+    confirmed: StrictBool
+
+
+@router.post("/conversations/{conversation_id}/migration-run")
+async def migration_run(conversation_id: str, body: WinnerRunRequest,
+                        session: SessionToken = Depends(require_auth)):
+    """Save a disabled migration winner, never activate or replace an instance."""
+    from ai_strategy_study import create_winner_run
+
+    if not body.confirmed:
+        raise HTTPException(422, "Explicit confirmation required")
+    owner = _owner(session)
+    service = get_ai_capability_service()
+    try:
+        conversation = await get_ai_chat_service().get_conversation(owner, conversation_id)
+        offer = (conversation.get("migration_chart") or {}).get("run_offer") or {}
+        if offer.get("proposal_id") != body.proposal_id or offer.get("winner") != body.winner:
+            raise HTTPException(409, "The migration report changed or is no longer available")
+        proposal = await service._owned_proposal(owner, body.proposal_id)
+        return _json(await service._to_thread_uncancellable(
+            create_winner_run, service, proposal, conversation_id, body.winner))
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise _provider_error("migration_run", exc) from exc
+
+
 class JevPreviewRequest(BaseModel):
     """Explicit message, connection and model for one PBGui data-transfer preview."""
 
@@ -770,7 +810,7 @@ async def approve_proposal(
             if watch:
                 try:
                     registered = await chat_service.watch_jobs(_owner(session), body.conversation_id, proposal_id, watch)
-                    if not registered or watch["kind"] == "baseline":
+                    if not registered or watch["kind"] in ("baseline", "strategy_study"):
                         result = dict(result, continuation={"status": "watching" if registered else "registered"})
                         return _json(result)
                 except Exception as exc:
@@ -803,6 +843,12 @@ async def approve_proposal(
                     "The native PB9 optimizer config is saved. Continue the user's requested PB9 workflow; "
                     "prepare the separately reviewed Vast proposal if requested. Config approval does not "
                     "authorize queueing, job execution, a paid rental or changes to shared rental settings."
+                )
+            elif result.get('kind') == 'strategy_study':
+                continuation_guidance = (
+                    "Automatic study monitoring is unavailable. Only the first round was queued. "
+                    "Read get_pb9_strategy_study with the proposal_id. Explain that later rounds and automatic "
+                    "saves require monitoring. Do not submit additional jobs."
                 )
             elif result.get('kind') == 'training_baseline':
                 continuation_guidance = (

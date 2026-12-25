@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import balance_snapshots
 import json
 import os
 import shlex
@@ -142,6 +143,7 @@ SYNC_OVERLAP_MS = 5 * 60 * 1000
 
 
 MAIN_SCHEMA: tuple[str, ...] = (
+    balance_snapshots.SCHEMA,
     """CREATE TABLE IF NOT EXISTS history (
             id INTEGER PRIMARY KEY,
             symbol TEXT NOT NULL,
@@ -874,7 +876,9 @@ finally:
 """.strip()
 
 
-_REMOTE_SYNC_APPLY_SCRIPT = r"""
+_REMOTE_SYNC_APPLY_SCRIPT = (
+    f"snapshot_schema = {balance_snapshots.SCHEMA!r}\ncapture = {balance_snapshots.CAPTURE!r}\n"
+    + r"""
 import json, pathlib, sqlite3, sys
 db_name, table, user_col, mode, users_raw, payload_path = sys.argv[1:7]
 users = json.loads(users_raw)
@@ -895,6 +899,36 @@ try:
         print(json.dumps({'fetched': len(source_rows), 'inserted': 0, 'skipped': len(source_rows), 'deleted': 0}))
         sys.exit(0)
     deleted = 0
+    if db_name == 'pbgui.db' and table == 'balances' and mode == 'state':
+        if not {'user','timestamp','balance'}.issubset(columns):
+            raise ValueError('Balance sync payload is missing required columns')
+        conn.execute('BEGIN IMMEDIATE')
+        conn.execute(snapshot_schema)
+        selected = set(users)
+        seen = set()
+        inserted = 0
+        for user in selected:
+            conn.execute(capture, (user,))
+        for row in source_rows:
+            values = dict(zip(source_columns, row))
+            user = values['user']
+            if user not in selected:
+                continue
+            seen.add(user)
+            stamp = values['timestamp']
+            if conn.execute('SELECT 1 FROM balances WHERE user=? AND timestamp>=?', (user, stamp)).fetchone():
+                continue
+            args = (stamp, values['balance'], user)
+            if not conn.execute('UPDATE balances SET timestamp=?,balance=? WHERE user=?', args).rowcount:
+                conn.execute('INSERT INTO balances(timestamp,balance,user) VALUES(?,?,?)', args)
+            conn.execute(capture, (user,))
+            inserted += 1
+        for user in selected - seen:
+            deleted += conn.execute('DELETE FROM balances WHERE user=?', (user,)).rowcount
+        conn.commit()
+        print(json.dumps(dict(fetched=len(source_rows), inserted=inserted,
+                              skipped=len(source_rows)-inserted, deleted=deleted)))
+        sys.exit(0)
     if mode == 'state' and users:
         placeholders = ','.join('?' for _ in users)
         cur = conn.execute(f'DELETE FROM "{table}" WHERE "{user_col}" IN ({placeholders})', users)
@@ -915,6 +949,7 @@ try:
 finally:
     conn.close()
 """.strip()
+)
 
 
 _REMOTE_SYNC_STATS_SCRIPT = r"""
@@ -1934,7 +1969,11 @@ def _apply_balance_state_rows(
     """Refresh selected balances without replacing existing SQLite rowids."""
     if not {"user", "timestamp", "balance"}.issubset(source_columns):
         raise ValueError("Balance sync payload is missing required columns")
+    conn.execute("BEGIN IMMEDIATE")
     selected = set(users)
+    for selected_user in selected:
+        conn.execute(balance_snapshots.CAPTURE, (selected_user,))
+    updated = set()
     source_users: set[str] = set()
     applied = 0
     skipped = 0
@@ -1945,6 +1984,10 @@ def _apply_balance_state_rows(
             skipped += 1
             continue
         source_users.add(user)
+        if conn.execute("SELECT 1 FROM balances WHERE user=? AND timestamp>=? LIMIT 1",
+                        (user, values["timestamp"])).fetchone():
+            skipped += 1
+            continue
         cursor = conn.execute(
             'UPDATE balances SET timestamp = ?, balance = ? WHERE user = ?',
             (values["timestamp"], values["balance"], user),
@@ -1960,6 +2003,8 @@ def _apply_balance_state_rows(
                 '(SELECT MAX(id) FROM balances WHERE user = ?)',
                 (user, user),
             )
+        conn.execute(balance_snapshots.CAPTURE, (user,))
+        updated.add(user)
         applied += 1
     if source_users:
         cursor = conn.execute(
@@ -1978,7 +2023,7 @@ def _apply_balance_state_rows(
         "inserted": applied,
         "skipped": skipped,
         "deleted": int(cursor.rowcount or 0),
-        "inserted_users": sorted(source_users),
+        "inserted_users": sorted(updated),
     }
 
 

@@ -845,7 +845,10 @@ def test_deadline_route_requires_explicit_valid_request(client, monkeypatch):
     assert response.status_code == 202
     assert calls == [('a'*32, 8000, 60)]
     assert http.post('/api/vast/queue/deadline', json=dict(worker_id='a'*32, expected_deadline=8000, minutes=0)).status_code == 422
-    assert http.post('/api/vast/queue/deadline', json=dict(worker_id='a'*32, expected_deadline=8000, minutes=1441)).status_code == 422
+    # The worker guard applies image-specific time limits after request validation.
+    assert http.post('/api/vast/queue/deadline', json=dict(worker_id='a'*32, expected_deadline=8000, minutes=1441)).status_code == 202
+    assert calls[-1] == ('a'*32, 8000, 1441)
+    assert http.post('/api/vast/queue/deadline', json=dict(worker_id='a'*32, expected_deadline=8000, minutes=2**53)).status_code == 422
 
 
 @pytest.mark.parametrize('modern', [False, True])

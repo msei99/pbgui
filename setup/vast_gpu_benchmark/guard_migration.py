@@ -46,14 +46,25 @@ def guard_state(root, request):
     renewal = request.get('renewal_id')
     if renewal is not None:
         started, target = request.get('renewal_started_at'), request.get('renewal_deadline')
+        hours = request.get('renewal_hours', 24)
+        if type(hours) not in (int, float) or not math.isfinite(hours) or hours < .25:
+            raise ValueError('Invalid renewed guard duration')
+        if 'renewal_hours' in request:
+            budget, reserve, rate = (request.get('renewal_' + key) for key in ('budget', 'reserve', 'rate'))
+            if (any(type(value) not in (int, float) or not math.isfinite(value)
+                    for value in (budget, reserve, rate, target, started, hard))
+                    or not .05 <= reserve < budget <= 100 or rate <= 0
+                    or (target - started) / 3600 * rate + reserve > budget + 1e-9
+                    or (hard - started) / 3600 * rate + .05 > 100 + 1e-9):
+                raise ValueError('Renewed guard exceeds its budget')
         if (not re.fullmatch(r'[a-f0-9]{32}', str(renewal))
                 or any(type(value) not in (int, float) or not math.isfinite(value)
                        for value in (started, target, hard, deadline, maximum))
-                or not 0 < started <= time.time() + 5 or not started + 900 <= target <= started + 86400
-                or hard != target):
+                or not 0 < started <= time.time() + 5 or not started + 900 <= target <= started + hours * 3600
+                or hard < target or ('renewal_hours' not in request and hard != target)):
             raise ValueError('Invalid renewed guard limits')
         if state.get('renewal_id') == renewal:
-            if deadline != target or maximum != target or state.get('hard_deadline') != target:
+            if deadline != target or maximum != target or state.get('hard_deadline') != hard:
                 raise ValueError('Renewed guard limits changed')
         elif deadline != request['expected'] or not time.time() + 600 < deadline <= maximum:
             raise ValueError('Old guard deadline changed or renewal window is too short')
@@ -164,7 +175,7 @@ def migrate(root, request):
             next_state = state
             if renewal is not None:
                 target = request['renewal_deadline']
-                next_state = dict(state, deadline=target, max_deadline=target, hard_deadline=target,
+                next_state = dict(state, deadline=target, max_deadline=target, hard_deadline=request['hard_deadline'],
                                   renewal_id=renewal, request_id=renewal, rejected_request_id=None)
                 publish(root / 'guard.json', next_state)
             env.update(PBGUI_WORKDIR=str(root), PBGUI_DEADLINE=str(next_state['deadline']),

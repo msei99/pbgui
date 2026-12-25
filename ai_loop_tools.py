@@ -82,13 +82,12 @@ class AILoopTools:
         from api import loop_optimizer_v8, loop_optimizer_v9
         return loop_optimizer_v9 if self.profile.native else loop_optimizer_v8
 
-    @staticmethod
-    def _rental():
+    def _rental(self):
         """Read only typed non-secret rental preferences from the shared queue."""
-        from api.vast import RentalPreferences
+        from api.vast import rental_preferences_for
         from vast_queue import CloudQueue
         queue = CloudQueue()
-        return queue, RentalPreferences.model_validate(queue.read().get('gpu_preferences') or {})
+        return queue, rental_preferences_for('pb9' if self.profile.native else 'pb8').from_queue(queue.read())
 
     async def read_vast(self, owner, conversation_id, args):
         """Expose current GPU requirements, rental limits and their editable schema."""
@@ -823,7 +822,6 @@ class AILoopTools:
 
     def _prepare_vast(self, args):
         """Validate every requested rental field without applying or authorizing it."""
-        from api.vast import RentalPreferences
         _, current = self._rental()
         before = current.model_dump()
         if args.get('settings_digest') != self.caps._digest(before):
@@ -831,7 +829,7 @@ class AILoopTools:
         patch = args.get('settings')
         if not isinstance(patch, dict) or not patch:
             raise ValueError('Specify at least one Vast.ai preference')
-        after = RentalPreferences.model_validate({**before, **patch}).model_dump()
+        after = type(current).model_validate({**before, **patch}).model_dump()
         after['gpu_name'] = after['gpu_name'].strip()
         payload = {'before': before, 'after': after}
         preview = {'action': VAST_ACTION, 'name': 'Shared Vast.ai rental preferences',
@@ -876,7 +874,7 @@ class AILoopTools:
                 return {'status': 'executed', 'action': VAST_ACTION, 'settings': payload['after']}
             if current.model_dump() != payload['before']:
                 raise ValueError('Vast.ai preferences changed since review; request a new proposal')
-            _apply_gpu_preferences(queue, payload['after'])
+            _apply_gpu_preferences(queue, payload['after'], runtime='pb9' if self.profile.native else 'pb8')
         return {'status': 'executed', 'action': VAST_ACTION, 'settings': payload['after']}
 
 

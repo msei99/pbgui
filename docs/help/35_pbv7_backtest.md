@@ -1,5 +1,15 @@
 # PBv7 Backtest
 
+## AI Migration
+
+**Backtest exchanges** lets you select multiple exchanges. With no explicit selection, Run uses the account exchange and Results uses the selected result. Each selected exchange gets a fresh original and every variant over its own full local history. Two exchanges and ten variants mean up to 22 backtests under one approval. A variant only ranks after all comparisons finish. The lowest average matching score wins, with equal weight per exchange. Chat shows that same winner against each original. Saved configs use the first selected exchange for backtest settings. The live account stays unchanged.
+
+Select a single result in **Results** and choose **AI Migration**. PB7 can target PB8 or PB9. PB8 can target PB9. PB7 uses the official PB8 converter first. Resolve any manual review items such as HSL before continuing. Choose a standalone source with one exchange and no coin overrides.
+
+Select the model in PBGui AI first. **Review in AI chat** opens a new chat. One approval covers one PB8 validation test or up to 20 PB9 variants per exchange and up to three new configs. Claude Agent can refine PB9 variants between rounds. Other providers default to one variant. Trailing grid sources also support automatic interpolation without Claude. A variant with unusable equity or too few matching days on any exchange cannot win. Other valid variants remain eligible. A study expires after seven days without progress. Fresh backtests use the configured fee overrides or exchange defaults. Only comparisons with a stored PB7 result infer fees from its fills. Unattended testing requires autostart in each participating local queue. The chat shows equity indexed to 100 and the closest match. Search for `_AI_` in the target version’s Results.
+
+Resizable tables initially fit their headers and contents. Scroll horizontally to reach further columns. Drag the right edge of a column header to set a custom width. PBGui remembers the width for that table in this browser. Double-click the edge or press Enter on the separator to fit the header and visible contents. With the separator focused, use Left or Right for 10 pixels, Shift with an arrow for one pixel, or Home to reset.
+
 Open **Results → Filters** for numeric AND conditions (**Add metric filter**), result-time presets/custom dates and name/path-based result scopes. Click a filter chip to remove it or **+N more** to see all rules. Conditions use the raw table values, including Gain factors and drawdown fractions. Empty thresholds are ignored; missing metrics are excluded by active numeric conditions. Filters survive tab reloads; **Reset filters** clears them without changing the selected PB version. Selection, comparison and archive export use visible rows. See [Result filters](54_pbv9_backtest.md#result-filters) for the shared controls and date semantics.
 
 If the configured PB7 runtime or its Rust extension is missing, settings requests return an HTTP 503 configuration error with the missing dependency in the details. Repair the configured PB7 installation before retrying.
@@ -172,6 +182,8 @@ The queue settings dialog also includes `Use PBGui Market Data`. When that setti
 ---
 
 ## Results panel
+
+Without an open chart, the results list uses the available height. Scroll horizontally at the bottom of the visible list to reach **Actions** from any row.
 
 Browse all completed backtest results.
 
@@ -366,3 +378,11 @@ In the visual scenario editor, zoom stays within the configured dates. A success
 The Results view keeps matching rows and the selected config filter visible while reloading. If an initial result request fails or times out, the list shows the error instead of remaining on “Loading results…”. Large config-filter lists are updated together without changing the available results or sorting.
 
 Archive Setup keeps stored tokens server-side. An empty token input retains the saved token; **Clear stored token** removes it explicitly. Native PB9 archive rows use their own result reader and queue; **Retest & Replace** and daily/weekly **Retest Schedules** also support native PB9 results. Enable native PB9 Autostart for unattended execution.
+
+## Compare live accounts with backtests
+
+Select one or more rows in **Results**, open **Compare** and choose up to six Dashboard accounts under **Live account**. Remove an account with **×**. Removing the last account restores balance and equity traces. Reloading the same comparison retains the selection and scaling. Changing the backtests or their order clears the live accounts. AI migrations open with balance and equity only.
+
+The chart shows each backtest’s full daily balance history and the available live history within that range, excluding the unfinished live day. Only the table and daily differences use shared UTC closes. **Normalize to first backtest** aligns the curves at the first shared close. The table shows return, maximum drawdown across daily closes and geometric daily return. **Δ** measures the difference from the first live account in percentage points. Hover for each individual day's difference.
+
+PBGui keeps the last balance reported by PBData per account and UTC hour. Returns compound realized income between observations. **Unexplained net** sums observed changes that booked income cannot explain. These may be deposits, withdrawals, transfers or missing records. A dash means no measurement was possible. **Estimated days** counts days with incomplete coverage. Before the first observation PBGui estimates balances backwards from the earliest available snapshot. Cash flows can distort those estimates. Turning normalization off shows raw balances including cash movements. Metrics remain adjusted. Drawdown excludes unrealized losses and intraday dips.

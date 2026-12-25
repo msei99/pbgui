@@ -2,9 +2,16 @@
 
 SERVICE = "VastRunner"
 
-# Populate only after building, verifying and publishing the candidate image.
-# An unpublished source change must never imply support in an existing image.
-PUBLISHED_WORKER_CAPABILITIES: dict[str, frozenset[str]] = {}
+# Verified offline against the published CUDA Growth image (guard protocol 3).
+# Pin the digest independently so a future image must pass its own guard check.
+PUBLISHED_WORKER_CAPABILITIES: dict[str, frozenset[str]] = {
+    'ghcr.io/msei99/pbgui-pb9-worker@sha256:a96a0c9d61a64bdbe7b86efdee14a8ea5761e265a56f5e0c0ba66233a5daa441':
+        frozenset({'multi_day'}),
+    'ghcr.io/msei99/pbgui-pb9-worker@sha256:66d91fcc830f35dd966cfb814b5186ff3cef39623a2ab7226598380ca2ecb43f':
+        frozenset({'multi_day'}),
+    'ghcr.io/msei99/pbgui-pb9-worker@sha256:c548499b9e10a8be341bfe13157aadac0661b3845a38c545e6bc7b227af09af3':
+        frozenset({'multi_day'}),
+}
 
 
 def supports(image: str, feature: str) -> bool:
@@ -12,7 +19,12 @@ def supports(image: str, feature: str) -> bool:
     return feature in PUBLISHED_WORKER_CAPABILITIES.get(image, frozenset())
 
 
-def maximum_rental_hours() -> float | None:
+def multi_day_guard(intent: dict) -> bool:
+    """Only new leases launched with a budget-bound guard can cross 24 hours."""
+    return intent.get('multi_day_guard') is True and supports(intent.get('image', ''), 'multi_day')
+
+
+def maximum_rental_hours(runtime: str = 'pb8') -> float | None:
     """Expose the active published image's duration limit; None means budget-bound."""
-    from vast_jobs import IMAGE
-    return None if supports(IMAGE, 'multi_day') else 24
+    from vast_worker_profiles import worker_profile
+    return None if supports(worker_profile(runtime).image, 'multi_day') else 24

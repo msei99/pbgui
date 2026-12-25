@@ -13,12 +13,12 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from functools import lru_cache
 from pathlib import Path
 from threading import RLock
-from typing import Annotated, Literal
+from typing import ClassVar, Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import HTMLResponse, RedirectResponse
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationInfo, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator
 
 from api.auth import SessionToken, require_auth
 from api.page_templates import render_page_urls
@@ -291,20 +291,23 @@ class GpuPreferences(BaseModel):
     verified_only: bool = True
 
 
-def validate_rental_hours(hours: float, info: ValidationInfo) -> float:
-    """Reject unsupported new authorizations while keeping stored settings editable."""
-    maximum = maximum_rental_hours()
-    if maximum is not None and hours > maximum and not (info.context or {}).get('stored_preferences'):
-        raise ValueError(f'The active worker image supports at most {maximum:g} rental hours')
-    return hours
+class RentalWindow(BaseModel):
+    """Bind duration validation to the server route, never a client-supplied runtime."""
+    rental_runtime: ClassVar[str] = 'pb8'
+
+    @field_validator('hours', check_fields=False)
+    @classmethod
+    def validate_rental_hours(cls, hours: float, info: ValidationInfo) -> float:
+        """Keep pre-existing settings readable even on unsupported images."""
+        maximum = maximum_rental_hours(cls.rental_runtime)
+        if maximum is not None and hours > maximum and not (info.context or {}).get('stored_preferences'):
+            raise ValueError(f'The active worker image supports at most {maximum:g} rental hours')
+        return hours
 
 
-RentalHours = Annotated[float, AfterValidator(validate_rental_hours)]
-
-
-class RentalPreferences(GpuPreferences):
+class RentalPreferences(GpuPreferences, RentalWindow):
     """Persist the shared rental limits alongside marketplace requirements."""
-    hours: RentalHours = Field(default=1, ge=.25, allow_inf_nan=False)
+    hours: float = Field(default=1, ge=.25, allow_inf_nan=False)
     budget: float = Field(default=1, ge=.1, le=100)
     idle_seconds: int = Field(default=-1, ge=-1, strict=True)
     offline_action: Literal['wait', 'stop', 'replace'] = 'wait'
@@ -315,6 +318,30 @@ class RentalPreferences(GpuPreferences):
     convergence_min_exact: int = Field(default=512, ge=256, le=10_000_000)
     convergence_patience: int = Field(default=512, ge=128, le=10_000_000)
     convergence_tolerance_pct: float = Field(default=0.25, gt=0, le=10)
+
+    @classmethod
+    def from_queue(cls, state: dict, *, display_only=False):
+        """Validate effective settings before authorizing or replacing a worker."""
+        return cls.model_validate(cls.stored(state), context={'stored_preferences': display_only})
+
+    @classmethod
+    def stored(cls, state: dict) -> dict:
+        """Keep saved durations per generation while sharing marketplace settings."""
+        values = dict(state.get('gpu_preferences') or {})
+        hours = state.get('rental_hours_by_runtime') or {}
+        if values and cls.rental_runtime in hours:
+            values['hours'] = hours[cls.rental_runtime]
+        return values
+
+
+class NativeRentalPreferences(RentalPreferences):
+    """Use the published PB9 worker for native rental preferences."""
+    rental_runtime = 'pb9'
+
+
+def rental_preferences_for(runtime: str):
+    """Choose the validation model from the owning optimizer generation."""
+    return NativeRentalPreferences if runtime == 'pb9' else RentalPreferences
 
 
 class CalibrationOfferRequest(BaseModel):
@@ -337,20 +364,20 @@ class GpuRecommendationRequest(BaseModel):
     offer: CalibrationOfferRequest | None = None
 
 
-class CalibrationStartRequest(BaseModel):
+class CalibrationStartRequest(RentalWindow):
     """Bind paid calibration consent to PBGui's canonical workload and exact offer."""
     model_config = ConfigDict(extra='forbid')
     offer: CalibrationOfferRequest
-    hours: RentalHours = Field(ge=.25, allow_inf_nan=False)
+    hours: float = Field(ge=.25, allow_inf_nan=False)
     budget: float = Field(ge=.1, le=100, allow_inf_nan=False)
     allow_32768: bool = False
     accept_rental_and_cleanup: bool = False
 
-class ConfigurableCalibrationRequest(BaseModel):
+class ConfigurableCalibrationRequest(RentalWindow):
     """Authorize one explicit paid preset or immutable queued-job measurement."""
     model_config = ConfigDict(extra='forbid')
     offer: CalibrationOfferRequest
-    hours: RentalHours = Field(ge=.75, allow_inf_nan=False)
+    hours: float = Field(ge=.75, allow_inf_nan=False)
     budget: float = Field(ge=.1, le=100, allow_inf_nan=False)
     preset: Literal['small', 'medium', 'large'] = 'small'
     source_job_id: str | None = None
@@ -373,11 +400,11 @@ class ConfigurableCalibrationRequest(BaseModel):
             raise ValueError('Invalid source queue item ID') from exc
 
 
-class CalibrationWatchRequest(BaseModel):
+class CalibrationWatchRequest(RentalWindow):
     """Authorize one future paid test for frozen requirements until cancellation."""
     model_config = ConfigDict(extra='forbid')
     preferences: GpuPreferences
-    hours: RentalHours = Field(ge=.75, allow_inf_nan=False)
+    hours: float = Field(ge=.75, allow_inf_nan=False)
     budget: float = Field(ge=.1, le=100, allow_inf_nan=False)
     accept_rental_and_cleanup: bool = False
 
@@ -411,7 +438,7 @@ class RentalGpuProfile(BaseModel):
     max_dispatch_candidate_bars: int = Field(ge=1, le=1_000_000_000_000, strict=True)
 
 
-class StartJobRequest(BaseModel):
+class StartJobRequest(RentalWindow):
     """Bind rental consent to a requirement snapshot and bounded spending policy."""
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
     preferences: GpuPreferences | None = None
@@ -420,7 +447,7 @@ class StartJobRequest(BaseModel):
     gpu_profile_override: RentalGpuProfile | None = None
     gpu_job_profile_overrides: dict[str, RentalGpuProfile] = Field(default_factory=dict)
     offer_id: int | None = Field(default=None, gt=0)
-    hours: RentalHours = Field(default=1, ge=.25, allow_inf_nan=False)
+    hours: float = Field(default=1, ge=.25, allow_inf_nan=False)
     budget: float = Field(default=1, ge=.1, le=100)
     accept_rental_and_cleanup: bool = False
     idle_seconds: int = Field(default=-1, ge=-1, strict=True)
@@ -446,7 +473,7 @@ def _gpu_preferences(response: Response, session=None, *, runtime='pb8') -> dict
     response.headers["Cache-Control"] = "no-store"
     try:
         state = CloudQueue().read()
-        return RentalPreferences.model_validate({**state.get("gpu_preferences", {}),
+        return rental_preferences_for(runtime).model_validate({**rental_preferences_for(runtime).stored(state),
                                                 **cloud_preferences(state, runtime)},
                                                context={'stored_preferences': True}).model_dump()
     except VastError as exc:
@@ -489,8 +516,8 @@ def _patch_gpu_preferences(body: RentalPreferences, session=None, *, runtime='pb
         ensure_private_directory(queue.root)
         with advisory_file_lock(queue.root / '.queue-lock'):
             state = queue.read()
-            stored = {**state.get('gpu_preferences', {}), **cloud_preferences(state, runtime)}
-            values = RentalPreferences.model_validate({**stored, **body.model_dump(exclude_unset=True)}).model_dump()
+            stored = {**rental_preferences_for(runtime).stored(state), **cloud_preferences(state, runtime)}
+            values = rental_preferences_for(runtime).model_validate({**stored, **body.model_dump(exclude_unset=True)}).model_dump()
             values['gpu_name'] = values['gpu_name'].strip()
             _apply_gpu_preferences(queue, values, runtime=runtime)
         return values
@@ -507,7 +534,14 @@ def _apply_gpu_preferences(queue: CloudQueue, values: dict, *, runtime='pb8') ->
     with advisory_file_lock(queue.root / '.queue-lock'):
         state = queue.read()
         previous = state.get('gpu_preferences', {})
-        updates = {}
+        hours = dict(state.get('rental_hours_by_runtime') or {})
+        other = 'pb8' if runtime == 'pb9' else 'pb9'
+        prior = previous.get('hours', 1)
+        if other == 'pb8' and prior > 24:
+            prior = 1
+        hours.setdefault(other, prior)
+        hours[runtime] = values['hours']
+        updates = {'rental_hours_by_runtime': hours}
         if runtime == 'pb9':
             from optimize_convergence import DEFAULTS
             updates['pb9_convergence_preferences'] = {key: values[key] for key in DEFAULTS}
@@ -515,7 +549,7 @@ def _apply_gpu_preferences(queue: CloudQueue, values: dict, *, runtime='pb8') ->
         was_automatic = previous.get('auto_rent') is True
         if values.get('auto_rent'):
             from vast_pool import authorize_pool
-            authorize_pool(queue, values, resume=not was_automatic)
+            authorize_pool(queue, values, resume=not was_automatic, **({'runtime': 'pb9'} if runtime == 'pb9' else {}))
         elif was_automatic or state.get('pool_enabled') or state.get('pool_authorization'):
             queue.update(pool_enabled=False, paused=True, pool_authorization=None, pool_error=None)
         queue.update(gpu_preferences=values, **updates)
@@ -557,10 +591,15 @@ def fragment(session: SessionToken = Depends(require_auth)):
 @router.get("/settings")
 def settings(response: Response, session: SessionToken = Depends(require_auth)) -> dict:
     """Expose flags and the explicit account-registration referral link."""
+    return _settings(response, session)
+
+
+def _settings(response: Response, session=None, *, runtime='pb8') -> dict:
+    """Use the worker of the authenticated route for the browser's input limit."""
     response.headers["Cache-Control"] = "no-store"
     try:
         return {**VastCredentialStore().metadata(), "referral_url": REFERRAL_URL,
-                "maximum_rental_hours": maximum_rental_hours()}
+                "maximum_rental_hours": maximum_rental_hours(runtime)}
     except VastError as exc:
         raise _error(exc) from None
 
@@ -1630,9 +1669,9 @@ def _start_queue(body:StartJobRequest,session=None,*,runtime='pb8')->dict:
             raise VastError('GPU rental overrides require an explicitly selected manual rental', 422)
         _reconcile_pool_consent(queue)
         if body.use_saved_settings and not body.rent_only:
-            stored = queue.read().get('gpu_preferences', {})
+            stored = rental_preferences_for(runtime).stored(queue.read())
             try:
-                saved = RentalPreferences.model_validate(stored)
+                saved = rental_preferences_for(runtime).model_validate(stored)
             except ValueError:
                 raise VastError('Save valid GPU requirements and rental limits in Settings', 422) from None
             if saved.auto_rent:
@@ -1653,14 +1692,14 @@ def _start_queue(body:StartJobRequest,session=None,*,runtime='pb8')->dict:
                 queue.action('resume')
             return current
         if body.use_saved_settings:
-            stored = queue.read().get('gpu_preferences')
+            stored = rental_preferences_for(runtime).stored(queue.read())
             if not stored:
                 raise VastError('Save GPU requirements and rental limits in Settings first', 422)
             try:
-                saved = RentalPreferences.model_validate(stored)
+                saved = rental_preferences_for(runtime).model_validate(stored)
             except ValueError:
                 raise VastError('Save valid GPU requirements and rental limits in Settings', 422) from None
-            body = StartJobRequest(preferences=GpuPreferences.model_validate(saved.model_dump(include=set(GpuPreferences.model_fields))),
+            body = type(body)(preferences=GpuPreferences.model_validate(saved.model_dump(include=set(GpuPreferences.model_fields))),
                                    hours=saved.hours, budget=saved.budget, idle_seconds=saved.idle_seconds,
                                    accept_rental_and_cleanup=True, rent_only=body.rent_only, offer_id=body.offer_id,
                                    gpu_profile_override=body.gpu_profile_override,
@@ -1772,7 +1811,7 @@ class DeadlineRequest(BaseModel):
     model_config = ConfigDict(extra='forbid')
     worker_id: str
     expected_deadline: float = Field(allow_inf_nan=False)
-    minutes: int = Field(strict=True, ge=-1440, le=1440)
+    minutes: int = Field(strict=True, ge=-(2**53 - 1), le=2**53 - 1)
 
     @field_validator('minutes')
     @classmethod

@@ -149,7 +149,8 @@ def collection_reason(store, state, *, cache=None, ignore_quota=False):
         return 'Restart the Vast run supervisor to enable safe Pareto collection'
     if owner.get('rental_state') != 'active' or state.get('rental_state') not in {'none', 'active'}:
         return 'The job instance is no longer available; previous results are retained'
-    if not ignore_quota and int(state.get('downloaded_bytes', 0)) >= 1024**3:
+    from vast_live_pareto import eligible
+    if not ignore_quota and int(state.get('downloaded_bytes', 0)) >= 1024**3 and not eligible(state):
         return 'Partial transfer allowance reached; final collection reserve retained'
     for identifier in {state['id'], owner['id']}:
         control = store.read(identifier, 'control.json')
@@ -266,6 +267,9 @@ def collect_results(store, identifier):
                         # Only a bounded filename listing, never remote JSON reads.
                         files = connection.pareto_file_count(timeout=remaining())
                         deadline = started + _collection_seconds(store, identifier, pareto_file_count=files)
+                    from vast_live_pareto import eligible, sync
+                    if eligible(state):
+                        return sync(connection, remaining)
                     connection.collect(False, timeout=remaining())
                 # Only local work remains. Acquire State before publication so
                 # its matching metadata cannot encounter an unbounded wait after

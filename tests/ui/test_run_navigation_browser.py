@@ -509,3 +509,53 @@ def test_run_pending_action_preserves_later_dialog_and_navigation(run_browser, v
     page.keyboard.press('Escape')
     assert len(state.writes) == 1
     assert not state.errors
+
+
+@pytest.mark.parametrize('version,target', [('v7','v8'), ('v7','v9'), ('v8','v9')])
+def test_run_ai_migration(run_browser, version, target):
+    """Route a real Run row to an isolated review without sending its path to AI."""
+    page = run_browser.page
+    open_run(run_browser, version)
+    requests = []
+
+    def respond(route):
+        """Record only the GUI request."""
+        requests.append(route.request.post_data_json)
+        route.fulfill(json={'request_id':'a'*32})
+
+    page.route('**/api/ai/migration-request', respond)
+    page.evaluate("""() => {
+        const select = async () => ({provider:'claude-code',model:'fixture'});
+        window.PBGuiAI = {ensureSelection:select,getSelection:select,isBusy:()=>false,
+                          sendLoopPrompt:async text=>{window.sentMigration=text;}};
+    }""")
+    page.locator('[data-ai-migration="gui-442-live"]').click()
+    dialog = page.locator('dialog.ai-migration')
+    dialog.locator('select[name=target]').select_option(target)
+    assert dialog.locator('[data-exchange=""]').get_attribute('aria-pressed') == 'true'
+    dialog.locator('[data-exchange=bybit]').click()
+    dialog.locator('[data-exchange=binance]').click()
+    expect(dialog.locator('.description')).to_contain_text('4 local backtests' if target=='v8' else '42 local backtests')
+    if target == 'v9':
+        limit = dialog.locator('input[name=limit]')
+        save = dialog.locator('input[name=save]')
+        limit.fill('1')
+        limit.fill('15')
+        limit.blur()
+        assert save.input_value() == '3'
+        save.fill('2')
+        limit.fill('1')
+        limit.blur()
+        assert save.input_value() == '1'
+        limit.fill('20')
+        limit.blur()
+        assert save.input_value() == '2'
+        save.fill('3')
+    dialog.locator('select[name=output]').select_option('run')
+    dialog.locator('button[type=submit]').click()
+    page.wait_for_function('!!window.sentMigration')
+    assert requests == [dict(source='gui-442-live',version=version,target=target,run=True,create_run=True,exchanges=['bybit','binance'],
+                             max_backtests=1 if target=='v8' else 20,save_top=1 if target=='v8' else 3,
+                             focus_days=60,instructions='')]
+    assert 'gui-442-live' not in page.evaluate('window.sentMigration')
+    assert not run_browser.errors

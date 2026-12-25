@@ -1,14 +1,22 @@
 # Vast.ai GPU queue
 
+PB8 and PB9 save rental hours separately. Budget and GPU requirements remain shared. Check the duration on each page before starting a rental.
+
 **GPU Performance Comparison** opens above the GPU cards when multiple PB9 rentals are active. Sort by a heading, choose **Columns** or mark a reference with the star to compare speed, hourly price and candidates per dollar. Rankings require matching verified inputs and worker versions. **Performance History** compares filtered runs on the current page. Older records may lack block data.
 
 Under **Columns**, **Power Limit** compares the configured wattage with the NVIDIA desktop reference for RTX 3060, 3090, 4060 Ti, 5060 Ti and 5080. An asterisk marks a board default used instead. **Power Limit %** shows a power budget, not relative speed. Green means at least 100%, amber 85–99.9%, red below 85%. **Average Power**, **Peak Power**, **GPU Clock** and **Memory Clock** use available optimization samples. **Temperature** is the latest reading. **Throttling** retains power and thermal limits observed by the driver during the run. Short events between samples can be missed. A dash means unavailable. Supervisors started before this update only supply power data from the time recording starts. These columns do not affect rentals.
 
 **Avg/min** uses finished candidates and their combined block time. **Last/min** covers the latest completed block. **Batch** is the latest replay size. Hover over a history bar or focus it to inspect a block.
 
+New PB9 rentals use official Passivbot `ec674b995` with upstream CUDA tuning and pymoo 0.6.2. Select **Recommended** in PB9 Versions to match this worker.
+
 The current PB9 cloud worker can adjust automatic CUDA batches in **max** mode after one full warm replay of at least three seconds when the optimizer can expand its cohorts. Growth doubles below 4,096 and adds up to 2,048 thereafter. If 8,192 fails to improve on 6,144 by at least 3%, PB9 can try 7,168 after cooldown. Manual batches and existing rentals keep their respective settings.
 
-**Last PB9 event** shows the most recent auto-tuning log entry across scenarios. **Trial** tests a size, **Accepted** adopts it and **Retained** keeps the previous size. PB9 may continue tuning after any decision. A dash means no event was recorded.
+The workload groups share column widths and scroll together. Rankings and reference differences stay within each group.
+
+**Valid / checked** counts completed evaluations that passed all configured PB9 limits without liquidation, including repeated results and those outside the Pareto front. The second number is the total in the same verified snapshot. It can lag behind **Completed**. A zero means no matches in those records. A dash means no verified count is available yet.
+
+**Last PB9 event** shows the latest auto-tuning entry across scenarios. **Trial** tests a size, **Accepted** adopts it and **Retained** keeps the previous size. PB9 may continue tuning after any decision. Before the first entry you see the last reported replay and its progress or the latest finished generation. The percentage covers one replay. A dash means no event was recorded.
 
 **Variation %** is PBGui’s largest absolute percentage deviation from the mean throughput of the last three completed blocks. All three must match the current batch size, otherwise the value is unavailable. Low variation does not imply tuning has finished. **Stalled** beside a GPU flags an offline rental or five minutes without progress.
 
@@ -61,7 +69,7 @@ A completed publication is also loaded automatically when returning from a hidde
 
 Open **PBv8 → Optimize → Queue → Open log**. **Collect Pareto**, next to **Stop & collect**, publishes the current immutable Pareto snapshot without stopping the optimizer, requesting rental cleanup or running convergence/finalization. Repeated collection updates the same result. Results and Pareto Explorer update automatically; the selected job and page context stay in place. Stop remains available during collection.
 
-Remote collection requires the current run supervisor's snapshot-transaction support and an already verified worker connection. An outdated supervisor must be restarted explicitly through the existing supervisor controls; Collect never restarts it. Stop/final collection takes priority. The manual partial allowance is 1 GiB including the new archive; rental deadlines, the final collection reserve, budgets and idle cleanup still apply. Collect is not a rental keep-alive. Missing Pareto data or unavailable instances retain the previous published result. A browser timeout leaves the outcome unconfirmed; job status continues updating automatically, without repeating the POST.
+Remote collection requires the current run supervisor's snapshot-transaction support and an already verified worker connection. An outdated supervisor must be restarted explicitly through the existing supervisor controls; Collect never restarts it. Stop/final collection takes priority. The 1 GiB partial archive limit includes the new archive. For an existing PB9 front, manual collection uses the same verified file comparison as automatic collection. Rental deadlines, the final collection reserve, budgets and idle cleanup still apply. Collect is not a rental keep-alive. Missing Pareto data or unavailable instances retain the previous published result. A browser timeout leaves the outcome unconfirmed; job status continues updating automatically, without repeating the POST.
 
 When Collect is unavailable, its reason appears beside the log actions, including the instruction to restart an outdated run supervisor. Successful collection explicitly updates the current Results/Paretos view after publication, even if a job update arrived during import. Snapshot locks retain their shared identity through symlinked ancestors such as `data`. Existing job-store and credential path checks still apply: the store root itself must be a regular directory or be configured using its canonical path. Lock-file symlinks and directory changes during collection are rejected.
 
@@ -446,11 +454,11 @@ controller and rental-guard services survive browser and API restarts. A remote
 guard attempts deletion at the fixed deadline independently. After a PBGui-host
 reboot, use **Resume supervision** to restore transient local services.
 
-Separate **Budget**, **Deadline** and **Transfer reserve** cards show the rental controls. Reserve inputs show four decimal places. The deadline adjustment field always defaults to 60 minutes. Adjustments accept whole minutes from 1 to 1,440, subject to the budget and cleanup margin. Multi-day rentals require a verified worker image with multi-day guard support; older images retain their 24-hour safety limit. The active image is unchanged until the candidate has been built, verified and published. On an explicit deadline change, PBGui upgrades an older rental guard while the optimizer continues running. The new guard must first confirm the unchanged deadline; only then is the requested change sent. Failed handovers restore the old guard. Unconfirmed adjustments remain pending and do not extend the local deadline. API restart is blocked during the handover.
+Separate **Budget**, **Deadline** and **Transfer reserve** cards show the rental controls. Reserve inputs show four decimal places. The deadline adjustment field always defaults to 60 minutes. Enter a positive whole number of minutes to extend or shorten the deadline. Changes must stay within the budget and leave at least ten minutes for collection and cleanup. On an explicit deadline change, PBGui upgrades an older rental guard while the optimizer continues running. The new guard must first confirm the unchanged deadline; only then is the requested change sent. Failed handovers restore the old guard. Unconfirmed adjustments remain pending and do not extend the local deadline. API restart is blocked during the handover.
 
 Updated multi-day workers support budget, deadline and transfer-reserve changes in Queue and the bound Loop. Automatic transfer-reserve increases still wait for worker acknowledgement and stay within the selected budget. A budget change does not extend the Loop allowance automatically.
 
-The maximum rental hours field takes its limit from the active worker image. Until a published multi-day image is activated, the API rejects new rental settings, starts and performance-test watches above 24 hours before any offer selection. Previously saved longer settings remain visible for correction; an unsupported waiting test is cancelled with an explanation instead of retried indefinitely.
+**Maximum rental hours** accepts multi-day durations for new PB9 rentals with the verified CUDA Growth worker. A 16-hour rental can reach 40 hours with a 1,440-minute extension if its approved budget covers the full period plus transfers. If you raise the **Budget target** first, wait for the new deadline before adding any more time. A budget change already recalculates the deadline. PB8, unverified workers and rentals started with the previous 24-hour guard retain that limit. PBGui checks the selected worker before starting a paid rental.
 
 The active rental card lets you edit the **Budget target**. PBGui recalculates the
 deletion deadline and sends the change to the worker guard for acknowledgement;
@@ -459,10 +467,10 @@ reserve retained for input and result transfers. Increase it there if a queued
 job reports an insufficient transfer reserve; PBGui shortens the deadline within
 the chosen budget. The budget is an estimate, not a provider-enforced spending cap. At the deadline,
 deletion takes priority over unfinished collection; provider outages can delay
-it. Current limits per job: 10 GiB input, two upload attempts and 2 GiB result
-transfers. Raw verified backups remain under `data/vast/jobs/<job-id>/`.
+it. Current limits per job: 10 GiB input, two upload attempts and 2 GiB for result
+archives. Raw verified backups remain under `data/vast/jobs/<job-id>/`.
 Checkpoints stay in raw backups and are not installed for automatic local resume.
-Partial backups contain Paretos and logs, not a complete optimizer binary.
+Partial archives contain Paretos and logs. PB9 live updates transfer only Pareto data. The complete optimizer binary is collected at the end.
 
 This shared-queue workflow has offline and browser regression coverage. A paid
 end-to-end acceptance run of the new workflow remains outstanding.
@@ -543,7 +551,7 @@ transfer amounts and retrieval time. Billing-read permission is required. The
 query is cached for five minutes and does not block job-status polling. Pending
 means no charge entry has been returned yet; it does not mean the rental is free.
 
-During optimization, verified result snapshots are published approximately every minute after the first exact evaluation, within the transfer limit. Results and Pareto Explorer in the job log open this intermediate result. After cumulative intermediate result backups reach 1 GiB, PBGui stops downloading those full archives but continues enabled stagnation checks from a bounded metrics-only Pareto snapshot over the verified worker connection. Final collection updates the same result entry.
+After the first verified PB9 snapshot, PBGui checks for newly completed candidates about once a minute. For each new batch it compares the full Pareto list, transfers only new or changed files and removes retired entries after verification. An interrupted transfer leaves the previous results available. This works beyond the 1 GiB partial archive limit. Live transfers use the remainder of the existing 3 GB per-job download reserve after setting aside 2 GiB for archives. PB8 continues to use periodic archives and can keep checking stagnation after the partial archive limit. Final collection updates the same result entry.
 
 ### Stop on stagnation
 

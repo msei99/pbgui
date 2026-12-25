@@ -192,7 +192,7 @@ def test_loop_result_handoff_overrides_stored_panel_and_preserves_return(stored_
             page.wait_for_function("(count)=>document.querySelector('#compare-chart-div')?.data?.length===count*2",arg=curve_count)
             assert page.evaluate('getSelectedResults().length')==result_count
             if missing_equity:
-                assert page.locator('#compare-chart-area [role="status"]').inner_text()=='1 of 3 selected results could not load equity data.'
+                assert page.locator('#compare-chart-area p[role="status"]').inner_text()=='1 of 3 selected results could not load equity data.'
             assert set(equity_paths)=={'loop_fixture/result_'+str(index) for index in range(result_count)}
             assert page.locator('#results-config-filter').input_value()=='loop_fixture'
             assert len(filters)==(4 if expired_snapshot else 2 if result_count>1 else 1),'one page sequence, or one automatic snapshot recovery'
@@ -600,6 +600,13 @@ def test_ordinary_backtest_startup_and_later_panel_navigation(version):
             elif path.startswith('/app/'):
                 asset=ROOT/'frontend'/path.removeprefix('/app/')
                 route.fulfill(body=asset.read_bytes() if asset.is_file() else b'',content_type='text/css' if asset.suffix=='.css' else 'text/javascript')
+            elif path=='/api/dashboard/users':
+                route.fulfill(json={'users':['account']})
+            elif path=='/api/dashboard/compare-live':
+                route.fulfill(json={'exchange':'bybit','warning':'Estimated realized balance',
+                                    'days':[{'date':'2025-01-01','balance':100},{'date':'2025-01-02','balance':105,'return_pct':5}]})
+            elif path.endswith('/results/equity'):
+                route.fulfill(content_type='text/csv',body='timestamp,usd_total_balance,usd_total_equity\n2025-01-01,100,100\n2025-01-02,115,125\n')
             elif path.endswith('/results'):
                 route.fulfill(json={'results':[{'path':'fixture/result','config_name':'fixture','exchange':'binance','analysis':{}}]})
             elif path=='/api/help/index':route.fulfill(json=[])
@@ -615,6 +622,12 @@ def test_ordinary_backtest_startup_and_later_panel_navigation(version):
         page.locator('.sb-section[data-panel="results"]').click()
         page.wait_for_function('results.length===1')
         assert page.locator('#panel-results').is_visible()
+        page.locator('#results-list tr[data-path]').click()
+        page.locator('#sidebar button[onclick="compareSelected()"]').click()
+        page.wait_for_function('document.querySelector("#compare-chart-area select")?.options.length===2')
+        page.locator('select[aria-label="Live account"]').select_option('account')
+        page.wait_for_function('document.querySelector("#compare-chart-area table")?.textContent.includes("15.00%")')
+        assert page.evaluate('document.getElementById("compare-chart-div").data[0].customdata[1]') == '10.000 pp'
         page.locator('.sb-section[data-panel="configs"]').click()
         page.wait_for_function("currentPanel==='configs'")
         page.wait_for_function('true')

@@ -34,13 +34,13 @@ python-multipart==0.0.37
 asyncssh>=2.13.0,<2.24.0
 aiohttp==3.14.5
 cryptography>=51.0.1,<52.0.0
-openai-codex-cli-bin==0.159.2
+openai-codex-cli-bin>=0.159.2
 
 # Offline token estimate proxy; vocabulary is bundled under vendor/ai_tokenizer.
-tiktoken==0.12.0
+tiktoken>=0.12.0
 
 # Official Python Agent SDK and MCP bridge; installed in the existing PBGui venv.
-claude-agent-sdk==0.2.175
+claude-agent-sdk>=0.2.175
 # Shared AI Loop configuration-schema validation, including non-Claude providers.
 jsonschema>=4.20.0
-mcp==2.3.0
+mcp>=2.3.0

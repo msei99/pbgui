@@ -58,7 +58,7 @@ def test_pb8_exposes_read_only_legacy_results_panel() -> None:
     page = (ROOT / "frontend" / "v7_backtest.html").read_text(encoding="utf-8")
     adapter = (ROOT / "frontend" / "js" / "backtest_editor_adapter.js").read_text(encoding="utf-8")
 
-    assert "/app/js/backtest_editor_adapter.js?v=23" in page
+    assert "/app/js/backtest_editor_adapter.js?v=24" in page
     assert "items.push({ panel: 'legacy'" in adapter
     assert "initialPanels: ['configs', 'queue', 'results', 'archive', 'legacy']" in adapter
     assert "rebacktestSelectedLegacy" in adapter
@@ -384,13 +384,14 @@ def test_v7_run_rows_offer_v8_conversion() -> None:
     source = (ROOT / "frontend" / "v7_run.html").read_text(encoding="utf-8")
 
     assert 'data-convert-v8="' in source
-    assert "function convertInstanceToV8(name)" in source
+    assert 'data-convert-v9="' in source
+    assert "function convertRunInstance(name, target = 'v8')" in source
     assert "source_type: 'run_config'" in source
     assert "/api/backtest-v8/migrate-v7" in source
     assert "window.PBGuiDialogs.alert" in source
     assert "showV8RunMigrationReviewWarnings" not in source
-    assert "Converting V7 Run config with PB8..." in source
-    assert "Opening unsaved PB8 Run preview..." in source
+    assert "Converting V7 Run config to ' + label + '..." in source
+    assert "Opening unsaved ' + label + ' Run preview..." in source
     assert "function setV8RunConversionStatus(message)" in source
     assert "className = 'v8-conversion-status'" in source
 
@@ -437,7 +438,7 @@ def test_v7_run_manual_review_conversion_opens_unsaved_pb8_editor_draft() -> Non
         for name in (
             "v8RunMigrationError",
             "v8RunMigrationDetail",
-            "convertInstanceToV8",
+            "convertRunInstance",
         )
     )
     script = textwrap.dedent(
@@ -461,12 +462,15 @@ def test_v7_run_manual_review_conversion_opens_unsaved_pb8_editor_draft() -> Non
         function toast() {{}}
         function setV8RunConversionStatus() {{}}
         {functions}
-        convertInstanceToV8('demo').then(() => {{
+        convertRunInstance('demo').then(async () => {{
           assert.equal(requestBody.allow_manual_review_output, true);
           assert.equal(
             window.location.href,
             'https://example.test/api/v8/edit_page?new=1&draft_id=review-draft'
           );
+          await convertRunInstance('demo', 'v9');
+          assert.equal(requestBody.target_version, 'v9');
+          assert.equal(window.location.href, 'https://example.test/api/v9/edit_page?new=1&draft_id=review-draft');
         }}).catch(error => {{ console.error(error); finishTest(1); }});
         """
     )
@@ -735,9 +739,9 @@ def test_v7_and_v8_share_the_same_backtest_shell() -> None:
     shell_source = (ROOT / "frontend" / "js" / "backtest_shell.js").read_text(encoding="utf-8")
     adapter_source = (ROOT / "frontend" / "js" / "backtest_editor_adapter.js").read_text(encoding="utf-8")
 
-    assert '/app/css/backtest_shell.css?v=9' in v7_source
+    assert '/app/css/backtest_shell.css?v=10' in v7_source
     assert '/app/js/backtest_shell.js?v=7' in v7_source
-    assert '/app/js/backtest_editor_adapter.js?v=23' in v7_source
+    assert '/app/js/backtest_editor_adapter.js?v=24' in v7_source
     assert "PBGuiBacktestShell.upgradeLegacy" in v7_source
     assert "PBGuiBacktestEditorAdapter.create(BACKTEST_VERSION)" in v7_source
     assert "sideConfig.risk" in adapter_source
@@ -1415,7 +1419,7 @@ def test_v8_backtest_result_can_open_pb8_optimize() -> None:
     assert "'/api/optimize-' + version + '/main_page?opt_draft_id='" in adapter
     unsupported = adapter.split("var unsupported =", 1)[1].split("];", 1)[0]
     assert "'optimizeFromResult'" not in unsupported
-    assert "/app/js/backtest_editor_adapter.js?v=23" in page
+    assert "/app/js/backtest_editor_adapter.js?v=24" in page
 
     function = _extract_function(adapter, 'resultOptimizeAction')
     script = textwrap.dedent(f"""

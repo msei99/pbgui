@@ -11,7 +11,7 @@ import pytest
 from ai_claude_code import ClaudeCodeError, ClaudeRuntime
 
 
-@pytest.mark.skipif(not ClaudeRuntime.available(), reason="Optional pinned Claude SDK is not installed")
+@pytest.mark.skipif(not ClaudeRuntime.available(), reason="Supported Claude SDK is not installed")
 @pytest.mark.parametrize('loop_name', ['asyncio', 'uvloop'])
 @pytest.mark.parametrize('output_kind', ['text', 'catalog', 'structured', 'structured_retry', 'structured_failure',
                                         'structured_missing', 'loop', 'loop_select', 'loop_bootstrap', 'loop_evaluate',

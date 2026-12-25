@@ -144,11 +144,12 @@ def test_atomic_store_admission_rejects_an_already_reserved_successor(handover):
     assert len(queue.workers()) == 1
 
 
-def test_native_successor_keeps_native_worker_and_own_convergence_policy(handover, monkeypatch):
+@pytest.mark.parametrize('hours', [16, 40])
+def test_native_successor_keeps_native_worker_and_own_convergence_policy(handover, monkeypatch, hours):
     """The shared renewal protocol uses the PB9 pin and its reviewed native stop controls."""
     import json
     from pathlib import Path
-    from api.vast import RentalPreferences
+    from api.vast import NativeRentalPreferences
     from optimize_convergence import cloud_preferences
     from vast_integrity_fixtures import freeze_test_proof
     from vast_worker_profiles import worker_profile
@@ -159,13 +160,15 @@ def test_native_successor_keeps_native_worker_and_own_convergence_policy(handove
         queue.store.update(scope['job_id'], runtime='pb9')
         write_json(queue.store.directory(scope['job_id'])/'input/optimize.json', config)
         freeze_test_proof(queue.store, scope['job_id'])
-    target['settings'] = RentalPreferences.model_validate({**queue.read()['gpu_preferences'],
+    queue.update(gpu_preferences=dict(queue.read()['gpu_preferences'], hours=hours))
+    target['hours'] = hours
+    target['settings'] = NativeRentalPreferences.model_validate({**queue.read()['gpu_preferences'],
         **cloud_preferences(queue.read(), 'pb9')}).model_dump()
     target['convergence'].update(convergence_min_exact=32768, convergence_patience=32768,
                                   convergence_tolerance_pct=.2, convergence_enabled=True)
     queue.store.update(target['job_id'], approved_start=target)
     queue.store.update(identifier, runtime='pb9')
-    original.update(image=profile.image, pb8_revision=profile.revision)
+    original.update(image=profile.image, pb8_revision=profile.revision, multi_day_guard=True)
     write_json(queue.store.directory(identifier)/'intent.json', original)
 
     def native_compatible(store, rows, *, image, revision, **kwargs):
@@ -178,6 +181,7 @@ def test_native_successor_keeps_native_worker_and_own_convergence_policy(handove
     monkeypatch.setattr('vast_queue.preflight_gpu_snapshots', lambda store, rows, **kwargs: rows)
     worker_step(queue, identifier)
     assert len(renewals) == 1
+    assert renewals[0]['deadline'] - renewals[0]['accepted_at'] == hours * 3600
     assert worker_step(queue, identifier) == target['job_id']
     assert queue.store.read(target['job_id'])['convergence_config'] == target['convergence']
     assert queue.store.read(identifier, 'intent.json')['image'] == profile.image

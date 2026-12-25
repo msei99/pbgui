@@ -1,5 +1,7 @@
 # Hilfe Übersicht
 
+Bei Tabellen mit verstellbaren Spalten richtet sich die Breite zunächst nach Überschrift und Inhalt. Weitere Spalten erreichst du durch horizontales Scrollen. Ziehe den rechten Rand einer Spaltenüberschrift, um die Breite selbst festzulegen. PBGui merkt sich die Breite für diese Tabelle in diesem Browser. Ein Doppelklick auf den Rand oder die Eingabetaste am Trenner passt die Breite an Überschrift und sichtbare Inhalte an. Bei fokussiertem Trenner ändern die Pfeiltasten links und rechts die Breite um 10 Pixel, mit Umschalt um einen Pixel. Pos1 setzt die Spalte zurück.
+
 Das separate **Guide**-Fenster zeigt beim fehlgeschlagenen Laden der Themenliste oder Inhalte eine sichtbare Fehlermeldung und protokolliert den Fehler in der Browserkonsole. Eine erfolgreiche Themenauswahl oder erneutes Öffnen von Guide ersetzt den Fehler durch die aktuelle Dokumentation. Überholte Anfragen überschreiben keine neueren Inhalte und zeigen keine veralteten Fehler. **Information → Help** bleibt der Einstieg zur vollständigen Hilfeseite.
 
 Die Hilfe behält das zuletzt gewählte Thema und die Sprache bei, auch wenn Anfragen in anderer Reihenfolge enden; ältere Inhalte und Suchergebnisse werden ignoriert.

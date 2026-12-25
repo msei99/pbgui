@@ -2738,3 +2738,55 @@ def test_loop_snapshot_parallel_preparation_without_queue_scan(tmp_path, monkeyp
     with pytest.raises(ValueError, match='different AI Loop'):
         enqueue('c'*32)
     assert not list(queue.glob('.loop-*'))
+
+
+@pytest.mark.parametrize("case", ["single", "both", "override", "threshold", "cooldown"])
+def test_unified_hsl_run_review(tmp_path, monkeypatch, case) -> None:
+    """Only offer a validated Run draft for an unambiguous legacy portfolio policy."""
+    import copy
+
+    configs, *_ = _patch_roots(tmp_path, monkeypatch)
+    source = tmp_path / "data/run_v7/demo/config.json"
+    source.parent.mkdir(parents=True)
+    original = {
+        "live": {"hsl_signal_mode": "unified",
+                 "hsl_position_during_cooldown_policy": "hold" if case == "cooldown" else "panic"},
+        "bot": {"long": {"hsl_enabled": True,
+                         "hsl_no_restart_drawdown_threshold": 0.4 if case == "threshold" else 1}},
+    }
+    source.write_text(json.dumps(original), encoding="utf-8")
+    policy = {"enabled": True, "red_threshold": 0.025, "restart_after_red_policy": "always"}
+    intermediate = {
+        "live": {"hsl_signal_mode": "unified"}, "backtest": {},
+        "bot": {"long": {"hsl": policy}, "short": {"hsl": {"enabled": case == "both"}}},
+        "optimize": {"bounds": {"long": {"hsl": {}, "other": [1, 2]}},
+                     "fixed_runtime_overrides": {
+                         "bot.long.hsl_no_restart_drawdown_threshold": 0.5 if case == "override" else 1}},
+    }
+    snapshot = copy.deepcopy(intermediate)
+    def migrate(*args, **kwargs):
+        """Simulate the official converter rejecting the missing portfolio policy."""
+        assert kwargs["run_hsl_review"]
+        return {"report": {"output_written": False, "status": "invalid_migrated_config",
+                           "manual_review_fields": ["bot.long.hsl_no_restart_drawdown_threshold"]},
+                "unified_hsl_intermediate": intermediate}
+
+    validated = []
+    monkeypatch.setattr(backtest_v8, "migrate_pb7_config", migrate)
+    monkeypatch.setattr(backtest_v8, "prepare_pb8_config", lambda cfg: validated.append(cfg) or cfg)
+    body = {"source_type": "run_config", "source_name": "demo", "allow_manual_review_output": True}
+    if case == "single":
+        result = backtest_v8.migrate_v7(body, session=None)
+        assert result["review_required"] and result["editor"] == "run"
+        assert "100%" in result["message"]
+        assert validated[0]["bot"]["hsl"] == policy
+        assert validated[0]["optimize"]["bounds"]["long"] == {"other": [1, 2]}
+        assert not validated[0]["optimize"]["fixed_runtime_overrides"]
+    else:
+        with pytest.raises(HTTPException) as exc:
+            backtest_v8.migrate_v7(body, session=None)
+        assert exc.value.status_code == 422
+        assert not validated
+    assert intermediate == snapshot
+    assert json.loads(source.read_text()) == original
+    assert not list(configs.glob(".migrate-*"))

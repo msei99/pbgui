@@ -116,10 +116,10 @@ def validate_intent(intent: dict, identifier: str) -> dict:
     if intent.get("label") != "pbgui-vast-" + identifier:
         raise VastError("Invalid cloud rental ownership")
     duration = float(intent["deadline"]) - float(intent["accepted_at"])
-    from vast_worker_capabilities import supports
+    from vast_worker_capabilities import multi_day_guard
     import math
     if (not math.isfinite(duration) or duration <= 0
-            or (duration > 86400 and not supports(intent['image'], 'multi_day'))
+            or (duration > 86400 and not multi_day_guard(intent))
             or not .1 <= float(intent["budget_usd"]) <= 100):
         raise VastError("Invalid cloud rental limits")
     positive_id(intent["offer"]["id"])
@@ -145,8 +145,8 @@ def rental_payload(intent: dict, registry_token: str = "") -> dict:
 def _guard_hard_deadline(intent: dict) -> float:
     """Bound the new guard by the maximum permitted budget; retain legacy limits."""
     from vast_deadline import maximum_deadline
-    from vast_worker_capabilities import supports
-    if supports(intent.get('image', ''), 'multi_day'):
+    from vast_worker_capabilities import multi_day_guard
+    if multi_day_guard(intent):
         return maximum_deadline(dict(intent, budget_usd=100))
     return intent['accepted_at'] + 86400 if 'accepted_at' in intent else maximum_deadline(intent)
 
@@ -914,6 +914,68 @@ def stop_and_collect(connection, store, identifier, intent, *, lease_id=None):
     return True
 
 
+def sync_live_pareto(store, identifier, connection, intent):
+    """Publish each new PB9 generation without interfering with convergence or cleanup."""
+    from vast_deadline import effective_intent
+    from vast_live_pareto import sync
+    lease = connection.lease_id
+    end = time.monotonic() + 60
+    next_check = 0.0
+
+    def remaining():
+        """Bound the read by both the current rental and its final collection reserve."""
+        nonlocal next_check, end
+        now = time.monotonic()
+        if now >= next_check:
+            current = effective_intent(store, lease, intent)
+            end = min(end, now + current['deadline'] - time.time() - 180)
+            for owner in {identifier, lease}:
+                control = store.read(owner, 'control.json')
+                if control.get('stop') or control.get('cleanup'):
+                    raise VastError('Stop or cleanup requested', 409)
+            next_check = now + .25
+        if end <= now:
+            raise VastError('Live Pareto collection window ended', 409)
+        return end - now
+
+    try:
+        sync(connection, remaining)
+    except Exception as exc:
+        # This optional snapshot must never postpone a convergence decision,
+        # trigger a provider retry or terminate the running optimizer.
+        _log(SERVICE, f'{identifier}: live Pareto refresh deferred, retaining prior results',
+             level='WARNING', meta={'error_type': type(exc).__name__})
+
+
+def observe_native_results(store, identifier, connection):
+    """Count all feasible records, keeping convergence strictly opt-in."""
+    from vast_convergence import observe_points, suspend_native_observation
+    state = store.read(identifier)
+    enabled = (state.get('convergence_config') or {}).get('convergence_enabled')
+    if not enabled and (state.get('valid_results') or {}).get('checked') == state.get('exact_completed', 0):
+        return
+    try:
+        proof = connection.native_convergence_snapshot(counts_only=not enabled)
+    except (VastError, OSError, ValueError) as exc:
+        if enabled:
+            suspend_native_observation(store, identifier)
+        _log(SERVICE, 'PB9 result snapshot unavailable', level='WARNING', meta={'error_type': type(exc).__name__})
+        return
+    scan = proof.get('scan')
+    if scan is not None and not scan['complete']:
+        if enabled:
+            suspend_native_observation(store, identifier, scan=scan)
+        return
+    counts = dict(valid=proof['valid_count'], checked=proof['exact_completed'])
+    if counts != state.get('valid_results'):
+        store.update(identifier, valid_results=counts)
+    if enabled:
+        observe_points(store, identifier, proof['points'], proof['exact_completed'],
+                       snapshot_basis=proof['basis'], source_id=proof.get('source_id'))
+        store.update(identifier, last_convergence_snapshot_at=time.time(),
+                     convergence_snapshot_source=proof['basis'])
+
+
 def run_loop(store: JobStore, identifier: str, lease_id: str | None = None) -> None:
     """Reattach to a running worker and collect before the independent deadline."""
     from vast_convergence import DEFAULTS, observe
@@ -1123,7 +1185,11 @@ def run_loop(store: JobStore, identifier: str, lease_id: str | None = None) -> N
                 continue
             if (state.get('kind') != 'calibration' and time.time() - last_backup >= 60
                     and progress.get("exact_completed", 0) > 0):
-                if state.get("downloaded_bytes", 0) < 1024**3:
+                from vast_live_pareto import eligible
+                if eligible(current):
+                    if not current.get('live_pareto_cached') or current.get('live_pareto_exact') != progress['exact_completed']:
+                        sync_live_pareto(store, identifier, connection, original_intent)
+                elif state.get("downloaded_bytes", 0) < 1024**3:
                     def partial_remaining():
                         """Recompute the effective reserve after every lock wait."""
                         current_intent = effective_intent(store, lease_id or identifier, original_intent)
@@ -1138,25 +1204,8 @@ def run_loop(store: JobStore, identifier: str, lease_id: str | None = None) -> N
                             store.update(identifier, **import_results(store, identifier, partial=True, check=partial_remaining))
                             if state.get('runtime') != 'pb9':
                                 observe(store, identifier)
-                if (state.get('runtime') == 'pb9'
-                        and (store.read(identifier).get('convergence_config') or {}).get('convergence_enabled')):
-                    from vast_convergence import observe_points, suspend_native_observation
-                    try:
-                        proof = connection.native_convergence_snapshot()
-                    except (VastError, OSError, ValueError) as exc:
-                        suspend_native_observation(store, identifier)
-                        _log(SERVICE, 'PB9 coherent convergence snapshot unavailable; automatic stop suspended',
-                             level='WARNING', meta={'error_type': type(exc).__name__})
-                    else:
-                        scan = proof.get('scan')
-                        if scan is not None and not scan['complete']:
-                            suspend_native_observation(store, identifier, scan=scan)
-                        else:
-                            extra = {'source_id': proof['source_id']} if proof.get('source_id') else {}
-                            observe_points(store, identifier, proof['points'], proof['exact_completed'],
-                                           snapshot_basis=proof['basis'], **extra)
-                            store.update(identifier, last_convergence_snapshot_at=time.time(),
-                                         convergence_snapshot_source=proof['basis'])
+                if state.get('runtime') == 'pb9':
+                    observe_native_results(store, identifier, connection)
                 elif (state.get('downloaded_bytes', 0) >= 1024**3
                         and (store.read(identifier).get('convergence_config') or {}).get('convergence_enabled')):
                     from vast_convergence import observe_points

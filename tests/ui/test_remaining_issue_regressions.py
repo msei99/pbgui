@@ -415,12 +415,12 @@ const pending=()=>mode==='delete'?_deleteConfirmationPending:_forcedModeConfirma
 
 def test_conversion_prevents_duplicate_requests():
     """The conversion guard stays held across the complete request and navigation."""
-    execute(function('v7_run.html','convertInstanceToV8')+r'''
+    execute(function('v7_run.html','convertRunInstance')+r'''
 const assert=browserAssert;let conversionBusy=false,requests=0,resolve;
 const window={location:{origin:'http://local',href:''},PBGuiDialogs:{alert:async()=>{}}};
 function setV8RunConversionStatus(){}function toast(){}function v8RunMigrationDetail(){return '';}
 const fetch=()=>{requests++;return new Promise(r=>resolve=r);};
-(async()=>{const first=convertInstanceToV8('alice');await convertInstanceToV8('alice');assert.equal(requests,1);
+(async()=>{const first=convertRunInstance('alice');await convertRunInstance('alice');assert.equal(requests,1);
 resolve({ok:true,status:200,json:async()=>({name:'alice_v8'})});await first;assert.equal(conversionBusy,false);assert.match(window.location.href,/alice_v8/);})().catch(e=>{console.error(e);testResult.exitCode=1;});
 ''')
 

@@ -1,0 +1,16 @@
+---
+- name: Inspect PBGui working tree without exposing local filenames
+  ansible.builtin.command:
+    argv: [git, status, --porcelain=v1, --untracked-files=normal, --ignore-submodules=none]
+    chdir: "{{ checkout_dir }}"
+  register: pbgui_local_status
+  changed_when: false
+  check_mode: false
+  no_log: true
+
+- name: Protect local PBGui work before changing versions
+  ansible.builtin.fail:
+    msg: >-
+      PBGui update or branch switch blocked. The checkout contains modified, staged
+      or untracked files. Review git status and save your work before retrying.
+  when: pbgui_local_status.stdout != ''

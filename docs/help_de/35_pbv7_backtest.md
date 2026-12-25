@@ -1,5 +1,15 @@
 # PBv7 Backtest
 
+## AI Migration
+
+**Backtest exchanges** erlaubt mehrere Börsen. Ohne Auswahl verwendet Run die Kontobörse und Results das gewählte Ergebnis. Pro ausgewählter Börse laufen das Original und alle Varianten über die dort lokal verfügbare Historie. Zwei Börsen und zehn Varianten ergeben bis zu 22 Backtests mit einer Freigabe. Erst nach allen Vergleichen zählt die Variante. Der kleinste mittlere Abweichungswert gewinnt, jede Börse zählt gleich. Der Chat zeigt denselben Gewinner je Börse neben dem Original. Gespeicherte Configs übernehmen die Backtest-Einstellungen der zuerst gewählten Börse. Das Live-Konto bleibt unverändert.
+
+Wähle in **Results** ein einzelnes Ergebnis und **AI Migration**. Aus PB7 kannst du nach PB8 oder PB9 wechseln, aus PB8 nach PB9. PB7 verwendet zuerst den offiziellen PB8-Konverter. Offene Prüfpunkte wie HSL müssen zuerst manuell geklärt werden. Unterstützt werden Einzeltests mit einer Börse ohne Coin-Overrides.
+
+Wähle das Modell vorab in PBGui AI. **Review in AI chat** öffnet einen neuen Chat. Eine Freigabe deckt einen PB8-Vergleichstest oder bis zu 20 PB9-Varianten je Börse und bis zu drei neue Configs ab. Claude Agent kann PB9-Varianten anhand der Zwischenergebnisse verfeinern. Andere Anbieter starten mit einer Variante. Bei Trailing-Grid-Quellen ist auch ohne Claude eine automatische Interpolation möglich. Unbrauchbare Equity oder zu wenige gemeinsame Tage auf einer Börse schließen die Variante aus. Andere gültige Varianten bleiben im Vergleich. Nach sieben Tagen ohne Fortschritt läuft die Studie ab. Neue Backtests verwenden die konfigurierten Gebühren oder die Börsenstandards. Nur beim Vergleich mit einem gespeicherten PB7-Ergebnis werden Gebühren aus dessen Trades abgeleitet. Für den automatischen Ablauf muss Autostart in allen beteiligten lokalen Queues aktiv sein. Der Chat zeigt die Equity ab 100 und den Namen der ähnlichsten Variante. Suche in Results der Zielversion nach `_AI_`.
+
+Bei Tabellen mit verstellbaren Spalten richtet sich die Breite zunächst nach Überschrift und Inhalt. Weitere Spalten erreichst du durch horizontales Scrollen. Ziehe den rechten Rand einer Spaltenüberschrift, um die Breite selbst festzulegen. PBGui merkt sich die Breite für diese Tabelle in diesem Browser. Ein Doppelklick auf den Rand oder die Eingabetaste am Trenner passt die Breite an Überschrift und sichtbare Inhalte an. Bei fokussiertem Trenner ändern die Pfeiltasten links und rechts die Breite um 10 Pixel, mit Umschalt um einen Pixel. Pos1 setzt die Spalte zurück.
+
 Unter **Results → Filters** findest du numerische UND-Bedingungen (**Add metric filter**), Zeitvorgaben/eigene Datumsbereiche und Ergebnistypen anhand von Namen/Pfaden. Ein Klick auf einen aktiven Filter entfernt ihn. **+N more** zeigt alle Regeln. Bedingungen verwenden die Rohwerte der Tabelle, darunter Gain-Faktoren und Drawdown-Anteile. Leere Grenzwerte werden ignoriert; aktive Zahlenfilter schließen fehlende Messwerte aus. Filter bleiben beim Neuladen des Tabs erhalten; **Reset filters** löscht sie ohne Wechsel der PB-Version. Auswahl, Vergleich und Archivexport verwenden sichtbare Zeilen. Die gemeinsamen Controls und Datumsregeln stehen unter [Ergebnisfilter](54_pbv9_backtest.md#ergebnisfilter).
 
 Fehlt die konfigurierte PB7-Laufzeit oder deren Rust-Erweiterung, liefern Einstellungsabfragen einen HTTP-503-Konfigurationsfehler mit Angaben zur fehlenden Abhängigkeit. Repariere die konfigurierte PB7-Installation vor einem erneuten Versuch.
@@ -172,6 +182,8 @@ Der Queue-Settings-Dialog enthält zusätzlich `Use PBGui Market Data`. Wenn die
 ---
 
 ## Panel: Results
+
+Ohne geöffnetes Diagramm nutzt die Ergebnisliste die verfügbare Höhe. Am unteren Rand der sichtbaren Liste kannst du in jeder Zeile horizontal bis zu **Actions** scrollen.
 
 Alle abgeschlossenen Backtest-Ergebnisse durchsuchen.
 
@@ -366,3 +378,11 @@ Im visuellen Szenarioeditor bleibt der Zoom innerhalb der konfigurierten Daten. 
 Die Ergebnisansicht behält passende Zeilen und den gewählten Config-Filter beim Nachladen bei. Schlägt die erste Ergebnisabfrage fehl oder läuft sie in einen Timeout, zeigt die Liste den Fehler statt dauerhaft „Loading results…“. Auch große Config-Auswahllisten werden zusammen aktualisiert; verfügbare Ergebnisse und Sortierung bleiben erhalten.
 
 Archiv-Setup behält gespeicherte Token serverseitig. Ein leeres Tokenfeld erhält den gespeicherten Wert; **Clear stored token** entfernt ihn ausdrücklich. Native PB9-Archivzeilen verwenden ihren eigenen Ergebnisleser und ihre eigene Queue; **Retest & Replace** und tägliche/wöchentliche **Retest Schedules** unterstützen auch native PB9-Ergebnisse. Aktiviere für unbeaufsichtigte Ausführung den nativen PB9-Autostart.
+
+## Live-Konten mit Backtests vergleichen
+
+Markiere unter **Results** mindestens einen Backtest und öffne **Compare**. Wähle bei **Live account** bis zu sechs Dashboard-Konten. Mit **×** entfernst du ein Konto. Ohne Live-Konto erscheinen wieder Balance und Equity. Beim Neuladen desselben Vergleichs bleiben Auswahl und Skalierung erhalten. Änderst du die Backtests oder ihre Reihenfolge, wird die Live-Auswahl aufgehoben. KI-Migrationen öffnen zunächst nur Balance und Equity.
+
+Das Diagramm zeigt den gesamten täglichen Balance-Verlauf jedes Backtests und die verfügbaren Live-Daten in diesem Zeitraum. Nur die Tabelle und die Tagesdifferenzen nutzen gemeinsame UTC-Schlusswerte. Der laufende Live-Tag bleibt außen vor. **Normalize to first backtest** setzt alle Kurven am ersten gemeinsamen Tag auf die Balance des ersten Backtests. Die Tabelle zeigt Rendite, maximalen Rückgang der Tagesschlusswerte und geometrische Tagesrendite. **Δ** gibt die Differenz zum ersten Live-Konto in Prozentpunkten an. Beim Überfahren der Kurve siehst du die Differenz für den einzelnen Tag.
+
+PBGui speichert pro Konto und UTC-Stunde den letzten von PBData gemeldeten Kontostand. Die Rendite verknüpft die realisierten Erträge zwischen den Messungen. **Unexplained net** zeigt die Summe der beobachteten Saldoänderungen, die sich nicht durch gebuchte Erträge erklären lassen. Das können Einzahlungen, Auszahlungen, Transfers oder Datenlücken sein. Ein Strich bedeutet, dass keine Messung möglich war. **Estimated days** zählt unzureichend abgedeckte Tage. Vor der ersten Messung rechnet PBGui vom frühesten bekannten Stand zurück. Diese Werte können durch Geldbewegungen verzerrt sein. Bei ausgeschalteter Normierung siehst du die Kontostände inklusive Geldbewegungen. Die Kennzahlen bleiben bereinigt. Offene Verluste und untertägige Rückgänge sind im Drawdown nicht enthalten.

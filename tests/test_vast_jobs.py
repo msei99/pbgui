@@ -1004,6 +1004,7 @@ def test_multi_day_start_requires_published_capability_and_keeps_budget(job, mon
     else:
         store.start(identifier, offer, 120, 2)
         saved = store.read(identifier, 'intent.json')
+        assert saved['multi_day_guard'] is True
         assert saved['deadline'] - saved['accepted_at'] == 120 * 3600
         assert saved['budget_usd'] == 2 and saved['transfer_reserve_usd'] >= .05
         assert launched == ['run', 'guard']

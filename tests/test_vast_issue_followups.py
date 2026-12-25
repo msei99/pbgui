@@ -148,7 +148,7 @@ def test_native_completed_log_updates_only_pb9_controller_progress(queue, tmp_pa
     assert row.get('exact_completed', 0) == (3968 if runtime == 'pb9' else 0)
 
 
-@pytest.mark.parametrize('kind', ['optimizer', 'calibration'])
+@pytest.mark.parametrize('kind', ['optimizer', 'calibration', 'live', 'unchanged'])
 @pytest.mark.parametrize('catching_up', [False, True])
 def test_native_log_progress_drives_partial_collection_and_convergence(queue, tmp_path, monkeypatch, kind, catching_up):
     """An older worker reporting zero still reaches backups and stagnation checks for PB9."""
@@ -167,10 +167,15 @@ def test_native_log_progress_drives_partial_collection_and_convergence(queue, tm
     raw = (b'2026-11-25T22:15:00Z INFO GPU optimizer progress | gen=32 phase=generation | '
            b'completed=3968 screened=0 prefilter_rejected=0 pending=67\n')
     collected = []
+    if kind in ('live', 'unchanged'):
+        queue.store.update(identifier, kind='optimizer', downloaded_bytes=1024**3 + 1,
+                           result_path='native', result_partial=True, live_pareto_cached=True,
+                           live_pareto_exact=3968 if kind == 'unchanged' else 3000)
+        monkeypatch.setattr(runner, 'sync_live_pareto', lambda *a: collected.append('live'))
     remote = SimpleNamespace(bootstrap=lambda _:None, remote_root='/work/test',
         operation=lambda action:{'started':True, 'finished':False, 'exact_completed':0, 'gpu_candidates':0},
         command=lambda *a, **kw:raw, collect=lambda final, **kw:collected.append(final),
-        native_convergence_snapshot=lambda:{'basis':'native_records_v1', 'points':[[1,1]], 'exact_completed':4200,
+        native_convergence_snapshot=lambda **kw:{'basis':'native_records_v1', 'points':[[1,1]], 'exact_completed':4200, 'valid_count':13,
             **({'scan': {'complete':False, 'offset':100, 'target_bytes':200}} if catching_up else {})})
     monkeypatch.setattr(runner, 'WorkerConnection', lambda *a, **kw:remote)
     monkeypatch.setattr(runner, 'import_results', lambda *a, **kw:{})
@@ -182,6 +187,7 @@ def test_native_log_progress_drives_partial_collection_and_convergence(queue, tm
         """The coherent snapshot wins over the independent, lagging live counter."""
         assert not catching_up
         assert store.read(ident)['exact_completed'] == 3968
+        assert store.read(ident)['valid_results'] == {'valid':13, 'checked':4200}
         assert exact == 4200 and kwargs['snapshot_basis'] == 'native_records_v1'
         raise Observed()
 
@@ -190,6 +196,7 @@ def test_native_log_progress_drives_partial_collection_and_convergence(queue, tm
         def suspend(store, ident, *, scan):
             """A partially reconstructed prefix cannot consume patience or stop a job."""
             assert scan == {'complete':False, 'offset':100, 'target_bytes':200}
+            assert 'valid_results' not in store.read(ident)
             assert not store.read(ident, 'control.json').get('stop')
             raise Observed()
         monkeypatch.setattr('vast_convergence.suspend_native_observation', suspend)
@@ -197,7 +204,7 @@ def test_native_log_progress_drives_partial_collection_and_convergence(queue, tm
         monkeypatch.setattr(runner.time, 'sleep', lambda _: (_ for _ in ()).throw(Observed()))
     with pytest.raises(Observed):
         runner.run_loop(queue.store, identifier)
-    assert collected == ([False] if kind == 'optimizer' else [])
+    assert collected == {'optimizer': [False], 'live': ['live']}.get(kind, [])
 
 
 def test_lightweight_convergence_snapshot_is_bounded_and_validated():

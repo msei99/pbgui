@@ -1568,3 +1568,18 @@ def test_mutations_invalidate_warm_list_before_returning(monkeypatch, tmp_path):
     assert rows()["alice"]["forced_mode_long"] == ""
     v8_instances.delete_v8_instance("bob", session=None)
     assert set(rows()) == {"alice"}
+
+
+def test_migration_copy_disabled_only(monkeypatch, tmp_path):
+    """Skip direct activation and never replace an account's existing instance."""
+    import ai_migration
+    _configure_root(monkeypatch, tmp_path)
+    _install_test_pipeline(monkeypatch)
+    monkeypatch.setattr(v8_instances, '_activate_pb8_target', lambda *a: pytest.fail('activation'))
+    payload = dict(version='v8', migration={'source_name':'alice'})
+    original = _payload(enabled_on='remote')['config']
+    ai_migration.save_run(payload, original)
+    assert original['pbgui']['enabled_on'] == 'remote'
+    with pytest.raises(v8_instances.HTTPException) as err:
+        ai_migration.save_run(payload, original)
+    assert err.value.status_code == 409

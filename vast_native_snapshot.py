@@ -3,7 +3,7 @@
 SERVICE = 'VastRunner'
 
 
-def native_result_snapshot(path, checkpoint=None, *, incremental=False,
+def native_result_snapshot(path, checkpoint=None, *, incremental=False, counts_only=False,
                            max_seconds=8, max_bytes=128 * 1024**2):
     """Stream one bounded append-only prefix; derive both its front and counter.
 
@@ -25,7 +25,7 @@ def native_result_snapshot(path, checkpoint=None, *, incremental=False,
         before = os.fstat(fd)
         if not stat.S_ISREG(before.st_mode):
             raise ValueError('Invalid native result file')
-        offset, count, dimensions = 0, 0, None
+        offset, count, valid, dimensions = 0, 0, 0, None
         metrics, front = {}, []
         source_id = uuid.uuid4().hex if incremental else None
 
@@ -56,10 +56,16 @@ def native_result_snapshot(path, checkpoint=None, *, incremental=False,
                          or before.st_mtime_ns == checkpoint['mtime_ns'])
                     and checkpoint.get('prefix_hash') == anchor(0, length)
                     and checkpoint.get('tail_hash') == anchor(boundary - length, length)):
-                offset, count, dimensions = boundary, checkpoint['count'], checkpoint['dimensions']
-                metrics = dict(checkpoint['metrics'])
-                front = [list(point) for point in checkpoint['points']]
                 source_id = checkpoint['source_id']
+                # Re-read legacy prefixes once. A Pareto front cannot tell us how
+                # many feasible evaluations were dominated or identical.
+                if ('valid_count' in checkpoint and checkpoint.get('counts_only') is counts_only):
+                    valid = checkpoint['valid_count']
+                    if type(valid) is not int or not 0 <= valid <= checkpoint['count']:
+                        raise ValueError('Invalid native feasible count')
+                    offset, count, dimensions = boundary, checkpoint['count'], checkpoint['dimensions']
+                    metrics = dict(checkpoint['metrics'])
+                    front = [list(point) for point in checkpoint['points']]
         os.lseek(fd, offset, os.SEEK_SET)
         base_offset = committed_offset = offset
         remaining = before.st_size - offset
@@ -106,10 +112,13 @@ def native_result_snapshot(path, checkpoint=None, *, incremental=False,
                     raise ValueError('Invalid native convergence constraints')
                 # Native liquidation/failure records can deliberately omit objectives.
                 # They still complete an evaluation, but cannot establish front quality.
+                count += 1
+                if incremental:
+                    committed_offset = base_offset + unpacker.tell()
                 if violation > 0 or liquidated:
-                    count += 1
-                    if incremental:
-                        committed_offset = base_offset + unpacker.tell()
+                    continue
+                valid += 1
+                if counts_only:
                     continue
                 values = metrics.get('unpenalized_objectives')
                 if (not isinstance(values, list) or not 1 <= len(values) <= 3
@@ -118,9 +127,6 @@ def native_result_snapshot(path, checkpoint=None, *, incremental=False,
                 if dimensions is not None and dimensions != len(values):
                     raise ValueError('Native objective dimensions changed')
                 dimensions = len(values)
-                count += 1
-                if incremental:
-                    committed_offset = base_offset + unpacker.tell()
                 point = list(values)
                 if any(all(a <= b for a, b in zip(old, point)) for old in front):
                     continue
@@ -139,7 +145,7 @@ def native_result_snapshot(path, checkpoint=None, *, incremental=False,
             raise ValueError('Native result source changed during inspection')
         # A concurrently appended record may be incomplete at our fixed byte
         # boundary. Only fully decoded records contribute to either value.
-        result = {'basis': 'native_records_v1', 'exact_completed': count, 'points': front}
+        result = {'basis': 'native_records_v1', 'exact_completed': count, 'valid_count': valid, 'points': front}
         if incremental:
             length = min(committed_offset, 65536)
             result.update(source_id=source_id,
@@ -148,6 +154,7 @@ def native_result_snapshot(path, checkpoint=None, *, incremental=False,
                 checkpoint={'version': 1, 'file': [before.st_dev, before.st_ino],
                     'observed_size': before.st_size, 'mtime_ns': before.st_mtime_ns,
                     'offset': committed_offset, 'count': count, 'dimensions': dimensions,
+                    'valid_count': valid, 'counts_only': counts_only,
                     'metrics': metrics, 'points': front, 'source_id': source_id,
                     'prefix_hash': anchor(0, length),
                     'tail_hash': anchor(committed_offset - length, length)})

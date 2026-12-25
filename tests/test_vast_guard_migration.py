@@ -102,10 +102,17 @@ def test_new_job_renews_full_window_beyond_original_guard_horizon(rental_guard):
     # A second job also renews a protocol-3 guard, retaining the same physical
     # container identity and leaving the unrelated optimizer process untouched.
     second = dict(request, renewal_id='d'*32, expected=renewed['deadline'],
-                  renewal_started_at=now+1, renewal_deadline=now+20*3600, hard_deadline=now+20*3600)
+                  renewal_started_at=now+1, renewal_deadline=now+40*3600, hard_deadline=now+120*3600,
+                  renewal_hours=40, renewal_rate=.1, renewal_reserve=.5, renewal_budget=4.5)
+    with pytest.raises(ValueError, match='exceeds its budget'):
+        migration.guard_state(root, dict(second, renewal_budget=4))
+    with pytest.raises(ValueError, match='limits'):
+        migration.guard_state(root, dict(second, renewal_hours=24))
     twice = migration.migrate(root, second)
     new_pids.append(twice['guard_pid'])
     assert twice['deadline'] == second['renewal_deadline']
+    assert twice['hard_deadline'] == second['hard_deadline']
+    assert twice['max_deadline'] == twice['deadline']
     assert twice['guard_pid'] != renewed['guard_pid']
     assert twice['instance_id'] == renewed['instance_id']
     assert optimizer.poll() is None

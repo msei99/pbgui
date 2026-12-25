@@ -533,6 +533,32 @@
   }
 
   window.PBGuiAI = window.PBGuiAI || {};
+  window.PBGuiAI.pendingMigrationCompare = function (id, value) {
+    if (!/^[a-f0-9]{32}$/.test(id)) return null;
+    const key = 'pbgui.ai.migration-compare:' + id;
+    try {
+      if (value === null) window.sessionStorage.removeItem(key);
+      else if (value) window.sessionStorage.setItem(key, JSON.stringify(value));
+      else return JSON.parse(window.sessionStorage.getItem(key) || 'null');
+    } catch (_) { return null; }
+  };
+
+  function navigateBacktestCompare(event, request) {
+    var version = (request.target || {}).version;
+    if (!['v7','v8','v9'].includes(version)) return;
+    var page = version + '_backtest';
+    if (cfg().current === page || request.target.page_key !== page || event.defaultPrevented) return;
+    try {
+      window.sessionStorage.setItem('pbgui.ai.compare-chat', request.conversationId);
+      request.browser_navigation = continuePageAction(_getAppBase() + FASTAPI_PAGES[page] + '?panel=results', request.action_id);
+      if (request.browser_navigation) event.preventDefault();
+      else {
+        window.sessionStorage.removeItem('pbgui.ai.compare-chat');
+        request.browser_error = new Error('Could not navigate to Results Compare.');
+      }
+    } catch (error) { request.browser_error = error; }
+  }
+
   window.PBGuiAI.openQueuedBacktestCompare = function (result) {
     if (!result || result.action !== 'queue_backtests' || result.compare_after_completion !== true) return false;
     if (result.compare_handoff_started === true) return true;
@@ -594,6 +620,7 @@
   (Array.isArray(window.PBGUI_AI_PAGE_ACTIONS) ? window.PBGUI_AI_PAGE_ACTIONS : []).forEach(registerPageAction);
   window.addEventListener('pbgui:ai-ui-action', function (event) {
     var request = event && event.detail && typeof event.detail === 'object' ? event.detail : {};
+    if (request.type === 'backtest.compare_results') return navigateBacktestCompare(event, request);
     if (request.type !== 'page.perform_action') return;
     var target = request.target && typeof request.target === 'object' ? request.target : {};
     var payload = request.payload && typeof request.payload === 'object' ? request.payload : {};
@@ -1874,7 +1901,7 @@
     'system_services':    '/api/services/main_page',
     'system_db_tools':    '/api/db-tools/main_page',
     'system_storage':     '/api/storage/main_page',
-    'help':               '/app/help.html?v=1785',
+    'help':               '/app/help.html?v=1792',
     'v7_run':             '/api/v7/main_page',
     'v7_backtest':        '/api/backtest-v7/main_page',
     'v7_optimize':        '/api/optimize-v7/main_page',
@@ -2230,7 +2257,7 @@
           return;
         }
         var script = document.createElement('script');
-        script.src = _appPath('/app/js/ai_drawer.js?v=111');
+        script.src = _appPath('/app/js/ai_drawer.js?v=123');
         script.onload = function () { _aiDrawerLoading = false; if (show && window.PBGuiAI && window.PBGuiAI.open) window.PBGuiAI.open(); window.dispatchEvent(new Event('pbgui:ai-ready')); };
         script.onerror = function () { _aiDrawerLoading = false; };
         document.head.appendChild(script);
@@ -2264,6 +2291,10 @@
       var cleanUrl = new URL(window.location.href);
       cleanUrl.searchParams.delete('pbgui_ai_action');
       window.history.replaceState(window.history.state, '', cleanUrl.pathname + cleanUrl.search + cleanUrl.hash);
+      try {
+        window.PBGuiAI.compareChat = window.sessionStorage.getItem('pbgui.ai.compare-chat');
+        window.sessionStorage.removeItem('pbgui.ai.compare-chat');
+      } catch (_) {}
       aiBtn.click();
     } else if (aiBtn) {
       var aiUserInteracted = false;
@@ -2466,7 +2497,7 @@
     var maxAttempts = 60;
     var remainingRestartRequested = false;
     var lastWaitReason = '';
-    var restartTargetSerial = Number(targetSerial);
+    var restartTargetSerial = targetSerial == null ? NaN : Number(targetSerial);
     var requestedRestartServices = {};
     (requestedServices || []).forEach(function (item) {
       var label = typeof item === 'string' ? item : String((item || {}).label || (item || {}).service || '');
@@ -2509,8 +2540,8 @@
                   return label && !requestedRestartServices[label];
                 })
               : [];
-            var serialAdvanced = data && Number.isFinite(restartTargetSerial) &&
-              Number(data.current_serial) > restartTargetSerial;
+            var serialChanged = data && data.current_serial != null && Number.isFinite(restartTargetSerial) &&
+              Number.isFinite(Number(data.current_serial)) && Number(data.current_serial) !== restartTargetSerial;
             var replacementRunning = data && data.api_instance_id && data.api_instance_id !== previousInstance;
             var outdatedServices = data && Array.isArray(data.restart_services) ? data.restart_services : [];
             lastWaitReason = data && data.restart_inspection_error
@@ -2523,7 +2554,10 @@
             if (!lastWaitReason) lastWaitReason = 'Waiting for the replacement API instance';
             if (statusEl) statusEl.textContent = 'Waiting: ' + lastWaitReason + ' (' + attempts + '/' + maxAttempts + ')';
             if (data && replacementRunning && !data.restart_inspection_error && !remainingRestartRequested &&
-                (serialAdvanced || (data.service_restart_required && !data.api_restart_required && newlyDiscovered.length))) {
+                (serialChanged || (data.service_restart_required && !data.api_restart_required &&
+                  (newlyDiscovered.length || outdatedServices.some(function (item) {
+                    return item && item.service === 'VastPool';
+                  }))))) {
               remainingRestartRequested = true;
               restartTargetSerial = Number(data.current_serial);
               newlyDiscovered.forEach(function (item) {
@@ -2801,6 +2835,9 @@
      ════════════════════════════════════ */
   function init() {
     injectCSS();
+    const columns = document.createElement('script');
+    columns.src = _appPath('/app/js/table_columns.js?v=3');
+    document.head.appendChild(columns);
     buildNav();
     buildNotifyPanel();
     buildAbout();

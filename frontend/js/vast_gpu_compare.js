@@ -16,7 +16,8 @@
     ['cost','USD/1k',usd,'Compute price per 1,000 completed candidates at the measured rate.'],
     ['batch','Batch',num,'Actual candidate count in the latest GPU replay. A cohort can span several replays.'],
     ['count','Blocks',num,'Finished nonempty optimizer blocks included in the average.'],
-    ['tune','Last PB9 event',String,'Most recent GPU auto-tune log event across scenarios. Accepted and Retained are individual decisions. PB9 may keep tuning.'],
+    ['valid','Valid / checked',num,'Completed evaluations that met all configured limits without liquidation / all evaluations in the last verified snapshot. Includes dominated and repeated results. May lag Completed.'],
+    ['tune','Last PB9 event',String,'Latest GPU auto-tuning decision or trial across scenarios. Until then, the last reported replay or finished generation is shown. Replay progress covers one replay only.'],
     ['variation','Variation %',v=>num(v,2)+'%','PBGui measurement. Largest deviation from the mean rate of the last three finished blocks at the current batch size.'],
     ['trend','History',null,'Last 24 finished blocks. Hover or focus a bar for size, time and candidates per minute.'],
     ['target','Trial batch',num,'Batch size from the last event when PB9 reports a trial.'],
@@ -83,6 +84,13 @@
     return mean > 0 ? Math.max(...recent.map(b=>Math.abs(b.rate-mean))) * 100 / mean : null;
   }
   const eventLabels = new Map([['trial','Trial'],['accepted','Accepted'],['retained','Retained'],['plateau','Plateau']]);
+  function eventText(event, comparison, replay, block) {
+    if (event) return event + (finite(comparison.target) ? ' ' + num(comparison.target) : '');
+    if (finite(replay?.id) && finite(replay.percent) && !(block?.at > replay.sampled_at)) {
+      return 'Replay ' + num(replay.id) + ' · ' + num(replay.percent) + '%';
+    }
+    return finite(block?.generation) ? 'Gen ' + num(block.generation) + ' complete' : null;
+  }
   function model({job = {}, rental = {}}, history, now) {
     const t = job.throughput || {}, c = t.comparison || {}, blocks = c.blocks || [];
     const offer = job.rental?.offer || job.hardware || {};
@@ -105,12 +113,16 @@
       (job.status === 'running' && last > 0 && now - last > 300));
     const id = job.id || rental.id;
     const event = eventLabels.get(c.tuning);
+    const {valid,checked} = job.valid_results || {};
+    const verifiedCount = Number.isSafeInteger(checked) && checked > 0 &&
+      Number.isSafeInteger(valid) && valid >= 0 && valid <= checked;
     return {id, group:c.workload || ('unknown-' + id), verified:!!c.workload,
       name:job.config_name || job.status || 'Waiting for job',
       gpu, machine:offer.machine_id ?? rental.host_machine_id,
       price, rate, cost, eff, last:blocks.at(-1)?.rate, blocks, trend:blocks.length,
       batch:c.batch, count:t.finished_blocks, variation:rateVariation(blocks,c.batch),
-      tune:event ? event + (finite(c.target) ? ' ' + num(c.target) : '') : null,
+      valid:verifiedCount ? valid : null, checked,
+      tune:eventText(event,c,t.replay,blocks.at(-1)),
       event,
       gain:c.gain, target:c.tuning === 'trial' ? c.target : null,
       billed:job.instance_cost_usd ?? rental.billing?.amount_usd,
@@ -147,7 +159,8 @@
     let saved = {};
     try { saved = JSON.parse(localStorage.getItem(key) || '{}') || {}; } catch { /* Private browsing. */ }
     const available = columns.filter(([id])=>!history || id !== 'remaining');
-    const enabled = new Set(Array.isArray(saved.columns) ? saved.columns : columns.slice(0,10).map(c=>c[0]));
+    const enabled = new Set(Array.isArray(saved.columns) ? saved.columns : columns.slice(0,11).map(c=>c[0]));
+    if (!saved.hasValidColumn) enabled.add('valid');
     if (enabled.delete('status')) {
       enabled.add('tune');
       enabled.add('variation');
@@ -166,7 +179,7 @@
     const options = node(choices,'div',null,'gc-options');
     const content = node(root,'div');
     function save() {
-      try { localStorage.setItem(key,JSON.stringify({columns:[...enabled],sort,desc,refs:reference.slice(-100),open:expanded})); }
+      try { localStorage.setItem(key,JSON.stringify({columns:[...enabled],hasValidColumn:true,sort,desc,refs:reference.slice(-100),open:expanded})); }
       catch { /* Storage may be disabled. The current panel still works. */ }
     }
     root.addEventListener('toggle',()=>{
@@ -183,37 +196,38 @@
       });
     }
     function draw() {
-      const scroll = new Map([...content.querySelectorAll('.gc-scroll')].map(x=>[x.dataset.group,[x.scrollLeft,x.scrollTop]]));
+      const {scrollLeft,scrollTop} = content.querySelector('.gc-scroll') || {};
       const focused = content.contains(document.activeElement) ? document.activeElement.dataset.focus : null;
       content.replaceChildren();
       const groups = new Map();
       for (const row of entries) {
         if (!groups.has(row.group)) groups.set(row.group,[]);
-        groups.get(row.group).push(row);
+        groups.get(row.group).push({...row});
       }
       const total = entries.every(r=>finite(r.price)) ? entries.reduce((s,r)=>s+r.price,0) : null;
       summary.textContent = 'GPU Performance Comparison · ' + entries.length + (history ? ' recorded runs on this page' :
         ' rentals · ' + usd(total) + '/h total');
+      const fields = available.filter(([id])=>enabled.has(id));
+      if (entries.some(r=>reference.includes(r.id))) fields.splice(1,0,...differences);
+      const wrap = node(content,'div',null,'gc-scroll');
+      wrap.style.gridTemplateColumns = 'repeat(' + fields.length + ', auto)';
       for (const [group, rows] of groups) {
         const ref = rows.find(r=>reference.includes(r.id));
         const eligible = rows.filter(r=>!r.stale && r.rate > 0 && r.verified);
         const best = eligible.filter(r=>r.cost>0).sort((a,b)=>a.cost-b.cost)[0];
         const fast = eligible.slice().sort((a,b)=>b.rate-a.rate)[0];
-        const heading = node(content,'div',null,'gc-heading');
+        const heading = node(wrap,'div',null,'gc-heading');
         node(heading,'strong',rows[0].name + ' · ' + (rows[0].verified ? group.slice(0,8) : 'Unverified input'));
         if (eligible.length >= 2) {
           if (best && eligible.filter(r=>r.cost>0).length >= 2) node(heading,'span','Best value · ' + best.gpu + ' · ' + usd(best.cost) + '/1k','gc-best');
           node(heading,'span','Fastest · ' + fast.gpu + ' · ' + num(fast.rate) + '/min','gc-fast');
         } else node(heading,'span',history ? 'No matching measurement on this page' : 'Waiting for two comparable measurements');
-        const wrap = node(content,'div',null,'gc-scroll'); wrap.dataset.group=group;
         const table = node(wrap,'table'); table.setAttribute('aria-label','GPU comparison ' + rows[0].name);
         const header = node(node(table,'thead'),'tr');
-        const fields = available.filter(([id])=>enabled.has(id));
-        if (ref) fields.splice(1,0,...differences);
         for (const [id,label,,tip] of fields) {
           const th = node(header,'th'); th.scope='col';
           const b = button(th,label+(sort===id ? (desc?' ↓':' ↑') : ''),()=>{
-            desc=sort===id ? !desc : ['rate','last','eff','gain','count','done'].includes(id);
+            desc=sort===id ? !desc : ['rate','last','eff','gain','count','done','valid'].includes(id);
             sort=id; save(); draw();
           });
           b.dataset.focus=group+'-'+id; b.title=tip; b.dataset.tip=tip;
@@ -249,6 +263,10 @@
               }
               node(td,'small',' · '+(row.machine ?? row.id?.slice(0,7) ?? '—'));
             } else if (id==='trend') chart(td,row);
+            else if (id==='valid' && row.valid !== null) {
+              td.textContent = num(row.valid) + ' / ' + num(row.checked);
+              if (row.valid > 0) td.className='gc-stable';
+            }
             else td.textContent=row[id]==null?'—':format(row[id]);
             if (id==='limitPct' && finite(row.limitPct)) {
               td.className=row.limitPct>=100?'gc-stable':row.limitPct>=85?'gc-testing':'gc-stalled';
@@ -263,9 +281,9 @@
             if (eligible.length>1 && id==='cost' && row===best) td.className='gc-best';
           }
         }
-        const position=scroll.get(group);
-        if (position) { wrap.scrollLeft=position[0]; wrap.scrollTop=position[1]; }
       }
+      if (scrollLeft) wrap.scrollLeft=scrollLeft;
+      if (scrollTop) wrap.scrollTop=scrollTop;
       if (focused) [...content.querySelectorAll('[data-focus]')].find(n=>n.dataset.focus===focused)?.focus({preventScroll:true});
     }
     return data=>{

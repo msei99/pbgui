@@ -887,6 +887,7 @@ def migrate_pb7_config(
     output_path: Path | str,
     *,
     allow_manual_review_output: bool = False,
+    run_hsl_review: bool = False,
 ) -> dict:
     """Run PB8's official V7 migration and return config plus report."""
     return _call_migration_helper(
@@ -894,4 +895,5 @@ def migrate_pb7_config(
         source_path=str(Path(source_path).resolve()),
         output_path=str(Path(output_path).resolve()),
         allow_manual_review_output=allow_manual_review_output,
+        **({"run_hsl_review": True} if run_hsl_review else {}),
     )

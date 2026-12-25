@@ -1460,3 +1460,34 @@ def test_db_sync_worker_uses_own_ssh_pool_and_persists_result(monkeypatch: pytes
     assert task_obj["progress"]["completed"] == 2
     assert task_obj["progress"]["current"] == "Completed"
     assert disconnected == [True]
+
+
+@pytest.mark.parametrize("remote", [False, True])
+def test_sync_captures_source_hour_and_rejects_older_balances(tmp_path, remote):
+    """Exercise both writers against temporary SQLite files, without a network connection."""
+    (tmp_path / "data").mkdir()
+    target = {db_tools.MAIN_DB_NAME: tmp_path / "data" / db_tools.MAIN_DB_NAME}
+    db_tools._ensure_schema(target[db_tools.MAIN_DB_NAME], db_tools.MAIN_DB_NAME)
+    spec = next(spec for spec in db_tools.MAIN_TABLES if spec.table == "balances")
+    path = target[db_tools.MAIN_DB_NAME]
+    with closing(sqlite3.connect(path)) as conn:
+        conn.execute("DROP TABLE balance_snapshots")
+        conn.execute("INSERT INTO balances(timestamp,balance,user) VALUES(3599999,50,'alice')")
+        conn.commit()
+    payload = dict(columns=['user','timestamp','balance'],
+                   rows=[['alice',3600001,80],['alice',3600002,90],['alice',3600002,55],
+                         ['alice',3600000,45],['bob',3600005,200]])
+    if remote:
+        file = tmp_path / 'payload.json'
+        file.write_text(json.dumps(payload))
+        result = subprocess.run([sys.executable, '-c', db_tools._REMOTE_SYNC_APPLY_SCRIPT,
+                                 db_tools.MAIN_DB_NAME,'balances','user','state','["alice"]',str(file)],
+                                cwd=tmp_path, text=True, capture_output=True, check=True)
+        stats = json.loads(result.stdout)
+    else:
+        stats = db_tools._apply_sync_rows_to_paths(target,spec,['alice'],'state',payload)
+    assert (stats['inserted'], stats['skipped']) == (2,3)
+    with closing(sqlite3.connect(path)) as conn:
+        assert conn.execute('SELECT user,timestamp,balance FROM balances').fetchall() == [('alice',3600002,90)]
+        assert conn.execute('SELECT hour,timestamp,balance FROM balance_snapshots ORDER BY hour').fetchall() == [
+            (0,3599999,50),(1,3600002,90)]

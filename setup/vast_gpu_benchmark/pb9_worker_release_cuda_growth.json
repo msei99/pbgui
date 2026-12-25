@@ -2,17 +2,17 @@
     "state": "published",
     "source": "8cdfeca8bd00bfdc6978e665daf94bc5b05f3478",
     "repository": "https://github.com/enarjord/passivbot",
-    "proposed_tag": "ghcr.io/msei99/pbgui-pb9-worker:8cdfeca-cuda-growth-79d737dbff23",
+    "proposed_tag": "ghcr.io/msei99/pbgui-pb9-worker:8cdfeca-cuda-growth-0c992ebaaf44",
     "published": true,
     "overlays": [
         {
             "name": "pb9-cuda-growth",
-            "sha256": "79d737dbff23d67228937c436aa95471bae84949ce55561dbcb8be53f0602273"
+            "sha256": "0c992ebaaf44b0767d9b72a8ffbe443826cb3b629e50ce06de2454b640b3a79f"
         }
     ],
-    "digest": "sha256:c548499b9e10a8be341bfe13157aadac0661b3845a38c545e6bc7b227af09af3",
+    "digest": "sha256:66d91fcc830f35dd966cfb814b5186ff3cef39623a2ab7226598380ca2ecb43f",
     "anonymous_manifest_verified": true,
-    "registry_manifest_config": "sha256:5f3a45d07e0d88a6de082d0c6b25315657bb7132c6cec4f8d69e70ef998d65a4",
+    "registry_manifest_config": "sha256:b0816167a52eec2c7ec32d0d40d3bc80326d9c70bf4a2e891d1dc960ed7b9336",
     "layers": {
         "sha256:b4e4c0127190b05d4a0b5b8de6097a4faf15a2096170c1dc46ea30349b0ad8ac": 49584944,
         "sha256:08457856946d74c8aede7d750e185d1e479a79b8123d1b805182a580d224a6e2": 24056247,
@@ -122,9 +122,9 @@
         "sha256:49a885a4acf26abbf6ac6810c74b397add0f2ab9ed41662182956622e8a53567": 12690,
         "sha256:7e5237b524b02ec80c466b612144a685efe2f1fd48dc21e6c8d9cbd0e6508f69": 16266,
         "sha256:cf3a1a309d7d4058e4ec710b019e795d7d79086f042fbd293fd5fbdb94d93736": 2079556,
-        "sha256:0d30a3f25129ccc5f2f6f8bba2811d81b6525829689db13eb674f63285e36c23": 2482,
-        "sha256:d6ab02f408178dbd52fac5541cd55bbc512fa3430cfb379414dd40d5802886cd": 14662,
-        "sha256:726d123822d9fa1e647463544341150d8f3239347a5b899618362fc8eee72d76": 13349
+        "sha256:1c54e456180759f70320e640e10ac3dc31942a91d5a4d462160bf76ccd8c5dcf": 6325,
+        "sha256:1f17d77fd9edaae948e5288d36f937c39b216066951bbf0f4ab1f041ac3cbdca": 24944,
+        "sha256:52ae4b0f8d44a89f067c53a474e4768fcf194d4efbddc98921ab9f15c37a07ba": 35279
     },
     "identity": {
         "commit": "8cdfeca8bd00bfdc6978e665daf94bc5b05f3478",
@@ -136,9 +136,11 @@
         },
         "python": "3.12.14",
         "files": {
-            "autotune.py": "ddbc42051d61067df326523c485ebc8886ef2525f57ce933b2aebb94eb54a77a",
-            "native.py": "623a2b6edd9c4d573837c0f7ee14fcc8438e040ba1f6156507e9f595319237e2",
-            "execution_tuning.py": "96d4fb5e081a0ca75631464eecb480482ebc947059029b6faa68bcbf2b7069a6"
+            "autotune.py": "bfb054a771c111f624a72f9e18a5f550c43cea2f86773a5db11933e96481385e",
+            "native.py": "53df02188e2d0a8046f633ac13dbf8d871a7dbc5f76c71f7861412905c5b6037",
+            "execution_tuning.py": "d96366ef39e7f1ca22c08c656d9aa287081dcd85c9eede1b9bc8440c7de2cdff",
+            "gpu_backend.py": "61d837c1efa9b05ade602d9ac584a7a614fdee569313955f75602b66607778c7",
+            "cloud_worker.py": "8ea9ec2db3db4a401f53de5fbfdd43b491191c8f7746b183f8de827745614f43"
         }
     },
     "native_contract": {
@@ -186,10 +188,10 @@
     },
     "checks": [
         "Rust source stamp",
-        "Synthetic EMA and trailing martingale replays on upstream base",
-        "Native calibration and pipeline protocol checks",
-        "Offline CUDA policy trace without GPU execution",
-        "Verified patched source hashes against PR"
+        "Native calibration and pipeline protocols",
+        "Seven synthetic CUDA controller regressions inside the network-disabled image",
+        "Verified all four patched modules against PR #2536 and worker guard source against the published base",
+        "Anonymous manifest and config digest verification"
     ],
     "build_inputs_sha256": {
         "pb9-growth-image/Dockerfile": "c02e980f49c6e88c98e65bb3ab2e42a733b1d95b0bd31627574388bc29e3be00",
@@ -203,6 +205,8 @@
         "pb9-growth-image/verify_native_pipeline.py": "6f2e18f84d23b1bfd8bee62339f8f857a63484e51c9943736f0c982ab4fb8c00",
         "pb9-growth-image/worker_candidate.json": "0e47a8b10763bbc8cdf64dc2804f62d190ae97191e5b3c546dc31838693976de",
         "pb9-growth-final/Dockerfile": "314701ccf50a7cb4e6b3d9387c86b2e71f6e2dd26268468591a4ec9114fe6df2",
-        "pb9-growth-final/pb9-cuda-growth.patch": "79d737dbff23d67228937c436aa95471bae84949ce55561dbcb8be53f0602273"
-    }
+        "pb9-growth-final/pb9-cuda-growth.patch": "0c992ebaaf44b0767d9b72a8ffbe443826cb3b629e50ce06de2454b640b3a79f"
+    },
+    "overlay_commit": "fdae8d6db6d31c3eb911135a50e4ced72d10316d",
+    "physical_gpu_tested": false
 }

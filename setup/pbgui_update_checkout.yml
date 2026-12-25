@@ -1,0 +1,38 @@
+---
+- name: Require a named PBGui branch
+  ansible.builtin.assert:
+    that: update_branch not in ['', 'HEAD']
+    fail_msg: Select a PBGui branch before updating.
+
+- name: Check for local work before fetching
+  ansible.builtin.import_tasks: pbgui_clean_checkout.yml
+
+- name: Fetch the selected PBGui branch from origin
+  ansible.builtin.command:
+    argv: [git, fetch, --no-tags, origin, "{{ update_refspec }}"]
+    chdir: "{{ checkout_dir }}"
+  changed_when: false
+  no_log: true
+
+- name: Inspect incoming and local PBGui commits
+  ansible.builtin.command:
+    argv: [git, rev-list, --left-right, --count, "HEAD...refs/remotes/origin/{{ update_branch }}"]
+    chdir: "{{ checkout_dir }}"
+  register: pbgui_distance
+  changed_when: false
+
+- name: Protect local PBGui commits
+  ansible.builtin.assert:
+    that: pbgui_distance.stdout.split()[0] == '0'
+    fail_msg: PBGui update blocked. Local commits are missing from the selected remote branch.
+  when: not ansible_check_mode
+
+- name: Recheck PBGui changes after the network operation
+  ansible.builtin.import_tasks: pbgui_clean_checkout.yml
+
+- name: Fast-forward PBGui without resetting or stashing local work
+  ansible.builtin.command:
+    argv: [git, merge, --ff-only, --no-autostash, --no-overwrite-ignore, "refs/remotes/origin/{{ update_branch }}"]
+    chdir: "{{ checkout_dir }}"
+  register: pbgui_repo
+  when: not ansible_check_mode and pbgui_distance.stdout.split()[1] != '0'

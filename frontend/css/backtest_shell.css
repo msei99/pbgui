@@ -97,6 +97,29 @@ button, input, select, textarea { font-family: var(--font); }
 #main-content:has(#panel-results.active.unpinned) { overflow-y: auto; }
 #panel-results.active.unpinned { overflow: visible; flex: none; min-height: unset; height: auto; }
 #panel-results.unpinned #results-scroll-area { flex: none; min-height: unset; overflow-y: visible; }
+/* Keep both scrollbars on the visible list, even after column sizing. */
+#results-list, #archive-results-table, #legacy-results-table {
+  min-width: 0;
+  overflow: visible;
+}
+#results-list-wrap, #archive-results-list-wrap, #legacy-results-list-wrap {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow: auto;
+}
+#results-fixed-top { display: flex; flex-direction: column; min-height: 0; }
+#results-toolbar, #results-resize-handle { flex-shrink: 0; }
+
+/* Return to the split layout as soon as a chart or detail is opened. */
+#panel-results.active:not(:has(#results-scroll-area > :not(:empty))) {
+  flex: 1;
+  min-height: 0;
+}
+#panel-results.active:not(:has(#results-scroll-area > :not(:empty))) #results-fixed-top { flex: 1; }
+#panel-results.active:not(:has(#results-scroll-area > :not(:empty))) #results-list-wrap { height: 100%; }
+#panel-results.active:not(:has(#results-scroll-area > :not(:empty))) #results-scroll-area { display: none; }
+
 .metrics-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: var(--sp-sm); margin-bottom: var(--sp-lg); }
 .metric-card { background: var(--bg2); border: 1px solid var(--border); border-radius: 6px; padding: var(--sp-md); }
 .metric-label { font-size: var(--fs-xs); color: var(--text-dim); text-transform: uppercase; letter-spacing: .5px; }

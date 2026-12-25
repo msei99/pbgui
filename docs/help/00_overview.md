@@ -1,5 +1,7 @@
 # Help Overview
 
+Resizable tables initially fit their headers and contents. Scroll horizontally to reach further columns. Drag the right edge of a column header to set a custom width. PBGui remembers the width for that table in this browser. Double-click the edge or press Enter on the separator to fit the header and visible contents. With the separator focused, use Left or Right for 10 pixels, Shift with an arrow for one pixel, or Home to reset.
+
 The separate **Guide** window shows a visible error alert if its topic list or content cannot be loaded, and logs the error in the browser console. A successful topic selection or reopening Guide replaces the error with current documentation. Superseded requests do not replace newer content or raise stale errors. **Information → Help** remains the full-page documentation entry.
 
 Help keeps the latest selected topic and language when requests finish out of order; older content and search results are ignored.

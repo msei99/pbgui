@@ -6,6 +6,7 @@ import time
 from file_lock import advisory_file_lock
 from logging_helpers import human_log as _log
 from vast_credentials import VastCredentialStore
+from vast_worker_capabilities import multi_day_guard
 from vast_jobs import job_id, digest, TERMINAL
 from vast_provider import VastClient, VastError, gpu_name_matches, number
 from vast_queue import validated_job_authorization, check_job_rental_settings, offer_host_allowed, blocked_machine_ids
@@ -32,7 +33,7 @@ def _eligible(queue, worker, row, intent):
     settings, offer = scope['settings'], intent['offer']
     if (row.get('offline_parent') or row.get('runtime', 'pb8') != worker.get('runtime', 'pb8') or row.get('loop_id')
             or row.get('handover_worker_id') or row.get('rental_worker_id')
-            or scope['hours'] > 24
+            or (scope['hours'] > 24 and not multi_day_guard(intent))
             or not offer_host_allowed(offer, blocked_machine_ids(queue.read()))
             or not gpu_name_matches(offer.get('gpu_name', ''), settings['gpu_name'])
             or (number(offer.get('price_hour_usd')) or float('inf')) > settings['max_price']
@@ -153,7 +154,7 @@ def _allocation(intent, scope, row, *, now):
     reserve = max(.05, 2 * row.get('input_bytes', 0) / 1e9 * intent['offer']['download_gb_usd']
                   + 3 * intent['offer']['upload_gb_usd'])
     duration = min(scope['hours'] * 3600, (scope['budget'] - reserve) / rate * 3600)
-    if duration < 900 or duration > 86400:
+    if duration < 900 or (duration > 86400 and not multi_day_guard(intent)):
         raise VastError('The approved budget cannot safely renew this GPU for the next job', 422)
     return {'id': scope['id'], 'job_id': row['id'], 'accepted_at': now, 'deadline': now + duration,
             'budget_usd': scope['budget'], 'transfer_reserve_usd': max(reserve, scope['budget'] - duration / 3600 * rate),

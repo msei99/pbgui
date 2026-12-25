@@ -221,11 +221,13 @@ def save(config,path):
 def snapshot_errors(config,revision):
     """Check the pinned native worker contract without importing a local bot runtime."""
     import json
-    from vast_worker_profiles import PB9_PREVIOUS
+    from vast_worker_profiles import PB9_PREVIOUS, PB9_LAST_GROWTH
     directory = Path(__file__).parent / 'setup/vast_gpu_benchmark'
     if revision == PB9_PREVIOUS.revision:
         receipt = json.loads((directory / 'pb9_worker_release_pr2440.json').read_text())
         contract = dict(receipt['native_contract'], commit=receipt['source'])
+    elif revision == PB9_LAST_GROWTH.revision:
+        contract = json.loads((directory / 'pb9_worker_release_cuda_growth.json').read_text())['native_contract']
     else:
         contract = json.loads((directory / 'pb9_worker_contract.json').read_text())
     errors=suite_coin_errors(config)

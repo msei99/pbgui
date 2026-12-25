@@ -1,8 +1,29 @@
+diff --git a/src/optimization/backends/gpu_backend.py b/src/optimization/backends/gpu_backend.py
+index dd90e3eff..3b21f1ef2 100644
+--- a/src/optimization/backends/gpu_backend.py
++++ b/src/optimization/backends/gpu_backend.py
+@@ -634,7 +634,7 @@ def run_backend(*, config, evaluator_for_pool, recorder, overrides_list,
+                 interrupt_check()
+                 if state["phase"] == "idle":
+                     if max_throughput and algorithm.is_initialized:
+-                        target_width = service.cohort_width
++                        target_width = service.next_cohort_width()
+                         budget = state["max_search_budget"]
+                         # A live trial can use a wider cohort without becoming
+                         # the baseline when the process restarts mid-trial.
 diff --git a/src/optimization/gpu/autotune.py b/src/optimization/gpu/autotune.py
-index a28a5aba4..338700403 100644
+index a28a5aba4..d3a5f3f88 100644
 --- a/src/optimization/gpu/autotune.py
 +++ b/src/optimization/gpu/autotune.py
-@@ -131,13 +131,14 @@ def is_auto(value):
+@@ -20,6 +20,7 @@ _REPLAY_SAMPLES = ContextVar("gpu_tuning_replay_samples", default=None)
+ _COMPILATION_EVIDENCE = ContextVar("gpu_compilation_evidence", default=None)
+ DESKTOP_REPLAY_TARGET_SECONDS = 0.05
+ MAX_REPLAY_TARGET_SECONDS = 1.0
++CUDA_GROWTH_RESOLUTION = 256
+ DESKTOP_INITIAL_REPLAY_BARS = 8
+ 
+ 
+@@ -131,13 +132,14 @@ def is_auto(value):
  class BatchController:
      """Bounded hill climbing over completed work, with median smoothing.
  
@@ -19,7 +40,7 @@ index a28a5aba4..338700403 100644
      """
  
      def __init__(
-@@ -159,6 +160,7 @@ class BatchController:
+@@ -159,6 +161,7 @@ class BatchController:
          growth_min_rate_ratio=1.05,
          require_repeatable_width=False,
          probe_inner_growth=False,
@@ -27,22 +48,62 @@ index a28a5aba4..338700403 100644
      ):
          window_samples = WINDOW if window_samples is None else window_samples
          min_seconds = MIN_SECONDS if min_seconds is None else min_seconds
-@@ -195,11 +197,13 @@ class BatchController:
+@@ -195,11 +198,14 @@ class BatchController:
          self.growth_limit = growth_limit
          self.can_trial = can_trial
          self.allow_partial_batches = allow_partial_batches
 +        self.cuda_max_growth = cuda_max_growth
++        self.cuda_upper = None
          self.window_samples = window_samples
          self.min_seconds = min_seconds
          self.rate_aggregation = rate_aggregation
          self.require_repeatable_width = require_repeatable_width
--        self.probe_inner_growth = probe_inner_growth
-+        self.probe_inner_growth = probe_inner_growth or cuda_max_growth
+         self.probe_inner_growth = probe_inner_growth
 +        self.single_full_window = False
          self.shrink_min_rate_ratio = float(shrink_min_rate_ratio)
          self.growth_min_rate_ratio = float(growth_min_rate_ratio)
          self.long_window_samples = long_window_samples
-@@ -267,7 +271,11 @@ class BatchController:
+@@ -234,6 +240,39 @@ class BatchController:
+             f"{prefix}comparison_frequency={self.last_comparison_frequency}",
+         ]
+ 
++    @property
++    def full_width_evidence(self):
++        return self.last_comparison_count == self.width and (
++            self.single_full_window or self.last_comparison_frequency >= 2
++        )
++
++    def _bounded_growth(self, trial):
++        if self.growth_limit is None:
++            return trial
++        limit = self.growth_limit()
++        if type(limit) is not int or limit < 1:
++            raise ValueError("batch growth limit must be a positive integer")
++        return max(self.width, min(trial, limit))
++
++    def refine_cuda(self, best, upper):
++        """Use the accepted baseline's admission budget, never a failed trial's rate."""
++        rollback = self.width > best[0]
++        self.width, rate = best
++        self.baseline = None
++        self._retry_growth_width = None
++        self.cuda_upper = upper
++        trial = (self.width + upper) // 2
++        # On rollback the same baseline already admitted the larger endpoint.
++        # A newly accepted or remeasured baseline needs a fresh producer limit.
++        if not rollback:
++            trial = self._bounded_growth(trial)
++        if upper - self.width <= CUDA_GROWTH_RESOLUTION or trial == self.width:
++            self.cuda_upper = None
++            self.direction = -1
++            self.cooldown = 3
++        elif self.can_trial() and self.can_grow():
++            self._start_trial(trial, rate)
++
+     def observe(self, count, seconds, *, evidence_seconds=None, cold=None):
+         """Return true when a complete evidence window has been consumed."""
+         # Callers can require full batches. The async service learns actual
+@@ -267,7 +306,11 @@ class BatchController:
                           # fast workload consume its smoothing window early.
                           and statistics.median(self._replay_durations)
                           >= self.long_window_seconds / self.long_window_samples)
@@ -55,7 +116,7 @@ index a28a5aba4..338700403 100644
              return
          if self.rate_aggregation in {"per_count", "largest_count"}:
              candidates = sum(count * frequency for count, frequency in self._count_frequencies.items())
-@@ -305,11 +313,11 @@ class BatchController:
+@@ -305,11 +348,11 @@ class BatchController:
              # generic tuning retains its legacy plateau/growth thresholds.
              ratio = self.shrink_min_rate_ratio if shrinking else self.growth_min_rate_ratio
              effective = True
@@ -69,7 +130,45 @@ index a28a5aba4..338700403 100644
                  if not effective and not shrinking and not final_growth_probe:
                      # An underfilled trial can identify a feasible intermediate
                      # probe. Accept it only after it has its own warm window.
-@@ -356,8 +364,11 @@ class BatchController:
+@@ -333,6 +376,9 @@ class BatchController:
+                     *self._comparison_tokens(),
+                 ])
+                 self.save(self.width, rate, evidence_seconds)
++                if self.cuda_upper is not None and not shrinking:
++                    self.refine_cuda((self.width, rate), self.cuda_upper)
++                    return True
+                 self.cooldown = 1
+             else:
+                 log_tokens("GPU auto-tune retained |", [
+@@ -341,6 +387,13 @@ class BatchController:
+                     "reason=insufficient_gain" if effective else "reason=width_effect_unobserved",
+                     *self._comparison_tokens("trial_"),
+                 ])
++                if self.cuda_max_growth and not shrinking and effective:
++                    self.refine_cuda((old_width, old_rate), self.width)
++                    return True
++                if self.cuda_upper is not None and not effective:
++                    # A partial probe is not evidence against the wider batch.
++                    # Keep its observed demand bound, without retrying it forever.
++                    self.cuda_upper = None
+                 midpoint = (old_width + self.width) // 2
+                 if (self.probe_inner_growth and not final_growth_probe and effective and midpoint > old_width
+                         and self.last_comparison_count == self.width):
+@@ -351,13 +404,25 @@ class BatchController:
+                 self.cooldown = 3
+             return True
+         self.save(self.width, rate, evidence_seconds)
++        if self.cuda_upper is not None:
++            # Give a deferred midpoint one complete baseline window to resume.
++            # Otherwise release peer suppression and try a smaller allocation.
++            if self.full_width_evidence:
++                self.refine_cuda((self.width, rate), self.cuda_upper)
++                if self.baseline is not None or self.cuda_upper is None:
++                    return True
++            self.cuda_upper = None
++            self.direction = -1
+         if self.cooldown:
+             self.cooldown -= 1
              return True
          if not self.can_trial():
              return True
@@ -82,37 +181,159 @@ index a28a5aba4..338700403 100644
          )
          if trial > self.width and self._retry_growth_width is not None:
              trial = min(trial, self._retry_growth_width)
-@@ -367,7 +378,7 @@ class BatchController:
+@@ -365,14 +430,8 @@ class BatchController:
+             self.direction *= -1
+             self.cooldown = 1
              return True
-         if trial > self.width and self.growth_limit is not None:
-             # A producer may have useful demand between the current width and
+-        if trial > self.width and self.growth_limit is not None:
+-            # A producer may have useful demand between the current width and
 -            # its doubled target. Bound that trial without changing the physical
-+            # its growth target. Bound that trial without changing the physical
-             # ceiling or requiring a full doubled cohort to become available.
-             growth_limit = self.growth_limit()
-             if type(growth_limit) is not int or growth_limit < 1:
+-            # ceiling or requiring a full doubled cohort to become available.
+-            growth_limit = self.growth_limit()
+-            if type(growth_limit) is not int or growth_limit < 1:
+-                raise ValueError("batch growth limit must be a positive integer")
+-            trial = max(self.width, min(trial, growth_limit))
++        if trial > self.width:
++            trial = self._bounded_growth(trial)
+         if self.direction > 0 and (trial == self.width or not self.can_grow()):
+             if not self.allow_partial_batches or self.width == 1:
+                 self.cooldown = 1
+@@ -386,6 +445,10 @@ class BatchController:
+             # Below the ceiling, give returning demand a chance to grow.
+             self.direction = 1 if self.width < self.ceiling else -1
+             return True
++        self._start_trial(trial, rate)
++        return True
++
++    def _start_trial(self, trial, rate):
+         self.direction = -1 if trial < self.width else 1
+         self.baseline = (self.width, rate)
+         self._trial_is_growth_retry = trial > self.width and self._retry_growth_width is not None
+@@ -396,7 +459,6 @@ class BatchController:
+             f"rolling_candidates/s={rate:.3f}", "reason=throughput_probe",
+             *self._comparison_tokens("baseline_"),
+         ])
+-        return True
+ 
+ 
+ class ReplayScratchLimit(MemoryError):
 diff --git a/src/optimization/gpu/execution_tuning.py b/src/optimization/gpu/execution_tuning.py
-index b4c21be7b..5cf141bfb 100644
+index b4c21be7b..d46a1a456 100644
 --- a/src/optimization/gpu/execution_tuning.py
 +++ b/src/optimization/gpu/execution_tuning.py
-@@ -33,6 +33,7 @@ class ExecutionBatchTuner:
+@@ -1,8 +1,8 @@
+ """Service-owned batch adaptation using successful production work only.
+ 
+ The existing evidence controller supplies smoothing, cold-compilation rejection,
+-cooldowns and rollback. Dataset classes do not share timing evidence; no search
+-policy, simulations, device imports or checkpoint state live here.
++cooldowns and rollback. Each dataset retains its own baseline. Comparable CUDA
++datasets can suppress a pending growth step after a severe slowdown.
+ """
+ 
+ import math
+@@ -15,6 +15,7 @@ EVIDENCE_SAMPLES = 6
+ EVIDENCE_SECONDS = 3.0
+ LONG_EVIDENCE_SAMPLES = 3
+ LONG_EVIDENCE_SECONDS = 30.0
++CUDA_SEVERE_RATE_RATIO = 0.70
+ 
+ 
+ class ExecutionBatchTuner:
+@@ -33,6 +34,9 @@ class ExecutionBatchTuner:
          self._expandable_producer = expandable_producer
          self._max_throughput = max_throughput or expandable_producer
          self.probe_inner_growth = False
 +        self.cuda_max_growth = False
++        self._held_widths = {}  # Finish this population at the confirmed width.
++        self._slow_growth = {}  # At most one severely regressed step per dataset.
          self._host_preparation = host_preparation
          # The device owner publishes trial demand separately from the baseline
          # that the optimizer can use to restart with fresh observations.
-@@ -125,7 +126,7 @@ class ExecutionBatchTuner:
+@@ -63,6 +67,12 @@ class ExecutionBatchTuner:
+         return {name: dict(item) if isinstance(item, dict) else item
+                 for name, item in value.items()}
  
++    def _evict(self, dataset_id):
++        self._demand.pop(dataset_id, None)
++        self._held_widths.pop(dataset_id, None)
++        self._slow_growth.pop(dataset_id, None)
++        return self.controllers.pop(dataset_id, None)
++
+     def constrain(self, dataset_id, ceiling, *, split=False, transport=None):
+         """Apply the prepared replay's dispatch bound on its owning worker."""
+         transport_changed = self.enabled and transport is not None and (
+@@ -73,8 +83,7 @@ class ExecutionBatchTuner:
+         if transport_changed or self._ceilings.get(dataset_id) != ceiling:
+             # Preparation/retry may change capacity before this replay's
+             # completion is observed. Its old allocation-shape evidence expires.
+-            controller = self.controllers.pop(dataset_id, None)
+-            self._demand.pop(dataset_id, None)
++            controller = self._evict(dataset_id)
+             if controller is not None and (transport_changed or self._max_throughput):
+                 self._restart_widths[dataset_id] = self._accepted_width(controller)
+         self._ceilings[dataset_id] = ceiling
+@@ -85,8 +94,7 @@ class ExecutionBatchTuner:
+             for other_id, other in list(self.controllers.items()):
+                 accepted = self._accepted_width(other)
+                 if other.ceiling > ceiling_cap or max(other.width, accepted) > ceiling_cap:
+-                    self.controllers.pop(other_id)
+-                    self._demand.pop(other_id, None)
++                    self._evict(other_id)
+                     self._restart_widths[other_id] = min(ceiling_cap, accepted)
+             for other_id, restart_width in list(self._restart_widths.items()):
+                 if restart_width > ceiling_cap:
+@@ -123,9 +131,39 @@ class ExecutionBatchTuner:
+         self.cohort_width = cohort
+         self.accepted_cohort_width = accepted
+ 
++    def next_cohort_width(self):
++        """Called between populations, after every replay future has completed."""
++        self._held_widths.clear()
++        return self.cohort_width
++
++    def _guard_cuda_growth(self, dataset_id, controller, previous, width):
++        """Share only a severe rejection, never an acceptance or another dataset's rate."""
++        if controller.cuda_upper is None:
++            self._slow_growth.pop(dataset_id, None)
++        elif previous and width > previous[0]:
++            if (controller.single_full_window
++                    and controller.last_window_rate < previous[1] * CUDA_SEVERE_RATE_RATIO):
++                self._slow_growth[dataset_id] = (previous[0], width, previous[1])
++            self._held_widths[dataset_id] = self._accepted_width(controller)
++
++        if not self._slow_growth:
++            return
++        # Also cover a lagging scenario that proposes this same step later.
++        for key, peer in self.controllers.items():
++            if peer.baseline is None or peer.samples or key in self._held_widths:
++                continue
++            base, rate = peer.baseline
++            if not any((base, peer.width) == (start, stop)
++                       and self._transports.get(source) == self._transports.get(key)
++                       and self._ceilings[source] == self._ceilings[key]
++                       and min(rate, other) >= CUDA_SEVERE_RATE_RATIO * max(rate, other)
++                       for source, (start, stop, other) in self._slow_growth.items()):
++                continue
++            self._held_widths[key] = peer.baseline[0]
++            peer.refine_cuda(peer.baseline, peer.width)
++
      def _growth_limit(self, dataset_id, controller):
-         full_width = (controller.last_comparison_count == controller.width
+-        full_width = (controller.last_comparison_count == controller.width
 -                      and controller.last_comparison_frequency >= 2)
-+                      and (controller.last_comparison_frequency >= 2 or controller.single_full_window))
++        full_width = controller.full_width_evidence
          limit = controller.ceiling if self._expandable_producer and full_width else self._demand[dataset_id]
          if self._host_preparation is None:
              return limit
-@@ -162,6 +163,7 @@ class ExecutionBatchTuner:
+@@ -146,6 +184,7 @@ class ExecutionBatchTuner:
+             return min(self.initial, limit)
+         controller = self.controllers.get(dataset_id)
+         if controller is None or controller.ceiling != limit:
++            self._evict(dataset_id)
+             if controller is not None and self._max_throughput:
+                 self._restart_widths[dataset_id] = min(limit, self._accepted_width(controller))
+             self._demand[dataset_id] = 0
+@@ -162,12 +201,13 @@ class ExecutionBatchTuner:
                  growth_min_rate_ratio=1.03 if self._expandable_producer else 1.0,
                  require_repeatable_width=self._max_throughput,
                  probe_inner_growth=self.probe_inner_growth,
@@ -120,15 +341,80 @@ index b4c21be7b..5cf141bfb 100644
                  growth_limit=lambda: self._growth_limit(dataset_id, controller),
                  can_grow=lambda: self.headroom(),
                  can_trial=lambda: self._allow_trial,
+             )
+             self.controllers[dataset_id] = controller
+-        return controller.width
++        return self._held_widths.get(dataset_id, controller.width)
+ 
+     def observe(self, dataset_id, count, seconds, *, backlog, closing, cold=None):
+         if not self.enabled:
+@@ -179,11 +219,11 @@ class ExecutionBatchTuner:
+         split = self._split_observation == dataset_id
+         if split:
+             self._split_observation = None
+-        if controller is None or split:
++        if controller is None or split or dataset_id in self._held_widths:
+             if diagnostic is not None:
+                 self._record_diagnostics(dataset_id, count, seconds, None, None, False,
+                                          diagnostic, 0, backlog, closing, cold)
+-            return  # Capacity changed during replay; next claim creates fresh evidence.
++            return  # Split and fallback timings must not train the next trial.
+         if diagnostic is not None:
+             before = (controller.width, controller.baseline, controller.cooldown,
+                       cold if cold is not None else count not in controller.seen)
+@@ -193,8 +233,11 @@ class ExecutionBatchTuner:
+             self._demand[dataset_id] = max(self._demand[dataset_id], count + backlog)
+         peak_demand = self._demand[dataset_id] if diagnostic is not None else 0
+         self._allow_trial = not closing
++        previous, width = controller.baseline, controller.width
+         completed_window = controller.observe(count, seconds, cold=cold)
+         if completed_window:
++            if self.cuda_max_growth:
++                self._guard_cuda_growth(dataset_id, controller, previous, width)
+             self._demand[dataset_id] = 0
+         if self._expandable_producer:
+             self._update_cohort_widths()
 diff --git a/src/optimization/gpu/native.py b/src/optimization/gpu/native.py
-index dfef21591..240a45a1d 100644
+index dfef21591..7e56ed61b 100644
 --- a/src/optimization/gpu/native.py
 +++ b/src/optimization/gpu/native.py
-@@ -302,6 +302,7 @@ class NativeBacktestService:
+@@ -213,6 +213,10 @@ class NativeBacktestService:
+     def accepted_cohort_width(self):
+         return self._batch_tuner.accepted_cohort_width if self._batch_tuner is not None else None
+ 
++    def next_cohort_width(self):
++        """Release deferred probes only when the previous population has drained."""
++        return self._batch_tuner.next_cohort_width() if self._batch_tuner is not None else None
++
+     @staticmethod
+     def _headroom():
+         # Queried on the GPU owner, only before a growth trial. Producer errors
+@@ -252,7 +256,7 @@ class NativeBacktestService:
+ 
+     @contextmanager
+     def _worker_scope(self):
+-        from optimization.gpu.runtime import gpu_device
++        from optimization.gpu.runtime import gpu_device, gpu_vendor
+         from optimization.gpu.residency import cuda_residency_scope, metal_residency_scope
+ 
+         device = gpu_device()
+@@ -302,6 +306,9 @@ class NativeBacktestService:
              self._batch_size = min(self._batch_size, ceiling)
              self._executor.batch_size = self._batch_size
              if self._batch_tuner is not None:
-+                self._batch_tuner.cuda_max_growth = self._max_cohort_width is not None
++                self._batch_tuner.cuda_max_growth = (
++                    self._max_cohort_width is not None and gpu_vendor() == "nvidia"
++                )
                  self._batch_tuner.initial = cold_start_candidate_width(
                      self._tuning_mode, device, cohort_width=self._max_cohort_width,
                  )
+@@ -352,6 +359,9 @@ class NativeBacktestService:
+                         transport = None
+                         if self._max_throughput and self._batch_tuner is not None:
+                             transport = (replay.data["stream_tick_inputs"], replay.data["compact_hourly_ranges"])
++                            if self._batch_tuner.cuda_max_growth:
++                                transport += (dataset.exchange, dataset.candle_coins, dataset.coin_indices,
++                                              dataset.metrics, tuple(replay.sides))
+                         self._batch_policy.constrain(dataset_id, self._dispatch_ceiling(replay),
+                                                      split=split, transport=transport)
+ 

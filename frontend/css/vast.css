@@ -85,8 +85,12 @@
 .gc-panel .gc-options input{width:auto;margin:0;accent-color:var(--accent)}
 .gc-heading{display:flex;flex-wrap:wrap;align-items:baseline;gap:5px 20px;padding:6px 10px 9px;color:var(--text-dim);overflow-wrap:anywhere}
 .gc-heading strong{color:var(--text)}
-.gc-scroll{overflow:auto;max-height:370px;max-width:100%;margin-bottom:6px}
-.gc-panel .gc-scroll table{width:100%;border-spacing:0;border-collapse:separate;white-space:nowrap}
+.gc-scroll{display:grid;overflow:auto;max-height:370px;max-width:100%;margin-bottom:6px;container-type:inline-size}
+.gc-scroll .gc-heading{grid-column:1/-1;position:sticky;left:0;box-sizing:border-box;max-width:100cqw}
+/* Share intrinsic column widths across workload groups, including after live updates. */
+.gc-panel .gc-scroll :is(table,thead,tbody,tr){display:grid;grid-column:1/-1;grid-template-columns:subgrid}
+.gc-panel .gc-scroll table{border-spacing:0;border-collapse:separate;white-space:nowrap}
+.gc-panel .gc-scroll thead{position:sticky;top:0;z-index:2}
 .gc-panel .gc-scroll td,.gc-panel .gc-scroll th{padding:4px 8px;border-bottom:1px solid var(--border);text-align:right}
 .gc-panel .gc-scroll th{position:sticky;top:0;background:var(--bg2);border-bottom:2px solid var(--border);z-index:2}
 .gc-panel .gc-scroll td:first-child,.gc-panel .gc-scroll th:first-child{text-align:left;position:sticky;left:0;background:var(--bg);z-index:1}

@@ -56,20 +56,24 @@ def observe(store, identifier, *, final=False):
     with advisory_file_lock(store.directory(identifier) / '.convergence-lock'):
         row = store.read(identifier)
         config = row.get('convergence_config', DEFAULTS)
-        if not config.get('convergence_enabled'):
+        native = row.get('runtime') == 'pb9'
+        counts_only = not config.get('convergence_enabled')
+        if counts_only and not (native and final):
             return False
         points = []
         try:
             source = 'final-results' if final else 'partial-results'
             root = store.directory(identifier) / source / 'optimize_results'
-            native = row.get('runtime') == 'pb9'
             proof = None
             if native:
                 from vast_native_snapshot import native_result_snapshot
                 binaries = list(root.glob('*/all_results.bin'))
                 if len(binaries) != 1:
                     raise ValueError('PB9 archive has no coherent record counter')
-                proof = native_result_snapshot(binaries[0])
+                proof = native_result_snapshot(binaries[0], counts_only=counts_only)
+                store.update(identifier, valid_results=dict(valid=proof['valid_count'], checked=proof['exact_completed']))
+                if counts_only:
+                    return False
                 points = proof['points']
             files = [] if native else list(root.glob('*/pareto/*.json'))
             for path in files:
@@ -95,6 +99,9 @@ def observe(store, identifier, *, final=False):
                      else _advance_snapshot(row, previous, points, exact, config,
                                             snapshot_basis=proof['basis'] if proof else None))
         except (OSError, ValueError, TypeError, KeyError) as exc:
+            if counts_only:
+                _log(SERVICE, 'Final PB9 valid result count unavailable', level='WARNING')
+                return False
             _log(SERVICE, 'Convergence check unavailable; automatic stop suspended', level='WARNING')
             state = {**(row.get('convergence') or {}), 'phase': 'waiting',
                      'reason': 'Waiting for a valid exact result snapshot'} if row.get('runtime') == 'pb9' else {

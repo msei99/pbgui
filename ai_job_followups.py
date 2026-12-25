@@ -24,6 +24,8 @@ def subscription(proposal_id, result):
     action = result.get("action")
     if action == "queue_backtests":
         kind = "baseline" if result.get("kind") == "training_baseline" else "backtest"
+        if result.get("kind") == "strategy_study":
+            kind = "strategy_study"
         ids = [result.get("job_id")] if kind == "baseline" else [r.get("filename") for r in result.get("queued", [])]
     elif action == "run_ai_loop":
         kind, ids = "loop", [result.get("loop_id") or result.get("id")]
@@ -44,7 +46,7 @@ def valid(key, item):
     if not isinstance(item, dict) or not _HEX.fullmatch(key):
         return False
     ids, kind = item.get("ids"), item.get("kind")
-    if (kind not in ("vast", "loop", "optimizer", "backtest", "baseline")
+    if (kind not in ("vast", "loop", "optimizer", "backtest", "baseline", "strategy_study")
             or item.get("version") not in ("v8", "v9")
             or not isinstance(item.get("created"), (int, float))
             or not math.isfinite(item["created"]) or item["created"] > time.time() + 60
@@ -121,12 +123,28 @@ def completion(owner, key, item):
 
 async def monitor(service):
     """One service-owned monitor for all pending chats. Exit when no work remains."""
+    decisions = {}
+    try:
+        await _monitor(service, decisions)
+    finally:
+        for _, task in decisions.values():
+            task.cancel()
+        await asyncio.gather(*(task for _, task in decisions.values()), return_exceptions=True)
+
+
+async def _monitor(service, decisions):
+    """Poll independent watches while Claude evaluates individual completed rounds."""
     from ai_chat import AIChatError
     from ai_capabilities import AICapabilityService
     retry_at = {}
     while service.accepting_turns:
         await asyncio.sleep(POLL_SECONDS)
         pending = [c for c in service.conversations.values() if c.job_watches and not c.closed]
+        active = {(c.owner, c.id, key) for c in pending for key in c.job_watches}
+        for identity in set(decisions) - active:
+            _, task = decisions.pop(identity)
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
         if not pending:
             return
         retry_at = {key: retry_at[key] for chat in pending for key in chat.job_watches if key in retry_at}
@@ -137,7 +155,31 @@ async def monitor(service):
                 if time.monotonic() < retry_at.get(key, 0):
                     continue
                 try:
-                    message = await AICapabilityService._to_thread_uncancellable(completion, chat.owner, key, item)
+                    if item["kind"] == "strategy_study":
+                        import ai_strategy_study
+                        import ai_strategy_advisor
+                        identity = (chat.owner, chat.id, key)
+                        decision = None
+                        if identity in decisions:
+                            number, task = decisions[identity]
+                            if not task.done():
+                                continue
+                            decision = (number, task.result() if not task.cancelled() else
+                                        {'error': 'Claude decision unavailable'})
+                        proposal = await service.capabilities._owned_proposal(chat.owner, key)
+                        if chat.closed or chat.job_watches.get(key) != item or not service.accepting_turns:
+                            continue
+                        message = await AICapabilityService._to_thread_uncancellable(
+                            ai_strategy_study.advance, service.capabilities, proposal, chat.id, item, decision)
+                        decisions.pop(identity, None)
+                        if isinstance(message, dict):
+                            if not chat.closed and chat.job_watches.get(key) == item and service.accepting_turns:
+                                task = asyncio.create_task(ai_strategy_advisor.decide(
+                                    service, proposal, message['evidence']), name='ai-study-decision')
+                                decisions[identity] = (message['round'], task)
+                            continue
+                    else:
+                        message = await AICapabilityService._to_thread_uncancellable(completion, chat.owner, key, item)
                     retry_at.pop(key, None)
                     if not message:
                         continue

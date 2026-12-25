@@ -1818,6 +1818,11 @@ async def save_v8_instance_config(
     background_tasks: BackgroundTasks = None,
 ) -> dict[str, Any]:
     """Prepare, atomically save, manifest, and publish one PB8 live config."""
+    return await _save_instance(name, body, create_only, background_tasks)
+
+
+async def _save_instance(name, body, create_only, background_tasks=None, *, disabled_copy=False):
+    """Keep disabled migration copies create-only and skip direct activation."""
 
     name = _validate_name(name)
     config = body.get("config") if isinstance(body, dict) else None
@@ -1845,6 +1850,8 @@ async def save_v8_instance_config(
     pbgui = dict(raw_pbgui) if isinstance(raw_pbgui, dict) else {}
     pbgui.pop("from_backup_config", None)
     enabled_on = _validate_target(pbgui.get("enabled_on", "disabled"))
+    if disabled_copy and (not create_only or enabled_on != "disabled"):
+        raise HTTPException(422, "Migration requires a new disabled instance")
     note = str(pbgui.get("note") or "")
     if len(note) > 2000:
         raise HTTPException(status_code=422, detail="pbgui.note is too long")
@@ -1964,7 +1971,9 @@ async def save_v8_instance_config(
         except Exception as exc:
             _log(SERVICE, f"PB8 config cache warmup skipped for '{name}': {exc}", level="WARNING")
     _invalidate_instance_list(name)
-    if background_tasks is not None:
+    if disabled_copy:
+        activation = {"pending": False, "direct": False, "status": "disabled"}
+    elif background_tasks is not None:
         # Response-owned work is awaited by ASGI after sending the response.
         # The durable cluster operation remains recoverable across API restarts.
         background_tasks.add_task(_activate_pb8_target, name, operation)

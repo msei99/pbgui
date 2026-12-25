@@ -582,3 +582,18 @@ def test_timeout_must_be_bounded(pair, timeout, operation):
         else:
             backup.backup_sqlite_database(destination, root / "new.db", timeout=timeout)
     assert set(root.iterdir()) == {source}
+
+
+def test_optional_hourly_balance_schema(tmp_path):
+    """Allow legacy and current backups, rejecting altered observation tables."""
+    import balance_snapshots
+
+    path = tmp_path / "main.db"
+    _main_schema(path)
+    backup.validate_sqlite_snapshot(path, main=True)
+    with closing(sqlite3.connect(path)) as conn:
+        conn.execute(balance_snapshots.SCHEMA)
+        backup.validate_sqlite_snapshot(path, main=True)
+        conn.execute("ALTER TABLE balance_snapshots ADD COLUMN extra TEXT")
+    with pytest.raises(backup.InvalidBackupError):
+        backup.validate_sqlite_snapshot(path, main=True)

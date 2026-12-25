@@ -295,7 +295,7 @@ class LoopRentalExtension(BaseModel):
     worker_id: str = Field(pattern=r'^[0-9a-f]{32}$')
     expected_deadline: float = Field(allow_inf_nan=False)
     expected_loop_deadline: float = Field(allow_inf_nan=False)
-    minutes: int = Field(strict=True, ge=1, le=1440)
+    minutes: int = Field(strict=True, ge=1, le=168 * 60)
 
 
 class LoopGPUReview(BaseModel):
@@ -871,7 +871,7 @@ class LoopOptimizerEngine:
     def _editor_options(self, config_name, session, source_kind, source_id, list_only, skip_gpu, probe_only):
         """Keep filesystem reads and native preflight off the API event loop."""
         opt = self.profile.api()
-        from api.vast import RentalPreferences
+        from api.vast import rental_preferences_for
         from vast_queue import CloudQueue
         from vast_credentials import VastCredentialStore
         if probe_only and (list_only or skip_gpu or not source_kind):
@@ -903,7 +903,7 @@ class LoopOptimizerEngine:
         if probe_only:
             return {'gpu_available': gpu_available, 'gpu_reason': gpu_reason, 'bundle_digest': digest}
         queue = CloudQueue()
-        vast = RentalPreferences.model_validate(queue.read().get('gpu_preferences') or {}).model_dump()
+        vast = rental_preferences_for('pb9' if self.profile.native else 'pb8').from_queue(queue.read(), display_only=True).model_dump()
         return {
             'configs': configs, 'config_name': selected_name, 'config_defaults': defaults,
             'missing_config': missing, 'bundle_digest': digest,
@@ -950,12 +950,12 @@ class LoopOptimizerEngine:
             settings['jev_max_cost_usd'] = ai_preferences['jev_max_cost_usd']
             settings['jev_budget_usd'] = settings['jev_max_cost_usd'] * body.max_runs
             if body.execution == 'vast':
-                from api.vast import RentalPreferences
+                from api.vast import rental_preferences_for
                 from vast_queue import CloudQueue
                 from vast_credentials import VastCredentialStore
                 if not VastCredentialStore(CloudQueue().root).metadata()['configured']:
                     raise ValueError('Connect Vast.ai before starting a cloud loop')
-                settings['vast'] = RentalPreferences.model_validate(CloudQueue().read().get('gpu_preferences') or {}).model_dump()
+                settings['vast'] = rental_preferences_for('pb9' if self.profile.native else 'pb8').from_queue(CloudQueue().read()).model_dump()
                 if body.max_total_rental_budget_usd is not None:
                     settings['vast']['budget'] = min(settings['vast']['budget'], body.max_total_rental_budget_usd)
                 rental_hours = settings['vast']['hours']
@@ -1096,9 +1096,9 @@ class LoopOptimizerEngine:
             validated = self.LoopStart.model_validate(raw).model_dump(exclude={'authorization','provider','model','profile','effort','service_tier'})
             # Rental settings constrain the editor as well as Queue/Start.
             if validated['execution'] == 'vast':
-                from api.vast import RentalPreferences
+                from api.vast import rental_preferences_for
                 from vast_queue import CloudQueue
-                rental = RentalPreferences.model_validate(CloudQueue().read().get('gpu_preferences') or {})
+                rental = rental_preferences_for('pb9' if self.profile.native else 'pb8').from_queue(CloudQueue().read())
                 if validated['hours'] > rental.hours or validated['parallel'] > rental.max_rentals:
                     raise ValueError('Loop duration and concurrency must fit Rental & Automation')
             owner = self._owner(session)
@@ -1782,13 +1782,13 @@ class LoopOptimizerEngine:
                 else:
                     settings['ai_budget_model'] = waiting['settings'].get('ai_budget_model')
                 if settings['execution'] == 'vast':
-                    from api.vast import RentalPreferences
+                    from api.vast import rental_preferences_for
                     from vast_queue import CloudQueue
                     from vast_credentials import VastCredentialStore
                     queue = CloudQueue()
                     if not VastCredentialStore(queue.root).metadata()['configured']:
                         raise ValueError('Connect Vast.ai before starting a cloud loop')
-                    preferences = RentalPreferences.model_validate(queue.read().get('gpu_preferences') or {}).model_dump()
+                    preferences = rental_preferences_for('pb9' if self.profile.native else 'pb8').from_queue(queue.read()).model_dump()
                     if waiting.get('rental_handover') and waiting['settings'].get('vast') != preferences:
                         raise ValueError('Vast preferences changed during handover; preserve the reviewed rental limits')
                     settings['vast'] = preferences
@@ -2042,9 +2042,9 @@ class LoopOptimizerEngine:
             if body.hours is not None:
                 raw['hours'] = body.hours
             if raw['execution'] == 'vast':
-                from api.vast import RentalPreferences
+                from api.vast import rental_preferences_for
                 from vast_queue import CloudQueue
-                rental = RentalPreferences.model_validate(CloudQueue().read().get('gpu_preferences') or {})
+                rental = rental_preferences_for('pb9' if self.profile.native else 'pb8').from_queue(CloudQueue().read())
                 if body.hours is not None and body.hours > rental.hours:
                     raise ValueError(f'Continuation hours cannot exceed current Maximum rental hours ({rental.hours:g}). '
                                      'Choose a shorter duration or adjust Vast.ai Rental & Automation first.')

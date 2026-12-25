@@ -2437,7 +2437,7 @@
         const active = worker && worker.id === rental.id && worker.rental_state === 'active';
         let minutesInput = document.createElement('input');
         minutesInput.type = 'number'; minutesInput.className = 'deadline-minutes';
-        minutesInput.min = '1'; minutesInput.max = '1440'; minutesInput.step = '1'; minutesInput.value = '60';
+        minutesInput.min = '1'; minutesInput.step = '1'; minutesInput.value = '60';
         minutesInput.title = 'Deadline adjustment in minutes';
         minutesInput.setAttribute('aria-label', 'Deadline adjustment in minutes');
         minutesInput = retainInput(minutesInput, 'Deadline adjustment in minutes');
@@ -2451,9 +2451,9 @@
           button.disabled = rental.deadline_pending || deadlineChanging;
           button.addEventListener('click', () => {
             const value = Number(minutesInput.value);
-            if (!Number.isInteger(value) || value < 1 || value > 1440) {
+            if (!Number.isSafeInteger(value) || value < 1) {
               minutesInput.focus();
-              message('Enter a whole number between 1 and 1,440 minutes', true);
+              message('Enter a positive whole number of minutes', true);
               return;
             }
             adjustRentalDeadline(rental, direction * value);

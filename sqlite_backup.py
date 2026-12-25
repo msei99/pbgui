@@ -17,6 +17,7 @@ from contextlib import ExitStack, closing, contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+import balance_snapshots
 from secure_files import PRIVATE_DIR_MODE, PRIVATE_FILE_MODE
 
 SERVICE = "SQLiteBackup"
@@ -140,11 +141,16 @@ def _allow_snapshot_schema(source, check, *, main: bool) -> None:
             indexes.append((name, table, sql))
             continue
         error = f"Incompatible main database table: {name} (unsupported schema)"
-        if kind != "table" or (main and name not in _CORE_SCHEMA and name not in {"sqlite_stat1", "sqlite_stat4"}):
+        if kind != "table" or (main and name not in _CORE_SCHEMA and name not in {"sqlite_stat1", "sqlite_stat4", "balance_snapshots"}):
             raise InvalidBackupError(error)
         try:
             tokens = _ddl_tokens(sql or "")
-            if name in _CORE_SCHEMA:
+            if name == "balance_snapshots":
+                # Optional for legacy backups. SQLite drops IF NOT EXISTS in sqlite_schema.
+                canonical = balance_snapshots.SCHEMA.replace("IF NOT EXISTS ", "")
+                if tokens != _ddl_tokens(canonical):
+                    raise InvalidBackupError(error)
+            elif name in _CORE_SCHEMA:
                 variants = []
                 for side in (False, True):
                     for unique in (False, True):

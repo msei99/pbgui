@@ -2,11 +2,8 @@
 # Switch pbgui branch/commit on localhost
 # Steps:
 # 1. Fetch the selected branch from its controller-approved source
-# 2. Discard tracked local changes by default, matching normal PBGui updates
-# 3. Checkout specified branch
-# 4. Optionally reset to specific commit (stays on branch)
-# 5. Reset to the fetched branch HEAD when no commit was specified
-# 6. Sync systemd units and restart PBCluster/PBCoinData/PBMonitorAgent
+# 2. Protect local files and unpublished commits before switching versions.
+# 3. Sync systemd units and restart PBCluster/PBCoinData/PBMonitorAgent
 
 - hosts: "{{ target_hosts | default('localhost') }}"
   gather_facts: "{{ debug }}"
@@ -23,6 +20,11 @@
       debug:
         var: ansible_facts
       tags: debug,never
+
+    - name: Protect local PBGui work before fetching
+      import_tasks: setup/pbgui_clean_checkout.yml
+      vars:
+        checkout_dir: "{{ pbgdir }}"
 
     - name: Fetch selected PBGui branch
       command:
@@ -72,62 +74,10 @@
       when: target_commit != ""
       changed_when: false
 
-    - name: Check for uncommitted changes (tracked files only)
-      shell: git diff --name-only && git diff --cached --name-only
-      args:
-        chdir: "{{ pbgdir }}"
-      register: git_status
-      changed_when: false
-
-    - name: Discard uncommitted tracked changes when forced
-      command: git reset --hard
-      args:
-        chdir: "{{ pbgdir }}"
-      when: git_status.stdout != "" and (force_local_changes | default(true) | bool)
-
-    - name: Fail if uncommitted changes exist and force is disabled
-      fail:
-        msg: "Uncommitted changes detected. Please commit or stash changes before switching branches."
-      when: git_status.stdout != "" and not (force_local_changes | default(true) | bool)
-
-    - name: Check if branch exists locally
-      command: git rev-parse --verify "{{ target_branch }}"
-      args:
-        chdir: "{{ pbgdir }}"
-      register: branch_exists
-      failed_when: false
-      changed_when: false
-
-    - name: Create and checkout local branch from remote if it doesn't exist
-      command: git checkout -b "{{ target_branch }}" "refs/remotes/pbgui-selected/{{ target_branch }}"
-      args:
-        chdir: "{{ pbgdir }}"
-      when: branch_exists.rc != 0
-      notify: restart pbgui
-
-    - name: Checkout target branch if it already exists locally
-      command: git checkout "{{ target_branch }}"
-      args:
-        chdir: "{{ pbgdir }}"
-      when: branch_exists.rc == 0
-      register: checkout_result
-      notify: restart pbgui
-
-    - name: Reset to specific commit if provided (stays on branch)
-      command: git reset --hard "{{ target_commit }}"
-      args:
-        chdir: "{{ pbgdir }}"
-      when: target_commit != ""
-      register: commit_reset
-      notify: restart pbgui
-
-    - name: Reset to selected branch HEAD (only if no specific commit provided)
-      command: git reset --hard "refs/remotes/pbgui-selected/{{ target_branch }}"
-      args:
-        chdir: "{{ pbgdir }}"
-      when: target_commit == ""
-      register: pull_result
-      notify: restart pbgui
+    - name: Switch PBGui checkout safely
+      import_tasks: setup/pbgui_switch_checkout.yml
+      vars:
+        checkout_dir: "{{ pbgdir }}"
 
     - name: Remember selected PBGui source for later updates
       command:
@@ -245,6 +195,13 @@
         PBGUI_DIR: "{{ pbgdir }}"
         PBGUI_PYTHON: "{{ pbgui_python | default(ansible_playbook_python) }}"
         PBGUI_REQUIRE_PBCOINDATA: "1"
+      listen: "restart pbgui"
+
+    - name: Restart the Vast GPU pool only if already running
+      shell: |
+        if systemctl --user is-active --quiet pbgui-vast-pool.service; then
+          systemctl --user try-restart pbgui-vast-pool.service
+        fi
       listen: "restart pbgui"
 
     - name: Restart PBApiServer

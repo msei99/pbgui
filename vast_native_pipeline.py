@@ -289,8 +289,8 @@ def finalize_result(store, identifier, result, state):
     """Accept only a complete matrix from the exact published native worker and CPU host."""
     import hashlib
     import json
-    from vast_calibration import gpu_variant_identity, calibration_worker_available
-    from vast_worker_profiles import worker_profile
+    from vast_calibration import gpu_variant_identity, native_calibration_protocol_verified
+    from vast_worker_profiles import pb9_result_profile
     from vast_pb9 import _adapter
     plan = validate_plan(state.get('calibration_plan'))
     if (result.get('schema') != 1 or result.get('protocol') != plan['protocol']
@@ -300,15 +300,16 @@ def finalize_result(store, identifier, result, state):
     chosen = pipeline_decision(result['cases'], plan)['recommended_case']
     if chosen is None or result.get('selected_case_id') != chosen['id'] or result.get('population_size') != chosen['population_size']:
         raise ValueError('PB9 pipeline recommendation differs from measured evidence')
-    intent = store.read(identifier, 'intent.json'); profile = worker_profile('pb9')
-    if (not calibration_worker_available(profile.image, protocol=plan['protocol']) or intent.get('image') != profile.image
+    intent = store.read(identifier, 'intent.json')
+    lease_intent = store.read(state.get('lease_id') or identifier, 'intent.json')
+    profile = pb9_result_profile(intent, lease_intent)
+    if (not native_calibration_protocol_verified(profile.image, plan['protocol']) or intent.get('image') != profile.image
             or intent.get('pb8_revision') != profile.revision):
         raise ValueError('PB9 pipeline worker identity is not verified')
     hardware = dict(state.get('hardware') or {})
     power = (state.get('runtime_metrics') or {}).get('gpu_power_limit_watts')
     if power is not None:
         hardware['gpu_power_limit_watts'] = power
-    lease_intent = store.read(state.get('lease_id') or identifier, 'intent.json')
     identity = gpu_variant_identity(lease_intent.get('offer') or {}, hardware)
     cpu = host_identity(hardware)
     workers = state.get('workers')

@@ -10,6 +10,17 @@ import pytest
 from ai_claude_code import ClaudeCodeError, ClaudeRuntime
 
 
+@pytest.mark.parametrize('version, supported', [
+    ('0.2.99', False), ('0.2.175rc1', False), ('0.2.175', True),
+    ('0.2.176', True), ('1.0.0', True), ('invalid', False),
+])
+def test_sdk_minimum(monkeypatch, version, supported):
+    """Accept newer installed releases and reject old or malformed versions."""
+    monkeypatch.setattr('ai_claude_code.importlib.metadata.version', lambda package: version)
+    monkeypatch.setattr(ClaudeRuntime, 'executable', staticmethod(lambda: Path(sys.executable)))
+    assert ClaudeRuntime.available() is supported
+
+
 @pytest.mark.parametrize('response', ['{"result": "quoted \\"value\\""}', '{"result":',
                                      '[]', '{"result": NaN}', '{"result": 1e999}'])
 def test_structured_reply_boundary_rejects_invalid_json(tmp_path, monkeypatch, response):
@@ -228,7 +239,14 @@ def test_claude_uses_existing_dispatcher_without_approval_bypass(tmp_path,monkey
         service=AIChatService(tmp_path/'ai')
         owner='a'*32
         conv=await service._conversation(owner,'claude-code','claude-fixture',None)
-        dispatch=AsyncMock(return_value={'fixture':True})
+        from ai_strategy_advisor import chat_model
+
+        async def bound_dispatch(*args):
+            """Only the authenticated Claude handler supplies the study model."""
+            assert chat_model.get() == 'claude-fixture'
+            return {'fixture': True}
+
+        dispatch=AsyncMock(side_effect=bound_dispatch)
         monkeypatch.setattr(caps,'dispatch',dispatch)
         approval=AsyncMock(side_effect=AssertionError('Human approval must not be called by a provider'))
         monkeypatch.setattr(caps,'approve',approval)
@@ -252,6 +270,7 @@ def test_claude_uses_existing_dispatcher_without_approval_bypass(tmp_path,monkey
         monkeypatch.setattr(service.claude,'reply',reply)
         try:
             assert await service._claude_chat(owner,'claude-fixture',[],conv.id)=='Completed'
+            assert chat_model.get() is None
             assert dispatch.await_count==1 and not approval.called
             conv.ui_actions=[{'type':'chat.quick_replies'}]
             blocked=await service._agent_capability_result(owner,conv.id,'propose_ai_loop_config',{}, {})

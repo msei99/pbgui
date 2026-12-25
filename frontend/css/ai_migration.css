@@ -1,0 +1,21 @@
+dialog.ai-migration {
+  position: fixed; inset: 0; margin: auto; width: min(520px, calc(100vw - 32px));
+  max-height: calc(100dvh - 48px); overflow: auto; padding: 20px; color: var(--text);
+  background: var(--bg2); border: 1px solid var(--border); border-radius: 10px;
+}
+.ai-migration::backdrop { background: rgba(0,0,0,.65); }
+.ai-migration form { display: grid; gap: 12px; overflow-wrap: anywhere; }
+.ai-migration label:not([hidden]) { display: flex; gap: 8px; align-items: center; }
+.ai-migration :is(input,select,textarea,button) {
+  font: inherit; min-width: 0; padding: 7px; color: var(--text); background: var(--bg);
+  border: 1px solid var(--border); border-radius: 5px; margin-left: auto;
+}
+.ai-migration textarea { resize: vertical; width: 60%; }
+.ai-migration .actions { display: flex; gap: 8px; justify-content: end; }
+.ai-migration .actions button { margin: 0; cursor: pointer; }
+.ai-migration button[type=submit] { color: var(--accent); border-color: var(--accent); }
+.ai-migration .description, .ai-migration .model { color: var(--text-dim); line-height: 1.5; }
+
+.ai-migration .exchanges {display:flex; flex-wrap:wrap; gap:6px; border:1px solid var(--border); min-width:0}
+.ai-migration .exchanges button {margin:0; cursor:pointer}
+.ai-migration .exchanges button[aria-pressed=true] {border-color:var(--accent); color:var(--accent); background:rgba(77,166,255,.12)}

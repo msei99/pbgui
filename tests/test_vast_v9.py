@@ -79,13 +79,13 @@ def test_unknown_worker_profile_never_uses_pb8(value):
 def test_native_published_profile_is_bound_to_reviewed_digest_and_source():
     """Native rentals use the exact verified native image, independently of PB8."""
     profile = worker_profile('pb9').require_published()
-    assert profile.image == 'ghcr.io/msei99/pbgui-pb9-worker@sha256:c548499b9e10a8be341bfe13157aadac0661b3845a38c545e6bc7b227af09af3'
-    assert profile.revision == '8cdfeca8bd00bfdc6978e665daf94bc5b05f3478'
+    assert profile.image == 'ghcr.io/msei99/pbgui-pb9-worker@sha256:a96a0c9d61a64bdbe7b86efdee14a8ea5761e265a56f5e0c0ba66233a5daa441'
+    assert profile.revision == 'ec674b99519068a3f56a5be74a50f530c03c5801'
     assert profile.image != worker_profile('pb8').image
     from vast_calibration import calibration_worker_available
     assert calibration_worker_available(profile.image, protocol=6)
     from vast_image_layers import IMAGE_LAYERS
-    assert len(IMAGE_LAYERS[profile.image]) == 111
+    assert len(IMAGE_LAYERS[profile.image]) == 108
     assert all(size > 0 for size in IMAGE_LAYERS[profile.image].values())
 
 
@@ -289,11 +289,12 @@ def test_native_snapshot_contract_rejects_legacy_fields():
 def test_rolling_median_metric_requires_updated_worker():
     """An archived worker cannot silently accept a newer replay metric."""
     from vast_pb9 import snapshot_errors
-    from vast_worker_profiles import PB9_PREVIOUS
+    from vast_worker_profiles import PB9_PREVIOUS, PB9_LAST_GROWTH
     config = json.loads((ROOT/'tests/fixtures/pb9_optimize_metadata.json').read_text())['template']
     config['backtest']['offline'] = True
     config['optimize']['backend'] = 'gpu'
     assert not snapshot_errors(config, PB9_PREVIOUS.revision)
+    assert not snapshot_errors(config, PB9_LAST_GROWTH.revision)
     config['optimize']['scoring'] = [{'metric': 'cagr_fraction_strategy_equity_median'}]
     assert not snapshot_errors(config, worker_profile('pb9').revision)
     assert snapshot_errors(config, PB9_PREVIOUS.revision)[0]['path'] == 'optimize.scoring.0.metric'
@@ -463,3 +464,29 @@ def test_suite_lists_checked_before_rent_and_transfer(tmp_path, monkeypatch, fie
     config['bot']['short']['universe'][field] = ['ETH', 'BTC', 'BTC']
     assert not suite_coin_errors(config)
     assert config['bot']['short']['enabled'] is False
+
+
+def test_cuda_overlay_requires_the_exact_prepared_image(monkeypatch):
+    """Sharing a source revision cannot mix inputs between worker overlays."""
+    from vast_queue import worker_compatible_jobs
+    from vast_worker_profiles import PB9, PB9_PRIOR_GROWTH, PB9_LAST_GROWTH, pb9_result_profile
+    from vast_worker_capabilities import supports
+
+    assert PB9_LAST_GROWTH.revision == PB9_PRIOR_GROWTH.revision
+    assert PB9.image != PB9_PRIOR_GROWTH.image
+    assert all(supports(p.image, 'multi_day') for p in (PB9, PB9_LAST_GROWTH, PB9_PRIOR_GROWTH))
+    rows = [{'id': 'a' * 32}]
+    snapshot = {'config_version': PB9.schema, 'backtest': {'offline': True}}
+    previous = dict(image=PB9_PRIOR_GROWTH.image, pb8_revision=PB9_PRIOR_GROWTH.revision)
+    current = dict(image=PB9.image, pb8_revision=PB9.revision)
+    assert pb9_result_profile(previous, current) != PB9_PRIOR_GROWTH
+    monkeypatch.setattr('vast_pb9.snapshot_errors', lambda *_: [])
+    monkeypatch.setattr('vast_ohlcv_integrity.require_manifest_proof', lambda *_: None)
+    last = dict(image=PB9_LAST_GROWTH.image, pb8_revision=PB9_LAST_GROWTH.revision)
+    assert pb9_result_profile(last, last) == PB9_LAST_GROWTH
+    for intent in (previous, last, current):
+        store = SimpleNamespace(read=lambda _, name: intent if name == 'intent.json' else snapshot)
+        for profile in (PB9, PB9_LAST_GROWTH, PB9_PRIOR_GROWTH):
+            accepted = worker_compatible_jobs(store, rows, image=profile.image,
+                                              revision=profile.revision, report_errors=False)
+            assert accepted == (rows if intent['image'] == profile.image else [])

@@ -806,6 +806,13 @@ def handle(payload: dict) -> dict:
             allow_manual_review_output=allow_manual_review,
         )
         result = {"report": report}
+        if (allow_manual_review and payload.get("run_hsl_review")
+                and report.get("status") == "invalid_migrated_config"
+                and not report.get("output_written")
+                and str((report.get("canonical_validation") or {}).get("message", "")).startswith(
+                    "unified HSL requires an explicit bot.hsl block")):
+            # Never expose the rejected intermediate as a usable config.
+            result["unified_hsl_intermediate"] = migrated
         if report.get("output_written") and isinstance(migrated, dict):
             result["config"] = migrated
             result["optimize_metadata"] = _complete_optimize_metadata(modules, pb8_dir)

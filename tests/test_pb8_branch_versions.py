@@ -111,7 +111,7 @@ def test_pb8_versions_reject_unconfigured_remote_url(monkeypatch) -> None:
 def test_pbgui_version_switch_remembers_selected_source(playbook: str) -> None:
     """The chosen repository is saved after a successful checkout for later updates."""
     source = Path(playbook).read_text(encoding="utf-8")
-    assert source.index("Reset to selected branch HEAD") < source.index("Remember selected PBGui source")
+    assert source.index("setup/pbgui_switch_checkout.yml") < source.index("Remember selected PBGui source")
     assert "argv: [git, remote, set-url, origin, \"{{ selected_source }}\"]" in source
 
 
@@ -122,16 +122,17 @@ def test_pbgui_version_switch_remembers_selected_source(playbook: str) -> None:
 def test_normal_pbgui_updates_follow_selected_source(playbook: str) -> None:
     """Every normal PBGui update path reads the source saved in origin."""
     source = Path(playbook).read_text(encoding="utf-8")
-    assert source.index("Get selected PBGui source") < source.index('repo: "{{ current_pbgui_source.stdout }}"')
-    assert "argv: [git, remote, get-url, origin]" in source
+    assert "setup/pbgui_update_checkout.yml" in source
+    assert "force: yes" not in source
+    assert "git, fetch, --no-tags, origin" in Path("setup/pbgui_update_checkout.yml").read_text()
 
 
 @pytest.mark.parametrize("playbook", ["master-switch-pbgui-branch.yml", "vps-switch-pbgui-branch.yml"])
 def test_older_pbgui_commit_is_checked_before_checkout(playbook: str) -> None:
-    """A wrong-branch commit fails before the target discards local tracked changes."""
+    """Verify the requested commit before changing any files."""
     source = Path(playbook).read_text(encoding="utf-8")
     verify = source.index("Verify selected PBGui commit belongs to the selected branch")
-    discard = source.index("Discard uncommitted tracked changes when forced")
-    reset = source.index("Reset to specific commit if provided")
+    assert source.index("setup/pbgui_clean_checkout.yml") < verify < source.index("setup/pbgui_switch_checkout.yml")
+    assert "git reset --hard" not in source
+    assert "force_local_changes" not in source
     assert "git\n          - merge-base\n          - --is-ancestor" in source
-    assert verify < discard < reset

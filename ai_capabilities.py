@@ -196,6 +196,7 @@ class AICapabilityService:
         self.history_root = ensure_private_directory(self.root / "history")
         self.journal_root = ensure_private_directory(self.root / "journal")
         self.lock_target = self.root / ".write"
+        self.migration_requests = {}
         self.proposals: dict[str, ActionProposal] = {}
         self.loaded_proposal_owners: set[str] = set()
         self.execution_tasks: set[asyncio.Task] = set()
@@ -259,6 +260,7 @@ class AICapabilityService:
 
     async def shutdown(self) -> None:
         """Cancel disposable analyses and await every API-owned approval task."""
+        self.migration_requests.clear()
         maintenance, self._maintenance_task = self._maintenance_task, None
         if maintenance is not None:
             maintenance.cancel()
@@ -497,6 +499,7 @@ class AICapabilityService:
             "present_user_choices": self._present_user_choices,
             "list_dashboard_templates": self._list_dashboard_templates,
             "get_dashboard_layout": self._get_dashboard_layout,
+            "get_live_daily_income": self._get_live_daily_income,
             "get_backtest_projection": self._get_backtest_projection,
             "list_config_drafts": self._list_config_drafts,
             "get_config_draft": self._get_config_draft,
@@ -510,6 +513,9 @@ class AICapabilityService:
             "propose_pareto_backtests": self._propose_pareto_backtests,
             "propose_pb9_training_baseline": self._propose_pb9_training_baseline,
             "get_pb9_training_baseline": self._get_pb9_training_baseline,
+            "propose_ai_migration": self._propose_ai_migration,
+            "propose_pb9_strategy_study": self._propose_pb9_strategy_study,
+            "get_pb9_strategy_study": self._get_pb9_strategy_study,
             "propose_pb9_backtest_variants": self._propose_pb9_backtest_variants,
             "propose_backtest_from_result": self._propose_backtest_from_result,
             "propose_dashboard_from_template": self._propose_dashboard_from_template,
@@ -542,7 +548,7 @@ class AICapabilityService:
             raise AICapabilityError("PBGui capability capacity is busy") from exc
         try:
             try:
-                if tool.startswith("propose_") or tool in {"get_pb9_training_baseline", "read_pbgui_support_evidence", "get_github_support_status", "get_python_analysis_result", "list_research_results", "read_research_result", "get_ai_loop_configs", "get_ai_loop_runs", "read_ai_loop_log", "get_pb9_ai_loop_configs", "get_pb9_ai_loop_runs", "read_pb9_ai_loop_log", "get_ai_loop_confirmation_preview", "get_pb9_ai_loop_confirmation_preview", "get_vast_preferences", "get_vast_host_action_status", "list_bot_logs", "read_bot_log"}:
+                if tool.startswith("propose_") or tool in {"get_pb9_strategy_study", "get_pb9_training_baseline", "read_pbgui_support_evidence", "get_github_support_status", "get_python_analysis_result", "list_research_results", "read_research_result", "get_ai_loop_configs", "get_ai_loop_runs", "read_ai_loop_log", "get_pb9_ai_loop_configs", "get_pb9_ai_loop_runs", "read_pb9_ai_loop_log", "get_ai_loop_confirmation_preview", "get_pb9_ai_loop_confirmation_preview", "get_vast_preferences", "get_vast_host_action_status", "list_bot_logs", "read_bot_log"}:
                     result = await handler(owner, conversation_id, args)
                 elif tool in {"list_config_drafts", "get_config_draft", "create_config_draft", "update_config_draft"}:
                     result = await self._to_thread_uncancellable(handler, owner, args)
@@ -1607,26 +1613,47 @@ class AICapabilityService:
         }
 
 
+    @staticmethod
+    def _get_live_daily_income(args):
+        """Read only one explicitly named Dashboard account, up to a year."""
+        from dashboard_live_compare import live_daily
+
+        try:
+            return live_daily(args.get("user"), args.get("start"), args.get("end"))
+        except ValueError as exc:
+            raise AICapabilityError(str(exc)) from exc
+
     def _select_backtest_results(self, args: dict[str, Any]) -> dict[str, Any]:
-        """Select exact managed backtests and open the existing browser compare view."""
-        version = self._version(args)
-        requested = args.get("resources")
-        mode = str(args.get("mode") or ("add" if isinstance(requested, list) and len(requested) == 1 else "replace"))
+        """Select managed backtests or add live accounts to the open selection."""
+        version = self._backtest_version(args)
+        live = args.get("live_users", [])
+        if not isinstance(live, list) or len(live) > 6 or any(
+            not isinstance(user, str) or user == "ALL" or self._name(user) != user for user in live
+        ) or len(set(live)) != len(live):
+            raise AICapabilityError("Choose up to six distinct dashboard accounts")
+        requested = args.get("resources", [])
+        mode = str(args.get("mode") or ("add" if isinstance(requested, list) and len(requested) <= 1 else "replace"))
         if mode not in {"replace", "add"}:
             raise AICapabilityError("Invalid Backtest result selection mode")
-        minimum = 1 if mode == "add" else 2
+        minimum = (1 if mode == "add" else 2) - int(bool(live))
         if not isinstance(requested, list) or not minimum <= len(requested) <= 20:
             raise AICapabilityError(
                 "Add between 1 and 20 Backtest resources"
                 if mode == "add"
                 else "Select between 2 and 20 Backtest resources"
             )
-        resources = [self._resource_uri(item, "backtest", version) for item in requested]
+        resources = []
+        for item in requested:
+            match = re.fullmatch(r"pbgui://backtest/(v[789])/[0-9a-f]{32}", str(item))
+            if not match or (match[1] == "v9" and version != "v9"):
+                raise AICapabilityError("Use exact listed resources and the PB9 page for PB9 results")
+            resources.append(self._resource_uri(item, "backtest", match[1]))
         if len(set(resources)) != len(resources):
             raise AICapabilityError("Backtest result selection contains duplicates")
         selectors = []
         for resource in resources:
-            raw = self._resolve_listed_resource("backtest", version, resource)
+            generation = resource.split("/")[3]
+            raw = self._resolve_listed_resource("backtest", generation, resource)
             selector = {
                 key: raw.get(key)
                 for key in ("config_name", "result_name", "exchange_dir", "modified")
@@ -1634,6 +1661,7 @@ class AICapabilityService:
             }
             if not selector.get("config_name") or not selector.get("result_name"):
                 raise AICapabilityError("Backtest result cannot be selected safely in the browser")
+            selector["backtest_version"] = generation
             selectors.append(selector)
         return {
             "status": "queued_for_browser",
@@ -1641,7 +1669,8 @@ class AICapabilityService:
             "ui_action": {
                 "type": "backtest.compare_results",
                 "target": {"page_key": f"{version}_backtest", "version": version},
-                "payload": {"selectors": selectors, "mode": mode},
+                "payload": {"selectors": selectors, "mode": mode,
+                            **({"live_users": live, "normalize": args.get("normalize") is not False} if live else {})},
             },
         }
 
@@ -1751,6 +1780,30 @@ class AICapabilityService:
                 result_dir, 'balance_and_equity.csv', max_rows=max_points,
                 preferred=('minute', 'timestamp', 'time', 'usd_total_balance', 'usd_total_equity', 'balance', 'equity'),
             )
+        extra = {}
+        if "bybit_minute_utc" in args:
+            from ai_crash_check import reprice
+            extra["repricing"] = reprice(result_dir, version, args["bybit_minute_utc"])
+        if "migration_reference" in args:
+            from ai_strategy_metrics import compare, metrics as study_metrics, InvalidResult
+            selector = args["migration_reference"]
+            if not isinstance(selector, dict):
+                raise AICapabilityError("Invalid migration reference")
+            original = self._backtest_version(selector)
+            if (original, version) not in (("v7", "v8"), ("v7", "v9"), ("v8", "v9")):
+                raise AICapabilityError("Unsupported migration pair")
+            uri = self._resource_uri(selector.get("resource"), "backtest", original)
+            item = self._resolve_listed_resource("backtest", original, uri)
+            if not item.get("path"):
+                raise AICapabilityError("Reference result unavailable")
+            from api import backtest_v7, backtest_v8
+            directory = (backtest_v7 if original == "v7" else backtest_v8)._resolve_result_dir(item["path"])
+            reference = study_metrics(directory, original)
+            try:
+                extra["migration_comparison"] = compare(reference, study_metrics(result_dir, version), "match")
+            except InvalidResult as exc:
+                extra["migration_comparison"] = {"disqualified": exc.detail}
+            extra["migration_comparison"]["reference_resource"] = uri
         metrics = self._metric_projection(analysis)
         fills = self._csv_projection(
             result_dir, "fills.csv", max_rows=max_fills,
@@ -1776,6 +1829,7 @@ class AICapabilityService:
             "resource": resource,
             "summary": self._compact_result(raw),
             "metrics": metrics,
+            **extra,
             "metric_definitions": definitions,
             "equity": equity,
             "fills": fills,
@@ -3089,6 +3143,30 @@ class AICapabilityService:
             if attempt == 10 or not (report['status'] == 'running' or report.get('autostart')):
                 return report
             await asyncio.sleep(1)
+
+    async def _propose_ai_migration(self, owner, conversation_id, args):
+        """Resolve only the submitting user's fixed GUI choices."""
+        import ai_migration
+        request = ai_migration.consume(self, owner, args)
+        payload, preview = await self._to_thread_uncancellable(ai_migration.prepare, self, request)
+        return await self._create_custom_proposal(owner, conversation_id, 'queue_backtests',
+                                                  preview['name'], payload, preview)
+
+    async def _propose_pb9_strategy_study(self, owner, conversation_id, args):
+        """Review a fixed local study budget and parameter envelope."""
+        import ai_strategy_study
+        payload, preview = await self._to_thread_uncancellable(ai_strategy_study.prepare, self, args)
+        return await self._create_custom_proposal(owner, conversation_id, 'queue_backtests',
+                                                  preview['name'], payload, preview)
+
+    async def _get_pb9_strategy_study(self, owner, conversation_id, args):
+        """Expose study reports only to the approving conversation."""
+        import ai_strategy_study
+        proposal = await self._owned_proposal(owner, str(args.get('proposal_id') or ''))
+        if (proposal.conversation_id != conversation_id or proposal.action != 'queue_backtests'
+                or proposal.status != 'executed' or (proposal.result or {}).get('kind') != 'strategy_study'):
+            raise AICapabilityError('Approved PB9 study not found')
+        return await self._to_thread_uncancellable(ai_strategy_study.report, self, proposal, args.get('trial'))
 
     async def _propose_pb9_backtest_variants(self, owner, conversation_id, args):
         """Offer one immutable PB9 variant batch without publishing any queue jobs."""
@@ -4456,7 +4534,10 @@ class AICapabilityService:
                 from ai_vast_optimizer import checked, execute
                 result = checked(execute, self, proposal)
             elif proposal.action == "queue_backtests":
-                if (proposal.config or {}).get('version') == 'v9':
+                if (proposal.config or {}).get('kind') == 'strategy_study':
+                    import ai_strategy_study
+                    result = ai_strategy_study.execute(self, proposal)
+                elif (proposal.config or {}).get('version') == 'v9':
                     import ai_pb9_backtests
                     result = ai_pb9_backtests.execute(proposal)
                 else:
@@ -4848,6 +4929,14 @@ class AICapabilityService:
                 raise AICapabilityError("Proposal not found")
             return proposal
 
+    @staticmethod
+    def _recent_study(path: Path, cutoff: float) -> bool:
+        """Count atomic study checkpoints as activity without reversing the study lock order."""
+        try:
+            return path.with_suffix(".study").lstat().st_mtime >= cutoff
+        except FileNotFoundError:
+            return False
+
     def _cleanup_proposals_unlocked(self) -> None:
         """Drop expired terminal or pending proposal payloads."""
         now = time.time()
@@ -4867,11 +4956,13 @@ class AICapabilityService:
                     self._persist_proposal(proposal, acquire_lock=False)
                     self._persist_history(proposal)
             if proposal.created_at < cutoff and proposal.status not in {"executing"}:
-                self.proposals.pop(proposal_id, None)
                 with advisory_file_lock(self.lock_target):
-                    self._owner_path(
-                        self.proposal_root, proposal.owner, proposal.id
-                    ).unlink(missing_ok=True)
+                    path = self._owner_path(self.proposal_root, proposal.owner, proposal.id)
+                    if self._recent_study(path, cutoff):
+                        continue
+                    self.proposals.pop(proposal_id, None)
+                    path.with_suffix('.study').unlink(missing_ok=True)
+                    path.unlink(missing_ok=True)
 
     @staticmethod
     def _proposal_projection(proposal: ActionProposal) -> dict[str, Any]:
@@ -5211,7 +5302,8 @@ class AICapabilityService:
                             "interrupted",
                         }
                         stale = float(payload.get("updated_at") or payload.get("created_at") or 0) < cutoff
-                        if terminal and stale:
+                        if terminal and stale and not self._recent_study(path, cutoff):
+                            path.with_suffix(".study").unlink(missing_ok=True)
                             path.unlink(missing_ok=True)
                     except (AICapabilityError, OSError, TypeError, ValueError):
                         continue
@@ -5392,6 +5484,12 @@ class AICapabilityService:
         from ai_bot_log_tools import tool_specs as bot_log_tool_specs
         from ai_support_tools import tool_specs as support_tool_specs
         from ai_vast_optimizer import tool_specs as vast_optimizer_specs
+        edit = self._object_schema({
+            "path": {"type": "string", "maxLength": 180},
+            "value": {"anyOf": [{"type": "number"}, {"type": "string", "enum": ["initial", "all", "reentry", "disabled"]}]}
+        }, ["path", "value"])
+        variant = {"anyOf": [edit, self._object_schema({
+            "changes": {"type": "array", "minItems": 1, "maxItems": 12, "items": edit}}, ["changes"])]}
         version_schema = {"type": "string", "enum": ["v7", "v8"]}
         return self._native_optimizer_specs([
             {'name': 'get_vast_optimizer_job', 'description': 'Read one PB8/PB9 cloud optimizer and its exact linked worker by the approval job_id. execution_phase distinguishes waiting_capacity, waiting_offer, waiting_handover, provisioning, uploading, optimizing, blocked and terminal states. optimizer_running is true only for the running optimizer; rental_state comes from its worker, while job_status is the original input state. start_error explains blocked/deferred work. Authorized waiting may reuse a compatible GPU after its guard confirms fresh per-job time/budget limits, or rent after a slot is verifiably free. It needs no repeated approval and never exceeds the rental cap. Includes job-specific convergence_config. Set open_log=true to open the shared GUI log.', 'schema': self._object_schema({'version': {'type': 'string', 'enum': ['v8', 'v9']}, 'job_id': {'type': 'string', 'pattern': '^[0-9a-f]{32}$'}, 'open_log': {'type': 'boolean'}}, ['version', 'job_id'])},
@@ -5667,11 +5765,20 @@ class AICapabilityService:
                 "resources": ["pbgui://optimizer-run/{version}/{opaque-id}", "pbgui://pareto/{version}/{opaque-id}"],
             },
             {
+                "name": "get_live_daily_income",
+                "description": "Only when requested, read estimated realized Dashboard balances, income and daily return_pct for one named account and 1-366 inclusive UTC days (YYYY-MM-DD). Returns chain realized income between snapshots. unexplained_change may be a transfer or missing income, null means unmeasured. Explain estimated days and exclude open PnL.",
+                "schema": self._object_schema({key: {"type": "string"} for key in ("user", "start", "end")},
+                                              ["user", "start", "end"]),
+            },
+            {
                 "name": "select_backtest_results",
-                "description": "Open exact managed Backtest resources in the matching PB7/PB8 Results Compare chart. Use mode add with only the 1-20 new resources when adding a Holdout or another result to the current browser selection; use replace with 2-20 resources for a new selection. Use exact opaque resources returned by list_backtests and never reconstruct or modify them. Use this instead of generic page controls.",
+                "description": "Open Results Compare. version is the open page. Mix PB7, PB8 and PB9 resources together on the PB9 page, including the original and migration winner in one replace request. PB7/PB8 pages support PB7 and PB8. To overlay requested live Dashboard accounts on current selected rows, use the page version, mode add, live_users and OMIT resources. Otherwise pass exact opaque list_backtests resources (1-20 add or 2-20 replace, 1 enough with live_users). Live uses realized balances, normalized by default.",
                 "schema": self._object_schema(
                     {
-                        "version": version_schema,
+                        "version": {"type": "string", "enum": ["v7", "v8", "v9"]},
+                        "live_users": {"type": "array", "minItems": 1, "maxItems": 6,
+                                       "items": {"type": "string", "maxLength": 128}},
+                        "normalize": {"type": "boolean"},
                         "resources": {
                             "type": "array",
                             "minItems": 1,
@@ -5680,7 +5787,7 @@ class AICapabilityService:
                         },
                         "mode": {"type": "string", "enum": ["replace", "add"]},
                     },
-                    ["version", "resources"],
+                    ["version"],
                 ),
                 "effect": "ui",
                 "resources": ["pbgui://backtest/{version}/{opaque-id}"],
@@ -5727,12 +5834,16 @@ class AICapabilityService:
             },
             {
                 "name": "get_backtest_projection",
-                "description": "Read bounded scalar metrics, downsampled equity, and sampled redacted fills from a PB7/PB8/PB9 backtest virtual resource. PB9 reads native NPZ equity. Preserve metric_definitions labels: time-weighted means are not arithmetic means. Do not infer full-run counts, average gaps or holding durations from truncated fill samples. Read get_backtest_result_config to explain parameter differences; do not infer curve shape from summary metrics alone.",
+                "description": "Read bounded scalar metrics, downsampled equity, and sampled redacted fills from a PB7/PB8/PB9 backtest virtual resource. PB9 reads native NPZ equity. Preserve metric_definitions labels: time-weighted means are not arithmetic means. Do not infer full-run counts, average gaps or holding durations from truncated fill samples. Read get_backtest_result_config to explain parameter differences; do not infer curve shape from summary metrics alone. Pass migration_reference with the original version and resource to compare an existing candidate without rerunning or saving. Exclude liquidations, report pre-crash matching separately from full-run risk and returns. Only for a user-requested crash check, bybit_minute_utc (YYYY-MM-DDTHH:MMZ) fetches public Bybit last and mark closes for up to 12 simulated long positions. Compare to get_live_daily_income only as realized evidence. No live margin inference.",
                 "schema": self._object_schema(
                     {
                         "version": version_schema,
                         "resource": {"type": "string", "maxLength": 128},
                         "max_points": {"type": "integer", "minimum": 0, "maximum": 1000},
+                        "bybit_minute_utc": {"type": "string", "maxLength": 17},
+                        "migration_reference": self._object_schema(
+                            {"version": {"type": "string", "enum": ["v7", "v8"]},
+                             "resource": {"type": "string", "maxLength": 128}}, ["version", "resource"]),
                         "max_fills": {"type": "integer", "minimum": 0, "maximum": 200},
                     },
                     ["version", "resource"],
@@ -5886,15 +5997,40 @@ class AICapabilityService:
                 "effect": "read", "versions": ["v9"], "resources": [],
             },
             {
+                "name": "propose_ai_migration",
+                "description": "Review one GUI migration request. Only use the exact request_id supplied by the user. Single approval includes local reference if needed, target backtests and optionally a NEW DISABLED Run copy. Never start a bot.",
+                "schema": self._object_schema({"request_id": {"type": "string", "maxLength": 32}}, ["request_id"]),
+                "effect": "execute", "versions": ["v7", "v8", "v9"], "resources": [],
+            },
+            {
+                "name": "propose_pb9_strategy_study",
+                "description": "Review one adaptive local PB9 study from a single managed result. PB8 matches daily equity, recent returns and drawdown. Retired trailing_grid_v7 gets an approximate trailing_martingale conversion with automatic anchors. For PB9 improvement provide strategy variants. Claude studies use one structured model decision between rounds to revise numeric strategy parameters, including entries and exits. Other providers interpolate. Set focus_days to the requested recent window. One approval covers max_backtests and optional save_top NEW backtest configs. Never live or cloud.",
+                "schema": self._object_schema({
+                    "version": {"type": "string", "enum": ["v8", "v9"]},
+                    "resource": {"type": "string", "maxLength": 128},
+                    "max_backtests": {"type": "integer", "minimum": 1, "maximum": 20},
+                    "focus_days": {"type": "integer", "enum": [7, 14, 28, 60, 90]},
+                    "save_top": {"type": "integer", "minimum": 0, "maximum": 3},
+                    "variants": {"type": "array", "maxItems": 4, "items": variant}
+                }, ["version", "resource", "max_backtests"]),
+                "effect": "execute", "versions": ["v8", "v9"],
+                "resources": ["pbgui://backtest/v8/{opaque-id}", "pbgui://backtest/v9/{opaque-id}"],
+            },
+            {
+                "name": "get_pb9_strategy_study",
+                "description": "Read the approving chat's study ranking. Omit trial for summary. Supply trial 0 for full reference fill aggregates or a ranked trial number for its aggregates.",
+                "schema": self._object_schema({"proposal_id": {"type": "string", "maxLength": 32},
+                                               "trial": {"type": "integer", "minimum": 0, "maximum": 20}}, ["proposal_id"]),
+                "effect": "read", "versions": ["v9"], "resources": [],
+            },
+            {
                 "name": "propose_pb9_backtest_variants",
-                "description": "Propose independent local PB9 backtests from a listed single result. Read get_backtest_result_config first. Each variant changes exactly one existing numeric bot.global/long/short strategy, risk or entry_cooldown field via a full dotted path. Preserve dates, exchanges and bounds. Show out-of-bound warnings. One approval queues all variants and may autostart them. Compare with the original on completion.",
+                "description": "Propose independent local PB9 backtests from a listed single result. Read get_backtest_result_config first. Each variant uses {path,value} or {changes:[{path,value},...]} with up to 12 edits. Allow trailing_martingale.entry.ema_gate_mode and existing numeric bot.global/long/short strategy, risk or entry_cooldown field via a full dotted path. Preserve dates, exchanges and bounds. Show out-of-bound warnings. One approval queues all variants and may autostart them. Compare with the original on completion.",
                 "schema": self._object_schema({
                     "version": {"type": "string", "enum": ["v9"]},
                     "resource": {"type": "string", "maxLength": 128},
                     "variants": {"type": "array", "minItems": 1, "maxItems": 12,
-                                 "items": self._object_schema({
-                                     "path": {"type": "string", "maxLength": 180},
-                                     "value": {"type": "number"}}, ["path", "value"])}
+                                 "items": variant}
                 }, ["version", "resource", "variants"]),
                 "effect": "execute", "versions": ["v9"],
                 "resources": ["pbgui://backtest/v9/{opaque-id}"],

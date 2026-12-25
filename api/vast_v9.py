@@ -71,10 +71,45 @@ def performance_history(response:Response,limit:int=Query(default=100,ge=1,le=20
     return PerformanceHistory(JobStore().root).list_runs(limit,offset,fingerprint,runtime='pb9')
 
 
+class NativeStartJobRequest(shared.StartJobRequest):
+    """Validate native queue starts against the PB9 image."""
+    rental_runtime = 'pb9'
+
+
+class NativeCalibrationStart(shared.CalibrationStartRequest):
+    """Validate native calibration starts against the PB9 image."""
+    rental_runtime = 'pb9'
+
+
+class NativeConfigurableCalibration(shared.ConfigurableCalibrationRequest):
+    """Validate custom native calibrations against the PB9 image."""
+    rental_runtime = 'pb9'
+
+
+class NativeCalibrationWatch(shared.CalibrationWatchRequest):
+    """Validate native performance watches against the PB9 image."""
+    rental_runtime = 'pb9'
+
+
+_NATIVE_WINDOWS = {
+    shared.RentalPreferences: shared.NativeRentalPreferences,
+    shared.StartJobRequest: NativeStartJobRequest,
+    shared.CalibrationStartRequest: NativeCalibrationStart,
+    shared.ConfigurableCalibrationRequest: NativeConfigurableCalibration,
+    shared.CalibrationWatchRequest: NativeCalibrationWatch,
+}
+
+
 def _native_endpoint(route):
     """Reuse account/marketplace handlers with native ownership at action boundaries."""
     endpoint=route.endpoint
     signature=inspect.signature(endpoint,eval_str=True)
+    body = signature.parameters.get('body')
+    if body and body.annotation in _NATIVE_WINDOWS:
+        signature = signature.replace(parameters=[
+            param.replace(annotation=_NATIVE_WINDOWS[body.annotation]) if param.name == 'body' else param
+            for param in signature.parameters.values()
+        ])
     @wraps(endpoint)
     def native(**kwargs):
         """Reject unpublished paid work and cross-generation job IDs before delegation."""
@@ -105,7 +140,7 @@ def _native_endpoint(route):
         if route.methods-{'GET','HEAD','OPTIONS'} and route.path not in account_paths:
             try:worker_profile('pb9').require_published()
             except VastError as exc:raise shared._error(exc) from None
-        native_helpers={'start_queue','calibration_status','start_calibration','start_configurable_calibration','start_calibration_watch',
+        native_helpers={'settings','start_queue','calibration_status','start_calibration','start_configurable_calibration','start_calibration_watch',
                         'gpu_preferences','save_gpu_preferences','patch_gpu_preferences','job_config'}
         if endpoint.__name__ in native_helpers:
             return getattr(shared,'_'+endpoint.__name__)(**kwargs,runtime='pb9')

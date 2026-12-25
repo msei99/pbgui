@@ -1,14 +1,22 @@
 # Vast.ai GPU-Queue
 
+PB8 und PB9 speichern die Mietdauer getrennt. Budget und GPU-Anforderungen gelten weiterhin gemeinsam. Prüfe vor einer Miete die Dauer auf der jeweiligen Seite.
+
 **GPU Performance Comparison** öffnet sich bei mehreren aktiven PB9-Mieten über den GPU-Karten. Ein Klick auf die Überschrift sortiert die Spalte. Über **Columns** wählst du Kennzahlen aus. Mit dem Stern bestimmst du die Referenz für Tempo, Stundenpreis und Kandidaten pro Dollar. Die Rangfolge setzt identische geprüfte Eingaben und Worker-Versionen voraus. **Performance History** vergleicht die gefilterten Läufe der aktuellen Seite. Älteren Einträgen können Blockdaten fehlen.
 
 Unter **Columns** vergleicht **Power Limit** das eingestellte Watt-Limit mit der NVIDIA-Desktop-Referenz für RTX 3060, 3090, 4060 Ti, 5060 Ti und 5080. Ein Stern kennzeichnet den alternativ verwendeten Standardwert der Karte. **Power Limit %** zeigt das Strombudget. Daraus lässt sich keine prozentuale Geschwindigkeit ableiten. Grün bedeutet mindestens 100 %, Gelb 85 bis unter 100 %, Rot unter 85 %. **Average Power**, **Peak Power**, **GPU Clock** und **Memory Clock** basieren auf verfügbaren Stichproben während der Optimierung. **Temperature** zeigt den letzten Messwert. **Throttling** hält fest, ob der Treiber während des Laufs eine Drosselung durch Strom oder Temperatur gemeldet hat. Kurze Ereignisse zwischen Messungen können fehlen. Ein Strich bedeutet unbekannt. Bereits laufende Worker liefern nur Leistungsdaten ab Aufzeichnungsbeginn. Die Mietauswahl bleibt unverändert.
 
 **Avg/min** verwendet abgeschlossene Kandidaten und die summierte Laufzeit ihrer Blöcke. **Last/min** zeigt den letzten fertigen Block, **Batch** die Größe des letzten GPU-Replays. Mit Maus oder Tastatur kannst du die einzelnen Balken untersuchen.
 
+Neue PB9-Mieten verwenden den offiziellen Passivbot-Stand `ec674b995` mit integriertem CUDA-Tuning und pymoo 0.6.2. Wähle unter PB9 Versions **Recommended**, um lokal denselben Stand zu verwenden.
+
 Der aktuelle PB9-Cloud-Worker kann automatische CUDA-Batches im Modus **max** nach einem vollen, aufgewärmten Durchlauf von mindestens drei Sekunden anpassen, wenn der Optimizer die Kandidatengruppe vergrößern darf. Unter 4.096 verdoppelt er die Größe, danach erhöht er um bis zu 2.048. Bringt 8.192 gegenüber 6.144 weniger als 3 % Gewinn, kann PB9 nach der Wartezeit 7.168 testen. Manuelle Batchgrößen und bestehende Mieten behalten ihre Einstellungen.
 
-**Last PB9 event** zeigt den letzten Auto-Tuning-Logeintrag über alle Szenarien hinweg. **Trial** testet eine Größe, **Accepted** übernimmt sie und **Retained** behält die vorherige Größe bei. PB9 kann nach jeder Entscheidung weiter optimieren. Ein Strich bedeutet, dass kein Ereignis vorliegt.
+Alle Gruppen verwenden dieselben Spaltenbreiten und scrollen gemeinsam. Rangfolge und Referenzvergleich gelten jeweils innerhalb einer Gruppe.
+
+**Valid / checked** zählt abgeschlossene Auswertungen, die alle eingestellten PB9-Limits ohne Liquidation erfüllen. Auch Wiederholungen und Treffer außerhalb der Pareto-Front zählen. Die zweite Zahl ist die Gesamtzahl im selben geprüften Datenstand. Sie kann hinter **Completed** liegen. Eine Null bedeutet, dass bisher kein geprüfter Kandidat gültig war. Ein Strich bedeutet, dass noch keine geprüfte Zahl vorliegt.
+
+**Last PB9 event** zeigt den letzten Auto-Tuning-Logeintrag über alle Szenarien hinweg. **Trial** testet eine Größe, **Accepted** übernimmt sie und **Retained** behält die vorherige Größe bei. PB9 kann nach jeder Entscheidung weiter optimieren. Bis zum ersten Eintrag siehst du den zuletzt gemeldeten Replay-Fortschritt oder die letzte abgeschlossene Generation. Der Prozentwert gilt für ein einzelnes Replay. Ein Strich bedeutet, dass kein Ereignis vorliegt.
 
 **Variation %** zeigt die größte absolute prozentuale Abweichung vom mittleren Durchsatz der letzten drei abgeschlossenen Blöcke. PBGui berechnet sie nur, wenn alle drei zur aktuellen Batchgröße passen. Auch bei geringer Schwankung kann PB9 weiter tunen. **Stalled** neben der GPU meldet eine Offline-Miete oder fünf Minuten ohne Fortschritt.
 
@@ -64,7 +72,7 @@ Ist Collect nicht verfügbar, steht der Grund neben den Log-Aktionen, einschlie�
 
 Öffne **PBv8 → Optimize → Queue → Open log**. **Collect Pareto** neben **Stop & collect** veröffentlicht den aktuellen unveränderlichen Pareto-Snapshot, ohne den Optimizer zu stoppen, Mietbereinigung anzufordern oder Konvergenz beziehungsweise Finalisierung auszuführen. Wiederholtes Sammeln aktualisiert denselben Ergebniseintrag. Results und Pareto Explorer aktualisieren sich automatisch; Jobauswahl und Seitenkontext bleiben erhalten. Stop bleibt während der Sammlung bedienbar.
 
-Entferntes Sammeln benötigt die Snapshot-Transaktionsfähigkeit des aktuellen Run-Supervisors und eine bereits verifizierte Worker-Verbindung. Ein veralteter Supervisor muss ausdrücklich über die vorhandenen Supervisor-Bedienelemente neu gestartet werden; Collect startet ihn nicht neu. Stop und finale Sammlung haben Vorrang. Das manuelle Teiltransferlimit beträgt einschließlich des neuen Archivs 1 GiB; Mietfrist, Reserve für finale Sammlung, Budget und Leerlaufbereinigung gelten weiter. Collect verlängert keine Miete. Fehlende Pareto-Daten oder unerreichbare Instanzen erhalten das bisher veröffentlichte Ergebnis. Nach Browser-Timeout bleibt der Ausgang unbestätigt; der Jobstatus aktualisiert sich automatisch, ohne den POST zu wiederholen.
+Entferntes Sammeln benötigt die Snapshot-Transaktionsfähigkeit des aktuellen Run-Supervisors und eine bereits verifizierte Worker-Verbindung. Ein veralteter Supervisor muss ausdrücklich über die vorhandenen Supervisor-Bedienelemente neu gestartet werden; Collect startet ihn nicht neu. Stop und finale Sammlung haben Vorrang. Für Zwischenarchive gilt einschließlich des neuen Archivs ein Limit von 1 GiB. Bei einer bestehenden PB9-Front verwendet die manuelle Abfrage denselben geprüften Dateiabgleich wie die automatische Aktualisierung. Mietfrist, Reserve für die Abschlusssicherung, Budget und Leerlaufbereinigung gelten weiter. Collect verlängert keine Miete. Fehlende Pareto-Daten oder unerreichbare Instanzen erhalten das bisher veröffentlichte Ergebnis. Nach Browser-Timeout bleibt der Ausgang unbestätigt; der Jobstatus aktualisiert sich automatisch, ohne den POST zu wiederholen.
 
 Verifizierte Finaldaten lassen sich nach Mietende ohne Vast-Zugriff lokal veröffentlichen. Collect bestimmt nicht den Ausführungsstatus. Bei ausstehender Finalisierung bleibt **Retry result import** auch nach Veröffentlichung des vollständigen Ergebnisses verfügbar. Die Aktion führt die reguläre lokale Finalisierung aus; vollständig abgeschlossene terminale Ergebnisse erhalten keine unnötige Wiederholung.
 
@@ -463,9 +471,9 @@ des PBGui-Rechners mit **Resume supervision** die temporären Dienste wiederhers
 
 Aktualisierte Worker für mehrtägige Mieten unterstützen Budget-, Deadline- und Transferreserve-Änderungen in der Queue und im zugeordneten Loop. Automatische Erhöhungen der Transferreserve warten weiterhin auf die Bestätigung des Workers und bleiben innerhalb des gewählten Budgets. Eine Budgetänderung verlängert die Loop-Laufzeit nicht automatisch.
 
-Das Eingabefeld für die maximale Mietdauer übernimmt die Grenze des aktiven Worker-Images. Bis ein veröffentlichtes Image für mehrtägige Mieten aktiviert ist, lehnt die API neue Mieteinstellungen, Starts und wartende Performance-Tests über 24 Stunden vor der Angebotsauswahl ab. Bereits gespeicherte längere Einstellungen bleiben zur Korrektur sichtbar. Ein nicht unterstützter wartender Test wird mit einer Erklärung abgebrochen, statt endlos erneut versucht zu werden.
+**Maximum rental hours** erlaubt bei neuen PB9-Mieten mit dem geprüften CUDA-Growth-Worker auch mehrere Tage. Eine Verlängerung um 1.440 Minuten macht aus 16 Stunden insgesamt 40 Stunden, wenn das genehmigte Budget die gesamte Zeit und den Transfer deckt. Wenn du zuerst das **Budgetziel** erhöhst, warte auf die neue Deadline. Die Budgetänderung berechnet die Laufzeit bereits neu. Bei PB8, ungeprüften Workern und Mieten mit dem bisherigen 24-Stunden-Wächter bleibt die Grenze bestehen. PBGui prüft den gewählten Worker vor dem kostenpflichtigen Start.
 
-**Budget**, **Deadline** und **Transfer reserve** stehen in eigenen Karten. Reserve-Eingaben zeigen vier Nachkommastellen. Das Eingabefeld für die Deadline-Anpassung startet immer mit 60 Minuten. Anpassungen sind in ganzen Minuten von 1 bis 1.440 möglich, innerhalb von Budget und Aufräumreserve. Mehrtägige Mieten benötigen ein geprüftes Worker-Image mit entsprechendem Mietwächter; ältere Images behalten ihre Sicherheitsgrenze von 24 Stunden. Das aktive Image bleibt unverändert, bis der Kandidat gebaut, geprüft und veröffentlicht wurde. Bei einer ausdrücklich angeforderten Deadline-Änderung aktualisiert PBGui einen älteren Mietwächter, während der Optimizer weiterläuft. Der neue Wächter muss zuerst die unveränderte Deadline bestätigen; erst danach wird die gewünschte Änderung gesendet. Bei fehlgeschlagener Übergabe wird der alte Wächter wieder aktiviert. Unbestätigte Anpassungen bleiben ausstehend und verlängern die lokale Deadline nicht. Während der Übergabe ist ein API-Neustart blockiert.
+**Budget**, **Deadline** und **Transfer reserve** stehen in eigenen Karten. Reserve-Eingaben zeigen vier Nachkommastellen. Das Eingabefeld für die Deadline-Anpassung startet immer mit 60 Minuten. Zum Verlängern oder Verkürzen gibst du eine positive ganze Minutenzahl ein. Das Budget muss ausreichen und es müssen mindestens zehn Minuten für die Ergebnissicherung und Freigabe bleiben. Bei einer ausdrücklich angeforderten Deadline-Änderung aktualisiert PBGui einen älteren Mietwächter, während der Optimizer weiterläuft. Der neue Wächter muss zuerst die unveränderte Deadline bestätigen; erst danach wird die gewünschte Änderung gesendet. Bei fehlgeschlagener Übergabe wird der alte Wächter wieder aktiviert. Unbestätigte Anpassungen bleiben ausstehend und verlängern die lokale Deadline nicht. Während der Übergabe ist ein API-Neustart blockiert.
 
 In der Karte der aktiven Miete kann das **Budgetziel** geändert werden. PBGui
 berechnet daraus die Löschfrist neu und übergibt die Änderung zur Bestätigung an
@@ -474,10 +482,9 @@ die für Ein- und Ausgaben reservierte Transferreserve. Bei der Meldung einer zu
 kleinen Transferreserve kann sie dort erhöht werden; PBGui verkürzt dafür die
 Frist innerhalb des gewählten Budgets. Das Budget ist keine harte Vast-Ausgabensperre. Zur Frist hat die Löschung Vorrang
 vor unvollständiger Sicherung; Provider-Ausfälle können sie verzögern. Grenzen
-pro Job: 10 GiB Eingabedaten, zwei Uploadversuche, 2 GiB Ergebnistransfers.
+pro Job: 10 GiB Eingabedaten, zwei Uploadversuche, 2 GiB für Ergebnisarchive.
 Rohbackups bleiben unter `data/vast/jobs/<job-id>/`. Checkpoints bleiben dort und
-werden nicht für automatisches lokales Resume importiert. Zwischensicherungen
-enthalten Paretos und Logs, keine vollständige Optimizer-Binärdatei.
+werden nicht für automatisches lokales Resume importiert. Zwischenarchive enthalten Paretos und Logs. Der laufende PB9-Abgleich überträgt nur Pareto-Daten. Die vollständige Optimizer-Binärdatei folgt am Ende.
 
 Der neue gemeinsame Queue-Ablauf ist offline und im Browser getestet. Ein
 bezahlter End-to-End-Abnahmelauf dieses Ablaufs steht noch aus.
@@ -553,7 +560,7 @@ benötigt Billing-Leserechte. Die Abfrage wird fünf Minuten zwischengespeichert
 blockiert die Statusabfrage nicht. Pending bedeutet, dass noch kein Kostenposten
 gemeldet wurde, nicht dass die Miete kostenlos ist.
 
-Während der Optimierung werden geprüfte Ergebnissnapshots nach der ersten exakten Auswertung etwa jede Minute innerhalb des Transferlimits veröffentlicht. Results und Pareto Explorer im Joblog öffnen diesen Zwischenstand. Sobald die kumulierten Zwischenarchive 1 GiB erreichen, lädt PBGui keine weiteren vollständigen Zwischenarchive herunter, führt eine aktivierte Stagnationsprüfung aber mit einem begrenzten reinen Pareto-Metrik-Snapshot über die verifizierte Worker-Verbindung fort. Die abschließende Übertragung aktualisiert denselben Eintrag.
+Nach dem ersten geprüften PB9-Zwischenstand prüft PBGui etwa jede Minute, ob weitere Kandidaten fertig sind. Für jeden neuen Block gleicht PBGui die gesamte Pareto-Liste ab, lädt nur neue oder geänderte Dateien und entfernt ausgeschiedene Einträge nach erfolgreicher Prüfung. Bei einem Abbruch bleibt der letzte geprüfte Stand verfügbar. Das funktioniert auch nach Erreichen der 1-GiB-Grenze für Zwischenarchive. Von den bereits reservierten 3 GB pro Job bleiben 2 GiB für Archive vorgesehen. Der Rest steht für den laufenden Abgleich zur Verfügung. PB8 nutzt weiterhin regelmäßige Archive und kann danach die Stagnationsprüfung fortsetzen. Die Abschlusssicherung aktualisiert denselben Ergebniseintrag.
 
 ### Stopp bei ausbleibender Verbesserung
 

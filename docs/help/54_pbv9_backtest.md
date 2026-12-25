@@ -1,10 +1,18 @@
 # PB9 Backtest
 
+Resizable tables initially fit their headers and contents. Scroll horizontally to reach further columns. Drag the right edge of a column header to set a custom width. PBGui remembers the width for that table in this browser. Double-click the edge or press Enter on the separator to fit the header and visible contents. With the separator focused, use Left or Right for 10 pixels, Shift with an arrow for one pixel, or Home to reset.
+
 For a local PB9 baseline, select a standalone result and tell PBGui AI which saved optimizer config supplies the training dates. Review the date-only train_ windows before approving one suite. Autostart may run it immediately. Holdout and full-range reports are excluded. The chat can read each completed window and suggest a common drawdown ceiling from the worst window plus a requested margin, subject to your cap. This leaves optimizer settings unchanged.
 
-Ask PBGui AI to test 1–12 changes to a selected standalone PB9 result. Each local backtest changes one existing numeric strategy, risk or entry cooldown value. Review the old and new values and any optimizer-bound warnings before approving the batch. Queue autostart may start jobs immediately. Stay on Queue to compare completed variants with the original automatically. The original and search bounds remain unchanged.
+For adaptive tests, select one local single-exchange PB8 or PB9 result outside a suite. Try “Approximate this PB8 grid in PB9, test up to 12 local variants, compare the last 60 days and save the three closest as new backtest configs.” The retired trailing_grid_v7 is approximated with trailing_martingale. Review the mapping, initial values, ranges and saves. One approval covers up to 20 CPU backtests and up to three new configs. Autostart must be on for unattended execution. PBGui interpolates between reviewed values around the best result after each round. A stopped job ends further rounds. Keep the conversation available for monitoring for up to seven days.
+
+PB8 matching minimizes the average absolute daily log equity gap plus the final gap, twice the absolute drawdown difference and the average return difference across available 7, 14, 28, 60 and 90 day windows. Equity is rebased on the first shared day. PB9 improvement rewards relative log growth and penalizes excess drawdown twice. Ask for fill totals by type and HSL triggers separately. The comparison uses the same history for selection and evaluation. Live bots and the original config stay unchanged.
+
+Ask PBGui AI to test 1–12 changes to a selected standalone PB9 result. Each variant can combine up to 12 numeric strategy, risk or entry cooldown edits and the trailing martingale EMA gate mode. Review the old and new values and any optimizer-bound warnings before approving the batch. Queue autostart may start jobs immediately. Stay on Queue to compare completed variants with the original automatically. The original and search bounds remain unchanged.
 
 ## Result filters
+
+Without an open chart, the results list uses the available height. Scroll horizontally at the bottom of the visible list to reach **Actions** from any row.
 
 PB9 shows the first page while loading the remaining results. When updating an existing list, it keeps the rows visible until the new list is ready.
 
@@ -103,6 +111,8 @@ Filter preferences and notes survive Save, drafts, migration and result reuse. N
 **Balance Calculator** and **Calc Balance** reuse the shared calculator with the enabled native sides, inherited risk and initial quantity values. These analysis inputs are never saved as a bot config.
 
 Use Stop/Restart for the selected managed job and the shared log viewer for output. Stop is displayed as **stopped**. Restart creates a new job and output directory from the frozen snapshot, preserving the previous run. Deleting a config honours **Also delete results**, moving the selected data to managed trash. Queue cleanup removes its private workspace without following market-data links or removing results. On completion, open **Results** to inspect native metrics, fills and balance/equity charts. The chart translates PB9's numeric NPZ timestamps to UTC without treating them as PB8 minute counters. **Backtest** from a result opens its original config for a deliberate new run; it does not silently use the latest saved config. Each successful result retains a private copy of its original snapshot and provenance even after queue cleanup. Missing native balance samples remain gaps in the chart. Result filters, selections and opened chart views are retained on reload.
+
+When you select a PB9 result and click **Backtest**, the editor suggests the original config name with `_rerun` appended. If that name is taken, it adds a number starting at `_rerun_2`. You can edit the name before saving the copy.
 
 The equity reader limits the unpacked timestamp, USD balance and USD equity columns to 256 MiB combined. Unused native BTC, cash and strategy columns do not consume that display budget. A long valid result previously skipped because those unused columns exceeded the old total-file limit can appear from its existing files after updating PBGui, without rerunning the backtest or clearing the result index. Malformed or oversized requested arrays remain rejected.
 
@@ -246,3 +256,11 @@ editor reports that its native template is too old.
 ### Local process ownership
 
 New Linux jobs remain correctly assigned after system-clock changes. If an older timestamp-only record or unreadable process metadata prevents safe verification, PBGui keeps the job visible and reserves its capacity. Stop, restart and deletion may report that ownership cannot be verified (HTTP 409). Do not delete ownership files to bypass this protection; retain the exact queue filename and inspect the process evidence. Already running legacy jobs are not retroactively upgraded to kernel proof.
+
+## Compare live accounts with backtests
+
+Select one or more rows in **Results**, open **Compare** and choose up to six Dashboard accounts under **Live account**. Remove an account with **×**. Removing the last account restores balance and equity traces. Reloading the same comparison retains the selection and scaling. Changing the backtests or their order clears the live accounts. AI migrations open with balance and equity only.
+
+The chart shows each backtest’s full daily balance history and the available live history within that range, excluding the unfinished live day. Only the table and daily differences use shared UTC closes. **Normalize to first backtest** aligns the curves at the first shared close. The table shows return, maximum drawdown across daily closes and geometric daily return. **Δ** measures the difference from the first live account in percentage points. Hover for each individual day's difference.
+
+PBGui keeps the last balance reported by PBData per account and UTC hour. Returns compound realized income between observations. **Unexplained net** sums observed changes that booked income cannot explain. These may be deposits, withdrawals, transfers or missing records. A dash means no measurement was possible. **Estimated days** counts days with incomplete coverage. Before the first observation PBGui estimates balances backwards from the earliest available snapshot. Cash flows can distort those estimates. Turning normalization off shows raw balances including cash movements. Metrics remain adjusted. Drawdown excludes unrealized losses and intraday dips.

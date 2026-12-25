@@ -1064,6 +1064,14 @@
       z-index: 1;
     }
 
+    /* Keep the overview within its grid track and hide buttons clear of resize grips. */
+    #overview-table-live {
+      min-width: 0;
+    }
+    #overview-table-live th:has(> .pbg-column-grip) {
+      padding-right: 17px;
+    }
+
     th.sortable {
       cursor: pointer;
       user-select: none;
@@ -10722,6 +10730,12 @@
         const canHide = visibleColumns.length > 1;
         return `<th class='${column.sortable === false ? '' : 'sortable'}'${column.sortable === false ? '' : ` onclick='toggleOverviewSort(${js(column.key)})'`}><span class='th-sort'><span class='th-sort-main'>${esc(column.label)}${column.sortable === false ? '' : ` <span class='th-sort-indicator'>${esc(indicator)}</span>`}</span><span class='th-actions'>${canHide ? `<button class='th-icon-btn' type='button' title='Hide column' aria-label='Hide column ${escAttr(column.label)}' onclick='event.stopPropagation(); setOverviewColumnVisible(${js(column.key)}, false)'>✕</button>` : ''}</span></span></th>`;
       }
+      function branchLabel(value) {
+        const label = String(value || '-');
+        const match = /^custom ([a-f0-9]{40}) \(([a-f0-9]{7,12})\)$/i.exec(label);
+        if (!match || !match[1].toLowerCase().startsWith(match[2].toLowerCase())) return esc(label);
+        return `<span title="${escAttr(label)}">custom (${esc(match[2])})</span>`;
+      }
       function renderCell(row, column) {
         if (column.key === 'name') {
           let target = esc(row.name);
@@ -10799,21 +10813,20 @@
           return `<div>${updateValue} ${packageStatus.reboot_required === true ? levelTag('warning', 'Reboot') : ''}</div>${statusLine}`;
         }
         if (column.key === 'pbgui') return renderOverviewVersionCell(row.pbgui, row.pbgui_github);
-        if (column.key === 'pbgui_branch') return esc(row.pbgui_branch || '-');
+        if (column.key === 'pbgui_branch') return branchLabel(row.pbgui_branch);
         if (column.key === 'pbgui_github') return renderOverviewGithubCell(row.pbgui_github);
         if (column.key === 'pb7') return row.pb7_installed === false ? '-' : renderOverviewVersionCell(row.pb7, row.pb7_github, false, '', row.pb7_wheel_required);
-        if (column.key === 'pb7_branch') return row.pb7_installed === false ? '-' : esc(row.pb7_branch || '-');
+        if (column.key === 'pb7_branch') return row.pb7_installed === false ? '-' : branchLabel(row.pb7_branch);
         if (column.key === 'pb7_github') return row.pb7_installed === false ? '-' : renderOverviewGithubCell(row.pb7_github);
         if (column.key === 'pb8') return renderOverviewVersionCell(row.pb8, row.pb8_github, row.pb8_runtime_blocked, row.pb8_runtime_reason, row.pb8_wheel_required);
-        if (column.key === 'pb8_branch') return esc(row.pb8_branch || '-');
+        if (column.key === 'pb8_branch') return branchLabel(row.pb8_branch);
         if (column.key === 'pb8_github') return renderOverviewGithubCell(row.pb8_github);
         if (column.key === 'pb9') return row.pb9_installed === false && !row.pb9_runtime_blocked ? '-' : renderOverviewVersionCell(row.pb9, row.pb9_github, row.pb9_runtime_blocked, row.pb9_runtime_reason, row.pb9_wheel_required);
-        if (column.key === 'pb9_branch') return row.pb9_installed === false ? '-' : esc(row.pb9_branch || '-');
+        if (column.key === 'pb9_branch') return row.pb9_installed === false ? '-' : branchLabel(row.pb9_branch);
         if (column.key === 'pb9_github') return row.pb9_installed === false ? '-' : renderOverviewGithubCell(row.pb9_github);
         return esc(column.getValue(row));
       }
       return `
-        <div class='table-wrap'>
           <table>
             <thead>
               <tr>
@@ -10836,8 +10849,7 @@
                   </tr>`;
               }).join('')}
             </tbody>
-          </table>
-        </div>`;
+          </table>`;
     }
 
     function branchModel(state, uiState, repo) {
@@ -12278,7 +12290,7 @@
 
         <h2 class='page-section-title'>Overview</h2>
         <div class='panel'>
-          <div class='panel-body'><div id='overview-table-live'>${renderOverviewTable(rows)}</div></div>
+          <div class='panel-body'><div class='table-wrap' id='overview-table-live'>${renderOverviewTable(rows)}</div></div>
         </div>
         <div class='notice info'>${selected.length ? `${esc(String(selected.length))} VPS selected. Use the sidebar actions to deploy settings or start updates for the selected hosts.` : 'Click and drag across VPS rows to select deploy and update targets, or click a host name to open its detailed report.'}</div>`;
     }

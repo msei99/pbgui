@@ -112,9 +112,9 @@ def prepare(controller, owner, parent_id, body):
     if settings['execution']=='vast':
         if body.total_rental_budget_usd is None:
             raise ValueError('Set a separate total rental budget for the confirmation run')
-        from api.vast import RentalPreferences
+        from api.vast import rental_preferences_for
         from vast_queue import CloudQueue
-        rental=RentalPreferences.model_validate(CloudQueue().read().get('gpu_preferences') or {})
+        rental=rental_preferences_for('pb9').from_queue(CloudQueue().read())
         if body.hours>rental.hours:
             raise ValueError('Confirmation duration exceeds current Vast rental hours')
     if settings['max_runs']<count or settings['max_validations']<1+4*count:

@@ -1468,7 +1468,7 @@
     var run=rentalRun(),data=run&&rentalSnapshots.get(run.id),rental=data&&data.rental;
     if(rentalBusy||!rental||!rental.can_extend||rental.pending)return;
     var minutes=Number(byId('rental-minutes').value);
-    if(!Number.isInteger(minutes)||minutes<1||minutes>1440){error(new Error('Enter 1 to 1,440 whole minutes.'));return;}
+    if(!Number.isInteger(minutes)||minutes<1||minutes>168*60){error(new Error('Enter whole minutes within the 168-hour Loop allowance.'));return;}
     rentalBusy=true;renderRental();
     try{
       await request('/'+run.id+'/rental/extend',{worker_id:rental.worker_id,expected_deadline:rental.deadline,
@@ -1900,7 +1900,7 @@
     var rentalBudget=element('input',undefined,'panel-input');rentalBudget.id='loop-rental-budget';rentalBudget.type='number';rentalBudget.min='0.1';rentalBudget.max='100';rentalBudget.step='0.01';rentalBudget.style.width='90px';rentalPanel.appendChild(rentalBudget);
     var budgetSave=button(rentalPanel,'Save budget',saveRentalBudget);budgetSave.id='loop-rental-budget-save';budgetSave.title='Recalculate the rental end after worker confirmation. Loop time stays unchanged.';
     var rentalLabel=element('label','Extend by ');rentalLabel.htmlFor='loop-rental-minutes';rentalPanel.appendChild(rentalLabel);
-    var rentalMinutes=element('input',undefined,'panel-input');rentalMinutes.id='loop-rental-minutes';rentalMinutes.type='number';rentalMinutes.min='1';rentalMinutes.max='1440';rentalMinutes.step='1';rentalMinutes.value=String(workflow.rental_minutes||60);rentalMinutes.style.width='90px';rentalMinutes.addEventListener('input',function(){workflow.rental_minutes=rentalMinutes.value;persistWorkflow();renderRental();});rentalPanel.appendChild(rentalMinutes);
+    var rentalMinutes=element('input',undefined,'panel-input');rentalMinutes.id='loop-rental-minutes';rentalMinutes.type='number';rentalMinutes.min='1';rentalMinutes.max=String(168*60);rentalMinutes.step='1';rentalMinutes.value=String(workflow.rental_minutes||60);rentalMinutes.style.width='90px';rentalMinutes.addEventListener('input',function(){workflow.rental_minutes=rentalMinutes.value;persistWorkflow();renderRental();});rentalPanel.appendChild(rentalMinutes);
     rentalPanel.appendChild(element('span','minutes'));
     var rentalExtend=button(rentalPanel,'Extend rental & loop',extendRental);rentalExtend.id='loop-rental-extend';
     var rentalReplace=button(rentalPanel,'Replace GPU and continue loop',async function(){

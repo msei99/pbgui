@@ -172,7 +172,7 @@ def test_multi_day_loop_budget_change_preserves_the_loop_allowance(bound, monkey
     store, queue, row, worker_id = bound
     monkeypatch.setattr('vast_worker_capabilities.supports', lambda image, feature: feature == 'multi_day')
     intent = queue.store.read(worker_id, 'intent.json')
-    intent.update(deadline=intent['accepted_at'] + 120 * 3600)
+    intent.update(multi_day_guard=True, deadline=intent['accepted_at'] + 120 * 3600)
     intent['offer']['price_hour_usd'] = .01
     write_json(queue.store.directory(worker_id) / 'intent.json', intent)
     queue.store.update(worker_id, deadline_protocol=3, deadline=intent['deadline'])

@@ -30,15 +30,35 @@ class WorkerProfile:
 
 
 PB9 = WorkerProfile('pb9',pb9_release_commit(),
-                    'ghcr.io/msei99/pbgui-pb9-worker@sha256:c548499b9e10a8be341bfe13157aadac0661b3845a38c545e6bc7b227af09af3','v9.0.0',
+                    'ghcr.io/msei99/pbgui-pb9-worker@sha256:a96a0c9d61a64bdbe7b86efdee14a8ea5761e265a56f5e0c0ba66233a5daa441','v9.0.0',
                     'https://github.com/enarjord/passivbot')
 
+
+PB9_LAST_GROWTH = WorkerProfile('pb9','8cdfeca8bd00bfdc6978e665daf94bc5b05f3478',
+                    'ghcr.io/msei99/pbgui-pb9-worker@sha256:66d91fcc830f35dd966cfb814b5186ff3cef39623a2ab7226598380ca2ecb43f','v9.0.0',
+                    'https://github.com/enarjord/passivbot')
+
+
+# This image shares the source pin but has an earlier CUDA tuning overlay.
+PB9_PRIOR_GROWTH = WorkerProfile(
+    'pb9', '8cdfeca8bd00bfdc6978e665daf94bc5b05f3478',
+    'ghcr.io/msei99/pbgui-pb9-worker@sha256:c548499b9e10a8be341bfe13157aadac0661b3845a38c545e6bc7b227af09af3', 'v9.0.0',
+)
 
 # Keep existing rentals bound to the previous official source and worker.
 PB9_PREVIOUS = WorkerProfile(
     'pb9', 'bb93d8d9f95658d9c2933dd2da32ad3216df3e58',
     'ghcr.io/msei99/pbgui-pb9-worker@sha256:a6b690a270caa7d7c73b5a7ec63fe5f44c522f3967aae196404138561bf4d930', 'v9.0.0',
 )
+
+
+def pb9_result_profile(intent, lease_intent):
+    """Accept prior CUDA results only when job and rental pin the same image."""
+    for profile in (PB9_LAST_GROWTH, PB9_PRIOR_GROWTH):
+        if all(item.get('image') == profile.image and item.get('pb8_revision') == profile.revision
+               for item in (intent, lease_intent)):
+            return profile
+    return worker_profile('pb9')
 
 
 def worker_profile(runtime='pb8'):

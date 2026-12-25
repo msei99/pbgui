@@ -45,8 +45,9 @@ def environment(tmp_path, monkeypatch):
             """Return a detached snapshot like the real queue."""
             return {'gpu_preferences': copy.deepcopy(rental)}
 
-    def apply(queue, values):
+    def apply(queue, values, *, runtime):
         """Record approval effects without starting a rental."""
+        assert runtime == 'pb8'
         applied.append(copy.deepcopy(values))
         rental.update(values)
 

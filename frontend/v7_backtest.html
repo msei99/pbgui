@@ -1,6 +1,8 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+<link rel="stylesheet" href="/app/css/ai_migration.css?v=2">
+<script src="/app/js/ai_migration.js?v=7"></script>
 <script src="/app/js/ohlcv_start_dates.js?v=4"></script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -8,8 +10,9 @@
 <script src="/app/plotly.min.js?v=1"></script>
 <link rel="stylesheet" href="/app/css/modals_shared.css?v=3">
 <script src="/app/js/backtest_shell.js?v=7"></script>
-<script src="/app/js/backtest_editor_adapter.js?v=23"></script>
+<script src="/app/js/backtest_editor_adapter.js?v=24"></script>
 <script src="/app/js/backtest_v9_editor.js?v=27"></script>
+<script src="/app/js/backtest_live_compare.js?v=5"></script>
 <script src="/app/js/backtest_result_filters.js?v=4"></script>
 <script src="/app/js/backtest_v9_migration.js?v=5" defer></script>
 <script src="/app/js/backtest_advanced_fields.js?v=2"></script>
@@ -726,7 +729,7 @@ textarea.json-invalid:focus {
 .gs-snip { color:#94a3b8; font-size: var(--fs-xs); line-height:1.55; overflow:hidden; text-overflow:ellipsis; }
 </style>
 <link rel="stylesheet" href="/app/css/metadata_fields.css?v=2">
-<link rel="stylesheet" href="/app/css/backtest_shell.css?v=9">
+<link rel="stylesheet" href="/app/css/backtest_shell.css?v=10">
 <link rel="stylesheet" href="/app/css/backtest_result_filters.css?v=2">
 <link rel="stylesheet" href="/app/css/pb8_parameter_help.css?v=1">
 <script src="/app/js/date_overwrite.js?v=3"></script>
@@ -808,6 +811,7 @@ textarea.json-invalid:focus {
       </div>
       <div id="ctx-results" class="ctx-actions" style="display:none">
         <button class="sb-btn" onclick="rebacktestSelected()">🔄 Backtest</button>
+        <button class="sb-btn" id="ai-migration" hidden data-cross-version-action onclick="openResultMigration()">✨ AI Migration</button>
         <button class="sb-btn" onclick="addToRun()">▶ Add to Run</button>
         <button class="sb-btn" data-cross-version-action onclick="compareSelected()">📈 Compare</button>
         <button class="sb-btn" onclick="strategyExplorerFromResult()">🔍 Strategy Explorer</button>
@@ -942,7 +946,7 @@ textarea.json-invalid:focus {
           <button class="act-btn" onclick="deselectAllResults()" title="Deselect all">Deselect</button>
           <button id="results-pin-btn" class="act-btn" onclick="toggleResultsSticky()" title="Pin table (sticky on/off)" style="font-size:15px;padding:0 6px">📌</button>
         </div>
-        <div id="results-list-wrap" style="height:25vh;min-height:80px;overflow-y:auto;border:1px solid var(--border);border-radius:4px;position:relative">
+        <div id="results-list-wrap" style="min-height:80px;overflow-y:auto;border:1px solid var(--border);border-radius:4px;position:relative">
           <div id="results-list"></div>
         </div>
         <div id="results-resize-handle" title="Drag to resize list"
@@ -1806,7 +1810,9 @@ function selectPanel(id, opts) {
     document.getElementById('ctx-archive-results').style.display = 'none';
   }
   if(currentPanel==='results'&&id!=='results'){cancelBacktestReads();_resultsLoadGeneration++;}
+  const changedPanel = currentPanel !== id;
   currentPanel = id;
+  if (changedPanel) window.LiveCompare?.panel(id === 'results');
   if (id === 'queue' && backtestEditorAdapter.version === 'v9' && aiQueueCompareRequest)
     Promise.resolve().then(maybeOpenAIQueueCompare);
   if (window.PBGuiBacktestV9 && window.PBGuiBacktestV9.active()) {
@@ -6456,6 +6462,9 @@ function closeLogPanel() {
    RESULTS VIEW
    ════════════════════════════════════════════════ */
 function changeResultsVersion() {
+  window.LiveCompare?.close();
+  const oldCompare = document.getElementById('compare-chart-area');
+  if (oldCompare) { oldCompare.style.display='none'; oldCompare.replaceChildren(); }
   if (backtestEditorAdapter.metadataDriven) {
     var url=new URL(window.location.href);url.searchParams.delete('compare_source');url.searchParams.delete('result_compare');
     history.replaceState(null,'',url);
@@ -6478,9 +6487,21 @@ function resultsForSelectedVersion(resultItems) {
   });
 }
 
+function openResultMigration() {
+  const paths = getSelectedResults();
+  const row = paths.length === 1 && results.find(item => item.path === paths[0]);
+  if (row) window.PBGuiMigration.open(row.backtest_version, false, row.path, row.config_name);
+}
+
 function updateVersionBoundResultActions() {
   var selected = new Set(getSelectedResults());
   var selectedItems = results.filter(function(result) { return selected.has(result.path); });
+  const migration = document.getElementById('ai-migration');
+  if (migration) {
+    migration.hidden = !['v7','v8'].includes(backtestEditorAdapter.version);
+    migration.disabled = selected.size !== 1 || selectedItems.length !== 1 ||
+      selectedItems[0].backtest_version !== backtestEditorAdapter.version;
+  }
   var currentOnly = selected.size > 0 && selectedItems.length === selected.size && selectedItems.every(function(result) {
     return result.backtest_version === backtestEditorAdapter.version;
   });
@@ -6539,6 +6560,7 @@ function loadResults(filterName, loadOptions) {
   var loadGeneration = ++_resultsLoadGeneration;
   if(_resultsReadController)_resultsReadController.abort();
   var readController=new AbortController();_resultsReadController=readController;
+  if (!loadOptions.skipCompareRestore) window.LiveCompare?.prepare();
   var resultsByVersion = {v7:[],v8:[],v9:[]};
   var selectedVersion = selectedResultsVersion();
   var versions = selectedVersion === 'both' ? (backtestEditorAdapter.metadataDriven ? ['v7','v8','v9'] : ['v7','v8']) : [selectedVersion];
@@ -6671,7 +6693,7 @@ function loadResults(filterName, loadOptions) {
     if (loadGeneration !== _resultsLoadGeneration) return results;
     backtestTiming('filtered-results',resultsStarted);backtestTiming('document-results',0);
     var applied = results;
-    if(backtestEditorAdapter.metadataDriven)window.PBGuiBacktestV9.restoreComparison();
+    if(!loadOptions.skipCompareRestore && !window.LiveCompare?.restore(applied) && backtestEditorAdapter.metadataDriven)window.PBGuiBacktestV9.restoreComparison();
     var selectedItems = resultsForSelectedVersion(applied);
     if (currentPanel === 'results' && selectedItems.length === 0 && _resultsEmptyRetryCount < 3) {
       _resultsEmptyRetryCount += 1;
@@ -9211,9 +9233,12 @@ function _compareLegendLayout(traces, chartWidth) {
   return { marginTop: marginTop, height: 800 + marginTop - 40 };
 }
 
-function _compareResultPaths(paths, resultSet, compareEl, chartId, isCurrent) {
+function _compareResultPaths(paths, resultSet, compareEl, chartId, isCurrent, liveOptions) {
+  const live = chartId === 'compare-chart-div' && window.LiveCompare;
+  if (live) live.stop();
+  const comparisonGeneration = live && live.generation;
   var equityStarted=performance.now(),epoch=backtestReadEpoch;
-  var previousCurrent=isCurrent;isCurrent=function(){return epoch===backtestReadEpoch&&(!previousCurrent||previousCurrent());};
+  var previousCurrent=isCurrent;isCurrent=function(){return (!live || live.generation===comparisonGeneration)&&epoch===backtestReadEpoch&&(!previousCurrent||previousCurrent());};
   compareEl.style.display = '';
   compareEl.innerHTML = '\x3Cdiv style="text-align:center;padding:var(--sp-lg);color:var(--text-dim)">Loading equity data for comparison…\x3C/div>';
 
@@ -9240,9 +9265,14 @@ function _compareResultPaths(paths, resultSet, compareEl, chartId, isCurrent) {
     var traces = [];
     var colors = ['#4da6ff', '#21c354', '#ff8c00', '#ff4b4b', '#b366ff', '#ffcc00', '#00cccc', '#ff66b2'];
     allData.forEach(function(item, i) {
-      if (!item.be.time.length) return;
+
       var reference=resultSet.find(function(result){return result.path===item.path;});
       var label = reference&&reference.loop_compare_label || 'PB' + item.version.toUpperCase() + ' ' + item.path.split('/').slice(-3).join('/');
+      const venue = (reference?.exchange_dir !== 'combined' && reference?.exchange_dir)
+        || reference?.exchanges?.join?.(', ') || reference?.exchange || reference?.exchange_dir || 'unknown exchange';
+      item.label = (i+1)+' · PB'+item.version.toUpperCase()+' · '+venue+' · '+(reference?.loop_compare_label || reference?.config_name || label);
+      if (!item.be.time.length) return;
+      label = (venue+' · '+label).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
       traces.push({ x: item.be.time, y: item.be.equity, name: 'eq ' + label, line: { width: 0.75, color: colors[i % colors.length] } });
       traces.push({ x: item.be.time, y: item.be.balance, name: 'bal ' + label, line: { width: 2.5, color: colors[i % colors.length], dash: 'dot' } });
     });
@@ -9253,7 +9283,7 @@ function _compareResultPaths(paths, resultSet, compareEl, chartId, isCurrent) {
     var layout = _chartLayout('', 'Balance');
     layout.hovermode = 'closest';
     layout.hoverlabel = { namelength: -1 };
-    compareEl.innerHTML = chartWrap(chartId);
+    compareEl.innerHTML = chartWrap(chartId,live ? 'compareSelected()' : undefined);
     var chart = document.getElementById(chartId);
     var legendLayout = _compareLegendLayout(traces, chart ? chart.clientWidth : compareEl.clientWidth);
     layout.margin.t = legendLayout.marginTop;
@@ -9261,6 +9291,7 @@ function _compareResultPaths(paths, resultSet, compareEl, chartId, isCurrent) {
     layout.legend = { orientation: 'h', x: 0, y: 1.02, xanchor: 'left', yanchor: 'bottom' };
     return Promise.resolve(Plotly.newPlot(chartId, traces, layout, _plotlyConf(chartId))).then(function(){
       if(!isCurrent())return false;
+      if (live) live.mount(compareEl,chart,allData,traces,layout,liveOptions);
       backtestTiming('chart',chartStarted);
       if(failures.length){
         var warning=document.createElement('p');warning.setAttribute('role','status');
@@ -9588,6 +9619,7 @@ function compareSelected() {
 
   /* Toggle: second click hides the compare plot */
   if (compareEl.style.display !== 'none' && compareEl.innerHTML !== '') {
+    window.LiveCompare?.close();
     compareEl.style.display = 'none';
     compareEl.innerHTML = '';
     if (backtestEditorAdapter.isV8 || backtestEditorAdapter.metadataDriven) {
@@ -9599,7 +9631,7 @@ function compareSelected() {
   }
 
   var sel = getSelectedResults();
-  if (sel.length < 2) { toast('Select at least 2 results to compare', 'err'); return; }
+  if (!sel.length) { toast('Select at least one result to compare', 'err'); return; }
   if(backtestEditorAdapter.metadataDriven)window.PBGuiBacktestV9.rememberComparison(sel,true);
   _compareResultPaths(sel, results, compareEl, 'compare-chart-div');
 }
@@ -12198,7 +12230,7 @@ window.PBGUI_NAV_CONFIG = {
 };
 function aiBacktestSelectorMatches(result, selector, version) {
   if (!result || !selector || String(result.backtest_version || '') !== String(version || '')) return false;
-  return ['config_name', 'result_name', 'exchange_dir', 'modified'].every(function(key) {
+  return ['config_name', 'result_name', 'exchange_dir', 'modified', 'resource'].every(function(key) {
     return !Object.prototype.hasOwnProperty.call(selector, key)
       || String(result[key] == null ? '' : result[key]) === String(selector[key] == null ? '' : selector[key]);
   });
@@ -12209,23 +12241,43 @@ async function openAIBacktestCompare(action) {
   var version = String(target.version || '');
   var selectors = Array.isArray(payload.selectors) ? payload.selectors : [];
   var mode = payload.mode === 'add' ? 'add' : 'replace';
-  if (version !== backtestEditorAdapter.version || selectors.length < (mode === 'add' ? 1 : 2)) throw new Error('AI Backtest comparison target is invalid');
+  const live = Array.isArray(payload.live_users) && payload.live_users.length > 0;
+  if (version !== backtestEditorAdapter.version || selectors.length < (mode === 'add' ? 1 : 2) - Number(live)) throw new Error('AI Backtest comparison target is invalid');
+  if (live && !selectors.length) {
+    const selected = getSelectedResults();
+    if (currentPanel !== 'results' || !selected.length || selected.length > 20) throw Error('Select 1–20 backtests in Results first.');
+    if (await _compareResultPaths(selected,results,document.getElementById('compare-chart-area'),'compare-chart-div',null,payload) === false)
+      throw Error('Could not display the live comparison.');
+    return;
+  }
   var versionFilter = document.getElementById('results-version-filter');
-  if (versionFilter) versionFilter.value = version;
+  const previous = mode === 'add' ? getSelectedResults() : [];
+  const mixed = selectors.some(s => s.backtest_version && s.backtest_version !== version)
+    || (previous.length && versionFilter?.value !== version);
+  if (versionFilter) versionFilter.value = mixed ? 'both' : version;
   _clearResultsFilters();
   selectPanel('results', { deferResultsLoad: true });
-  await loadResults('');
+  toast('Loading selected results for Compare…', 'info');
+  const loading = loadResults('', {skipCompareRestore:true});
+  const generation = typeof _resultsLoadGeneration === 'number' ? _resultsLoadGeneration : null;
+  await loading;
+  if (generation !== null && (generation !== _resultsLoadGeneration || currentPanel !== 'results'))
+    throw Error('Results changed while opening Compare.');
   var paths = selectors.map(function(selector) {
-    var matches = results.filter(function(result) { return aiBacktestSelectorMatches(result, selector, version); });
+    var matches = results.filter(function(result) { return aiBacktestSelectorMatches(result, selector, selector.backtest_version || version); });
     if (matches.length !== 1) throw new Error('An exact Backtest result is unavailable or ambiguous');
     return matches[0].path;
   });
   if (new Set(paths).size !== paths.length) throw new Error('AI Backtest comparison resolved duplicate results');
-  if (mode === 'add') paths = Array.from(new Set(getSelectedResults().concat(paths)));
-  if (paths.length < 2 || paths.length > 20) throw new Error('Results Compare requires between 2 and 20 backtests');
+  if (mode === 'add') paths = Array.from(new Set(previous.concat(paths)));
+  if (paths.length < (live ? 1 : 2) || paths.length > 20) throw new Error('Results Compare requires between 2 and 20 backtests');
+  if (paths.some(path => !results.some(r => r.path === path))) throw Error('A selected result is no longer available.');
   setSelectedResults(paths);
   var compareEl = document.getElementById('compare-chart-area');
-  await _compareResultPaths(paths, results, compareEl, 'compare-chart-div');
+  const liveOptions = live ? payload : (mode === 'replace' ? {live_users:[]} : undefined);
+  if (await _compareResultPaths(paths, results, compareEl, 'compare-chart-div', null, liveOptions) === false)
+    throw Error('Comparison was interrupted or equity data is unavailable.');
+  if (backtestEditorAdapter.metadataDriven) window.PBGuiBacktestV9.rememberComparison(paths, true);
   if (compareEl && typeof compareEl.scrollIntoView === 'function') compareEl.scrollIntoView({ block: 'start' });
   toast('PBGui AI opened Results Compare for ' + paths.length + ' backtests.', 'ok');
 }
@@ -12235,7 +12287,8 @@ window.addEventListener('pbgui:ai-ui-action', function(event) {
   var target = action.target && typeof action.target === 'object' ? action.target : {};
   if (target.version !== backtestEditorAdapter.version) return;
   event.preventDefault();
-  openAIBacktestCompare(action).catch(function(error) {
+  action.browser_completion = openAIBacktestCompare(action);
+  action.browser_completion.catch(function(error) {
     toast('PBGui AI could not open Results Compare: ' + error.message, 'err');
   });
 });

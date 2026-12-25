@@ -348,7 +348,7 @@ class WorkerConnection:
         except ValueError:
             raise VastError('Invalid remote Pareto file count', 409) from None
 
-    def native_convergence_snapshot(self) -> dict:
+    def native_convergence_snapshot(self, *, counts_only=False) -> dict:
         """Read PB9 objectives and their counter from the same result prefix."""
         checkpoint_path = self.directory / 'native-convergence-checkpoint.json'
         with bounded_lock(checkpoint_path, timeout=35, check=check_work):
@@ -364,13 +364,13 @@ class WorkerConnection:
                     # A fresh scan receives a new source epoch, so stale quality
                     # history cannot trigger a stop after private-cache recovery.
                     checkpoint = None
-            result = self._native_convergence_chunk(checkpoint)
+            result = self._native_convergence_chunk(checkpoint, counts_only=counts_only)
             saved = {'lease_id': self.lease_id, 'remote_root': self.remote_root,
                      'checkpoint': result.pop('checkpoint')}
             atomic_write_private_text(checkpoint_path, json.dumps(saved, allow_nan=False, indent=4) + '\n')
             return result
 
-    def _native_convergence_chunk(self, checkpoint) -> dict:
+    def _native_convergence_chunk(self, checkpoint, *, counts_only=False) -> dict:
         """Bound one read pass; exchange only private checkpoint state over stdin."""
         import inspect
         from vast_native_snapshot import native_result_snapshot
@@ -380,7 +380,7 @@ class WorkerConnection:
             'files=list(root.glob("optimize_results/*/all_results.bin"))\n'
             'assert len(files)==1\n'
             'checkpoint=json.load(sys.stdin)\n'
-            'print(json.dumps(native_result_snapshot(files[0],checkpoint,incremental=True),allow_nan=False))\n'
+            f'print(json.dumps(native_result_snapshot(files[0],checkpoint,incremental=True,counts_only={bool(counts_only)}),allow_nan=False))\n'
         )
         with tempfile.TemporaryFile() as input_stream:
             input_stream.write(json.dumps(checkpoint, allow_nan=False).encode())
@@ -389,9 +389,10 @@ class WorkerConnection:
                                stdin=input_stream, max_output=16 * 1024 * 1024)
         try:
             result = json.loads(raw)
-            if (not isinstance(result, dict) or set(result) != {'basis', 'exact_completed', 'points', 'source_id', 'scan', 'checkpoint'}
+            if (not isinstance(result, dict) or set(result) != {'basis', 'exact_completed', 'valid_count', 'points', 'source_id', 'scan', 'checkpoint'}
                     or result['basis'] != 'native_records_v1' or type(result['exact_completed']) is not int
                     or not 0 <= result['exact_completed'] <= 2**53 - 1
+                    or type(result['valid_count']) is not int or not 0 <= result['valid_count'] <= result['exact_completed']
                     or not isinstance(result['points'], list) or len(result['points']) > 100_000):
                 raise ValueError('Invalid result prefix')
             dimensions = len(result['points'][0]) if result['points'] else None
@@ -410,6 +411,9 @@ class WorkerConnection:
                     or saved.get('offset') != scan['offset']
                     or saved.get('observed_size') != scan['target_bytes']
                     or saved.get('count') != result['exact_completed']
+                    or saved.get('counts_only') is not counts_only
+                    or type(saved.get('valid_count')) is not int or saved['valid_count'] != result['valid_count']
+                    or (not counts_only and bool(result['valid_count']) != bool(result['points']))
                     or saved.get('points') != result['points']):
                 raise ValueError('Invalid native checkpoint evidence')
             return result

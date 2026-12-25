@@ -1,5 +1,9 @@
 # VPS Manager
 
+PBGui-Updates und Versionswechsel stoppen bei geänderten, vorgemerkten oder neuen, nicht ignorierten Dateien. Prüfe `git status` und sichere deine Änderungen. Normale Updates erfordern einen Fast-Forward. Das Setup lässt bestehende Checkouts unverändert.
+
+Die Übersicht passt Spalten zunächst an den Inhalt an. Scrolle innerhalb der Tabelle horizontal bis zu PB9 GitHub und Reset view. Zeige mit der Maus auf einen gekürzten Custom-Commit, um den vollständigen Hash zu sehen. Ein Doppelklick auf den rechten Spaltenrand passt die Breite erneut an und speichert sie im Browser. Pos1 am markierten Trenner stellt die Standardbreite wieder her.
+
 Bei HTTP 404 beim Herunterladen eines Ubuntu-Sicherheitspakets während des Upgrades versucht PBGui es einmal über archive.ubuntu.com mit temporären Paketlisten. Die Signaturprüfung bleibt aktiv und die Systemquellen bleiben unverändert. Die abschließende Ansible-Zusammenfassung zeigt, ob der zweite Versuch erfolgreich war.
 
 ## Passivbot-v9.0.0-Releaseziele

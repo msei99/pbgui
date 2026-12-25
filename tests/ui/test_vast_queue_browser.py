@@ -106,7 +106,7 @@ def test_vast_controls_from_real_menu_preserve_shell_and_guide(unconfirmed, vers
                 page.wait_for_function("document.getElementById('optlog-phase').textContent.toLowerCase().includes('offline')", timeout=15000)
                 page.wait_for_function("document.getElementById('optlog-run-error').textContent.includes('42 Pareto results')")
                 assert page.locator('#optlog-run-error').is_visible()
-            assert any('/app/js/vast.js?v=215' in url for _, url in calls)
+            assert any('/app/js/vast.js?v=216' in url for _, url in calls)
             location_before = page.url
             page.locator('#pbgui-guide-btn').click()
             page.wait_for_function("document.getElementById('pbgui-shared-help-ovl')?.getAttribute('aria-hidden')==='false'")
@@ -144,6 +144,20 @@ def test_vast_controls_from_real_menu_preserve_shell_and_guide(unconfirmed, vers
                 panel = page.locator('#queue-gpu-compare')
                 panel.locator('tbody tr').first.wait_for()
                 assert panel.locator('table').count() == 2
+                def check_columns():
+                    """Compare every header and body cell across distinct workload tables."""
+                    assert panel.evaluate("""node => {
+                      const rows = [...node.querySelectorAll('.gc-scroll tr')];
+                      const bounds = row => [...row.cells].map(cell => {
+                        const {left, right} = cell.getBoundingClientRect();
+                        return [left, right];
+                      });
+                      const first = bounds(rows[0]);
+                      return first.length > 1 && rows.every(row => row.cells.length === first.length &&
+                        bounds(row).every(([l,r],i) => r > l && Math.abs(l-first[i][0]) < 1 &&
+                          Math.abs(r-first[i][1]) < 1));
+                    }""")
+                check_columns()
                 assert 'Last PB9 event' in panel.inner_text() and 'Variation %' in panel.inner_text()
                 assert 'Stable' not in panel.inner_text() and 'Stability' not in panel.inner_text()
                 compact = panel.inner_text().replace(',', '')
@@ -156,6 +170,8 @@ def test_vast_controls_from_real_menu_preserve_shell_and_guide(unconfirmed, vers
                 assert 'Value GPU' in panel.locator('tbody tr').first.inner_text()
                 panel.get_by_role('button', name='Use as reference · Value GPU').click()
                 assert '+25%' in panel.inner_text() and '+150%' in panel.inner_text()
+                check_columns()
+                assert '%' not in panel.locator('tbody tr').last.locator('td').nth(1).inner_text()
                 assert '−50%' in panel.inner_text() or '-50%' in panel.inner_text()
                 panel.locator('th button').filter(has_text='Avg/min').first.click()
                 assert 'Fast GPU' in panel.locator('tbody tr').first.inner_text()
@@ -175,6 +191,7 @@ def test_vast_controls_from_real_menu_preserve_shell_and_guide(unconfirmed, vers
                 for width in (740, 780, 1280):
                     page.set_viewport_size(dict(width=width, height=900))
                     assert panel.evaluate('node=>node.scrollWidth<=node.clientWidth+1')
+                    check_columns()
             assert not errors
             assert not any(method == 'POST' and ('/stop' in url or '/queue/start' in url) for method, url in calls)
         finally:

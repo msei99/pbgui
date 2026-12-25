@@ -7,7 +7,7 @@ from urllib.parse import urlparse, parse_qs, urlencode
 from types import SimpleNamespace
 
 import pytest
-from browser_driver import sync_browser, expect
+from browser_driver import sync_browser, expect, TimeoutError as DriverTimeout
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -784,6 +784,7 @@ def test_native_menu_and_results_stay_v9(backtest):
     page.locator('#sidebar-editor button[onclick="closeEditor()"]').click()
     page.locator('#sidebar [data-panel="results"]').click()
     expect(page.locator('#results-version-filter')).to_have_value('v9')
+    assert not page.locator('#ai-improve').count()
     assert backtest.unexpected == []
     assert backtest.errors == [], "\n".join(backtest.errors)
 
@@ -961,6 +962,7 @@ def test_combined_native_result_shows_individual_venues_and_close_price(backtest
 def _comparison_fixture(backtest, *, linked=True):
     """Supply version-owned summaries/CSV to the unchanged production Compare renderer."""
     page=backtest.page;calls=[]
+    page.route('**/api/dashboard/users',lambda route:route.fulfill(json={'users':['alpha','beta']}))
     older={'path':'/fixture/pb8/combined/source','backtest_version':'v8','config_name':'original',
            'result_name':'source','exchange_dir':'combined','exchanges':['bybit'],'coins':['HYPE'],
            'start_date':'2025-01-01','end_date':'2025-01-02'}
@@ -974,8 +976,8 @@ def _comparison_fixture(backtest, *, linked=True):
         if path.endswith('/results/compare-source'):route.fulfill(json={'results':[older,newer]})
         elif path.endswith('/results'):
             version=path.split('/')[2].removeprefix('backtest-')
-            route.fulfill(json={'results':{'v7':[],'v8':[older],'v9':[newer]}[version],
-                                'pagination':{'has_more':False,'total':0 if version=='v7' else 1}})
+            route.fulfill(json={'results':{ 'v7':[], 'v8':[], older['backtest_version']:[older], 'v9':[newer] }[version],
+                                'pagination':{'has_more':False,'total':int(version in (older['backtest_version'], 'v9'))}})
         elif path.endswith('/results/equity'):
             native='/backtest-v9/' in path
             csv=('timestamp,usd_total_balance,usd_total_equity\n2025-01-01T00:00:00Z,1000,1000\n2025-01-02T00:00:00Z,1200,1300\n' if native else
@@ -1405,6 +1407,7 @@ def test_native_result_sidebar_actions_work_under_all_filter(backtest, action):
         assert backtest.run_drafts[0]['config']['config_version'] == 'v9.0.0'
     elif action == 'backtest':
         expect(page.locator('#cfg-starting-balance')).to_have_value(str(backtest.config['backtest']['starting_balance']))
+        expect(page.locator('#cfg-name')).to_have_value('converted_rerun')
         assert page.evaluate('editingConfig') == '__new__'
     elif action == 'balance':
         page.wait_for_url('**/api/balance-calc/main_page?*')
@@ -1418,6 +1421,32 @@ def test_native_result_sidebar_actions_work_under_all_filter(backtest, action):
     if action != 'archive':
         assert len(requests) == 1 and parse_qs(urlparse(requests[0]).query)['path'] == [result['path']]
     assert backtest.saved == backtest.queued == []
+    assert backtest.errors == backtest.unexpected == []
+
+
+def test_native_rerun_uses_free_name_and_keeps_result_settings(backtest):
+    """Saving a rerun must keep the selected snapshot and never reuse a saved revision."""
+    page, _, _, result = _comparison_fixture(backtest, linked=False)
+    snapshot = copy.deepcopy(backtest.config)
+    snapshot['backtest']['starting_balance'] = 1234
+    page.route('**/api/backtest-v9/results/config?*', lambda route: route.fulfill(json=snapshot))
+    page.route('**/api/backtest-v9/configs', lambda route: route.fulfill(json={
+        'configs': [{'name': n} for n in ('converted', 'converted_rerun', 'converted_rerun_2')]
+    }))
+    page.locator('#results-list tr[data-path="'+result['path']+'"]').click()
+    page.locator('#ctx-results button[onclick="rebacktestSelected()"]').click()
+    expect(page.locator('#cfg-name')).to_have_value('converted_rerun_3')
+    expect(page.locator('#cfg-starting-balance')).to_have_value('1234')
+    page.locator('[aria-label="Set earliest OHLCV start date"]').click()
+    expect(page.locator('#cfg-start-date')).to_have_value('2025-01-05')
+    expect(page.locator('#cfg-name')).to_have_value('converted_rerun_3')
+    assert backtest.saved == backtest.queued == []
+    page.locator('#sidebar-editor button[onclick="saveAndQueue()"]').click()
+    page.wait_for_function("currentPanel === 'queue'")
+    assert backtest.saved[0]['expected_revision'] is None
+    assert backtest.queued[0]['name'] == 'converted_rerun_3'
+    assert backtest.queued[0]['config']['backtest']['start_date'] == '2025-01-05'
+    assert backtest.queued[0]['config']['backtest']['starting_balance'] == 1234
     assert backtest.errors == backtest.unexpected == []
 
 
@@ -1715,4 +1744,311 @@ def test_pb9_coin_override_wallet_limits(backtest):
     saved = backtest.queued[0]['config']['coin_overrides']['BTC']['bot']
     assert saved['long'] == backtest.config['coin_overrides']['BTC']['bot']['long']
     assert saved['short'] == {'wallet_exposure_limit_ratio': 0.125}
+    assert not backtest.errors
+
+
+def test_table_columns_persist_after_sort_and_reload(backtest):
+    """Drag in the real Results header without sorting and restore by column on reload."""
+    page, _, _, _ = _comparison_fixture(backtest, linked=False)
+    header = page.locator('#results-list th[title="Sort by Backtest Name"]')
+    grip = header.locator('.pbg-column-grip')
+    grip.wait_for(state='visible')
+    before = header.bounding_box()['width']
+    sort = page.evaluate('() => [_resSort, _resSortAsc]')
+    box = grip.bounding_box()
+    x, y = box['x'] + 4, box['y'] + 8
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x + 320, y, steps=5)
+    page.mouse.up()
+    assert page.evaluate('() => [_resSort, _resSortAsc]') == sort
+    assert header.bounding_box()['width'] == pytest.approx(before + 320, abs=1)
+    assert page.evaluate('''() => {
+        const h = document.querySelector('#results-list th[title="Sort by Backtest Name"]');
+        const td = h.closest('table').tBodies[0].rows[0].cells[h.cellIndex];
+        return h.offsetWidth === td.offsetWidth && td.offsetWidth > 250 &&
+            getComputedStyle(h).position === 'sticky';
+    }''')
+    header.click()
+    assert page.evaluate('() => [_resSort, _resSortAsc]') != sort
+    assert header.bounding_box()['width'] == pytest.approx(before + 320, abs=1)
+    page.reload()
+    grip.wait_for(state='visible')
+    assert header.bounding_box()['width'] == pytest.approx(before + 320, abs=1)
+    grip.press('ArrowLeft')
+    assert header.bounding_box()['width'] == pytest.approx(before + 310, abs=1)
+    grip.dblclick()
+    assert header.bounding_box()['width'] < before + 100
+    assert not backtest.errors
+
+
+def test_table_columns_keep_identity_when_headers_change(backtest):
+    """Real navigation loads the shared module even when tables arrive later."""
+    page = backtest.page
+    page.goto("http://backtest9.test/api/v9/main_page")
+    page.locator('.nav-group-btn[data-group="pbv9"]').click()
+    page.locator('.nav-item[data-page="v9_backtest"]').click()
+    page.wait_for_url('http://backtest9.test/api/backtest-v9/main_page*')
+    page.evaluate("""() => {
+        const root = document.createElement('div');
+        root.style.cssText = 'position:fixed;inset:100px 100px auto;z-index:9999;overflow:auto';
+        document.body.append(root);
+        window.drawWidths = (hide) => {
+          root.innerHTML = ['first','second'].map(id =>
+            '<table class="tbl" id="'+id+'"><thead><tr>'+(hide?'':'<th>Start</th>')+
+            '<th>Coin</th><th>End</th></tr></thead><tbody><tr>'+(hide?'':'<td>0</td>')+
+            '<td>HYPE</td><td>1</td></tr></tbody></table>').join('');
+        };
+        drawWidths(false);
+    }""")
+    grip = page.locator('#first [aria-label="Resize Coin"]')
+    grip.wait_for(state='visible')
+    column = page.locator('#first th').nth(1)
+    initial = column.bounding_box()['width']
+    grip.press('ArrowRight')
+    assert column.bounding_box()['width'] == pytest.approx(initial + 10, abs=1)
+    assert page.locator('#second th').nth(1).bounding_box()['width'] == pytest.approx(initial, abs=1)
+    page.evaluate('() => drawWidths(true)')
+    grip.wait_for(state='visible')
+    assert page.locator('#first th').nth(0).bounding_box()['width'] == pytest.approx(initial + 10, abs=1)
+    grip.press('Home')
+    assert page.locator('#first').evaluate('(el) => !el.classList.contains("pbg-sized")')
+    assert not backtest.errors
+
+
+def test_table_columns_default_intrinsic_width(backtest):
+    """A late body update expands an initially empty narrow table within its own scroller."""
+    page = backtest.page
+    page.goto("http://backtest9.test/api/v9/main_page")
+    page.evaluate("""() => {
+      const root = document.createElement('div');
+      root.id = 'fit-test';
+      root.style.cssText = 'position:fixed;left:10px;top:100px;width:250px;z-index:9999';
+      root.innerHTML = '<table style="table-layout:fixed;width:100%"><thead><tr><th>Name</th>' +
+        '<th>Role</th></tr></thead><tbody></tbody></table>';
+      document.body.append(root);
+    }""")
+    grip = page.locator('#fit-test .pbg-column-grip').nth(0)
+    grip.wait_for(state='visible')
+    page.evaluate("""() => {
+        document.querySelector('#fit-test tbody').innerHTML =
+          '<tr><td style="max-width:60px">A long host name with spaces and an additional suffix</td><td>Master</td></tr>';
+    }""")
+    assert page.locator('#fit-test').evaluate("""root => {
+        const cell = root.querySelector('td');
+        const text = document.createRange();
+        text.selectNodeContents(cell);
+        root.scrollLeft = root.scrollWidth;
+        const last = root.querySelector('td:last-child');
+        return root.scrollLeft > 0 && text.getClientRects().length === 1 &&
+          last.getBoundingClientRect().right <= root.getBoundingClientRect().right + 1;
+    }""")
+    assert not backtest.errors
+
+
+def test_results_scroll_to_actions_without_leaving_first_row(backtest):
+    """Keep wide results reachable and restore the table after closing charts."""
+    page, _, _, _ = _comparison_fixture(backtest, linked=False)
+    page.locator('#results-list .pbg-column-grip').nth(0).wait_for(state='visible')
+    page.evaluate("""() => {
+        const body = document.querySelector('#results-list table').tBodies[0];
+        const row = body.rows[0];
+        row.cells[1].textContent = 'long_name_'.repeat(30);
+        for (let i = 0; i < 150; i++) body.append(row.cloneNode(true));
+    }""")
+    wrap = page.locator('#results-list-wrap')
+    assert wrap.evaluate('w => w.clientHeight / innerHeight') > 0.55
+    assert wrap.evaluate("""w => {
+        w.scrollLeft = w.scrollWidth;
+        return w.scrollLeft > 0 && w.scrollTop === 0 &&
+            w.querySelector('tbody tr').lastElementChild.getBoundingClientRect().right
+                <= w.getBoundingClientRect().left + w.clientWidth + 2 &&
+            document.documentElement.scrollWidth <= innerWidth;
+    }""")
+    assert wrap.evaluate("""w => {
+        w.scrollTop = w.scrollHeight;
+        return w.scrollTop > 100 &&
+            Math.abs(w.querySelector('th').getBoundingClientRect().top -
+                     w.getBoundingClientRect().top) <= 2;
+    }""")
+    chart = page.locator('#results-charts')
+    chart.evaluate("c => { c.textContent = 'Chart'; c.style.display = ''; }")
+    assert chart.is_visible()
+    assert wrap.evaluate('w => w.clientHeight / innerHeight') < 0.4
+    chart.evaluate("c => { c.replaceChildren(); c.style.display = 'none'; }")
+    assert wrap.evaluate('w => w.clientHeight / innerHeight') > 0.55
+
+
+def test_result_ai_migration(backtest):
+    """Backtest migration stays read-only until review and offers no Run output."""
+    page = _open_pb8_conversion(backtest, panel='results')
+    page.evaluate("""() => {window.PBGuiAI.ensureSelection=async()=>({provider:'fixture',model:'test'});}""")
+    page.locator('#results-list tr[data-path="example/binance/run"]').click()
+    page.locator('#ai-migration').click()
+    modal = page.locator('dialog.ai-migration')
+    expect(modal.locator('select[name=output]')).not_to_be_visible()
+    assert modal.locator('input[name=limit]').input_value() == '1'
+    expect(modal.locator('.description')).to_contain_text('Claude Agent')
+    assert modal.locator('[data-exchange=""]').get_attribute('aria-pressed') == 'true'
+    modal.locator('[data-exchange=bybit]').click()
+    expect(modal.locator('.description')).to_contain_text('full local coin history')
+    assert modal.locator('select[name=target]').input_value() == 'v9'
+    modal.locator('.actions button[type=button]').click()
+    assert not backtest.migration_calls
+
+
+def test_live_compare_balance_reload_and_ai(backtest):
+    """Real Plotly uses balance, retains accounts and allows AI overlays on selected rows."""
+    page,_,_,newer = _comparison_fixture(backtest,linked=False)
+
+    def history(route):
+        """Return isolated realized values with a different starting balance."""
+        route.fulfill(json={'exchange':'hyperliquid','warning':'Estimated realized balance',
+                            'days':[{'date':'2025-01-01','balance':50},{'date':'2025-01-02','balance':145,'return_pct':-10,'unexplained_change':100}]})
+
+    page.route('**/api/dashboard/compare-live',history)
+    page.locator('#results-list tr[data-path="'+newer['path']+'"]').click()
+    page.locator('#sidebar button[onclick="compareSelected()"]').click()
+    picker = page.locator('select[aria-label="Live account"]')
+    try:
+        page.wait_for_function('document.querySelector("#compare-chart-area select")?.options.length===3')
+    except DriverTimeout:
+        pytest.fail(str((backtest.errors,backtest.unexpected,page.evaluate(
+            '[currentPanel,document.hidden,API_BASE,document.querySelector("#compare-chart-area").innerText.slice(0,240)]'))))
+    picker.select_option('alpha')
+    grid = page.locator('#compare-chart-area table')
+    expect(grid).to_contain_text('20.00%')
+    expect(grid).to_contain_text('30.000')
+    assert page.evaluate('document.getElementById("compare-chart-div").data.map(t=>t.y)') == [[1000,1200],[1000,900]]
+    picker.select_option('beta')
+    expect(grid.locator('tbody tr')).to_have_count(3)
+    page.locator('#compare-chart-area input[type=checkbox]').uncheck()
+    page.reload()
+    expect(grid.locator('tbody tr')).to_have_count(3)
+    assert page.evaluate('document.getElementById("compare-chart-div").data[1].y') == [50,145]
+    page.evaluate("""openAIBacktestCompare({target:{version:'v9'},payload:{
+        mode:'add',selectors:[],live_users:['beta'],normalize:true}})""")
+    expect(grid.locator('tbody tr')).to_have_count(2)
+    expect(grid).to_contain_text('beta')
+    page.evaluate('''openAIBacktestCompare({target:{version:'v9'},payload:{
+        mode:'replace',selectors:[{backtest_version:'v8',result_name:'source'},
+        {backtest_version:'v9',result_name:'converted'}],live_users:['beta'],normalize:true}})''')
+    expect(grid.locator('tbody tr')).to_have_count(3)
+    expect(grid).to_contain_text('PBV8')
+    expect(grid).to_contain_text('PBV9')
+    expect(grid).to_contain_text('100.00')
+    expect(page.locator('#results-version-filter')).to_have_value('both')
+    page.evaluate('''openAIBacktestCompare({target:{version:'v9'},payload:{
+        mode:'replace',selectors:[{backtest_version:'v8',result_name:'source'},
+        {backtest_version:'v9',result_name:'converted'}]}})''')
+    expect(grid).to_have_count(0)
+    expect(page.locator('#compare-chart-div .legendtext')).to_have_count(4)
+    page.reload()
+    expect(page.locator('#compare-chart-div .legendtext')).to_have_count(4)
+    expect(grid).to_have_count(0)
+    page.locator('#compare-chart-area .chart-close-btn').click()
+    expect(page.locator('#compare-chart-area')).not_to_be_visible()
+    assert backtest.errors == [] and backtest.unexpected == []
+
+
+@pytest.mark.parametrize('trigger', ['request', 'button', 'completion'])
+def test_migration_compare_from_run(backtest, trigger):
+    """Run hands off the exact original and winner. Only the chart page acknowledges."""
+    page, calls, older, newer = _comparison_fixture(backtest, linked=False)
+    older.update(backtest_version='v7', path='/fixture/pb7/combined/source')
+    chat, proposal = 'a' * 32, 'b' * 32
+    selectors = [{key: row[key] for key in ('backtest_version', 'config_name')} for row in (older, newer)]
+    actions, receipts = [], []
+    if trigger == 'request':
+        actions.append(dict(action_id='c'*32, type='backtest.compare_results',
+                            target=dict(version='v9', page_key='v9_backtest'),
+                            payload=dict(mode='replace', selectors=selectors)))
+    chart = dict(source='v7', target='v9', original='original', name='converted',
+                 completed=1, status='complete', proposal_id=proposal, selectors=selectors,
+                 points=[[100, 100], [110, 120]], first='2025-01-01', last='2025-01-02',
+                 gain=[1.1, 1.2], final=[1100, 1200], drawdown=[0, 0], hsl=[None, 0], windows={})
+
+    def ai(route):
+        """Use tab-local synthetic history without any AI provider."""
+        path = urlparse(route.request.url).path
+        if path.endswith('/ack'):
+            receipts.append(route.request.post_data_json)
+            actions.clear()
+            route.fulfill(json={})
+        elif path.endswith('/conversations/' + chat):
+            route.fulfill(json=dict(conversation_id=chat, provider='opencode-go', model='test',
+                                    busy=False, messages=[dict(role='assistant', content='Finished')],
+                                    migration_chart=chart, ui_actions=list(actions)))
+        elif path.endswith('/conversations'):
+            route.fulfill(json={'conversations': [dict(conversation_id=chat, model='test')]})
+        elif path.endswith('/preferences'):
+            route.fulfill(json=dict(drawer_open=True, drawer_pinned=True))
+        elif path.endswith('/status'):
+            route.fulfill(json={'providers': {'opencode-go': {'connected': True}}})
+        elif path.endswith('/models'):
+            route.fulfill(json={'models': [dict(id='test', name='Test', tools=True)]})
+        else:
+            route.fulfill(json={})
+
+    page.route('**/api/ai/**', ai)
+    # Previous unrelated live account must never be queried for a migration.
+    history_requests = []
+    def record_history(route):
+        """Record accidental live reads without accessing dashboard data."""
+        history_requests.append(route.request.url)
+        route.fulfill(json={})
+
+    page.route('**/api/dashboard/compare-live', record_history)
+    page.evaluate("""sessionStorage.setItem('pbgui.liveCompare.v9', JSON.stringify({
+        users:['alpha'], paths:['/old/hype'], version:'v9', normalize:true}))""")
+    start = 'http://backtest9.test/ai-compare-start'
+    marker = f"window.PBGuiAI.pendingMigrationCompare('{chat}',{{proposal:'{proposal}'}});" if trigger == 'completion' else ''
+    page.route(start, lambda route: route.fulfill(content_type='text/html', body=f'''
+        <nav id="topnav"></nav><script>window.PBGUI_NAV_CONFIG={{current:'v7_run',authenticated:true}};</script>
+        <script src="/app/pbgui_nav.js"></script><script>{marker}</script>'''))
+    page.goto(start)
+    if trigger == 'button':
+        page.get_by_role('button', name='Open Compare', exact=True).click()
+    page.wait_for_url('**/api/backtest-v9/main_page*', timeout=6000)
+    page.wait_for_function("document.getElementById('compare-chart-div')?.data?.length===4", timeout=8000)
+    assert set(page.evaluate('getSelectedResults()')) == {older['path'], newer['path']}
+    assert page.evaluate("JSON.parse(sessionStorage.getItem('pbgui.liveCompare.v9')).users") == []
+    assert not history_requests
+    assert len(receipts) == int(trigger == 'request')
+    if receipts:
+        assert receipts[0]['context']['page_key'] == 'v9_backtest'
+
+
+def test_live_compare_keeps_history_outside_shared_days(backtest):
+    """An early original exit and a late live start restrict statistics only."""
+    page, _, older, newer = _comparison_fixture(backtest, linked=False)
+    older.update(backtest_version='v7', end_date='2025-01-03')
+    newer.update(start_date='2025-01-02', end_date='2025-01-05')
+    requests = []
+
+    def equity(route):
+        """Serve different daily ranges from the two versions."""
+        original = '/backtest-v7/' in route.request.url
+        days = range(1, 4) if original else range(2, 6)
+        route.fulfill(content_type='text/csv', body='timestamp,usd_total_balance,usd_total_equity\n' +
+                      ''.join(f'2025-01-0{i}T00:00:00Z,{100*i},{100*i}\n' for i in days))
+
+    def history(route):
+        """Cash balances differ from compounded returns after the common period."""
+        requests.append(route.request.post_data_json)
+        route.fulfill(json=dict(exchange='bybit', warning='Estimated', days=[
+            dict(date=f'2025-01-0{i}', balance=50, return_pct=10) for i in range(2, 5)]))
+
+    page.route('**/api/backtest-*/results/equity**', equity)
+    page.route('**/api/dashboard/compare-live', history)
+    page.evaluate("""openAIBacktestCompare({target:{version:'v9'},payload:{
+        selectors:[{backtest_version:'v7',config_name:'original'},
+        {backtest_version:'v9',config_name:'converted'}],live_users:['alpha'],normalize:true}})""")
+    expect(page.locator('#compare-chart-area')).to_contain_text('2 shared UTC closes')
+    assert requests[-1] == dict(user='alpha', start='2025-01-01', end='2025-01-05')
+    lines = page.evaluate("document.getElementById('compare-chart-div').data.map(t=>[t.x,t.y,t.customdata])")
+    assert lines[0][1] == [100, 200, 300]
+    assert lines[1][1] == [200, 300, 400, 500]
+    assert lines[2][1] == pytest.approx([200, 220, 242])
+    assert lines[1][2] == ['—', '40.000 pp', '—', '—']
     assert not backtest.errors

@@ -39,7 +39,7 @@ def tool_specs() -> list[dict]:
 def _snapshot(service, name: str, version: str) -> dict:
     """Bind reviewed input, public rental limits and credential generation without secrets."""
     from ai_capabilities import AICapabilityError
-    from api.vast import RentalPreferences
+    from api.vast import rental_preferences_for
     source, overrides, fingerprint = service._current_optimizer_bundle(version, name)
     if source is None:
         raise AICapabilityError('Save the ' + version.upper().replace('V', 'PB') + ' optimizer config before proposing a Vast run')
@@ -68,12 +68,12 @@ def _snapshot(service, name: str, version: str) -> dict:
         native_job_config(prepared, opt.get('iters', 512), workers, False)
     queue = CloudQueue()
     queue_state = queue.read()
-    stored = queue_state.get('gpu_preferences')
+    stored = rental_preferences_for('pb9' if version == 'v9' else 'pb8').stored(queue_state)
     if not stored:
         raise AICapabilityError('Save GPU requirements and rental limits in Vast.ai Settings first')
     try:
         from optimize_convergence import cloud_preferences
-        settings = RentalPreferences.model_validate({**stored, **cloud_preferences(queue_state, 'pb9' if version == 'v9' else 'pb8')}).model_dump()
+        settings = rental_preferences_for('pb9' if version == 'v9' else 'pb8').model_validate({**stored, **cloud_preferences(queue_state, 'pb9' if version == 'v9' else 'pb8')}).model_dump()
     except ValueError:
         raise AICapabilityError('Saved Vast rental limits are invalid') from None
     credentials = VastCredentialStore(queue.root).metadata()

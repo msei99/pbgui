@@ -252,7 +252,7 @@
         repo: https://github.com/msei99/pbgui.git
         dest: "{{ install_dir }}/pbgui"
         version: main
-        update: yes
+        update: no
 
     - name: create python3.12 venv for pbgui
       pip:

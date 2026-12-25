@@ -313,6 +313,19 @@ def test_native_npz_equity_preserves_real_timestamps_and_quantities(native):
     assert 'usd_total_equity' in csv
 
 
+def test_sampled_chart_preserves_daily_closes(native):
+    """Keep the last minute of each UTC day even when chart points are sampled."""
+    directory = bt._root('results') / 'sample/job/binance/long'
+    directory.mkdir(parents=True)
+    values = np.arange(12000, dtype=float)
+    np.savez(directory / 'balance_and_equity.npz', schema_version=np.int64(1),
+             timestamp_ms=1735689600000 + np.arange(len(values)) * 60000,
+             usd_total_balance=values, usd_total_equity=values + 1)
+    csv = operation('equity', path=str(directory.relative_to(bt._root('results'))))['csv']
+    assert '2025-01-01T23:59:00+00:00,1439.0,1440.0' in csv
+    assert len(csv.splitlines()) <= 10001
+
+
 def test_long_result_returns_after_reader_fix_without_rerun_or_cache_clear(native, monkeypatch):
     """A skipped large native archive is rediscovered from unchanged result files."""
     import zipfile

@@ -2754,8 +2754,244 @@ def delete_config(name: str, remove_results: bool = False, session: SessionToken
     return {"ok": True}
 
 
+def _unified_hsl_run_review(source: dict, intermediate: dict, report: dict) -> dict | None:
+    """Propose the sole active HSL policy for review after native V7 conversion."""
+    bot = intermediate.get("bot", {})
+    if intermediate.get("live", {}).get("hsl_signal_mode") != "unified" or "hsl" in bot:
+        return None
+    sides = ("long", "short")
+    active = [side for side in sides if bot.get(side, {}).get("hsl", {}).get("enabled") is True]
+    if len(active) == 2:
+        if (source.get("live", {}).get("hsl_position_during_cooldown_policy") != "panic"
+                or any(source.get("bot", {}).get(side, {}).get("hsl_enabled") is not True
+                       or bot[side]["hsl"].get("restart_after_red_policy") != "always" for side in sides)):
+            return None
+        # PB7 can apply two policies to one signal. PB8 has just one portfolio policy.
+        # Preserve both sets of thresholds in a review-only per-side draft.
+        candidate = copy.deepcopy(intermediate)
+        candidate["live"]["hsl_signal_mode"] = "pside"
+        for scope in sides:
+            key = f"bot.{scope}.hsl_no_restart_drawdown_threshold"
+            fixed = candidate.get("optimize", {}).get("fixed_runtime_overrides", {})
+            if fixed.get(key, 1) != 1 or source["bot"][scope].get("hsl_no_restart_drawdown_threshold") != 1:
+                return None
+            fixed.pop(key, None)
+        prepared = prepare_pb8_config(candidate)
+        report.setdefault("manual_review_fields", []).append("live.hsl_signal_mode")
+        report.setdefault("warnings", []).append(
+            "Two independent HSL policies now use side-specific signals instead of shared equity. "
+            "Review both stops and restart policies before saving.")
+        report["canonical_validation"] = {"status": "ok"}
+        report["manual_review_required"] = True
+        report["status"] = "manual_review_required"
+        return prepared
+    if len(active) != 1:
+        return None
+    side = active[0]
+    legacy = source.get("bot", {}).get(side, {})
+    if (legacy.get("hsl_enabled") is not True
+            or legacy.get("hsl_no_restart_drawdown_threshold") != 1
+            or source.get("live", {}).get("hsl_position_during_cooldown_policy") != "panic"):
+        return None
+    candidate = copy.deepcopy(intermediate)
+    portfolio = candidate["bot"]["hsl"] = copy.deepcopy(bot[side]["hsl"])
+    if portfolio.get("restart_after_red_policy") != "always":
+        return None
+    optimize = candidate.get("optimize", {})
+    fixed = optimize.get("fixed_runtime_overrides", {})
+    for scope in sides:
+        key = f"bot.{scope}.hsl_no_restart_drawdown_threshold"
+        if key in fixed and fixed[key] != 1:
+            return None
+        fixed.pop(key, None)
+        optimize.get("bounds", {}).get(scope, {}).pop("hsl", None)
+    prepared = prepare_pb8_config(candidate)
+    report["canonical_validation"] = {"status": "ok"}
+    report["status"] = "manual_review_required"
+    report["manual_review_required"] = True
+    report.setdefault("manual_review_fields", []).append("live.hsl_signal_mode")
+    report.setdefault("warnings", []).append(
+        f"Review the unified portfolio HSL proposed from {side} with restart policy 'always'. "
+        "Inactive side HSL bounds and retired restart overrides were omitted from this Run draft."
+    )
+    return prepared
+
+
 @router.post("/migrate-v7")
 def migrate_v7(body: dict, session: SessionToken = Depends(require_auth)) -> dict:
+    """Prepare an unsaved editor draft through the selected native converter."""
+    target = body.get("target_version", "v8")
+    if target == "v8":
+        return _convert_v7(body)
+    if target != "v9" or body.get("source_type") != "run_config":
+        raise HTTPException(422, "Choose a V7 Run config for a V9 draft")
+    from api import backtest_v9, v9_instances, pb9_migration
+    from ai_strategy_study import _migrate
+    from pb9_config import PB9ConfigError
+
+    preview = {}
+    document = _convert_v7(dict(body, allow_manual_review_output=True), run_preview=preview)
+    if preview["original"].get("live", {}).get("user") != body["source_name"]:
+        raise HTTPException(409, "Run account mismatch")
+    try:
+        seed, _ = _migrate(pb9_migration._clean(document))
+        seed["live"]["account"]["user"] = v9_instances._validate_name(body["source_name"])
+        seed["pbgui"] = _run_draft_metadata(preview["original"])
+        prepared = v9_instances._prepare(seed, backtest_v9.PB9CancelSignal())
+    except PB9ConfigError as exc:
+        raise v9_instances._native_http_error(exc) from exc
+    message = ("Disabled preview only. PB9 approximates the V7 grid with trailing martingale. "
+               "Review entries, exits, coin selection, overrides, exposure and HSL before saving. "
+               "Retired optimizer metrics are omitted.")
+    if preview["review"]:
+        message += " " + preview["review"]
+    draft_id = v9_instances._store_draft({
+        "config": prepared, "param_status": {}, "override_configs": {},
+        "migration_report": {"manual_review_required": True, "target_version": "v9"},
+        "migration_message": message,
+    })
+    return {"ok": True, "draft_id": draft_id, "editor": "run", "review_required": True}
+
+
+def _run_draft_metadata(original):
+    """Keep only coin filters, never a live host, version or rollout state."""
+    gui = original.get("pbgui", {})
+    return dict({k: copy.deepcopy(gui[k]) for k in (
+        "market_cap", "vol_mcap", "tags", "only_cpt", "notices_ignore", "dynamic_ignore"
+    ) if k in gui}, enabled_on="disabled")
+
+
+def _contains_hsl(value):
+    """Reject HSL overrides even when nested inside a per-coin patch."""
+    return isinstance(value, dict) and any(
+        "hsl" in key.lower() or _contains_hsl(child) for key, child in value.items())
+
+
+def _prepare_disabled_study_hsl(candidate: dict) -> bool:
+    """Normalize only a disposable PB7 study input with both stops explicitly off."""
+    bot = candidate.get("bot", {})
+    sides = ("long", "short")
+    if (_contains_hsl(candidate.get("coin_overrides")) or "hsl" in bot
+            or any(bot.get(side, {}).get("hsl_enabled") is not False
+                   or "hsl" in bot.get(side, {}) for side in sides)):
+        return False
+    optimize = candidate.get("optimize", {})
+    fixed = optimize.get("fixed_runtime_overrides", {})
+    retired = {f"bot.{side}.hsl_no_restart_drawdown_threshold" for side in sides}
+    if (not isinstance(fixed, dict)
+            or any("hsl" in key and key not in retired for key in fixed)
+            or any("hsl" in str(key) for key in optimize.get("enable_overrides", []))):
+        return False
+    live = candidate.get("live", {})
+    # Unified mode requires a portfolio policy that PB7 never supplied.
+    # Represent the two disabled sides directly instead of inventing one.
+    if live.get("hsl_signal_mode") == "unified":
+        live["hsl_signal_mode"] = "pside"
+    live.pop("hsl_position_during_cooldown_policy", None)
+    for side in sides:
+        for key in ("hsl_no_restart_drawdown_threshold", "hsl_orange_tier_mode", "hsl_tier_ratios"):
+            bot[side].pop(key, None)
+    for key in retired:
+        fixed.pop(key, None)
+    return True
+
+
+def _resolve_run_coins(candidate, exchange):
+    """Resolve legacy contract names only on an unambiguous local linear market."""
+    from market_symbol_mapping import disambiguate_multiplier_market_coins
+
+    names, aliases = set(), {}
+    venues = [exchange] if exchange else ["bybit", "binance", "hyperliquid"]
+    for exchange in venues:
+        if not exchange or not re.fullmatch(r"[a-z0-9_]+", exchange):
+            continue
+        path = PBGDIR / "data" / "coindata" / exchange / "mapping.json"
+        if not path.is_file():
+            continue
+        try:
+            rows = json.loads(path.read_text(encoding="utf-8"))
+        except (ValueError, OSError) as exc:
+            raise HTTPException(422, "Cannot read exchange mapping") from exc
+        quote = "USDC" if exchange == "hyperliquid" else "USDT"
+        for row in disambiguate_multiplier_market_coins(rows):
+            if not (row.get("swap") and row.get("linear", True) and row.get("quote") == quote and row.get("coin")):
+                continue
+            coin = row["coin"].upper()
+            names.add(coin)
+            base = str(row.get("ccxt_symbol") or "").split("/")[0].upper()
+            for alias in (str(row.get("symbol") or "").upper(), base + quote, coin + quote):
+                if alias and not alias.isdecimal():
+                    aliases.setdefault(alias, set()).add(coin)
+
+    def resolve(value):
+        """Never reinterpret a native ticker that already exists."""
+        key = value.upper()
+        matches = aliases.get(key, set())
+        return next(iter(matches)) if key not in names and len(matches) == 1 else value
+
+    for field in ("approved_coins", "ignored_coins"):
+        selection = candidate["live"].get(field)
+        groups = selection.values() if isinstance(selection, dict) else [selection]
+        for group in groups:
+            if isinstance(group, list):
+                group[:] = list(dict.fromkeys(map(resolve, group)))
+    overrides = candidate.get("coin_overrides") or {}
+    resolved = {resolve(key): patch for key, patch in overrides.items()}
+    if len(resolved) != len(overrides):
+        raise HTTPException(422, "Ambiguous duplicate coin overrides")
+    if overrides:
+        candidate["coin_overrides"] = resolved
+
+
+def _normalized_v7_run(raw, directory):
+    """Resolve legacy PB7 fields and local override precedence on a disposable copy."""
+    from pb7_config import prepare_pb7_config_dict
+
+    data = copy.deepcopy(raw)
+    live = data["live"]
+    live.pop("base_config_path", None)
+    for key in ("approved_coins", "ignored_coins"):
+        if isinstance(live.get(key), str) and live[key].lower() not in ("", "all"):
+            raise HTTPException(422, "Resolve external coin lists before migration")
+    if any("-lc" in str(flag) for flag in (live.get("coin_flags") or {}).values()):
+        raise HTTPException(422, "Resolve legacy external coin flags before migration")
+    if _contains_hsl(data.get("coin_overrides")):
+        raise HTTPException(422, "Review per-coin HSL overrides before migration")
+    files = {}
+    for filename in _override_filenames(data):
+        path = _safe_path(directory / filename, directory)
+        if not path.is_file() or (directory / filename).is_symlink():
+            raise HTTPException(422, "Missing or unsafe PB7 override")
+        extra = _read_json(path)
+        if extra.get("coin_overrides") or extra.get("live", {}).get("coin_flags"):
+            raise HTTPException(422, "Nested PB7 override files require review")
+        files[filename] = extra
+    candidate = prepare_pb7_config_dict(data)
+    if candidate.get("coin_overrides"):
+        from config.overrides import parse_overrides
+
+        def load_local(config, coin):
+            """Never allow the native loader to search outside this Run bundle."""
+            filename = config["coin_overrides"][coin].get("override_config_path")
+            if not filename:
+                return {}
+            extra = files[_validate_override_filename(filename)]
+            return prepare_pb7_config_dict(extra) if "backtest" in extra else extra
+
+        candidate = parse_overrides(candidate, verbose=False, override_loader=load_local,
+                                    symbol_normalizer=lambda symbol: symbol)
+        candidate["live"].pop("coin_flags", None)
+    from api.v8_instances import _user_exchange_map
+    exchange = _user_exchange_map().get(directory.name)
+    _resolve_run_coins(candidate, exchange)
+    return candidate
+
+
+def _convert_v7(body, *, study_source=None, infer_result_fees=True, run_preview=None):
+    """Use the same official migration and review gates for drafts and AI studies.
+
+    Studies that retest the original must not pin the fees of its old venue on the candidate only.
+    """
     source, source_root, source_type = _v7_migration_source(body)
     source_name = _validate_name(str(body.get("source_name") or ""))
     target_name = _validate_name(str(body.get("target_name") or f"{source_name}_v8"))
@@ -2768,7 +3004,24 @@ def migrate_v7(body: dict, session: SessionToken = Depends(require_auth)) -> dic
             stage_dir.mkdir(parents=True)
             output = stage_dir / "backtest.json"
             source_payload = _read_json(source)
+            if study_source is not None and source_payload != study_source:
+                raise HTTPException(409, "Migration source changed")
+            full_run = source_type == "run_config" and all(
+                "n_positions" in source_payload.get("bot", {}).get(side, {}) for side in ("long", "short"))
+            if full_run:
+                source_payload = _normalized_v7_run(source_payload, source.parent)
             migration_payload, source_adjustments = _sanitize_v7_migration_payload(source_payload, source_type)
+            disabled_hsl = False
+            if study_source is not None or full_run:
+                disabled_hsl = _prepare_disabled_study_hsl(migration_payload)
+                # Retired standalone metadata is removed from the disposable input only.
+                backtest = migration_payload.get("backtest", {})
+                legacy_suite = backtest.get("suite")
+                if isinstance(legacy_suite, dict) and legacy_suite.get("enabled") is False:
+                    backtest.pop("suite")
+                bounds = migration_payload.get("optimize", {}).get("bounds", {})
+                for side in ("long", "short"):
+                    bounds.pop(f"{side}_filter_volatility_drop_pct", None)
             legacy_churn_plan = None
             if source_type == "run_config":
                 try:
@@ -2779,7 +3032,7 @@ def migrate_v7(body: dict, session: SessionToken = Depends(require_auth)) -> dic
                     raise HTTPException(status_code=422, detail=str(exc)) from exc
                 source_adjustments.extend(churn_adjustments)
             result_fee_adjustments = []
-            if source_type == "backtest_result":
+            if source_type == "backtest_result" and infer_result_fees:
                 result_fee_adjustments = _apply_result_effective_fees(
                     migration_payload,
                     source.parent,
@@ -2792,6 +3045,7 @@ def migrate_v7(body: dict, session: SessionToken = Depends(require_auth)) -> dic
                 migration_source,
                 output,
                 allow_manual_review_output=allow_manual_review,
+                run_hsl_review=source_type == "run_config" and allow_manual_review,
             )
             report = result.get("report") if isinstance(result.get("report"), dict) else {}
             report = copy.deepcopy(report)
@@ -2800,6 +3054,12 @@ def migrate_v7(body: dict, session: SessionToken = Depends(require_auth)) -> dic
             if result_fee_adjustments:
                 report["pbgui_result_fee_adjustments"] = result_fee_adjustments
             config = result.get("config")
+            intermediate = result.get("unified_hsl_intermediate")
+            run_review = False
+            if (source_type == "run_config" and allow_manual_review and config is None
+                    and isinstance(intermediate, dict)):
+                config = _unified_hsl_run_review(migration_payload, intermediate, report)
+                run_review = config is not None
             if isinstance(config, dict) and legacy_churn_plan is not None:
                 config = prepare_pb8_config(apply_legacy_churn_gate(config, legacy_churn_plan))
             if isinstance(config, dict):
@@ -2814,12 +3074,50 @@ def migrate_v7(body: dict, session: SessionToken = Depends(require_auth)) -> dic
                     validate_pb8_optimizer_overrides(config, base_config_path=str(output.resolve()))
             review_report, review_values = _migration_review_payload(report, migration_payload, source_type)
             unresolved = review_report.get("manual_review_fields") or review_report.get("dropped_unsupported_fields")
+            if disabled_hsl and isinstance(config, dict) and (
+                config.get("live", {}).get("hsl_signal_mode") == "unified"
+                or any(config.get("bot", {}).get(side, {}).get("hsl", {}).get("enabled") is not False
+                       for side in ("long", "short"))
+            ):
+                raise HTTPException(422, "PB8 migration did not confirm disabled HSL on both sides")
+            if run_preview is not None and isinstance(config, dict) and (report.get("output_written") or run_review):
+                if _load_override_payloads(config, stage_dir):
+                    raise HTTPException(422, "Resolve external overrides before PB9 migration")
+                fields = review_report.get("manual_review_fields") or []
+                if (review_report.get("dropped_unsupported_fields") or
+                        (unresolved and (not run_review or any(not re.fullmatch(
+                            r"live\.hsl_(signal_mode|position_during_cooldown_policy)|"
+                            r"bot\.(long|short)\.hsl_(no_restart_drawdown_threshold|orange_tier_mode|tier_ratios)",
+                            field) for field in fields)))):
+                    raise HTTPException(422, "Resolve unsupported fields in the PB8 Run preview first")
+                review = ""
+                if run_review:
+                    review = ("Review HSL. Both sides now use separate equity signals and restart automatically."
+                              if config["live"]["hsl_signal_mode"] == "pside" else
+                              "Review portfolio HSL. Automatic restart replaces the legacy 100% stop.")
+                run_preview.update(original=source_payload, review=review)
+                rmtree(stage_dir, ignore_errors=True)
+                return config
+            if run_preview is not None:
+                raise HTTPException(422, "PB8 did not produce a validated Run preview")
+            if full_run and study_source is None and isinstance(config, dict):
+                config["pbgui"] = _run_draft_metadata(source_payload)
             if not report.get("output_written") or not isinstance(config, dict) or unresolved:
                 message = "Migration requires manual review"
                 fields = review_report.get("manual_review_fields") or review_report.get("dropped_unsupported_fields") or []
+                if study_source is not None:
+                    message = f"PB7 to PB8 migration of {source_name} requires manual review"
+                    fields = fields or report.get("manual_review_fields") or report.get("dropped_unsupported_fields") or []
+                    if not fields:
+                        message += ". PB8 returned no valid config. Check the PB8 conversion preview."
                 if fields:
                     message += ": " + "; ".join(str(item) for item in fields[:5])
-                if allow_manual_review and report.get("output_written") and isinstance(config, dict):
+                if run_review and config["live"]["hsl_signal_mode"] == "unified":
+                    message = ("Review unified portfolio HSL before saving. Restart 'always' replaces "
+                               "the V7 stop at 100% drawdown. " + message)
+                if run_review and config["live"]["hsl_signal_mode"] == "pside":
+                    message = "Review both HSL policies. They now use separate equity signals. " + message
+                if allow_manual_review and (report.get("output_written") or run_review) and isinstance(config, dict):
                     migration_source.unlink(missing_ok=True)
                     override_payloads = _load_override_payloads(config, stage_dir)
                     review_config, param_status = _migration_review_config(
@@ -2867,6 +3165,11 @@ def migrate_v7(body: dict, session: SessionToken = Depends(require_auth)) -> dic
                     status_code=422,
                     detail={"code": "migration_manual_review", "message": message, "report": review_report},
                 )
+            if study_source is not None:
+                if _load_override_payloads(config, stage_dir):
+                    raise HTTPException(422, "External overrides require manual migration")
+                rmtree(stage_dir, ignore_errors=True)
+                return config
             report = _successful_migration_report(report, review_report)
             migration_source.unlink(missing_ok=True)
             if source_type == "run_config":

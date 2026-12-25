@@ -91,3 +91,39 @@ def test_compact_tuning_event_survives_updates():
             assert page.locator('#pool td details').count() == 0
             assert action.title() in page.locator('#pool').inner_text()
         browser.close()
+
+
+def test_gpu_replays_before_tuning_keep_columns_aligned():
+    """Keep three workloads aligned as replays, batch sizes and history change."""
+    with sync_browser() as runner:
+        browser = runner.chromium.launch()
+        page = browser.new_page()
+        page.set_content('<div id="pool"></div>')
+        page.add_style_tag(path=str(Path('frontend/css/vast.css').resolve()))
+        page.add_script_tag(path=str(Path('frontend/js/vast_gpu_compare.js').resolve()))
+        render = """tuning => PBGuiGpuCompare.render(document.querySelector('#pool'),
+          ['RTX 5080','RTX 5060 Ti','RTX 4070S Ti'].map((gpu_name,i)=>({job:{
+            id:String(i),config_name:'sample_strategy',hardware:{gpu_name,machine_id:12345+i},
+            valid_results:[{valid:0,checked:85},{valid:23,checked:999},{valid:1057,checked:1056}][i],
+            throughput:{replay:{id:i+9,percent:i*25,sampled_at:10},comparison:{
+              workload:String(i),batch:[85,1024,1056][i],completed:1024,
+              tuning:i===1?tuning:null,target:2048,
+              blocks:Array.from({length:i*10},(_,generation)=>({
+                generation,size:1024,rate:95,seconds:600,at:i===2?11:9}))
+            }}}})))"""
+        page.set_viewport_size(dict(width=2600, height=900))
+        page.evaluate(render, None)
+        panel = page.locator('#pool')
+        assert 'Replay 9 · 0%' in panel.inner_text()
+        assert 'Replay 10 · 25%' in panel.inner_text()
+        assert 'Gen 19 complete' in panel.inner_text()
+        assert '0 / 85' in panel.inner_text() and '23 / 999' in panel.inner_text()
+        assert '1057 /' not in panel.inner_text().replace(',', '')
+        assert panel.evaluate("""node => new Set([...node.querySelectorAll('tr')].map(row=>
+            JSON.stringify([...row.cells].map(c=>c.getBoundingClientRect().right)))).size === 1""")
+        page.set_viewport_size(dict(width=650, height=800))
+        panel.locator('.gc-scroll').evaluate('node=>node.scrollLeft=130')
+        page.evaluate(render, 'trial')
+        assert 'Trial' in panel.inner_text() and 'Replay 10' not in panel.inner_text()
+        assert panel.locator('.gc-scroll').evaluate('node=>node.scrollLeft') == 130
+        browser.close()

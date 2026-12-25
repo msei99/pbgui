@@ -16,11 +16,11 @@ SERVICE = 'VastRunner'
 
 def budget_deadline(intent: dict, budget: float) -> float:
     """Use the same reserve-aware budget bound for rental and Loop controls."""
-    from vast_worker_capabilities import supports
+    from vast_worker_capabilities import multi_day_guard
     seconds = (budget - intent['transfer_reserve_usd']) / intent['offer']['price_hour_usd'] * 3600
     if not math.isfinite(seconds):
         raise VastError('Budget produces an invalid rental deadline', 422)
-    if not supports(intent.get('image', ''), 'multi_day'):
+    if not multi_day_guard(intent):
         seconds = min(86400, seconds)
     return intent['accepted_at'] + seconds
 
@@ -33,11 +33,11 @@ def maximum_deadline(intent: dict) -> float:
         return intent['deadline']  # Legacy leases without price metadata cannot be extended.
     reserve = max(.05, 2 * intent.get('bundle_bytes', 0) / 1e9 * offer['download_gb_usd']
                   + 3 * offer['upload_gb_usd'] * max(1, intent.get('job_count', 1)))
-    from vast_worker_capabilities import supports
+    from vast_worker_capabilities import multi_day_guard
     seconds = max(0, intent['budget_usd'] - reserve) / offer['price_hour_usd'] * 3600
     if not math.isfinite(seconds):
         return intent['deadline']
-    if not supports(intent.get('image', ''), 'multi_day'):
+    if not multi_day_guard(intent):
         seconds = min(86400, seconds)
     return intent['accepted_at'] + seconds
 
@@ -82,8 +82,8 @@ def request_deadline(queue, identifier: str, expected: float, minutes: int) -> d
     identifier = job_id(identifier)
     if (queue.store.read(identifier).get('job_handover') or {}).get('status') in {'reserved', 'renewing'}:
         raise VastError('A per-job GPU handover is awaiting confirmation', 409)
-    if type(minutes) is not int or not 1 <= abs(minutes) <= 1440:
-        raise VastError('Choose a deadline adjustment between 1 and 1,440 minutes', 422)
+    if type(minutes) is not int or not 1 <= abs(minutes) <= 2**53 - 1:
+        raise VastError('Choose a nonzero adjustment in whole minutes', 422)
     with advisory_file_lock(queue.root / '.queue-lock'), advisory_file_lock(queue.store.directory(identifier) / '.deadline-lock'):
         worker = queue.worker_for(identifier)
         if not worker or worker['id'] != identifier or worker.get('rental_state') != 'active':
@@ -106,7 +106,11 @@ def request_deadline(queue, identifier: str, expected: float, minutes: int) -> d
         if target > maximum_deadline(intent) or rental_cost + worker.get('transfer_reserved_used', 0) > intent['budget_usd']:
             raise VastError('Deadline exceeds the existing budget or this worker image\'s rental limit', 422)
         request = dict(id=uuid.uuid4().hex, expected=current, deadline=target, job_id=identifier)
-        if worker.get('deadline_protocol') == 1 or worker.get('deadline_guard_upgraded_at'):
+        from vast_worker_capabilities import multi_day_guard
+        if multi_day_guard(intent) and worker.get('deadline_protocol') == 3:
+            # Renewals and previous budget changes can leave a lower remote maximum.
+            request['max_deadline'] = maximum_deadline(intent)
+        elif worker.get('deadline_protocol') == 1 or worker.get('deadline_guard_upgraded_at'):
             from vast_guard_migration import apply_migrated_deadline
             return apply_migrated_deadline(queue, identifier, intent, request)
         queue.store.update(identifier, deadline_request=request, deadline_error=None)
@@ -178,6 +182,11 @@ def request_budget(queue, identifier: str, expected: float, budget: float) -> di
         if budget < max(intent['transfer_reserve_usd'], used):
             raise VastError('Budget must cover the transfer reserve already allocated to this rental', 422)
         target = budget_deadline(intent, budget)
+        from vast_worker_capabilities import multi_day_guard, supports
+        if (budget > expected and supports(intent.get('image', ''), 'multi_day')
+                and not multi_day_guard(intent)
+                and budget - intent['transfer_reserve_usd'] > 24 * intent['offer']['price_hour_usd'] + 1e-9):
+            raise VastError('This rental was launched with a fixed 24-hour guard. Start a new multi-day rental to run longer.', 422)
         if target < time.time() + 600:
             raise VastError('Budget would leave less than 10 minutes for safe collection and cleanup', 422)
         request = dict(id=uuid.uuid4().hex, expected=intent['deadline'], deadline=target, job_id=identifier,

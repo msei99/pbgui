@@ -25,27 +25,13 @@
       changed_when: false
       when: pbgdir != ""
 
-    - name: Get selected PBGui source
-      command:
-        argv: [git, remote, get-url, origin]
-      args:
-        chdir: "{{ pbgdir }}"
-      register: current_pbgui_source
-      changed_when: false
+    - name: Update PBGui from the selected origin
+      import_tasks: setup/pbgui_update_checkout.yml
+      vars:
+        checkout_dir: "{{ pbgdir }}"
+        update_branch: "{{ current_branch.stdout }}"
+        update_refspec: "+refs/heads/{{ current_branch.stdout }}:refs/remotes/origin/{{ current_branch.stdout }}"
       when: pbgdir != ""
-      no_log: true
-
-    - name: clone pbgui repository
-      git:
-        repo: "{{ current_pbgui_source.stdout }}"
-        dest: "{{ pbgdir }}"
-        version: "{{ current_branch.stdout }}"
-        refspec: "+refs/heads/{{ current_branch.stdout }}:refs/remotes/origin/{{ current_branch.stdout }}"
-        update: yes
-        force: yes
-      when: pbgdir != ""
-      register: pbgui_repo
-      no_log: true
 
     - name: Reconcile pbgui requirements
       command:
@@ -169,6 +155,13 @@
         PBGUI_PYTHON: "{{ pbgui_python | default(ansible_playbook_python) }}"
         PBGUI_REQUIRE_PBCOINDATA: "1"
         PBGUI_RESTART_ACTIVE_ONLY: "1"
+      listen: "restart pbgui"
+
+    - name: Restart the Vast GPU pool only if already running
+      shell: |
+        if systemctl --user is-active --quiet pbgui-vast-pool.service; then
+          systemctl --user try-restart pbgui-vast-pool.service
+        fi
       listen: "restart pbgui"
 
     - name: Restart PBApiServer
