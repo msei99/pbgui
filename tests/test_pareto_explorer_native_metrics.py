@@ -227,3 +227,141 @@ def test_native_correlation_radar_keeps_requested_candidates_and_labels(native_l
     del native_loader.configs[0].suite_metrics['ulcer_index_fraction_strategy_equity']
     chart = explorer._build_risk_profile_radar(native_loader, config_indices=[2, 0], labels=['B', 'A'])
     assert not any('Ulcer' in item.get('text', '') for item in chart['layout'].get('annotations', []))
+
+
+def _suite_record(growth, cooldown):
+    """Build a V9 result with sparse reductions, completion first and opposing objectives."""
+    cagr = 'cagr_fraction_strategy_equity_ew'
+    drawdown = 'drawdown_max_fraction_strategy_equity'
+    ulcer = 'ulcer_index_fraction_strategy_equity'
+    return {
+        'result_version': 1, 'provenance': {'optimizer_anchor': {'fixture': True}},
+        'config': {
+            'config_version': 'v9.0.0',
+            'optimize': {
+                'compress_results_file': True,
+                'scoring': [{'metric': cagr, 'goal': 'max', 'reducer': 'mean'},
+                            {'metric': drawdown, 'goal': 'min', 'reducer': 'max'},
+                            {'metric': ulcer, 'goal': 'min', 'reducer': 'max'}],
+                'bounds': {'global': {'entry_cooldown': {'base_duration_minutes': [1, 10]}}},
+                'limits': [{'metric': drawdown, 'value': 0.3}],
+            },
+            'bot': {'global': {'entry_cooldown': {'base_duration_minutes': cooldown}}},
+            'backtest': {'suite_enabled': True, 'scenarios': [{'label': 'bear'}, {'label': 'bull'}]},
+        },
+        'metrics': {'objectives': {cagr: growth, drawdown: growth / 2, ulcer: 0.01}},
+        'suite_metrics': {'scenario_labels': ['bear', 'bull'], 'metrics': {
+            'backtest_completion_fraction': {'stats': {'min': 1}, 'scenarios': {'bear': 1, 'bull': 1}},
+            cagr: {'aggregated': growth, 'stats': {'mean': growth},
+                   'scenarios': {'bear': growth - 0.1, 'bull': growth + 0.1}},
+            drawdown: {'stats': {'max': growth / 2}, 'scenarios': {'bear': growth / 2, 'bull': growth / 4}},
+            ulcer: {'stats': {'max': 0.01}, 'scenarios': {'bear': 0.01, 'bull': 0.01}},
+        }},
+    }
+
+
+@pytest.mark.parametrize('versioned', [True, False])
+def test_native_wrapped_suite_champions_and_preview(tmp_path, versioned):
+    """Constant completion must not collapse champions, axes or scenario spread."""
+    import json
+
+    pareto = tmp_path / 'pareto'
+    pareto.mkdir()
+    for index, growth in enumerate((0.2, 0.4, 0.3)):
+        record = _suite_record(growth, index + 1)
+        if not versioned:
+            del record['result_version'], record['provenance']
+        (pareto / f'{index}.json').write_text(json.dumps(record), encoding='utf-8')
+    loader = ParetoDataLoader(str(tmp_path))
+    loader.optimize_version = 'v9'
+    assert loader.load_pareto_jsons_only()
+    champions = explorer._build_champions(loader)
+    assert [item['config_index'] for item in champions] == [1, 2, 0]
+    assert champions[0]['performance'] == pytest.approx(0.4)
+    assert champions[0]['robustness'] == pytest.approx((1 + 0.8 + 0.75 + 1) / 4)
+    assert loader.get_full_config(2) == record
+    assert loader.scoring_metrics == list(record['metrics']['objectives'])
+    assert list(loader.scoring_goals.values()) == ['max', 'min', 'min']
+    assert loader.backtest_scenarios == record['config']['backtest']['scenarios']
+    assert loader.optimize_limits == record['config']['optimize']['limits']
+    assert 'global.entry_cooldown.base_duration_minutes' in loader.get_parameters_at_bounds()['at_lower']
+    preview = explorer._build_preview_payload(loader, all_results_loaded=False, use_weighted=True, show_all=False)
+    assert preview['display_metrics'][:3] == loader.scoring_metrics
+    assert preview['pareto_analysis']['traces'][0]['x'] == pytest.approx([0.2, 0.4, 0.3])
+    assert len(set(preview['robustness']['traces'][0]['y'])) == 3
+
+
+@pytest.mark.parametrize('compressed', [True, False])
+@pytest.mark.parametrize('strategy', [['performance'], ['robustness']])
+def test_native_wrapped_suite_scan_and_reload(tmp_path, compressed, strategy):
+    """Selection, cached replay and deferred details agree with the authored V9 snapshot."""
+    import msgpack
+
+    first, second = _suite_record(0.2, 1), _suite_record(0.4, 5)
+    for record in (first, second):
+        record['config']['optimize']['compress_results_file'] = compressed
+    delta = {'config': {'bot': second['config']['bot']}, 'metrics': second['metrics'],
+             'suite_metrics': second['suite_metrics']}
+    (tmp_path / 'all_results.bin').write_bytes(msgpack.packb(first) + msgpack.packb(delta if compressed else second))
+    for _ in range(2):
+        loader = ParetoDataLoader(str(tmp_path))
+        assert loader.load(load_strategy=strategy, max_configs=1), loader.last_error
+        assert loader.optimize_version == 'v9'
+        assert loader.scoring_metrics == list(second['metrics']['objectives'])
+        selected, = loader.configs
+        assert selected.config_index == 1
+        assert selected.optimize_settings['scoring'] == loader.scoring_metrics
+        loader.ensure_bot_params(selected)
+        assert selected.bot_params['global.entry_cooldown.base_duration_minutes'] == 5
+        assert loader.compute_overall_robustness(selected) == pytest.approx(0.8875)
+        loader.ensure_details(selected)
+        assert loader.compute_overall_robustness(selected) == pytest.approx(0.8875)
+        assert selected.metric_stats[loader.scoring_metrics[0]]['std'] == pytest.approx(0.1)
+        assert loader.get_full_config(1) == second
+
+
+def test_native_missing_settings_do_not_invent_champions_or_bounds(tmp_path):
+    """A partial run must not use the first metric or infer coverage without bounds."""
+    import json
+
+    record = _suite_record(0.3, 5)
+    del record['config']['optimize']
+    pareto = tmp_path / 'pareto'
+    pareto.mkdir()
+    (pareto / 'first.json').write_text(json.dumps(record), encoding='utf-8')
+    loader = ParetoDataLoader(str(tmp_path))
+    assert loader.load_pareto_jsons_only()
+    assert loader.optimize_version == 'v9'
+    assert loader.scoring_metrics == []
+    assert explorer._build_champions(loader) == []
+    insights = explorer._build_insights(loader)
+    assert any('ranking is unavailable' in item['text'] for item in insights)
+    assert not any('within bounds' in item['text'] for item in insights)
+
+
+def test_native_suite_scenario_status_is_not_a_scenario(tmp_path):
+    """Missing values and status metadata must not count as zero observations."""
+    record = _suite_record(0.3, 5)
+    suite = record['suite_metrics']
+    del suite['scenario_labels']
+    growth = 'cagr_fraction_strategy_equity_ew'
+    suite['metrics'][growth]['scenarios'].update({'missing': None, 'metric_status': {'missing': {}}})
+    loader = ParetoDataLoader(str(tmp_path))
+    parsed = loader._parse_json_config(record, 0)
+    assert 'metric_status' not in parsed.scenario_metrics
+    assert 'metric_status' not in loader.scenario_labels
+    assert parsed.robustness_scores[growth] == pytest.approx(0.75)
+
+
+def test_native_new_snapshot_replaces_previous_result_in_scan_and_replay(tmp_path):
+    """Full versioned records reset a compressed stream, even away from row zero."""
+    import msgpack
+
+    first, second = _suite_record(0.2, 1), _suite_record(0.4, 5)
+    first['config']['bot']['global']['previous_only'] = 42
+    first['suite_metrics']['metrics']['previous_only'] = {'stats': {'mean': 1}}
+    (tmp_path / 'all_results.bin').write_bytes(msgpack.packb(first) + msgpack.packb(second))
+    loader = ParetoDataLoader(str(tmp_path))
+    assert loader.load(load_strategy=['performance'], max_configs=1)
+    assert loader.get_full_config(1) == second
+    assert list(loader._iter_binary_file()) == [first, second]

@@ -20,6 +20,7 @@ import hashlib
 import traceback
 from file_lock import advisory_file_lock
 from logging_helpers import human_log as _log
+from pb9_result_records import InvalidPB9ResultRecord, result_config_view
 from secure_files import atomic_write_private_bytes
 
 SERVICE = "ParetoDataLoader"
@@ -34,8 +35,8 @@ _MSGSPEC_MSGPACK_DECODER = msgspec.msgpack.Decoder() if _HAS_MSGSPEC else None
 
 _DISABLE_SCAN_CACHE = os.environ.get("PBG_DISABLE_SCAN_CACHE") == "1"
 _FULL_SCAN_CACHE = os.environ.get("PBG_FULL_SCAN_CACHE") == "1"
-_SCAN_CACHE_VERSION = 10
-_SELECTION_CACHE_VERSION = 2
+_SCAN_CACHE_VERSION = 11
+_SELECTION_CACHE_VERSION = 3
 _DIFF_SNAPSHOT_INTERVAL = 100
 
 
@@ -111,6 +112,37 @@ def _native_metric_value(metric_data: Any) -> Optional[float]:
         value = float(metric_data)
         return value if math.isfinite(value) else None
     return None
+
+
+def _native_scenario_stats(row: Dict) -> Tuple[Dict, Optional[float]]:
+    """Derive population spread from PB9 scenarios, independent of the saved reducer."""
+    scenarios = row.get('scenarios', row.get(b'scenarios')) or {}
+    values = [value for label, value in scenarios.items()
+              if label not in ('metric_status', b'metric_status')
+              and isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)]
+    if len(values) >= 2:
+        mean = math.fsum(values) / len(values)
+        std = math.sqrt(math.fsum((value - mean) ** 2 for value in values) / len(values))
+        stats = {'mean': mean, 'std': std, 'min': min(values), 'max': max(values)}
+    else:
+        saved = row.get('stats', row.get(b'stats', row)) or {}
+        stats = {key: saved.get(key, saved.get(key.encode())) for key in ('mean', 'std', 'min', 'max')}
+        mean, std = _native_metric_value(stats['mean']), _native_metric_value(stats['std'])
+        if mean is None or std is None or std < 0:
+            return stats, None
+    # 1/(1+CV), including zero-mean series with nonzero dispersion.
+    return stats, abs(mean) / (abs(mean) + std) if std else 1.0
+
+
+def _native_overall_robustness(metrics: Dict) -> float:
+    """Use the same available scenario comparisons in raw scans and selected rows."""
+    scores = []
+    for row in metrics.values():
+        if isinstance(row, dict) and _native_metric_value(row) is not None:
+            _, score = _native_scenario_stats(row)
+            if score is not None:
+                scores.append(score)
+    return math.fsum(scores) / len(scores) if scores else 0.0
 
 
 def _extract_scoring_metric_names(scoring_list: list) -> List[str]:
@@ -195,7 +227,7 @@ def _apply_incremental_result_diff(base: Dict, diff: Dict) -> Dict:
 
 
 def _suite_metrics_payload(config_data: Dict) -> Tuple[Dict, List[str]]:
-    """Return one metric-per-key suite shape for current and legacy PB8 payloads."""
+    """Return one metric-per-key suite shape for current and legacy suite payloads."""
     suite_metrics = config_data.get('suite_metrics', {}) or {}
     if not isinstance(suite_metrics, dict):
         return {}, []
@@ -203,6 +235,11 @@ def _suite_metrics_payload(config_data: Dict) -> Tuple[Dict, List[str]]:
     labels = [str(label) for label in labels] if isinstance(labels, list) else []
     metrics = suite_metrics.get('metrics')
     if isinstance(metrics, dict):
+        if not labels:
+            labels = list(dict.fromkeys(
+                label for row in metrics.values() if isinstance(row, dict)
+                for label in (row.get('scenarios') or {}) if label != 'metric_status'
+            ))
         return metrics, labels
 
     aggregate = suite_metrics.get('aggregate', {}) or {}
@@ -311,6 +348,19 @@ class ParetoDataLoader:
         self.backtest_scenarios: List[Dict] = []
         self.optimize_version = "v7"
         self._diff_compressed_results = False
+
+    def _result_settings(self, record: Dict) -> Dict:
+        """Read authored settings without changing the original record used for handoffs."""
+        config = result_config_view(record)
+        nested = record.get('config')
+        if (config is record and isinstance(nested, dict) and 'bot' not in record
+                and ('metrics' in record or 'suite_metrics' in record)
+                and (self.optimize_version == 'v9' or str(nested.get('config_version')).startswith('v9.'))):
+            config = nested  # Legacy unversioned PB9 wrapper.
+        schema = str(config.get('config_version') or '').lower()
+        if schema.startswith(('v8.', 'v9.')):
+            self.optimize_version = schema.split('.')[0]
+        return config
 
     def _scan_cache_paths(self) -> Tuple[str, str]:
         """Return (meta_json_path, npz_path) for the persistent scan cache."""
@@ -562,7 +612,8 @@ class ParetoDataLoader:
                 for idx, obj in enumerate(unpacker, checkpoint):
                     if idx > last_target:
                         break
-                    current = obj if idx == checkpoint else _apply_incremental_result_diff(current, obj)
+                    snapshot = idx == checkpoint or (self.optimize_version == 'v9' and b'result_version' in obj)
+                    current = obj if snapshot else _apply_incremental_result_diff(current, obj)
                     if idx in targets:
                         reconstructed[idx] = current
                 completed += len(targets)
@@ -701,10 +752,8 @@ class ParetoDataLoader:
                 u0 = msgpack.Unpacker(f, raw=False, strict_map_key=False, read_size=1024 * 1024)
                 first_obj = next(iter(u0))
             if isinstance(first_obj, dict):
-                schema = str(first_obj.get('config_version') or '').lower()
-                if schema.startswith(('v8.', 'v9.')):
-                    self.optimize_version = schema.split('.')[0]
-                optimize_block = first_obj.get('optimize', {}) or {}
+                settings = self._result_settings(first_obj)
+                optimize_block = settings.get('optimize', {}) or {}
                 self._diff_compressed_results = bool(
                     self.optimize_version in {'v8', 'v9'}
                     and isinstance(optimize_block, dict)
@@ -726,10 +775,13 @@ class ParetoDataLoader:
                         _metrics, labels = _suite_metrics_payload(first_obj)
                         if not self.scenario_labels:
                             self.scenario_labels = labels
-                    backtest_config = first_obj.get('backtest', {}) or {}
+                    backtest_config = settings.get('backtest', {}) or {}
                     self.backtest_scenarios = _backtest_scenarios(backtest_config)
                 except Exception:
                     pass
+        except InvalidPB9ResultRecord as exc:
+            self.last_error = str(exc)
+            return False
         except Exception:
             pass
 
@@ -1286,7 +1338,9 @@ class ParetoDataLoader:
                     recovery_val = _aggregated_metric_value_raw(metrics_dict.get(b'drawdown_recovery_hours_mean')) if store_recovery else 0.0
 
                     overall_robustness = 0.0
-                    if store_overall_rob and metrics_dict:
+                    if store_overall_rob and self.optimize_version == 'v9':
+                        overall_robustness = _native_overall_robustness(metrics_dict)
+                    elif store_overall_rob and metrics_dict:
                         # Match compute_overall_robustness() semantics without allocating dicts
                         score_sum = 0.0
                         score_n = 0
@@ -1900,6 +1954,12 @@ class ParetoDataLoader:
         self.pareto_configs_cache = {}
 
         # Find all JSON files in pareto directory
+        self.scoring_metrics = []
+        self.scoring_goals = {}
+        self.scenario_labels = []
+        self.optimize_bounds = {}
+        self.optimize_limits = []
+        self.backtest_scenarios = []
         json_pattern = os.path.join(self.pareto_dir, "*.json")
         json_files = sorted(glob.glob(json_pattern))
         
@@ -1914,9 +1974,6 @@ class ParetoDataLoader:
             try:
                 with open(json_file, 'r', encoding='utf-8') as f:
                     config_data = json.load(f)
-                    schema = str(config_data.get('config_version') or '').lower()
-                    if schema.startswith(('v8.', 'v9.')):
-                        self.optimize_version = schema.split('.')[0]
                     
                     # Create ConfigMetrics from JSON
                     metrics = self._parse_json_config(config_data, parsed_count)
@@ -1940,12 +1997,11 @@ class ParetoDataLoader:
         # NOTE: Use optimize.scoring, not all suite_metrics, for consistency with all_results.bin mode
         if self.configs:
             first_config = self.configs[0]
-            if first_config.scenario_metrics:
+            if first_config.scenario_metrics and not self.scenario_labels:
                 self.scenario_labels = list(first_config.scenario_metrics.keys())
-            # scoring_metrics are already set by _parse_json_config from optimize.scoring
-            # Fallback: if not set, use first few metrics from suite_metrics
-            if not self.scoring_metrics and first_config.suite_metrics:
-                # Use first 3 metrics as default
+            # Only legacy results use file order as a scoring fallback. PB9 often
+            # starts with backtest_completion_fraction, which is not a ranking.
+            if self.optimize_version != 'v9' and not self.scoring_metrics and first_config.suite_metrics:
                 self.scoring_metrics = list(first_config.suite_metrics.keys())[:3]
         
         t_total = time.perf_counter() - t_total0
@@ -2091,7 +2147,9 @@ class ParetoDataLoader:
             for obj in unpacker:
                 cur_pos = unpacker.tell()
                 if self._diff_compressed_results and isinstance(obj, dict):
-                    snapshot = count == 0 or (self.optimize_version != 'v9' and count % 100 == 0)
+                    snapshot = count % _DIFF_SNAPSHOT_INTERVAL == 0
+                    if self.optimize_version == 'v9':
+                        snapshot = count == 0 or (b'result_version' if raw_mode else 'result_version') in obj
                     current = obj if snapshot else _apply_incremental_result_diff(current, obj)
                     obj = current
                 count += 1
@@ -2217,6 +2275,11 @@ class ParetoDataLoader:
         precomputed_overall_robustness: Optional[float] = None,
     ) -> ConfigMetrics:
         """Light parse for bytes-keyed msgpack objects (raw=True)."""
+        if self.optimize_version == 'v9' or b'result_version' in config_data or b'config' in config_data:
+            return self._parse_config_light(
+                idx, self._deep_decode_bytes(config_data),
+                precomputed_overall_robustness=precomputed_overall_robustness,
+            )
 
         def _get(d: Any, k: bytes, default=None):
             if isinstance(d, dict):
@@ -2376,6 +2439,10 @@ class ParetoDataLoader:
                 if isinstance(config_data, dict) and any(isinstance(k, bytes) for k in config_data.keys()):
                     config_data = self._deep_decode_bytes(config_data)
                 if isinstance(config_data, dict):
+                    if self.optimize_version == 'v9':
+                        # The native converter needs this exact snapshot, including provenance.
+                        self.pareto_configs_cache[config_index] = config_data
+                        return config_data
                     if pareto_files:
                         template_file = os.path.join(self.pareto_dir, pareto_files[0])
                         with open(template_file, 'r', encoding='utf-8') as f:
@@ -2418,6 +2485,7 @@ class ParetoDataLoader:
         - robustness_scores (per-metric)
         - bot_params
         """
+        settings = self._result_settings(config_data)
         metrics_block = config_data.get('metrics', {}) or {}
         objectives = metrics_block.get('objectives', {}) or {}
         try:
@@ -2432,8 +2500,8 @@ class ParetoDataLoader:
         else:
             metrics_dict = metrics_block.get('stats', {}) or {}
 
-        if not self.scoring_metrics and 'optimize' in config_data:
-            optimize_config = config_data.get('optimize', {}) or {}
+        if not self.scoring_metrics and 'optimize' in settings:
+            optimize_config = settings.get('optimize', {}) or {}
             scoring = optimize_config.get('scoring', []) or []
             self.scoring_metrics = _extract_scoring_metric_names(scoring)
             self.scoring_goals = _extract_scoring_metric_goals(scoring)
@@ -2441,11 +2509,13 @@ class ParetoDataLoader:
                 self.optimize_bounds = self._normalize_optimize_bounds(optimize_config.get('bounds', {}) or {})
                 self.optimize_limits = optimize_config.get('limits', []) or []
 
-        if not self.backtest_scenarios and 'backtest' in config_data:
-            backtest_config = config_data.get('backtest', {}) or {}
+        if not self.backtest_scenarios and 'backtest' in settings:
+            backtest_config = settings.get('backtest', {}) or {}
             self.backtest_scenarios = _backtest_scenarios(backtest_config)
 
         suite_metrics: Dict[str, float] = {}
+        if self.optimize_version == 'v9' and precomputed_overall_robustness is None:
+            precomputed_overall_robustness = _native_overall_robustness(metrics_dict)
         do_robustness = bool(compute_overall_robustness) and precomputed_overall_robustness is None
         score_sum = 0.0
         score_n = 0
@@ -2499,8 +2569,8 @@ class ParetoDataLoader:
             overall_robustness = 0.0
 
         optimize_settings: Dict[str, Any] = {}
-        if 'optimize' in config_data:
-            opt = config_data.get('optimize', {}) or {}
+        if 'optimize' in settings:
+            opt = settings.get('optimize', {}) or {}
             optimize_settings = {
                 'scoring': _extract_scoring_metric_names(opt.get('scoring', []) or []),
                 'limits': opt.get('limits', []) or [],
@@ -2510,8 +2580,8 @@ class ParetoDataLoader:
             }
 
         scenario_details = None
-        if 'backtest' in config_data:
-            scenario_details = _backtest_scenarios(config_data.get('backtest', {}) or {}) or None
+        if 'backtest' in settings:
+            scenario_details = _backtest_scenarios(settings.get('backtest', {}) or {}) or None
 
         config_hash = self._compute_config_hash(config_data)
         is_pareto = config_hash in self.pareto_hashes
@@ -2543,9 +2613,12 @@ class ParetoDataLoader:
         if not isinstance(config_data, dict):
             return
 
-        bot_config = config_data.get('bot')
-        if bot_config is None:
-            bot_config = config_data.get(b'bot')
+        if self.optimize_version == 'v9' and b'config' in config_data:
+            bot_config = config_data[b'config'].get(b'bot')
+        elif 'config' in config_data:
+            bot_config = self._result_settings(config_data).get('bot')
+        else:
+            bot_config = config_data.get('bot', config_data.get(b'bot'))
         config.bot_params = _flatten_bot_params(bot_config or {})
         config.bot_params_loaded = True
 
@@ -2585,6 +2658,7 @@ class ParetoDataLoader:
         """Parse a single config from all_results.bin"""
         
         # Extract objectives
+        settings = self._result_settings(config_data)
         metrics_block = config_data.get('metrics', {})
         objectives = metrics_block.get('objectives', {})
         constraint_violation = metrics_block.get('constraint_violation', 0.0)
@@ -2603,8 +2677,8 @@ class ParetoDataLoader:
             metrics_dict = metrics_block.get('stats', {})
         
         # Extract scoring metrics from optimize config (first time only)
-        if not self.scoring_metrics and 'optimize' in config_data:
-            optimize_config = config_data['optimize']
+        if not self.scoring_metrics and 'optimize' in settings:
+            optimize_config = settings['optimize']
             scoring = optimize_config.get('scoring', [])
             self.scoring_metrics = _extract_scoring_metric_names(scoring)
             self.scoring_goals = _extract_scoring_metric_goals(scoring)
@@ -2615,8 +2689,8 @@ class ParetoDataLoader:
                 self.optimize_limits = optimize_config.get('limits', [])
         
         # Extract backtest scenarios (first time only)
-        if not self.backtest_scenarios and 'backtest' in config_data:
-            backtest_config = config_data['backtest']
+        if not self.backtest_scenarios and 'backtest' in settings:
+            backtest_config = settings['backtest']
             self.backtest_scenarios = _backtest_scenarios(backtest_config)
         
         # Parse aggregated suite metrics
@@ -2626,13 +2700,23 @@ class ParetoDataLoader:
         metric_stats = {}
         
         for metric_name, metric_data in metrics_dict.items():
+            if self.optimize_version == 'v9':
+                aggregated = _native_metric_value(metric_data)
+                if aggregated is None:
+                    continue
+                suite_metrics[metric_name] = aggregated
+                if isinstance(metric_data, dict):
+                    stats, score = _native_scenario_stats(metric_data)
+                    metric_stats[metric_name] = stats
+                    if score is not None:
+                        robustness_scores[metric_name] = score
+                    for label, value in (metric_data.get('scenarios') or {}).items():
+                        if label != 'metric_status':
+                            scenario_metrics.setdefault(label, {})[metric_name] = value
+                continue
             if isinstance(metric_data, dict):
                 # Try to get aggregated value, fallback to mean if not present
                 aggregated = metric_data.get('aggregated', metric_data.get('mean', 0.0))
-                if self.optimize_version == 'v9':
-                    aggregated = _native_metric_value(metric_data)
-                    if aggregated is None:
-                        continue
                 try:
                     suite_metrics[metric_name] = float(aggregated or 0.0)
                 except Exception:
@@ -2676,12 +2760,12 @@ class ParetoDataLoader:
                     scenario_metrics[scenario_label][metric_name] = scenario_value
         
         # Extract bot parameters
-        bot_params = _flatten_bot_params(config_data.get('bot', {}))
+        bot_params = _flatten_bot_params(settings.get('bot', {}))
         
         # Extract optimize settings for this config
         optimize_settings = {}
-        if 'optimize' in config_data:
-            opt = config_data['optimize']
+        if 'optimize' in settings:
+            opt = settings['optimize']
             optimize_settings = {
                 'scoring': _extract_scoring_metric_names(opt.get('scoring', [])),
                 'limits': opt.get('limits', []),
@@ -2692,8 +2776,8 @@ class ParetoDataLoader:
         
         # Extract scenario details
         scenario_details = None
-        if 'backtest' in config_data:
-            scenario_details = _backtest_scenarios(config_data['backtest']) or None
+        if 'backtest' in settings:
+            scenario_details = _backtest_scenarios(settings['backtest']) or None
         
         # Compute config hash
         config_hash = self._compute_config_hash(config_data)
@@ -2726,6 +2810,11 @@ class ParetoDataLoader:
         Similar to _parse_config but adapted for JSON format
         """
         try:
+            self._result_settings(config_data)
+            if self.optimize_version == 'v9':
+                parsed = self._parse_config(idx, config_data)
+                parsed.is_pareto = True
+                return parsed
             # Extract objectives
             metrics_block = config_data.get('metrics', {})
             objectives = metrics_block.get('objectives', {})

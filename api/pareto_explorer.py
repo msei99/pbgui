@@ -625,7 +625,8 @@ def _load_loader(
 
 def _build_champions(loader: ParetoDataLoader, limit: int = 5) -> list[dict]:
     pareto_configs = [cfg for cfg in loader.get_pareto_configs() if cfg is not None]
-    if not pareto_configs:
+    native = getattr(loader, "optimize_version", "") == "v9"
+    if not pareto_configs or (native and not loader.scoring_metrics):
         return []
 
     primary_metric = loader.scoring_metrics[0] if loader.scoring_metrics else "adg_w_usd"
@@ -633,8 +634,10 @@ def _build_champions(loader: ParetoDataLoader, limit: int = 5) -> list[dict]:
     primary_lower_is_better = _metric_lower_is_better_for_loader(loader, primary_metric)
     configs_with_scores = []
     for config in pareto_configs:
-        metrics = getattr(config, "suite_metrics", None) or {}
-        performance = float(metrics.get(primary_metric, 0.0) or 0.0)
+        performance = _metric_numeric_value(config, primary_metric)
+        if native and performance is None:
+            continue
+        performance = performance or 0.0
         performance_score = _normalized_metric_score(performance, performance_bounds, lower_is_better=primary_lower_is_better)
         robustness = float(loader.compute_overall_robustness(config) or 0.0)
         composite_score = performance_score * robustness
@@ -684,8 +687,10 @@ def _build_insights(loader: ParetoDataLoader) -> list[dict]:
     at_bounds_count = len(bounds_info.get("at_lower", {})) + len(bounds_info.get("at_upper", {}))
     if at_bounds_count > 0:
         insights.append({"level": "warning", "text": f"{at_bounds_count} parameters are near bounds - consider extending search space!"})
-    else:
+    elif bounds_info.get("within_range"):
         insights.append({"level": "success", "text": "All parameters are well within bounds - good search space coverage!"})
+    if getattr(loader, "optimize_version", "") == "v9" and not loader.scoring_metrics:
+        insights.append({"level": "info", "text": "No scoring goals were saved for this result. Champion ranking is unavailable."})
 
     pareto_configs = [cfg for cfg in loader.get_pareto_configs() if cfg is not None]
     if pareto_configs:

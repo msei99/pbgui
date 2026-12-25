@@ -43,7 +43,7 @@ Jeder Score, jedes Chart und jeder Pareto-Stern ist relativ zur aktuell geladene
 
 Overview ist das Entscheidungs-Dashboard. Nutze es zuerst nach dem Laden eines Ergebnisses.
 
-- **Top Champions** zeigt die stärksten Kandidaten im aktuell sichtbaren Slice.
+- **Top Champions** zeigt bis zu fünf unterschiedliche Kandidaten der sichtbaren Pareto-Front. Bei PB9 ist **Perf** die erste konfigurierte Scoring-Metrik. Für **Score** wird sie entsprechend der Zielrichtung normalisiert und bei mehreren Szenarien mit **Rob** multipliziert. **Rob** mittelt die Konsistenz der Metriken anhand der Streuung ihrer gespeicherten Szenariowerte. Ähnliche Kandidaten teilen sich eine Karte. Deshalb kann es deutlich weniger Karten als Pareto-Ergebnisse geben.
 - **Insights** hebt offensichtliche Signale hervor, z. B. Parameter an Bounds oder Stil-Diversität.
 - **Pareto Front Preview** zeigt die Form der aktuellen Trade-off-Frontier.
 - **Robustness vs Performance** zeigt, ob Return durch Konsistenz gestützt wird.

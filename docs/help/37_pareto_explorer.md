@@ -42,7 +42,7 @@ Every score, chart, and Pareto star is relative to the currently loaded and visi
 
 Overview is the decision dashboard. Use it first after loading a result.
 
-- **Top Champions** shows the strongest candidates in the current visible slice.
+- **Top Champions** shows up to five distinct picks from the visible Pareto front. For PB9, **Perf** is the first configured scoring metric. **Score** normalizes it in the configured direction and multiplies it by **Rob** when multiple scenarios are available. **Rob** averages consistency across metrics using the spread of saved scenario values. Similar picks share a single card, so the card count can be much smaller than the Pareto count.
 - **Insights** highlights obvious signals such as parameter-bound pressure or style diversity.
 - **Pareto Front Preview** shows the shape of the current tradeoff frontier.
 - **Robustness vs Performance** shows whether return is supported by consistency.
