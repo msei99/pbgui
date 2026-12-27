@@ -278,6 +278,11 @@ def test_tool_catalog_separates_reads_from_proposals(tmp_path: Path) -> None:
         "select_pareto_candidates",
         "select_backtest_results",
         "perform_page_action",
+        "inspect_strategy_explorer",
+        "configure_strategy_explorer",
+        "simulate_strategy_explorer",
+        "compare_strategy_explorer",
+        "strategy_explorer_movie",
         "present_user_choices",
         "get_backtest_projection",
         "list_dashboard_templates",
@@ -335,6 +340,7 @@ def test_tool_catalog_separates_reads_from_proposals(tmp_path: Path) -> None:
     pareto_backtests = next(
         item for item in service.responses_tools() if item["name"] == "propose_pareto_backtests"
     )
+    assert pareto_backtests["parameters"]["properties"]["version"]["enum"] == ["v8", "v9"]
     assert pareto_backtests["parameters"]["properties"]["validation_mode"]["enum"] == [
         "configured",
         "holdout",
@@ -2560,3 +2566,34 @@ def test_recent_study_checkpoint_keeps_old_proposal(tmp_path):
     os.utime(study, (1, 1))
     service._cleanup_proposals_unlocked()
     assert not path.exists() and not study.exists() and proposal.id not in service.proposals
+
+
+def test_pb9_ranking_uses_all_rows_and_independent_statistics(tmp_path, monkeypatch):
+    """A profitable leader beyond the preview wins only within the requested recovery limit."""
+    from api.optimize_v9 import engine
+    service = AICapabilityService(tmp_path / 'caps')
+    resource = service._virtual_uri('optimizer-run', 'v9', 'run')
+    monkeypatch.setattr(service, '_resolve_listed_resource', lambda *args: {'path': 'run'})
+    gain, recovery = 'cagr_fraction_strategy_equity', 'peak_recovery_max_days_strategy_equity'
+    changing = False
+
+    def listing(path, *, scenario, statistic, session, metrics):
+        """Return a different ordering per statistic with one over-limit outlier."""
+        assert set(metrics.split(',')) == {gain, recovery}
+        return {'paretos': [
+            {'path': str(i), 'name': f'row{i}', 'modified': 'new' if changing and statistic == 'max' else 'old',
+             'summary': {gain: i / 1000 if statistic == 'mean' else 0,
+                         recovery: (60 if i == 999 else 40) if statistic == 'max' else 5}}
+            for i in (range(1000) if statistic == 'mean' else reversed(range(1000)))]}
+
+    monkeypatch.setattr(engine, 'list_paretos', listing)
+    args = dict(version='v9', resource=resource, limit=3, criteria=[
+        dict(metric=gain, statistic='mean', direction='max'),
+        dict(metric=recovery, statistic='max', direction='min', maximum=45)])
+    result = service._rank_optimizer_run_candidates(args)
+    assert (result['scanned'], result['eligible'], result['returned']) == (1000, 999, 3)
+    assert result['ranked'][0]['name'] == 'row998'
+    assert result['diagnostics']['eligible_ranges'][gain]['max'] == .998
+    changing = True
+    with pytest.raises(AICapabilityError, match='changed during ranking'):
+        service._rank_optimizer_run_candidates(args)

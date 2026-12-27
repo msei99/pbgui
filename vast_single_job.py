@@ -254,7 +254,8 @@ def _read_review(queue, review_id: str) -> dict:
         raise VastError('Start review is unreadable; no new rental authorized', 409) from None
 
 
-def _snapshot(queue, identifier: str, *, replacement_lease: str | None = None) -> tuple[dict, str | None]:
+def _snapshot(queue, identifier: str, *, replacement_lease: str | None = None,
+              replacement_parent: str | None = None) -> tuple[dict, str | None]:
     """Check a ready, unleased ordinary input and bind its spending/control state."""
     from api.vast import rental_preferences_for
     from optimize_convergence import cloud_preferences
@@ -300,7 +301,18 @@ def _snapshot(queue, identifier: str, *, replacement_lease: str | None = None) -
     if row.get('auto_cpu_workers'):
         # Runtime quota discovery is derived allocation, not an input edit.
         identity['workers'] = (config.get('optimize') or {}).get('n_cpus')
-    return {'job_id': identifier, 'name': name, 'iterations': row['iterations'],
+    inherited = {}
+    parent = replacement_lease or replacement_parent
+    if parent:
+        scope = store.read(job_id(parent)).get('job_authorization') or {}
+        if 'rental_defaults' in scope:
+            from vast_queue import check_job_rental_settings
+            if scope.get('job_id') != identifier:
+                raise VastError('Replacement limits belong to another optimizer', 409)
+            check_job_rental_settings(queue, scope)
+            settings = scope['settings']
+            inherited['rental_defaults'] = scope['rental_defaults']
+    return {**inherited, 'job_id': identifier, 'name': name, 'iterations': row['iterations'],
             'exchanges': backtest.get('exchanges') or [], 'start_date': backtest.get('start_date'),
             'end_date': backtest.get('end_date'), 'settings': settings, 'convergence': convergence,
             'credential_generation': credentials['generation'],
@@ -444,7 +456,7 @@ def start(queue, identifier: str, user_id: str, review_id: str, payload_digest: 
             raise VastError('Start review expired; review this job again', 409)
         with advisory_file_lock(queue.root / '.queue-lock'):
             _check_replacement(queue, replacement_parent, review)
-            fresh, authorization = _snapshot(queue, identifier)
+            fresh, authorization = _snapshot(queue, identifier, replacement_parent=replacement_parent)
             if fresh != review['snapshot'] or authorization not in (review['previous_authorization'], review_id):
                 raise VastError('Job, rental limits, account or queue controls changed; review this job again', 409)
             store.update(identifier, rental_authorization_id=review_id)
@@ -456,11 +468,13 @@ def start(queue, identifier: str, user_id: str, review_id: str, payload_digest: 
                  'settings': settings, 'convergence': snapshot['convergence'],
                  'credential_generation': snapshot['credential_generation'],
                  'queue_pause_generation': snapshot['queue_pause_generation']}
+        if 'rental_defaults' in snapshot:
+            scope['rental_defaults'] = snapshot['rental_defaults']
         try:
             offer = select_offer(queue, settings, job_authorization=scope)
             with advisory_file_lock(queue.root / '.queue-lock'):
                 _check_replacement(queue, replacement_parent, review)
-                fresh, authorization = _snapshot(queue, identifier)
+                fresh, authorization = _snapshot(queue, identifier, replacement_parent=replacement_parent)
                 if fresh != snapshot or authorization != review_id:
                     raise VastError('Job or rental authorization changed; review this job again', 409)
                 worker = queue.start(offer, settings['hours'], settings['budget'], 0, job_authorization=scope)

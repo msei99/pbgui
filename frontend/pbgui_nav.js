@@ -26,7 +26,6 @@
   var _restartStatus = {};
   var _restartInFlight = false;
   var _restartConfirmPending = false;
-  var _aiDrawerLoading = false;
   var _aiContextProviders = {};
   var _aiPageActions = {};
   var _aiActionNavigationTarget = '';
@@ -443,7 +442,9 @@
         value.matched < 0 || value.matched > value.loaded || typeof value.loading !== 'boolean' ||
         !['v7','v8','v9','both'].includes(value.version)) return null;
     var state = value.state;
-    if (!['all','24h','2d','7d','custom'].includes(state.period) ||
+    if (state.coins !== undefined && !window.PBGuiResultFilters?.validCoins(state.coins)) return null;
+    if (!['all','selected','liquidated'].includes(state.show) ||
+        !['all','24h','2d','7d','custom'].includes(state.period) ||
         !['all','training','holdout','full','other'].includes(state.scope)) return null;
     if (['from','to'].some(function(key) {return typeof state[key] !== 'string' || state[key] !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(state[key]);})) return null;
     if (state.metrics.some(function(rule) {
@@ -452,7 +453,12 @@
         rule.value !== '' && !Number.isFinite(Number(rule.value));
     })) return null;
     if (['error','config','name'].some(function(key) {return typeof value[key] !== 'string' || value[key].length > 128 || /[\x00-\x1f]/.test(value[key]);})) return null;
-    return {state:{period:state.period, scope:state.scope, from:state.from, to:state.to,
+    const counts = {};
+    for (const key of ['selected', 'liquidated', 'selected_liquidated']) {
+      if (!Number.isSafeInteger(value[key]) || value[key] < 0 || value[key] > value.matched) return null;
+      counts[key] = value[key];
+    }
+    return {...counts, state:{coins:(state.coins || []).slice(), period:state.period, scope:state.scope, show:state.show, from:state.from, to:state.to,
       metrics:state.metrics.map(function(rule) {return {metric:rule.metric,op:rule.op,value:rule.value};})},
       matched:value.matched,loaded:value.loaded,loading:value.loading,error:value.error,
       config:value.config,name:value.name,version:value.version};
@@ -568,11 +574,13 @@
     });
     filenames = Array.from(new Set(filenames));
     var native = result.version === 'v9';
-    if (native && !/^pbgui:\/\/backtest\/v9\/[a-f0-9]{32}$/.test(result.source_resource || '')) return false;
-    if (filenames.length < (native ? 1 : 2) || filenames.length > 1000) return false;
+    var pareto = native && result.kind === 'pareto';
+    if (native && !pareto && !/^pbgui:\/\/backtest\/v9\/[a-f0-9]{32}$/.test(result.source_resource || '')) return false;
+    if (filenames.length < (native && !pareto ? 1 : 2) || filenames.length > 1000) return false;
     var request = {
       version: native ? 'v9' : 'v8',
-      source_resource: native ? result.source_resource : undefined,
+      kind: pareto ? 'pareto' : undefined,
+      source_resource: native && !pareto ? result.source_resource : undefined,
       proposal_id: String(result.proposal_id || ''),
       filenames: filenames,
       created_at: Date.now()
@@ -806,6 +814,7 @@
       { page: 'v9_run', icon: '&#9654;', label: 'Run' },
       { page: 'v9_backtest', icon: '&#128202;', label: 'Backtest' },
       { page: 'v9_optimize', icon: '&#128269;', label: 'Optimize' },
+      { page: 'v9_strategy_explorer', icon: '&#128065;', label: 'Strategy Explorer' },
       { page: 'v9_pareto_explorer', icon: '&#9733;', label: 'Pareto Explorer' }
     ]}
   ];
@@ -855,6 +864,13 @@
     '.nav-item:hover{background:#243047;color:#e2e8f0;}',
     '.nav-item.current{color:#63b3ed;font-weight:600;background:rgba(99,179,237,.07);cursor:default;}',
     '.nav-item-icon{font-size:1rem;width:1.1rem;text-align:center;flex-shrink:0;}',
+
+    ':where(button:enabled,a[href],[role="button"],[data-action],.nav-item):active{outline:2px solid var(--accent,#63b3ed);outline-offset:-2px;}',
+    '#pbgui-pending{position:fixed;top:55px;left:50%;transform:translateX(-50%);pointer-events:none;z-index:100000;',
+    'background:var(--bg2,#1a2230);color:var(--text,#e2e8f0);border:1px solid var(--accent,#63b3ed);',
+    'border-radius:6px;padding:5px 10px;font-size:13px;max-width:90vw;box-sizing:border-box;}',
+    '#pbgui-pending[hidden]{display:none;}',
+    '#pbgui-ai-btn[aria-busy="true"]{background:rgba(77,166,255,.22);border-color:#63b3ed;}',
 
     '#nav-spacer{flex:1;}',
 
@@ -1009,6 +1025,55 @@
   /* ════════════════════════════════════
      BUILD
      ════════════════════════════════════ */
+  // One non-interactive status for overlapping actions. Never change control
+  // permissions, focus or layout. Fast requests finish before the status paints.
+  var pendingActions = new Map();
+  var pendingStatus;
+  var pendingEpoch = 0;
+  function renderPending() {
+    if (!pendingStatus) {
+      pendingStatus = document.createElement('div');
+      pendingStatus.id = 'pbgui-pending';
+      pendingStatus.setAttribute('role', 'status');
+      document.body.appendChild(pendingStatus);
+    }
+    var label = '';
+    pendingActions.forEach(function (value) { if (value) label = value; });
+    pendingStatus.textContent = label || (pendingActions.size ? 'Loading…' : '');
+    pendingStatus.hidden = !pendingActions.size;
+  }
+  function beginPending(label, delay) {
+    var key = {};
+    var epoch = pendingEpoch;
+    function show() {
+      if (epoch !== pendingEpoch) return;
+      pendingActions.set(key, label);
+      renderPending();
+    }
+    var timer = delay ? setTimeout(show, delay) : null;
+    if (!delay) show();
+    return function () {
+      clearTimeout(timer);
+      if (pendingActions.delete(key)) renderPending();
+    };
+  }
+  function untilNavigation(done) {
+    // Release on return from history, or if a beforeunload prompt cancelled navigation.
+    var timer = setTimeout(finish, 10000);
+    function finish() {
+      clearTimeout(timer);
+      window.removeEventListener('pagehide', finish);
+      done();
+    }
+    window.addEventListener('pagehide', finish, {once:true});
+  }
+  window.PBGuiPending = {begin: beginPending, untilNavigation: untilNavigation};
+  window.addEventListener('pagehide', function () {
+    pendingEpoch++;
+    pendingActions.clear();
+    if (pendingStatus) renderPending();
+  });
+
   function injectCSS() {
     if (document.getElementById('pbgui-nav-css')) return;
     var s = document.createElement('style');
@@ -1119,6 +1184,7 @@
   var _notifyOpenRequested = false;
   var _notifyOpenGeneration = 0;
   var _notifyViewerLoad = null;
+  var _notifyPending = null;
   var _navAlerts = { items: [], history: [], summary: { new_count: 0, ack_count: 0, total_active: 0 } };
   var _alertsTimer = null;
   var _alertsRequest = null;
@@ -1349,10 +1415,13 @@
       return;
     }
     _notifyOpenRequested = true;
+    _notifyPending = beginPending('Opening notifications…', 40);
     var generation = ++_notifyOpenGeneration;
     var openingFocus = document.activeElement;
     _ensureLogViewer(function() {
       if (!_notifyOpenRequested || generation !== _notifyOpenGeneration || _notifyViewer) return;
+      _notifyPending();
+      _notifyPending = null;
       _notifyViewer = new LogViewerPanel({
         containerId: 'pbgui-notify-target',
         wsBase: _getWsBase(),
@@ -1391,6 +1460,8 @@
     var wasVisible = panel && panel.classList.contains('visible');
     var returnFocus = wasVisible && ((options && options.restoreFocus) || panel.contains(document.activeElement));
     _notifyOpenRequested = false;
+    if (_notifyPending) _notifyPending();
+    _notifyPending = null;
     ++_notifyOpenGeneration;
     if (panel) panel.classList.remove('visible');
     if (_notifyViewer) { _notifyViewer.close(); _notifyViewer = null; }
@@ -1901,7 +1972,7 @@
     'system_services':    '/api/services/main_page',
     'system_db_tools':    '/api/db-tools/main_page',
     'system_storage':     '/api/storage/main_page',
-    'help':               '/app/help.html?v=1792',
+    'help':               '/app/help.html?v=1800',
     'v7_run':             '/api/v7/main_page',
     'v7_backtest':        '/api/backtest-v7/main_page',
     'v7_optimize':        '/api/optimize-v7/main_page',
@@ -1917,6 +1988,7 @@
     'v8_optimize':        '/api/optimize-v8/main_page',
     'v8_strategy_explorer': '/api/strategy-explorer-v8/main_page',
     'v8_pareto_explorer': '/api/pareto-explorer/main_page?optimize_version=v8',
+    'v9_strategy_explorer': '/api/strategy-explorer-v9/main_page',
     'v9_pareto_explorer': '/api/pareto-explorer/main_page?optimize_version=v9'
   };
 
@@ -1955,6 +2027,7 @@
     'v8_optimize':                 '43_pbv8_optimize',
     'v8_strategy_explorer':        '00_strategy_explorer_help',
     'v8_pareto_explorer':          '37_pareto_explorer',
+    'v9_strategy_explorer':        '00_strategy_explorer_help',
     'v9_pareto_explorer':          '37_pareto_explorer'
   };
 
@@ -2103,15 +2176,20 @@
       /* Direct FastAPI page */
       if (FASTAPI_PAGES[page] && apiOrigin) {
         var faUrl = apiOrigin + FASTAPI_PAGES[page];
+        untilNavigation(beginPending('Opening page…'));
         window.location.href = faUrl;
         return;
       }
 
       console.warn('[pbgui_nav] Unknown PBGui page "' + page + '".');
       logUiNotification('Navigation unavailable - page is not registered.', 'warn');
+      showNavMessage('Navigation unavailable — page is not registered.');
+    }
+
+    function showNavMessage(message) {
       var msg = document.createElement('div');
       msg.style.cssText = 'position:fixed;top:60px;left:50%;transform:translateX(-50%);z-index:9999;background:#ef444480;color:#fff;padding:.6rem 1.2rem;border-radius:8px;font-size:.85rem;pointer-events:none;';
-      msg.textContent = 'Navigation unavailable — page is not registered.';
+      msg.textContent = message;
       document.body.appendChild(msg);
       setTimeout(function() { msg.remove(); }, 4000);
     }
@@ -2169,9 +2247,11 @@
       }
 
       guideBtn.disabled = true;
+      var guideDone = beginPending('Opening Guide…', 40);
       var script = document.createElement('script');
       script.src = _appPath('/app/js/shared_help_overlay.js?v=12');
       script.onload = function () {
+        guideDone();
         guideBtn.disabled = false;
         if (window.PBGuiSharedHelp && typeof window.PBGuiSharedHelp.open === 'function') {
           window.PBGuiSharedHelp.open(guideTopic);
@@ -2180,6 +2260,7 @@
         navTo('help');
       };
       script.onerror = function () {
+        guideDone();
         guideBtn.disabled = false;
         navTo('help');
       };
@@ -2198,92 +2279,117 @@
     scheduleAlerts();
 
     var aiBtn = document.getElementById('pbgui-ai-btn');
-    function loadAIDrawer(show) {
-      if (window.PBGuiAI && typeof window.PBGuiAI.toggle === 'function') {
-        if (show) window.PBGuiAI.toggle();
-        return;
-      }
-      if (_aiDrawerLoading) return;
-      _aiDrawerLoading = true;
+    window.PBGuiAI = window.PBGuiAI || {};
+    var aiLoad, aiOpening;
+    var aiStyles = new Set();
+    var aiScripts = new Map();
+    function addAIStyle(path) {
+      if (aiStyles.has(path)) return;
+      aiStyles.add(path);
       var link = document.createElement('link');
       link.rel = 'stylesheet';
-      link.href = _appPath('/app/css/ai_drawer.css?v=30');
+      link.href = _appPath(path);
+      link.onerror = function () { aiStyles.delete(path); link.remove(); };
       document.head.appendChild(link);
-      function loadDrawerScript() {
-        var dependencies = [
-          ['marked', '/app/vendor/marked.min.js?v=1'],
-          ['DOMPurify', '/app/vendor/purify.min.js?v=1'],
-          ['PBGuiAIMessageView', '/app/js/ai_message_view.js?v=2']
-        ];
-        var missing = dependencies.find(function (entry) {return !window[entry[0]];});
-        if (missing) {
-          if (missing[0] === 'PBGuiAIMessageView') {
-            var messageStyle = document.createElement('link'); messageStyle.rel = 'stylesheet';
-            messageStyle.href = _appPath('/app/css/ai_message_view.css?v=1'); document.head.appendChild(messageStyle);
-          }
-          var dependency = document.createElement('script'); dependency.src = _appPath(missing[1]);
-          dependency.onload = loadDrawerScript; dependency.onerror = function () {_aiDrawerLoading = false;};
-          document.head.appendChild(dependency); return;
-        }
-        if (!window.PBGuiAIResearch) {
-          var researchStyle = document.createElement('link'); researchStyle.rel = 'stylesheet';
-          researchStyle.href = _appPath('/app/css/ai_research.css?v=3'); document.head.appendChild(researchStyle);
-          var researchScript = document.createElement('script'); researchScript.src = _appPath('/app/js/ai_research.js?v=9');
-          researchScript.onload = loadDrawerScript; researchScript.onerror = function () { _aiDrawerLoading = false; };
-          document.head.appendChild(researchScript); return;
-        }
-        if (!window.PBGuiAIUsage) {
-          var usage = document.createElement('script');
-          usage.src = _appPath('/app/js/ai_usage.js?v=3');
-          usage.onload = loadDrawerScript;
-          usage.onerror = function () { _aiDrawerLoading = false; };
-          document.head.appendChild(usage);
-          return;
-        }
-        if (!window.PBGuiJevTransferPreview) {
-          var transfer = document.createElement('script');
-          transfer.src = _appPath('/app/js/jev_transfer_preview.js?v=2');
-          transfer.onload = loadDrawerScript;
-          transfer.onerror = function () { _aiDrawerLoading = false; };
-          document.head.appendChild(transfer);
-          return;
-        }
-        if (!window.PBGuiAIModelSearch) {
-          var modelSearch = document.createElement('script');
-          modelSearch.src = _appPath('/app/js/ai_model_search.js?v=15');
-          modelSearch.onload = loadDrawerScript;
-          modelSearch.onerror = function () { _aiDrawerLoading = false; };
-          document.head.appendChild(modelSearch);
-          return;
-        }
-        var script = document.createElement('script');
-        script.src = _appPath('/app/js/ai_drawer.js?v=123');
-        script.onload = function () { _aiDrawerLoading = false; if (show && window.PBGuiAI && window.PBGuiAI.open) window.PBGuiAI.open(); window.dispatchEvent(new Event('pbgui:ai-ready')); };
-        script.onerror = function () { _aiDrawerLoading = false; };
-        document.head.appendChild(script);
-      }
-      if (window.PBGuiDialogs && typeof window.PBGuiDialogs.confirm === 'function') {
-        loadDrawerScript();
-        return;
-      }
-      var dialogs = document.createElement('script');
-      dialogs.src = _appPath('/app/js/pbgui_dialogs.js?v=12');
-      dialogs.onload = loadDrawerScript;
-      dialogs.onerror = loadDrawerScript;
-      document.head.appendChild(dialogs);
     }
-    if (aiBtn) aiBtn.addEventListener('click', function () { loadAIDrawer(true); });
-    window.PBGuiAI = window.PBGuiAI || {};
-    window.PBGuiAI.ensureSelection = async function () {
-      if (!window.PBGuiAI.getSelection) {
-        await new Promise(function (resolve, reject) {
-          var timeout;
-          function ready() { clearTimeout(timeout); window.removeEventListener('pbgui:ai-ready', ready); resolve(); }
-          window.addEventListener('pbgui:ai-ready', ready);
-          timeout = setTimeout(function () { window.removeEventListener('pbgui:ai-ready', ready); reject(new Error('PBGui AI could not be loaded.')); }, 15000);
-          loadAIDrawer(false);
-        });
+
+    function loadAIDrawer() {
+      if (aiLoad) return aiLoad;
+      // Fetch in parallel, execute in dependency order. Never execute the
+      // drawer after a required script failed or omitted its expected export.
+      var deps = [
+        ['PBGuiDialogs', '/app/js/pbgui_dialogs.js?v=12'],
+        ['marked', '/app/vendor/marked.min.js?v=1'],
+        ['DOMPurify', '/app/vendor/purify.min.js?v=1'],
+        ['PBGuiAIMessageView', '/app/js/ai_message_view.js?v=2'],
+        ['PBGuiAIResearch', '/app/js/ai_research.js?v=9'],
+        ['PBGuiAIUsage', '/app/js/ai_usage.js?v=3'],
+        ['PBGuiJevTransferPreview', '/app/js/jev_transfer_preview.js?v=2'],
+        ['PBGuiAIModelSearch', '/app/js/ai_model_search.js?v=15'],
+        ['PBGuiAI', '/app/js/ai_drawer.js?v=125']
+      ];
+      function ready(name) {
+        if (name === 'PBGuiAI') return typeof window.PBGuiAI.open === 'function' &&
+          typeof window.PBGuiAI.getSelection === 'function';
+        if (name === 'PBGuiDialogs') return typeof window.PBGuiDialogs?.confirm === 'function';
+        return !!window[name];
       }
+      if (ready('PBGuiAI')) return Promise.resolve();
+      addAIStyle('/app/css/ai_drawer.css?v=31');
+      if (!window.PBGuiAIMessageView) addAIStyle('/app/css/ai_message_view.css?v=1');
+      if (!window.PBGuiAIResearch) addAIStyle('/app/css/ai_research.css?v=3');
+      var missing = deps.filter(function (entry) { return !ready(entry[0]); });
+      var hints = missing.slice(1).map(function (entry) {
+        var link = document.createElement('link');
+        link.rel = 'preload';
+        link.as = 'script';
+        link.href = _appPath(entry[1]);
+        document.head.appendChild(link);
+        return link;
+      });
+      aiLoad = new Promise(function (resolve, reject) {
+        var script;
+        var timeout = setTimeout(fail, 15000);
+        function fail() {
+          clearTimeout(timeout);
+          // Removing a script cannot stop an in-flight download executing.
+          // Detach this attempt, but let the next click join the same download.
+          script.onload = script.onerror = null;
+          reject(new Error('PBGui AI could not be loaded. Click AI to retry.'));
+        }
+        function next() {
+          if (!missing.length) {
+            clearTimeout(timeout);
+            resolve();
+            return;
+          }
+          var entry = missing.shift();
+          var path = entry[1];
+          var loading = aiScripts.get(path);
+          script = loading || document.createElement('script');
+          if (!loading) {
+            aiScripts.set(path, script);
+            script.src = _appPath(path);
+            script.addEventListener('load', function () { aiScripts.delete(path); }, {once:true});
+            script.addEventListener('error', function () { aiScripts.delete(path); }, {once:true});
+          }
+          script.onload = script.onerror = function () {
+            script.onload = script.onerror = null;
+            if (!ready(entry[0])) {
+              script.remove();
+              if (entry[0] !== 'PBGuiDialogs') return fail();
+            }
+            next();
+          };
+          if (!loading) document.head.appendChild(script);
+        }
+        next();
+      }).finally(function () {
+        hints.forEach(function (link) { link.remove(); });
+        aiLoad = null;
+      }).then(function () { window.dispatchEvent(new Event('pbgui:ai-ready')); });
+      return aiLoad;
+    }
+    if (aiBtn) aiBtn.addEventListener('click', async function () {
+      if (aiOpening) return;
+      if (typeof window.PBGuiAI.toggle === 'function') return window.PBGuiAI.toggle();
+      aiOpening = true;
+      aiBtn.setAttribute('aria-busy', 'true');
+      var done = beginPending('Opening AI…');
+      try {
+        await loadAIDrawer();
+        window.PBGuiAI.open();
+      } catch (error) {
+        console.error('AI drawer opening failed', error);
+        showNavMessage('PBGui AI could not be opened. Click AI to retry.');
+      } finally {
+        aiOpening = false;
+        aiBtn.setAttribute('aria-busy', 'false');
+        done();
+      }
+    });
+    window.PBGuiAI.ensureSelection = async function () {
+      if (!window.PBGuiAI.getSelection) await loadAIDrawer();
       return window.PBGuiAI.getSelection();
     };
     var pendingAIAction = new URL(window.location.href).searchParams.get('pbgui_ai_action') === '1';
@@ -2820,9 +2926,26 @@
 
   /* Global 401 interceptor — confirm the session token is actually invalid before
      redirecting, so one transient background 401 does not drop the whole page. */
+  // Match only requests started during a trusted user action's dispatch. A timer,
+  // socket update or poll running later has eventPhase NONE, even in the
+  // same turn. Multi-step workflows use beginPending explicitly.
+  var dispatchAction;
+  function trackAction(event) {
+    if (!event.isTrusted) return;
+    dispatchAction = event;
+    setTimeout(function () { if (dispatchAction === event) dispatchAction = null; }, 0);
+  }
+  ['click', 'change', 'submit'].forEach(function (type) {
+    window.addEventListener(type, trackAction, true);
+  });
   var _origFetch = window.fetch;
   window.fetch = function () {
-    return _origFetch.apply(this, arguments).then(function (response) {
+    var request = _origFetch.apply(this, arguments);
+    if (dispatchAction && dispatchAction.eventPhase !== 0) {
+      var done = beginPending('', 40);
+      request.then(done, done);
+    }
+    return request.then(function (response) {
       if (response.status === 401) {
         confirmTokenStillValid();
       }

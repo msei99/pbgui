@@ -428,10 +428,16 @@ resolve({ok:true,status:200,json:async()=>({name:'alice_v8'})});await first;asse
 @pytest.mark.parametrize('first',['runSimulation','runCompare'])
 def test_simulation_and_compare_mutual_exclusion(first):
     """Neither execution can start while the other owns the shared action guard."""
-    code=function('v7_strategy_explorer.html','runSimulation')+function('v7_strategy_explorer.html','runCompare')
+    code = ''.join(function('v7_strategy_explorer.html', name) for name in (
+        'replayReady', 'replayBlocked', 'updateReplayButtons', 'invalidateSimulationRequest',
+        'runSimulation', 'runCompare',
+    ))
     execute(code+f'const first={json.dumps(first)};'+r'''
 const assert=browserAssert;let simulationActionBusy=false,simulationRequestGeneration=0,compareRequestGeneration=0,simulationProgressId='',compareProgressId='',reject,requests=0;
-const state={config:{},simulations:{}},nodes={},document={getElementById:id=>nodes[id]||(nodes[id]={disabled:false})},window={crypto:{randomUUID:()=> 'id'}};
+const IS_NATIVE=false,rawConfigDirty=false,configRevision=1;
+const state={config:{},simulations:{},snapshotRevision:1},nodes={},window={crypto:{randomUUID:()=> 'id'}};
+const document={getElementById:id=>nodes[id]||(nodes[id]={disabled:false,classList:{remove(){}},reportValidity:()=>true})};
+function updateMovieButtons(){}
 function stopSimulationProgressPolling(){}function stopCompareProgressPolling(){}function simulationOptions(){return {};}function compareOptions(){return {};}
 function esc(value){return value;}function updateSimulationButtons(){}function setMessages(){}function setSimulationProgress(){}function setCompareProgress(){}function startSimulationProgressPolling(){}function startCompareProgressPolling(){}
 const apiFetch=()=>{requests++;return new Promise((res,rej)=>reject=rej);};

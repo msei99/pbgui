@@ -362,6 +362,14 @@ def _restart(queue, lease, active):
                      hours=min(hours, settings['hours']), budget=min(budget, settings['budget']),
                      convergence=snapshot['convergence'], credential_generation=snapshot['credential_generation'],
                      queue_pause_generation=snapshot['queue_pause_generation'])
+        # The remaining time and spend are already capped above. A replacement
+        # must also respect any stricter per-job hourly price on the failed lease.
+        previous = source.get('approved_start') or {}
+        if 'max_price' in previous.get('rental_defaults', {}):
+            from vast_queue import validated_job_authorization
+            validated_job_authorization(previous)
+            scope['rental_defaults'] = {'max_price': settings['max_price']}
+            scope['settings'] = {**settings, 'max_price': min(settings['max_price'], previous['settings']['max_price'])}
         store.update(lease, offline_successor=child['id'], offline_scope=scope)
         check_job_rental_settings(queue, scope)
         store.update(child['id'], approved_start=scope, start_dispatch='waiting_capacity')

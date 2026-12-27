@@ -263,3 +263,35 @@ def test_job_status_joins_actual_worker_even_before_child_is_assigned(approved_q
     assert status['worker_rental_state'] == 'creation_pending'
     assert status['execution_phase'] == expected
     assert status['optimizer_running'] is (job_phase == 'running')
+
+
+@pytest.mark.parametrize('change', ['none', 'too_expensive', 'changed_default', 'pool_override'])
+def test_job_limits_still_checked_at_rental_boundary(approved_queue, change):
+    """Use the real reservation and cost guard with every provider and service mocked."""
+    queue, calls, settings, offer = approved_queue
+    scope = approval(queue, 50)
+    scope['rental_defaults'] = {key: settings[key] for key in ('hours', 'budget', 'max_price')}
+    scope.update(hours=5, budget=2)
+    scope['settings'].update(hours=5, budget=2, max_price=.2)
+    if change == 'changed_default':
+        queue.update(gpu_preferences={**settings, 'hours': 12})
+    if change == 'pool_override':
+        scope['rental_defaults']['max_rentals'] = 2
+        scope['settings']['max_rentals'] = 10
+    before = queue.read()
+    if change == 'too_expensive':
+        offer['price_hour_usd'] = .21
+    if change == 'none':
+        worker = single.submit_authorized(queue, scope)
+        assert worker['budget_usd'] == 2
+        assert worker['deadline'] - worker['started_at'] == 5 * 3600
+    elif change == 'too_expensive':
+        worker = single.submit_authorized(queue, scope)
+        assert worker['execution_phase'] == 'blocked' and worker['rental_state'] == 'none'
+        assert 'differ from single-job approval' in queue.store.read(scope['job_id'])['start_error']
+        assert calls == ['scheduler', 'offer']
+    else:
+        with pytest.raises(VastError):
+            single.submit_authorized(queue, scope)
+        assert not any(isinstance(call, tuple) and call[0] == 'service' for call in calls)
+    assert queue.read() == before

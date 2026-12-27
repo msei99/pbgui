@@ -6,7 +6,8 @@
 #results-advanced-filters [hidden] { display:none; }
 #results-toolbar > .sb-input { min-width:0; flex:0 1 200px; }
 #results-toolbar > #results-version-filter { flex-basis:90px; }
-#results-toolbar .act-btn { white-space:nowrap; }
+/* Container breakpoints change button padding. Keep click targets in place. */
+#results-toolbar .act-btn { white-space:nowrap; transition-property:color, background-color, border-color; }
 #results-toolbar .result-filter-toggle {
   height:var(--input-h); font-size:var(--fs-sm); padding-inline:10px; background:var(--bg2);
 }
@@ -40,6 +41,11 @@
 #results-toolbar .result-filter-panel .sb-input {
   width:auto; flex:0 1 auto; min-width:0; max-width:100%; background:var(--bg);
 }
+#results-coins-filter { width:220px; min-width:0; max-width:100%; background:var(--bg); }
+#results-coins-filter .ms-input { min-width:50px; max-width:100%; }
+#results-coins-filter .ms-tag, #results-coins-filter .ms-option { white-space:normal; overflow-wrap:anywhere; }
+#results-coins-filter .ms-tag { max-width:100%; }
+#results-filters-panel:has(#results-coins-filter .ms-dropdown.open) { overflow:visible; max-height:none; }
 .result-metric-filter { display:flex; align-items:center; gap:4px; max-width:100%; min-width:0; }
 #results-toolbar .result-metric-filter .result-metric-key { width:175px; }
 #results-toolbar .result-metric-filter input { width:100px; }

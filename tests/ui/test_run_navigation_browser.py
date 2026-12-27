@@ -559,3 +559,69 @@ def test_run_ai_migration(run_browser, version, target):
                              focus_days=60,instructions='')]
     assert 'gui-442-live' not in page.evaluate('window.sentMigration')
     assert not run_browser.errors
+
+
+def test_ai_migration_opens_before_model_lookup_and_keeps_edits(run_browser):
+    """The PB7 row opens the interactive form in the click task, even with a stalled model."""
+    page = run_browser.page
+    open_run(run_browser, 'v7')
+    page.evaluate("""() => {
+        window.PBGuiAI.ensureSelection = () => new Promise(resolve => { window.finishModel = resolve; });
+        document.addEventListener('click', () => { window.clickStart = performance.now(); }, {capture:true, once:true});
+        window.addEventListener('click', () => {
+            const target = document.querySelector('dialog.ai-migration[open] select[name=target]');
+            if (target && target === document.activeElement && target.getBoundingClientRect().width)
+                window.formReadyMs = performance.now() - window.clickStart;
+        }, {once:true});
+    }""")
+    trigger = page.locator('[data-ai-migration="gui-442-live"]')
+    trigger.click()
+    assert page.evaluate('window.formReadyMs ?? 10000') < 100
+    dialog = page.locator('dialog.ai-migration')
+    review = dialog.locator('button[type=submit]')
+    expect(review).to_be_disabled()
+    page.wait_for_function("typeof window.finishModel === 'function'")
+    dialog.locator('select[name=target]').select_option('v9')
+    dialog.locator('[data-exchange=bybit]').click()
+    dialog.locator('input[name=limit]').fill('7')
+    dialog.locator('input[name=save]').fill('2')
+    dialog.locator('textarea').fill('Keep this draft')
+    page.evaluate("document.querySelector('dialog.ai-migration form').requestSubmit()")
+    expect(dialog).to_be_visible()
+    page.evaluate("window.finishModel({provider:'claude-code', model:'fixture'})")
+    expect(review).to_be_enabled()
+    expect(dialog.locator('.model')).to_contain_text('fixture')
+    expect(dialog.locator('.description')).to_contain_text('8 local backtests')
+    expect(dialog.locator('input[name=save]')).to_have_value('2')
+    expect(dialog.locator('textarea')).to_have_value('Keep this draft')
+    expect(dialog.locator('textarea')).to_be_focused()
+    assert dialog.locator('[data-exchange=bybit]').get_attribute('aria-pressed') == 'true'
+    page.keyboard.press('Escape')
+    expect(trigger).to_be_focused()
+    assert not run_browser.errors and not run_browser.writes
+
+
+def test_ai_migration_cancel_ignores_late_model_and_handles_failure(run_browser):
+    """Closing an in-flight dialog releases it and keeps late responses out of the next one."""
+    page = run_browser.page
+    open_run(run_browser, 'v7')
+    page.evaluate("""() => {
+        window.lookups = [];
+        PBGuiAI.ensureSelection = () => new Promise((resolve, reject) => lookups.push({resolve, reject}));
+    }""")
+    page.locator('[data-ai-migration="gui-442-live"]').click()
+    page.wait_for_function('lookups.length === 1')
+    dialog = page.locator('dialog.ai-migration')
+    dialog.locator('.actions button[type=button]').click()
+    expect(dialog).to_have_count(0)
+    page.locator('[data-ai-migration="gui-442-a"]').click()
+    page.wait_for_function('lookups.length === 2')
+    page.evaluate("lookups[0].resolve({provider:'claude-code',model:'stale'})")
+    expect(dialog.locator('.source')).to_contain_text('gui-442-a')
+    expect(dialog.locator('.model')).to_contain_text('Checking')
+    page.evaluate("lookups[1].reject(Error('Choose an AI model.'))")
+    expect(dialog.locator('.model')).to_have_text('Choose an AI model.')
+    expect(dialog.locator('button[type=submit]')).to_be_disabled()
+    page.keyboard.press('Escape')
+    expect(dialog).to_have_count(0)
+    assert not run_browser.errors and not run_browser.writes

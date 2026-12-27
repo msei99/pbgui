@@ -18,6 +18,20 @@ from vast_jobs import JobStore, IMAGE, PROJECT, REVISION, TERMINAL, IncompleteJo
 from vast_provider import VastError, positive_id, gpu_name_matches, number
 
 SERVICE = "VastRunner"
+JOB_RENTAL_LIMITS = ('hours', 'budget', 'max_price')
+
+
+def job_rental_settings(runtime: str, saved: dict, overrides: dict) -> dict:
+    """Apply only numeric job limits, keeping account, GPU and pool policy immutable."""
+    from api.vast import rental_preferences_for
+    if (not isinstance(overrides, dict) or any(
+            key not in JOB_RENTAL_LIMITS or type(value) not in (int, float) or number(value) is None
+            for key, value in overrides.items())):
+        raise VastError('Only numeric hours, budget and max_price may be overridden for one job', 422)
+    try:
+        return rental_preferences_for(runtime).model_validate({**saved, **overrides}).model_dump()
+    except ValueError:
+        raise VastError('Invalid job rental limits. Check the worker duration, USD budget and hourly price.', 422) from None
 
 
 def single_job_worker_id(authorization_id: str) -> str:
@@ -29,8 +43,15 @@ def validated_job_authorization(value: dict) -> dict:
     """Fail closed on malformed persisted single-optimizer rental consent."""
     from optimize_convergence import validate_config
     required = {'id', 'job_id', 'hours', 'budget', 'convergence', 'settings', 'credential_generation'}
-    if not isinstance(value, dict) or set(value) not in (required, required | {'queue_pause_generation'}):
+    current = required | {'queue_pause_generation'}
+    if not isinstance(value, dict) or set(value) not in (required, current, current | {'rental_defaults'}):
         raise VastError('Invalid single-job rental authorization', 422)
+    if 'rental_defaults' in value:
+        defaults = value['rental_defaults']
+        if (not isinstance(defaults, dict) or not defaults or not isinstance(value['settings'], dict)
+                or any(key not in JOB_RENTAL_LIMITS or type(old) not in (int, float)
+                       or number(old) is None or key not in value['settings'] for key, old in defaults.items())):
+            raise VastError('Invalid single-job rental defaults', 422)
     if 'queue_pause_generation' in value:
         queue_pause_generation(value)
     job_id(value['id'])
@@ -67,6 +88,13 @@ def check_job_rental_settings(queue, scope: dict) -> None:
             **cloud_preferences(state, runtime)}).model_dump()
     except ValueError:
         raise VastError('Vast rental settings changed after approval', 409) from None
+    if 'rental_defaults' in scope:
+        # Recheck even overridden defaults. A later preference edit invalidates pending consent.
+        validated_job_authorization(scope)
+        defaults = scope['rental_defaults']
+        if any(settings[key] != old for key, old in defaults.items()):
+            raise VastError('Vast rental settings changed after approval', 409)
+        settings = job_rental_settings(runtime, settings, {key: scope['settings'][key] for key in defaults})
     if row.get('offline_parent'):
         from vast_offline import check_successor
         check_successor(queue, row, scope)

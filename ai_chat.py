@@ -35,7 +35,8 @@ from ai_capabilities import (
     get_ai_capability_service,
     shutdown as capability_shutdown,
 )
-from ai_result_filters import validate_filter_receipt
+from ai_result_filters import RESULT_ACTIONS, validate_filter_receipt
+import ai_strategy_explorer as explorer_ai
 from ai_chat_images import ChatImageStore
 from file_lock import advisory_file_lock
 from logging_helpers import human_log as _log
@@ -158,6 +159,7 @@ _CAPABILITY_ACTIVITY = {
     "select_pareto_candidates": "Selecting Pareto candidates in PBGui",
     "select_backtest_results": "Opening selected Backtest results in Compare",
     "perform_page_action": "Controlling the current PBGui page",
+    **dict.fromkeys(explorer_ai.TOOLS, "Working in Strategy Explorer"),
     "list_dashboard_templates": "Listing dashboard templates",
     "get_live_daily_income": "Reading realized dashboard income",
     "get_dashboard_layout": "Reading dashboard layout",
@@ -202,6 +204,7 @@ _CAPABILITY_RESULT_ACTIVITY = {
     "select_pareto_candidates": "Pareto selection sent to the open PBGui page",
     "select_backtest_results": "Backtest result comparison sent to the open PBGui page",
     "perform_page_action": "Page action sent to the open PBGui page",
+    **dict.fromkeys(explorer_ai.TOOLS, "Strategy Explorer response received"),
     "list_dashboard_templates": "Dashboard templates loaded; model is processing results",
     "get_live_daily_income": "Realized dashboard income loaded",
     "get_dashboard_layout": "Dashboard layout loaded; model is processing results",
@@ -1508,6 +1511,7 @@ class Conversation:
     reasoning_summary: str = ""
     activity_history: list[dict[str, Any]] = field(default_factory=list)
     ui_actions: list[dict[str, Any]] = field(default_factory=list)
+    optimizer_followup_available: bool = False  # Current interactive turn only.
     job_watches: dict = field(default_factory=dict)
     watched_proposals: list[str] = field(default_factory=list)
     research_items: list[dict[str, Any]] = field(default_factory=list)
@@ -2127,6 +2131,7 @@ class AIChatService:
             self.active_tasks[conversation.id] = task
             await self._set_activity(owner, conversation.id, "Contacting the selected model")
         async with conversation.lock:
+            conversation.optimizer_followup_available = False
             self.jev_user_requests[conversation.id] = "" if pending_user and pending_user.get("hidden") else clean_message
             runtime: CodexRuntime | None = None
             started = time.monotonic()
@@ -2336,6 +2341,24 @@ class AIChatService:
                 )
                 if proposals is None:
                     proposals = await self.capabilities.list_proposals(owner, conversation.id)
+                if (conversation.optimizer_followup_available and not proposals
+                        and not (pending_user and pending_user.get("hidden"))
+                        and not any(item.get("type") == "chat.quick_replies" for item in conversation.ui_actions)):
+                    # A provider may finish with prose alone. Give the user a way to
+                    # request the review without synthesizing settings or consent.
+                    await self._capture_ui_action(owner, conversation.id, AICapabilityService._present_user_choices({
+                        "question": "PB9 optimizer · Next run",
+                        "choices": [
+                            {"label": "Prepare config for review",
+                             "value": "Prepare a new PB9 optimizer config for the diagnosed run with evidence-based "
+                                      "limit changes. Show the save-only review now. Preserve training, holdout and "
+                                      "risk constraints. No stop, launch or rental. Reply in our previous language."},
+                            {"label": "Compare limits first",
+                             "value": "Compare limit combinations on the diagnosed run before drafting anything. "
+                                      "Show observed candidate counts. Reply in our previous language."},
+                            {"label": "Analysis only", "value": "Keep the analysis only. No proposal or changes."},
+                        ],
+                    }), optional_suggestion=True)
                 return {
                     "conversation_id": conversation.id,
                     "reply": reply,
@@ -2346,6 +2369,7 @@ class AIChatService:
             except AIChatError:
                 raise
             finally:
+                conversation.optimizer_followup_available = False
                 self.jev_user_requests.pop(conversation.id, None)
                 self.active_tasks.pop(conversation.id, None)
                 self.claude_live.pop(conversation.id, None)
@@ -2453,6 +2477,11 @@ class AIChatService:
             if len(action_id) != 32 or any(char not in "0123456789abcdef" for char in action_id):
                 continue
             if not isinstance(item.get("target"), dict) or not isinstance(item.get("payload"), dict):
+                continue
+            if (str(item["payload"].get("action")) in explorer_ai.TOOLS
+                    or (isinstance(item["payload"].get("entity"), dict)
+                        and item["payload"]["entity"].get("kind") == "strategy_explorer")):
+                # An Explorer command belongs to a single live tab and waiting turn.
                 continue
             try:
                 if len(json.dumps(item, allow_nan=False).encode("utf-8")) > 32 * 1024:
@@ -2752,7 +2781,8 @@ class AIChatService:
         return snapshot
 
     async def acknowledge_ui_action(
-        self, owner: str, conversation_id: str, action_id: str, context: dict[str, Any] | None = None
+        self, owner: str, conversation_id: str, action_id: str, context: dict[str, Any] | None = None,
+        explorer_result: dict[str, Any] | None = None,
     ) -> None:
         """Remove one browser action only after an allowlisted page handled it."""
         if len(action_id) != 32 or any(char not in "0123456789abcdef" for char in action_id):
@@ -2763,18 +2793,35 @@ class AIChatService:
             if len(retained) == len(conversation.ui_actions):
                 raise AIChatError("UI action not found")
             action = next(item for item in conversation.ui_actions if item.get("action_id") == action_id)
+            validated = self._validate_page_context(context) if context is not None else {}
+            payload = action.get("payload", {})
+            if str(payload.get("action")) in explorer_ai.TOOLS:
+                if validated.get("page_key") != action["target"]["page_key"]:
+                    raise AIChatError("Wrong Explorer page")
+                try:
+                    binding = explorer_ai.bind(payload["action"], {}, validated)
+                    if binding["instance"].rsplit("_", 1)[0] != payload["entity"]["name"].rsplit("_", 1)[0]:
+                        raise ValueError("Wrong Explorer tab")
+                    action["explorer_result"] = explorer_ai.validate_receipt(explorer_result, payload)
+                except (TypeError, ValueError) as exc:
+                    raise AIChatError("Invalid Explorer acknowledgement") from exc
+            elif explorer_result is not None:
+                raise AIChatError("Unexpected Explorer acknowledgement")
             if context is not None:
-                conversation.context = self._validate_page_context(context)
+                conversation.context = validated
             # The waiting tool owns this same in-memory record; it is removed
             # from persisted actions before the acknowledgement is committed.
             action["acknowledged"] = True
-            action["page_context"] = copy.deepcopy(conversation.context)
+            # A prior turn's counts cannot confirm a new browser selection.
+            missing_receipt = context is None and action.get("payload", {}).get("action") == "select_liquidated_results"
+            action["page_context"] = {} if missing_receipt else copy.deepcopy(conversation.context)
             conversation.ui_actions = retained
             conversation.revision += 1
             self._persist_conversation(conversation)
 
     async def _capture_ui_action(
-        self, owner: str, conversation_id: str, result: object, *, wait_for_browser: bool = False
+        self, owner: str, conversation_id: str, result: object, *, wait_for_browser: bool = False,
+        optional_suggestion: bool = False,
     ) -> None:
         """Persist one typed browser action emitted by a trusted capability handler."""
         if self.analysis_policy.analysis_only(owner, conversation_id):
@@ -2794,7 +2841,7 @@ class AIChatService:
         encoded = json.dumps(action, allow_nan=False, separators=(",", ":")).encode("utf-8")
         if len(encoded) > 32 * 1024:
             raise AIChatError("PBGui UI action is too large")
-        if action["type"] == "chat.quick_replies":
+        if action["type"] == "chat.quick_replies" and not optional_suggestion:
             reject = getattr(self.capabilities, "reject_conversation", None)
             if reject is not None:
                 await reject(owner, conversation_id)
@@ -2816,23 +2863,60 @@ class AIChatService:
 
         if wait_for_browser and action["type"] == "page.perform_action":
             await self._set_activity(owner, conversation_id, "Waiting for the browser to finish the page action")
-            deadline = time.monotonic() + _BROWSER_ACTION_WAIT_SECONDS
-            while not record.get("acknowledged") and time.monotonic() < deadline:
-                await asyncio.sleep(0.05)
+            explorer = payload.get("action") in explorer_ai.TOOLS
+            wait_seconds = _BROWSER_ACTION_WAIT_SECONDS
+            if explorer and payload["action"] != "inspect_strategy_explorer":
+                wait_seconds = 900 if payload["action"] == "strategy_explorer_movie" else 360
+            deadline = time.monotonic() + wait_seconds
+            try:
+                while not record.get("acknowledged") and time.monotonic() < deadline:
+                    await asyncio.sleep(0.05 if not explorer else 0.15)
+            finally:
+                if explorer and not record.get("acknowledged"):
+                    async with self.state_lock:
+                        if record in conversation.ui_actions:
+                            conversation.ui_actions.remove(record)
+                            conversation.revision += 1
+                            self._persist_conversation(conversation)
+            if explorer:
+                result.pop("ui_action", None)
+                receipt = record.get("explorer_result")
+                if not receipt:
+                    result.update(status="browser_unconfirmed", instruction="No Explorer confirmation. Do not assume success or retry automatically.")
+                else:
+                    result.update(status="browser_acknowledged" if receipt["ok"] else "browser_failed",
+                                  explorer=receipt, instruction="Use only this bounded Explorer evidence. A failed or partial result cannot confirm a complete run.")
+                return
             if record.get("acknowledged"):
                 result["status"] = "browser_acknowledged"
                 completed = record["page_context"]
                 payload = action.get('payload', {})
-                if (payload.get('action') in {'set_result_filters', 'read_result_filters'}
+                if (completed.get('page_key') in {'v8_optimize', 'v9_optimize'}
+                        and completed.get('section') == 'paretos'
+                        and len(completed.get('controls') or []) > 24):
+                    # Keep the full browser state for subsequent actions. A tool receipt only
+                    # needs the selection, the activated control and the validation controls.
+                    target = (payload.get('entity') or {}).get('name')
+                    relevant = [control for control in completed['controls']
+                                if target in (control.get('id'), control.get('name'))
+                                or re.search(r'validation|holdout|timerange', control.get('label', ''), re.I)]
+                    completed = {**completed, 'controls': relevant[:24], 'controls_truncated': True}
+                if (payload.get('action') in RESULT_ACTIONS
                         and payload.get('entity') == {'kind': 'backtest_results', 'name': 'results'}):
-                    # Only this semantic action needs a compact receipt, not
-                    # the full dropdown catalogue from a large Results table.
+                    # Omit the full dropdown catalogue from large Results tables.
                     completed = {key: completed[key] for key in ('page_key', 'section', 'result_filters') if key in completed}
                     if (completed.get('page_key') != action.get('target', {}).get('page_key')
                             or completed.get('section') != 'results' or 'result_filters' not in completed):
                         result['status'] = 'browser_unconfirmed'
-                        result['instruction'] = 'The browser receipt no longer identifies Backtest Results. Do not claim the requested filters were applied.'
+                        result['instruction'] = 'The browser receipt no longer identifies Backtest Results. Do not claim the requested Results action succeeded.'
                         return
+                    if payload['action'] == 'select_liquidated_results':
+                        counts = completed['result_filters']
+                        if (counts['loading'] or counts['error'] or 'selected' not in counts
+                                or not counts['selected'] == counts['liquidated'] == counts['selected_liquidated']):
+                            result['status'] = 'browser_unconfirmed'
+                            result['instruction'] = 'Selection not confirmed. Do not claim success or act on these rows.'
+                            return
                 result["page_context"] = copy.deepcopy(completed)
                 result["instruction"] = "The browser completed this action. Use this updated untrusted page context for the next control; the original turn context may be stale."
             else:
@@ -4472,7 +4556,12 @@ class AIChatService:
             conversation = self._owned_conversation(owner, conversation_id)
             context = copy.deepcopy(conversation.context)
         args = AICapabilityService.page_arguments(tool, arguments, context)
-        return await self.capabilities.dispatch(owner, conversation_id, tool, args)
+        result = await self.capabilities.dispatch(owner, conversation_id, tool, args)
+        if (tool in {"get_optimizer_run_analysis", "get_vast_optimizer_job"}
+                and args.get("diagnose") is True and result.get("version") == "v9"
+                and (result.get("diagnostics") or {}).get("next_run")):
+            conversation.optimizer_followup_available = True
+        return result
 
     def _capability_activity(self, name, arguments, *, result=None, done=False):
         """Describe server-known operations without exposing arbitrary tool arguments or output."""
@@ -4516,7 +4605,7 @@ class AIChatService:
             )
         except (TypeError, ValueError) as exc:
             raise AIChatError("OpenCode agent returned invalid capability arguments") from exc
-        if request_key in seen_requests:
+        if name not in explorer_ai.TOOLS and request_key in seen_requests:
             return seen_requests[request_key]
         await self._set_activity(
             owner,
@@ -5092,7 +5181,7 @@ class AIChatService:
             reserve = len(json.dumps(body, ensure_ascii=False, allow_nan=False).encode("utf-8")) + 1024
             if direct and protocol == "chat":
                 from ai_deepseek import input_reserve
-                reserve = input_reserve(body) if limits["provider"] == "deepseek" else input_reserve(body, IMAGE_TOKEN_RESERVE)
+                reserve = input_reserve(body, estimate_catalog=True) if limits["provider"] == "deepseek" else input_reserve(body, IMAGE_TOKEN_RESERVE)
             budget = min(budget, context - reserve)
         thinking = body.get("thinking") or {}
         thinking_budget = thinking.get("budget_tokens", 0)
@@ -5637,7 +5726,7 @@ class AIChatService:
                 separators=(",", ":"),
             )
             return {"contentItems": [{"type": "inputText", "text": text}], "success": False}
-        cached = None if tool in {'get_vast_preferences', 'get_vast_host_action_status', 'propose_vast_host_block'} else runtime.active_tool_cache.get(signature)
+        cached = None if tool in explorer_ai.TOOLS or tool in {'get_vast_preferences', 'get_vast_host_action_status', 'propose_vast_host_block'} else runtime.active_tool_cache.get(signature)
         if cached is not None:
             runtime.active_tool_no_progress_calls += 1
             if (

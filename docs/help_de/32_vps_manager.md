@@ -33,9 +33,10 @@ Update dem aktuellen offiziellen Master. Für die Rückkehr zum geprüften Quell
 Recommended wählen und installieren. Auch Rollbacks prüfen Live-Configs und passende
 Binär-Wheels. Inkompatible aktivierte/laufende Configs müssen vorher geprüft werden.
 
-Eigene Versionen dienen lokalen Jobs. Vast verlangt den zum veröffentlichten
-unveränderlichen Worker passenden Quellstand und das passende Schema. Abweichungen
-blockieren die Jobvorbereitung vor einer GPU-Miete. Bestehende Mieten behalten ihr
+Vast prüft vor jeder Miete den lokalen PB9-Quellstand und das Schema. Der offizielle
+Worker `ec674b995` akzeptiert zur Datenvorbereitung auch den lokalen Commit
+`282b0a2d8`. Dessen Bybit-Korrektur für das Coin-Alter gilt nur lokal. Andere
+Abweichungen blockieren die Jobvorbereitung. Bestehende Mieten behalten ihr
 Image. Formular, Host und genaue Ansicht bleiben nach Browser-Neuladen erhalten;
 Live-Updates überschreiben keine Eingaben. Offizielle Tags werden nur bei Verwendung
 dieser Ansicht geladen. Andere Hosts bleiben unverändert.
@@ -449,8 +450,8 @@ Diese Pfade dürfen PBGui, PB7 und PB8 weder teilen noch überlappen. Der lokale
 eigenständige Installer erhält konfigurierte absolute PB9-Pfade. Standard-Installation
 und Updates verwenden den geprüften offiziellen Commit aus `pb9_ref.txt`, passend
 zum Vast-Worker dieses Releases. Eine ausdrücklich gewählte andere Branch-Version
-bleibt für lokale Tests möglich; Vast lehnt abweichende Quellen/Schemas vor dem
-Einreihen ab. Ein temporärer lokaler PR-Stand wird nicht automatisch beibehalten. Vor Checkout und Stoppen verwalteter PB9-Bots
+bleibt für lokale Tests möglich. Die Vast-Prüfung ist oben unter **PB9 Versions**
+beschrieben. Ein temporärer lokaler PR-Stand wird nicht automatisch beibehalten. Vor Checkout und Stoppen verwalteter PB9-Bots
 muss der ausgewählte Commit ein v9-Konfigurationsschema besitzen. PB7/PB8-Bots
 werden von diesem Stoppen nicht ausgewählt.
 
@@ -470,6 +471,6 @@ Der gemeinsame Kopfbereich für lokalen Master und entfernte Hosts enthält eine
 
 VPS Host Logs behalten beim Browser-Neuladen den Host und das über eine Bot-Zeile geöffnete Log bei, einschließlich seiner PB7/PB8/PB9-Generation.
 
-PB9 wird bei Standard-Installation und Update auf den geprüften Commit aus `pb9_ref.txt` gesetzt, passend zum veröffentlichten Vast-Worker dieses PBGui-Releases. Ein beweglicher v9-HEAD wird dabei nicht verwendet. Eine ausdrücklich gewählte Branch-Version bleibt für lokale Tests möglich; Vast prüft vor dem Einreihen die genaue Quellen- und Schemaübereinstimmung.
+PB9 verwendet bei der Standardinstallation den geprüften Commit aus `pb9_ref.txt`, passend zum veröffentlichten Vast-Worker dieses PBGui-Releases. Eine eigene Versionsauswahl und die Prüfung vor dem Einreihen sind oben unter **PB9 Versions** beschrieben.
 
 Ein Klick auf den Namen eines PB9-Bots öffnet dessen natives PB9-Log. Die gewählte Laufzeit bleibt auch bei gleichen Namen von PB7/PB8 getrennt.

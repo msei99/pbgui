@@ -144,6 +144,7 @@ from api.pb7_ohlcv_tools import startup as ohlcv_preload_startup
 from api.strategy_explorer import router as strategy_explorer_router
 from api.strategy_explorer_v8 import (
     router as strategy_explorer_v8_router,
+    use_pb9 as strategy_explorer_pb9,
     shutdown as strategy_explorer_v8_shutdown,
     startup as strategy_explorer_v8_startup,
 )
@@ -1307,6 +1308,8 @@ app.include_router(vast_router, prefix="/api/vast", tags=["vast"])
 app.include_router(pareto_explorer_router, prefix="/api/pareto-explorer", tags=["pareto-explorer"])
 app.include_router(strategy_explorer_router, prefix="/api/strategy-explorer", tags=["strategy-explorer"])
 app.include_router(strategy_explorer_v8_router, prefix="/api/strategy-explorer-v8", tags=["strategy-explorer-v8"])
+app.include_router(strategy_explorer_v8_router, prefix="/api/strategy-explorer-v9",
+                   dependencies=[Depends(strategy_explorer_pb9)], tags=["strategy-explorer-v9"])
 
 
 @app.exception_handler(PB7ConfigurationError)

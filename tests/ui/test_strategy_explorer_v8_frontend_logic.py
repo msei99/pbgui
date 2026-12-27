@@ -44,12 +44,12 @@ def test_shared_page_detects_v8_and_switches_identity_without_a_second_template(
     source = PAGE_PATH.read_text(encoding="utf-8")
 
     assert not (ROOT / "frontend" / "v8_strategy_explorer.html").exists()
-    assert "var IS_V8 = /\\/api\\/strategy-explorer-v8" in source
-    assert "PBGui - PB8 Strategy Explorer" in source
+    assert "var EXPLORER_VERSION =" in source and "strategy-explorer-(v[89])" in source
+    assert "PBGui - ${STRATEGY_LABEL} Strategy Explorer" in source
     assert "STRATEGY_LABEL + ' Strategy Explorer'" in source
-    assert "subtitle: IS_V8 ? 'PBv8 Strategy Explorer'" in source
-    assert "current: IS_V8 ? 'v8_strategy_explorer' : 'v7_strategy_explorer'" in source
-    assert "page.strategy_label || 'PB8'" in source
+    assert "subtitle: IS_NATIVE ? 'PB' + EXPLORER_VERSION" in source
+    assert "current: EXPLORER_VERSION + '_strategy_explorer'" in source
+
 
 
 def test_dynamic_metadata_reads_and_writes_nested_canonical_paths() -> None:
@@ -75,16 +75,17 @@ def test_dynamic_metadata_reads_and_writes_nested_canonical_paths() -> None:
         let PARAM_FIELD_META = {{
           'entry_distance': {{type: 'number', path: 'bot.long.strategy.ema.entry_distance', min: -2, max: 3, step: 0.25}}
         }};
-        const IS_V8 = true;
+        const IS_NATIVE = true;
         let snapshotRequestGeneration = 0;
         let compareRequestGeneration = 0;
         let simulationRequestGeneration = 0;
         let movieRequestGeneration = 0;
         let marketRequestGeneration = 0;
         let configRevision = 0;
-        function stopSimulationProgressPolling() {{}}
-        function stopCompareProgressPolling() {{}}
-        function stopMovieProgressPolling() {{}}
+        function updateReplayButtons() {{}}
+        function invalidateSimulationRequest() {{ simulationRequestGeneration++; }}
+        function invalidateCompareRequest() {{ compareRequestGeneration++; }}
+        function invalidateMovieRequest() {{ movieRequestGeneration++; }}
         let state = {{config: {{
           bot: {{long: {{strategy: {{ema: {{entry_distance: 1.5}}}}}}}},
           optimize: {{bounds: {{long: {{strategy: {{ema: {{entry_distance: [-2, 3, 0.25]}}}}}}}}}},
@@ -103,6 +104,9 @@ def test_dynamic_metadata_reads_and_writes_nested_canonical_paths() -> None:
         assert.equal(paramNearBound('long', 'entry_distance', 2.9), 'upper');
         assert.equal(paramNearBound('long', 'entry_distance', -1.9), 'lower');
         assert.equal(paramNearBound('long', 'entry_distance', 0), '');
+        state.config.config_version = 'v9.0.0';
+        state.config.optimize.bounds.global = state.config.optimize.bounds.long;
+        assert.equal(paramNearBound('short', 'entry_distance', 2.9), 'upper');
         """
     )
     completed = run_javascript(["-e", script], cwd=ROOT, text=True, capture_output=True, check=False)
@@ -114,8 +118,8 @@ def test_snapshot_adopts_dynamic_groups_metadata_and_pb8_visual_aliases() -> Non
     source = PAGE_PATH.read_text(encoding="utf-8")
 
     assert "normalizeParamGroups(snapshot.param_groups)" in source
-    assert "IS_V8 && snapshot.param_field_meta" in source
-    assert "IS_V8 && dynamicGroups ? dynamicGroups : DEFAULT_SEGMENTS" in source
+    assert "IS_NATIVE && snapshot.param_field_meta" in source
+    assert "IS_NATIVE && dynamicGroups ? dynamicGroups : DEFAULT_SEGMENTS" in source
     assert ": DEFAULT_PARAM_FIELD_META" in source
     assert "side.visual_params || side.params || {}" in source
     assert "['bot', sideKey].concat(path.slice(0, -1))" in source
@@ -143,18 +147,18 @@ def test_v8_replay_compare_and_provenance_labels_do_not_claim_pb7() -> None:
     """PB8 mode must relabel the fixed shell and keep server result paths out of visible fields."""
     source = PAGE_PATH.read_text(encoding="utf-8")
 
-    assert '<option value="pb8_engine">PB8 Native Replay</option>' in source
-    assert "data.engine === 'pb8_engine'" in source
-    assert "Stored PB8 Result vs Fresh PB8 Replay" in source
-    assert "Stored PB8 Result only" in source
-    assert "Fresh PB8 Replay only" in source
-    assert "Loaded from selected PB8 result" in source
-    assert "Current PB8 Config vs Pinned PB8 Baseline" in source
-    assert "Current PB8 Config only" in source
-    assert "Pinned PB8 Baseline only" in source
-    assert "opts.pb7_backtest_dir = IS_V8 ? ''" in source
-    assert "draft_id: IS_V8 ? (DRAFT_ID || '') : ''" in source
-    assert "if (!IS_V8) qs += '&result_path='" in source
+    assert "new Option(STRATEGY_LABEL + ' Native Replay', NATIVE_ENGINE)" in source
+    assert "data.engine === NATIVE_ENGINE" in source
+    assert "Stored ${STRATEGY_LABEL} Result vs Fresh ${STRATEGY_LABEL} Replay" in source
+    assert "Stored ${STRATEGY_LABEL} Result only" in source
+    assert "Fresh ${STRATEGY_LABEL} Replay only" in source
+    assert "Loaded from selected ${STRATEGY_LABEL} result" in source
+    assert "Current ${STRATEGY_LABEL} Config vs Pinned ${STRATEGY_LABEL} Baseline" in source
+    assert "Current ${STRATEGY_LABEL} Config only" in source
+    assert "Pinned ${STRATEGY_LABEL} Baseline only" in source
+    assert "opts.pb7_backtest_dir = IS_NATIVE ? ''" in source
+    assert "draft_id: IS_NATIVE ? (DRAFT_ID || '') : ''" in source
+    assert "if (!IS_NATIVE) qs += '&result_path='" in source
 
 
 def test_v8_handoffs_keep_result_paths_in_post_bodies_only() -> None:
@@ -166,10 +170,10 @@ def test_v8_handoffs_keep_result_paths_in_post_bodies_only() -> None:
 
     assert "result_path: path" in result_handoff
     assert "provenance: { kind: 'backtest_result' }" in result_handoff
-    assert "if (!selectedIsV8) url += '&result_path='" in result_handoff
+    assert "if (!selectedIsNative) url += '&result_path='" in result_handoff
     assert "credentials: 'same-origin'" in result_handoff
     assert "kind: 'optimize_result'" in pareto_handoff
-    assert "state.optimizeVersion === 'v8'" in pareto
+    assert "version === 'v8' || version === 'v9'" in pareto
     assert "'/main_page?draft_id='" in pareto_handoff
     assert "&result_path=" not in pareto_handoff
     assert 'id="btn-open-strategy-explorer"' in pareto
@@ -189,7 +193,7 @@ def test_session_and_snapshot_requests_have_stale_response_generations() -> None
     assert "var simulationRequestGeneration = 0;" in source
     assert "var movieRequestGeneration = 0;" in source
     assert "function invalidateConfigRequests()" in source
-    assert "invalidateConfigRequests();\n    rawConfigDirty = true;" in source
+    assert "invalidateConfigRequests();\n    setRawPending(true," in source
     assert "target[path[path.length - 1]] = value;\n  invalidateConfigRequests();" in source
     assert "generation !== sessionRequestGeneration" in source
     assert "generation !== snapshotRequestGeneration" in source
@@ -205,7 +209,7 @@ def test_session_and_snapshot_requests_have_stale_response_generations() -> None
     assert "movieProgressId = '';" in source
     assert "function invalidateSimulationRequest()" in source
     assert "function invalidateCompareRequest()" in source
-    assert "function invalidateMovieRequest()" in source
+    assert "function invalidateMovieRequest(keepFrames)" in source
 
 
 def test_pb8_market_selection_preserves_config_and_simulation_uses_replay_candles() -> None:
@@ -218,7 +222,7 @@ def test_pb8_market_selection_preserves_config_and_simulation_uses_replay_candle
     script = textwrap.dedent(
         f"""
         const assert = browserAssert;
-        const IS_V8 = true;
+        const IS_NATIVE = true;
         let invalidations = 0;
         function invalidateConfigRequests() {{ invalidations += 1; }}
         const original = {{
@@ -274,9 +278,9 @@ def test_pareto_detail_and_baseline_state_is_result_bound() -> None:
     assert "detail.config_index !== state.selectedConfigIndex" in handoff
     assert "state.strategyCompareBaseline.result_path === state.resultPath" in handoff
     assert "result_path: state.resultPath" in pin
-    assert "optimizeVersion() !== 'v8'" in pin
-    assert "button.style.display = isV8 ? '' : 'none'" in source
-    assert "button.disabled = !isV8" in source
+    assert "optimizeVersion() === 'v7'" in pin
+    assert "button.style.display = nativeReplay ? '' : 'none'" in source
+    assert "button.disabled = !nativeReplay" in source
     assert "resultContextGeneration" in source
     assert "function resolveBackgroundLoadResponse(data, extractPayload, isCurrent)" in source
     assert "typeof isCurrent === 'function' && !isCurrent()" in source
@@ -289,9 +293,10 @@ def test_movie_plot_container_preserves_plotly_playback_controls() -> None:
     """The container must match Plotly's normal height so its bottom controls are not clipped."""
     source = PAGE_PATH.read_text(encoding="utf-8")
 
-    assert '.movie-plot { height: 760px; min-height: 760px;' in source
+    assert '.movie-plot { width: 100%; min-width: 0; height: 760px;' in source
     assert "height: 760" in source
-    assert "var normalHeight = id === 'movie-plot' ? 760 : 520;" in source
+    assert "plot.clientHeight - parseFloat(css.paddingTop) - parseFloat(css.paddingBottom)" in source
+    assert "new ResizeObserver(" in source
     assert 'id="btn-movie-play"' not in source
 
 
@@ -363,7 +368,7 @@ def test_pb8_refresh_cache_rejects_secrets_and_restores_expired_drafts() -> None
     script = textwrap.dedent(
         f"""
         const assert = browserAssert;
-        const IS_V8 = true;
+        const IS_NATIVE = true;
         {functions}
         const sourceConfig = {{
           config_version: 8,
@@ -392,7 +397,7 @@ def test_pb8_refresh_cache_rejects_secrets_and_restores_expired_drafts() -> None
         let snapshotRequestGeneration = 0;
         let DRAFT_ID = 'expired-draft';
         const RESULT_PATH = '';
-        const IS_V8 = true;
+        const IS_NATIVE = true;
         const cached = {{config: {{backtest: {{}}, bot: {{}}, live: {{}}}}, controls: {{stage: 'movie'}}}};
         const calls = [];
         let applied = null;
@@ -438,7 +443,7 @@ def test_pb8_refresh_cache_rejects_secrets_and_restores_expired_drafts() -> None
     assert bootstrap.index("selectStage(stage);") < bootstrap.index("applyMovieFrameResult(cached.movie_data);")
     assert "var initialRefreshState = readStrategyRefreshState();" in source
     assert "selectStage(String(initialRefreshState.controls.stage));" in source
-    assert "Plotly.Plots.resize(plot)" in source
+    assert "schedulePlotFit(document.getElementById('movie-plot'))" in source
 
 
 def test_all_inline_scripts_parse_as_javascript() -> None:
@@ -471,7 +476,7 @@ def test_endpoint_timeouts_controller_timer_cleanup_and_pb7_behavior():
     functions = "\n".join(_extract_function(source, name) for name in ("apiFetch", "disposeExplorerRequests"))
     _run_js("""
       const assert = browserAssert;
-      let IS_V8 = true;
+      let IS_NATIVE = true;
       const API_BASE = '/prefix/api/strategy-explorer-v8';
       const explorerRequests = {};
       let sessionRequestGeneration = 0, snapshotRequestGeneration = 0, marketRequestGeneration = 0;
@@ -527,7 +532,7 @@ def test_endpoint_timeouts_controller_timer_cleanup_and_pb7_behavior():
         upstream.abort();
         assert.equal(await external, 'aborted');
         assert.equal(timers.size, 0);
-        IS_V8 = false;
+        IS_NATIVE = false;
         const pb7 = apiFetch('/session'); await Promise.resolve();
         assert.equal(timers.size, 0);
         assert.equal(requests.at(-1).opts.signal, undefined);
@@ -543,7 +548,7 @@ def test_restore_failure_never_persists_defaults_and_stale_session_starts_no_fol
     functions = "\n".join(_extract_function(source, name) for name in ("createStrategyRefreshRestore", "loadSession", "persistStrategyRefreshState"))
     _run_js("""
       const assert = browserAssert;
-      let IS_V8 = true;
+      let IS_NATIVE = true;
       let sessionRequestGeneration = 0, snapshotRequestGeneration = 0;
       let strategyRefreshRecoveryPending = false;
       let DRAFT_ID = ''; const RESULT_PATH = '';
@@ -603,7 +608,7 @@ def test_restore_failure_never_persists_defaults_and_stale_session_starts_no_fol
         await stale;
         assert.equal(calls.length, 1);
         // PB7 retains the existing fallback path.
-        deferred = null; sessionError = null; snapshotFails = true; IS_V8 = false;
+        deferred = null; sessionError = null; snapshotFails = true; IS_NATIVE = false;
         await loadSession();
         assert.equal(bootstraps, 2);
       })().catch(e => { console.error(e); testResult.exitCode = 1; });
@@ -618,7 +623,7 @@ def test_stale_recovery_and_bootstrap_cannot_mutate_context_or_start_markets():
       const assert = browserAssert;
       let sessionRequestGeneration = 0, snapshotRequestGeneration = 0;
       let strategyRefreshRecoveryPending = false;
-      let IS_V8 = true, DRAFT_ID = 'expired'; const RESULT_PATH = '';
+      let IS_NATIVE = true, DRAFT_ID = 'expired'; const RESULT_PATH = '';
       const cached = {config:{bot:{}}, controls:{stage:'movie'}};
       const state = {snapshot:null};
       function refreshCacheControls() { return cached.controls; }
@@ -652,7 +657,7 @@ def test_restore_merges_edits_and_ignores_programmatic_control_changes():
     function = _extract_function(PAGE_PATH.read_text(), 'createStrategyRefreshRestore')
     _run_js("""
       const assert = browserAssert;
-      let IS_V8 = true;
+      let IS_NATIVE = true;
       const cached = {config:{backtest:{starting_balance:4321}}, controls:{stage:'raw', movie_frames:'37', balance:'4321', movie_visible:'60'}};
       const original = JSON.stringify(cached);
       let displayed = {stage:'raw', movie_frames:'200', balance:'1000', movie_visible:'60'};
@@ -679,9 +684,9 @@ def test_restore_merges_edits_and_ignores_programmatic_control_changes():
       assert.equal(displayed.movie_frames, '37');
       displayed.movie_frames = '200';
       assert.equal(another.capture().controls.movie_frames, '200');
-      IS_V8 = false;
+      IS_NATIVE = false;
       assert.equal(createStrategyRefreshRestore(cached), null);
-      IS_V8 = true;
+      IS_NATIVE = true;
       assert.equal(createStrategyRefreshRestore(null), null);
     """)
 
@@ -699,13 +704,13 @@ def test_movie_followup_uses_initialized_generation_and_rejects_later_edits():
     assert handlers.count("addEventListener") == 2
     _run_js("""
       const assert = browserAssert;
-      let sessionRequestGeneration = 1, snapshotRequestGeneration = 1, movieRequestGeneration = 0;
+      let sessionRequestGeneration = 1, snapshotRequestGeneration = 1, movieRequestGeneration = 0, configRevision = 0;
       let strategyRefreshRecoveryPending = true;
       let movieAbortController = null, movieProgressId = '', lastMovieData = null;
       const RESULT_PATH = '';
       const state = {};
       const nodes = {};
-      const document = {getElementById: id => nodes[id] || (nodes[id] = {
+      const document = {querySelector: () => null, getElementById: id => nodes[id] || (nodes[id] = {
         value:'', textContent:'Generate Movie', handlers:{},
         addEventListener(type, callback) { this.handlers[type] = callback; }
       })};
@@ -721,7 +726,11 @@ def test_movie_followup_uses_initialized_generation_and_rejects_later_edits():
       function restoreStrategyRefreshControls() {}
       function applyInitialResultPath() {}
       function applyBacktestHandoff() {}
-      function setMovieExportAvailable() {}
+      let movieExportAbortController = null, lastMovieExportUrl = '';
+      function updateMovieButtons() { return true; }
+      function replayBlocked() { return false; }
+      function cancelMovieOperation() { movieAbortController.abort(); movieAbortController = null; }
+      function hideMovieProgress() {}
       function selectStage() {}
       function setMessages() {}
       function persistStrategyRefreshState() {}

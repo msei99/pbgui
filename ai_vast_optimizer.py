@@ -9,7 +9,7 @@ from vast_credentials import VastCredentialStore
 from vast_config_validation import MAX_ITERATIONS
 from vast_jobs import native_job_config
 from vast_provider import VastError
-from vast_queue import CloudQueue, queue_pause_generation, single_job_worker_id
+from vast_queue import CloudQueue, JOB_RENTAL_LIMITS, job_rental_settings, queue_pause_generation, single_job_worker_id
 
 SERVICE = 'AIChat'
 
@@ -18,13 +18,19 @@ def tool_specs() -> list[dict]:
     """Expose the same explicit cloud action to every AI provider."""
     return [{
         'name': 'propose_vast_optimizer_run',
-        'description': 'Propose one normal PB8 or PB9 optimizer on Vast.ai, without an AI Loop. Set version to the current Optimize page generation and use its saved config. Native schema, worker, strategy and dates are preserved. Explicitly choose stop_when_no_improvement: true means optimize until stagnation, using a 20,000,000-iteration safety ceiling instead of the saved iteration count; false retains the saved iteration limit. Optional convergence_min_exact, convergence_patience and convergence_tolerance_pct apply only to this reviewed job; omitted values inherit saved PB9 config convergence controls before shared preferences. Do not change shared settings to customize one job. Budget and time limits always apply. The review shows the actual run limit and convergence values. Approval durably queues one job. At max_rentals it waits automatically for verified cleanup before renting one GPU; it never rents an extra GPU beyond that limit. Waiting spends no rental time or budget. Later Pause/End/account/settings changes block waiting consent. Use get_vast_optimizer_job to distinguish waiting, rental setup and actual optimization. Does not modify the saved config, enable global Auto rent, change shared preferences or start local optimizers.',
+        'description': 'Propose one normal PB8 or PB9 optimizer on Vast.ai, without an AI Loop. Set version to the current Optimize page generation and use its saved config. Native schema, worker, strategy and dates are preserved. Explicitly choose stop_when_no_improvement: true means optimize until stagnation, using a 20,000,000-iteration safety ceiling instead of the saved iteration count; false retains the saved iteration limit. Optional convergence_min_exact, convergence_patience and convergence_tolerance_pct apply only to this reviewed job; omitted values inherit saved PB9 config convergence controls before shared preferences. Use hours, budget and max_price on this proposal for job-only rental limits. Omit unspecified limits to inherit saved defaults. Never change shared settings for a single job. The review shows the actual run limit and convergence values. Approval durably queues one job. At max_rentals it waits automatically for verified cleanup before renting one GPU; it never rents an extra GPU beyond that limit. Waiting spends no rental time or budget. Later Pause/End/account/settings changes block waiting consent. Use get_vast_optimizer_job to distinguish waiting, rental setup and actual optimization. Does not modify the saved config, enable global Auto rent, change shared preferences or start local optimizers.',
         'schema': {'type': 'object', 'properties': {
             'name': {'type': 'string', 'maxLength': 128},
             'version': {'type': 'string', 'enum': ['v8', 'v9']},
             'existing_job_id': {'type': 'string', 'pattern': '^[0-9a-f]{32}$',
                                 'description': 'Reuse this exact ready, unpaid prepared job after a failed/unaccepted start. Find its full ID with list_vast_optimizer_jobs. No duplicate queue item is created; a new paid-start approval is still required.'},
             'stop_when_no_improvement': {'type': 'boolean'},
+            'hours': {'type': 'number', 'minimum': 0.25,
+                      'description': 'Maximum rental hours for this job only, including setup from acceptance or GPU handover.'},
+            'budget': {'type': 'number', 'minimum': 0.1, 'maximum': 100,
+                       'description': 'Maximum total USD budget for this job only, including transfer reserve.'},
+            'max_price': {'type': 'number', 'exclusiveMinimum': 0, 'maximum': 100,
+                          'description': 'Maximum USD per GPU hour for this job only.'},
             'convergence_min_exact': {'type': 'integer', 'minimum': 256, 'maximum': 10_000_000,
                                       'description': 'Job-only minimum completed exact evaluations before testing stagnation.'},
             'convergence_patience': {'type': 'integer', 'minimum': 128, 'maximum': 10_000_000,
@@ -94,13 +100,19 @@ async def propose(service, owner: str, conversation_id: str, args: dict) -> dict
     stop = args.get('stop_when_no_improvement')
     if type(stop) is not bool:
         raise AICapabilityError('Choose stop_when_no_improvement explicitly')
+    if set(args) - tool_specs()[0]['schema']['properties'].keys():
+        raise AICapabilityError('Unsupported Vast optimizer option. Use hours, budget or max_price for single-job rental limits.')
     overrides = {key: args[key] for key in DEFAULTS if key != 'convergence_enabled' and key in args}
     try:
         validate_config(overrides, runtime='pb9' if version == 'v9' else 'pb8')
     except ValueError as exc:
         raise AICapabilityError(str(exc)) from None
     payload = await service._to_thread_uncancellable(checked, _snapshot, service, name, version)
+    limits = {key: args[key] for key in JOB_RENTAL_LIMITS if key in args}
     settings = payload['settings']
+    if limits:
+        settings = checked(job_rental_settings, 'pb9' if version == 'v9' else 'pb8', settings, limits)
+        payload['rental_overrides'] = {key: settings[key] for key in limits}
     convergence = {key: settings[key] for key in DEFAULTS}
     convergence.update(payload.get('source_convergence') or {})
     convergence.update(overrides)
@@ -135,6 +147,11 @@ async def propose(service, owner: str, conversation_id: str, args: dict) -> dict
     preview['capacity_is_snapshot'] = True
     if payload.get('prepared_job_id'):
         preview.update(job_id=payload['prepared_job_id'], reuses_prepared_job=True, creates_new_job=False)
+    if limits:
+        preview['rental_overrides'] = payload['rental_overrides'].copy()
+        preview['effect'] = (f"This job only · up to {settings['hours']:g} hours including setup · "
+                             f"USD {settings['budget']:g} total · USD {settings['max_price']:g}/h maximum. "
+                             + preview['effect'])
     preview['changes'] = [{'path': key, 'kind': 'added', 'after': value}
                           for key, value in preview.items() if key not in {'action', 'name', 'effect'}]
     preview['changed_count'] = len(preview['changes'])
@@ -169,6 +186,9 @@ def execute(service, proposal) -> dict:
         raise AICapabilityError('Optimizer generation is missing; create a new reviewed proposal')
     optimize_api = service._optimizer_api(version)
     settings = payload['settings']
+    limits = payload.get('rental_overrides', {})
+    if limits:
+        settings = job_rental_settings('pb9' if version == 'v9' else 'pb8', settings, limits)
     queue = CloudQueue()
     store = queue.store
     # Approval execution already owns the durable journal/restart blocker. This
@@ -218,6 +238,8 @@ def execute(service, proposal) -> dict:
                  'budget': settings['budget'], 'convergence': payload['convergence'],
                  'settings': settings, 'credential_generation': payload['credential_generation'],
                  'queue_pause_generation': payload['queue_pause_generation']}
+        if limits:
+            scope['rental_defaults'] = {key: payload['settings'][key] for key in limits}
         if job['status'] == 'preparing':
             root = Path(optimize_api.PBGDIR)
             job = store.prepare(proposal.name, source, payload['source_digest'], root / 'data/ohlcv',
@@ -341,12 +363,26 @@ def read_job(service, args, *, owner: str | None = None):
     result['job_status'] = row.get('status')
     result['rental_state'] = result['worker_rental_state']
     result['status'] = result['execution_phase']
+    if version == 'v9':
+        result['valid_results'] = {k: v for k, v in (row.get('valid_results') or {}).items()
+                                   if k in ('valid', 'checked') and type(v) is int}
+        result['pareto_count'] = row.get('pareto_count')
+        result['convergence'] = {k: v for k, v in (row.get('convergence') or {}).items()
+                                 if k in ('phase', 'reason', 'checked_exact', 'last_improvement_exact', 'remaining')}
+        if row.get('result_path'):
+            result['run_resource'] = service._virtual_uri('optimizer-run', version, row['result_path'])
+    if args.get('diagnose') is True:
+        if version != 'v9' or row.get('deleted_at') or row.get('kind') == 'calibration':
+            raise AICapabilityError('Select an available PB9 optimizer job for diagnostics')
+        from ai_optimizer_diagnostics import cloud_job
+        result['diagnostics'] = checked(cloud_job, queue.store, identifier, row, args)
     result['approval'] = checked(_approval_status, service, queue, row, result, owner)
     if result['approval']['reason'] and not result['start_error']:
         result['start_error'] = result['approval']['reason']
     scope = row.get('approved_start')
     if scope:
         result['approved_limits'] = {'hours': scope['hours'], 'budget': scope['budget'],
+                                     'max_price': scope['settings']['max_price'],
                                      'max_rentals': scope['settings']['max_rentals'],
                                      'runtime_starts_at': 'rental_acceptance_or_gpu_handover'}
     if row.get('convergence_config') is not None:

@@ -647,7 +647,9 @@ CPU/GPU capacity and Vast rental limits are shared. Native PB9 backtests supply
 independent comparison evidence. Missing metrics remain unavailable, never zero
 or invented PB8 ADG/Gain aliases. Pause, stop and API restart retain owned jobs
 and resume supervision from durable state. PB9 GPU evaluation counts are native
-evaluations, not the PB8 proxy throughput unit. Strategy Explorer remains deferred.
+evaluations, not the PB8 proxy throughput unit.
+
+To compare two candidates, open the result in **Pareto Explorer**, select a candidate and click **Pin Explorer Baseline**. Select another candidate from that result and choose **Strategy Explorer → Compare**. Both replays use PB9.
 
 Vast statistics read PB9's timestamped `completed` and `screened` counters. **Completed / min** measures native completed candidates (including terminal prefilter rejections); **Screened / min** measures screening-stage candidates. Pending work and scenario GPU rows are not counted as completed candidates. Both rates use actual counter differences, with the last measured interval and sample age shown. PB8 retains its Proxy / Exact units. Completed / USD is a rate-based compute estimate, excluding startup, transfers and idle time.
 

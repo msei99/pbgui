@@ -131,12 +131,56 @@ def prepare(service, args):
     return {'version': 'v9', 'source': source, 'resource': resource, 'variants': variants}, preview
 
 
+def _pareto_jobs(payload):
+    """Expand the reviewed PB9 snapshots identically for validation and local enqueue."""
+    from ai_capabilities import _standalone_validation_config
+    mode = payload['validation_mode']
+    for index, item in enumerate(payload['candidates'], 1):
+        if item.get('override_configs'):
+            raise HTTPException(422, 'PB9 Pareto backtests require self-contained native overrides')
+        stem = re.sub(r'[^A-Za-z0-9_.-]+', '_', item['name']).strip('._-')[:64] or 'pareto'
+        prefix = f'bt_{index}_{stem}'
+        if mode in ('configured', 'configured_and_holdout_and_full_timerange'):
+            for exchange in payload['exchanges']:
+                config = copy.deepcopy(item['config'])
+                config['backtest']['exchanges'] = [exchange]
+                yield f'{prefix}_{exchange}', config, {'candidate': item['name'], 'exchange': exchange}
+        for number, period in enumerate(item.get('validation_periods', []), 1):
+            label = re.sub(r'[^A-Za-z0-9_.-]+', '_', period['label']).strip('._-')[:32] or 'validation'
+            name = f'{prefix}_{number}_{label}'
+            config = _standalone_validation_config(item['config'], period, name)
+            yield name, config, {'candidate': item['name'], 'validation': label}
+
+
+def validate_pareto(payload, expected):
+    """Fail before approval if any selected native backtest cannot be prepared."""
+    from api import backtest_v9 as bt
+    cancel = bt.PB9CancelSignal()
+    count = 0
+    for count, (name, config, _) in enumerate(_pareto_jobs(payload), 1):
+        bt._name(name)
+        try:
+            bt._native(config, cancel)
+        except bt.PB9ConfigError as exc:
+            raise HTTPException(422, f'PB9 Pareto job {count} failed validation ({exc.error_codes[0]})') from exc
+    if not count or count != expected:
+        raise HTTPException(422, 'PB9 Pareto job count changed during validation')
+
+
 def execute(proposal):
     """Replay the approved batch using a stable operation ID per native queue job."""
     from api import backtest_v9 as bt
     payload = proposal.config
     queued = []
     cancel = bt.PB9CancelSignal()
+    if payload.get('kind') == 'pareto':
+        for index, (name, config, detail) in enumerate(_pareto_jobs(payload), 1):
+            response = bt._enqueue({'name': name, 'config': config,
+                                    'operation_id': f'ai_{proposal.id}_pareto_{index}'}, cancel)
+            queued.append({'filename': response['filename'], **detail})
+        return {'proposal_id': proposal.id, 'status': 'executed', 'action': 'queue_backtests',
+                'version': 'v9', 'kind': 'pareto', 'queued': queued,
+                'queued_count': len(queued), 'compare_after_completion': len(queued) >= 2}
     if payload.get('kind') == 'training_baseline':
         response = bt._enqueue({'name': f'ai_train_{proposal.id[:12]}', 'config': payload['source'],
                                 'operation_id': f'ai_{proposal.id}_train'}, cancel)

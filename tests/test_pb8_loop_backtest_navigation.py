@@ -40,7 +40,8 @@ def test_loop_backtest_links_keep_filters_logs_and_newer_navigation():
     source = (Path(__file__).resolve().parents[1] / 'frontend/v7_backtest.html').read_text()
     start = source.index('async function initializeBacktestPageFromUrl(')
     end = source.index('\nfunction getManagedBacktestBaseDir', start)
-    function = source[start:end]
+    selection = source[source.index('function loopEvaluationSelection('):source.index('function initializeLoopEvaluationControls(')]
+    function = selection + source[start:end]
     script = '''
 const assert=browserAssert;let panels=[],filters=[],logs=[];
 let window={location:{href:''}},backtestEditorAdapter={isV8:true},_resultsLoadGeneration=0;

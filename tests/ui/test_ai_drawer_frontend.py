@@ -77,15 +77,15 @@ def _run_host_resolution(result, lost):
 def test_nav_lazy_loads_the_versioned_global_ai_drawer() -> None:
     """Every authenticated top-level page should receive one isolated drawer loader."""
     assert 'id="pbgui-ai-btn"' in NAV
-    assert "/app/js/ai_drawer.js?v=123" in NAV
+    assert "/app/js/ai_drawer.js?v=125" in NAV
     assert "/app/js/ai_usage.js?v=3" in NAV
     assert "/app/js/jev_transfer_preview.js?v=2" in NAV
     assert "jev_preview_id: jevPreviewId || null" in DRAWER
     assert "PBGuiAIUsage.renderOpenRouter(container, usage)" in DRAWER
-    assert "/app/css/ai_drawer.css?v=30" in NAV
+    assert "/app/css/ai_drawer.css?v=31" in NAV
     assert "/app/js/pbgui_dialogs.js?v=12" in NAV
-    loader = NAV.split("function loadDrawerScript", 1)[1].split("var pendingAIAction", 1)[0]
-    assert loader.index("pbgui_dialogs.js?v=12") < loader.index("dialogs.onload = loadDrawerScript")
+    loader = NAV.split("function loadAIDrawer", 1)[1].split("var pendingAIAction", 1)[0]
+    assert loader.index("pbgui_dialogs.js?v=12") < loader.index("ai_drawer.js?v=125")
     assert "registerPageContext" in NAV
     assert "collectAIContext" in NAV
 
@@ -160,7 +160,7 @@ def test_drawer_uses_cookie_auth_persistent_history_and_detached_turns() -> None
     assert "pbgui:ai-action-completed" in DRAWER
     assert "pbgui:ai-ui-action" in DRAWER
     assert "/ui-actions/" in DRAWER
-    assert "body: JSON.stringify({ context: collectContext() })" in DRAWER
+    assert "body: JSON.stringify({ context: receipt.context || collectContext(), explorer_result: receipt.explorerResult })" in DRAWER
     assert "Promise.resolve(action.browser_completion).then" in DRAWER
     assert "if (action.browser_error) setStatus" in DRAWER
     assert "pendingPageAction" in DRAWER
@@ -285,3 +285,55 @@ def test_config_expiry_only_clears_the_current_card():
     """.replace('FUNCTION', function)
     result = run_javascript(['-e', script], cwd=ROOT, text=True, capture_output=True, check=False, timeout=10)
     assert result.returncode == 0, result.stderr
+
+
+def test_explorer_drawer_ignores_other_tabs_and_retries_only_the_receipt():
+    """A duplicate action or interrupted acknowledgement must never repeat a movie export."""
+    functions = DRAWER[DRAWER.index('function acknowledgeHandledUiAction('):DRAWER.index('function renderQuickReplies(')]
+    script = """
+    const assert = browserAssert;
+    const state = {uiActionIds:new Set(), uiActionAcks:new Map()};
+    const root = document.createElement('div');
+    const sent = [];
+    const tab = 'explorer_aaaaaaaaaaaaaaaa_';
+    const entity = {kind:'strategy_explorer',name:tab+'2'};
+    const current = {page_key:'v9_strategy_explorer',entities:[entity]};
+    const collectContext = () => structuredClone(current);
+    const api = async (path,options) => {
+      sent.push(JSON.parse(options.body));
+      if (sent.length === 1) throw new Error('Synthetic connection loss');
+    };
+    let executions = 0;
+    window.addEventListener('pbgui:ai-ui-action', event => {
+      executions++;
+      event.preventDefault();
+      entity.name = tab+'3';
+      event.detail.browser_completion = Promise.resolve({ok:true,download_ready:true,bytes:123});
+    });
+    const action = (id,name) => ({action_id:id, type:'page.perform_action', target:{page_key:'v9_strategy_explorer'},
+      payload:{action:'strategy_explorer_movie',entity:{kind:'strategy_explorer',name},arguments:{operation:'export_mp4'}}});
+    FUNCTIONS
+    (async () => {
+      dispatchUiActions('chat',[action('other','explorer_bbbbbbbbbbbbbbbb_2')],true);
+      assert.equal(executions,0);
+      const run = action('export',tab+'2');
+      dispatchUiActions('chat',[run],true);
+      dispatchUiActions('chat',[run],true);
+      await new Promise(resolve=>setTimeout(resolve,10));
+      assert.equal(executions,1);
+      assert.equal(sent.length,1);
+      assert.equal(sent[0].explorer_result.bytes,123);
+      assert.equal(sent[0].context.entities[0].name,tab+'3');
+      state.uiActionAcks.get('export').retryAt = 0;
+      entity.name = tab+'4';
+      dispatchUiActions('chat',[run],true);
+      await new Promise(resolve=>setTimeout(resolve,10));
+      assert.equal(JSON.stringify(sent[0]),JSON.stringify(sent[1]));
+      assert.equal(executions,1);
+      dispatchUiActions('chat',[action('late',tab+'3')],true);
+      assert.equal(sent[2].explorer_result.error,'stale');
+      assert.equal(executions,1);
+    })().catch(error=>{console.error(error);testResult.exitCode=1;});
+    """.replace("FUNCTIONS", functions)
+    completed = run_javascript(["-e", script], cwd=ROOT, text=True, capture_output=True, check=False, timeout=15)
+    assert completed.returncode == 0, completed.stderr

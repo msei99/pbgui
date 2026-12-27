@@ -595,16 +595,18 @@
       if (text.length > 8000) { error.textContent = 'Prompt exceeds 8000 characters; reduce timeframe count, additional instructions or the coin selection.'; return; }
       sending = true; reset.disabled = true; generate.disabled = true; panel.inert = true;
       var current = generation;
+      var done = window.PBGuiPending?.begin('Checking AI model…');
       try {
         await window.PBGuiAI.ensureSelection();
         if (current !== generation || !root.classList.contains('is-open')) return;
         if (window.PBGuiAI.isBusy()) throw new Error('Wait for the current AI turn to finish.');
+        done?.();
         persist(); hide();
         if (version === 'v9') text += '\nUse version v9 for optimizer read tools and propose_pb9_ai_loop/get_pb9_ai_loop for Loop actions. PB9 uses native Global/Portfolio fields and native metrics; do not use PB8 aliases.';
         await window.PBGuiAI.sendLoopPrompt(text);
       } catch (e) {
         sendError = e.message; open(trigger); error.textContent = sendError;
-      } finally { sending = false; reset.disabled = false; generate.disabled = !marketReady || !verified || (fields.windows.value === 'auto' && !dateReady); panel.inert = false; }
+      } finally { done?.(); sending = false; reset.disabled = false; generate.disabled = !marketReady || !verified || (fields.windows.value === 'auto' && !dateReady); panel.inert = false; }
     });
     sync();
     return {open: open};

@@ -31,9 +31,10 @@ explicitly update it. Choose Recommended and install it to return to PBGui's tes
 source. Rollbacks use the same config checks and matching binary-wheel verification.
 An incompatible enabled/running config must be reviewed before changing versions.
 
-Custom versions are intended for local jobs. Vast requires a source/schema match
-with the published immutable worker; an incompatible selection blocks cloud job
-preparation before any rental. Previously started rentals keep their own image.
+Vast checks the local PB9 source and schema before any rental. The official
+worker `ec674b995` also accepts local commit `282b0a2d8` for data preparation.
+Its Bybit coin-age fix applies only locally. Other source or schema mismatches
+block preparation. Previously started rentals keep their own image.
 The form, host and exact view survive browser reloads; live updates preserve edits.
 Official tags are loaded only while this panel is in use. Other hosts are unchanged.
 Remote version status needs the updated PBGui monitor agent to report its saved
@@ -435,8 +436,8 @@ is a sibling `pb9` directory and its environment is `venv_pb9`; neither may
 share or overlap PBGui, PB7 or PB8. The local standalone installer preserves
 configured absolute PB9 paths. Standard installation and updates select the
 reviewed official commit in `pb9_ref.txt`, matching this release's Vast worker.
-Explicit branch selection remains available for local testing; Vast rejects a
-different source/schema before queueing. A temporary local PR checkout is not
+Explicit branch selection remains available for local testing. See **PB9 Versions**
+above for the Vast compatibility check. A temporary local PR checkout is not
 retained automatically.
 The selected commit must declare a v9 config schema before checkout or stopping
 PB9 live instances. PB7/PB8 instances are not selected by that stop operation.

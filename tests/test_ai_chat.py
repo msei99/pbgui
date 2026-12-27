@@ -3005,7 +3005,8 @@ def test_new_clarification_revokes_existing_review(tmp_path, monkeypatch):
     asyncio.run(scenario())
 
 
-def test_page_action_waits_for_browser_and_returns_new_section(tmp_path):
+@pytest.mark.parametrize("paretos", [False, True])
+def test_page_action_waits_for_browser_and_returns_new_section(tmp_path, paretos):
     """Navigation must return the completed Queue context rather than old Config controls."""
     async def scenario():
         """Simulate a real browser acknowledgement while the model tool is waiting."""
@@ -3024,11 +3025,19 @@ def test_page_action_waits_for_browser_and_returns_new_section(tmp_path):
         with pytest.raises(AIChatError):
             await service.acknowledge_ui_action('b' * 32, conversation.id, action_id, context={'section': 'loops-queue'})
         assert not task.done()
-        await service.acknowledge_ui_action(owner, conversation.id, action_id, context={'page_key': 'v8_optimize', 'section': 'loops-queue'})
+        section = 'paretos' if paretos else 'loops-queue'
+        controls = [dict(id=f'control_{i}', role='button', name=f'row {i}', label='Queue Validation' if i == 999 else 'Row',
+                         operations=['activate']) for i in range(1000)] if paretos else []
+        await service.acknowledge_ui_action(owner, conversation.id, action_id, context={
+            'page_key': 'v8_optimize', 'section': section, 'controls': controls})
         await task
         assert result['status'] == 'browser_acknowledged'
-        assert result['page_context']['section'] == 'loops-queue'
-        assert conversation.context['section'] == 'loops-queue'
+        assert result['page_context']['section'] == section
+        assert conversation.context['section'] == section
+        if paretos:
+            assert len(conversation.context['controls']) == 1000
+            assert result['page_context']['controls_truncated']
+            assert [control['id'] for control in result['page_context']['controls']] == ['control_999']
         assert not conversation.ui_actions
         await service.shutdown()
     asyncio.run(scenario())

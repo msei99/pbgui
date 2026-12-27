@@ -19,7 +19,7 @@ def _explorer_html(version='v9', result_path='/pb9/optimize_results/run'):
 
 
 def test_v9_explorer_boots_with_pb9_navigation_and_native_actions():
-    """A PB9 result opens with PBv9 navigation, no PB8 Strategy Explorer and PB9 Optimize return."""
+    """A PB9 result opens with PBv9 navigation, native Strategy Explorer and PB9 Optimize return."""
     errors, calls = [], []
     session = {'ok': True, 'page': {'title': 'Pareto Explorer', 'subtitle': 'PBv9 Pareto Explorer', 'stages': [], 'deep_tabs': []},
                'result': None, 'result_path': '', 'optimize_version': 'v9', 'result_valid': False, 'load': None,
@@ -56,8 +56,8 @@ def test_v9_explorer_boots_with_pb9_navigation_and_native_actions():
             assert page.evaluate('window.PBGUI_NAV_CONFIG.current') == 'v9_pareto_explorer'
             assert page.locator('.nav-group-btn.active').inner_text().startswith('PBv9')
             assert 'Pareto Explorer' in page.locator('#topnav .nav-item.current').inner_text()
-            assert not page.locator('#btn-open-strategy-explorer').is_visible()
-            assert not page.locator('#btn-pin-strategy-baseline').is_visible()
+            assert page.locator('#btn-open-strategy-explorer').is_visible()
+            assert page.locator('#btn-pin-strategy-baseline').is_visible()
             page.evaluate("document.getElementById('btn-back-optimize').click()")
             page.wait_for_url('**/api/optimize-v9/main_page?panel=results#results')
             assert not errors

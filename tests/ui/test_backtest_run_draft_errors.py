@@ -13,7 +13,7 @@ def test_add_to_run_draft_response(flow, response):
     """Execute all four actual flows with mocked fetch and observe navigation/toasts."""
     source = (Path(__file__).resolve().parents[2] / 'frontend/v7_backtest.html').read_text()
     functions = []
-    for name in [flow, 'apiFetchFrom', 'apiHttpError', 'requestHeaders']:
+    for name in [flow, 'apiFetchFrom', 'apiHttpError', 'requestHeaders', 'esc', 'escAttr']:
         start = source.index('function ' + name + '(')
         end = source.index('\n}', start)
         functions.append(source[start:end+2])
@@ -25,7 +25,6 @@ const API_BASE = '/api/backtest-v7';
 const window = {location:{href:'backtest'}};
 const notices = [];
 function toast(message, kind) { notices.push([message,kind]); }
-function esc(value) { return value; }
 function getSelectedResults() { return ['result']; }
 function getSelectedArchiveResults() { return ['archive']; }
 function getSelectedLegacyResults() { return ['legacy']; }

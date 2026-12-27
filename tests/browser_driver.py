@@ -533,7 +533,13 @@ class Page:
         """All requests are intercepted; unmatched traffic never leaves the browser."""
         route = Route(self, payload)
         if urlparse(route.request.url).path == "/favicon.ico":
-            route.fulfill(status=204, body="")
+            # Like other immediate route handlers, don't synchronously wait for
+            # loadingFinished. A new navigation can cancel the prior page's icon.
+            self.route_depth += 1
+            try:
+                route.fulfill(status=204, body="")
+            finally:
+                self.route_depth -= 1
             return
         self._emit("request", route.request)
         for pattern, handler in reversed(self.context.routes + self.routes):

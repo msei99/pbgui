@@ -661,6 +661,42 @@ def test_deepseek_image_turn_survives_reload_and_followup(service, monkeypatch):
 
 
 
+def test_deepseek_catalog_budget_preserves_conversation_and_fails_closed(monkeypatch):
+    """Estimate fixed schemas locally while retaining byte bounds for chat and tool results."""
+    import ai_token_budget
+
+    body = {
+        'tools': [{'type': 'function', 'function': {'name': 'inspect', 'description': 'Read orders. ' * 6000}}],
+        'messages': [
+            {'role': 'system', 'content': 'Use local tools. ' * 4000},
+            {'role': 'user', 'content': 'Prüfen'},
+            {'role': 'tool', 'content': 'result'},
+        ],
+    }
+    original = copy.deepcopy(body)
+    limits = {'provider': 'deepseek', 'context': 128_000, 'output_limit': 32768}
+    reserved = ai_deepseek.input_reserve(body, estimate_catalog=True)
+    assert reserved < limits['context'] < ai_deepseek.input_reserve(body)
+    assert body == original
+    assert AIChatService._apply_opencode_output_budget(copy.deepcopy(body), 'chat', limits) > 0
+    for index in (1, 2):
+        expanded = copy.deepcopy(body)
+        extra = 'Ä' * 70000
+        expanded['messages'][index]['content'] += extra
+        assert ai_deepseek.input_reserve(expanded, estimate_catalog=True) == reserved + len(extra.encode())
+        with pytest.raises(AIChatError, match='no output room'):
+            AIChatService._apply_opencode_output_budget(expanded, 'chat', limits)
+
+    def unavailable(_catalog):
+        """Simulate a missing local vocabulary."""
+        raise FileNotFoundError
+
+    monkeypatch.setattr(ai_token_budget, 'estimate_input_tokens', unavailable)
+    assert ai_deepseek.input_reserve(body, estimate_catalog=True) == ai_deepseek.input_reserve(body)
+    with pytest.raises(AIChatError, match='no output room'):
+        AIChatService._apply_opencode_output_budget(body, 'chat', limits)
+
+
 def test_deepseek_large_inline_image_is_not_counted_as_base64_text(service, monkeypatch):
     """A valid multi-megabyte image fits context by image tokens, without changing bytes."""
     import base64

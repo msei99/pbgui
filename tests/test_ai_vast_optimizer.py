@@ -621,3 +621,65 @@ def test_original_pb9_stopping_controls_survive_native_preparation(cloud, monkey
         await service.shutdown()
 
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize('cloud', ['v8', 'v9'], indirect=True)
+def test_one_run_rental_limits_and_convergence_share_one_approval(cloud):
+    """Only the first job inherits the requested five-hour limit and lower price."""
+    service, queue, current, calls = cloud
+    version = 'v9' if str(current['source'].get('config_version', '')).startswith('v9.') else 'v8'
+    before = queue.read()
+    owner = 'a' * 32
+
+    async def scenario():
+        """Inspect the review, inert offer search, acceptance, status and next run."""
+        try:
+            limits = {'hours': 5, 'budget': 2, 'max_price': .25}
+            for index, overrides in enumerate((limits, {}), 1):
+                chat = str(index) * 32
+                expected = limits if overrides else {'hours': 24, 'budget': 5, 'max_price': .3}
+                created = await service.dispatch(owner, chat, 'propose_vast_optimizer_run', {
+                    'name': 'hype', 'version': version, **overrides, 'stop_when_no_improvement': True,
+                    'convergence_patience': 32768, 'convergence_min_exact': 32768, 'convergence_tolerance_pct': 1})
+                preview = created['preview']
+                assert preview.get('rental_overrides', {}) == overrides
+                assert (preview['hours'], preview['budget'], preview['max_price_per_hour']) == tuple(expected.values())
+                assert preview['convergence']['convergence_tolerance_pct'] == 1
+                assert preview['max_rentals'] == 2 and queue.read() == before
+                assert len(calls) == (index - 1) * 3
+                proposal = service.proposals[created['proposal_id']]
+                receipt = await service.approve(owner, proposal.id, proposal.payload_digest, chat)
+                assert receipt == await service.approve(owner, proposal.id, proposal.payload_digest, chat)
+                assert calls[-1][:3] == ('rent', expected['hours'], expected['budget'])
+                scope = calls[-1][3]
+                assert calls[-2] == ('offer', scope['settings'])
+                assert all(scope['settings'][key] == value for key, value in expected.items())
+                shown = capability.read_job(service, {'version': version, 'job_id': receipt['job_id']})
+                assert all(shown['approved_limits'][key] == value for key, value in expected.items())
+                assert queue.read() == before
+            assert len(calls) == 6
+        finally:
+            await service.shutdown()
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize('key,value', [('hours', True), ('hours', .24), ('hours', '5'),
+                                       ('budget', 0), ('budget', 101), ('max_price', 0),
+                                       ('max_price', 101), ('auto_rent', True), ('max_rentals', 4)])
+def test_invalid_job_rental_limits_do_not_create_consent(cloud, key, value):
+    """Reject malformed limits and attempts to change shared policy with one start."""
+    service, queue, _, calls = cloud
+    before = queue.read()
+
+    async def scenario():
+        """No pending approval or provider action may survive invalid input."""
+        try:
+            with pytest.raises(AICapabilityError):
+                await capability.propose(service, 'a' * 32, 'b' * 32, {
+                    'name': 'hype', 'version': 'v8', 'stop_when_no_improvement': False, key: value})
+            assert not service.proposals and not calls and queue.read() == before
+        finally:
+            await service.shutdown()
+
+    asyncio.run(scenario())

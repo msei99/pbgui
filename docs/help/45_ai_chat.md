@@ -1,12 +1,34 @@
 # AI Setup and Chat
 
+Click **AI** once. **Opening AI…** also appears if a model check is already loading the chat components. If an error appears, click **AI** again to retry.
+
+## Strategy Explorer
+
+Open **Strategy Explorer** under **PBv7**, **PBv8** or **PBv9**, open **AI** in that tab and enable **Include page context**. Use a model with PBGui tools and keep the tab open while it works.
+
+- “Show me the long entry orders and explain their spacing.”
+- “Run 2,000 candles, compare three values of the long position limit and leave the original unchanged.”
+- “Create a 60-frame movie at five-minute intervals around the largest drawdown, then export it as MP4.”
+
+The AI can update the open Explorer, inspect chart data and fills, and run the current **Compare** setup. Temporary variants leave the original parameters in place. Explorer edits stay in the browser workspace and never update a saved configuration or a live bot. For MP4, click **Download MP4** in **Movie Builder** after the export finishes.
+
+## PB9 optimizer diagnostics
+
+Ask why a PB9 optimizer is finding few usable results or how different recovery limits compare. PBGui AI can check the saved training windows, exchanges, scoring, limits and parameter bounds. It distinguishes the Pareto set from the wider evaluation history. A normal Vast status check stays local. For an active job, a diagnostic can read numerical summaries from its verified worker without starting or stopping jobs.
+
+The recovery comparison counts complete, non-liquidated candidates with positive CAGR in every scenario and drawdown within the configured maximum. It varies the recovery limit and reports the best worst-window CAGR for each threshold. Actual feasibility includes all original limits. A window with no fills is confirmed only when fill counts are available. Results from different windows or exchanges are not directly comparable. Large scans can cover only a prefix, which is marked as partial.
+
+When the AI recommends new limits for a standalone PB9 Vast job, it can offer **Review changes** in the same reply. PBGui uses the verified settings from that job, including the training and holdout windows, even if the saved config has since changed. Check the proposed thresholds and the new name. Approval saves a separate config. Starting a job or renting a GPU requires separate approval.
+
+If the diagnosis finds no feasible candidates and the reply contains only text, choose **Prepare config for review** or **Compare limits first**. These buttons send a follow-up request to the AI. They do not approve changes.
+
 ## AI Migration
 
 If the original was liquidated, AI Migration compares the equity path through the preceding UTC day. A candidate must survive the crash, cover at least 90% of the original's prior days and have a sufficiently complete daily history. Lower full-run drawdown helps the score. Recent comparison windows end before the crash. The candidate's final equity, drawdown and separate recent returns cover its own run. A survivor is an alternative with different risk, not a guarantee of future survival.
 
 Ask AI Chat to compare saved results again without scheduling jobs. For a Bybit crash check, specify the result and UTC minute. PBGui requests public one-minute trade and mark closes for up to 12 simulated linear USDT long positions. Only symbols and candle parameters go to Bybit. The calculation holds fills fixed, assumes unit contract multipliers and cannot recreate live margin, intraminute liquidations or missing trades.
 
-When a newly approved migration finishes with a match and its chat is open, PBGui opens **Results → Compare** for the first exchange. It selects the original and the top variants. Use **Open Compare** in the report for any exchange, or ask the chat to open existing results from Run. This does not start new backtests.
+When a newly approved migration finishes with a match and its chat is open, PBGui opens **Results → Compare** for the first exchange. It selects the original and the top variants. Use **Open Compare** in the report for any exchange, or ask the chat to open existing results from Run. If another backtest finishes while Compare is opening, PBGui waits for the updated results and selects the same requested backtests. This does not start new backtests.
 
 **Backtest exchanges** lets you select multiple exchanges. With no explicit selection, Run uses the account exchange and Results uses the selected result. Each selected exchange gets a fresh original and every variant over its own full local history. Two exchanges and ten variants mean up to 22 backtests under one approval. A variant only ranks after all comparisons finish. The lowest average matching score wins, with equal weight per exchange. Chat shows that same winner against each original. Saved configs use the first selected exchange for backtest settings. The live account stays unchanged.
 
@@ -28,7 +50,11 @@ PB8 matching minimizes the average absolute daily log equity gap plus the final 
 
 Ask PBGui AI to test 1–12 changes to a selected standalone PB9 result. Each variant can combine up to 12 numeric strategy, risk or entry cooldown edits and the trailing martingale EMA gate mode. Review the old and new values and any optimizer-bound warnings before approving the batch. Queue autostart may start jobs immediately. Stay on Queue to compare completed variants with the original automatically. The original and search bounds remain unchanged.
 
+On **Backtest → Results**, ask “Show results containing HYPE or ETH”. AI checks the coin list of each result and keeps your other filters. Ask “Clear the coin filter” to remove just that restriction.
+
 Ask the AI to show results from the last 2 days with Gain > 5. It can apply time and numeric filters together and confirm the applied filters and matching count directly. Counts are provisional while results are still loading. Last 2 days means the last 48 hours; request explicit dates for whole calendar days.
+
+For one normal PB8 or PB9 optimizer, ask the AI, “Start this run on Vast for up to 5 hours at no more than USD 0.30 per hour and USD 5 total.” Check all three values in the single start approval. The clock starts at rental acceptance or confirmed GPU handover and includes setup. The total budget includes the transfer reserve and can stop the run earlier. Unspecified limits inherit saved defaults. Other jobs, Auto rent and the concurrent rental cap stay unchanged.
 
 For a normal PB8/PB9 optimizer on Vast.ai, you can request convergence settings for that job only: `convergence_min_exact`, `convergence_patience` and `convergence_tolerance_pct`. For example, request 32768 minimum exact evaluations, 32768 patience and 0.2% tolerance. The approval review shows the effective values; shared Vast preferences and saved configs stay unchanged. Omitted fields inherit the saved preferences for the selected PB version. `stop_when_no_improvement` explicitly enables or disables the detector. Budget, time and the iteration safety ceiling still apply; reaching one of those limits does not prove stagnation.
 
@@ -46,6 +72,10 @@ starting a Loop requires its separate explicit execution and budget authorizatio
 See [PB9 Optimize](55_pbv9_optimize.md) for verification limits.
 
 In **Optimize → Results**, **Include page context** sends the selected runs with their result IDs, even when names match. The drawer shows how many runs are included. For more than 256 selections, compare in batches of up to 256.
+
+In **Backtest → Results**, ask “Select all liquidated results” to replace the current selection with every result marked as liquidated that matches the active filters. This includes rows outside the visible area. If there are no matches, the selection clears. Compare stays closed unless you already opened it. No backtests are deleted.
+
+Ask “Show only the selected results” or “Show only the liquidated results” to change **Filters → Show** without changing the selection. Other filters remain active.
 
 With **Include page context** enabled, selected PB7/PB8/PB9 Backtest Results (including AI Loop comparisons) are sent as up to eight exact result references. Selection is collected again for each message, so the assistant can resolve “the selected result” even when names repeat. Host paths are not included in these references; existing read checks and change approvals still apply.
 
@@ -411,7 +441,9 @@ When the agent proposes a PB8 save/queue action, a Pareto candidate-by-exchange 
 
 PBGui retries one transient timeout in the optional post-approval summary. The approved action itself is never repeated; if the retry also times out, the persisted result remains visible and the conversation receives the non-error completion note.
 
-After an approved Pareto backtest matrix is queued from Optimize or AI Chat, PBGui remembers the exact queue IDs in the current browser tab and navigates directly to the PB8 Backtest Queue. The corresponding rows stay selected while configured timeframe, Holdout, and full-range jobs run. As soon as the complete group reaches a terminal state, PBGui resolves the successful result batches and opens the existing Results Compare chart automatically; failed or stopped jobs are reported and skipped. The handoff survives page reloads for up to seven days and never guesses results by model-generated paths.
+For PB8 or PB9, try “Rank all Paretos by mean annualized return. Pick three with recovery up to 45 days and three return leaders overall. Explain the choices and show worst drawdown. Test full range only.” Each ranking criterion can use its own statistic. Training-window returns do not measure profit over one continuous backtest. Check the candidates, mode, job count and autostart before approval. **Full timerange only** keeps each candidate’s exchanges and entire configured date range without adding Holdout jobs.
+
+After an approved Pareto backtest matrix is queued from Optimize or AI Chat, PBGui remembers the exact queue IDs in the current browser tab and opens the matching PB8 or PB9 Backtest Queue for multi-job comparisons. The corresponding rows stay selected while configured timeframe, Holdout, and full-range jobs run. As soon as the complete group reaches a terminal state, PBGui resolves the successful result batches and opens the existing Results Compare chart automatically; failed or stopped jobs are reported and skipped. The handoff survives page reloads for up to seven days and never guesses results by model-generated paths.
 
 Pending reviews remain available for seven days and survive API restarts. Approval still revalidates the current config digest, so a stale proposal cannot overwrite a config that changed after the preview was created.
 

@@ -58,7 +58,7 @@ def test_pb8_exposes_read_only_legacy_results_panel() -> None:
     page = (ROOT / "frontend" / "v7_backtest.html").read_text(encoding="utf-8")
     adapter = (ROOT / "frontend" / "js" / "backtest_editor_adapter.js").read_text(encoding="utf-8")
 
-    assert "/app/js/backtest_editor_adapter.js?v=24" in page
+    assert "/app/js/backtest_editor_adapter.js?v=25" in page
     assert "items.push({ panel: 'legacy'" in adapter
     assert "initialPanels: ['configs', 'queue', 'results', 'archive', 'legacy']" in adapter
     assert "rebacktestSelectedLegacy" in adapter
@@ -740,8 +740,8 @@ def test_v7_and_v8_share_the_same_backtest_shell() -> None:
     adapter_source = (ROOT / "frontend" / "js" / "backtest_editor_adapter.js").read_text(encoding="utf-8")
 
     assert '/app/css/backtest_shell.css?v=10' in v7_source
-    assert '/app/js/backtest_shell.js?v=7' in v7_source
-    assert '/app/js/backtest_editor_adapter.js?v=24' in v7_source
+    assert '/app/js/backtest_shell.js?v=8' in v7_source
+    assert '/app/js/backtest_editor_adapter.js?v=25' in v7_source
     assert "PBGuiBacktestShell.upgradeLegacy" in v7_source
     assert "PBGuiBacktestEditorAdapter.create(BACKTEST_VERSION)" in v7_source
     assert "sideConfig.risk" in adapter_source
@@ -754,7 +754,7 @@ def test_v7_and_v8_share_the_same_backtest_shell() -> None:
 def test_delayed_config_load_does_not_replace_results_sidebar() -> None:
     """A stale config response must not reopen the editor after navigation."""
     source = (ROOT / "frontend" / "v7_backtest.html").read_text(encoding="utf-8")
-    functions = "\n\n".join(_extract_function(source, name) for name in ("editConfig", "newConfig", "markBacktestDraftSaved"))
+    functions = "\n\n".join(_extract_function(source, name) for name in ("loadBacktestEditor", "editConfig", "newConfig", "markBacktestDraftSaved"))
     script = textwrap.dedent(
         f"""
         const assert = browserAssert;
@@ -815,6 +815,9 @@ def test_panel_navigation_closes_config_editor_sidebar_outside_configs() -> None
         const document = {{getElementById() {{ return {{style: {{}}}}; }}}};
         const backtestShell = {{selectPanel(id) {{ selected.push(id); }}}};
         let rebacktestRequest = 0;
+        let cancelled = 0;
+        function editConfig() {{}}
+        editConfig.request = {{abort() {{ cancelled++; }}}};
         let currentPanel = 'configs';
         let editingConfig = null;
         let _resultsEmptyRetryTimer = null, _resultsEmptyRetryCount = 0, _resultsLoadGeneration = 0, _resultsReadController = null;
@@ -833,6 +836,7 @@ def test_panel_navigation_closes_config_editor_sidebar_outside_configs() -> None
         function viewArchive() {{}}
         {function}
         selectPanel('results', {{persist: false, deferResultsLoad: true}});
+        assert.equal(cancelled, 1);
         assert.equal(hidden, 1);
         assert.equal(currentPanel, 'results');
         assert.deepEqual(selected, ['results']);
@@ -907,10 +911,11 @@ def test_editor_results_button_opens_the_unfiltered_results_panel() -> None:
 def test_queue_result_action_applies_filter_before_showing_results() -> None:
     """Queue result navigation must never expose the stale unfiltered table."""
     source = (ROOT / "frontend" / "v7_backtest.html").read_text(encoding="utf-8")
-    function = _extract_function(source, "viewConfigResults")
+    function = "\n".join(_extract_function(source, name) for name in ("_clearResultsFilters", "viewConfigResults"))
     script = textwrap.dedent(
         f"""
         const assert = browserAssert;
+        const backtestEditorAdapter = {{version:'v8', metadataDriven:false}};
         const configFilter = {{
           options: [{{value: ''}}],
           value: '',
@@ -1360,6 +1365,14 @@ def test_ai_queue_batch_waits_for_exact_jobs_then_opens_results_compare() -> Non
           maybeOpenAIQueueCompare();
           await new Promise(resolve => setImmediate(resolve));
           assert.deepEqual(compared,['original','candidate/job-1/combined/b']);
+          const batch={{version:'v9',kind:'pareto',filenames:['job-1','job-2'],created_at:Date.now()}};
+          assert.equal(normalizeAIQueueCompareRequest({{...batch,kind:undefined}}),null);
+          assert.equal(normalizeAIQueueCompareRequest({{...batch,filenames:['job-1','job-1']}}),null);
+          results.push({{path:'candidate/job-2/combined/c',config_name:'candidate_holdout'}});
+          assert.equal(storeAIQueueCompareRequest(batch),true);
+          maybeOpenAIQueueCompare();
+          await new Promise(resolve => setImmediate(resolve));
+          assert.deepEqual(compared,['candidate/job-1/combined/b','candidate/job-2/combined/c']);
         }})().catch(error => {{ console.error(error); finishTest(1); }});
         """
     )
@@ -1419,7 +1432,7 @@ def test_v8_backtest_result_can_open_pb8_optimize() -> None:
     assert "'/api/optimize-' + version + '/main_page?opt_draft_id='" in adapter
     unsupported = adapter.split("var unsupported =", 1)[1].split("];", 1)[0]
     assert "'optimizeFromResult'" not in unsupported
-    assert "/app/js/backtest_editor_adapter.js?v=24" in page
+    assert "/app/js/backtest_editor_adapter.js?v=25" in page
 
     function = _extract_function(adapter, 'resultOptimizeAction')
     script = textwrap.dedent(f"""
@@ -1475,7 +1488,7 @@ def test_v8_backtest_strategy_explorer_handoffs_use_cookie_drafts() -> None:
     assert "override_configs: selectedResult.override_configs || {}" not in result_handoff
     assert "result_path: path" in result_handoff
     assert "provenance: { kind: 'backtest_result' }" in result_handoff
-    assert "if (!selectedIsV8) url += '&result_path='" in result_handoff
+    assert "if (!selectedIsNative) url += '&result_path='" in result_handoff
     assert "Authorization" not in result_handoff
 
 

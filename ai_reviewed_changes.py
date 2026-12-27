@@ -247,18 +247,79 @@ class ReviewedConfigChanges:
             raise self._error('Optimizer create target changed; request a new proposal')
         return None, 'absent'
 
-    def _prepare_optimizer(self, args):
+    def _next_optimizer(self, args):
+        """Apply only explicit numerical limit edits to the verified PB9 job snapshot."""
+        from vast_jobs import JobStore, job_id
+        from vast_provider import VastError
+
+        if set(args) != {'name', 'source_job_id', 'limit_updates'}:
+            raise self._error('Use only name, source_job_id and limit_updates for a follow-up')
+        name = self.caps._name(args['name'])
+        updates = args['limit_updates']
+        if not isinstance(updates, list) or not 1 <= len(updates) <= 16:
+            raise self._error('Provide 1 to 16 limit updates')
+        try:
+            identifier = job_id(args['source_job_id'])
+            store = JobStore()
+            if store.read(identifier).get('loop_id'):
+                raise self._error('Choose a standalone PB9 Vast job')
+            snapshot = store.editor_config(identifier, expected_runtime='pb9')
+        except (VastError, OSError, ValueError, KeyError, TypeError) as exc:
+            raise self._error('Cannot verify the original PB9 Vast job settings') from exc
+        if snapshot['legacy_snapshot']:
+            raise self._error('The original editor snapshot is unavailable for this older job')
+        original = self.caps._name(snapshot['name'])
+        if name.casefold() == original.casefold():
+            raise self._error('Use a new optimizer name for the next run')
+        source = snapshot['config']
+        candidate = copy.deepcopy(source)
+        limits = candidate['optimize'].setdefault('limits', [])
+        if not isinstance(limits, list) or not all(isinstance(item, dict) for item in limits):
+            raise self._error('The original optimizer limits are unavailable')
+        seen = set()
+        for update in updates:
+            if not isinstance(update, dict) or set(update) != {'metric', 'reducer', 'penalize_if', 'value'}:
+                raise self._error('Supply metric, reducer, penalize_if and value for each limit')
+            metric, reducer, op, value = (update[k] for k in ('metric', 'reducer', 'penalize_if', 'value'))
+            if (not isinstance(metric, str) or not re.fullmatch(r'[a-z][a-z0-9_]{0,127}', metric)
+                    or reducer not in ('min', 'max', 'mean', 'median', 'std')
+                    or op not in ('less_than', 'less_than_or_equal', 'greater_than', 'greater_than_or_equal')
+                    or type(value) not in (int, float) or not math.isfinite(value)):
+                raise self._error('Use a native PB9 metric, reducer, numeric threshold and comparison')
+            key = (metric, reducer)
+            matches = [item for item in limits if (item.get('metric'), item.get('reducer')) == key]
+            if key in seen or len(matches) > 1:
+                raise self._error('Ambiguous or duplicate optimizer limit')
+            seen.add(key)
+            if matches:
+                direction = op.removesuffix('_or_equal')
+                if matches[0].get('penalize_if') not in (direction, direction + '_or_equal'):
+                    raise self._error('Cannot reverse or replace a different limit comparison')
+                matches[0].update(update)
+                if not matches[0].get('enabled', True):
+                    matches[0]['enabled'] = True
+            else:
+                limits.append(dict(update, enabled=True))
+        if limits == source['optimize'].get('limits'):
+            raise self._error('The proposed limits are unchanged')
+        return self._prepare_optimizer({'name': name, 'config': candidate},
+                                       origin=(original, identifier, source))
+
+    def _prepare_optimizer(self, args, *, origin=None):
         """Review complete native configs, retaining native schema and typed execution boundaries."""
         if not {'name', 'config'} <= set(args) or set(args) - {'name', 'config', 'scenario_template'}:
             raise self._error('Provide name and a complete native PB9 optimizer config')
         name = self.caps._name(args['name'])
         api = self.caps._optimizer_api('v9')
         self._reject_credentials(args['config'])
-        self.caps._require_safe_draft(args['config'])
+        if origin is None:
+            self.caps._require_safe_draft(args['config'])
         candidate = copy.deepcopy(args['config'])
         self.caps._require_bounded_config(candidate)
         with api._config_lock():
             exists = api._config_file(name).exists()
+            if origin and (exists or api._config_file(name).parent.exists()):
+                raise self._error('Follow-up proposals require a new optimizer name')
             payload = {'kind': 'optimizer', 'version': 'v9', 'name': name, 'mode': 'save',
                        'config': candidate, 'draft': None, 'create_only': not exists}
             if exists:
@@ -266,18 +327,23 @@ class ReviewedConfigChanges:
                 self._reject_credentials(current)
                 # Paths/identity may only be inherited from the reviewed source.
                 self.caps._preserve_protected_config_fields(current, candidate)
-                if 'scenario_template' in args:
-                    candidate, _ = self.caps._apply_optimizer_scenario_template(candidate, args['scenario_template'])
-                candidate = self.caps._validate_optimizer_config('v9', name, candidate)
-                payload['config'] = candidate
             else:
-                self.caps._require_safe_draft(candidate)
                 current, baseline = self._snapshot_for_payload(payload)
-                if 'scenario_template' in args:
-                    candidate, _ = self.caps._apply_optimizer_scenario_template(candidate, args['scenario_template'])
-                candidate = self.caps._validate_optimizer_config('v9', name, candidate)
-                payload['config'] = candidate
             if 'scenario_template' in args:
+                candidate, _ = self.caps._apply_optimizer_scenario_template(candidate, args['scenario_template'])
+            candidate = self.caps._validate_optimizer_config('v9', name, candidate)
+            payload['config'] = candidate
+            if origin:
+                original, identifier, current = origin
+                # PB9 assigns the new config its own output directory. All other
+                # fields must match the reviewed copy, including GUI provenance.
+                expected = copy.deepcopy(args['config'])
+                current = copy.deepcopy(current)
+                for config in (expected, current):
+                    config.setdefault('backtest', {})['base_dir'] = f'backtests/pbgui/{name}'
+                if candidate != expected:
+                    raise self._error('Native validation changed the proposed optimizer settings')
+            if 'scenario_template' in args or (origin and current.get('pbgui', {}).get('scenario_template')):
                 from scenario_windows import build_validation_plan
                 plan = build_validation_plan(candidate)
                 if plan is None:
@@ -292,6 +358,9 @@ class ReviewedConfigChanges:
                        'changes': changes, 'changes_truncated': False,
                        'may_start_immediately': False, 'effect': 'Save native PB9 optimizer config only'}
             preview['validation'] = {'valid': True, 'runtime': 'v9'}
+            if origin:
+                preview['effect'] = f'Save a new PB9 optimizer config based on {original} (Vast {identifier[:8]}). No launch or rental.'
+                preview['source_job_id'] = identifier
             if payload.get('window_plan'):
                 preview['generated_scenario_template'] = copy.deepcopy(payload['window_plan'])
             payload['review'] = copy.deepcopy(preview)
@@ -299,6 +368,8 @@ class ReviewedConfigChanges:
 
     def _prepare_optimizer_group(self, args):
         """Bind up to ten new native configs to one complete save-only review."""
+        if 'source_job_id' in args or 'limit_updates' in args:
+            return self._next_optimizer(args)
         if 'additional_configs' not in args:
             return self._prepare_optimizer(args)
         base = dict(args)

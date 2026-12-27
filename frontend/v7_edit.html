@@ -1260,9 +1260,9 @@ graceful_stop: manage with graceful_stop semantics during cooldown">hsl_position
 <div id="data-tip-tooltip"></div>
 
 <script src="/app/js/editor_coin_filters.js?v=1"></script>
-<script src="/app/js/editor_shared.js?v=34"></script>
+<script src="/app/js/editor_shared.js?v=35"></script>
 <script src="/app/js/pbgui_dialogs.js?v=12"></script>
-<script src="/app/js/run_editor_adapter.js?v=20"></script>
+<script src="/app/js/run_editor_adapter.js?v=21"></script>
 <script src="/app/js/log_viewer_panel.js?v=51"></script>
 <script src="/app/js/coin_overrides_editor.js?v=29"></script>
 <script>
@@ -1817,6 +1817,7 @@ function goBacktest() {
     ? coinOvSnapshotAllFiles()
     : Promise.resolve({});
   var request;
+  var done = window.PBGuiPending?.begin('Opening Backtest…');
   overridesPromise.then(function(overrideConfigs) {
     request = runEditorAdapter.backtestDraftRequest(API_BASE, config, overrideConfigs);
     return fetch(request.url, {
@@ -1834,13 +1835,15 @@ function goBacktest() {
       + '?' + queryKey + '=' + encodeURIComponent(data.draft_id)
       + '&draft_name=' + encodeURIComponent(INSTANCE_NAME || runEditorAdapter.getUser(config) || 'draft');
     window.location.href = url;
+    if (done) window.PBGuiPending.untilNavigation(done);
   }).catch(function(e) {
+    done?.();
     toast('Failed to create draft: ' + e.message, 'err');
   });
 }
 
 function strategyExplorerApiBase() {
-  return API_BASE.replace(/\/api\/v[78]$/, runEditorAdapter.isV8 ? '/api/strategy-explorer-v8' : '/api/strategy-explorer');
+  return API_BASE.replace(/\/api\/v[789]$/, runEditorAdapter.version === 'v9' ? '/api/strategy-explorer-v9' : runEditorAdapter.isV8 ? '/api/strategy-explorer-v8' : '/api/strategy-explorer');
 }
 
 function goStrategyExplorer() {
@@ -1854,6 +1857,7 @@ function goStrategyExplorer() {
   var overridesPromise = runEditorAdapter.isV8 && typeof coinOvSnapshotAllFiles === 'function'
     ? coinOvSnapshotAllFiles()
     : Promise.resolve({});
+  var done = window.PBGuiPending?.begin('Opening Strategy Explorer…');
   overridesPromise.then(function(overrideConfigs) {
     return fetch(explorerBase + '/draft', {
       method: 'POST',
@@ -1864,12 +1868,17 @@ function goStrategyExplorer() {
         : { config: config })
     });
   }).then(function(res) {
-    if (!res.ok) throw new Error('HTTP ' + res.status);
+    if (!res.ok) return res.json().catch(function() { return {}; }).then(function(error) {
+      var detail = error && typeof error.detail === 'string' ? error.detail.trim() : '';
+      throw new Error(detail || ('HTTP ' + res.status));
+    });
     return res.json();
   }).then(function(data) {
     var url = explorerBase + '/main_page?draft_id=' + encodeURIComponent(data.draft_id || '');
     window.location.href = url;
+    if (done) window.PBGuiPending.untilNavigation(done);
   }).catch(function(e) {
+    done?.();
     toast('Failed to open Strategy Explorer: ' + e.message, 'err');
   });
 }
@@ -3734,7 +3743,10 @@ function toggleLogPanel() {
 }
 
 async function openLogPanel() {
-  if (!runEditorAdapter.isV8 && _editorInitPromise) await _editorInitPromise;
+  if (!runEditorAdapter.isV8 && _editorInitPromise) {
+    var done = window.PBGuiPending?.begin('Opening log…', 40);
+    try { await _editorInitPromise; } finally { done?.(); }
+  }
   if (_logPanelOpen) return;
   _logPanelOpen = true;
   var generation = ++_logPanelGeneration;

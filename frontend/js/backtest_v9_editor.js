@@ -9,7 +9,7 @@
     'cfg-start-date': ['backtest', 'start_date'], 'cfg-end-date': ['backtest', 'end_date'],
     'cfg-native-strategy': ['bot', 'portfolio', 'strategy_kind']
   };
-  var shown = {}, configRevision = null, configName = null, selectionRestored = false;
+  var shown = {}, configRevision = null, configName = null;
   var jsonBaseline = {}, jsonMode = {}, coinShown = {}, coinAuthored = {}, filterShown = {}, filterDirty = new Set(), componentShown = {}, componentDirty = new Set();
   var editorViewKey = '', editorView = {}, editorListeners;
   var extraShown = {}, extraExplicit = new Set(), extraDirty = new Set();
@@ -523,17 +523,18 @@
     state.prices=prices.filter(function(item){return item.path!==path;}).concat([{path:path,value:value}]).slice(-100);
     try {sessionStorage.setItem(viewKey,JSON.stringify(state));} catch(error) { /* Optional navigation state. */ }
   }
-  function rememberResults(allowEmpty) {
+  function rememberResults({allowEmpty = false, searchOnly = false} = {}) {
     if (window.currentPanel !== 'results') return;
-    var rows=Array.from(document.querySelectorAll('#results-list tr[data-path]'));
-    if (!rows.length && allowEmpty !== true) return;
-    var state={search:document.getElementById('results-filter').value, actions:[], selected:Array.from(window._selectedResultPaths).slice(0,100), prices:readView().prices || [], version:window.selectedResultsVersion(), compare:readView().compare===true};
-    rows.forEach(function(row) {
-      row.querySelectorAll('button[data-action].active').forEach(function(button) {
-        state.actions.push({path:row.dataset.path, action:button.dataset.action});
-      });
-    });
-    state.actions=state.actions.slice(0,100);state.selected=state.selected.slice(0,100);
+    const table = document.getElementById('results-list');
+    if (!allowEmpty && !searchOnly && !table.querySelector('tr[data-path]')) return;
+    const state = readView();
+    state.search = document.getElementById('results-filter').value.slice(0, 500);
+    state.version = window.selectedResultsVersion();
+    if (!searchOnly) {
+      state.selected = Array.from(window._selectedResultPaths);
+      state.actions = Array.from(table.querySelectorAll('tr[data-path] button[data-action].active'))
+        .slice(0, 100).map(button => ({path:button.closest('tr').dataset.path, action:button.dataset.action}));
+    }
     try {sessionStorage.setItem(viewKey,JSON.stringify(state));} catch(error) { /* Storage is optional. */ }
   }
   function rememberComparison(selected, visible, version) {
@@ -550,23 +551,30 @@
   }
   function restoreResults() {
     var state=readView(), changed=false;
-    if(!selectionRestored) {
-      (Array.isArray(state.selected)?state.selected:[]).forEach(function(path){window._selectedResultPaths.add(path);});
-      selectionRestored=true;
+    const table = document.getElementById('results-list');
+    const actions = new Map();
+    for (const item of Array.isArray(state.actions) ? state.actions : []) {
+      if (!actions.has(item.path)) actions.set(item.path, new Set());
+      actions.get(item.path).add(item.action);
     }
-    document.querySelectorAll('#results-list tr[data-path]').forEach(function(row) {
+    table.querySelectorAll('tr[data-path]').forEach(function(row) {
       var selected=window._selectedResultPaths.has(row.dataset.path);
       row.classList.toggle('selected',selected);
-      if (selected) window._selectedResultPaths.add(row.dataset.path);
+      const active = actions.get(row.dataset.path);
+      if (!active) return;
+      table._resultContext?.fill?.(row);
       row.querySelectorAll('button[data-action]').forEach(function(button) {
-        var enabled=Array.isArray(state.actions)&&state.actions.some(function(item){return item.path===row.dataset.path&&item.action===button.dataset.action;});
-        if(enabled){button.classList.add('active');changed=true;}
+        if(active.has(button.dataset.action)){button.classList.add('active');changed=true;}
       });
     });
     if(changed)window.onResultActionsChanged({preserveExisting:true});
   }
   function restoreSearch() {
     var state=readView(), input=document.getElementById('results-filter');
+    // Selected-only filtering runs before the table and its actions are restored.
+    if (Array.isArray(state.selected)) state.selected.forEach(path => {
+      if (typeof path === 'string') window._selectedResultPaths.add(path);
+    });
     if(input&&typeof state.search==='string')input.value=state.search.slice(0,500);
     var version=document.getElementById('results-version-filter');
     if(version && ['v7','v8','v9','both'].indexOf(state.version)>=0)version.value=state.version;

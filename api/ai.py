@@ -630,6 +630,7 @@ async def record_local_action(
 class UIActionAcknowledgement(BaseModel):
     """Optional current page evidence after a browser action completes."""
     context: dict | None = None
+    explorer_result: dict | None = None
 
 
 @router.post("/conversations/{conversation_id}/ui-actions/{action_id}/ack")
@@ -642,6 +643,8 @@ async def acknowledge_ui_action(
     """Acknowledge one browser action after an allowlisted page applied it."""
     try:
         kwargs = {"context": body.context} if body else {}
+        if body and body.explorer_result is not None:
+            kwargs["explorer_result"] = body.explorer_result
         await get_ai_chat_service().acknowledge_ui_action(_owner(session), conversation_id, action_id, **kwargs)
         return _json({"status": "acknowledged"})
     except Exception as exc:

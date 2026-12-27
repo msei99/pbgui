@@ -185,9 +185,9 @@ def test_gpt_selection_survives_navigation_reload_and_old_deepseek_chat(unavaila
             expect(page.locator('.pai-messages')).to_contain_text('binance')
         assert page.locator('.pai-migration-chart polyline').count() == (4 if unavailable else 2)
         expect(page.locator('.pai-messages')).to_contain_text('alice_reference')
-        expect(page.locator('button.pai-migration-chart')).to_have_count(1)
+        expect(page.get_by_role('button', name='Create disabled PB9 Run', exact=True)).to_have_count(1)
         page.evaluate('window.PBGuiDialogs={confirm:async options=>{window.runQuestion=options.message;return false;}}')
-        page.locator('button.pai-migration-chart').click()
+        page.get_by_role('button', name='Create disabled PB9 Run', exact=True).click()
         assert 'alice_v9_AI_test' in page.evaluate('window.runQuestion')
         expect(page.locator('.pai-migration-chart + .pai-message.user')).to_contain_text('Follow-up question')
         assert page.locator('.pai-messages > .pai-migration-chart:last-child').count() == 0

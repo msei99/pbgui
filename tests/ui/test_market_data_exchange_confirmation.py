@@ -16,7 +16,8 @@ def test_exchange_switch_confirmation(mode):
     script = 'const mode = %r;\n' % mode + source[start:end] + r'''
 const assert = browserAssert;
 const uiState = {contextExchange:'binance'}, settingsState = {isDirty:mode !== 'clean'};
-const selector = {value:'bybit'}, loaded = [], stored = [], confirmations = [];
+const selector = {value:'bybit'}, loaded = [], stored = [], confirmations = [], resets = [];
+function resetAwsProbe() { resets.push(uiState.contextExchange); }
 const document = {getElementById:id=>id === 'page-exchange' ? selector : {classList:{contains:()=>false}}};
 const window = {localStorage:{setItem:(key,value)=>stored.push(value)}};
 const contextExchangeKey = 'exchange';
@@ -45,6 +46,7 @@ function syncInventorySubsectionVisibility() {}
  const expected = mode === 'stale' ? 'okx' : ['accept','clean'].includes(mode) ? 'bybit' : 'binance';
  assert.equal(uiState.contextExchange,expected); assert.equal(selector.value,expected);
  assert.deepEqual(loaded,expected === 'binance' ? [] : [expected]);
+ assert.deepEqual(resets,expected === 'binance' ? [] : ['binance']);
  assert.equal(settingsState.isDirty,expected === 'binance');
 })().catch(error=>{console.error(error);testResult.exitCode=1;});
 '''
@@ -78,13 +80,13 @@ def test_settings_save_deduplicates_requests_and_keeps_edits_made_during_save():
     from tests.ui.test_market_data_tiingo_frontend import _run_settings_js
     _run_settings_js(["saveSettings", "settingsRequestsEqual", "updateSaveSettingsButton", "setSettingsBaseline", "syncSettingsDirtyState", "stopSettingsSync", "scheduleSettingsSync", "settingsSyncVisible", "applySettingsDynamicPayload"], r"""
       let current='BTC',pending=[];
-      collectSettingsRequest=()=>({enabled_coins:[current]});
+      collectSettingsRequest=()=>({settings:{},enabled_coins:[current]});
       global.fetchSettingsJson=(path,options)=>{const item=deferred();pending.push(item);requests.push({path,options});return item.promise;};
       settingsState.payload=payload();settingsState.isDirty=true;
       const first=saveSettings();
       assert.equal(document.getElementById('btn-save-settings-sidebar').disabled,true);
       await saveSettings();assert.equal(requests.length,1);
-      assert.deepEqual(JSON.parse(requests[0].options.body),{enabled_coins:['BTC']});
+      assert.deepEqual(JSON.parse(requests[0].options.body),{settings:{},enabled_coins:['BTC']});
       current='ETH';settingsEditRevision++;
       pending[0].resolve({success:true,settings:payload()});await first;
       assert.equal(renders,0); // unchanged availability must not repaint the draft

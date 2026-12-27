@@ -316,17 +316,15 @@ boolean gate in `WorkerProfile.require_published()`.
 
 ## Implementation follow-up after the audit
 
-The user requested all remaining implementation work except Strategy Explorer.
-The v2.12.16 follow-up implements items 2–4 below. Item 1 remains deliberately
-deferred. Practical qualification is separate and still requires the exact host,
+The v2.12.16 follow-up implemented items 2–4. The native Strategy Explorer
+follow-up adds item 1. Practical qualification still requires the exact host,
 account and paid-execution authorizations described below.
 
-1. **Native Strategy Explorer**, intentionally deferred until last. Run disables
-   `supportsStrategyExplorer`; Backtest hides its handoffs; Pareto Explorer hides
-   its PB9 action. There is no corresponding PB9 route/engine alongside
-   `api/strategy_explorer_v8.py`. Acceptance requires native PB9 order snapshots,
-   replay/compare/movie behavior and generation-safe handoffs from all three
-   entry points, with navigation and draft restoration.
+1. **Native Strategy Explorer** uses the shared page and process owner with
+   `/api/strategy-explorer-v9` and a PB9-only native adapter. Run, Backtest,
+   Results and Pareto use session-bound drafts for snapshots, native replay,
+   stored or pinned comparison and Movie Builder. Native checks used synthetic
+   candles with both Trailing Martingale and EMA Anchor.
 2. **Implemented: Backtest Result → Optimize Preset builder.** The PB9 action
    now uses `/results/optimize-preset/build` under the bounded PB9 request owner.
    Native effective policy supplies inherited calculation values; authored bot
@@ -342,10 +340,8 @@ account and paid-execution authorizations described below.
    Opening stays on the native optimizer. Mode, filters and row selection survive
    reload and automatic updates; stale archive responses cannot replace a newer
    destination. Removed selections/archives are reported explicitly.
-4. **Implemented: explicit generation guards on dormant Strategy Explorer
-   handoffs.** Pareto and Backtest result handlers and their URL helpers reject
-   PB9 before a request is created. The PB9 buttons remain hidden/disabled.
-   This does not implement Strategy Explorer.
+4. **Earlier generation guards.** v2.12.16 blocked legacy Explorer handoffs
+   for PB9. The native route in item 1 now replaces those temporary guards.
 
 ## Verification of the implementation follow-up
 
@@ -552,7 +548,6 @@ revision-specific limitations.
 - Complete PB9 Run/VPS parity: deployment, process control, status/logs and
   same-account protection still need a systematic practical acceptance pass.
 - PB9 AI suggestions and AI Loops integration.
-- PB9 Strategy Explorer integration, intentionally deferred until last.
 
 ## Controlled test prerequisites
 

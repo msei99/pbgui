@@ -155,7 +155,7 @@
     var resultVersionFilter = document.getElementById('results-version-filter');
     configFilter.addEventListener('input', function () { invoke(callbacks, 'filterConfigs'); });
     resultFilter.addEventListener('input', function () { invoke(callbacks, 'filterResults'); });
-    resultConfigFilter.addEventListener('change', function () { invoke(callbacks, 'filterResults'); });
+    resultConfigFilter.addEventListener('change', function () { invoke(callbacks, 'changeResultsConfigFilter'); });
     resultVersionFilter.addEventListener('change', function () { invoke(callbacks, 'changeResultsVersion'); });
     var actionsToggle = root.querySelector('#results-actions-toggle');
     actionsToggle.addEventListener('click', function () {

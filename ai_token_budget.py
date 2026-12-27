@@ -1,4 +1,4 @@
-"""Offline input-token estimates; no claim to reproduce Jev's private tokenizer."""
+"""Offline estimates for provider input budgets using a bundled vocabulary."""
 from __future__ import annotations
 
 import base64
@@ -29,6 +29,11 @@ def _proxy_encoding():
 
 
 def estimate_jev_input_tokens(request: dict) -> int:
+    """Estimate Jev input locally, including the request envelope."""
+    return estimate_input_tokens(request)
+
+
+def estimate_input_tokens(request: dict) -> int:
     """Estimate the full input using BPE plus 25% reserve and 512 framing tokens.
 
     The provider is the authority for actual token counts and context limits.

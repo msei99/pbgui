@@ -181,7 +181,7 @@ def test_login_only_exposes_native_authorization_links(url,accepted):
     assert bool(ClaudeRuntime._login_url(url)) is accepted
 
 
-@pytest.mark.parametrize('ending',['complete','failure','cancel'])
+@pytest.mark.parametrize('ending',['complete','failure','cancel','limit'])
 def test_worker_protocol_dispatches_streams_and_cleans_processes(tmp_path,monkeypatch,ending):
     """Real offline pipes exercise replay responses, partial failure and cancellation."""
     script=tmp_path/'worker.py'
@@ -191,7 +191,11 @@ print(json.dumps({'type':'text','text':'Partial'}),flush=True)
 print(json.dumps({'type':'tool','id':'request-1','name':'read_fixture','arguments':{'value':1}}),flush=True)
 answer=json.loads(sys.stdin.readline())
 assert answer['id']=='request-1' and answer['result']=={'success':True}
-if sys.argv[1]=='failure':
+if sys.argv[1]=='limit':
+ for i in range(64):
+  print(json.dumps({'type':'tool','id':str(i),'name':'read_fixture','arguments':{'value':1}}),flush=True)
+  if not sys.stdin.readline(): break
+elif sys.argv[1]=='failure':
  print(json.dumps({'type':'error','message':'Claude request failed. Check account access and usage limits.'}),flush=True)
 elif sys.argv[1]=='cancel': time.sleep(60)
 else: print(json.dumps({'type':'result','result':'Completed'}),flush=True)
@@ -218,6 +222,9 @@ else: print(json.dumps({'type':'result','result':'Completed'}),flush=True)
                 await asyncio.wait_for(called.wait(),3)
                 task.cancel()
                 with pytest.raises(asyncio.CancelledError): await task
+            elif ending=='limit':
+                with pytest.raises(ClaudeCodeError,match='limit of 64 tool calls'):
+                    await runtime._request('a'*32,{'mode':'chat'},handler,stream)
             elif ending=='failure':
                 with pytest.raises(ClaudeCodeError,match='request failed'):
                     await runtime._request('a'*32,{'mode':'chat'},handler,stream)
@@ -251,15 +258,21 @@ def test_claude_uses_existing_dispatcher_without_approval_bypass(tmp_path,monkey
         approval=AsyncMock(side_effect=AssertionError('Human approval must not be called by a provider'))
         monkeypatch.setattr(caps,'approve',approval)
         monkeypatch.setattr(service,'_capture_ui_action',AsyncMock())
-        name=caps.messages_tools()[0]['name']
+        name = 'list_optimizer_queue'
+        arguments = {'version': 'v9'}
         async def reply(*args,**kwargs):
             """Replay the same request, then try an unknown built-in tool."""
-            assert {x['name'] for x in kwargs['tools']}
+            assert {name, 'inspect_strategy_explorer'} <= {x['name'] for x in kwargs['tools']}
             conv.busy=True
             conv.activity_history=[{'timestamp':0,'message':'Starting'}]
             await kwargs['on_text']('Before tool')
-            first=await kwargs['handler'](name,{})
-            assert await kwargs['handler'](name,{})==first
+            blocked = await kwargs['handler']('inspect_strategy_explorer', {})
+            assert not blocked['success'] and 'Open Strategy Explorer' in blocked['error']
+            dispatch.assert_not_awaited()
+            first = await kwargs['handler'](name, arguments)
+            assert first == {'success': True, 'result': {'fixture': True}}
+            assert await kwargs['handler'](name, arguments) == first
+            dispatch.assert_awaited_once_with(owner, conv.id, name, arguments)
             with pytest.raises(AIChatError,match='unsupported capability'):
                 await kwargs['handler']('Bash',{'command':'not-executed'})
             await kwargs['on_text']('Streaming fixture')

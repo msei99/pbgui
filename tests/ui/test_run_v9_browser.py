@@ -628,3 +628,33 @@ def test_pb9_coin_override_wallet_limits(editor):
     assert editor.saved[-1]['config']['coin_overrides']['BTC']['bot'] == {
         'long': {'wallet_exposure_limit_ratio': 0.35}, 'short': {'wallet_exposure_limit_ratio': 0}}
     assert not editor.errors
+
+
+def test_run_editor_opens_native_strategy_explorer(editor):
+    """Use the real Run sidebar and keep edits out of live storage."""
+    page = editor.page
+    expect(page.locator('#f-user')).to_have_value('fixture')
+    requests = []
+    page.route('**/api/strategy-explorer-v9/draft', lambda route: (
+        requests.append(route.request.post_data_json), route.fulfill(json={'draft_id':'native'})))
+    page.route('**/api/strategy-explorer-v9/main_page?*', lambda route: route.fulfill(body='Explorer'))
+    page.locator('#f-note').fill('Unsaved Explorer')
+    page.locator('button[onclick="goStrategyExplorer()"]').click()
+    page.wait_for_url('**/api/strategy-explorer-v9/main_page?draft_id=native')
+    assert requests[0]['config']['config_version'] == 'v9.0.0'
+    assert requests[0]['config']['pbgui']['note'] == 'Unsaved Explorer'
+    assert requests[0]['config']['bot']['long'] == editor.metadata['template']['bot']['long']
+    assert not editor.saved and not editor.errors and not editor.unexpected
+
+
+def test_pb9_explorer_rejected_draft_keeps_run_edits(editor):
+    """Report the native diagnostic without navigating away from an unsaved Run edit."""
+    page = editor.page
+    expect(page.locator('#f-user')).to_have_value('fixture')
+    detail = 'Archived data path must be below PBGui Market Data'
+    page.route('**/api/strategy-explorer-v9/draft', lambda route: route.fulfill(status=422, json={'detail': detail}))
+    page.locator('#f-note').fill('Keep this unsaved edit')
+    page.locator('button[onclick="goStrategyExplorer()"]').click()
+    expect(page.locator('#toast')).to_contain_text(detail)
+    expect(page.locator('#f-note')).to_have_value('Keep this unsaved edit')
+    assert not editor.saved and not editor.errors and not editor.unexpected

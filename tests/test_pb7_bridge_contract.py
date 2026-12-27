@@ -1530,13 +1530,13 @@ def test_archive_retest_completion_backfills_cleanup_for_completed_runs(tmp_path
             "result": {"new_relative_path": "pbgui/configs/v7.4.2/backtests/my_config/bybit/2026-06-22T120000Z"},
         }
     ]
-    saved = {}
+    monkeypatch.setattr(backtest_v7, "_archive_retests_dir", lambda: tmp_path / "archive_retests")
+    monkeypatch.setattr("pb9_archive_retests.recover_runs", lambda: None)
+    write_archive_json(backtest_v7._archive_retest_runs_path(), {"schema_version": 1, "runs": runs})
     monkeypatch.setattr(backtest_v7, "_bt_results_base", lambda: str(local_results_root))
     monkeypatch.setattr(backtest_v7, "_bt_queue_dir", lambda: queue_dir)
     monkeypatch.setattr(backtest_v7, "_bt_log_dir", lambda: log_dir)
     monkeypatch.setattr(backtest_v7, "_archive_retest_queue_configs_dir", lambda: queue_config_dir)
-    monkeypatch.setattr(backtest_v7, "_load_archive_retest_runs", lambda: runs)
-    monkeypatch.setattr(backtest_v7, "_save_archive_retest_runs", lambda value: saved.setdefault("runs", value))
     monkeypatch.setattr(backtest_v7, "_log", lambda *args, **kwargs: None)
 
     backtest_v7._process_archive_retest_completions()
@@ -1546,7 +1546,7 @@ def test_archive_retest_completion_backfills_cleanup_for_completed_runs(tmp_path
     assert not (queue_dir / f"{queue_filename}.pid").exists()
     assert not (log_dir / f"{queue_filename}.log").exists()
     assert not queue_config.exists()
-    assert saved["runs"][0]["result"]["cleanup"]["errors"] == []
+    assert backtest_v7._load_archive_retest_runs()[0]["result"]["cleanup"]["errors"] == []
 
 
 @pytest.mark.parametrize(

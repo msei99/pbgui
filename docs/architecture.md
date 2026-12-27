@@ -1,17 +1,20 @@
-Backtest Results expose semantic UI filter actions through the existing owner-scoped
-browser action/acknowledgement path. Strict bounded patches update the shared filter
-controller atomically; omitted fields persist. Untrusted page context includes only
-allowlisted filter state/counts, and these two actions return that compact receipt
-rather than the table/control catalogue. Other actions keep their existing context.
-No model call, result scan, write to results or new background task is introduced.
+Backtest Results expose filter and liquidation selection actions through the existing
+owner-scoped browser acknowledgement path. The selection uses the strict boolean
+liquidation flag across the complete filtered table. It changes only the browser
+selection. The model receives bounded filter state and aggregate counts. Confirmation
+requires the selected, liquidated and intersection counts to agree after loading.
+These actions require no additional backend result reads or background tasks.
 
 # PBGui architecture
 
-Shared Backtest result filters operate on the existing projected numeric values
-and result modification times, before rendering/selection. A bounded tab-local
-session draft is scoped to PB generation and explicit Loop/comparison context;
-only numeric conditions, date bounds and a name/path scope are retained. Rolling
-time windows re-evaluate once per minute in the visible Results view. Pagehide
+Shared Backtest result filters combine numeric rules, time, scope, coins and the
+Show selector before rendering. Coins use exact, case-insensitive membership in
+the result coin list. Any selected coin matches. The picker uses the loaded rows
+for the chosen versions. Only selected coin names enter the AI filter receipt.
+Selected rows are matched by exact path and liquidated rows by their boolean flag. The filter draft is scoped to PB generation and explicit
+Loop/comparison context. PB7/8 store selected paths locally for Selected only.
+PB9 restores its existing selection before filtering. AI filter receipts exclude
+the paths. Rolling time windows re-evaluate once per minute in the visible Results view. Pagehide
 clears that timer and pageshow reconstructs it. No backend scan, stored-result
 rewrite, new API task, dependency or manual data-refresh control is introduced.
 
@@ -523,6 +526,8 @@ permission; implementing or releasing this workflow does not authorize rollout.
 ## Coherent PB9 cloud convergence
 
 PB9 cloud stagnation derives its candidate counter and feasible objective front together from a bounded, append-only completed MessagePack record prefix. The self-contained reader executes through the existing authenticated worker connection; only objectives and their bound counter return, with no new worker image or persistent remote service. Partial result archives and live telemetry remain display/publication inputs, not independent stop evidence. Scans have bounded decoding, front size and wall time, close descriptors deterministically, and fail closed while retaining the last trusted baseline. Baselines from the old loose-counter protocol reset once on valid new evidence; accepted stops remain durable. PB8 keeps its existing protocol.
+
+PB9 optimizer diagnostics are separate from convergence and never advance its checkpoint. A diagnostic request may read the managed Pareto files and a bounded prefix of local or active Vast evaluation records. PBGui verifies the active lease and pinned SSH identity, sends a fixed reader over stdin and checks ownership again before returning numeric aggregates. The model can select recovery thresholds only. The scan shares the collection shutdown owner, leaves routing and rental controls unchanged, and labels partial coverage. Ordinary job status reads remain local.
 
 ## Opt-in Vast image startup watchdog
 

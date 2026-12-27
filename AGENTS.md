@@ -174,10 +174,12 @@ SSE /api/live/stream → delta applies on top of DB snapshot
 - Steps in `RELEASING.md`.
 - Per release: bump `pbgui_purefunc.py` `PBGUI_VERSION`, move `releases/unreleased.md` notes into a dedicated `releases/vX.YY.md` file, keep `CHANGELOG.md` index updated.
 - Per release: bump `api/serial.txt` so the UI makes the restart requirement visible for already running processes. Treat the serial bump as a normal release-prep step; do not rely on remembering it ad hoc.
-- A new minor release such as `v1.93` requires the complete offline test suite. Small `v1.92.x` patch releases need only focused tests for the changed areas unless broad shared runtime, security, or persistence behavior changed.
+- Follow the local validation rules in `RELEASING.md`. Major and minor releases require the complete offline test suite. Patch releases require focused tests unless shared runtime, security or persistence changes have broad impact.
 - Commit: `Release vX.YY`, tag `vX.YY`, push branch + tags.
 
 ## Testing
+- These PBGui-specific rules take precedence over global test selection and reporting instructions. Determine the scope locally and run pytest directly. No external tool, service, account or model is required to select, authorize or record tests.
+- For ordinary development, run focused offline tests for the affected areas. For a release, follow `RELEASING.md`. Keep the full-suite result locally and do not repeat a full run on the same commit within 24 hours.
 - Never run verification steps or tests that can delete, mutate, or overwrite real user/runtime data unless the user explicitly asked for that destructive action. Prefer dry runs, read-only inspection, mocks, or isolated test data.
 - Default run: `python -m pytest tests/`. It must remain offline and must not read or write production runtime data.
 - Current public market data is tested only with `-m live_exchange --run-live`; generated mappings, caches, and reports still belong under Pytest temporary directories.

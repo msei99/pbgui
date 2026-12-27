@@ -749,13 +749,28 @@
     var exchange = String((opts && opts.exchange) || '').trim().toLowerCase();
     if (!exchange) throw new Error('Missing exchange');
     var apiBase = getBalanceCalcApiBase(opts && opts.apiBase);
-    var draftId = await createBalanceCalcDraft(opts);
-    var url = apiBase + '/main_page?draft_id=' + encodeURIComponent(draftId) +
-      '&exchange=' + encodeURIComponent(exchange);
-    if (!opts || opts.navigate !== false) {
-      window.location.href = url;
+    var navigate = !opts || opts.navigate !== false;
+    if (navigate && openBalanceCalcPage.pending) return;
+    if (navigate) openBalanceCalcPage.pending = true;
+    var done = navigate && window.PBGuiPending?.begin('Opening Balance Calculator…');
+    function release() {
+      if (navigate) openBalanceCalcPage.pending = false;
+      if (done) done();
     }
-    return { draft_id: draftId, url: url };
+    try {
+      var draftId = await createBalanceCalcDraft(opts);
+      var url = apiBase + '/main_page?draft_id=' + encodeURIComponent(draftId) +
+        '&exchange=' + encodeURIComponent(exchange);
+      if (navigate) {
+        window.location.href = url;
+        if (window.PBGuiPending) window.PBGuiPending.untilNavigation(release);
+        else release();
+      }
+      return { draft_id: draftId, url: url };
+    } catch (error) {
+      release();
+      throw error;
+    }
   }
 
   async function requestBalanceCalculation(opts) {

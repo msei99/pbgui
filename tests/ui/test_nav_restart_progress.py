@@ -187,6 +187,8 @@ def test_restart_button_is_visible_in_complete_navigation_script():
             requests.append((route.request.method, url))
             if url.endswith('/nav.js'):
                 route.fulfill(body=source, content_type='text/javascript')
+            elif '/app/js/table_columns.js?' in url:
+                route.fulfill(body=Path('frontend/js/table_columns.js').read_text(), content_type='text/javascript')
             elif url.endswith('/api/server-status/stream'):
                 route.fulfill(body='data: ' + json.dumps(payload) + '\n\n', content_type='text/event-stream')
             elif url.endswith('/api/server-status'):
@@ -340,6 +342,8 @@ def test_busy_restart_button_queues_and_browser_reload_restores_progress():
             url = route.request.url
             if url.endswith('/nav.js'):
                 route.fulfill(body=source, content_type='text/javascript')
+            elif '/app/js/table_columns.js?' in url:
+                route.fulfill(body=Path('frontend/js/table_columns.js').read_text(), content_type='text/javascript')
             elif url.endswith('/api/server-restart'):
                 posts.append(url)
                 payload['restart_request'] = {'state': 'waiting', 'reason': 'PB9 inspection in progress'}

@@ -1,6 +1,10 @@
 # Tutorial: Movie Builder
 
-Movie Builder creates a time-stepped replay in the shared PB7/PB8 Strategy Explorer page shell.
+Movie times use UTC. Opening a PB7 result keeps the first fill's start time. Choosing an anchored duration updates **Start Time**. Editing that time switches to **Custom (Frames)**. For PB8 and PB9, a 4h step allows up to 83 frames. If the selected window is too large, reduce **Frames** or **Step Size**. Editing movie settings cancels pending work and removes the previous MP4 download.
+
+Movie Builder creates a time-stepped replay in Strategy Explorer for PB7, PB8 and PB9.
+
+In **PBv9 → Strategy Explorer**, choose **Movie Builder → PB9 Native Replay**. The PB8 instructions below also apply to PB9, including replay limits, missing historical orders, tab restoration and MP4 export. Start with **1h** and **7 days** for the offline example. Shorter data windows may produce fewer frames.
 
 ---
 
@@ -65,6 +69,9 @@ If one side has no fills, select the other side. In PB8, an empty order ladder i
 ---
 
 ## 4) Generate and inspect
+
+Use **Toggle Fullscreen** in the chart toolbar to enlarge the movie. Press **Esc** or click the same button to return. You can switch during playback without pausing. A paused movie stays on the selected frame. The slider and frame details both count from 1.
+
 1. Click **Generate Movie**.
 2. Use Plotly's **Play**, **Slow**, or **Very Slow** controls below the chart to start playback. **Pause** stops at the current frame.
 3. Drag Plotly's frame slider below the chart to inspect a specific candle, order state, or fill marker.

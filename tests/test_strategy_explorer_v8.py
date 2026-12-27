@@ -454,8 +454,9 @@ def test_session_returns_renderable_config_when_native_data_is_unavailable(
     assert "No valid coins found with data" in result["messages"][0]["text"]
 
 
+@pytest.mark.parametrize("large_fills", [False, True])
 def test_result_initial_options_use_actual_combined_source_and_first_fill(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, large_fills: bool
 ) -> None:
     """Combined PB8 handoffs must use the source exchange and time recorded by the result."""
     dataset_path = tmp_path / "dataset.json"
@@ -481,6 +482,10 @@ def test_result_initial_options_use_actual_combined_source_and_first_fill(
         "timestamp,coin,price\n2024-12-31 04:50:00,HYPE,25.0\n",
         encoding="utf-8",
     )
+    if large_fills:
+        # A sparse test file checks the first-row scan without allocating 64 MiB.
+        with fills_path.open("r+b") as handle:
+            handle.truncate(64 * 1024 * 1024 + 1)
     monkeypatch.setattr(
         backtest_v8,
         "_resolve_result_file",

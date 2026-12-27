@@ -219,7 +219,7 @@ class WorkerConnection:
             public_key = fetch_host_key_result(url, lease_id=self.lease_id)
             atomic_write_private_text(known_hosts, f"pbgui-{self.lease_id} {public_key}\n")
 
-    def command(self, command: str, *, stdin=None, stdout=None, timeout: int = 30, max_output: int = 1024 * 1024, progress=None, idle_timeout: int | None = None, cancel_event=None) -> bytes:
+    def command(self, command: str, *, stdin=None, stdout=None, timeout: int = 30, max_output: int = 1024 * 1024, progress=None, idle_timeout: int | None = None, cancel_event=None, record_transport_failure: bool = True) -> bytes:
         """Execute only fixed internal operations with strict host-key verification."""
         args = ["ssh", "-F", "/dev/null", "-o", "ForwardAgent=no", "-o", "ClearAllForwardings=yes",
                 "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=10",
@@ -290,7 +290,7 @@ class WorkerConnection:
                         ('connection refused', 'connection refused'),
                         ('could not resolve', 'hostname resolution failed'),
                     ) if token in detail), 'remote command or connection failed')
-                    if process.returncode == 255:
+                    if process.returncode == 255 and record_transport_failure:
                         self._record_transport_failure(category)
                     raise VastError('SSH worker operation failed: ' + category)
                 if progress is not None:

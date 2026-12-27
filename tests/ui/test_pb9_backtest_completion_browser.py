@@ -199,37 +199,51 @@ def test_native_archive_reports_removed_selection_and_removed_archive(backtest):
     assert backtest.errors == backtest.unexpected == []
 
 
-def test_programmatic_pb9_strategy_handoff_is_rejected_before_any_fetch():
-    """Both the dormant handler and URL helper reject native configs even without UI gates."""
+def test_pb9_pareto_strategy_handoff_keeps_generation_and_baseline():
+    """A mounted Pareto page sends both native documents to the PB9 draft route."""
     source = (ROOT / 'frontend/v7_pareto_explorer.html').read_text()
     code = '\n'.join(_extract_function(source, name) for name in
-                     ('optimizeVersion', 'strategyExplorerApiBase', 'openSelectedStrategyExplorer'))
-    html = '<script>var state={optimizeVersion:"v9"};var calls=[],messages=[];' \
-           'function normalizeExplorerVersion(v){return v;}function pushMessage(t,m){messages.push(m);}' \
-           'function fetch(){calls.push(arguments);throw Error("must not fetch");}' + code + \
-           'openSelectedStrategyExplorer();var rejected=false;try{strategyExplorerApiBase();}catch(e){rejected=true;}</script>'
+                     ('optimizeVersion', 'strategyExplorerApiBase', 'extractConfigSections',
+                      'pinSelectedStrategyBaseline', 'openSelectedStrategyExplorer'))
+    html = """<script>
+    const API_BASE='/team/api/pareto-explorer', resultContextGeneration=1;
+    var state={optimizeVersion:"v9", resultPath:'fixture'}, calls=[], messages=[];
+    function el(){return null;}
+    function normalizeExplorerVersion(v){return v;}
+    function pushMessage(t,m){messages.push(m);}
+    function fetch(url,opts){calls.push([url,JSON.parse(opts.body)]);return new Promise(()=>{});}
+    """ + code + """
+    function selectCandidate(i){
+      state.selectedConfigIndex=i;
+      state.selectedDetail={config_index:i,full_config:{config_version:'v9.0.0',bot:{global:{i}},extra:123}};
+    }
+    selectCandidate(1);pinSelectedStrategyBaseline();selectCandidate(2);openSelectedStrategyExplorer();
+    </script>"""
     with sync_browser() as driver:
         browser = driver.chromium.launch()
         try:
             page = browser.new_page()
             page.set_content(html)
-            assert page.evaluate('calls.length') == 0
-            assert page.evaluate('rejected') is True
-            assert page.evaluate('messages') == ['Strategy Explorer is not available for PB9.']
+            [(url, body)] = page.evaluate('calls')
+            assert url == '/team/api/strategy-explorer-v9/draft'
+            assert body['config'] == {'config_version': 'v9.0.0', 'bot': {'global': {'i': 2}}}
+            assert body['compare_config']['bot']['global']['i'] == 1
         finally:
             browser.close()
 
 
-def test_programmatic_backtest_strategy_handoff_rejects_pb9(backtest):
-    """Native Backtest selections cannot bypass the unavailable Explorer action either."""
+def test_backtest_strategy_handoff_routes_pb9(backtest):
+    """An actual Results click puts provenance in the POST body and only a draft ID in the URL."""
     page, _, _, result = _comparison_fixture(backtest, linked=False)
     requests = []
-    page.on('request', lambda request: requests.append(request.url))
+    page.route('**/api/backtest-v9/results/config?*', lambda route: route.fulfill(json=backtest.config))
+    page.route('**/api/strategy-explorer-v9/draft', lambda route: (
+        requests.append(route.request.post_data_json), route.fulfill(json={'draft_id':'fixture'})))
+    page.route('**/api/strategy-explorer-v9/main_page?*', lambda route: route.fulfill(body='Explorer'))
     page.locator('#results-list tr[data-path="' + result['path'] + '"]').click()
-    page.evaluate('strategyExplorerFromResult()')
-    assert page.evaluate('''() => {try {strategyExplorerApiBase('v9');return false;}
-        catch(error){return error.message === 'Strategy Explorer is not available for PB9.';}}''')
-    assert not any('/api/strategy-explorer' in url for url in requests)
+    page.locator('#ctx-results button[onclick="strategyExplorerFromResult()"]').click()
+    page.wait_for_url('**/api/strategy-explorer-v9/main_page?draft_id=fixture')
+    assert requests == [{'config':backtest.config,'result_path':result['path'],'provenance':{'kind':'backtest_result'}}]
     assert backtest.errors == backtest.unexpected == []
 
 

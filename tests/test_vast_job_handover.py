@@ -392,3 +392,17 @@ def test_ineligible_jobs_never_extend_or_reuse_rental(handover, change):
     worker_step(queue, identifier)
     assert renewals == [] and calls == []
     assert not queue.store.read(identifier).get('rental_segment')
+
+
+def test_handover_uses_reviewed_single_run_limits(handover):
+    """A reused GPU must receive the new five-hour allowance, including guard renewal."""
+    queue, identifier, _, target, _, calls, renewals = handover
+    target['rental_defaults'] = {'hours': target['hours'], 'budget': target['budget']}
+    target.update(hours=5, budget=2)
+    target['settings'].update(hours=5, budget=2)
+    queue.store.update(target['job_id'], approved_start=target)
+    assert worker_step(queue, identifier) is None
+    allocation = queue.store.read(identifier)['rental_segment']
+    assert allocation['budget_usd'] == 2
+    assert allocation['deadline'] - allocation['accepted_at'] == 5 * 3600
+    assert not calls and len(renewals) == 1

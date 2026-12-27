@@ -91,7 +91,7 @@ def test_pb9_menu_uses_workflow_editors_without_standalone_preview(dashboard_nav
     page.locator('.nav-group-btn[data-group="pbv9"]').click()
     # Read the rendered dropdown, not a second copy of its menu definition.
     items = page.evaluate("""() => Array.from(document.querySelector('.nav-group-btn[data-group="pbv9"]').parentElement.querySelectorAll('.nav-item')).map(item => item.dataset.page)""")
-    assert items == ['v9_run', 'v9_backtest', 'v9_optimize', 'v9_pareto_explorer']
+    assert items == ['v9_run', 'v9_backtest', 'v9_optimize', 'v9_strategy_explorer', 'v9_pareto_explorer']
     assert page.locator('.nav-item[data-page="v9_editor"]').count() == 0
     page.locator('.nav-item[data-page="v9_run"]').click()
     nav.expect(page).to_have_url('http://nav.test' + prefix + '/api/v9/main_page')

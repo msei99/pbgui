@@ -1023,6 +1023,12 @@ class JobStore:
             from vast_pool import rental_reservations, rental_limit, RentalCapacityUnavailable
             active = [row for row in rental_reservations(self) if row['id'] != identifier]
             scope = intent.get('job_authorization')
+            if scope and 'rental_defaults' in scope:
+                from vast_queue import validated_job_authorization
+                validated_job_authorization(scope)
+                maximum = number(scope['settings'].get('max_price'))
+                if (not maximum or rate > maximum or hours != scope['hours'] or budget != scope['budget']):
+                    raise VastError('Offer or rental limits differ from single-job approval', 409)
             if scope and any((row.get('job_handover') or {}).get('id') == scope.get('id')
                              and (row.get('job_handover') or {}).get('status') in {'reserved', 'renewing', 'committed'}
                              for row in active):

@@ -131,7 +131,7 @@ def test_pb8_versions_render_in_overview_and_host_details() -> None:
         assert f"key: '{key}', label: '{label}'" in source
     overview = _extract_function(source, "renderOverviewTable")
     assert "renderOverviewVersionCell(row.pb8, row.pb8_github, row.pb8_runtime_blocked, row.pb8_runtime_reason, row.pb8_wheel_required)" in overview
-    assert "esc(row.pb8_branch || '-')" in overview
+    assert "branchLabel(row.pb8_branch)" in overview
     assert "renderOverviewGithubCell(row.pb8_github)" in overview
 
     functions = "\n\n".join(
@@ -139,6 +139,7 @@ def test_pb8_versions_render_in_overview_and_host_details() -> None:
         for name in (
             "esc",
             "escAttr",
+            "branchLabel",
             "getOverviewVersionCore",
             "getOverviewVersionTone",
             "getOverviewGithubTarget",
@@ -162,6 +163,8 @@ def test_pb8_versions_render_in_overview_and_host_details() -> None:
           pb8_github: '❌ v8.1.3 (1234567)', package_status: {{state: 'ok', available: true, upgrades: 0}}
         }};
         const model = getSystemHeaderModel(status, summary, false, null);
+        assert.equal(branchLabel(summary.pb8_branch), 'master (abcdef0)');
+        assert.equal(branchLabel('<test>'), '&lt;test&gt;');
         assert.equal(model.pb8Ver, 'v8.1.2 /3.12');
         assert.equal(model.pb8Tone, 'error');
         assert.equal(model.pb8Sub, 'master (abcdef0) -> v8.1.3 (1234567)');

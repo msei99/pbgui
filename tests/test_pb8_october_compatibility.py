@@ -16,6 +16,10 @@ from vast_jobs import IMAGE, REVISION, SUPPORTED_RENTAL_IMAGE_REVISIONS, native_
 
 OLD_IMAGE = "ghcr.io/msei99/pbgui-pb8-worker@sha256:47032b1e42076555a29909a9b888cd24efb69dec6ccd80d06ac26b0bc653ac99"
 OLD_REVISION = "00ce7d0ddf123071ae67db149753d6b3619f52ac"
+OLDER_PB8_WORKERS = [
+    (image, revision) for image, revision in SUPPORTED_RENTAL_IMAGE_REVISIONS.items()
+    if 'pbgui-pb8-worker@' in image and image != IMAGE
+]
 
 
 def test_worker_adaptation_preserves_complete_native_pb8_template():
@@ -135,7 +139,8 @@ def test_dispatch_skips_incompatible_candidate_and_keeps_it_waiting(queue, old_i
     config['bot']['long'].setdefault('hsl', {})['scale_budget_with_excess_allowance'] = value
     blocked = prepared(queue.store, config)
     ready = prepared(queue.store, direction_config())
-    image, revision = next((i, r) for i, r in SUPPORTED_RENTAL_IMAGE_REVISIONS.items() if r not in HSL_BUDGET_SCALING_REVISIONS and i != OLD_IMAGE) if old_image else (OLD_IMAGE, OLD_REVISION)
+    image, revision = next((i, r) for i, r in OLDER_PB8_WORKERS
+                           if r not in HSL_BUDGET_SCALING_REVISIONS and i != OLD_IMAGE) if old_image else (OLD_IMAGE, OLD_REVISION)
     identifier = worker(queue, image, revision)
     assert worker_step(queue, identifier, now=100) == ready['id']
     state = queue.store.read(blocked['id'])
@@ -158,7 +163,7 @@ def test_dispatch_keeps_unreadable_snapshot_waiting_and_runs_next_job(queue, old
         snapshot.unlink()
     else:
         snapshot.write_text('{')
-    image, revision = next((i, r) for i, r in SUPPORTED_RENTAL_IMAGE_REVISIONS.items() if i != IMAGE) if old_image else (IMAGE, REVISION)
+    image, revision = OLDER_PB8_WORKERS[0] if old_image else (IMAGE, REVISION)
     identifier = worker(queue, image, revision)
 
     assert worker_step(queue, identifier, now=100) == ready['id']

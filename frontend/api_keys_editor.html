@@ -1741,6 +1741,7 @@
     async function editUser(name) {
         if (saveInFlight) return;
         const context = beginEditorAccount(name);
+        const done = window.PBGuiPending?.begin("Opening account…");
         const expectedHash = "#edit/" + encodeURIComponent(name);
         history.replaceState(null, "", location.pathname + location.search + expectedHash);
         try {
@@ -1754,7 +1755,7 @@
             if (!isCurrentEditorRequest(context) || e.name === "AbortError") return;
             history.replaceState(null, "", location.pathname + location.search);
             showToast("Failed to load user: " + e.message, "error");
-        }
+        } finally { done?.(); }
     }
 
     function formatHlRequestCount(value) {

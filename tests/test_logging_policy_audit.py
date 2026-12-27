@@ -15,6 +15,7 @@ DOCUMENTED_SCRIPT_DIRS = {
     "tools": "Developer audit and comparison tools intentionally report to stdout.",
 }
 PRINT_ALLOWLIST = {
+    "pb9_versions.py": "Standalone version-selection CLI returns validated version metadata as JSON to the installer.",
     "setup/vast_gpu_benchmark/verify_native_pipeline.py": "Explicit offline worker-verification CLI prints a fixed non-secret completion message; synthetic diagnostics stay in its owned temporary directory.",
     "setup/vast_gpu_benchmark/verify_native_preparation.py": "Explicit image-verification CLI prints a fixed completion message after synthetic replay and source/Rust checks, without runtime credentials.",
     "setup/vast_gpu_benchmark/verify_pb8_current.py": "Offline worker-verification CLI emits only source fingerprints and synthetic verification results as JSON from its explicit main entry point.",
@@ -101,7 +102,7 @@ TIER_3_SERVICES = {
     "SupportDebug",
     "PB7Bridge",
     "TaskQueue",
-    "AIChat", "AIOpenRouterChat", "AIResearch", "PB8Loop", "PB9Loop", "AILoop", "PB8Config", "PB9Config", "V9Instances", "OptimizerWorkload",
+    "AIChat", "AIOpenRouterChat", "AIResearch", "PB8Loop", "PB9Loop", "AILoop", "PB8Config", "PB9Config", "V9Instances", "OptimizerWorkload", "PB9CandleSnapshot",
     "ApiKeyState", "ApiKeys", "ApiLogging", "Auth", "BacktestQueueAPI", "BacktestV9", "OptimizeV9", "QueueFileEvents",
     "BalanceCalc", "BitgetUTA", "Cluster", "CoinDataUI", "Config", "Dashboard", "DbTools",
     "HyperliquidAWS", "LiveSession", "MarketDataAPI", "PB7OhlcvAPI", "PBV7UI",

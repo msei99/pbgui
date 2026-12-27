@@ -10,7 +10,7 @@ Pareto Explorer helps you analyze PBv7, PBv8 and PBv9 optimize results, compare 
 
 - PBGui: **PBv7/PBv8/PBv9 -> Optimize -> Results**, or the matching **Pareto Explorer** navigation entry.
 
-For PBv9 results, Backtest, Validation and preset handoffs use the installed PB9 result reader, so result-only fields are not passed on as authored settings. Shared `global` and `portfolio` parameters appear as dotted paths such as `global.risk.max_positions`. PB9 presets use native PB9 metrics (for example CAGR, Sortino and maximum drawdown fractions) and keep the run's limits unchanged. Strategy Explorer is not available for PB9 yet.
+For PBv9 results, Backtest, Validation and preset handoffs use the installed PB9 result reader, so result-only fields are not passed on as authored settings. Shared `global` and `portfolio` parameters appear as dotted paths such as `global.risk.max_positions`. PB9 presets use native PB9 metrics (for example CAGR, Sortino and maximum drawdown fractions) and keep the run's limits unchanged. The same native candidate is available in **Strategy Explorer**.
 - Open a result with **Pareto Explorer** from the Optimize results table or result sidebar.
 - The page can start in fast pareto-only mode and later scan the full `all_results.bin` stream from the sidebar.
 
@@ -170,7 +170,7 @@ Use a small bounds window first. A tight window is useful for refinement, but to
 
 - PBv7/PBv8 Optimize: create and queue follow-up optimize runs.
 - PBv7/PBv8 Backtest: validate a selected config before trusting it.
-- Strategy Explorer: inspect one config visually after narrowing the shortlist. For PB8, pin one candidate with **Pin Explorer Baseline**, select a different candidate from the same result, and open Strategy Explorer to compare both with native bounded replays. The baseline is temporary and page-local; changing the result or reloading clears it. Referenced sparse overrides must be available or PBGui blocks the handoff. Explorer fields within 5% of the active Optimize bounds are highlighted; runtime parameter ranges are the fallback when configured bounds are absent.
+- Strategy Explorer: inspect one config visually after narrowing the shortlist. For PB8 and PB9, pin one candidate with **Pin Explorer Baseline**, select a different candidate from the same result, and open Strategy Explorer to compare both with native bounded replays. The baseline is temporary and page-local; changing the result or reloading clears it. Referenced sparse overrides must be available or PBGui blocks the handoff. Explorer fields within 5% of the active Optimize bounds are highlighted; runtime parameter ranges are the fallback when configured bounds are absent.
 
 
 

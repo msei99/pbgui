@@ -264,7 +264,7 @@ def test_pb8_run_editor_exposes_cookie_authenticated_strategy_handoff() -> None:
 
     assert "supportsStrategyExplorer: true" in adapter
     assert 'data-v7-only onclick="goStrategyExplorer()"' not in page
-    assert '/app/js/run_editor_adapter.js?v=20' in page
+    assert '/app/js/run_editor_adapter.js?v=21' in page
     assert "'/api/strategy-explorer-v8'" in page
     assert "coinOvSnapshotAllFiles()" in handoff
     assert "override_configs: overrideConfigs || {}" in handoff
@@ -654,7 +654,8 @@ def test_pb7_log_panel_retains_assignment_wait_while_pb8_uses_smart_lookup() -> 
     open_log_panel = _page_function(page, "openLogPanel")
 
     assert "async function openLogPanel()" in page
-    assert "if (!runEditorAdapter.isV8 && _editorInitPromise) await _editorInitPromise" in open_log_panel
+    assert "if (!runEditorAdapter.isV8 && _editorInitPromise)" in open_log_panel
+    assert open_log_panel.index("Opening log…") < open_log_panel.index("await _editorInitPromise")
     assert "if (_logPanelOpen) return" in open_log_panel
     assert "_editorInitPromise = init();" in page
 

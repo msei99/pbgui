@@ -1,5 +1,29 @@
 # Strategy Explorer - Help
 
+## Changing settings
+
+Changing the exchange or coin clears manual market overrides. Changing the configuration clears previous simulation fills, comparisons and movie previews. Correct invalid JSON in **Raw Config** before starting another run. A browser reload restores the selected section and its controls in the same tab. PB7 reloads its strategy from the current server session.
+
+In PB8 and PB9, manual exchange values affect the order snapshot only. The replay uses the market's historical data. Reference price and volatility come from the native candles. To use **Compare**, open a saved result or pin a different baseline in Pareto Explorer. For a stored result, clear **Use the stored fill range** to use the selected start date.
+
+Use **Previous** and **Next** to browse more than 500 fills or movie frames. A separate notice indicates when the replay itself reached its fill limit.
+
+## PB9 native replay
+
+When a backtest setting is missing, the Explorer uses the installed PB9 defaults for balance, dates and exchanges. Changing a strategy parameter leaves inherited settings untouched. Under **Analysis → Risk**, switching Long or Short on or off updates the available markets. If both sides are off, enable one here to resume, even after reloading the page.
+
+Omitting a side’s `ignored_coins` inherits the global exclusion list. Setting it to `null` clears the exclusions for that side. **Compare** checks the effective settings, so copying an inherited value into a side does not create a distinct strategy.
+
+Open **PBv9 → Strategy Explorer** to try an offline example with BTC and ETH, Long enabled and a start date seven days ago. The installed PB9 runtime needs matching market metadata, candles and warmup history. If the snapshot is unavailable, check the selected market, date and **Backtest → OHLCV Readiness**. You can still edit **Raw Config**.
+
+- **Run** and **Backtest** open the editor’s current settings. **Analysis** displays inherited values. Editing a field changes that side in the Explorer only. **Raw Config** retains the native portfolio, global defaults and inline coin overrides.
+- **Exchange / State** sets the market assumptions. Entry orders use a flat state and closes use a hypothetical position. **Simulation → PB9 Native Replay** starts flat and runs one market for up to 20,000 one-minute candles with up to 2,000 displayed fills.
+- In **Backtest → Results**, select one result and open **Strategy Explorer → Compare**. A single-market replay can differ from a portfolio backtest because other markets share the original balance and exposure limits.
+- In **Pareto Explorer**, click **Pin Explorer Baseline**, select another candidate from the same result and open **Strategy Explorer → Compare**. Both candidates must allow the selected market.
+- **Movie Builder** uses replay candles and fills and supports MP4 export. Historical pending orders are unavailable. Keep the frame count times the step in minutes below 20,000, with at most 2,000 frames.
+
+The handoff belongs to your session and expires after ten minutes of inactivity or an API restart. Reload restores the tab’s non-sensitive settings. Reopen the original result or Pareto comparison if its handoff expired.
+
 PB8 snapshot preparation supports both flat and nested entry EMA parameters, including the exact geometric close-EMA span required by the native strategy. Existing configs need no flattening or manual EMA edits. This adapter correction does not make every native runtime or data window compatible; native errors remain visible and must be diagnosed separately.
 
 PB7 configuration rejections are reported with HTTP 422 and a safe diagnostic category, known PB7 field names and migration guidance when supplied by the runtime. Input values and free-form exception text are excluded from browser, progress and log diagnostics, including quoted passwords/passphrases and values echoed by numeric parsers. A missing PB7 configuration runtime returns HTTP 503 with guidance to check the configured PB7 path and environment. These errors cover session loading, market selectors, snapshots, Simulation, Compare and Movie Builder. An incompatible PB8 checkout is not converted into a PB7 runtime automatically; use the runtime appropriate to the selected Explorer version.
@@ -18,7 +42,7 @@ An unavailable configured PB8 runtime is reported as HTTP 503 with details about
 
 Completed simulation plots and fills remain visible when returning to the Simulation stage. Simulation and Compare cannot run at the same time.
 
-Strategy Explorer is the shared visual debugging and analysis GUI for PB7 and PB8 strategies. Both versions use the same page shell and workflow; version-specific engines, fields, labels, and unavailable controls adapt automatically.
+Strategy Explorer is the shared visual debugging and analysis GUI for PB7, PB8 and PB9 strategies. The shared page adapts the engine, labels and controls to each version.
 
 - A **Snapshot** at a chosen **Analysis Time**.
 - A bounded **Simulation** or native replay with fills.
@@ -28,6 +52,14 @@ Strategy Explorer is the shared visual debugging and analysis GUI for PB7 and PB
 PB7 keeps its existing local/PB7-engine behavior. PB8 uses native PB8 calculations and candle preparation.
 
 ---
+
+## Using AI in the open Explorer
+
+Open **AI** with **Include page context** enabled and keep this tab open. Ask the AI to inspect orders or chart candles, change a market or a numeric or boolean side parameter, run a simulation, or start **Compare** with the current settings. It can test up to four values of one parameter on temporary copies. Saved strategies and live bots stay unchanged.
+
+Try “Simulate 5,000 candles and make a movie of the first exit.” You can also choose the first entry, the largest drawdown or a UTC start time. A scene starts a new replay around the original event. Earlier positions can differ. When only fill balances are available, drawdown measures realized balance changes between fills. Check for incomplete windows or truncated fills before drawing conclusions.
+
+Ask the AI to play or pause the preview. For a file, ask it to export the movie as MP4, then click **Download MP4** in **Movie Builder**. The export uses the settings shown there.
 
 ## Core concepts
 

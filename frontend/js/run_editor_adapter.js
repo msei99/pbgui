@@ -539,7 +539,7 @@
       sideActivation: true,
       userPath: V9_USER_PATH,
       supportsBacktest: true,
-      supportsStrategyExplorer: false,
+      supportsStrategyExplorer: true,
       supportsDynamicIgnore: false,
       supportsBalanceCalculator: true,
       knownLiveParams: null,

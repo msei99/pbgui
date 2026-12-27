@@ -20,6 +20,7 @@ import pytest
 from fastapi import HTTPException
 
 import db_maintenance as maintenance
+import balance_snapshots
 from database_lock import DatabaseBusyError, acquire_database_lock, recovery_record
 
 
@@ -85,7 +86,7 @@ def tools(tmp_path, monkeypatch):
         elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and node.target.id in constants:
             body.append(node)
     module = ModuleType("api.db_tools")
-    module.__dict__.update(asyncio=asyncio, threading=threading, Path=Path, sqlite3=sqlite3, uuid=uuid,
+    module.__dict__.update(balance_snapshots=balance_snapshots, asyncio=asyncio, threading=threading, Path=Path, sqlite3=sqlite3, uuid=uuid,
                            json=json, dataclass=dataclass, ExitStack=ExitStack, closing=closing, HTTPException=HTTPException,
                            PBGDIR=tmp_path, _log=Mock(), SERVICE="DbTools", _operations={},
                            shutil=shutil, shlex=shlex, tempfile=tempfile, traceback=traceback,

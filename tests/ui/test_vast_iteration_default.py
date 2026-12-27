@@ -10,7 +10,7 @@ def test_new_vast_iteration_default_preserves_explicit_values():
     root = Path(__file__).resolve().parents[2]
     page = (root / 'frontend/v7_optimize.html').read_text()
     cloud = (root / 'frontend/js/vast.js').read_text()
-    new_config = page[page.index('async function openNewConfig() {'):page.index('\nasync function openConfigEditor')]
+    new_config = page[page.index('async function loadOptimizeEditor('):page.index('\nasync function openConfigEditor')]
     update = cloud[cloud.index('    updateEditor: function () {'):cloud.index('    closeEditor:')]
     script = '''
 const assert = browserAssert;

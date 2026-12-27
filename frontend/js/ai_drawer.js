@@ -416,6 +416,7 @@
       var included = (context.entities || []).length;
       values.push('Optimizer runs: ' + (included < total ? included + ' of ' : '') + total + ' selected');
     } else (context.entities || []).slice(0, 4).forEach(function (entity) {
+      if (entity.kind === 'strategy_explorer') return; // Internal tab binding, already shown by page title.
       values.push(String(entity.kind || 'item') + ': ' + String(entity.name || ''));
     });
     (context.evidence || []).slice(0, 2).forEach(function (item) {
@@ -1077,7 +1078,7 @@
     receipt.inFlight = true;
     return api('/conversations/' + encodeURIComponent(receipt.conversationId) + '/ui-actions/' + encodeURIComponent(actionId) + '/ack', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ context: collectContext() })
+      body: JSON.stringify({ context: receipt.context || collectContext(), explorer_result: receipt.explorerResult })
     }).then(function () {
       state.uiActionAcks.delete(actionId);
       if (window.PBGuiAI && typeof window.PBGuiAI.completePageActionNavigation === 'function') {
@@ -1110,6 +1111,21 @@
         return;
       }
       if (action.type === 'backtest.compare_results') action.conversationId = conversationId;
+      var explorerAction = action.type === 'page.perform_action' && action.payload?.entity?.kind === 'strategy_explorer';
+      if (explorerAction) {
+        // Never navigate another open tab to repeat a calculation or export.
+        var current = collectContext({include_controls: false});
+        if (current.page_key !== action.target.page_key || !(current.entities || []).some(function(item) {
+          return item.kind === 'strategy_explorer' && item.name.split('_')[1] === action.payload.entity.name.split('_')[1];
+        })) return;
+        if (!current.entities.some(function(item) { return item.kind === 'strategy_explorer' && item.name === action.payload.entity.name; })) {
+          state.uiActionIds.add(actionId);
+          state.uiActionAcks.set(actionId, {conversationId: conversationId, retryAt: 0,
+            context: current, explorerResult: {ok:false, error:'stale'}});
+          acknowledgeHandledUiAction(actionId);
+          return;
+        }
+      }
       var event = new CustomEvent('pbgui:ai-ui-action', {
         cancelable: true,
         detail: action
@@ -1121,8 +1137,13 @@
       }
       state.uiActionIds.add(actionId);
       if (action.browser_navigation) return; // Destination acknowledges after navigation.
-      Promise.resolve(action.browser_completion).then(function () {
-        state.uiActionAcks.set(actionId, { conversationId: conversationId, inFlight: false, retryAt: 0 });
+      Promise.resolve(action.browser_completion).then(function (result) {
+        var receipt = { conversationId: conversationId, inFlight: false, retryAt: 0 };
+        if (explorerAction) {
+          receipt.context = collectContext({include_controls:false});
+          receipt.explorerResult = result || {ok:false, error:'unavailable'};
+        }
+        state.uiActionAcks.set(actionId, receipt);
         return acknowledgeHandledUiAction(actionId);
       }).catch(function (error) {
         state.uiActionIds.delete(actionId);
@@ -1211,6 +1232,7 @@
   // Store only the intent. Resolve the result selectors from the owning chat on arrival.
   async function openMigrationCompare(id, pair) {
     if (id !== state.current || !Array.isArray(pair.selectors)) return;
+    setStatus('', false);
     const action = {type:'backtest.compare_results', conversationId:id,
       target:{version:pair.target, page_key:pair.target + '_backtest'},
       payload:{mode:'replace', selectors:pair.selectors}};
@@ -1244,7 +1266,7 @@
     } else appendMigrationChart(fragment, chart, analysisOnly);
     if (chart.run_offer) {
       const offer = chart.run_offer, conversation = state.current;
-      const button = el('button', 'pai-btn pai-migration-chart', 'Create disabled PB' + offer.version.slice(1) + ' Run');
+      const button = el('button', 'pai-btn', 'Create disabled PB' + offer.version.slice(1) + ' Run');
       button.type = 'button';
       button.onclick = async function () {
         if (button.disabled || state.current !== conversation) return;
@@ -1263,7 +1285,12 @@
           if (state.current === conversation) setStatus(error.message, true);
         } finally { button.disabled = false; }
       };
-      fragment.appendChild(button);
+      let actions = !Array.isArray(chart.markets) && fragment.querySelector('.pai-migration-actions');
+      if (!actions) {
+        actions = el('div', 'pai-migration-chart pai-migration-actions');
+        fragment.appendChild(actions);
+      }
+      actions.appendChild(button);
     }
     if (fragment.firstElementChild) {
       fragment.firstElementChild.migrationSignature = signature;
@@ -1348,7 +1375,9 @@
         try { await openMigrationCompare(id, chart); }
         finally { button.disabled = false; }
       };
-      panel.appendChild(button);
+      const actions = el('div', 'pai-migration-actions');
+      actions.appendChild(button);
+      panel.appendChild(actions);
     }
     if (chart.disabled_run) panel.appendChild(el('div', '', 'Run created (disabled): ' + chart.disabled_run));
     box.appendChild(panel);

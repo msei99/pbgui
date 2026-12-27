@@ -20,6 +20,12 @@ PB9 shows the first page while loading the remaining results. When updating an e
 
 In **Results**, open **Filters** to edit result time, scope and numeric rules. Changes take effect immediately. **Close** or **Esc** collapses the controls and keeps the filters. Each active condition appears in the toolbar, including conditions set by the AI. Click a chip to remove just that condition. **+N more** opens the full list when space is tight. On small screens, open **Actions** for selection and pinning.
 
+Under **Results → Filters → Coins**, type a coin and select a suggestion or press Enter on an exact match. **HYPE** finds every result containing that coin, even when the name is a hash. Matching ignores case and excludes **HYPE2**. Pick multiple coins to match any of them. Other filters still apply. Remove a coin with its × or use **Reset filters**. The selection stays in this browser tab after a reload.
+
+Under **Results → Filters → Show**, choose **Selected only** to see the rows you marked. Deselecting a row removes it from this view. **Liquidated only** uses the recorded liquidation flag regardless of drawdown or equity. **All results** removes this restriction. The other filters and your selection stay in place.
+
+**View Results** in **Queue** or **Configs** clears the previous search and filters before showing the requested configuration. Existing row selections are preserved. Opening **Results** from the sidebar keeps the filters.
+
 Use **Add metric filter** to combine up to eight conditions with AND, for example **Gain > 5** and **Worst DD Strategy <= 0.25**. The metric menu follows the visible numeric columns; an active condition remains available if its column is hidden. Values use the table's raw units: Gain is a factor (5 means 5×) and drawdown is a fraction (0.25 means 25%). Empty thresholds are ignored; a missing metric does not count as zero.
 
 **Result time** filters the result's modification time, not its backtest start/end dates. Choose the last 24 hours, 2 days or 7 days, or inclusive **From/To** calendar dates. Rolling windows update automatically. **Scope** matches result labels/names/paths for training windows, holdout or combined/full-range reports; it does not independently verify a report's training role. The count shows the matching results. **Select All**, **Compare** and **Add to Archive** use the visible rows. **Reset filters** clears thresholds, dates, scope, config and name while retaining the selected PB version. Filters survive reloads in the current browser tab and remain separate for explicit Loop/comparison destinations.
@@ -86,7 +92,7 @@ Result lists appear progressively and load remaining pages automatically. Valid 
 
 Shared backtest slots belong to the current PBGui installation. Backtests from a separate PBGui checkout, such as `pbgui-share`, do not occupy its slots even when both installations use the same Passivbot checkout.
 
-PB9 does not yet provide **Strategy Explorer**. Native AI suggestions and AI Loops are available under **PBv9 → Optimize**. **Optimize from Result** uses the same handoff as PB8 and opens a native draft under **PBv9 → Optimize**. Unconnected tools are hidden rather than forwarding native configs to PB7/PB8 handlers. The implemented editor, manual queue, result charts and cross-version Compare remain available.
+Open **Strategy Explorer** from the editor to inspect unsaved settings. Under **Results**, select one PB9 result and choose **Strategy Explorer → Compare** to compare its stored fills with a fresh native replay for one market. Native AI suggestions and AI Loops are available under **PBv9 → Optimize**. **Optimize from Result** uses the same handoff as PB8 and opens a native draft under **PBv9 → Optimize**. Unconnected tools are hidden rather than forwarding native configs to PB7/PB8 handlers. The implemented editor, manual queue, result charts and cross-version Compare remain available.
 
 ### Optimize Preset from Result
 
@@ -260,6 +266,8 @@ New Linux jobs remain correctly assigned after system-clock changes. If an older
 ## Compare live accounts with backtests
 
 Select one or more rows in **Results**, open **Compare** and choose up to six Dashboard accounts under **Live account**. Remove an account with **×**. Removing the last account restores balance and equity traces. Reloading the same comparison retains the selection and scaling. Changing the backtests or their order clears the live accounts. AI migrations open with balance and equity only.
+
+Click a row to toggle its selection. Click an icon in **Actions** to bring the corresponding details into view below the comparison. Click the same icon again to close the details. The name search and **Select All** work across the filtered list, including rows outside the visible area.
 
 The chart shows each backtest’s full daily balance history and the available live history within that range, excluding the unfinished live day. Only the table and daily differences use shared UTC closes. **Normalize to first backtest** aligns the curves at the first shared close. The table shows return, maximum drawdown across daily closes and geometric daily return. **Δ** measures the difference from the first live account in percentage points. Hover for each individual day's difference.
 

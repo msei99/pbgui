@@ -333,3 +333,29 @@ def test_manual_start_routes_require_concrete_cost_confirmation(manual, monkeypa
         assert [row[0] for row in calls] == ['offer', 'rent']
         app.dependency_overrides.clear()
         assert client.post(f'/api/vast/jobs/{other}/start-preview').status_code == 401
+
+
+def test_replacement_keeps_reviewed_rental_overrides(manual, monkeypatch):
+    """A replacement before optimizer startup must not restore the larger shared limits."""
+    from vast_pool import pool_step
+    queue, target, _, parent, calls = replacement_source(manual, monkeypatch)
+    before = queue.read()
+    scope = queue.store.read(parent)['job_authorization']
+    scope['rental_defaults'] = {key: scope['settings'][key] for key in ('hours', 'budget', 'max_price')}
+    scope.update(hours=5, budget=2)
+    scope['settings'].update(hours=5, budget=2, max_price=.2)
+    queue.store.update(parent, job_authorization=scope)
+    write_json(queue.store.directory(parent) / 'intent.json', {'job_authorization': scope})
+
+    def replace(offer, hours, budget, idle_seconds, *, job_authorization):
+        """Record only the requested limits for the inert replacement."""
+        calls.append(('limits', hours, budget, job_authorization['settings']['max_price']))
+        return {'id': single_job_worker_id(job_authorization['id']), 'rental_state': 'creation_pending'}
+
+    monkeypatch.setattr(queue, 'start', replace)
+    queue.worker_action(parent, 'replace')
+    queue.store.update(parent, rental_state='deletion_verified', status='completed', active_job=None)
+    queue.store.reset_unstarted_for_replacement(target, parent)
+    result = pool_step(queue)
+    assert result and calls[-1] == ('limits', 5, 2, .2)
+    assert queue.read() == before

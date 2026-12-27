@@ -40,7 +40,7 @@ button { cursor: pointer; }
 #page-body { display: flex; height: calc(100vh - 52px); min-height: 0; }
 
 
-#main-content { flex: 1; min-width: 0; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; padding: var(--sp-lg); display: flex; flex-direction: column; gap: var(--sp-lg); }
+#main-content { container-type: inline-size; flex: 1; min-width: 0; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; padding: var(--sp-lg); display: flex; flex-direction: column; gap: var(--sp-lg); }
 .page-title { display: flex; justify-content: space-between; gap: var(--sp-lg); align-items: flex-start; }
 .page-title h1 { margin: 0 0 4px; font-size: var(--fs-xl); }
 .page-title p { margin: 6px 0 0; }
@@ -132,7 +132,12 @@ pre.debug-json { max-height: 460px; white-space: pre-wrap; word-break: break-wor
 .movie-layout { display: flex; flex-direction: column; gap: var(--sp-md); }
 .movie-config-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-md); align-items: end; }
 .movie-result-grid { display: grid; grid-template-columns: minmax(420px, 2fr) minmax(320px, 1fr); gap: var(--sp-md); align-items: start; }
-.movie-plot { height: 760px; min-height: 760px; content-visibility: auto; contain-intrinsic-size: 760px; }
+.movie-result-grid > * { min-width: 0; }
+#movie-frame-details { overflow-x: auto; }
+.movie-plot { width: 100%; min-width: 0; height: 760px; }
+/* Plotly animates the inner SVG clip. Bound the outer data layer to the axes
+   as well, so future candles cannot paint over the legend during a resize. */
+.movie-plot .overplot { clip-path: var(--movie-data-clip, none); }
 .movie-plot:fullscreen { width: 100vw; height: 100vh !important; min-height: 100vh; background: var(--bg); padding: 8px; }
 .movie-plot:fullscreen > div { height: 100% !important; }
 .movie-progress { margin-top: 10px; display: none; }
@@ -167,17 +172,20 @@ input.param-slider::-moz-range-thumb { width: 12px; height: 12px; border-radius:
 .param-check { display: flex; align-items: center; gap: 8px; margin-top: 6px; color: var(--text-dim); font-size: var(--fs-sm); }
 .param-check input { width: auto; }
 .inline-note { color: var(--text-dim); font-size: var(--fs-xs); margin: -2px 0 10px; }
-@media (max-width: 1250px) {
+.field, .panel-card, .movie-result-grid > *, .sim-columns > * { min-width: 0; }
+#sim-long, #sim-short, #compare-result, #compare-summary, #long-stats, #short-stats { overflow-x: auto; }
+.orders th { position: sticky; top: 0; background: var(--bg2); border-bottom: 2px solid var(--border); }
+@container (max-width: 1120px) {
   .half, .third { grid-column: 1 / -1; }
   .grid, .metric-grid { grid-template-columns: 1fr; }
   .shared-controls-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .main-layout, .sim-columns { grid-template-columns: 1fr; }
-  .movie-config-grid, .movie-result-grid { grid-template-columns: 1fr; }
+  .movie-config-grid, .movie-result-grid { grid-template-columns: minmax(0, 1fr); }
   .page-title { flex-direction: column; }
   .plot { height: 420px; }
 }
-@media (max-width: 760px) {
-  .shared-controls-grid { grid-template-columns: 1fr; }
+@container (max-width: 580px) {
+  .shared-controls-grid, .param-grid { grid-template-columns: minmax(0, 1fr); }
 }
 </style>
   <script src="/app/js/sidebar_resize.js?v=3"></script>
@@ -188,6 +196,10 @@ input.param-slider::-moz-range-thumb { width: 12px; height: 12px; border-radius:
 <div id="data-tip-tooltip"></div>
 <div id="page-body">
   <aside id="sidebar">
+    <div id="sidebar-sticky">
+      <div id="sidebar-header">Strategy Explorer</div>
+      <div id="sidebar-toolbar"></div>
+    </div>
     <div id="sidebar-inner">
       <button class="sb-section active" data-stage="analysis">Analysis</button>
       <button class="sb-section" data-stage="exchange-state">Exchange / State</button>
@@ -215,6 +227,7 @@ input.param-slider::-moz-range-thumb { width: 12px; height: 12px; border-radius:
 
     <section id="messages" class="messages" hidden></section>
 
+    <div id="config-validation" class="message error" role="alert" hidden></div>
     <section id="shared-analysis-controls" class="panel-card shared-controls">
       <div class="shared-controls-grid">
         <div class="field"><label for="ohlcv-source-select" data-tip="Select which local 1m OHLCV store should be used for the chart and candle-backed state injection.">OHLCV source</label><select id="ohlcv-source-select" data-tip="Select which local 1m OHLCV store should be used for the chart and candle-backed state injection."><option>PB7 cache/historical</option><option>Backtest ohlcv_source_dir</option><option>PBGui market_data</option></select></div>
@@ -308,11 +321,12 @@ input.param-slider::-moz-range-thumb { width: 12px; height: 12px; border-radius:
         <h3>Compare</h3>
         <div class="grid">
           <div class="field full"><label>Compare mode</label><div class="toolbar"><label class="check-row" id="compare-mode-primary"><input type="radio" name="compare-mode" value="pb7_b_c" checked>PB7 Backtest Result vs PBGui Simulation vs PB7 Backtest Engine</label><label class="check-row" id="compare-mode-secondary"><input type="radio" name="compare-mode" value="b_c">PBGui Simulation vs PB7 Backtest Engine</label></div></div>
-          <div class="field third"><label for="compare-max-candles">Compare max candles (1m)</label><input id="compare-max-candles" type="number" min="10" max="20000" step="50" value="10000"></div>
+          <div class="field third"><label for="compare-max-candles">Compare max candles (1m)</label><input id="compare-max-candles" type="number" min="10" max="20000" step="1" value="10000"></div>
           <div class="field full compare-pb7-only"><label for="compare-pb7-folder">PB7 backtest folder (contains fills.csv)</label><input id="compare-pb7-folder" type="text" placeholder="/path/to/backtest/result"></div>
           <label class="check-row full compare-pb7-only"><input id="compare-use-fills-range" type="checkbox" checked>Use fills.csv time range for PBGui Simulation / PB7 Backtest Engine</label>
           <label class="check-row full"><input id="compare-mismatches-only" type="checkbox" checked>Mismatches only</label>
         </div>
+        <div id="compare-requirement" class="hint" role="status"></div>
         <button class="action-btn primary" id="btn-run-compare" type="button" style="margin-top:14px;width:100%">Start Compare</button>
       </section>
       <section class="panel-card" style="margin-top:var(--sp-md)">
@@ -344,6 +358,7 @@ input.param-slider::-moz-range-thumb { width: 12px; height: 12px; border-radius:
         </section>
         <section class="panel-card">
           <h3>Movie Builder Result</h3>
+          <div id="movie-validation" class="message warning" role="status" hidden></div>
           <div id="movie-output" class="hint">Generate a movie to preview replay frames.</div>
           <div id="movie-progress" class="movie-progress"><div class="movie-progress-bar"><div id="movie-progress-fill" class="movie-progress-fill"></div></div><div id="movie-progress-text" class="movie-progress-text">Waiting...</div></div>
           <div class="movie-export-panel">
@@ -383,8 +398,10 @@ var DRAFT_ID = "%%DRAFT_ID%%";
 var RESULT_PATH = "%%RESULT_PATH%%";
 var PBGUI_VERSION = "%%VERSION%%";
 var PBGUI_SERIAL = "%%SERIAL%%";
-var IS_V8 = /\/api\/strategy-explorer-v8(?:\/|$)/.test(String(API_BASE || ''));
-var STRATEGY_LABEL = IS_V8 ? 'PB8' : 'PB7';
+var EXPLORER_VERSION = (String(API_BASE || '').match(/\/api\/strategy-explorer-(v[89])\/?$/) || [])[1] || 'v7';
+var IS_NATIVE = EXPLORER_VERSION !== 'v7';
+var STRATEGY_LABEL = 'PB' + EXPLORER_VERSION.slice(1);
+var NATIVE_ENGINE = STRATEGY_LABEL.toLowerCase() + '_engine';
 var state = { config: null, snapshot: null, markets: null, simulations: {}, activeSimulationMode: 'local_simulation', longSegment: 'entry_grid', shortSegment: 'entry_grid', source: 'default', exchangeParamOverrides: {}, stateParamOverrides: {}, autoExchangeParams: true, hslSignalModes: ['pside', 'unified'], compareBaselineAvailable: false };
 var explorerRequests = {};
 var strategyRefreshRecoveryPending = false;
@@ -396,6 +413,7 @@ var simulationRequestGeneration = 0;
 var simulationActionBusy = false;
 var movieRequestGeneration = 0;
 var configRevision = 0;
+var pendingBacktestDefaults = null;
 var movieAbortController = null;
 var movieExportAbortController = null;
 var movieProgressTimer = null;
@@ -410,7 +428,7 @@ var lastMovieExportUrl = '';
 var lastMovieOptionsKey = '';
 var movieCurrentFrame = 0;
 var moviePlaybackPaused = true;
-var STRATEGY_REFRESH_CACHE_KEY = 'pbgui_strategy_explorer_refresh:' + (IS_V8 ? 'v8:' : 'v7:') + (DRAFT_ID || 'default');
+var STRATEGY_REFRESH_CACHE_KEY = 'pbgui_strategy_explorer_refresh:' + EXPLORER_VERSION + ':' + (DRAFT_ID || 'default');
 var STRATEGY_REFRESH_CACHE_MAX_BYTES = 3 * 1024 * 1024;
 var MAX_PLOT_CANDLES = 900;
 var rawConfigDirty = false;
@@ -485,10 +503,10 @@ function configureSimulationModes(page) {
   var modes = Array.isArray(page && page.simulation_modes) ? page.simulation_modes.filter(function(mode) {
     return mode && mode.key;
   }) : [];
-  if (!modes.length) modes = IS_V8
-    ? [{ key: 'pb8_engine', label: 'PB8 Native Replay' }]
+  if (!modes.length) modes = IS_NATIVE
+    ? [{ key: NATIVE_ENGINE, label: `${STRATEGY_LABEL} Native Replay` }]
     : [{ key: 'local_simulation', label: 'PBGui Simulation' }, { key: 'pb7_engine', label: 'PB7 Backtest Engine' }];
-  if (IS_V8) modes = modes.slice(0, 1);
+  if (IS_NATIVE) modes = modes.slice(0, 1);
   var buttons = [document.getElementById('btn-run-local-sim'), document.getElementById('btn-run-pb7-engine')];
   buttons.forEach(function(button, idx) {
     var mode = modes[idx];
@@ -508,30 +526,33 @@ function configureSimulationModes(page) {
 
 function configureVersionUi(page) {
   page = page || {};
-  if (IS_V8) STRATEGY_LABEL = String(page.strategy_label || 'PB8');
-  document.title = IS_V8 ? 'PBGui - PB8 Strategy Explorer' : 'PBGui - Strategy Explorer';
+  document.title = IS_NATIVE ? `PBGui - ${STRATEGY_LABEL} Strategy Explorer` : 'PBGui - Strategy Explorer';
   var title = document.getElementById('strategy-explorer-title');
-  if (title) title.textContent = IS_V8 ? STRATEGY_LABEL + ' Strategy Explorer' : 'Strategy Explorer';
+  if (title) title.textContent = IS_NATIVE ? STRATEGY_LABEL + ' Strategy Explorer' : 'Strategy Explorer';
   var subtitle = document.getElementById('page-subtitle');
-  if (subtitle) subtitle.textContent = IS_V8
-    ? 'Visual analysis of PB8 strategies using native PB8 replay.'
+  if (subtitle) subtitle.textContent = IS_NATIVE
+    ? `Visual analysis of ${STRATEGY_LABEL} strategies using native ${STRATEGY_LABEL} replay.`
     : 'Visual analysis of PB7 grid strategies using the PB7/Rust calculation path.';
-  if (IS_V8) {
+  if (IS_NATIVE) {
+    document.getElementById('reference-price-input').readOnly = true;
+    document.querySelector('label[for="reference-price-input"]').dataset.tip =
+      document.getElementById('reference-price-input').dataset.tip = 'Reference price comes from native candles.';
     var sourceSelect = document.getElementById('ohlcv-source-select');
-    if (sourceSelect) sourceSelect.innerHTML = '<option value="PB8 native candles">PB8 native candles</option>';
-    setLabelText(document.getElementById('compare-mode-primary'), 'PB8 Native Replay Compare');
+    if (sourceSelect) sourceSelect.replaceChildren(new Option(STRATEGY_LABEL + ' native candles', STRATEGY_LABEL + ' native candles'));
+    setLabelText(document.getElementById('compare-mode-primary'), `${STRATEGY_LABEL} Native Replay Compare`);
     var secondary = document.getElementById('compare-mode-secondary');
     if (secondary) secondary.style.display = 'none';
     var compareInput = document.getElementById('compare-pb7-folder');
     if (compareInput) { compareInput.readOnly = true; compareInput.placeholder = 'Available from a stored-result handoff'; }
     var compareLabel = compareInput && compareInput.previousElementSibling;
-    if (compareLabel) compareLabel.textContent = 'Stored PB8 result (optional)';
+    if (compareLabel) compareLabel.textContent = `Stored ${STRATEGY_LABEL} result or pinned baseline`;
     var fillsRange = document.getElementById('compare-use-fills-range');
     if (fillsRange && fillsRange.parentElement) fillsRange.parentElement.style.display = 'none';
+    document.querySelector('label[for="auto-exchange-params"]').textContent = 'Use current market parameters for the snapshot';
     var movieEngine = document.getElementById('movie-engine-select');
-    if (movieEngine) movieEngine.innerHTML = '<option value="pb8_engine">PB8 Native Replay</option>';
+    if (movieEngine) movieEngine.replaceChildren(new Option(STRATEGY_LABEL + ' Native Replay', NATIVE_ENGINE));
     var movieEngineLabel = document.getElementById('movie-engine-label');
-    if (movieEngineLabel) movieEngineLabel.dataset.tip = 'PB8 Native Replay builds frames and fills with the native PB8 engine.';
+    if (movieEngineLabel) movieEngineLabel.dataset.tip = `${STRATEGY_LABEL} Native Replay builds frames and fills with the native ${STRATEGY_LABEL} engine.`;
     var movieResultInput = document.getElementById('movie-pb7-folder');
     if (movieResultInput && movieResultInput.closest('.field')) movieResultInput.closest('.field').style.display = 'none';
     var startState = document.getElementById('sim-start-state-select');
@@ -609,7 +630,9 @@ function parsePlotTime(value) {
   if (typeof value === 'number') return value;
   var n = Number(value);
   if (isFinite(n) && String(value).trim() !== '') return n;
-  return Date.parse(value);
+  // PB7 emits UTC without a suffix. A local Date parse shifts fills relative to Plotly candles.
+  var text = String(value).trim().replace(' ', 'T');
+  return Date.parse(/^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?$/.test(text) ? text + 'Z' : text);
 }
 function plotCandleInfo(candles, rangeStart, rangeEnd) {
   var source = Array.isArray(candles) ? candles : [];
@@ -730,7 +753,7 @@ function apiFetch(path, opts) {
   opts.headers = Object.assign({}, opts.headers || {});
   if (opts.body && !opts.headers['Content-Type']) opts.headers['Content-Type'] = 'application/json';
   var endpoint = path.split('?')[0];
-  var timeoutMs = IS_V8 ? ({'/session': 225000, '/snapshot': 145000, '/markets': 85000}[endpoint] || 0) : 0;
+  var timeoutMs = IS_NATIVE ? ({'/session': 225000, '/snapshot': 145000, '/markets': 85000}[endpoint] || 0) : 0;
   var request = null;
   var timer = null;
   var upstreamSignal = opts.signal;
@@ -774,12 +797,28 @@ function containsSensitiveRefreshKey(value) {
   });
 }
 function refreshCacheConfig(config) {
-  if (!IS_V8 || !config || typeof config !== 'object' || Array.isArray(config) || containsSensitiveRefreshKey(config)) return null;
+  if (!IS_NATIVE || !config || typeof config !== 'object' || Array.isArray(config) || containsSensitiveRefreshKey(config)) return null;
   var stored = {};
-  ['config_version', 'backtest', 'bot', 'live', 'coin_overrides'].forEach(function(key) {
+  var sections = ['config_version', 'backtest', 'bot', 'live', 'coin_overrides'];
+  if (/^v9\./.test(config.config_version || '')) sections.push('logging', 'monitor', 'optimize');
+  sections.forEach(function(key) {
     if (Object.prototype.hasOwnProperty.call(config, key)) stored[key] = JSON.parse(JSON.stringify(config[key]));
   });
   return Object.keys(stored).length ? stored : null;
+}
+function marketOverrides(values, keys) {
+  var result = {};
+  keys.forEach(function(key) {
+    if (Number.isFinite(values?.[key])) result[key] = values[key];
+  });
+  return result;
+}
+function cachedOverrides(controls) {
+  return {
+    auto_fill_exchange_params: controls.auto_fill_exchange_params !== false,
+    exchange_params: marketOverrides(controls.exchange_params, ['min_cost', 'price_step', 'qty_step', 'min_qty', 'c_mult']),
+    state_params: marketOverrides(controls.state_params, ['entry_volatility_logrange_ema_1h'])
+  };
 }
 function refreshCacheControls() {
   function value(id, fallback) {
@@ -788,6 +827,13 @@ function refreshCacheControls() {
   }
   var activeStage = document.querySelector('.sb-section.active[data-stage]');
   return {
+    ...cachedOverrides(selectedOptions()),
+    ohlcv_source: value('ohlcv-source-select', ''),
+    compare_mode: document.querySelector('input[name="compare-mode"]:checked')?.value,
+    use_fills_range: document.getElementById('compare-use-fills-range').checked,
+    movie_engine: value('movie-engine-select', ''),
+    sim_start_state: value('sim-start-state-select', 'flat'),
+    manual_start: Array.from(document.querySelectorAll('#sim-manual-start-grid input'), input => input.value),
     stage: activeStage ? activeStage.dataset.stage : 'analysis',
     exchange: value('exchange-select', ''),
     coin: value('coin-select', ''),
@@ -796,6 +842,10 @@ function refreshCacheControls() {
     balance: value('balance-input', '1000'),
     reference_price: value('reference-price-input', '100'),
     context_days: value('context-days-input', '5'),
+    long_segment: state.longSegment, short_segment: state.shortSegment,
+    max_candles: value('max-candles-input', '2000'), max_orders: value('max-orders-input', '200'),
+    compare_limit: value('compare-max-candles', '10000'),
+    mismatches_only: document.getElementById('compare-mismatches-only').checked,
     movie_start_date: value('movie-start-date-input', ''),
     movie_start_time: value('movie-start-time-input', '00:00'),
     movie_step: value('movie-step-select', '240'),
@@ -803,15 +853,17 @@ function refreshCacheControls() {
     movie_frames: value('movie-frames-input', '200'),
     movie_visible: value('movie-visible-input', '60'),
     movie_side: value('movie-side-select', 'auto'),
-    movie_generated: !!(lastMovieData && (lastMovieData.frames || []).length)
+    movie_generated: !!(lastMovieData && (lastMovieData.frames || []).length && lastMovieOptionsKey &&
+      lastMovieOptionsKey === movieFrameOptionsKey(selectedMovieFrameOptions('')))
   };
 }
 function refreshCacheMovieData(data) {
-  if (!IS_V8 || !data || !Array.isArray(data.frames) || !data.frames.length) return null;
+  if (!IS_NATIVE || !data || !Array.isArray(data.frames) || !data.frames.length) return null;
+  if (!lastMovieOptionsKey || lastMovieOptionsKey !== movieFrameOptionsKey(selectedMovieFrameOptions(''))) return null;
   var metadata = data.metadata || {};
   return {
     ok: data.ok !== false,
-    engine: data.engine || 'pb8_engine',
+    engine: data.engine || NATIVE_ENGINE,
     message: data.message || '',
     metadata: {
       exchange: metadata.exchange || '', coin: metadata.coin || '', engine: metadata.engine || '',
@@ -827,9 +879,9 @@ function refreshCacheMovieData(data) {
   };
 }
 function persistStrategyRefreshState() {
-  if (strategyRefreshRecoveryPending) return;
+  if (strategyRefreshRecoveryPending || !state.config) return;
   var config = refreshCacheConfig(state.config);
-  if (!config) return;
+  if (!config && IS_NATIVE) return;
   var payload = {
     saved_at: Date.now(),
     config: config,
@@ -851,18 +903,25 @@ function persistStrategyRefreshState() {
   }
 }
 function readStrategyRefreshState() {
-  if (!IS_V8) return null;
+  // PB7 restores controls on reload against the current server config. A new
+  // result handoff must never inherit a previous result's controls or path.
+  if (!IS_NATIVE && performance.getEntriesByType('navigation')[0]?.type !== 'reload') return null;
   try {
     var cached = JSON.parse(window.sessionStorage.getItem(STRATEGY_REFRESH_CACHE_KEY) || 'null');
-    if (!cached || !cached.config || containsSensitiveRefreshKey(cached.config)) return null;
+    if (!cached || (IS_NATIVE && !cached.config) || containsSensitiveRefreshKey(cached)) return null;
     if (Date.now() - Number(cached.saved_at || 0) > 24 * 60 * 60 * 1000) return null;
+    // Older tabs cached the generic form value even when PB9 inherited its balance.
+    if (/^v9\./.test(cached.config?.config_version || '') && cached.controls &&
+        cached.config.backtest?.starting_balance == null && cached.controls.balance === '1000') {
+      delete cached.controls.balance;
+    }
     return cached;
   } catch (err) {
     return null;
   }
 }
 function createStrategyRefreshRestore(cached) {
-  if (!IS_V8 || !cached || !cached.config) return null;
+  if (!IS_NATIVE || !cached || !cached.config) return null;
   var restored = Object.assign({}, cached, {controls: Object.assign({}, cached.controls || {})});
   // Establish the saved values before the first asynchronous wait, so an edit
   // back to a template default is still distinguishable from untouched controls.
@@ -872,7 +931,7 @@ function createStrategyRefreshRestore(cached) {
     capture: function() {
       var current = refreshCacheControls();
       Object.keys(current).forEach(function(key) {
-        if (current[key] !== displayed[key]) restored.controls[key] = current[key];
+        if (JSON.stringify(current[key]) !== JSON.stringify(displayed[key])) restored.controls[key] = current[key];
       });
       displayed = current;
       return restored;
@@ -887,9 +946,11 @@ function createStrategyRefreshRestore(cached) {
 function cachedSnapshotOptions(cached) {
   var controls = cached && cached.controls ? cached.controls : {};
   return {
+    ...cachedOverrides(controls),
+    ohlcv_source: controls.ohlcv_source,
     exchange: controls.exchange || '', coin: controls.coin || '',
     start_date: controls.start_date || '', start_time: controls.start_time || '00:00',
-    balance: Number(controls.balance || 1000), reference_price: Number(controls.reference_price || 100),
+    balance: controls.balance ? Number(controls.balance) : undefined, reference_price: Number(controls.reference_price || 100),
     context_days: Number(controls.context_days || 5), load_candles: true
   };
 }
@@ -900,7 +961,7 @@ function restoreStrategyRefreshControls(cached) {
     if (node && value !== undefined && value !== null) node.value = String(value);
   }
   var exchange = document.getElementById('exchange-select');
-  if (exchange && optionExists(exchange, controls.exchange)) exchange.value = controls.exchange;
+  if (exchange && selectableExchange(exchange, controls.exchange)) exchange.value = controls.exchange;
   updateCoinSelect(controls.coin || '');
   // With no market response, show the saved selection as context only. The
   // unavailable status remains visible; no current snapshot/catalog is implied.
@@ -910,17 +971,44 @@ function restoreStrategyRefreshControls(cached) {
       if (node && item[1]) node.replaceChildren(new Option(String(item[1]), String(item[1]), true, true));
     });
   }
+  var sameMarket = !state.markets || (controls.exchange === exchange.value && controls.coin === document.getElementById('coin-select').value);
+  var overrides = cachedOverrides(sameMarket ? controls : {});
+  state.autoExchangeParams = overrides.auto_fill_exchange_params;
+  state.exchangeParamOverrides = overrides.exchange_params;
+  state.stateParamOverrides = overrides.state_params;
+  document.getElementById('auto-exchange-params').checked = state.autoExchangeParams;
+  if (!IS_NATIVE) {
+    if (optionExists(document.getElementById('ohlcv-source-select'), controls.ohlcv_source)) setValue('ohlcv-source-select', controls.ohlcv_source);
+    setValue('movie-engine-select', controls.movie_engine);
+    setValue('sim-start-state-select', controls.sim_start_state);
+    document.querySelectorAll('#sim-manual-start-grid input').forEach(function(input, index) {
+      setValue(input.id, controls.manual_start?.[index]);
+    });
+    document.querySelectorAll('input[name="compare-mode"]').forEach(function(input) {
+      if (input.value === controls.compare_mode) input.checked = true;
+    });
+    updateCompareModeUi();
+    updateSimulationStartStateUi();
+  }
+  if (typeof controls.use_fills_range === 'boolean') document.getElementById('compare-use-fills-range').checked = controls.use_fills_range;
   setValue('start-date-input', controls.start_date);
   setValue('start-time-input', controls.start_time);
   setValue('balance-input', controls.balance);
   setValue('reference-price-input', controls.reference_price);
   setValue('context-days-input', controls.context_days);
+  setValue('max-candles-input', controls.max_candles);
+  setValue('max-orders-input', controls.max_orders);
+  setValue('compare-max-candles', controls.compare_limit);
+  if (typeof controls.mismatches_only === 'boolean') document.getElementById('compare-mismatches-only').checked = controls.mismatches_only;
+  if (controls.long_segment) state.longSegment = controls.long_segment;
+  if (controls.short_segment) state.shortSegment = controls.short_segment;
   setValue('movie-start-date-input', controls.movie_start_date);
   setValue('movie-start-time-input', controls.movie_start_time);
   setValue('movie-step-select', controls.movie_step);
   syncMovieDurationOptions();
   if (optionExists(document.getElementById('movie-duration-select'), controls.movie_duration)) setValue('movie-duration-select', controls.movie_duration);
   setValue('movie-frames-input', controls.movie_frames);
+  updateMovieDurationFrames();
   setValue('movie-visible-input', controls.movie_visible);
   setValue('movie-side-select', controls.movie_side);
   var contextValue = document.getElementById('context-days-value');
@@ -1091,6 +1179,13 @@ function firstConfigExchange(cfg) {
 }
 function firstConfigCoin(cfg) {
   var approved = deepGet(cfg || {}, ['live', 'approved_coins'], {});
+  if (/^v9\./.test(cfg && cfg.config_version || '')) {
+    var common = deepGet(cfg, ['bot', 'global', 'universe', 'approved_coins'], []);
+    approved = {};
+    ['long','short'].forEach(function(side) {
+      approved[side] = deepGet(cfg, ['bot', side, 'universe', 'approved_coins'], null) ?? common;
+    });
+  }
   var sides = ['long', 'short'];
   for (var i = 0; i < sides.length; i++) {
     var coins = Array.isArray(approved) ? approved : deepGet(approved || {}, [sides[i]], []);
@@ -1112,7 +1207,8 @@ function syncControlsFromConfig(cfg) {
   var exchange = firstConfigExchange(cfg);
   var coin = firstConfigCoin(cfg);
   var exchangeEl = document.getElementById('exchange-select');
-  if (exchange && optionExists(exchangeEl, exchange)) {
+  if (exchangeEl.value && document.getElementById('coin-select').value) return;
+  if (exchange && selectableExchange(exchangeEl, exchange)) {
     exchangeEl.value = exchange;
     updateCoinSelect(coin);
   } else if (coin) {
@@ -1121,7 +1217,7 @@ function syncControlsFromConfig(cfg) {
 }
 function selectedOptions() {
   return {
-    draft_id: IS_V8 ? (DRAFT_ID || '') : '',
+    draft_id: IS_NATIVE ? (DRAFT_ID || '') : '',
     ohlcv_source: document.getElementById('ohlcv-source-select').value || 'PB7 cache/historical',
     exchange: document.getElementById('exchange-select').value || '',
     coin: document.getElementById('coin-select').value || '',
@@ -1140,30 +1236,102 @@ function invalidateConfigRequests() {
   configRevision += 1;
   marketRequestGeneration += 1;
   snapshotRequestGeneration += 1;
-  compareRequestGeneration += 1;
-  simulationRequestGeneration += 1;
-  movieRequestGeneration += 1;
-  stopSimulationProgressPolling();
-  stopCompareProgressPolling();
-  stopMovieProgressPolling();
-  simulationProgressId = '';
-  compareProgressId = '';
-  movieProgressId = '';
+  invalidateSimulationRequest();
+  invalidateCompareRequest();
+  invalidateMovieRequest();
+  updateReplayButtons();
 }
 function invalidateSimulationRequest() {
   simulationRequestGeneration += 1;
   stopSimulationProgressPolling();
+  if (simulationProgressId) {
+    state.simulationController?.abort();
+    state.simulationController = null;
+    simulationActionBusy = false;
+    updateReplayButtons();
+  }
   simulationProgressId = '';
+  document.getElementById('simulation-progress').classList.remove('active');
+  if (!Object.keys(state.simulations).length) return;
+  state.simulations = {};
+  state.completedSimulation = null;
+  ['long', 'short'].forEach(function(side) {
+    document.getElementById('sim-' + side).textContent = 'Settings changed. Run the simulation again.';
+    var plot = document.getElementById('sim-plot-' + side);
+    if (plot.data) Plotly.purge(plot);
+    if (state.snapshotRevision === configRevision && state.snapshot) renderPlot(side, state.snapshot, 'sim-');
+  });
 }
 function invalidateCompareRequest() {
   compareRequestGeneration += 1;
   stopCompareProgressPolling();
+  if (compareProgressId || state.lastComparison || document.getElementById('compare-progress').classList.contains('active')) {
+    document.getElementById('compare-summary').textContent = 'Settings changed. Start a new comparison.';
+    document.getElementById('compare-result').replaceChildren();
+    document.getElementById('compare-progress').classList.remove('active');
+    setMessages([]);
+  }
+  if (compareProgressId) {
+    state.compareController?.abort();
+    state.compareController = null;
+    simulationActionBusy = false;
+    document.getElementById('btn-run-compare').textContent = 'Start Compare';
+    updateReplayButtons();
+  }
+  state.lastComparison = null;
+  state.completedComparison = null;
   compareProgressId = '';
 }
-function invalidateMovieRequest() {
+function invalidateMovieRequest(keepFrames) {
   movieRequestGeneration += 1;
+  var busy = movieAbortController || movieExportAbortController;
+  if (busy) cancelMovieOperation();
   stopMovieProgressPolling();
   movieProgressId = '';
+  if (busy || lastMovieExportUrl || lastMovieData) setMessages([]);
+  clearMovieExportDownload();
+  hideMovieProgress();
+  if (busy || (keepFrames !== true && lastMovieData)) {
+    document.getElementById('movie-output').textContent = 'Settings changed. Generate a new preview or export.';
+  }
+  if (keepFrames !== true && lastMovieData) {
+    lastMovieData = lastMovieFigureSpec = null;
+    lastMovieOptionsKey = '';
+    moviePlaybackPaused = true;
+    state.completedMovie = null;
+    Plotly.purge('movie-plot');
+    document.getElementById('movie-frame-details').replaceChildren();
+  }
+  updateMovieButtons();
+}
+function replayReady() {
+  return !!state.config && !rawConfigDirty && !state.marketsDirty && state.snapshotRevision === configRevision;
+}
+function replayBlocked() {
+  if (replayReady()) return false;
+  setMessages([{level: 'warning', text: rawConfigDirty ? 'Resolve the Raw Config error before starting a replay.' :
+    'Wait for the updated market selection before starting a replay.'}]);
+  return true;
+}
+function updateReplayButtons() {
+  var blocked = simulationActionBusy || !replayReady();
+  document.getElementById('btn-run-local-sim').disabled = blocked;
+  document.getElementById('btn-run-pb7-engine').disabled = blocked;
+  var missing = IS_NATIVE && !state.compareBaselineAvailable && !state.hasStoredResult;
+  document.getElementById('compare-requirement').textContent = missing ?
+    'Open a stored backtest result or pin a different baseline in Pareto Explorer to compare.' : '';
+  document.getElementById('btn-run-compare').disabled = blocked || missing;
+  updateMovieButtons();
+}
+function setRawPending(pending, message) {
+  rawConfigDirty = pending;
+  var warning = document.getElementById('config-validation');
+  warning.hidden = !pending;
+  warning.textContent = message || '';
+  document.querySelectorAll('#shared-analysis-controls, #stage-exchange-state, #long-tuning, #short-tuning, #sim-long-tuning, #sim-short-tuning').forEach(function(panel) {
+    panel.inert = pending;
+  });
+  updateReplayButtons();
 }
 function syncOptionsFromConfig(snapshot) {
   var cfg = snapshot.config || {};
@@ -1183,18 +1351,53 @@ function syncOptionsFromConfig(snapshot) {
     document.getElementById('movie-start-time-input').value = String(selectedStart).slice(11, 16) || '00:00';
   }
   document.getElementById('reference-price-input').value = market.reference_price || 100;
-  document.getElementById('balance-input').value = deepGet(cfg, ['backtest', 'starting_balance'], 1000) || 1000;
+  document.getElementById('balance-input').value = deepGet(snapshot, ['effective_backtest', 'starting_balance'],
+    deepGet(cfg, ['backtest', 'starting_balance'], 1000)) || 1000;
+}
+function selectableExchange(select, exchange) {
+  if (!optionExists(select, exchange)) return false;
+  return EXPLORER_VERSION !== 'v9' || !state.markets ||
+    deepGet(state.markets, ['coins_by_exchange', exchange], []).length > 0;
+}
+function applyMarketChoices(data) {
+  var before = selectedOptions();
+  state.markets = data;
+  var exchangeEl = document.getElementById('exchange-select');
+  var exchanges = data.exchanges || [];
+  var previous = exchangeEl.value;
+  exchangeEl.innerHTML = exchanges.map(function(ex) { return '<option value="' + esc(ex) + '">' + esc(ex) + '</option>'; }).join('');
+  if (exchanges.includes(previous)) exchangeEl.value = previous;
+  if (EXPLORER_VERSION === 'v9') {
+    var available = exchanges.filter(function(ex) { return (data.coins_by_exchange[ex] || []).length; });
+    if (available.length) exchangeEl.value = available.includes(previous) ? previous : available[0];
+    Array.from(exchangeEl.options).forEach(function(opt) {
+      opt.disabled = !available.includes(opt.value);
+    });
+  }
+  updateCoinSelect();
+  if (before.coin && (before.exchange !== exchangeEl.value || before.coin !== document.getElementById('coin-select').value)) clearMarketOverrides();
 }
 function populateMarkets(isCurrent, restore) {
   var generation = ++marketRequestGeneration;
   return apiFetch('/markets', { method: 'POST', body: JSON.stringify({ config: state.config || {}, options: selectedOptions() }) }).then(function(data) {
     if (generation !== marketRequestGeneration || (isCurrent && !isCurrent())) return null;
     var restored = restore ? restore.capture() : null;
-    state.markets = data;
-    var exchangeEl = document.getElementById('exchange-select');
-    var exchanges = data.exchanges || [];
-    exchangeEl.innerHTML = exchanges.map(function(ex) { return '<option value="' + esc(ex) + '">' + esc(ex) + '</option>'; }).join('');
-    updateCoinSelect();
+    applyMarketChoices(data);
+    if (pendingBacktestDefaults && data.effective_backtest) {
+      var settings = data.effective_backtest;
+      var date = document.getElementById('start-date-input');
+      var movieDate = document.getElementById('movie-start-date-input');
+      var balance = document.getElementById('balance-input');
+      if (settings.start_date && settings.start_date !== deepGet(state.snapshot, ['effective_backtest', 'start_date'], '')) {
+        if (date.value === pendingBacktestDefaults.start_date) date.value = settings.start_date;
+        if (movieDate.value === pendingBacktestDefaults.movie_start_date) movieDate.value = settings.start_date;
+      }
+      if (balance.value === pendingBacktestDefaults.balance && settings.starting_balance != null) {
+        balance.value = settings.starting_balance;
+      }
+    }
+    pendingBacktestDefaults = null;
+    state.marketsDirty = false;
     if (restored) restoreStrategyRefreshControls(restored);
     if (restore) restore.applied();
     return data;
@@ -1225,23 +1428,37 @@ function optionExists(selectEl, value) {
 function inferInitialSelectors(snapshot) {
   var market = snapshot.market || {};
   var exchangeEl = document.getElementById('exchange-select');
-  if (optionExists(exchangeEl, market.exchange)) exchangeEl.value = market.exchange;
+  if (selectableExchange(exchangeEl, market.exchange)) exchangeEl.value = market.exchange;
   updateCoinSelect(market.coin);
+  if (EXPLORER_VERSION === 'v9' && snapshot.ok === false) {
+    document.getElementById('market-chip').textContent = 'Market: ' + (exchangeEl.value || '-') +
+      ' / ' + (document.getElementById('coin-select').value || '-');
+  }
   applySelectedMarketToConfig();
 }
 function applySelectedMarketToConfig() {
   invalidateConfigRequests();
 }
+function clearMarketOverrides() {
+  state.exchangeParamOverrides = {};
+  state.stateParamOverrides = {};
+  state.autoExchangeParams = true;
+  document.getElementById('auto-exchange-params').checked = true;
+}
 function changeMarket() {
-  applySelectedMarketToConfig();
+  clearMarketOverrides();
   recalculate();
 }
 function changeOhlcvSource() {
+  invalidateConfigRequests();
+  clearMarketOverrides();
+  state.marketsDirty = true;
   var coinEl = document.getElementById('coin-select');
   document.getElementById('exchange-select').value = '';
   coinEl.innerHTML = '';
   coinEl.disabled = true;
-  populateMarkets().then(function() {
+  populateMarkets().then(function(markets) {
+    if (!markets) return;
     inferInitialSelectors(state.snapshot || { config: state.config || {}, market: {} });
     changeMarket();
   });
@@ -1254,10 +1471,47 @@ function orderRows(orders) {
     return '<tr><td>' + esc(Math.max(0, idx - 1)) + '</td><td>' + fmtFixed(order.qty, 4) + '</td><td>' + fmtFixed(order.price, 4) + '</td><td>' + esc(order.max_twe_pct_after || 0) + '</td><td>' + esc(order.order_type || order.type) + '</td></tr>';
   }).join('');
 }
-function eventRows(events) {
+function renderPagedRows(target, items, renderer, truncated) {
+  var offset = 0;
+  var size = 500;
+  var table = document.createElement('div');
+  table.style.overflowX = 'auto';
+  target.replaceChildren();
+  if (truncated) {
+    var notice = document.createElement('div');
+    notice.className = 'hint';
+    notice.textContent = 'The replay reached its fill limit. Later fills are unavailable.';
+    target.append(notice);
+  }
+  var counter, previous, next;
+  function render() {
+    table.innerHTML = renderer(items.slice(offset, offset + size), offset);
+    if (!counter) return;
+    counter.textContent = (offset + 1) + '–' + Math.min(offset + size, items.length) + ' of ' + items.length;
+    previous.disabled = offset === 0;
+    next.disabled = offset + size >= items.length;
+  }
+  if (items.length > size) {
+    var pager = document.createElement('div');
+    pager.className = 'toolbar';
+    previous = document.createElement('button');
+    next = document.createElement('button');
+    counter = document.createElement('span');
+    previous.textContent = 'Previous';
+    next.textContent = 'Next';
+    previous.className = next.className = 'action-btn';
+    previous.onclick = function() { offset -= size; render(); };
+    next.onclick = function() { offset += size; render(); };
+    pager.append(previous, counter, next);
+    target.append(pager);
+  }
+  target.append(table);
+  render();
+}
+function eventRows(events, offset) {
   if (!events || !events.length) return '<table class="orders"><tbody><tr><td class="muted" style="text-align:left">No fills</td></tr></tbody></table>';
-  var rows = events.slice(0, 500).map(function(ev, idx) {
-    return '<tr><td>' + esc(idx + 1) + '</td><td>' + esc(ev.timestamp || ev.time || ev.date || '-') + '</td><td>' + esc(ev.event || ev.type || ev.order_type || '-') + '</td><td>' + fmt(ev.qty, 8) + '</td><td>' + fmt(ev.price, 8) + '</td><td>' + fmt(ev.pos_size, 8) + '</td></tr>';
+  var rows = events.map(function(ev, idx) {
+    return '<tr><td>' + esc(offset + idx + 1) + '</td><td>' + esc(ev.timestamp || ev.time || ev.date || '-') + '</td><td>' + esc(ev.event || ev.type || ev.order_type || '-') + '</td><td>' + fmt(ev.qty, 8) + '</td><td>' + fmt(ev.price, 8) + '</td><td>' + fmt(ev.pos_size, 8) + '</td></tr>';
   }).join('');
   return '<table class="orders"><thead><tr><th>#</th><th>Time</th><th>Event</th><th>Qty</th><th>Price</th><th>Pos Size</th></tr></thead><tbody>' + rows + '</tbody></table>';
 }
@@ -1267,23 +1521,23 @@ function compareOptions() {
     compare_mode: selected ? selected.value : 'pb7_b_c',
     compare_max_candles: Number(document.getElementById('compare-max-candles').value || 2000),
     compare_max_orders: 20000,
-    pb7_backtest_dir: IS_V8 ? '' : (document.getElementById('compare-pb7-folder').value || ''),
+    pb7_backtest_dir: IS_NATIVE ? '' : (document.getElementById('compare-pb7-folder').value || ''),
     use_fills_range: document.getElementById('compare-use-fills-range').checked,
     mismatches_only: document.getElementById('compare-mismatches-only').checked
   });
 }
 function updateCompareModeUi() {
   var selected = document.querySelector('input[name="compare-mode"]:checked');
-  var isPb7Result = IS_V8 || !selected || selected.value === 'pb7_b_c';
+  var isPb7Result = IS_NATIVE || !selected || selected.value === 'pb7_b_c';
   document.querySelectorAll('.compare-pb7-only').forEach(function(el) { el.style.display = isPb7Result ? '' : 'none'; });
 }
 function applyInitialResultPath(resultPath) {
   var input = document.getElementById('compare-pb7-folder');
   var movieInput = document.getElementById('movie-pb7-folder');
   if ((!input && !movieInput) || !resultPath) return;
-  if (IS_V8) {
-    if (input) input.value = 'Loaded from selected PB8 result';
-    if (movieInput) movieInput.value = 'Loaded from selected PB8 result';
+  if (IS_NATIVE) {
+    if (input) input.value = `Loaded from selected ${STRATEGY_LABEL} result`;
+    if (movieInput) movieInput.value = `Loaded from selected ${STRATEGY_LABEL} result`;
     return;
   }
   if (!/^(\/|~\/|[A-Za-z]:[\\/])/.test(String(resultPath)) && String(resultPath).indexOf('/') < 0 && String(resultPath).indexOf('\\') < 0) return;
@@ -1292,8 +1546,8 @@ function applyInitialResultPath(resultPath) {
 }
 function compareSourceLabels(data) {
   var raw = (data && data.sources) || deepGet(data || {}, ['summary', 'sources'], null);
-  var labels = IS_V8
-    ? { pb7: 'Stored PB8 Result', b: 'Fresh PB8 Replay', c: 'PB8 Native Replay', stored: 'Stored PB8 Result', fresh: 'Fresh PB8 Replay' }
+  var labels = IS_NATIVE
+    ? { pb7: `Stored ${STRATEGY_LABEL} Result`, b: `Fresh ${STRATEGY_LABEL} Replay`, c: `${STRATEGY_LABEL} Native Replay`, stored: `Stored ${STRATEGY_LABEL} Result`, fresh: `Fresh ${STRATEGY_LABEL} Replay` }
     : { pb7: 'PB7 Backtest Result', b: 'PBGui Simulation', c: 'PB7 Backtest Engine' };
   if (Array.isArray(raw)) raw.forEach(function(item) {
     if (typeof item === 'string') labels[item] = item;
@@ -1303,15 +1557,15 @@ function compareSourceLabels(data) {
     var item = raw[key];
     labels[key] = String(item && typeof item === 'object' ? (item.label || key) : (item || key));
   });
-  if (IS_V8 && raw && typeof raw === 'object') {
+  if (IS_NATIVE && raw && typeof raw === 'object') {
     if (Object.prototype.hasOwnProperty.call(raw, 'pb7')) {
-      labels.pb7 = 'Stored PB8 Result';
-      if (Object.prototype.hasOwnProperty.call(raw, 'c')) labels.c = 'Fresh PB8 Replay';
+      labels.pb7 = `Stored ${STRATEGY_LABEL} Result`;
+      if (Object.prototype.hasOwnProperty.call(raw, 'c')) labels.c = `Fresh ${STRATEGY_LABEL} Replay`;
     } else if (Object.prototype.hasOwnProperty.call(raw, 'b') && Object.prototype.hasOwnProperty.call(raw, 'c')) {
-      labels.b = state.compareBaselineAvailable ? 'Current PB8 Config' : 'PB8 Native Replay A';
-      labels.c = state.compareBaselineAvailable ? 'Pinned PB8 Baseline' : 'PB8 Native Replay B';
+      labels.b = state.compareBaselineAvailable ? `Current ${STRATEGY_LABEL} Config` : `${STRATEGY_LABEL} Native Replay A`;
+      labels.c = state.compareBaselineAvailable ? `Pinned ${STRATEGY_LABEL} Baseline` : `${STRATEGY_LABEL} Native Replay B`;
     } else if (Object.prototype.hasOwnProperty.call(raw, 'c')) {
-      labels.c = 'Fresh PB8 Replay';
+      labels.c = `Fresh ${STRATEGY_LABEL} Replay`;
     }
   }
   return labels;
@@ -1319,10 +1573,10 @@ function compareSourceLabels(data) {
 function compareStatusTable(summary, data) {
   var sides = ['long', 'short'];
   var statuses = ['match', 'pb7_only', 'b_only', 'c_only', 'pb7_and_b', 'pb7_and_c', 'b_and_c', 'mismatch'];
-  var labels = IS_V8 ? {
-    match: 'Match', pb7_only: 'Stored PB8 Result only', b_only: 'Fresh PB8 Replay only',
-    c_only: 'PB8 Native Replay only', pb7_and_b: 'Stored + Fresh PB8', pb7_and_c: 'Stored + Native PB8',
-    b_and_c: 'Fresh + Native PB8', mismatch: 'Mismatch'
+  var labels = IS_NATIVE ? {
+    match: 'Match', pb7_only: `Stored ${STRATEGY_LABEL} Result only`, b_only: `Fresh ${STRATEGY_LABEL} Replay only`,
+    c_only: `${STRATEGY_LABEL} Native Replay only`, pb7_and_b: `Stored + Fresh ${STRATEGY_LABEL}`, pb7_and_c: `Stored + Native ${STRATEGY_LABEL}`,
+    b_and_c: `Fresh + Native ${STRATEGY_LABEL}`, mismatch: 'Mismatch'
   } : {
     match: 'Match',
     pb7_only: 'PB7 Result only',
@@ -1337,15 +1591,15 @@ function compareStatusTable(summary, data) {
   if (backendLabels && typeof backendLabels === 'object') Object.keys(backendLabels).forEach(function(key) { labels[key] = String(backendLabels[key]); });
   if (data && data.sources) {
     var sourceKeys = Object.keys(data.sources || {});
-    if (IS_V8 && sourceKeys.indexOf('pb7') >= 0 && sourceKeys.indexOf('c') >= 0) {
+    if (IS_NATIVE && sourceKeys.indexOf('pb7') >= 0 && sourceKeys.indexOf('c') >= 0) {
       statuses = ['match', 'pb7_only', 'c_only', 'pb7_and_c', 'mismatch'];
-      labels.c_only = 'Fresh PB8 Replay only';
-      labels.pb7_and_c = 'Stored PB8 Result + Fresh PB8 Replay';
-    } else if (IS_V8 && sourceKeys.indexOf('b') >= 0 && sourceKeys.indexOf('c') >= 0) {
+      labels.c_only = `Fresh ${STRATEGY_LABEL} Replay only`;
+      labels.pb7_and_c = `Stored ${STRATEGY_LABEL} Result + Fresh ${STRATEGY_LABEL} Replay`;
+    } else if (IS_NATIVE && sourceKeys.indexOf('b') >= 0 && sourceKeys.indexOf('c') >= 0) {
       statuses = ['match', 'b_only', 'c_only', 'b_and_c', 'mismatch'];
-      labels.b_only = state.compareBaselineAvailable ? 'Current PB8 Config only' : 'PB8 Native Replay A only';
-      labels.c_only = state.compareBaselineAvailable ? 'Pinned PB8 Baseline only' : 'PB8 Native Replay B only';
-      labels.b_and_c = state.compareBaselineAvailable ? 'Current Config + Pinned Baseline' : 'PB8 Native Replay A + B';
+      labels.b_only = state.compareBaselineAvailable ? `Current ${STRATEGY_LABEL} Config only` : `${STRATEGY_LABEL} Native Replay A only`;
+      labels.c_only = state.compareBaselineAvailable ? `Pinned ${STRATEGY_LABEL} Baseline only` : `${STRATEGY_LABEL} Native Replay B only`;
+      labels.b_and_c = state.compareBaselineAvailable ? 'Current Config + Pinned Baseline' : `${STRATEGY_LABEL} Native Replay A + B`;
     } else {
       var discovered = {};
       sides.forEach(function(side) { Object.keys((summary || {})[side] || {}).forEach(function(key) { if (Number((summary[side] || {})[key] || 0)) discovered[key] = true; }); });
@@ -1368,8 +1622,8 @@ function compareEventsTable(events, data) {
 }
 function compareRowsTable(rows, data) {
   if (!rows || !rows.length) return '<table class="orders"><tbody><tr><td class="muted" style="text-align:left">No rows</td></tr></tbody></table>';
-  var statusLabels = IS_V8
-    ? { pb7_only: 'Stored PB8 Result only', b_only: 'Fresh PB8 Replay only', c_only: 'PB8 Native Replay only', pb7_and_b: 'Stored + Fresh PB8', pb7_and_c: 'Stored + Native PB8', b_and_c: 'Fresh + Native PB8', match: 'Match', mismatch: 'Mismatch' }
+  var statusLabels = IS_NATIVE
+    ? { pb7_only: `Stored ${STRATEGY_LABEL} Result only`, b_only: `Fresh ${STRATEGY_LABEL} Replay only`, c_only: `${STRATEGY_LABEL} Native Replay only`, pb7_and_b: `Stored + Fresh ${STRATEGY_LABEL}`, pb7_and_c: `Stored + Native ${STRATEGY_LABEL}`, b_and_c: `Fresh + Native ${STRATEGY_LABEL}`, match: 'Match', mismatch: 'Mismatch' }
     : { pb7_only: 'PB7 Result only', b_only: 'PBGui Simulation only', c_only: 'PB7 Backtest Engine only', pb7_and_b: 'PB7 Result + PBGui', pb7_and_c: 'PB7 Result + PB7 Backtest Engine', b_and_c: 'PBGui Simulation + PB7 Backtest Engine', match: 'Match', mismatch: 'Mismatch' };
   var cols = [
     ['idx', '#'], ['timestamp', 'timestamp'], ['order_type', 'order_type'], ['qty', 'qty'], ['price', 'price'], ['status', 'status'],
@@ -1378,13 +1632,13 @@ function compareRowsTable(rows, data) {
     ['c_timestamp', 'engine_timestamp'], ['c_order_type', 'engine_order_type'], ['c_qty', 'engine_qty'], ['c_price', 'engine_price'], ['c_pos_size', 'engine_pos_size'], ['c_pos_price', 'engine_pos_price'], ['c_wallet_balance', 'engine_wallet_balance'], ['c_pnl', 'engine_pnl'], ['c_fee_paid', 'engine_fee_paid'], ['c_wallet_exposure', 'engine_wallet_exposure'],
     ['in_pb7', 'in_pb7'], ['in_b', 'in_pbgui'], ['in_c', 'in_engine']
   ];
-  if (IS_V8) {
+  if (IS_NATIVE) {
     var sourceKeys = Object.keys((data && data.sources) || {});
     var storedVsFresh = sourceKeys.indexOf('pb7') >= 0 && sourceKeys.indexOf('c') >= 0;
-    if (storedVsFresh) statusLabels.c_only = 'Fresh PB8 Replay only';
+    if (storedVsFresh) statusLabels.c_only = `Fresh ${STRATEGY_LABEL} Replay only`;
     else if (state.compareBaselineAvailable && sourceKeys.indexOf('b') >= 0 && sourceKeys.indexOf('c') >= 0) {
-      statusLabels.b_only = 'Current PB8 Config only';
-      statusLabels.c_only = 'Pinned PB8 Baseline only';
+      statusLabels.b_only = `Current ${STRATEGY_LABEL} Config only`;
+      statusLabels.c_only = `Pinned ${STRATEGY_LABEL} Baseline only`;
       statusLabels.b_and_c = 'Current Config + Pinned Baseline';
     }
     if (storedVsFresh) cols = cols.filter(function(col) { return col[0].indexOf('b_') !== 0 && col[0] !== 'in_b'; });
@@ -1803,24 +2057,43 @@ function bindRawConfigEditor() {
   pre.addEventListener('input', function() {
     var editGeneration = ++rawConfigEditGeneration;
     invalidateConfigRequests();
-    rawConfigDirty = true;
+    setRawPending(true, 'Validating Raw Config…');
     setRawConfigStatus('Validating JSON...', false);
     if (rawConfigTimer) clearTimeout(rawConfigTimer);
     rawConfigTimer = setTimeout(function() {
       if (editGeneration !== rawConfigEditGeneration) return;
       try {
-        var parsed = JSON.parse(pre.textContent || '{}');
+        var parsed = JSON.parse(pre.textContent);
         if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Config JSON must be an object.');
+        var previousDate = state.config?.backtest?.start_date;
         state.config = parsed;
         var revision = configRevision;
-        rawConfigDirty = false;
+        state.marketsDirty = true;
         setRawConfigStatus('JSON valid. Updating market selectors...', false);
-        syncControlsFromConfig(state.config);
-        populateMarkets().then(function() {
+        if (EXPLORER_VERSION === 'v9') {
+          pendingBacktestDefaults = refreshCacheControls();
+        } else {
+          if (parsed.backtest?.start_date && parsed.backtest.start_date !== previousDate) {
+            document.getElementById('start-date-input').value = parsed.backtest.start_date;
+          }
+          syncControlsFromConfig(parsed);
+        }
+        populateMarkets().then(function(markets) {
           if (revision !== configRevision || editGeneration !== rawConfigEditGeneration) return false;
-          syncControlsFromConfig(state.config);
+          if (!markets) {
+            setRawPending(true, 'Check market settings in Raw Config.');
+            setRawConfigStatus('Market selection unavailable. Check the configuration.', true);
+            return false;
+          }
+          setRawPending(false);
           setRawConfigStatus('JSON valid. Recalculating...', false);
-          return recalculate({ preserveConfig: true, reportError: true }).then(function() { return true; });
+          return recalculate({ preserveConfig: true, reportError: true }).then(function(snapshot) {
+            if (snapshot && snapshot.ok === false) {
+              setRawConfigStatus('JSON valid. Snapshot unavailable. See the calculation message.', true);
+              return false;
+            }
+            return !!snapshot;
+          });
         }).then(function(updated) {
           if (!updated || editGeneration !== rawConfigEditGeneration) return;
           setRawConfigStatus('JSON valid. Snapshot updated.', false);
@@ -1828,6 +2101,7 @@ function bindRawConfigEditor() {
           if (editGeneration === rawConfigEditGeneration) setRawConfigStatus('JSON valid, but recalculation failed: ' + err.message, true);
         });
       } catch (err) {
+        setRawPending(true, 'Invalid JSON. Correct Raw Config before changing parameters or starting a run.');
         setRawConfigStatus('Invalid JSON/config: ' + err.message, true);
       }
     }, 450);
@@ -1861,10 +2135,13 @@ function setParamValue(sideKey, name, value) {
   invalidateConfigRequests();
 }
 function paramNearBound(sideKey, name, value) {
-  if (!IS_V8 || !isFinite(Number(value))) return '';
+  if (!IS_NATIVE || !isFinite(Number(value))) return '';
   var field = paramFieldPath(sideKey, name);
   if (field.global) return '';
   var configured = deepGet(state.config || {}, ['optimize', 'bounds', sideKey].concat(field.path), null);
+  if (!Array.isArray(configured) && /^v9\./.test((state.config || {}).config_version || '')) {
+    configured = deepGet(state.config, ['optimize', 'bounds', 'global'].concat(field.path), null);
+  }
   var meta = paramMeta(name);
   var bounds = Array.isArray(configured) && configured.length >= 2
     ? configured
@@ -1971,6 +2248,9 @@ function renderSideTuning(sideKey, snapshot, prefix) {
     input.addEventListener('change', function() {
       setParamValue(input.dataset.paramSide, input.dataset.paramName, !!input.checked);
       syncRawFromState();
+      if (EXPLORER_VERSION === 'v9' && input.dataset.paramName === 'enabled') {
+        state.marketsDirty = true;
+      }
       recalculate();
     });
   });
@@ -2013,6 +2293,7 @@ function renderNumberStepper(id, label, value, step, sourceText) {
     + '<div class="source-note">' + esc(sourceText || '') + '</div></div>';
 }
 function exchangeParamSource(metadata, key, value) {
+  if (Object.hasOwn(state.exchangeParamOverrides, key)) return IS_NATIVE ? 'Manual · snapshot only' : 'Manual override';
   var derived = deepGet(metadata, ['market_metadata', 'derived'], {}) || {};
   var sourceKey = {
     min_cost: 'min_cost_from_limits.cost.min',
@@ -2032,7 +2313,8 @@ function renderExchangeState(snapshot) {
   var exchangeParams = deepGet(snapshot, ['sides', 'long', 'debug', 'exchange_params'], {}) || {};
   var stateParams = deepGet(snapshot, ['sides', 'long', 'debug', 'state_params'], {}) || {};
   var volatility = deepGet(stateParams, ['entry_volatility_logrange_ema_1h'], 0);
-  var balance = deepGet(stateParams, ['balance'], deepGet(snapshot, ['config', 'backtest', 'starting_balance'], 1000));
+  var balance = deepGet(stateParams, ['balance'], deepGet(snapshot, ['effective_backtest', 'starting_balance'],
+    deepGet(snapshot, ['config', 'backtest', 'starting_balance'], 1000)));
   var html = '';
   html += renderNumberStepper('ep-min-cost', 'min_cost', exchangeParams.min_cost, 0.01, exchangeParamSource(metadata, 'min_cost', exchangeParams.min_cost));
   html += renderNumberStepper('ep-price-step', 'price_step', exchangeParams.price_step, 0.000001, exchangeParamSource(metadata, 'price_step', exchangeParams.price_step));
@@ -2045,6 +2327,12 @@ function renderExchangeState(snapshot) {
   root.innerHTML = html;
   var autoEl = document.getElementById('auto-exchange-params');
   if (autoEl) autoEl.checked = state.autoExchangeParams !== false;
+  if (IS_NATIVE) {
+    var volatilityField = document.getElementById('state-volatility');
+    volatilityField.readOnly = true;
+    volatilityField.closest('.field').querySelector('.source-note').textContent = 'Calculated from native candles';
+    root.querySelectorAll('[data-step-target="state-volatility"]').forEach(function(btn) { btn.disabled = true; });
+  }
   var map = {
     'ep-min-cost': ['exchangeParamOverrides', 'min_cost'],
     'ep-price-step': ['exchangeParamOverrides', 'price_step'],
@@ -2061,7 +2349,10 @@ function renderExchangeState(snapshot) {
       var slot = map[id][0];
       var key = map[id][1];
       state[slot][key] = Number(el.value || 0);
-      if (id === 'state-balance') document.getElementById('balance-input').value = el.value;
+      if (id === 'state-balance') {
+        document.getElementById('balance-input').value = el.value;
+        if (EXPLORER_VERSION === 'v9') deepEnsure(state.config, ['backtest']).starting_balance = Number(el.value);
+      }
       recalculate();
     });
   });
@@ -2077,14 +2368,16 @@ function renderExchangeState(snapshot) {
 }
 function renderSnapshot(snapshot) {
   var dynamicGroups = normalizeParamGroups(snapshot.param_groups);
-  SEGMENTS = IS_V8 && dynamicGroups ? dynamicGroups : DEFAULT_SEGMENTS;
-  PARAM_FIELD_META = IS_V8 && snapshot.param_field_meta && typeof snapshot.param_field_meta === 'object' && !Array.isArray(snapshot.param_field_meta)
+  SEGMENTS = IS_NATIVE && dynamicGroups ? dynamicGroups : DEFAULT_SEGMENTS;
+  PARAM_FIELD_META = IS_NATIVE && snapshot.param_field_meta && typeof snapshot.param_field_meta === 'object' && !Array.isArray(snapshot.param_field_meta)
     ? snapshot.param_field_meta
     : DEFAULT_PARAM_FIELD_META;
   if (!SEGMENTS.some(function(segment) { return segment.key === state.longSegment; })) state.longSegment = SEGMENTS[0].key;
   if (!SEGMENTS.some(function(segment) { return segment.key === state.shortSegment; })) state.shortSegment = SEGMENTS[0].key;
   state.snapshot = snapshot;
+  state.snapshotRevision = configRevision;
   state.config = JSON.parse(JSON.stringify(snapshot.config || {}));
+  updateReplayButtons();
   var loadedRows = Number(deepGet(snapshot, ['market', 'metadata', 'ohlcv', 'rows'], 0) || 0);
   var displayedRows = snapshot.candles && snapshot.candles.length ? snapshot.candles.length : 0;
   var plotRows = plotCandleInfo(snapshot.candles || []).rows;
@@ -2100,9 +2393,15 @@ function renderSnapshot(snapshot) {
   ohlcvChip.className = 'chip ' + (loadedRows ? 'ok' : 'warn');
   var engineStatus = deepGet(snapshot, ['market', 'engine_status'], '-');
   document.getElementById('engine-chip').textContent = engineStatus;
-  document.getElementById('engine-chip').className = 'chip ' + ((IS_V8 && snapshot.ok === false) || String(engineStatus).indexOf('failed') >= 0 ? 'err' : 'ok');
+  document.getElementById('engine-chip').className = 'chip ' + ((IS_NATIVE && snapshot.ok === false) || String(engineStatus).indexOf('failed') >= 0 ? 'err' : 'ok');
+  document.getElementById('reference-price-input').readOnly = IS_NATIVE || displayedRows > 0;
   document.getElementById('reference-price-input').value = deepGet(snapshot, ['market', 'reference_price'], 100) || 100;
-  document.getElementById('market-chip').textContent = 'Market: ' + deepGet(snapshot, ['market', 'exchange'], '-') + ' / ' + deepGet(snapshot, ['market', 'coin'], '-') + ' @ ' + fmt(deepGet(snapshot, ['market', 'reference_price'], 0), 8);
+  var marketText = 'Market: ' + deepGet(snapshot, ['market', 'exchange'], '-') + ' / ' + (deepGet(snapshot, ['market', 'coin'], '') || '-');
+  if (EXPLORER_VERSION === 'v9' && snapshot.ok === false) {
+    marketText = 'Market: ' + (document.getElementById('exchange-select').value || snapshot.market.exchange || '-') +
+      ' / ' + (document.getElementById('coin-select').value || snapshot.market.coin || '-');
+  } else marketText += ' @ ' + fmt(deepGet(snapshot, ['market', 'reference_price'], 0), 8);
+  document.getElementById('market-chip').textContent = marketText;
   renderStats('long', snapshot); renderStats('short', snapshot);
   renderPlot('long', snapshot); renderPlot('short', snapshot);
   renderSideTuning('long', snapshot); renderSideTuning('short', snapshot); renderExchangeState(snapshot); renderSimulationWorkspace(snapshot); syncRawFromState(); updateSimulationStartStateUi();
@@ -2112,17 +2411,26 @@ function recalculate(options) {
   options = options || {};
   if (!options.preserveConfig) {
     applySelectedMarketToConfig();
-    var bt = deepEnsure(state.config, ['backtest']);
-    bt.starting_balance = Number(document.getElementById('balance-input').value || 1000);
+    if (EXPLORER_VERSION !== 'v9' || options.editBalance) {
+      var bt = deepEnsure(state.config, ['backtest']);
+      bt.starting_balance = Number(document.getElementById('balance-input').value || 1000);
+    }
   }
   var generation = ++snapshotRequestGeneration;
-  return apiFetch('/snapshot', { method: 'POST', body: JSON.stringify({ config: state.config, options: selectedOptions() }) }).then(function(snapshot) {
+  if (state.marketsDirty) {
+    // An intervening slider or date change invalidates the old market request.
+    // Only a successfully applied list can unblock the next calculation.
+    return populateMarkets().then(function(markets) {
+      if (!markets || generation !== snapshotRequestGeneration) return null;
+      return recalculate({preserveConfig: true, reportError: options.reportError});
+    });
+  }
+  return apiFetch('/snapshot', { method: 'POST', body: JSON.stringify({ config: state.config, options: selectedOptions(), editable_fallback: IS_NATIVE }) }).then(function(snapshot) {
     if (generation !== snapshotRequestGeneration) return null;
     renderSnapshot(snapshot); setMessages(snapshot.messages || []);
-    if (IS_V8) {
-      strategyRefreshRecoveryPending = false;
-      persistStrategyRefreshState();
-    }
+    strategyRefreshRecoveryPending = false;
+    persistStrategyRefreshState();
+    return snapshot;
   }).catch(function(err) {
     if (generation !== snapshotRequestGeneration) return null;
     setMessages([{ level: 'error', text: 'Failed to calculate Strategy Explorer snapshot: ' + err.message }]);
@@ -2146,7 +2454,7 @@ function simulationOptions() {
 }
 function simulationSnapshotForPlot(data) {
   var snapshot = JSON.parse(JSON.stringify(state.snapshot || {}));
-  if (IS_V8 && Array.isArray(data && data.candles) && data.candles.length) {
+  if (IS_NATIVE && Array.isArray(data && data.candles) && data.candles.length) {
     snapshot.candles = data.candles;
     var metadata = data.metadata || {};
     var market = snapshot.market || (snapshot.market = {});
@@ -2186,8 +2494,9 @@ function updateSimulationButtons() {
   if (pb7Btn) pb7Btn.classList.toggle('active-sim', state.activeSimulationMode === (pb7Btn.dataset.simulationMode || 'pb7_engine'));
 }
 function runSimulation(mode) {
+  if (replayBlocked()) return;
   if (simulationActionBusy) return;
-  stopSimulationProgressPolling();
+  invalidateSimulationRequest();
   var opts = simulationOptions();
   simulationActionBusy = true;
   var generation = ++simulationRequestGeneration;
@@ -2206,19 +2515,21 @@ function runSimulation(mode) {
   startSimulationProgressPolling(simulationProgressId);
   function finishSimulationButtons() {
     simulationActionBusy = false;
-    if (compareBtn) compareBtn.disabled = false;
-    if (localBtn) localBtn.disabled = false;
-    if (pb7Btn) pb7Btn.disabled = false;
+    simulationProgressId = '';
+    state.simulationController = null;
+    updateReplayButtons();
   }
-  apiFetch('/simulate', { method: 'POST', body: JSON.stringify({ config: state.config, options: opts, mode: mode, progress_id: simulationProgressId }) }).then(function(data) {
-    if (generation !== simulationRequestGeneration) { stopSimulationProgressPolling(); finishSimulationButtons(); return; }
+  state.simulationController = new AbortController();
+  return apiFetch('/simulate', { signal: state.simulationController.signal, method: 'POST', body: JSON.stringify({ config: state.config, options: opts, mode: mode, progress_id: simulationProgressId }) }).then(function(data) {
+    if (generation !== simulationRequestGeneration) return;
     stopSimulationProgressPolling();
     setSimulationProgress(1, data.message || 'Simulation finished.');
     state.simulations[mode] = data;
     state.activeSimulationMode = mode;
     updateSimulationButtons();
-    document.getElementById('sim-long').innerHTML = eventRows(deepGet(data, ['events', 'long'], []));
-    document.getElementById('sim-short').innerHTML = eventRows(deepGet(data, ['events', 'short'], []));
+    ['long', 'short'].forEach(function(side) {
+      renderPagedRows(document.getElementById('sim-' + side), data.events?.[side] || [], eventRows, data.metadata?.fills_truncated);
+    });
     if (state.snapshot) {
       var simulationSnapshot = simulationSnapshotForPlot(data);
       renderPlot('long', simulationSnapshot, 'sim-');
@@ -2226,8 +2537,10 @@ function runSimulation(mode) {
     }
     if (!data.ok) setMessages([{ level: 'warning', text: data.message || 'Simulation finished.' }]);
     finishSimulationButtons();
+    state.completedSimulation = generation;
+    return data;
   }).catch(function(err) {
-    if (generation !== simulationRequestGeneration) { stopSimulationProgressPolling(); finishSimulationButtons(); return; }
+    if (generation !== simulationRequestGeneration) return;
     stopSimulationProgressPolling();
     setSimulationProgress(1, 'Simulation failed: ' + err.message);
     setMessages([{ level: 'error', text: 'Simulation failed: ' + err.message }]);
@@ -2261,7 +2574,9 @@ function startSimulationProgressPolling(progressId) {
   }, 700);
 }
 function runCompare() {
-  if (simulationActionBusy) return;
+  if (replayBlocked()) return;
+  if (simulationActionBusy || (IS_NATIVE && !state.hasStoredResult && !state.compareBaselineAvailable)) return;
+  if (!document.getElementById('compare-max-candles').reportValidity()) return;
   stopCompareProgressPolling();
   var opts = compareOptions();
   simulationActionBusy = true;
@@ -2282,12 +2597,14 @@ function runCompare() {
   startCompareProgressPolling(compareProgressId);
   function finishCompareButton() {
     simulationActionBusy = false;
-    if (localBtn) localBtn.disabled = false;
-    if (engineBtn) engineBtn.disabled = false;
-    if (btn) { btn.disabled = false; btn.textContent = oldText || 'Start Compare'; }
+    compareProgressId = '';
+    state.compareController = null;
+    if (btn) btn.textContent = oldText || 'Start Compare';
+    updateReplayButtons();
   }
-  apiFetch('/compare', { method: 'POST', body: JSON.stringify({ config: state.config, options: opts, progress_id: compareProgressId }) }).then(function(data) {
-    if (generation !== compareRequestGeneration) { stopCompareProgressPolling(); finishCompareButton(); return; }
+  state.compareController = new AbortController();
+  return apiFetch('/compare', { signal: state.compareController.signal, method: 'POST', body: JSON.stringify({ config: state.config, options: opts, progress_id: compareProgressId }) }).then(function(data) {
+    if (generation !== compareRequestGeneration) return;
     stopCompareProgressPolling();
     setCompareProgress(1, data.message || 'Compare finished.');
     renderCompareResult(data);
@@ -2297,8 +2614,11 @@ function runCompare() {
       text: (data.message || 'Compare finished.') + (partial ? ' The configured candle limit covers only part of the stored fill range.' : '')
     }]);
     finishCompareButton();
+    state.lastComparison = data;
+    state.completedComparison = generation;
+    return data;
   }).catch(function(err) {
-    if (generation !== compareRequestGeneration) { stopCompareProgressPolling(); finishCompareButton(); return; }
+    if (generation !== compareRequestGeneration) return;
     stopCompareProgressPolling();
     setCompareProgress(1, 'Compare failed: ' + err.message);
     document.getElementById('compare-summary').innerHTML = '<span class="muted">Compare failed: ' + esc(err.message) + '</span>';
@@ -2344,7 +2664,7 @@ function selectedMovieSideKey(events) {
 }
 function movieRows(frames) {
   if (!frames || !frames.length) return '<table class="orders"><tbody><tr><td class="muted" style="text-align:left">No frames</td></tr></tbody></table>';
-  return '<table class="orders"><thead><tr><th>#</th><th>Time</th><th>Close</th><th>Entry Orders</th><th>Close Orders</th></tr></thead><tbody>' + frames.slice(0, 500).map(function(frame) {
+  return '<table class="orders"><thead><tr><th>#</th><th>Time</th><th>Close</th><th>Entry Orders</th><th>Close Orders</th></tr></thead><tbody>' + frames.map(function(frame) {
     var sideKey = selectedMovieSideKey();
     return '<tr><td>' + esc(frame.index) + '</td><td>' + esc(frame.timestamp) + '</td><td>' + fmt(deepGet(frame, ['candle', 'close'], 0), 8) + '</td><td>' + esc(deepGet(frame, [sideKey, 'summary', 'entry_orders'], 0)) + '</td><td>' + esc(deepGet(frame, [sideKey, 'summary', 'close_orders'], 0)) + '</td></tr>';
   }).join('') + '</tbody></table>';
@@ -2366,7 +2686,12 @@ function syncMovieDurationOptions() {
   if (!select) return;
   var previous = select.value || 'Custom (Frames)';
   var presets = movieDurationPresets(movieStepLabel());
-  if (IS_V8) presets = presets.filter(function(item) { return item[1] === null || Number(item[1]) < 20000; });
+  if (IS_NATIVE) {
+    var step = Number(document.getElementById('movie-step-select').value || 60);
+    presets = presets.filter(function(item) {
+      return item[1] === null || (Number(item[1]) < 20000 && Math.floor(Number(item[1]) / step) <= 2000);
+    });
+  }
   select.innerHTML = presets.map(function(item) {
     var minutes = item[1] === null ? '' : String(item[1]);
     var anchor = item[2] === null ? '' : String(item[2]);
@@ -2386,6 +2711,7 @@ function selectedMovieDuration() {
 function updateMovieDurationFrames() {
   var duration = selectedMovieDuration();
   if (duration.custom || !duration.minutes) return;
+  if (duration.anchor !== null) document.getElementById('movie-start-time-input').value = String(duration.anchor).padStart(2, '0') + ':00';
   var step = Math.max(1, Number(document.getElementById('movie-step-select').value || 1));
   document.getElementById('movie-frames-input').value = Math.max(2, Math.floor(Number(duration.minutes) / step));
 }
@@ -2417,30 +2743,43 @@ function chooseMovieHandoffWindow(spanMinutes) {
 }
 function applyBacktestHandoff(handoff, resultPath) {
   handoff = handoff || {};
-  if (IS_V8 && handoff.provenance_available) {
+  state.hasStoredResult = !!handoff.provenance_available;
+  if (IS_NATIVE && handoff.provenance_available) {
+    var range = document.getElementById('compare-use-fills-range').parentElement;
+    setLabelText(range, 'Use the stored fill range instead of the selected start date');
+    range.style.display = '';
     applyInitialResultPath('opaque-provenance');
-    setLabelText(document.getElementById('compare-mode-primary'), 'Stored PB8 Result vs Fresh PB8 Replay');
+    setLabelText(document.getElementById('compare-mode-primary'), `Stored ${STRATEGY_LABEL} Result vs Fresh ${STRATEGY_LABEL} Replay`);
   }
-  if (IS_V8 && handoff.compare_available) {
+  if (IS_NATIVE && handoff.compare_available) {
     state.compareBaselineAvailable = true;
     var compareInput = document.getElementById('compare-pb7-folder');
-    if (compareInput) compareInput.value = 'Pinned Pareto baseline (opaque)';
-    setLabelText(document.getElementById('compare-mode-primary'), 'Current PB8 Config vs Pinned PB8 Baseline');
+    if (compareInput) {
+      compareInput.value = 'Pinned Pareto baseline';
+      if (compareInput.previousElementSibling) compareInput.previousElementSibling.textContent = 'Baseline';
+    }
+    setLabelText(document.getElementById('compare-mode-primary'), `Current ${STRATEGY_LABEL} Config vs Pinned ${STRATEGY_LABEL} Baseline`);
   }
+  updateReplayButtons();
   if (resultPath) applyInitialResultPath(resultPath);
   if (!handoff.fill_start || !handoff.fill_end) return;
   var engineEl = document.getElementById('movie-engine-select');
-  if (engineEl) engineEl.value = IS_V8 ? 'pb8_engine' : 'pb7_fills';
+  if (engineEl) engineEl.value = IS_NATIVE ? NATIVE_ENGINE : 'pb7_fills';
   var fillStart = String(handoff.fill_start || '').replace(' ', 'T');
   var fillEnd = String(handoff.fill_end || '').replace(' ', 'T');
   if (fillStart.length >= 16) {
     document.getElementById('movie-start-date-input').value = fillStart.slice(0, 10);
     document.getElementById('movie-start-time-input').value = fillStart.slice(11, 16);
   }
-  var startMs = new Date(fillStart).getTime();
-  var endMs = new Date(fillEnd).getTime();
+  var startMs = parsePlotTime(fillStart);
+  var endMs = parsePlotTime(fillEnd);
   var spanMinutes = isFinite(startMs) && isFinite(endMs) ? Math.max(1, Math.floor((endMs - startMs) / 60000)) : 1;
-  var choice = chooseMovieHandoffWindow(spanMinutes);
+  // Both endpoints must be visible. Anchored presets can move a handoff to midnight.
+  var choice = chooseMovieHandoffWindow(spanMinutes + 1);
+  if (choice.stepMin === 1 && choice.durationLabel !== 'Custom (Frames)') {
+    choice.durationLabel = 'Custom (Frames)';
+    choice.frames = Math.max(10, Math.ceil(spanMinutes / choice.stepMin) + 1);
+  }
   var stepEl = document.getElementById('movie-step-select');
   if (stepEl) stepEl.value = String(choice.stepMin);
   syncMovieDurationOptions();
@@ -2449,19 +2788,13 @@ function applyBacktestHandoff(handoff, resultPath) {
   else if (durationEl) durationEl.value = 'Custom (Frames)';
   document.getElementById('movie-frames-input').value = choice.frames;
 }
-function applyMovieDurationAnchor(opts) {
-  var duration = selectedMovieDuration();
-  if (duration.custom || duration.anchor === null || !opts.start_date) return opts;
-  opts.start_time = String(duration.anchor).padStart(2, '0') + ':00';
-  return opts;
-}
 function selectedMovieOptions() {
   var opts = selectedOptions();
   var movieDate = document.getElementById('movie-start-date-input').value || document.getElementById('start-date-input').value || '';
   var movieTime = document.getElementById('movie-start-time-input').value || document.getElementById('start-time-input').value || '00:00';
   opts.start_date = movieDate;
   opts.start_time = movieTime;
-  return applyMovieDurationAnchor(opts);
+  return opts;
 }
 function setMovieProgress(progress, message) {
   var wrap = document.getElementById('movie-progress');
@@ -2493,30 +2826,37 @@ function startMovieProgressPolling(progressId) {
     }).catch(function() {});
   }, 700);
 }
+function cancelMovieOperation() {
+  var activeProgressId = movieProgressId;
+  if (activeProgressId) {
+    apiFetch('/movie/progress/' + encodeURIComponent(activeProgressId) + '/cancel', { method: 'POST' }).catch(function(err) {
+      console.warn('Movie server cancellation failed', err);
+      if (!movieProgressId) setMessages([{level: 'warning', text: 'Preview stopped locally. Server cancellation could not be confirmed.'}]);
+    });
+  }
+  movieAbortController?.abort();
+  movieExportAbortController?.abort();
+  finishMovieOperation();
+}
+function finishMovieOperation() {
+  movieAbortController = movieExportAbortController = null;
+  movieProgressId = '';
+  stopMovieProgressPolling();
+  document.getElementById('btn-build-movie').textContent = 'Generate Movie';
+  document.getElementById('btn-export-movie').textContent = 'Export MP4';
+  updateMovieButtons();
+}
 function stopMovieBuilder() {
   movieRequestGeneration += 1;
-  var activeProgressId = movieProgressId;
-  var stoppingExport = !!movieExportAbortController;
-  if (activeProgressId) {
-    apiFetch('/movie/progress/' + encodeURIComponent(activeProgressId) + '/cancel', { method: 'POST' }).catch(function() {});
-  }
-  if (movieAbortController) {
-    movieAbortController.abort();
-    movieAbortController = null;
-  }
-  if (movieExportAbortController) {
-    movieExportAbortController.abort();
-    movieExportAbortController = null;
-  }
-  stopMovieProgressPolling();
-  var msg = stoppingExport ? 'Movie export stopped.' : 'Movie Builder stopped.';
+  var msg = movieExportAbortController ? 'Movie export stopped.' : 'Movie Builder stopped.';
+  cancelMovieOperation();
   setMovieProgress(1, msg);
-  document.getElementById('movie-output').innerHTML = '<span class="muted">' + esc(msg) + '</span>';
+  document.getElementById('movie-output').textContent = msg;
   setMessages([{ level: 'warning', text: msg }]);
 }
 var MOVIE_FULLSCREEN_ICON = { width: 500, height: 500, path: 'M0,100 L0,0 L100,0 L100,25 L25,25 L25,100 Z M400,0 L500,0 L500,100 L425,100 L425,25 L400,25 Z M0,400 L0,500 L100,500 L100,425 L25,425 L25,400 Z M425,400 L500,400 L500,500 L400,500 L400,425 L425,425 Z' };
 function plotlyFullscreenConfig(target, normalHeight) {
-  return { responsive: true, displaylogo: false, displayModeBar: true, modeBarButtonsToAdd: [{ name: 'fullscreen', title: 'Toggle Fullscreen', icon: MOVIE_FULLSCREEN_ICON, click: function(gd) { var el = document.getElementById(target) || gd; if (!document.fullscreenElement) { if (el.requestFullscreen) el.requestFullscreen().catch(function() {}); } else { document.exitFullscreen(); } } }] };
+  return { responsive: !window.ResizeObserver, displaylogo: false, displayModeBar: true, modeBarButtonsToAdd: [{ name: 'fullscreen', title: 'Toggle Fullscreen', icon: MOVIE_FULLSCREEN_ICON, click: function(gd) { var el = document.getElementById(target) || gd; if (!document.fullscreenElement) { if (el.requestFullscreen) el.requestFullscreen().catch(function() {}); } else { document.exitFullscreen(); } } }] };
 }
 function moviePlotlyConfig(target) {
   return plotlyFullscreenConfig(target, 760);
@@ -2578,9 +2918,21 @@ function movieExportFilename() {
   raw = raw.replace(/[\\/:\x00\s]+/g, '_').replace(/[^A-Za-z0-9_.-]/g, '_').replace(/_+/g, '_').replace(/^_+|_+$/g, '');
   return (raw || 'movie') + '.mp4';
 }
-function setMovieExportAvailable(available) {
-  var btn = document.getElementById('btn-export-movie');
-  if (btn) btn.disabled = false;
+function updateMovieButtons() {
+  var step = Number(document.getElementById('movie-step-select').value);
+  var frames = document.getElementById('movie-frames-input');
+  var max = IS_NATIVE ? Math.min(2000, Math.floor(19999 / step)) : 20000;
+  frames.max = String(max);
+  frames.required = true;
+  var message = document.getElementById('movie-validation');
+  message.hidden = frames.validity.valid;
+  message.textContent = message.hidden ? '' : 'Select 10–' + max + ' frames for a ' + movieStepLabel() + ' step.';
+  var busy = !!(movieAbortController || movieExportAbortController);
+  var blocked = busy || !message.hidden || !replayReady();
+  document.getElementById('btn-build-movie').disabled = blocked;
+  document.getElementById('btn-export-movie').disabled = blocked;
+  document.getElementById('btn-stop-movie').disabled = !busy;
+  return !blocked;
 }
 function clearMovieExportDownload() {
   if (lastMovieExportUrl) {
@@ -2621,25 +2973,26 @@ function renderMovieDetails(data) {
   var sideKey = selectedMovieSideKey(events);
   var sideEvents = events[sideKey] || [];
   var meta = data.metadata || {};
-  var engineLabel = IS_V8 && (data.engine === 'pb8_engine' || data.engine === 'pb8_native_replay') ? 'PB8 Native Replay' : (data.engine || '-');
+  var engineLabel = IS_NATIVE && (data.engine === NATIVE_ENGINE || data.engine === STRATEGY_LABEL.toLowerCase() + '_native_replay') ? `${STRATEGY_LABEL} Native Replay` : (data.engine || '-');
   document.getElementById('movie-frame-details').innerHTML = '<div class="metric-grid" style="grid-template-columns:1fr 1fr;margin-bottom:12px">'
     + '<div class="metric-card"><div class="label">Frames</div><div class="value">' + esc(frames.length) + '</div></div>'
     + '<div class="metric-card"><div class="label">Fills</div><div class="value">' + esc(sideEvents.length) + '</div></div>'
     + '</div>'
     + '<p class="hint">Engine: ' + esc(engineLabel) + ' | Market: ' + esc(meta.exchange || '') + ' ' + esc(meta.coin || '') + '</p>'
-    + '<h4>Frames</h4>' + movieRows(frames)
-    + '<h4>Fills</h4>' + eventRows(sideEvents);
+    + '<h4>Frames</h4><div id="movie-frames-table"></div><h4>Fills</h4><div id="movie-fills-table"></div>';
+  renderPagedRows(document.getElementById('movie-frames-table'), frames, movieRows);
+  renderPagedRows(document.getElementById('movie-fills-table'), sideEvents, eventRows, meta.fills_truncated);
 }
 function currentMovieFrameIndex() {
   var plot = document.getElementById('movie-plot');
   var frames = (lastMovieData && lastMovieData.frames) || [];
   var rangeEnd = deepGet(plot, ['layout', 'xaxis', 'range', 1], null);
-  var rangeMs = rangeEnd ? new Date(rangeEnd).getTime() : NaN;
+  var rangeMs = rangeEnd ? parsePlotTime(rangeEnd) : NaN;
   if (frames.length && isFinite(rangeMs)) {
     var bestIdx = 0;
     var bestDiff = Infinity;
     frames.forEach(function(frame, idx) {
-      var ms = new Date(frame.timestamp).getTime();
+      var ms = parsePlotTime(frame.timestamp);
       if (!isFinite(ms)) return;
       var diff = Math.abs(ms - rangeMs);
       if (diff < bestDiff) { bestDiff = diff; bestIdx = idx; }
@@ -2657,7 +3010,7 @@ function buildMovieFigureSpec(data, initialFrameIdx) {
   var sideKey = selectedMovieSideKey(events);
   var sideEvents = events[sideKey] || [];
   var sortedSideEvents = (sideEvents || []).slice().sort(function(a, b) {
-    return new Date(a.timestamp || a.time || a.date || '').getTime() - new Date(b.timestamp || b.time || b.date || '').getTime();
+    return parsePlotTime(a.timestamp || a.time || a.date || '') - parsePlotTime(b.timestamp || b.time || b.date || '');
   });
   var target = 'movie-plot';
   if (!frames.length) return null;
@@ -2667,7 +3020,7 @@ function buildMovieFigureSpec(data, initialFrameIdx) {
   var traceCandles = { type: 'candlestick', name: 'Price', x: xs, open: candle.map(function(c) { return Number(c.open || 0); }), high: candle.map(function(c) { return Number(c.high || 0); }), low: candle.map(function(c) { return Number(c.low || 0); }), close: candle.map(function(c) { return Number(c.close || 0); }) };
   var emaHigh = frames.map(function(f) { var value = deepGet(f, [sideKey, 'debug', 'state_params', 'ema_bands', 'upper'], null); return value === null ? null : Number(value); });
   var emaLow = frames.map(function(f) { var value = deepGet(f, [sideKey, 'debug', 'state_params', 'ema_bands', 'lower'], null); return value === null ? null : Number(value); });
-  var hasEmaBands = emaHigh.some(function(value) { return isFinite(value); }) && emaLow.some(function(value) { return isFinite(value); });
+  var hasEmaBands = emaHigh.some(Number.isFinite) && emaLow.some(Number.isFinite);
   var traceEmaHigh = { type: 'scatter', mode: 'lines', name: hasEmaBands ? 'EMA High' : '', showlegend: hasEmaBands, x: hasEmaBands ? xs : [], y: hasEmaBands ? emaHigh : [], line: { color: 'magenta', width: 1 } };
   var traceEmaLow = { type: 'scatter', mode: 'lines', name: hasEmaBands ? 'EMA Low' : '', showlegend: hasEmaBands, x: hasEmaBands ? xs : [], y: hasEmaBands ? emaLow : [], line: { color: 'cyan', width: 1, dash: 'dot' } };
   function orderPrices(frame, kind) {
@@ -2691,7 +3044,7 @@ function buildMovieFigureSpec(data, initialFrameIdx) {
   }
   function upcomingFillPrices(kind, frameTs) {
     var isEntry = kind === 'entry';
-    var now = new Date(frameTs).getTime();
+    var now = parsePlotTime(frameTs);
     var sorted = sortedSideEvents;
     var posEps = 1e-12;
     var cycleId = new Array(sorted.length).fill(-1);
@@ -2712,7 +3065,7 @@ function buildMovieFigureSpec(data, initialFrameIdx) {
 
     var k = -1;
     for (var i = 0; i < sorted.length; i++) {
-      var ts = new Date(sorted[i].timestamp || sorted[i].time || sorted[i].date || '').getTime();
+      var ts = parsePlotTime(sorted[i].timestamp || sorted[i].time || sorted[i].date || '');
       if (isFinite(ts) && ts <= now) k = i;
       if (isFinite(ts) && ts > now) break;
     }
@@ -2758,7 +3111,7 @@ function buildMovieFigureSpec(data, initialFrameIdx) {
     return filtered;
   }
   function movieFrameState(frame, closePrice) {
-    var frameMs = new Date(frame.timestamp || '').getTime();
+    var frameMs = parsePlotTime(frame.timestamp || '');
     var fillStateEnd = Number(deepGet(data, ['metadata', 'displayed_fill_end_timestamp_ms'], 0) || 0);
     if (deepGet(data, ['metadata', 'fills_truncated'], false) === true && fillStateEnd > 0 && frameMs > fillStateEnd) {
       return { balance: NaN, posSize: NaN, posPrice: null, walletExposure: null };
@@ -2766,7 +3119,7 @@ function buildMovieFigureSpec(data, initialFrameIdx) {
     var last = null;
     if (isFinite(frameMs)) {
       for (var i = 0; i < sortedSideEvents.length; i++) {
-        var evMs = new Date(sortedSideEvents[i].timestamp || sortedSideEvents[i].time || sortedSideEvents[i].date || '').getTime();
+        var evMs = parsePlotTime(sortedSideEvents[i].timestamp || sortedSideEvents[i].time || sortedSideEvents[i].date || '');
         if (!isFinite(evMs)) continue;
         if (evMs <= frameMs) last = sortedSideEvents[i];
         if (evMs > frameMs) break;
@@ -2795,9 +3148,9 @@ function buildMovieFigureSpec(data, initialFrameIdx) {
     var colors = [];
     var custom = [];
     var stepMs = Math.max(1, Number(document.getElementById('movie-step-select').value || 1)) * 60000;
-    var start = new Date(x0).getTime() - stepMs;
-    var end = new Date(x1).getTime();
-    var frameTimes = xs.slice(startIdx, endIdx + 1).map(function(x) { return new Date(x).getTime(); });
+    var start = parsePlotTime(x0) - stepMs;
+    var end = parsePlotTime(x1);
+    var frameTimes = xs.slice(startIdx, endIdx + 1).map(function(x) { return parsePlotTime(x); });
     var frameOffset = Math.max(0, startIdx);
     var stackCounts = {};
     var yStackCounts = {};
@@ -2806,7 +3159,7 @@ function buildMovieFigureSpec(data, initialFrameIdx) {
     }
     function stackStep(n) { if (n <= 0) return 0; var k = Math.floor((n + 1) / 2); return n % 2 === 1 ? k : -k; }
     (sideEvents || []).forEach(function(ev, idx) {
-      var ts = new Date(ev.timestamp || ev.time || ev.date || '').getTime();
+      var ts = parsePlotTime(ev.timestamp || ev.time || ev.date || '');
       var price = Number(ev.price || 0);
       var qty = Number(ev.qty || 0);
       if (!isFinite(ts) || ts < start || ts > end || !isFinite(price) || price <= 0 || !isFinite(qty) || qty === 0) return;
@@ -2816,7 +3169,7 @@ function buildMovieFigureSpec(data, initialFrameIdx) {
       for (var i = 0; i < frameTimes.length; i++) {
         if (frameTimes[i] >= ts) { snapped = frameTimes[i]; snapIdx = i; break; }
       }
-      if (snapped < new Date(x0).getTime()) snapped = new Date(x0).getTime();
+      if (snapped < parsePlotTime(x0)) snapped = parsePlotTime(x0);
       if (snapped > end) snapped = end;
       var candleIdx = Math.min(frames.length - 1, Math.max(0, frameOffset + snapIdx));
       var c = frames[candleIdx] ? frames[candleIdx].candle || {} : {};
@@ -2854,13 +3207,13 @@ function buildMovieFigureSpec(data, initialFrameIdx) {
     var x0 = xs[startIdx];
     var x1 = frame.timestamp;
     if (x0 === x1) {
-      var d0 = new Date(new Date(x1).getTime() - Math.max(1, Number(document.getElementById('movie-step-select').value || 1)) * 60000);
+      var d0 = new Date(parsePlotTime(x1) - Math.max(1, Number(document.getElementById('movie-step-select').value || 1)) * 60000);
       x0 = d0.getFullYear() + '-' + String(d0.getMonth() + 1).padStart(2, '0') + '-' + String(d0.getDate()).padStart(2, '0') + 'T' + String(d0.getHours()).padStart(2, '0') + ':' + String(d0.getMinutes()).padStart(2, '0') + ':' + String(d0.getSeconds()).padStart(2, '0');
     }
     var entryPrices = orderPrices(frame, 'entries');
     var closePrices = orderPrices(frame, 'closes');
     var closePrice = Number(deepGet(frame, ['candle', 'close'], 0));
-    var useFillPreview = data.engine === 'pb7_fills' || data.engine === 'pb7_engine' || data.engine === 'pb8_engine' || data.engine === 'pb8_native_replay';
+    var useFillPreview = data.engine === 'pb7_fills' || data.engine === 'pb7_engine' || data.engine === NATIVE_ENGINE || data.engine === STRATEGY_LABEL.toLowerCase() + '_native_replay';
     var upcomingEntries = useFillPreview ? upcomingFillPrices('entry', frame.timestamp) : [];
     var upcomingCloses = useFillPreview ? upcomingFillPrices('close', frame.timestamp) : [];
     var trailEntry = trailingPrice(frame, 'entries', closePrice);
@@ -2899,7 +3252,7 @@ function buildMovieFigureSpec(data, initialFrameIdx) {
   var init = plotFrames[activeFrame] || plotFrames[0] || dynamicFrame(frames[0], 0);
   var initData = [traceCandles, traceEmaHigh, traceEmaLow].concat(init.data || []);
   var playFrameNames = plotFrames.slice(activeFrame).map(function(frame) { return frame.name; });
-  var layout = { title: 'Animation: ' + esc(deepGet(data, ['metadata', 'coin'], '')) + ' | Frames: ' + frames.length, paper_bgcolor: '#1a1d24', plot_bgcolor: '#1a1d24', font: { color: '#fafafa' }, height: 760, hovermode: 'closest', hoverdistance: 50, margin: { l: 55, r: 260, t: 60, b: 150 }, xaxis: { type: 'date', gridcolor: '#333640', rangeslider: { visible: false }, autorange: false, range: deepGet(init, ['layout', 'xaxis', 'range'], [xs[0], xs[0]]) }, yaxis: { title: 'Price', gridcolor: '#333640', autorange: false, range: deepGet(init, ['layout', 'yaxis', 'range'], [0, 1]) }, legend: { x: 1.02, y: 0.85, xanchor: 'left', yanchor: 'top', bgcolor: 'rgba(0,0,0,0.5)' }, annotations: deepGet(init, ['layout', 'annotations'], []), updatemenus: [{ type: 'buttons', direction: 'left', showactive: false, x: 0.01, y: -0.06, xanchor: 'left', yanchor: 'top', pad: { r: 10, t: 10 }, buttons: [{ label: 'Play', method: 'animate', args: [playFrameNames, { frame: { duration: 120, redraw: false }, fromcurrent: true, mode: 'immediate', transition: { duration: 0, easing: 'linear' } }] }, { label: 'Slow', method: 'animate', args: [playFrameNames, { frame: { duration: 240, redraw: false }, fromcurrent: true, mode: 'immediate', transition: { duration: 0, easing: 'linear' } }] }, { label: 'Very Slow', method: 'animate', args: [playFrameNames, { frame: { duration: 480, redraw: false }, fromcurrent: true, mode: 'immediate', transition: { duration: 0, easing: 'linear' } }] }, { label: 'Pause', method: 'animate', args: [[null], { frame: { duration: 0, redraw: false }, mode: 'immediate', transition: { duration: 0 } }] }] }], sliders: [{ active: activeFrame, steps: plotFrames.map(function(_, k) { return { method: 'animate', args: [[String(k)], { mode: 'immediate', frame: { duration: 0, redraw: false }, transition: { duration: 0 } }], label: String(k) }; }), transition: { duration: 0 }, x: 0.01, y: -0.15, currentvalue: { font: { size: 12 }, prefix: 'Frame: ', visible: true, xanchor: 'left' }, len: 0.99, pad: { b: 10, t: 10 } }] };
+  var layout = { title: 'Animation: ' + esc(deepGet(data, ['metadata', 'coin'], '')) + ' | Frames: ' + frames.length, paper_bgcolor: '#1a1d24', plot_bgcolor: '#1a1d24', font: { color: '#fafafa' }, height: 760, hovermode: 'closest', hoverdistance: 50, margin: { l: 55, r: 260, t: 60, b: 150 }, xaxis: { type: 'date', gridcolor: '#333640', rangeslider: { visible: false }, autorange: false, range: deepGet(init, ['layout', 'xaxis', 'range'], [xs[0], xs[0]]) }, yaxis: { title: 'Price', gridcolor: '#333640', autorange: false, range: deepGet(init, ['layout', 'yaxis', 'range'], [0, 1]) }, legend: { x: 1.02, y: 0.75, xanchor: 'left', yanchor: 'top', bgcolor: 'rgba(0,0,0,0.5)' }, annotations: deepGet(init, ['layout', 'annotations'], []), updatemenus: [{ type: 'buttons', direction: 'left', showactive: false, x: 0.01, y: -0.06, xanchor: 'left', yanchor: 'top', pad: { r: 10, t: 10 }, buttons: [{ label: 'Play', method: 'animate', args: [playFrameNames, { frame: { duration: 120, redraw: false }, fromcurrent: true, mode: 'immediate', transition: { duration: 0, easing: 'linear' } }] }, { label: 'Slow', method: 'animate', args: [playFrameNames, { frame: { duration: 240, redraw: false }, fromcurrent: true, mode: 'immediate', transition: { duration: 0, easing: 'linear' } }] }, { label: 'Very Slow', method: 'animate', args: [playFrameNames, { frame: { duration: 480, redraw: false }, fromcurrent: true, mode: 'immediate', transition: { duration: 0, easing: 'linear' } }] }, { label: 'Pause', method: 'animate', args: [[null], { frame: { duration: 0, redraw: false }, mode: 'immediate', transition: { duration: 0 } }] }] }], sliders: [{ active: activeFrame, steps: plotFrames.map(function(_, k) { return { method: 'animate', args: [[String(k)], { mode: 'immediate', frame: { duration: 0, redraw: false }, transition: { duration: 0 } }], label: String(k + 1) }; }), transition: { duration: 0 }, x: 0.01, y: -0.15, currentvalue: { font: { size: 12 }, prefix: 'Frame: ', visible: true, xanchor: 'left' }, len: 0.99, pad: { b: 10, t: 10 } }] };
   delete layout.xaxis.autorange;
   return { data: initData, layout: layout, frames: plotFrames, activeFrame: activeFrame };
 }
@@ -2928,37 +3281,53 @@ function renderMoviePlot(data, initialFrameIdx) {
     document.getElementById(target).innerHTML = '<p class="hint">No frames to plot.</p>';
     return;
   }
+  // Own the preview animation promise. Switching speed or pausing interrupts
+  // the preceding animation, which Plotly rejects without an error object.
+  spec.layout.updatemenus[0].buttons.forEach(function(button) { button.execute = false; });
   Plotly.purge(target);
   moviePlaybackPaused = true;
-  Plotly.newPlot(target, spec.data, spec.layout, moviePlotlyConfig(target)).then(function() {
-    Plotly.addFrames(target, spec.frames);
+  state.moviePlotReady = Plotly.newPlot(target, spec.data, spec.layout, moviePlotlyConfig(target)).then(async function() {
+    if (lastMovieFigureSpec !== spec) return false;
+    await Plotly.addFrames(target, spec.frames);
+    if (lastMovieFigureSpec !== spec) return false;
     var plot = document.getElementById(target);
-    if (plot && Plotly.Plots && Plotly.Plots.resize) Plotly.Plots.resize(plot);
+    await fitExplorerPlot(plot);
+    if (lastMovieFigureSpec !== spec) return false;
     if (plot && plot.on) {
       plot.on('plotly_sliderchange', function(ev) {
         var label = deepGet(ev || {}, ['step', 'label'], null);
-        var idx = Number(label);
-        if (isFinite(idx)) movieCurrentFrame = idx;
-        moviePlaybackPaused = true;
+        var idx = Number(label) - 1;
+        if (Number.isInteger(idx) && idx >= 0) movieCurrentFrame = idx;
+        // Plotly advances the slider on every automatic playback frame too.
+        if (ev && ev.interaction) moviePlaybackPaused = true;
       });
       plot.on('plotly_buttonclicked', function(ev) {
         var label = String(deepGet(ev || {}, ['button', 'label'], ''));
         moviePlaybackPaused = label === 'Pause';
+        Plotly.animate(plot, ev.button.args[0], ev.button.args[1]).catch(function(error) {
+          if (!error || spec !== lastMovieFigureSpec) return;
+          moviePlaybackPaused = true;
+          console.warn('Explorer movie playback failed', error);
+          setMessages([{level: 'warning', text: 'Movie playback could not continue.'}]);
+        });
       });
-      plot.on('plotly_animated', function() { movieCurrentFrame = currentMovieFrameIndex(); });
+      plot.on('plotly_animated', function() { movieCurrentFrame = currentMovieFrameIndex(); moviePlaybackPaused = true; });
     }
+    return true;
+  }).catch(function() {
+    if (lastMovieFigureSpec === spec) setMessages([{level: 'warning', text: 'Movie preview could not be rendered.'}]);
+    return false;
   });
 }
 function selectedMovieFrameOptions(progressId) {
   var opts = selectedMovieOptions();
   opts.load_candles = true;
-  updateMovieDurationFrames();
   opts.frames = Number(document.getElementById('movie-frames-input').value || 200);
   opts.step_mins = Number(document.getElementById('movie-step-select').value || 240);
   opts.visible_candles = Number(document.getElementById('movie-visible-input').value || 60);
   opts.movie_engine = document.getElementById('movie-engine-select').value || 'local_simulation';
   opts.movie_side = selectedMovieSideKey();
-  opts.pb7_backtest_dir = IS_V8 ? '' : (document.getElementById('movie-pb7-folder').value || document.getElementById('compare-pb7-folder').value || '');
+  opts.pb7_backtest_dir = IS_NATIVE ? '' : (document.getElementById('movie-pb7-folder').value || document.getElementById('compare-pb7-folder').value || '');
   opts.sim_max_candles = Math.max(10, opts.frames * opts.step_mins + 5);
   opts.sim_max_orders = 20000;
   opts.progress_id = progressId;
@@ -2967,7 +3336,10 @@ function selectedMovieFrameOptions(progressId) {
 function movieFrameOptionsKey(opts) {
   opts = opts || {};
   return JSON.stringify({
-    config: JSON.stringify(state.config || {}),
+    config: state.config,
+    balance: opts.balance, context_days: opts.context_days, reference_price: opts.reference_price,
+    auto_fill_exchange_params: opts.auto_fill_exchange_params,
+    exchange_params: opts.exchange_params, state_params: opts.state_params,
     exchange: opts.exchange || '',
     coin: opts.coin || '',
     ohlcv_source: opts.ohlcv_source || '',
@@ -2975,20 +3347,19 @@ function movieFrameOptionsKey(opts) {
     start_time: opts.start_time || '',
     frames: Number(opts.frames || 0),
     step_mins: Number(opts.step_mins || 0),
-    visible_candles: Number(opts.visible_candles || 0),
     movie_engine: opts.movie_engine || '',
-    movie_side: selectedMovieSideKey(),
+    movie_side: document.getElementById('movie-side-select').value || 'auto',
     pb7_backtest_dir: opts.pb7_backtest_dir || ''
   });
 }
 function applyMovieFrameResult(data) {
+  if (!data.ok || !(data.frames || []).length) throw new Error(data.message || 'No movie frames generated.');
   lastMovieData = data;
   movieCurrentFrame = 0;
   document.getElementById('movie-output').innerHTML = '<p class="hint">' + esc(data.message || '') + '</p>';
   renderMovieDetails(data);
   renderMoviePlot(data);
-  setMovieExportAvailable(true);
-  if (!data.ok || !(data.frames || []).length) throw new Error(data.message || 'No movie frames generated.');
+  updateMovieButtons();
   persistStrategyRefreshState();
   return data;
 }
@@ -3001,53 +3372,35 @@ function requestMovieFrames(progressId, signal, generation) {
       staleError.name = 'AbortError';
       throw staleError;
     }
-    var result = applyMovieFrameResult(data);
-    lastMovieOptionsKey = optsKey;
-    return result;
+    if (data.ok && data.frames?.length) lastMovieOptionsKey = optsKey;
+    return applyMovieFrameResult(data);
   });
 }
 function buildMovieFrames() {
-  if (movieAbortController) movieAbortController.abort();
+  if (replayBlocked() || !updateMovieButtons()) return;
   movieProgressId = (window.crypto && window.crypto.randomUUID) ? window.crypto.randomUUID() : String(Date.now()) + '-' + String(Math.random()).slice(2);
   var generation = ++movieRequestGeneration;
-  var buttons = [document.getElementById('btn-build-movie')].filter(Boolean);
-  var stopBtn = document.getElementById('btn-stop-movie');
-  var exportBtn = document.getElementById('btn-export-movie');
-  var oldLabels = buttons.map(function(btn) { return btn.textContent; });
-  buttons.forEach(function(btn) { btn.disabled = true; btn.textContent = 'Generating movie...'; });
-  if (exportBtn) exportBtn.disabled = true;
-  if (stopBtn) stopBtn.disabled = false;
-  function finishButtons() {
-    buttons.forEach(function(btn, idx) { btn.disabled = false; btn.textContent = oldLabels[idx] || 'Generate Movie'; });
-    if (stopBtn) stopBtn.disabled = true;
-    movieAbortController = null;
-  }
+  movieAbortController = new AbortController();
+  document.getElementById('btn-build-movie').textContent = 'Generating movie...';
+  updateMovieButtons();
   setMessages([{ level: 'info', text: 'Generating movie...' }]);
   setMovieProgress(0, 'Generating movie...');
   clearMovieExportDownload();
   startMovieProgressPolling(movieProgressId);
   document.getElementById('movie-output').innerHTML = '<span class="muted">Generating movie...</span>';
-  movieAbortController = new AbortController();
-  requestMovieFrames(movieProgressId, movieAbortController.signal, generation).then(function(data) {
+  return requestMovieFrames(movieProgressId, movieAbortController.signal, generation).then(function(data) {
+    if (generation !== movieRequestGeneration) return;
     setMovieProgress(1, data.message || 'Movie Builder finished.');
     setMessages([{ level: data.ok ? 'info' : 'warning', text: data.message || 'Movie Builder finished.' }]);
-    stopMovieProgressPolling();
-    finishButtons();
+    state.completedMovie = generation;
+    return data;
   }).catch(function(err) {
-    if (err && err.name === 'AbortError') {
-      document.getElementById('movie-output').innerHTML = '<span class="muted">Movie Builder stopped.</span>';
-      setMessages([{ level: 'warning', text: 'Movie Builder stopped.' }]);
-      setMovieExportAvailable(!!lastMovieData && !!(lastMovieData.frames || []).length);
-      stopMovieProgressPolling();
-      finishButtons();
-      return;
-    }
-    document.getElementById('movie-output').innerHTML = '<span class="muted">Movie failed: ' + esc(err.message) + '</span>';
-    setMovieExportAvailable(!!lastMovieData && !!(lastMovieData.frames || []).length);
+    if (generation !== movieRequestGeneration) return;
+    document.getElementById('movie-output').textContent = 'Movie failed: ' + err.message;
     setMovieProgress(1, 'Movie failed: ' + err.message);
     setMessages([{ level: 'error', text: 'Movie Builder failed: ' + err.message }]);
-    stopMovieProgressPolling();
-    finishButtons();
+  }).finally(function() {
+    if (generation === movieRequestGeneration) finishMovieOperation();
   });
 }
 function fetchMovieExportBlob(body, signal) {
@@ -3070,12 +3423,11 @@ function fetchMovieExportBlob(body, signal) {
   });
 }
 function exportMovieMp4() {
-  if (movieExportAbortController) movieExportAbortController.abort();
+  if (replayBlocked() || !updateMovieButtons()) return;
   clearMovieExportDownload();
   var btn = document.getElementById('btn-export-movie');
   var buildBtn = document.getElementById('btn-build-movie');
   var stopBtn = document.getElementById('btn-stop-movie');
-  var oldLabel = btn ? btn.textContent : 'Export MP4';
   var generation = ++movieRequestGeneration;
   if (btn) { btn.disabled = true; btn.textContent = 'Exporting MP4...'; }
   if (buildBtn) buildBtn.disabled = true;
@@ -3117,6 +3469,7 @@ function exportMovieMp4() {
     document.getElementById('movie-output').innerHTML = '<span class="muted">Generating movie frames for export...</span>';
     movieAbortController = new AbortController();
     chain = requestMovieFrames(movieProgressId, movieAbortController.signal, generation).then(function(data) {
+      if (generation !== movieRequestGeneration) return;
       stopMovieProgressPolling();
       movieAbortController = null;
       return exportGeneratedMovie(data);
@@ -3125,7 +3478,8 @@ function exportMovieMp4() {
     chain = exportGeneratedMovie(lastMovieData);
   }
 
-  chain.then(function(payload) {
+  return chain.then(function(payload) {
+    if (generation !== movieRequestGeneration) return;
     stopMovieProgressPolling();
     setMovieProgress(1, 'Movie export ready.');
     lastMovieExportUrl = URL.createObjectURL(payload.result.blob);
@@ -3137,7 +3491,9 @@ function exportMovieMp4() {
       link.classList.add('active');
     }
     setMessages([{ level: 'info', text: 'Movie export ready.' }]);
+    return payload.result.blob.size;
   }).catch(function(err) {
+    if (generation !== movieRequestGeneration) return;
     stopMovieProgressPolling();
     if (err && err.name === 'AbortError') {
       setMovieProgress(1, 'Movie export stopped.');
@@ -3147,11 +3503,8 @@ function exportMovieMp4() {
     setMovieProgress(1, 'Movie export failed: ' + err.message);
     setMessages([{ level: 'error', text: 'Movie export failed: ' + err.message }]);
   }).finally(function() {
-    if (btn) { btn.disabled = false; btn.textContent = oldLabel || 'Export MP4'; }
-    if (buildBtn) buildBtn.disabled = false;
-    if (stopBtn) stopBtn.disabled = true;
-    movieExportAbortController = null;
-    movieAbortController = null;
+    if (generation !== movieRequestGeneration) return;
+    finishMovieOperation();
     saveMovieExportSettings();
   });
 }
@@ -3161,12 +3514,7 @@ function selectStage(stage) {
   if (stage === 'simulation' && state.snapshot) {
     setTimeout(function() { renderSimulationWorkspace(state.snapshot); }, 0);
   }
-  if (stage === 'movie') {
-    setTimeout(function() {
-      var plot = document.getElementById('movie-plot');
-      if (plot && window.Plotly && Plotly.Plots && Plotly.Plots.resize) Plotly.Plots.resize(plot);
-    }, 0);
-  }
+  if (stage === 'movie') schedulePlotFit(document.getElementById('movie-plot'));
   persistStrategyRefreshState();
 }
 function applySessionBootstrap(data, snapshot, cached, warning, generation, snapshotGeneration, restore) {
@@ -3187,6 +3535,7 @@ function applySessionBootstrap(data, snapshot, cached, warning, generation, snap
     if (generation !== sessionRequestGeneration || snapshotGeneration !== snapshotRequestGeneration) return null;
     if (restore) cached = restore.capture();
     inferInitialSelectors(snapshot || {});
+    state.snapshotRevision = configRevision;
     // Selector initialization invalidates old snapshot work itself. A queued
     // movie rebuild belongs to the initialized context, not the earlier request.
     var bootstrapSnapshotGeneration = snapshotRequestGeneration;
@@ -3194,16 +3543,17 @@ function applySessionBootstrap(data, snapshot, cached, warning, generation, snap
     applyBacktestHandoff(data.handoff || {}, data.result_path || RESULT_PATH || '');
     if (cached) restoreStrategyRefreshControls(cached);
     document.getElementById('movie-status').textContent = deepGet(data, ['movie', 'message'], 'Build replay frames from the selected candle window.');
-    setMovieExportAvailable(true);
+    updateMovieButtons();
     var controls = cached && cached.controls ? cached.controls : {};
-    var stage = String(controls.stage || 'analysis');
+    var activeStage = document.querySelector('.sb-section.active[data-stage]');
+    var stage = String(controls.stage || (activeStage && activeStage.dataset.stage) || 'analysis');
     if (!document.getElementById('stage-' + stage)) stage = 'analysis';
     selectStage(stage);
     if (cached && cached.movie_data) {
-      applyMovieFrameResult(cached.movie_data);
       lastMovieOptionsKey = movieFrameOptionsKey(selectedMovieFrameOptions(''));
+      applyMovieFrameResult(cached.movie_data);
     }
-    var messages = data.messages || deepGet(snapshot, ['messages'], []);
+    var messages = snapshot && snapshot.source === 'refresh-cache' ? snapshot.messages : data.messages || deepGet(snapshot, ['messages'], []);
     if (warning) messages = [{ level: 'warning', text: warning }].concat(messages || []);
     setMessages(messages || []);
     strategyRefreshRecoveryPending = false;
@@ -3221,33 +3571,38 @@ function loadSession() {
   var generation = ++sessionRequestGeneration;
   var snapshotGeneration = ++snapshotRequestGeneration;
   var cached = readStrategyRefreshState();
-  strategyRefreshRecoveryPending = !!(IS_V8 && cached && cached.config);
+  strategyRefreshRecoveryPending = !!cached;
   var restore = createStrategyRefreshRestore(cached);
   var qs = '?draft_id=' + encodeURIComponent(DRAFT_ID || '');
-  if (!IS_V8) qs += '&result_path=' + encodeURIComponent(RESULT_PATH || '');
+  if (!IS_NATIVE) qs += '&result_path=' + encodeURIComponent(RESULT_PATH || '');
   return apiFetch('/session' + qs).then(function(data) {
     if (generation !== sessionRequestGeneration || snapshotGeneration !== snapshotRequestGeneration) return null;
+    if (!IS_NATIVE && cached && !cached.config && data.snapshot?.config) {
+      cached.config = data.snapshot.config;
+      cached.controls.movie_generated = false;
+      restoreStrategyRefreshControls(cached);
+    }
     if (!cached || !cached.config) {
       return applySessionBootstrap(data, data.snapshot || {}, null, '', generation, snapshotGeneration);
     }
     return apiFetch('/snapshot', {
       method: 'POST',
-      body: JSON.stringify({ config: cached.config, options: cachedSnapshotOptions(cached) })
+      body: JSON.stringify({ config: cached.config, options: cachedSnapshotOptions(cached), editable_fallback: IS_NATIVE })
     }).then(function(snapshot) {
       if (generation !== sessionRequestGeneration || snapshotGeneration !== snapshotRequestGeneration) return null;
       snapshot.source = 'refresh-cache';
       return applySessionBootstrap(data, snapshot, cached, '', generation, snapshotGeneration, restore);
     }).catch(function(err) {
-      if (IS_V8) throw err;
-      return applySessionBootstrap(data, data.snapshot || {}, null, '', generation, snapshotGeneration);
+      if (IS_NATIVE) throw err;
+      return applySessionBootstrap(data, data.snapshot || {}, null, 'Could not restore the previous market. Showing the current session.', generation, snapshotGeneration);
     });
   }, function(err) {
     if (generation !== sessionRequestGeneration || snapshotGeneration !== snapshotRequestGeneration) return null;
-    var missingDraft = IS_V8 && DRAFT_ID && String(err && err.message || '').indexOf('draft not found') >= 0;
+    var missingDraft = IS_NATIVE && DRAFT_ID && String(err && err.message || '').indexOf('draft not found') >= 0;
     if (!missingDraft || !cached || !cached.config) throw err;
     return apiFetch('/snapshot', {
       method: 'POST',
-      body: JSON.stringify({ config: cached.config, options: cachedSnapshotOptions(cached) })
+      body: JSON.stringify({ config: cached.config, options: cachedSnapshotOptions(cached), editable_fallback: IS_NATIVE })
     }).then(function(snapshot) {
       if (generation !== sessionRequestGeneration || snapshotGeneration !== snapshotRequestGeneration) return null;
       DRAFT_ID = '';
@@ -3264,7 +3619,7 @@ function loadSession() {
     });
   }).catch(function(err) {
     if (generation === sessionRequestGeneration && snapshotGeneration === snapshotRequestGeneration) {
-      if (IS_V8 && cached && cached.config && !state.snapshot) {
+      if (IS_NATIVE && cached && cached.config && !state.snapshot) {
         state.config = JSON.parse(JSON.stringify(cached.config));
         restoreStrategyRefreshControls(restore ? restore.capture() : cached);
       }
@@ -3290,9 +3645,16 @@ document.getElementById('ohlcv-source-select').addEventListener('change', change
 document.getElementById('context-days-input').addEventListener('input', function() { document.getElementById('context-days-value').textContent = Number(this.value || 0).toFixed(2); });
 document.getElementById('start-date-input').addEventListener('change', recalculate);
 document.getElementById('start-time-input').addEventListener('change', recalculate);
+document.getElementById('reference-price-input').addEventListener('change', recalculate);
+document.getElementById('balance-input').addEventListener('change', function() {
+  if (state.config) recalculate({editBalance: true});
+});
 document.getElementById('context-days-input').addEventListener('change', recalculate);
-document.getElementById('auto-exchange-params').addEventListener('change', function() { state.autoExchangeParams = this.checked; recalculate(); });
-document.getElementById('btn-reset-exchange-params').addEventListener('click', function() { state.exchangeParamOverrides = {}; state.autoExchangeParams = true; var autoEl = document.getElementById('auto-exchange-params'); if (autoEl) autoEl.checked = true; recalculate(); });
+document.getElementById('auto-exchange-params').addEventListener('change', function() { state.autoExchangeParams = this.checked;
+  if (IS_NATIVE) state.exchangeParamOverrides = this.checked ? {} : marketOverrides(
+    state.snapshot?.sides?.long?.debug?.exchange_params, ['min_cost', 'price_step', 'qty_step', 'min_qty', 'c_mult']);
+  recalculate(); });
+document.getElementById('btn-reset-exchange-params').addEventListener('click', function() { clearMarketOverrides(); recalculate(); });
 document.getElementById('sim-start-state-select').addEventListener('change', function() { invalidateSimulationRequest(); updateSimulationStartStateUi(); });
 ['sim-start-balance-input', 'sim-start-long-size-input', 'sim-start-long-price-input', 'sim-start-short-size-input', 'sim-start-short-price-input', 'max-candles-input', 'max-orders-input'].forEach(function(id) {
   var input = document.getElementById(id);
@@ -3301,13 +3663,21 @@ document.getElementById('sim-start-state-select').addEventListener('change', fun
 document.getElementById('btn-run-local-sim').addEventListener('click', function() { runSimulation(this.dataset.simulationMode || 'local_simulation'); });
 document.getElementById('btn-run-pb7-engine').addEventListener('click', function() { runSimulation(this.dataset.simulationMode || 'pb7_engine'); });
 document.getElementById('btn-run-compare').addEventListener('click', runCompare);
-document.getElementById('movie-step-select').addEventListener('change', function() { invalidateMovieRequest(); syncMovieDurationOptions(); updateMovieDurationFrames(); });
-document.getElementById('movie-duration-select').addEventListener('change', function() { invalidateMovieRequest(); updateMovieDurationFrames(); });
+document.getElementById('movie-step-select').addEventListener('change', function() { syncMovieDurationOptions(); updateMovieDurationFrames(); invalidateMovieRequest(); });
+document.getElementById('movie-duration-select').addEventListener('change', function() { updateMovieDurationFrames(); invalidateMovieRequest(); });
 document.getElementById('movie-frames-input').addEventListener('input', function() { invalidateMovieRequest(); var sel = document.getElementById('movie-duration-select'); if (sel && sel.value !== 'Custom (Frames)') sel.value = 'Custom (Frames)'; });
-document.getElementById('movie-visible-input').addEventListener('input', function() { invalidateMovieRequest(); if (lastMovieData) renderMoviePlot(lastMovieData, currentMovieFrameIndex()); });
-['movie-engine-select', 'movie-side-select', 'movie-start-date-input', 'movie-start-time-input'].forEach(function(id) {
+document.getElementById('movie-visible-input').addEventListener('input', function() { invalidateMovieRequest(true); if (lastMovieData) renderMoviePlot(lastMovieData, currentMovieFrameIndex()); });
+document.getElementById('movie-start-time-input').addEventListener('change', function() {
+  if (selectedMovieDuration().anchor !== null) document.getElementById('movie-duration-select').value = 'Custom (Frames)';
+  invalidateMovieRequest();
+});
+['movie-engine-select', 'movie-side-select', 'movie-start-date-input', 'movie-pb7-folder'].forEach(function(id) {
   var input = document.getElementById(id);
   if (input) input.addEventListener('change', invalidateMovieRequest);
+});
+document.getElementById('compare-pb7-folder').addEventListener('input', function() {
+  invalidateCompareRequest();
+  if (!document.getElementById('movie-pb7-folder').value) invalidateMovieRequest();
 });
 ['compare-max-candles', 'compare-use-fills-range', 'compare-mismatches-only'].forEach(function(id) {
   var input = document.getElementById(id);
@@ -3317,6 +3687,12 @@ document.getElementById('btn-build-movie').addEventListener('click', buildMovieF
 document.getElementById('btn-stop-movie').addEventListener('click', stopMovieBuilder);
 document.getElementById('btn-export-movie').addEventListener('click', exportMovieMp4);
 document.addEventListener('keydown', function(event) {
+  if (event.key === 'Escape' && document.fullscreenElement?.matches('.plot, #movie-plot')) {
+    document.exitFullscreen().catch(function(error) {
+      if (document.fullscreenElement) console.warn('Explorer fullscreen exit failed', error);
+    });
+    return;
+  }
   if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
   var movieStage = document.getElementById('stage-movie');
   if (!movieStage || !movieStage.classList.contains('active')) return;
@@ -3327,22 +3703,73 @@ document.addEventListener('keydown', function(event) {
 });
 window.addEventListener('beforeunload', persistStrategyRefreshState);
 window.addEventListener('pagehide', disposeExplorerRequests);
-document.getElementById('movie-export-preset').addEventListener('change', function() { invalidateMovieRequest(); applyMovieExportPreset(); });
+document.getElementById('movie-export-preset').addEventListener('change', function() { invalidateMovieRequest(true); applyMovieExportPreset(); });
 ['movie-export-codec', 'movie-export-width', 'movie-export-height', 'movie-export-scale', 'movie-export-crf', 'movie-export-ffmpeg-preset'].forEach(function(id) {
   var el = document.getElementById(id);
-  if (el) el.addEventListener('change', function() { invalidateMovieRequest(); markMovieExportCustom(); });
+  if (el) el.addEventListener('change', function() { invalidateMovieRequest(true); markMovieExportCustom(); });
 });
-document.addEventListener('fullscreenchange', function() {
-  if (!window.Plotly) return;
-  var full = document.fullscreenElement;
-  ['plot-long', 'plot-short', 'sim-plot-long', 'sim-plot-short', 'movie-plot'].forEach(function(id) {
-    var plot = document.getElementById(id);
-    if (!plot) return;
-    var normalHeight = id === 'movie-plot' ? 760 : 520;
-    var height = full === plot ? Math.max(320, window.innerHeight - 16) : normalHeight;
-    setTimeout(function() { Plotly.relayout(plot, { height: height, autosize: true }); }, 50);
+// Read the current content box after layout. Browser fullscreen and sidebar
+// transitions can change it several times without a window resize event.
+var pendingPlotFits = new Map();
+async function fitExplorerPlot(plot) {
+  if (!window.Plotly || !plot || !plot._fullLayout || !plot.clientWidth || !plot.clientHeight) return;
+  var css = getComputedStyle(plot);
+  var width = Math.round(plot.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight));
+  var height = Math.round(plot.clientHeight - parseFloat(css.paddingTop) - parseFloat(css.paddingBottom));
+  if (width <= 0 || height <= 0) return;
+  var movie = plot.id === 'movie-plot';
+  // A zero-duration Plotly frame still has a transition phase. Relayout
+  // during that phase can retain the previous clip and x-axis position.
+  if (movie && plot._transitioning) {
+    schedulePlotFit(plot);
+    return;
+  }
+  var changes = {};
+  if (plot._fullLayout.width !== width || plot._fullLayout.height !== height) {
+    changes.width = width;
+    changes.height = height;
+    changes.autosize = false;
+  }
+  if (movie && plot._fullLayout.legend) {
+    // Leave space for all six lines of frame details, even in a short viewport.
+    var legendY = Math.max(0.02, 1 - 120 / Math.max(1, height - 270));
+    if (plot._fullLayout.legend.y !== legendY) changes['legend.y'] = legendY;
+  }
+  if (Object.keys(changes).length) {
+    await Plotly.relayout(plot, changes);
+    if (movie && changes.width && plot._fullLayout) await Plotly.redraw(plot);
+  }
+  if (movie && plot._fullLayout) {
+    var box = plot._fullLayout._size;
+    plot.style.setProperty('--movie-data-clip', 'inset(' + [box.t, box.r, box.b, box.l].join('px ') + 'px) view-box');
+  }
+}
+function schedulePlotFit(plot) {
+  if (!plot || pendingPlotFits.has(plot)) return;
+  pendingPlotFits.set(plot, requestAnimationFrame(function() {
+    pendingPlotFits.delete(plot);
+    fitExplorerPlot(plot).catch(function(error) { console.warn('Explorer chart resize failed', error); });
+  }));
+}
+(function() {
+  var plots = document.querySelectorAll('.plot, #movie-plot');
+  var observer = window.ResizeObserver && new ResizeObserver(function(entries) {
+    entries.forEach(function(entry) { schedulePlotFit(entry.target); });
   });
-});
+  function observePlots() {
+    if (observer) plots.forEach(function(plot) { observer.observe(plot); });
+  }
+  observePlots();
+  document.addEventListener('fullscreenchange', function(event) {
+    if (event.target.matches?.('.plot, #movie-plot')) schedulePlotFit(event.target);
+  });
+  window.addEventListener('pagehide', function() {
+    if (observer) observer.disconnect();
+    pendingPlotFits.forEach(function(id) { cancelAnimationFrame(id); });
+    pendingPlotFits.clear();
+  });
+  window.addEventListener('pageshow', function(event) { if (event.persisted) observePlots(); });
+})();
 (function() {
   var main = document.getElementById('main-content');
   if (!main) return;
@@ -3394,25 +3821,32 @@ document.addEventListener('fullscreenchange', function() {
     }
   });
 })();
+if (IS_NATIVE) {
+  // 200 frames at the legacy four-hour step exceeds the native 20,000-minute budget.
+  document.getElementById('movie-step-select').value = '60';
+  document.getElementById('movie-frames-input').max = '2000';
+}
 configureVersionUi({});
 window.PBGUI_AI_PAGE_CONTEXT = function () {
   var controls = refreshCacheControls();
-  var entities = [];
-  if (controls.exchange) entities.push({ kind: 'exchange', version: IS_V8 ? 'v8' : 'v7', name: controls.exchange });
-  if (controls.coin) entities.push({ kind: 'coin', version: IS_V8 ? 'v8' : 'v7', name: controls.coin });
+  var entities = window.PBGuiExplorerAI ? [window.PBGuiExplorerAI.entity()] : [];
+  if (controls.exchange) entities.push({ kind: 'exchange', version: EXPLORER_VERSION, name: controls.exchange });
+  if (controls.coin) entities.push({ kind: 'coin', version: EXPLORER_VERSION, name: controls.coin });
   return { section: controls.stage, entities: entities };
 };
-window.PBGUI_NAV_CONFIG = { subtitle: IS_V8 ? 'PBv8 Strategy Explorer' : 'Strategy Explorer', current: IS_V8 ? 'v8_strategy_explorer' : 'v7_strategy_explorer', apiBase: API_BASE, version: PBGUI_VERSION, serial: PBGUI_SERIAL };
+window.PBGUI_NAV_CONFIG = { subtitle: IS_NATIVE ? 'PB' + EXPLORER_VERSION + ' Strategy Explorer' : 'Strategy Explorer', current: EXPLORER_VERSION + '_strategy_explorer', apiBase: API_BASE, version: PBGUI_VERSION, serial: PBGUI_SERIAL };
 syncMovieDurationOptions();
+updateReplayButtons();
 var initialRefreshState = readStrategyRefreshState();
 if (initialRefreshState && initialRefreshState.controls && initialRefreshState.controls.stage) {
   selectStage(String(initialRefreshState.controls.stage));
 }
-if (!IS_V8) applyInitialResultPath(RESULT_PATH || '');
+if (!IS_NATIVE) applyInitialResultPath(RESULT_PATH || '');
 loadMovieExportOptions();
 loadSession();
 updateCompareModeUi();
 </script>
+<script src="/app/js/strategy_explorer_ai.js?v=2"></script>
 <script src="/app/pbgui_nav.js?v=%%NAV_HASH%%"></script>
 </body>
 </html>

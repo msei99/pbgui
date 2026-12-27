@@ -14,6 +14,21 @@ from tools.code_impact import impact, inventory
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def test_favicon_during_navigation_does_not_wait_for_network_completion():
+    """An intercepted icon can disappear with the old page before loadingFinished."""
+    from unittest.mock import Mock
+    from browser_driver import Page
+
+    page = Mock(route_depth=0, closed=False)
+    page._wait.side_effect = AssertionError("Cannot wait for a cancelled icon")
+    Page._request(page, {"requestId": "icon", "networkId": "old",
+                         "request": {"url": "http://fixture.test/favicon.ico"}})
+    method, response = page.cdp.send.call_args.args
+    assert method == "Fetch.fulfillRequest" and response["responseCode"] == 204
+    assert page.route_depth == 0
+    page._drain.assert_not_called()
+
+
 def test_python_impact_inventory_never_executes_inspected_modules(tmp_path):
     """A source file with import-time side effects is parsed, never imported."""
     source = tmp_path / "example.py"

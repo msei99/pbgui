@@ -16,6 +16,8 @@ from vast_worker_profiles import WorkerProfile
 
 COMMIT = 'a' * 40
 IMAGE = 'ghcr.io/msei99/pbgui-pb9-worker@sha256:' + 'b' * 64
+BYBIT_FIX = '282b0a2d86a7d436d1f5e7d249829fb96b94ffea'
+OFFICIAL_BASE = 'ec674b99519068a3f56a5be74a50f530c03c5801'
 
 
 @pytest.fixture
@@ -69,6 +71,48 @@ def test_matching_runtime_retains_normal_native_validation(admission):
     assert calls == ['runtime', 'native_prepare']
     config['optimize']['scoring'] = [{'metric': 'retired_metric'}]
     assert vast_pb9.validate(config)[0]['path'] == 'optimize.scoring.0.metric'
+
+
+def test_bybit_catalog_fix_can_prepare_hype_with_official_worker(admission, monkeypatch):
+    """The reviewed local patch may plan data but cannot change the execution revision."""
+    import pb9_config
+    identity, config, native, _calls = admission
+    identity['commit'] = BYBIT_FIX
+    profile = WorkerProfile('pb9', OFFICIAL_BASE, IMAGE, 'v9.0.0')
+    monkeypatch.setattr(vast_pb9, 'worker_profile', lambda _runtime: profile)
+    monkeypatch.setattr(vast_pb9, '_launch_options', lambda _source: {'mode': 'fresh'})
+    native.options = lambda: ()
+    native.stop_flag = lambda: None
+    data = {'backtest': {}, 'live': {'approved_coins': {'long': ['HYPE'], 'short': []}},
+            'warmup_minutes': 60}
+    plan_source = {'commit': BYBIT_FIX, 'config_schema': 'v9.0.0'}
+    monkeypatch.setattr(pb9_config, 'get_pb9_optimize_cloud_plan', lambda *_a, **_kw:
+                        {'source': plan_source, 'data_plans': [data]})
+    assert vast_pb9.validate(config) == []
+    snapshot, worker, projection, _ = vast_pb9.prepare(config, 256, 4, False)
+    assert worker is profile
+    assert projection['live']['approved_coins']['long'] == ['HYPE']
+    assert not vast_pb9.snapshot_errors(snapshot, worker.revision)
+    assert vast_pb9.snapshot_errors(snapshot, BYBIT_FIX)
+    plan_source['commit'] = BYBIT_FIX[:-1] + '0'
+    with pytest.raises(VastError, match='matching version'):
+        vast_pb9.prepare(config, 256, 4, False)
+
+
+@pytest.mark.parametrize('local,worker,schema', [
+    (BYBIT_FIX[:-1] + '0', OFFICIAL_BASE, 'v9.0.0'),
+    (BYBIT_FIX, COMMIT, 'v9.0.0'),
+    (BYBIT_FIX, OFFICIAL_BASE, 'v9.1.0'),
+    (OFFICIAL_BASE, BYBIT_FIX, 'v9.0.0'),
+])
+def test_catalog_exception_is_specific_and_directional(admission, monkeypatch, local, worker, schema):
+    """Other commits, workers and schemas still fail before native preparation."""
+    identity, config, _native, calls = admission
+    identity.update(commit=local, config_schema=schema)
+    profile = WorkerProfile('pb9', worker, IMAGE, 'v9.0.0')
+    monkeypatch.setattr(vast_pb9, 'worker_profile', lambda _runtime: profile)
+    assert vast_pb9.validate(config)[0]['code'] == 'worker_source_mismatch'
+    assert calls == ['runtime']
 
 
 def test_dirty_source_is_actionable_without_exposing_internal_errors(admission):

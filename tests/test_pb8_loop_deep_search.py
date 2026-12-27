@@ -207,13 +207,13 @@ def test_deep_search_toolbar_single_selection_and_native_editor_handoff(runtime)
     from javascript_checks import run_javascript
     root = Path(__file__).resolve().parents[1]
     source = (root/'frontend/js/pb8_loop_optimizer.js').read_text()
-    start = source.index('    var viewKey=run.id+')
+    start = source.index('    var compareActions=', source.index('  function userEvaluation('))
     toolbar = source[start:source.index('    if(saved.hide_duplicates)',start)]
     script = r'''
 const assert=browserAssert;
 function harness(selection,fail){
  const parent=document.createElement('div'),run={id:'loop'},round=null,state={navigationSeq:1},selected='loop';
- const jobs=[{operation:'a'},{operation:'b'}];
+ run.observer_jobs=[{operation:'a',kind:'observer_holdout',round:1},{operation:'b',kind:'observer_holdout',round:2}];
  const workflow={evaluation_views:{'loop:all':{selected:selection}}};
  const calls=[],errors=[];let location={href:'http://pbgui.test/nested/api/optimize-v8/main_page?loop_id=loop'};
  const API_BASE='/nested/api/optimize-v8';

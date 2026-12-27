@@ -1,5 +1,29 @@
 # Strategy Explorer - Hilfe
 
+## Einstellungen ändern
+
+Beim Wechsel von Börse oder Coin löscht der Explorer manuelle Marktvorgaben. Änderungen an der Konfiguration entfernen bisherige Fills, Vergleiche und Filmvorschauen. Korrigiere ungültiges JSON in **Raw Config**, bevor du einen neuen Lauf startest. Beim Neuladen im selben Tab bleiben der gewählte Bereich und seine Einstellungen erhalten. PB7 lädt die Strategie aus der aktuellen Serversitzung.
+
+Bei PB8 und PB9 gelten manuelle Börsenwerte nur für die Ordervorschau. Das Replay nutzt die historischen Marktdaten. Referenzpreis und Volatilität stammen aus den nativen Kerzen. Öffne für **Compare** ein gespeichertes Ergebnis oder fixiere eine andere Vergleichskonfiguration im Pareto Explorer. Bei einem gespeicherten Ergebnis kannst du **Use the stored fill range** abwählen, um das gewählte Startdatum zu verwenden.
+
+Bei mehr als 500 Fills oder Frames blätterst du mit **Previous** und **Next**. Ein eigener Hinweis zeigt an, wenn das Replay selbst die Anzahl der Fills begrenzt hat.
+
+## Natives PB9-Replay
+
+Fehlende Angaben zu Startguthaben, Zeitraum und Börsen ergänzt der Explorer aus den Vorgaben der installierten PB9-Version. Änderungen an Strategieparametern lassen geerbte Werte unverändert. Wenn du unter **Analysis → Risk** Long oder Short ein- oder ausschaltest, passt sich die Marktauswahl automatisch an. Sind beide Seiten aus, kannst du hier auch nach einem Neuladen eine Seite wieder aktivieren.
+
+Fehlt `ignored_coins` auf einer Seite, gilt dort die globale Ausschlussliste. Mit `null` hebst du sie für diese Seite auf. **Compare** prüft die wirksamen Einstellungen. Einen geerbten Wert auf einer Seite einzutragen, erzeugt daher keine zweite Strategie.
+
+**PBv9 → Strategy Explorer** öffnet ein Offline-Beispiel mit BTC und ETH, aktivierter Long-Seite und einem Startdatum vor sieben Tagen. Die installierte PB9-Version benötigt passende Marktdaten, Kerzen und genügend Vorlauf für das Aufwärmen der Indikatoren. Fehlt der Snapshot, prüfe Markt, Datum und **Backtest → OHLCV Readiness**. **Raw Config** bleibt bearbeitbar.
+
+- Aus **Run** und **Backtest** übernimmst du die aktuellen Editorwerte. **Analysis** zeigt geerbte Werte. Eine Änderung gilt nur für die bearbeitete Seite im Explorer. **Raw Config** behält Portfolio, globale Vorgaben und Inline-Coin-Overrides im nativen Format.
+- **Exchange / State** legt die Marktannahmen fest. Einstiegsorders werden ohne offene Position berechnet, Ausstiegsorders mit einer hypothetischen Position. **Simulation → PB9 Native Replay** startet ohne Position und verarbeitet für einen Markt bis zu 20.000 Minutenkerzen mit bis zu 2.000 angezeigten Fills.
+- Wähle unter **Backtest → Results** ein Ergebnis und öffne **Strategy Explorer → Compare**. Das Replay eines einzelnen Marktes kann vom Portfolio-Backtest abweichen, weil die Märkte dort Guthaben und Exposure-Limits teilen.
+- Klicke im **Pareto Explorer** auf **Pin Explorer Baseline**, wähle einen zweiten Kandidaten desselben Ergebnisses und öffne **Strategy Explorer → Compare**. Beide Kandidaten müssen den gewählten Markt zulassen.
+- **Movie Builder** verwendet Replay-Kerzen und Fills und unterstützt den MP4-Export. Historische offene Orders sind nicht verfügbar. Die Anzahl der Frames mal Schrittweite in Minuten muss unter 20.000 bleiben. Maximal sind 2.000 Frames möglich.
+
+Die Übergabe gehört zu deiner Sitzung und verfällt nach zehn Minuten Inaktivität oder einem API-Neustart. Beim Neuladen werden die nicht vertraulichen Einstellungen des Tabs wiederhergestellt. Öffne das ursprüngliche Ergebnis oder den Pareto-Vergleich erneut, falls die Übergabe abgelaufen ist.
+
 Die PB8-Snapshot-Aufbereitung unterstützt flache und unter entry verschachtelte EMA-Parameter einschließlich der exakten geometrischen Close-EMA-Spanne, welche die native Strategie benötigt. Bestehende Konfigurationen müssen weder abgeflacht noch manuell um EMA-Werte ergänzt werden. Diese Adapterkorrektur macht nicht jede native Runtime oder jedes Datenfenster kompatibel; native Fehler bleiben sichtbar und müssen getrennt untersucht werden.
 
 Eine bereite PB8-Runtime bestätigt statische Artefakte, nicht den Erfolg nativer Snapshot-Berechnungen. Ein nativer Berechnungsfehler wie `MissingEma` wird vom Snapshot-Endpunkt als HTTP 422 zurückgegeben; beim Session-Start bleibt die Konfiguration in einem nicht verfügbaren Snapshot bearbeitbar. Der Engine-Status zeigt einen Fehler, die Candle-Verfügbarkeit ist unbekannt: Der Fehler allein belegt weder fehlende Candles noch eine Überlastung der Helper-Plätze. Scheitert auch die Wiederherstellung eines gespeicherten Tabs, bleiben die gespeicherte nicht geheime Konfiguration und die Bedieneinstellungen erhalten. Der native Fehler muss anhand des passenden PB8-Builds untersucht werden, bevor der Snapshot als verwendbar gilt.
@@ -18,7 +42,7 @@ Eine nicht verfügbare konfigurierte PB8-Laufzeit wird als HTTP 503 mit Details 
 
 Abgeschlossene Simulationsplots und Ausführungen bleiben beim Zurückkehren zur Simulation sichtbar. Simulation und Compare können nicht gleichzeitig laufen.
 
-Strategy Explorer ist die gemeinsame visuelle Debugging- und Analyse-GUI fuer PB7- und PB8-Strategien. Beide Versionen verwenden denselben Seitenrahmen und Workflow; versionsspezifische Engines, Felder, Labels und nicht verfuegbare Controls passen sich automatisch an.
+Strategy Explorer ist die gemeinsame visuelle Debugging- und Analyse-GUI für PB7-, PB8- und PB9-Strategien. Die gemeinsame Seite passt Engine, Beschriftung und Bedienelemente an die jeweilige Version an.
 
 - Ein **Snapshot** zu einer gewaehlten **Analysis Time**.
 - Eine begrenzte **Simulation** oder native Replay mit Fills.
@@ -28,6 +52,14 @@ Strategy Explorer ist die gemeinsame visuelle Debugging- und Analyse-GUI fuer PB
 PB7 behaelt sein bestehendes lokales/PB7-Engine-Verhalten. PB8 verwendet native PB8-Berechnungen und Candle-Aufbereitung.
 
 ---
+
+## KI im offenen Explorer nutzen
+
+Öffne **AI**, aktiviere **Include page context** und lass diesen Tab offen. Die KI kann Orders und Chartkerzen auslesen, den Markt oder einen Zahlenwert bzw. Schalter für Long oder Short ändern, simulieren und **Compare** mit den aktuellen Einstellungen starten. Sie kann bis zu vier Werte eines Parameters an temporären Kopien testen. Gespeicherte Strategien und laufende Bots bleiben unverändert.
+
+Probiere „Simuliere 5.000 Kerzen und erstelle einen Film zum ersten Ausstieg.“ Du kannst auch den ersten Einstieg, den größten Drawdown oder eine UTC-Startzeit wählen. Eine Szene startet ein neues Replay rund um das ursprüngliche Ereignis. Frühere Positionen können deshalb abweichen. Sind nur Kontostände bei Ausführungen verfügbar, erfasst der Drawdown lediglich realisierte Änderungen zwischen diesen Zeitpunkten. Achte auf unvollständige Zeiträume und gekürzte Ausführungslisten.
+
+Bitte die KI, die Vorschau abzuspielen oder zu pausieren. Für eine Datei bitte sie um den MP4-Export und klicke danach im **Movie Builder** auf **Download MP4**. Der Export verwendet die dort sichtbaren Einstellungen.
 
 ## Grundbegriffe
 

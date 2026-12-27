@@ -1,12 +1,34 @@
 # AI Setup und Chat
 
+Klicke einmal auf **AI**. **Opening AI…** erscheint auch dann, wenn eine Modellprüfung die Chat-Komponenten bereits lädt. Bei einem Ladefehler kannst du mit einem weiteren Klick auf **AI** einen neuen Versuch starten.
+
+## Strategy Explorer
+
+Öffne **Strategy Explorer** unter **PBv7**, **PBv8** oder **PBv9**. Öffne dort **AI**, aktiviere **Include page context** und wähle ein Modell mit PBGui-Werkzeugen. Lass den Tab während der Berechnung offen.
+
+- „Zeig mir die Long-Einstiegsorders und erkläre ihre Abstände.“
+- „Simuliere 2.000 Kerzen und vergleiche drei Werte für die maximale Anzahl der Long-Positionen. Lass den Ausgangswert unverändert.“
+- „Erstelle einen Film mit 60 Bildern im Abstand von fünf Minuten rund um den größten Drawdown und exportiere ihn als MP4.“
+
+Die KI kann den offenen Explorer einstellen, Chartdaten und Ausführungen auswerten und den eingerichteten **Compare** starten. Temporäre Varianten lassen die Ausgangswerte unverändert. Änderungen im Explorer betreffen weder gespeicherte Konfigurationen noch laufende Bots. Klicke nach dem Export im **Movie Builder** auf **Download MP4**.
+
+## PB9-Optimizer analysieren
+
+Du kannst direkt fragen, warum der PB9-Optimizer kaum brauchbare Ergebnisse findet oder wie sich andere Erholungszeiten auswirken. PBGui AI prüft Trainingsfenster, Börsen, Scoring, Limits und Suchgrenzen des Laufs. Sie unterscheidet Pareto-Kandidaten von der Gesamtheit der Auswertungen. Eine normale Vast-Statusabfrage bleibt lokal. Bei einem laufenden Job kann die Diagnose Zahlen direkt auf dem zugehörigen, verifizierten Worker ermitteln. Dabei startet oder stoppt sie keine Jobs.
+
+Der Vergleich zählt vollständig getestete Kandidaten ohne Liquidation mit positiver CAGR in jedem Szenario und Drawdown innerhalb des eingestellten Maximums. Für jede Erholungsgrenze zeigt er die beste CAGR im jeweils schwächsten Fenster. Für die tatsächliche Gültigkeit zählen alle ursprünglichen Limits. Ein Fenster ohne Trades lässt sich nur anhand vorhandener Ausführungszahlen bestätigen. Andere Zeitfenster oder Börsen schränken die Vergleichbarkeit ein. Bei großen Datenmengen kennzeichnet PBGui eine Teilauswertung.
+
+Wenn die KI für einen einzelnen PB9-Vast-Lauf neue Limits empfiehlt, kann sie in derselben Antwort **Review changes** anbieten. PBGui übernimmt die geprüften Einstellungen des damaligen Laufs samt Training und Holdout, auch wenn die gespeicherte Config später geändert wurde. Prüfe die vorgeschlagenen Grenzwerte und den neuen Namen. Die Freigabe speichert eine separate Config. Für den Start oder eine GPU-Miete ist eine eigene Freigabe nötig.
+
+Findet die Diagnose keinen gültigen Kandidaten und antwortet die KI nur mit Text, kannst du **Prepare config for review** oder **Compare limits first** wählen. Die Buttons senden eine Folgefrage an die KI und erteilen keine Freigabe.
+
 ## AI Migration
 
 Bei einer Liquidation des Originals vergleicht die KI die Equity bis zum UTC-Vortag. Varianten müssen den Crash überstehen, mindestens 90 % der vorherigen Referenztage abdecken und eine hinreichend vollständige Tageshistorie besitzen. Ein geringerer Drawdown über die gesamte Laufzeit verbessert die Bewertung. Die Vergleichsfenster enden vor dem Crash. Die KI weist Endkapital, Drawdown und aktuelle Renditen des Kandidaten separat aus. Ein überlebender Kandidat hat ein anderes Risikoprofil und kann künftig trotzdem liquidiert werden.
 
 Die KI kann vorhandene Ergebnisse ohne neue Jobs vergleichen. Für eine Bybit-Crashprüfung gib das Ergebnis und die UTC-Minute an. PBGui ruft öffentliche Minuten-Schlusskurse für Handelspreis und Mark Price für bis zu zwölf simulierte lineare USDT-Long-Positionen ab. Bybit erhält nur Symbole und Kerzenparameter. Die Berechnung übernimmt die simulierten Ausführungen und setzt einen Kontraktmultiplikator von eins voraus. Live-Margin, Liquidationen innerhalb der Minute und fehlende Trades lassen sich damit nicht rekonstruieren.
 
-Wenn eine neu bestätigte Migration einen Treffer findet und ihr Chat bei Abschluss offen ist, öffnet PBGui **Results → Compare** für die erste Börse. Ausgewählt sind das Original und die besten Varianten. Über **Open Compare** im Bericht kannst du jede Börse einzeln öffnen. Du kannst auch aus Run im Chat nach dem Vergleich bestehender Ergebnisse fragen. Dabei starten keine neuen Backtests.
+Wenn eine neu bestätigte Migration einen Treffer findet und ihr Chat bei Abschluss offen ist, öffnet PBGui **Results → Compare** für die erste Börse. Ausgewählt sind das Original und die besten Varianten. Über **Open Compare** im Bericht kannst du jede Börse einzeln öffnen. Du kannst auch aus Run im Chat nach dem Vergleich bestehender Ergebnisse fragen. Wird beim Öffnen ein weiterer Backtest fertig, wartet PBGui auf die aktualisierte Ergebnisliste und wählt darin die angeforderten Backtests aus. Dabei starten keine neuen Backtests.
 
 **Backtest exchanges** erlaubt mehrere Börsen. Ohne Auswahl verwendet Run die Kontobörse und Results das gewählte Ergebnis. Pro ausgewählter Börse laufen das Original und alle Varianten über die dort lokal verfügbare Historie. Zwei Börsen und zehn Varianten ergeben bis zu 22 Backtests mit einer Freigabe. Erst nach allen Vergleichen zählt die Variante. Der kleinste mittlere Abweichungswert gewinnt, jede Börse zählt gleich. Der Chat zeigt denselben Gewinner je Börse neben dem Original. Gespeicherte Configs übernehmen die Backtest-Einstellungen der zuerst gewählten Börse. Das Live-Konto bleibt unverändert.
 
@@ -28,7 +50,11 @@ Beim PB8-Vergleich zählt die mittlere absolute Abweichung der logarithmierten E
 
 Wähle ein einzelnes PB9-Ergebnis außerhalb einer Suite und bitte die KI, 1–12 Änderungen zu testen. Jede Variante kann bis zu zwölf Änderungen an Strategie, Risiko, Einstiegspause und dem EMA-Gate-Modus von Trailing Martingale kombinieren. Prüfe vor der gemeinsamen Freigabe die alten und neuen Werte sowie Warnungen zu Optimizer-Grenzen. Bei aktivem Autostart können die Jobs sofort starten. Bleib in der Queue, damit sich der Vergleich der fertigen Varianten mit dem Original automatisch öffnet. Original und Suchgrenzen bleiben unverändert.
 
+Unter **Backtest → Results** kannst du die KI bitten „Zeige Ergebnisse mit HYPE oder ETH“. Sie prüft die Coin-Liste jedes Ergebnisses und behält die anderen Filter bei. Mit „Entferne den Coin-Filter“ löschst du nur diese Einschränkung.
+
 Bitte die KI beispielsweise um Ergebnisse der letzten zwei Tage mit Gain > 5. Sie kann Zeitraum und Zahlenfilter gemeinsam setzen und die angewendeten Filter samt Trefferzahl direkt bestätigen. Während Ergebnisse noch laden, ist die Zahl vorläufig. Zwei Tage bedeutet 48 Stunden; für ganze Kalendertage konkrete Daten nennen.
+
+Für einen einzelnen normalen PB8- oder PB9-Optimizer kannst du im KI-Chat zum Beispiel schreiben „Starte diesen Run auf Vast für höchstens 5 Stunden, maximal 0,30 USD pro Stunde und 5 USD insgesamt.“ Prüfe alle drei Werte in der Startfreigabe. Die Zeit beginnt mit der Anmietung oder der bestätigten GPU-Übergabe und schließt die Einrichtung ein. Das Budget schließt die Transferreserve ein und kann den Lauf früher beenden. Nicht angegebene Werte kommen aus den gespeicherten Vorgaben. Andere Jobs, Auto-Rent und die Anzahl gleichzeitiger Mieten bleiben unverändert.
 
 Für einen normalen PB8/PB9-Optimizer auf Vast.ai kannst du Konvergenzwerte nur für diesen Job anfordern: `convergence_min_exact`, `convergence_patience` und `convergence_tolerance_pct`. Beispiel: 32768 exakte Auswertungen als Mindestzahl, 32768 Geduld und 0,2 % Toleranz. Die Freigabe zeigt die wirksamen Werte; gemeinsame Vast-Einstellungen und gespeicherte Configs bleiben unverändert. Ausgelassene Felder übernehmen die gespeicherten Einstellungen der gewählten PB-Version. `stop_when_no_improvement` aktiviert oder deaktiviert die Erkennung ausdrücklich. Budget, Zeit und die Iterationsobergrenze gelten weiterhin; das Erreichen einer solchen Grenze beweist keine Stagnation.
 
@@ -47,6 +73,10 @@ speichert ihn. Ein Loop benötigt eine eigene ausdrückliche Lauf- und
 Budgetfreigabe. Prüfgrenzen: [PB9 Optimize](55_pbv9_optimize.md).
 
 Unter **Optimize → Results** übermittelt **Include page context** die markierten Läufe mit ihren Ergebnis-IDs, auch bei identischen Namen. Der Chat zeigt die Anzahl der übermittelten Läufe an. Vergleiche bei mehr als 256 Markierungen Gruppen von jeweils höchstens 256 Läufen.
+
+Unter **Backtest → Results** kannst du „Markiere alle liquidierten Ergebnisse“ schreiben. PBGui ersetzt die aktuelle Auswahl durch alle als liquidiert gekennzeichneten Ergebnisse, die zu den aktiven Filtern passen. Das gilt auch für Zeilen außerhalb des sichtbaren Bereichs. Ohne Treffer wird die Auswahl aufgehoben. Compare bleibt unverändert. Es werden keine Backtests gelöscht.
+
+Mit „Zeig mir nur die markierten Ergebnisse“ oder „Zeig mir nur die liquidierten Ergebnisse“ änderst du **Filters → Show**. Deine Markierungen und die übrigen Filter bleiben erhalten.
 
 Mit **Include page context** werden bis zu acht markierte PB7/PB8/PB9-Backtestergebnisse einschließlich AI-Loop-Vergleichen als eindeutige Ergebnisreferenzen übergeben. Die Auswahl wird bei jeder Nachricht neu erfasst. So kann der Assistent „das markierte Ergebnis“ auch bei gleichen Namen zuordnen. Die Referenzen enthalten keine Hostpfade; bestehende Leseprüfungen und Änderungsfreigaben gelten weiterhin.
 
@@ -416,7 +446,9 @@ Wenn der Agent eine PB8-Save-/Queue-Aktion, eine Backtest-Matrix aus Pareto-Kand
 
 PBGui wiederholt einen transienten Timeout der optionalen Post-Approval-Zusammenfassung genau einmal. Die genehmigte Aktion selbst wird niemals erneut ausgefuehrt; schlaegt auch der Retry fehl, bleibt das persistierte Result sichtbar und die Conversation erhaelt den fehlerfreien Abschlusshinweis.
 
-Nachdem eine Pareto-Backtest-Matrix aus Optimize oder AI Chat freigegeben und gequeued wurde, merkt PBGui sich die exakten Queue-IDs im aktuellen Browser-Tab und navigiert direkt zur PB8-Backtest-Queue. Die zugehoerigen Zeilen bleiben markiert, waehrend konfigurierte Timeframe-, Holdout- und Full-Range-Jobs laufen. Sobald die gesamte Gruppe einen Endstatus erreicht, loest PBGui die erfolgreichen Result-Batches auf und oeffnet automatisch den vorhandenen Results-Compare-Chart; fehlgeschlagene oder gestoppte Jobs werden gemeldet und uebersprungen. Der Handoff ueberlebt Reloads bis zu sieben Tage und verwendet keine vom Modell geratenen Result-Pfade.
+Für PB8 und PB9 kannst du beispielsweise fragen „Vergleiche alle Paretos nach mittlerer Jahresrendite. Wähle je drei mit höchstens 45 Tagen Recovery und drei mit der höchsten Rendite insgesamt. Zeige maximalen Drawdown und die Auswahlgründe. Nur Full timerange testen.“ Die KI kann pro Kennzahl eine eigene Statistik verwenden. Renditen aus Trainingsfenstern sagen dir noch nicht, wie viel der durchgehende Backtest verdient hat. Prüfe Kandidaten, Modus, Jobanzahl und Autostart vor der Freigabe. **Full timerange only** behält die Börsen und den gesamten Zeitraum der jeweiligen Konfiguration bei. Es entstehen keine zusätzlichen Holdout-Jobs.
+
+Nachdem eine Pareto-Backtest-Matrix aus Optimize oder AI Chat freigegeben und gequeued wurde, merkt PBGui sich die exakten Queue-IDs im aktuellen Browser-Tab und navigiert bei mehreren Jobs direkt zur passenden PB8- oder PB9-Backtest-Queue. Die zugehoerigen Zeilen bleiben markiert, waehrend konfigurierte Timeframe-, Holdout- und Full-Range-Jobs laufen. Sobald die gesamte Gruppe einen Endstatus erreicht, loest PBGui die erfolgreichen Result-Batches auf und oeffnet automatisch den vorhandenen Results-Compare-Chart; fehlgeschlagene oder gestoppte Jobs werden gemeldet und uebersprungen. Der Handoff ueberlebt Reloads bis zu sieben Tage und verwendet keine vom Modell geratenen Result-Pfade.
 
 Offene Reviews bleiben sieben Tage verfuegbar und ueberleben API-Restarts. Beim Approve wird der aktuelle Config-Digest weiterhin erneut geprueft, sodass ein altes Proposal keine zwischenzeitlich geaenderte Config ueberschreiben kann.
 

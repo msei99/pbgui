@@ -8,6 +8,15 @@ from vast_worker_profiles import worker_profile
 
 SERVICE = 'Vast'
 
+# PR #2561 changes only the local asset inception catalog. Cloud planning
+# exports coin lists, dates and warmup requirements, never this catalog.
+# The published worker still resolves coin age using its own official source.
+_BYBIT_CATALOG_COMPATIBILITY = (
+    '282b0a2d86a7d436d1f5e7d249829fb96b94ffea',  # local PB9
+    'ec674b99519068a3f56a5be74a50f530c03c5801',  # official worker base
+    'v9.0.0',
+)
+
 
 def _adapter():
     """Use the same selected native source, cancellation and metadata owner as Optimize."""
@@ -16,9 +25,11 @@ def _adapter():
 
 
 def _worker_source_issue(identity, profile):
-    """Apply one immutable source/schema rule to previews and final export admission."""
-    if (identity.get('commit') != profile.revision
-            or identity.get('config_schema') != profile.schema):
+    """Check the exact source pair and schema at preview and final export."""
+    commit = identity.get('commit')
+    compatible = (commit, profile.revision, profile.schema) == _BYBIT_CATALOG_COMPATIBILITY
+    if (identity.get('config_schema') != profile.schema
+            or (commit != profile.revision and not compatible)):
         return {'path': 'worker', 'code': 'worker_source_mismatch', 'status': 409,
                 'message': ('The local PB9 version does not match this PBGui release\'s Vast worker. '
                             'Open System > VPS Manager > local master > PB9 Versions and install Recommended to get the matching version. '

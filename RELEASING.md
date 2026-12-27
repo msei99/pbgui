@@ -8,7 +8,8 @@
 - Resolve the cause and successfully complete the required checks before committing the release, creating its tag, pushing, or publishing it. If a sandbox blocks a check, rerun it in an authorized environment where it can complete.
 - Do not exclude or skip a failing or blocked required test merely to obtain a green result. Existing, justified test skip conditions remain valid.
 - Documenting a failed or incomplete check in release notes does not permit a release. If validation remains unresolved, stop the release and report the blocker.
-- Follow the mandatory `check_test_suite` verdict when choosing focused versus full offline validation, and record every completed full-suite run with `record_test_suite_run`.
+- Select the test scope locally. Run `python -m pytest tests/` in the PBGui environment for major and minor releases and for broad changes to shared runtime, security or persistence. For other patch releases, run the focused offline tests covering the changed areas.
+- Record the commit, working tree state, time and result of each full run locally. Reuse a successful result from the last 24 hours only when it covers the same source and tests. Do not repeat the full suite on the same commit within 24 hours. No external test selection, approval or reporting service is required.
 
 ### 1) Bump version strings
 

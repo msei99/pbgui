@@ -120,9 +120,10 @@ def _cluster_roots(tmp_path: Path) -> tuple[dict[str, Path], dict[str, Path]]:
             "node_id": node_id,
             "role": roles[node_id],
             "pbname": node_id[-2:],
-            "ssh_host": hosts[node_id],
             "sync_peers": sync_peers[node_id],
         }
+        if roles[node_id] == "master":
+            payload["ssh_host"] = hosts[node_id]
         if authorization is not None:
             payload["membership_authorization"] = authorization
         membership[node_id] = append_operation(
@@ -135,6 +136,11 @@ def _cluster_roots(tmp_path: Path) -> tuple[dict[str, Path], dict[str, Path]]:
         for node_id, operation in membership.items():
             if root != roots[node_id]:
                 write_operation(root, operation)
+    # Relay addresses must be assigned by a master after the VPS joins.
+    address = append_operation(roots[MASTER_A], "UPDATE_NODE_SSH",
+                               {"node_id": VPS_RELAY, "ssh_host": hosts[VPS_RELAY]}, created_at=104)
+    for node_id in (VPS_RELAY, MASTER_B):
+        write_operation(roots[node_id], address)
     return roots, pbgdirs
 
 

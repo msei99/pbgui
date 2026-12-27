@@ -145,7 +145,7 @@ Fokussierte Testbereiche:
 - Worker/Cloud: `tests/test_vast_worker_image_upgrade.py`, `tests/test_vast_direction_preflight.py`, `tests/test_vast_queue.py`, `tests/test_vast_jobs.py` sowie passende Tests für Cloud-Validierung, Kalibrierung und Export.
 - Neue gezielte Regressionen für HSL-Werterhalt und Modusvalidierung, Auto-/Null-Semantik in beiden Helper-Pfaden, Dispatch auf alte Images, Überspringen inkompatibler oder unlesbarer Kandidaten und die fachliche Wirkung des gemergten PR-1871-Fixes. Vorbereitete Jobs beim tatsächlichen Pin-Wechsel, durchgehende Session-/Resume-/Bounds-Verbraucher und echte Checkpoint-Signaturen sind gesonderte offene Integrationsabnahmen, wie im Umsetzungsstand ausgewiesen.
 
-Tests verwenden isolierte Daten und Netzwerk-Mocks. Die bereits beobachteten Hänger separat eingrenzen und im Ergebnis ausweisen; sie dürfen nicht durch stilles Weglassen als bestanden gelten. Vor einer vollständigen Offline-Suite zwingend `check_test_suite` aufrufen und dessen Verdict befolgen; einen vollständigen Lauf anschließend registrieren.
+Tests verwenden isolierte Daten und Netzwerk-Mocks. Die bereits beobachteten Hänger separat eingrenzen und im Ergebnis ausweisen. Sie dürfen nicht durch stilles Weglassen als bestanden gelten. Für Testumfang und lokale Ergebnisdokumentation gilt [RELEASING.md](../../RELEASING.md).
 
 Für UI-Änderungen `docs/design_guide.md` befolgen, Cache-Versionen erhöhen und die betroffenen Guides in `docs/help/43_pbv8_optimize.md` und `docs/help_de/43_pbv8_optimize.md` sowie gegebenenfalls die Vast-/Run-/Backtest-Guides synchronisieren. Keine manuellen Refresh-Controls einführen; Navigation, aktuelle Auswahl und ungespeicherte Eingaben erhalten.
 

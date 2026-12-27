@@ -82,10 +82,19 @@ def test_no_unapproved_replacement(outage, case):
     assert not queue.read().get('offline_pending') and not calls
 
 
-def test_restart_after_verified_absence_only(outage):
+@pytest.mark.parametrize('job_price', [None, .15])
+def test_restart_after_verified_absence_only(outage, job_price):
     """One approved replacement uses a fresh job, capped budget, deadline and host exclusion."""
     queue, worker, calls = outage
     store, lease = queue.store, worker['id']
+    if job_price:
+        from optimize_convergence import DEFAULTS
+        settings = queue.read()['gpu_preferences']
+        previous = dict(id='b' * 32, job_id=worker['active_job'], hours=settings['hours'], budget=5,
+                        settings={**settings, 'max_price': job_price}, convergence=dict(DEFAULTS),
+                        credential_generation=1, queue_pause_generation=0,
+                        rental_defaults={'max_price': settings['max_price']})
+        store.update(worker['active_job'], approved_start=previous)
     assert execution_status(queue,store.read(worker['active_job']))['execution_phase']=='offline'
     handle_outage(store, worker, worker['provider_checked_at'])
     resume_pending(queue)
@@ -110,6 +119,8 @@ def test_restart_after_verified_absence_only(outage):
     assert old['result_partial'] and old['offline_successor'], old.get('error')
     child = store.read(old['offline_successor'])
     assert child['approved_start']['budget'] == 3.75
+    if job_price:
+        assert child['approved_start']['settings']['max_price'] == job_price
     assert not queue.waiting()
     started = resume_authorized(queue)
     assert started, store.read(child['id']).get('start_error')

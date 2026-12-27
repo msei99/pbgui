@@ -1715,3 +1715,58 @@ def test_apply_filters_coin_age(native_page):
     assert 'short_age_days=0' in sent.value.url
     assert 'end_date=2025-02-01' in sent.value.url
     assert not errors
+
+
+def test_bulk_pareto_selection_keeps_rendered_rows(native_page):
+    """Bulk selection must avoid sorting, formatting and rebuilding all table cells."""
+    page, _, errors, _, _ = native_page
+    page.evaluate("""() => {
+      setPanel('paretos');
+      state.selectedResultPath = 'fixture';
+      state.paretos = Array.from({length: 816}, (_, i) => ({
+        path:'fixture/' + i, name:String(i), summary:{cagr:0.2, drawdown:0.1}
+      }));
+      renderParetos();
+      window.firstPareto = document.querySelector('#paretos-tbody tr');
+    }""")
+    for action, count in [('selectAllParetos', 816), ('deselectAllParetos', 0)]:
+        result = page.evaluate("""action => {
+          const start = performance.now();
+          document.querySelector('button[onclick="' + action + '()"]').click();
+          return [performance.now()-start, firstPareto.isConnected, state.selectedParetos.size,
+                  document.querySelectorAll('#paretos-tbody tr.selected').length];
+        }""", action)
+        print(f"{action} handler with 816 rows {result[0]:.1f} ms")
+        assert result[1:] == [True, count, count]
+        assert result[0] < 100
+    assert not errors, errors
+
+
+def test_late_result_draft_cannot_replace_new_editor(native_page):
+    """A superseded editor request must not win even if its response ignores abort."""
+    page, _, errors, _, _ = native_page
+    page.evaluate("""() => {
+      const fetchOriginal = apiFetch;
+      window.opened = [];
+      window.replies = [];
+      window.signals = [];
+      apiFetch = (path, opts, base) => {
+        if (!opts?.signal) return fetchOriginal(path, opts, base);
+        signals.push(opts.signal);
+        return new Promise(resolve => replies.push(resolve));
+      };
+      openEditorWithConfig = (_, name) => opened.push(name);
+      window.oldOpen = openResultConfig('fixture', 'old');
+      window.newOpen = openConfigEditor('new');
+    }""")
+    assert page.locator("#pbgui-pending").is_visible()
+    page.evaluate("""async () => {
+      replies[1]({config:{}});
+      await newOpen;
+      replies[0]({config:{}});
+      await oldOpen;
+    }""")
+    assert page.evaluate("signals[0].aborted && !signals[1].aborted")
+    assert page.evaluate("opened") == ['new']
+    assert not page.locator("#pbgui-pending").is_visible()
+    assert not errors, errors

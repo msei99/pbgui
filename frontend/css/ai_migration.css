@@ -19,3 +19,5 @@ dialog.ai-migration {
 .ai-migration .exchanges {display:flex; flex-wrap:wrap; gap:6px; border:1px solid var(--border); min-width:0}
 .ai-migration .exchanges button {margin:0; cursor:pointer}
 .ai-migration .exchanges button[aria-pressed=true] {border-color:var(--accent); color:var(--accent); background:rgba(77,166,255,.12)}
+.ai-migration .model.error { color: var(--red); }
+.ai-migration .actions button:disabled { opacity: .5; cursor: not-allowed; }

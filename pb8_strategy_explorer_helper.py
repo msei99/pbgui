@@ -1,4 +1,4 @@
-"""Isolated PB8-venv helper for Strategy Explorer native calculations."""
+"""Shared native engine and isolated PB8 helper for Strategy Explorer native calculations."""
 
 from __future__ import annotations
 
@@ -112,6 +112,8 @@ def _canonicalize(config: Any, modules: dict[str, Any]) -> dict[str, Any]:
     """Prepare and sanitize one canonical PB8 configuration."""
     if not isinstance(config, dict):
         raise ValueError("config must be an object")
+    if modules.get("native9"):
+        return modules["native9"].authored(config, modules)
     candidate = copy.deepcopy(config)
     pbgui_metadata = candidate.pop("pbgui", None)
     if pbgui_metadata is not None and not isinstance(pbgui_metadata, dict):
@@ -230,15 +232,13 @@ def _restrict_config(
 ) -> tuple[dict[str, Any], str, str, int]:
     """Restrict a canonical config to one market and bounded native replay window."""
     canonical = _canonicalize(config, modules)
-    exchange, coin = _market_choice(canonical, options)
+    native = modules.get("native9")
+    effective = native.prepare(canonical, modules) if native else canonical
+    exchange, coin = (native.market_choice(effective, options, modules) if native else _market_choice(canonical, options))
     backtest = canonical.setdefault("backtest", {})
-    live = canonical.setdefault("live", {})
-    approved = _approved_by_side(canonical)
     backtest["exchanges"] = [exchange]
     backtest["suite_enabled"] = False
     backtest["scenarios"] = []
-    backtest["coins"] = {exchange: [coin]}
-    backtest["cache_dir"] = {}
     max_candles = _bounded_int(
         options.get("sim_max_candles", options.get("compare_max_candles", MAX_SIM_CANDLES)),
         2_000,
@@ -246,14 +246,21 @@ def _restrict_config(
         MAX_SIM_CANDLES,
     )
     today = dt.datetime.now(dt.timezone.utc).date()
-    configured_start = _date(options.get("start_date") or backtest.get("start_date"), today - dt.timedelta(days=1))
-    configured_end = _date(backtest.get("end_date"), today)
+    settings = effective.get("backtest", {})
+    configured_start = _date(options.get("start_date") or settings.get("start_date"), today - dt.timedelta(days=1))
+    configured_end = _date(settings.get("end_date"), today)
     max_end = configured_start + dt.timedelta(days=max(1, math.ceil(max_candles / 1440)) + 1)
     end_date = min(configured_end, max_end, today)
     if end_date <= configured_start:
         end_date = min(today, configured_start + dt.timedelta(days=1))
     backtest["start_date"] = configured_start.isoformat()
     backtest["end_date"] = end_date.isoformat()
+    if native:
+        return native.restrict(canonical, exchange, coin, modules), exchange, coin, max_candles
+    live = canonical.setdefault("live", {})
+    approved = _approved_by_side(canonical)
+    backtest["coins"] = {exchange: [coin]}
+    backtest["cache_dir"] = {}
     live["approved_coins"] = {
         side: [coin] if coin in approved[side] else [] for side in SIDES
     }
@@ -289,12 +296,19 @@ def _field_type(value: Any, spec: dict[str, Any]) -> str:
 
 def _strategy_metadata(config: dict[str, Any], modules: dict[str, Any]) -> dict[str, Any]:
     """Build UI metadata from Rust strategy specs and PB8 shared bot groups."""
+    native = modules.get("native9")
+    if native:
+        config = native.prepare(config, modules)
     kinds = list(modules["get_kinds"]())
     active_kind = str((config.get("live") or {}).get("strategy_kind") or (kinds[0] if kinds else ""))
+    if native:
+        active_kind = config["bot"]["portfolio"]["strategy_kind"]
     specs = {kind: _json_safe(modules["get_spec"](kind)) for kind in kinds}
     active_spec = specs.get(active_kind) or {}
     param_groups: dict[str, list[str]] = {str(group): [] for group in modules["shared_groups"]}
     field_meta: dict[str, dict[str, Any]] = {}
+    if native:
+        param_groups, field_meta = native.side_fields(config)
     for group, mapping in modules["shared_group_map"].items():
         for local_name, flat_name in mapping.items():
             sample = ((config.get("bot") or {}).get("long") or {}).get(group, {}).get(local_name)
@@ -357,6 +371,8 @@ def _strategy_metadata(config: dict[str, Any], modules: dict[str, Any]) -> dict[
         if fields and group not in group_order
     )
     return {
+        **({"effective_sides": {side: config["bot"][side] for side in SIDES},
+            "effective_backtest": native.backtest_settings(config)} if native else {}),
         "active_kind": active_kind,
         "supported_kinds": kinds,
         "strategy_specs": specs,
@@ -374,7 +390,7 @@ def _capabilities(request: dict[str, Any], modules: dict[str, Any]) -> dict[str,
     metadata = _strategy_metadata(canonical, modules)
     return {
         "ok": True,
-        "engine": "pb8_engine",
+        "engine": modules.get("engine", "pb8_engine"),
         "operations": ["capabilities", "markets", "snapshot", "replay", "compare", "movie"],
         "limits": {
             "request_bytes": MAX_REQUEST_BYTES,
@@ -382,7 +398,7 @@ def _capabilities(request: dict[str, Any], modules: dict[str, Any]) -> dict[str,
             "sim_orders": MAX_SIM_ORDERS,
             "movie_frames": MAX_MOVIE_FRAMES,
         },
-        "simulation_modes": [{"key": "pb8_engine", "label": "PB8 Native Replay"}],
+        "simulation_modes": [{"key": modules.get("engine", "pb8_engine"), "label": f"{modules.get('label', 'PB8')} Native Replay"}],
         "strategy": metadata,
         "canonical_config": canonical,
     }
@@ -391,6 +407,9 @@ def _capabilities(request: dict[str, Any], modules: dict[str, Any]) -> dict[str,
 def _markets(request: dict[str, Any], modules: dict[str, Any]) -> dict[str, Any]:
     """List config-approved markets without network discovery."""
     canonical = _canonicalize(request.get("config"), modules)
+    if native := modules.get("native9"):
+        effective = native.prepare(canonical, modules)
+        return {**native.markets(effective, modules), "effective_backtest": native.backtest_settings(effective)}
     approved = _approved_by_side(canonical)
     configured_coins = list(dict.fromkeys([*approved["long"], *approved["short"]]))
     exchanges = _configured_exchanges(canonical)
@@ -398,7 +417,7 @@ def _markets(request: dict[str, Any], modules: dict[str, Any]) -> dict[str, Any]
         "ok": True,
         "exchanges": exchanges,
         "coins_by_exchange": {exchange: list(configured_coins) for exchange in exchanges},
-        "source": "PB8 config-approved markets",
+        "source": f"{modules.get('label', 'PB8')} config-approved markets",
         "network_used": False,
     }
 
@@ -414,11 +433,15 @@ def _native_data(
 ) -> dict[str, Any]:
     """Prepare native HLCVs while retaining warmup and bounding the tradable window."""
     backtest = modules["backtest"]
-    result = asyncio.run(backtest.prepare_hlcvs_mss(config, exchange))
+    if modules.get("native9"):
+        with modules["data_policy"](config):
+            result = asyncio.run(backtest.prepare_hlcvs_mss(config, exchange))
+    else:
+        result = asyncio.run(backtest.prepare_hlcvs_mss(config, exchange))
     coins, hlcvs, mss, _results_path, _cache_dir, btc_prices, timestamps = result
     coins = list(coins)
     if coin not in coins:
-        raise ValueError(f"PB8 HLCV preparation did not return selected coin {coin}")
+        raise ValueError(f"{modules.get('label', 'PB8')} HLCV preparation did not return selected coin {coin}")
     config.setdefault("backtest", {}).setdefault("coins", {})[exchange] = [coin]
     coin_idx = coins.index(coin)
     import numpy as np  # type: ignore
@@ -435,10 +458,10 @@ def _native_data(
     trade_idx = int(np.searchsorted(timestamps_arr, requested_ms, side="left"))
     if trade_idx >= len(timestamps_arr):
         modules["release"](hlcvs)
-        raise ValueError("selected replay start is after the available PB8 candle range")
+        raise ValueError(f"selected replay start is after the available {modules.get('label', 'PB8')} candle range")
     end_idx = min(len(timestamps_arr), trade_idx + max_candles)
     if end_idx <= 0:
-        raise ValueError("PB8 returned no candles in the selected replay window")
+        raise ValueError(f"{modules.get('label', 'PB8')} returned no candles in the selected replay window")
     selected_hlcvs = np.asarray(hlcvs)[:end_idx, coin_idx : coin_idx + 1, :]
     selected_timestamps = timestamps_arr[:end_idx]
     selected_btc = np.asarray(btc_prices)[:end_idx]
@@ -528,6 +551,9 @@ def _ema_bundle(
     spans = _ema_spans(bot_params, strategy_params)
     for side in SIDES:
         side_params = strategy_params.get(side) if isinstance(strategy_params.get(side), dict) else {}
+        policy = bot_params.get(side, {})
+        if policy.get("unstuck_ema_span_0_minutes") and policy.get("unstuck_ema_span_1_minutes"):
+            spans["m1"]["close"].add(math.sqrt(policy["unstuck_ema_span_0_minutes"] * policy["unstuck_ema_span_1_minutes"]))
         # Native strategies use either side-level spans or sibling entry spans.
         # Keep the contexts separate; unrelated EMA groups are not close bands.
         entry_params = side_params.get("entry")
@@ -535,8 +561,8 @@ def _ema_bundle(
             if not isinstance(mapping, dict):
                 continue
             try:
-                ema_span_0 = float(mapping.get("ema_span_0"))
-                ema_span_1 = float(mapping.get("ema_span_1"))
+                ema_span_0 = float(mapping.get("ema_span_0", mapping.get("ema_span_0_minutes")))
+                ema_span_1 = float(mapping.get("ema_span_1", mapping.get("ema_span_1_minutes")))
             except (TypeError, ValueError, OverflowError):
                 continue
             if all(math.isfinite(value) and value > 0.0 for value in (ema_span_0, ema_span_1)):
@@ -661,12 +687,30 @@ def _normalize_orders(orders: Any, balance: float, c_mult: float) -> list[dict[s
     return result
 
 
+def _visual_strategy(visual, strategy):
+    """Map both native generations' fractional trailing settings to the chart fields."""
+    visual["strategy"] = copy.deepcopy(strategy)
+    aliases = {
+        "entry.threshold_base": "entry_trailing_threshold_pct",
+        "entry.retracement_base": "entry_trailing_retracement_pct",
+        "close.threshold_base": "close_trailing_threshold_pct",
+        "close.retracement_base": "close_trailing_retracement_pct",
+        "close.qty": "close_trailing_qty_pct",
+    }
+    for path, value in _iter_leaves(strategy):
+        visual["_".join(path)] = copy.deepcopy(value)
+        alias = aliases.get(".".join(path).removesuffix("_pct").removesuffix("_fraction"))
+        if alias:
+            visual[alias] = copy.deepcopy(value)
+
+
 def _snapshot(request: dict[str, Any], modules: dict[str, Any]) -> dict[str, Any]:
     """Build a supplied-state native ideal-order snapshot for one selected market."""
     options = request.get("options") if isinstance(request.get("options"), dict) else {}
     canonical_config = _canonicalize(request.get("config"), modules)
     config, exchange, coin, max_candles = _restrict_config(canonical_config, options, modules)
-    approved = _approved_by_side(canonical_config)
+    native = modules.get("native9")
+    approved = native.approved_by_side(canonical_config, exchange, modules) if native else _approved_by_side(canonical_config)
     data = _native_data(
         config,
         exchange,
@@ -689,6 +733,10 @@ def _snapshot(request: dict[str, Any], modules: dict[str, Any]) -> dict[str, Any
                 total_limit = max(0.0, float(local.get("total_wallet_exposure_limit") or 0.0))
                 n_positions = max(1, int(local.get("n_positions") or 1))
                 local["wallet_exposure_limit"] = total_limit / n_positions
+        if native:
+            bot_params = native.order_params(bot_params, config, coin)
+        limit_key = "wallet_exposure_limit_ratio" if native else "wallet_exposure_limit"
+        total_key = "total_wallet_exposure_limit_ratio" if native else "total_wallet_exposure_limit"
         requested_exchange_params = options.get("exchange_params")
         if isinstance(requested_exchange_params, dict):
             for key, value in requested_exchange_params.items():
@@ -713,7 +761,14 @@ def _snapshot(request: dict[str, Any], modules: dict[str, Any]) -> dict[str, Any
         emas = _ema_bundle(data, bot_params, strategy_params, end_index=row_idx)
         strategy_kind = str(backtest_params.get("strategy_kind") or (config.get("live") or {}).get("strategy_kind") or "")
         flat_positions = {side: {"size": 0.0, "price": 0.0} for side in SIDES}
-        flat_input = _orchestrator_input(
+        def order_input(**kwargs):
+            """Use the generation's native Rust order contract for both supplied states."""
+            value = _orchestrator_input(**kwargs)
+            if native:
+                native.complete_input(value, data, row_idx, backtest_params, modules)
+            return value
+
+        flat_input = order_input(
             balance=balance,
             price=price,
             timestamp_ms=int(data["timestamps"][row_idx]),
@@ -730,12 +785,12 @@ def _snapshot(request: dict[str, Any], modules: dict[str, Any]) -> dict[str, Any
         positioned_outputs = {}
         synthetic_positions = {}
         for side, sign in (("long", 1.0), ("short", -1.0)):
-            limit = float(bot_params[side].get("wallet_exposure_limit") or bot_params[side].get("total_wallet_exposure_limit") or 0.1)
+            limit = float(bot_params[side].get(limit_key) or bot_params[side].get(total_key) or 0.1)
             size = max(balance * max(0.01, min(abs(limit), 1.0)) / max(price * c_mult, 1e-12), float(exchange_params.get("min_qty") or 0.0))
             synthetic_positions[side] = {"size": sign * size, "price": price}
             close_positions = copy.deepcopy(flat_positions)
             close_positions[side] = synthetic_positions[side]
-            positioned_input = _orchestrator_input(
+            positioned_input = order_input(
                 balance=balance,
                 price=price,
                 timestamp_ms=int(data["timestamps"][row_idx]),
@@ -755,7 +810,7 @@ def _snapshot(request: dict[str, Any], modules: dict[str, Any]) -> dict[str, Any
                     )
                 ),
             }
-        metadata = _strategy_metadata(config, modules)
+        metadata = _strategy_metadata(canonical_config if native else config, modules)
         flat_orders = flat_output.get("orders") if isinstance(flat_output, dict) else []
         sides = {}
         for side in SIDES:
@@ -766,26 +821,19 @@ def _snapshot(request: dict[str, Any], modules: dict[str, Any]) -> dict[str, Any
             entries = _normalize_orders(entries_raw, balance, c_mult)
             closes = _normalize_orders(closes_raw, balance, c_mult)
             canonical_side = copy.deepcopy((canonical_config.get("bot") or {}).get(side) or {})
+            if native:
+                canonical_side = metadata["effective_sides"][side]
             visual = modules["flatten_shared"](canonical_side)
             active_strategy = ((canonical_side.get("strategy") or {}).get(strategy_kind) or {})
-            visual.update({"strategy": copy.deepcopy(active_strategy)})
-            for path, value in _iter_leaves(active_strategy):
-                dotted = ".".join(path)
-                visual["_".join(path)] = copy.deepcopy(value)
-                alias = {
-                    "entry.threshold_base_pct": "entry_trailing_threshold_pct",
-                    "entry.retracement_base_pct": "entry_trailing_retracement_pct",
-                    "close.threshold_base_pct": "close_trailing_threshold_pct",
-                    "close.retracement_base_pct": "close_trailing_retracement_pct",
-                    "close.qty_pct": "close_trailing_qty_pct",
-                }.get(dotted)
-                if alias:
-                    visual[alias] = copy.deepcopy(value)
+            _visual_strategy(visual, active_strategy)
             active = (
                 coin in approved[side]
                 and bool(modules["grouped_value"](canonical_side, "n_positions", 0))
                 and float(modules["grouped_value"](canonical_side, "total_wallet_exposure_limit", 0.0) or 0.0) > 0.0
             )
+            if native:
+                active = (coin in approved[side] and bool(canonical_side["enabled"])
+                          and bot_params[side]["n_positions"] > 0 and bot_params[side][limit_key] > 0)
             if not active:
                 entries = []
                 closes = []
@@ -806,7 +854,7 @@ def _snapshot(request: dict[str, Any], modules: dict[str, Any]) -> dict[str, Any
                     "close_orders": len(closes),
                     "entry_avg_price": sum(item["price"] for item in entries) / len(entries) if entries else 0.0,
                     "entry_grid_pct": 0.0,
-                    "wallet_exposure_limit_per_position": float(bot_params[side].get("wallet_exposure_limit") or 0.0),
+                    "wallet_exposure_limit_per_position": float(bot_params[side].get(limit_key) or 0.0),
                 },
                 "debug": {
                     "exchange_params": exchange_params,
@@ -828,13 +876,13 @@ def _snapshot(request: dict[str, Any], modules: dict[str, Any]) -> dict[str, Any
         return {
             "ok": True,
             "source": "posted",
-            "title": f"PB8 {strategy_kind}",
+            "title": f"{modules.get('label', 'PB8')} {strategy_kind}",
             "market": {
                 "exchange": exchange,
                 "coin": coin,
                 "reference_price": price,
-                "engine_status": "PB8 native ideal orders",
-                "ohlcv_status": "PB8 local/native HLCV",
+                "engine_status": f"{modules.get('label', 'PB8')} native ideal orders",
+                "ohlcv_status": f"{modules.get('label', 'PB8')} local/native HLCV",
                 "metadata": {
                     "state_model": "supplied flat state for entries and representative hypothetical positions for closes",
                     "ohlcv": {
@@ -846,9 +894,10 @@ def _snapshot(request: dict[str, Any], modules: dict[str, Any]) -> dict[str, Any
                     "market_settings": data["mss"][coin],
                 },
             },
-            "labels": {"engine": "PB8 Backtest Engine", "snapshot": "Native ideal orders"},
+            "labels": {"engine": f"{modules.get('label', 'PB8')} Backtest Engine", "snapshot": "Native ideal orders"},
             "param_groups": metadata["param_groups"],
             "param_field_meta": metadata["param_field_meta"],
+            **({"effective_backtest": metadata["effective_backtest"]} if native else {}),
             "sides": sides,
             "candles": candles,
             "config": canonical_config,
@@ -914,7 +963,7 @@ def _replay(request: dict[str, Any], modules: dict[str, Any]) -> dict[str, Any]:
     """Run one bounded synchronous PB8 native backtest without writing result artifacts."""
     options = request.get("options") if isinstance(request.get("options"), dict) else {}
     if str(options.get("sim_start_state") or "flat").strip().lower() == "manual":
-        raise ValueError("PB8 Native Replay does not support manual starting positions")
+        raise ValueError(f"{modules.get('label', 'PB8')} Native Replay does not support manual starting positions")
     canonical_config = _canonicalize(request.get("config"), modules)
     config, exchange, coin, max_candles = _restrict_config(canonical_config, options, modules)
     try:
@@ -976,15 +1025,15 @@ def _replay(request: dict[str, Any], modules: dict[str, Any]) -> dict[str, Any]:
         processed_end_idx = max(data["trade_idx"], len(data["timestamps"]) - 2)
         return {
             "ok": True,
-            "mode": "pb8_engine",
-            "labels": {"engine": "PB8 Backtest Engine", "source": "native replay"},
+            "mode": modules.get("engine", "pb8_engine"),
+            "labels": {"engine": f"{modules.get('label', 'PB8')} Backtest Engine", "source": "native replay"},
             "events": events,
             "equities": normalized_equities,
             "analysis": _json_safe(analysis),
             "metadata": {
                 "exchange": exchange,
                 "coin": coin,
-                "engine": "pb8_engine",
+                "engine": modules.get("engine", "pb8_engine"),
                 "candle_count": len(data["timestamps"]),
                 "warmup_candles": data["trade_idx"],
                 "fill_count": displayed_fill_count,
@@ -1003,7 +1052,7 @@ def _replay(request: dict[str, Any], modules: dict[str, Any]) -> dict[str, Any]:
                 limit=max(1, processed_end_idx - data["trade_idx"] + 1),
             ),
             "config": canonical_config,
-            "message": f"PB8 native replay finished with {displayed_fill_count} displayed fills.",
+            "message": f"{modules.get('label', 'PB8')} native replay finished with {displayed_fill_count} displayed fills.",
         }
     finally:
         modules["release"](data["source_hlcvs"])
@@ -1016,8 +1065,13 @@ def _safe_result_dir(raw_path: Any, modules: dict[str, Any]) -> Path:
         (modules["root"] / "backtests" / "pbgui").resolve(),
         (Path(__file__).resolve().parent / "data" / "archives").resolve(),
     ]
+    if modules.get("native9"):
+        roots[0] = (Path(__file__).resolve().parent / "data" / "bt_v9_results").absolute()
+        candidate = Path(raw_path)
+        if any(part.is_symlink() for part in (candidate, *candidate.parents)):
+            raise ValueError("PB9 result path contains a symbolic link")
     if not any(_is_relative_to(result, root) and result != root for root in roots):
-        raise ValueError("result path is outside managed PB8 result roots")
+        raise ValueError(f"result path is outside managed {modules.get('label', 'PB8')} result roots")
     if not result.is_dir() or result.is_symlink():
         raise ValueError("result path is not a safe directory")
     for required in ("analysis.json",):
@@ -1211,6 +1265,8 @@ def _compare_rows(
 def _comparison_signature(config: dict[str, Any], modules: dict[str, Any]) -> dict[str, Any]:
     """Return canonical fields that can affect a native replay comparison."""
     canonical = _canonicalize(config, modules)
+    if native := modules.get("native9"):
+        return native.comparison_signature(canonical, modules)
     for key in ("config_version", "logging", "monitor", "optimize", "pbgui"):
         canonical.pop(key, None)
     return canonical
@@ -1264,11 +1320,16 @@ def _compare(request: dict[str, Any], modules: dict[str, Any]) -> dict[str, Any]
     if compare_config is not None and _comparison_signature(compare_config, modules) == _comparison_signature(
         request.get("config") if isinstance(request.get("config"), dict) else {}, modules
     ):
-        raise ValueError("Compare requires two runtime-distinct PB8 configs")
+        raise ValueError(f"Compare requires two runtime-distinct {modules.get('label', 'PB8')} configs")
     replay_options = dict(options)
     result_dir = None
     primary_config = _canonicalize(request.get("config"), modules)
-    _selected_exchange, selected_coin = _market_choice(primary_config, options)
+    native = modules.get("native9")
+    _selected_exchange, selected_coin = (native.market_choice(native.prepare(primary_config, modules), options, modules)
+                                         if native else _market_choice(primary_config, options))
+    if native:
+        # Both candidates must replay the same market, even without explicit selectors.
+        replay_options.update(exchange=_selected_exchange, coin=selected_coin)
     stored_bounds: tuple[int | None, int | None, int] = (None, None, 0)
     if request.get("result_path"):
         result_dir = _safe_result_dir(request["result_path"], modules)
@@ -1329,20 +1390,20 @@ def _compare(request: dict[str, Any], modules: dict[str, Any]) -> dict[str, Any]
                 "replay_start_timestamp_ms": start_timestamp_ms,
                 "replay_end_timestamp_ms": end_timestamp_ms,
             }
-        sources = {"pb7": "validated stored PB8 fills", "c": "fresh PB8 native replay"}
+        sources = {"pb7": f"validated stored {modules.get('label', 'PB8')} fills", "c": f"fresh {modules.get('label', 'PB8')} native replay"}
         message = (
-            "Compared validated stored fills with a fresh PB8 native replay "
+            f"Compared validated stored fills with a fresh {modules.get('label', 'PB8')} native replay "
             f"from {dt.datetime.fromtimestamp(start_timestamp_ms / 1000, tz=dt.timezone.utc).isoformat()} "
             f"to {dt.datetime.fromtimestamp(end_timestamp_ms / 1000, tz=dt.timezone.utc).isoformat()}."
         )
     elif compare_config is not None:
-        second = _replay({"config": compare_config, "options": options}, modules)
+        second = _replay({"config": compare_config, "options": replay_options}, modules)
         comparison_options = dict(options)
         comparison_options.setdefault("price_step", (fresh.get("metadata") or {}).get("price_step"))
         comparison_options.setdefault("qty_step", (fresh.get("metadata") or {}).get("qty_step"))
         summary, rows = _compare_rows(fresh_events, second["events"], comparison_options, "b", "c")
-        sources = {"b": "PB8 native replay A", "c": "PB8 native replay B"}
-        message = "Compared two PB8 native replay configurations."
+        sources = {"b": f"{modules.get('label', 'PB8')} native replay A", "c": f"{modules.get('label', 'PB8')} native replay B"}
+        message = f"Compared two {modules.get('label', 'PB8')} native replay configurations."
     else:
         raise ValueError("Compare source disappeared before comparison")
     return {"ok": True, "summary": summary, "rows": rows, "sources": sources, "message": message}
@@ -1356,7 +1417,7 @@ def _movie_frames_with_native_orders(
     modules: dict[str, Any],
 ) -> list[dict[str, Any]]:
     """Build native replay frames without inventing unavailable historical order state."""
-    del config, replay_options, replay, modules
+    del config, replay_options, replay
     frames = []
     for index, candle in enumerate(selected):
         frame = {
@@ -1369,7 +1430,7 @@ def _movie_frames_with_native_orders(
                 "orders": {"entries": [], "closes": []},
                 "summary": {"entry_orders": 0, "close_orders": 0},
                 "debug": {
-                    "engine": "pb8_engine",
+                    "engine": modules.get("engine", "pb8_engine"),
                     "orders_available": False,
                     "state_params": {},
                 },
@@ -1409,7 +1470,7 @@ def _movie(request: dict[str, Any], modules: dict[str, Any]) -> dict[str, Any]:
     requested_candles = frame_count * step + 1
     if requested_candles > MAX_SIM_CANDLES:
         raise ValueError(
-            f"PB8 Movie Builder coverage requires {requested_candles} one-minute candles; "
+            f"{modules.get('label', 'PB8')} Movie Builder coverage requires {requested_candles} one-minute candles; "
             f"the safe limit is {MAX_SIM_CANDLES}. Reduce Duration or Frame Step."
         )
     replay_options = dict(options)
@@ -1435,12 +1496,12 @@ def _movie(request: dict[str, Any], modules: dict[str, Any]) -> dict[str, Any]:
     )
     return {
         "ok": True,
-        "engine": "pb8_engine",
+        "engine": modules.get("engine", "pb8_engine"),
         "metadata": metadata,
         "events": replay["events"],
         "frames": frames,
         "message": (
-            f"Built {len(frames)} PB8 native replay frames from real candles and fills; "
+            f"Built {len(frames)} {modules.get('label', 'PB8')} native replay frames from real candles and fills; "
             "historical native order state is unavailable."
             + (
                 " Fill-derived position annotations stop when the displayed fill limit is reached."

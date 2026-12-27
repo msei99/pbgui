@@ -169,6 +169,11 @@ def test_update_tasks_gate_install_and_restart_before_any_runtime_changes(filena
     product = 'pb7' if 'pb7' in filename else 'pb8'
     preparation = next(i for i, t in enumerate(tasks) if str(t.get('include_tasks', '')).endswith('_wheels_prepare.yml'))
     for task in tasks[preparation + 1:]:
+        if task.get('include_tasks') == 'tasks/pb9_version_save.yml':
+            # A changed version preference can resolve to the already installed commit.
+            assert product == 'pb8' and task is tasks[-1]
+            assert task['when'] == "passivbot_product == 'pb9'"
+            continue
         assert product + '_wheel_match.' in str(task.get('when', '')), task['name']
     assert not any(t.get('meta') == 'end_host' for t in tasks)
     assert any('Clean' in h['name'] for h in play['handlers'])
@@ -257,7 +262,7 @@ def test_local_dependency_repair_keeps_identical_bot_wheels(installed_bundle, mo
 @pytest.mark.parametrize('filename', ['vps-update-pb8.yml', 'master-update-pb8.yml'])
 @pytest.mark.parametrize('product', ['pb8', 'pb9'])
 def test_entire_unchanged_update_skips_before_reading_missing_task_results(tmp_path, filename, product):
-    """A skipped stat/probe leaves no result fields; every dependent action must skip first."""
+    """Only PB9 re-attestation and preference storage may run with an unchanged runtime."""
     executable = Path(sys.executable).parent / 'ansible-playbook'
     if not executable.is_file():
         pytest.skip('Ansible is not installed in this test environment')
@@ -266,13 +271,19 @@ def test_entire_unchanged_update_skips_before_reading_missing_task_results(tmp_p
                  if task.get('include_tasks') == 'tasks/pb8_live_wheels_prepare.yml')
     actions = []
     for task in play['tasks'][start + 1:]:
-        action = {'name': task['name'], 'debug': {'msg': 'UNEXPECTED_EXECUTION'},
+        marker = 'SAVE_PREFERENCE' if task.get('include_tasks') == 'tasks/pb9_version_save.yml' else 'UNEXPECTED_EXECUTION'
+        script = task.get('script')
+        if isinstance(script, dict) and script.get('cmd', '').startswith('pb8_wheels.py runtime '):
+            assert task.get('changed_when') is False
+            marker = 'ATTEST_RUNTIME'
+        action = {'name': task['name'], 'debug': {'msg': marker},
                   'when': task['when']}
         if 'register' in task:
             action['register'] = task['register']
         actions.append(action)
     actions.append({'name': 'Next imported runtime remains reachable', 'debug': {'msg': 'NEXT_RUNTIME'}})
     spec = [{'hosts': 'localhost', 'gather_facts': False, 'vars': {
+        'passivbot_product': product, 'passivbot_major': product[-1],
         'passivbot_label': product.upper(), 'pb8_branch_switch': False,
         'pb8_wheel_match': {'runtime_current': True, 'wheels_match': True},
     }, 'tasks': actions}]
@@ -284,4 +295,8 @@ def test_entire_unchanged_update_skips_before_reading_missing_task_results(tmp_p
                                env=env, capture_output=True, text=True, timeout=60)
     assert completed.returncode == 0, completed.stdout[-5000:] + completed.stderr[-2000:]
     assert 'UNEXPECTED_EXECUTION' not in completed.stdout
+    assert completed.stdout.count('ATTEST_RUNTIME') == int(product == 'pb9')
+    assert completed.stdout.count('SAVE_PREFERENCE') == int(product == 'pb9')
+    if product == 'pb9':
+        assert completed.stdout.index('ATTEST_RUNTIME') < completed.stdout.index('SAVE_PREFERENCE')
     assert 'NEXT_RUNTIME' in completed.stdout

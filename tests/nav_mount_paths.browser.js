@@ -61,6 +61,7 @@ function browser(apiBase = prefix + '/api/balance-calc', mount = prefixArg, opti
     PBGUI_NAV_CONFIG: {current: 'info_balance_calc', authenticated: true},
     sessionStorage: {getItem: key => stored.get(key), setItem: (key, value) => stored.set(key, value), removeItem: key => stored.delete(key)},
     addEventListener(name, handler) { (listeners[name] ||= []).push(handler); },
+    removeEventListener(name, handler) { listeners[name] = (listeners[name] || []).filter(fn => fn !== handler); },
     setInterval(fn, delay) { intervals.push({fn, delay}); return intervals.length; },
     clearInterval() {},
     setTimeout(fn, delay) { timeouts.push({fn, delay}); return timeouts.length; },
@@ -141,7 +142,7 @@ async function main() {
       b.nodes['pbgui-guide-btn'].click();
       assert.equal(b.assets.at(-1).src, expected + '/app/js/shared_help_overlay.js?v=12');
       b.assets.at(-1).onerror();
-      assert.equal(c.location.href, origin + expected + '/app/help.html?v=1792');
+      assert.equal(c.location.href, origin + expected + '/app/help.html?v=1800');
     }
   }
 
@@ -222,9 +223,10 @@ async function main() {
     b.nodes['pbgui-guide-btn'].click();
     assert.equal(b.assets.at(-1).src, prefix + '/app/js/shared_help_overlay.js?v=12');
     b.assets.at(-1).onerror();
-    assert.equal(c.location.href, app + '/app/help.html?v=1792');
+    assert.equal(c.location.href, app + '/app/help.html?v=1800');
     b.nodes['pbgui-ai-btn'].click();
-    assert.equal(b.assets.at(-2).href, prefix + '/app/css/ai_drawer.css?v=30');
+    assert.ok(b.assets.some(item => item.rel === 'stylesheet' && item.href === prefix + '/app/css/ai_drawer.css?v=31'));
+    assert.ok(b.assets.some(item => item.rel === 'preload' && item.href === prefix + '/app/js/ai_drawer.js?v=125'));
     assert.equal(b.assets.at(-1).src, prefix + '/app/js/pbgui_dialogs.js?v=12');
     b.assets.at(-1).onload();
     // Follow the current local dependency chain before the drawer's usage module.
@@ -247,7 +249,7 @@ async function main() {
     assert.equal(b.assets.at(-1).src, prefix + '/app/js/ai_model_search.js?v=15');
     c.PBGuiAIModelSearch = {attach() {}};
     b.assets.at(-1).onload();
-    assert.equal(b.assets.at(-1).src, prefix + '/app/js/ai_drawer.js?v=123');
+    assert.equal(b.assets.at(-1).src, prefix + '/app/js/ai_drawer.js?v=125');
     b.nodes['pbgui-notify-btn'].click();
     assert.equal(b.assets.at(-1).src, prefix + '/app/js/log_viewer_panel.js?v=51');
     let viewerOptions;
@@ -274,6 +276,12 @@ async function main() {
     assert.equal(c.PBGuiAI.openQueuedBacktestCompare({action: 'queue_backtests', compare_after_completion: true,
       queued: [{filename: 'a.json'}, {filename: 'b.json'}]}), true);
     assert.equal(b.assigned.at(-1), app + '/api/backtest-v8/main_page?panel=queue');
+
+    const pareto = {action:'queue_backtests', version:'v9', compare_after_completion:true,
+      queued:[{filename:'job-a'}, {filename:'job-b'}]};
+    assert.equal(c.PBGuiAI.openQueuedBacktestCompare(pareto), false);
+    assert.equal(c.PBGuiAI.openQueuedBacktestCompare({...pareto, kind:'pareto'}), true);
+    assert.equal(b.assigned.at(-1), app + '/api/backtest-v9/main_page?panel=queue');
 
     // Restart and subsequent reconnect probes use the same application base.
     b.nodes['pbgui-restart-btn'].click();

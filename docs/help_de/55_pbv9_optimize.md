@@ -707,7 +707,9 @@ liefern unabhängige Vergleichswerte. Fehlende Metriken sind nicht verfügbar, n
 Null oder erfundene PB8-ADG-/Gain-Ersatzwerte. Pause, Stop und API-Neustart erhalten
 eigene Jobs und stellen deren Überwachung aus dem gespeicherten Zustand wieder her.
 PB9-GPU-Zähler messen native Auswertungen, keine PB8-Proxy-Auswertungen.
-Strategy Explorer folgt später. Geprüft wird offline mit temporären Daten und
+Öffne das Ergebnis im **Pareto Explorer**, wähle einen Kandidaten und klicke auf **Pin Explorer Baseline**. Wähle einen zweiten Kandidaten aus demselben Ergebnis und öffne **Strategy Explorer → Compare**. Beide Replays verwenden PB9.
+
+Geprüft wird offline mit temporären Daten und
 Browser-Fixtures; ein kostenpflichtiger KI-/GPU-Loop gehört nicht zu dieser Prüfung.
 
 Die native Performance History aktualisiert sich automatisch und bleibt nach dem Aufräumen der Cloud-Jobs lesbar. Konto, Marktplatz, Kalibrierung und Mietautomatik verwenden die gemeinsamen Vast-Komponenten.

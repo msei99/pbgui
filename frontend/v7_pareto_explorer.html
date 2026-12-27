@@ -1767,19 +1767,13 @@ window.PBGUI_SERIAL = "%%SERIAL%%";
 
   function syncStrategyExplorerActions() {
     var version = optimizeVersion();
-    var isV8 = version === 'v8';
+    var nativeReplay = version === 'v8' || version === 'v9';
     var button = el('btn-pin-strategy-baseline');
     if (button) {
-      button.style.display = isV8 ? '' : 'none';
-      button.disabled = !isV8;
+      button.style.display = nativeReplay ? '' : 'none';
+      button.disabled = !nativeReplay;
     }
-    // A native PB9 Strategy Explorer does not exist yet.
-    var explorerButton = el('btn-open-strategy-explorer');
-    if (explorerButton) {
-      explorerButton.style.display = version === 'v9' ? 'none' : '';
-      explorerButton.disabled = version === 'v9';
-    }
-    if (!isV8) state.strategyCompareBaseline = null;
+    if (!nativeReplay) state.strategyCompareBaseline = null;
   }
 
   function optimizeApiBase() {
@@ -1791,8 +1785,9 @@ window.PBGUI_SERIAL = "%%SERIAL%%";
   }
 
   function strategyExplorerApiBase() {
-    if (optimizeVersion() === 'v9') throw new Error('Strategy Explorer is not available for PB9.');
-    return window.location.origin + (state.optimizeVersion === 'v8' ? '/api/strategy-explorer-v8' : '/api/strategy-explorer');
+    var version = optimizeVersion();
+    var suffix = version === 'v7' ? '' : '-' + version;
+    return API_BASE.replace(/\/api\/pareto-explorer$/, '/api/strategy-explorer' + suffix);
   }
 
   function readRouteState() {
@@ -4283,17 +4278,13 @@ window.PBGUI_SERIAL = "%%SERIAL%%";
   }
 
   function openSelectedStrategyExplorer() {
-    if (optimizeVersion() === 'v9') {
-      pushMessage('error', 'Strategy Explorer is not available for PB9.');
-      return;
-    }
     var detail = state.selectedDetail;
     if (!detail || !detail.full_config || detail.config_index !== state.selectedConfigIndex) {
       pushMessage('error', 'No selected config with full configuration is available yet.');
       return;
     }
-    if (detail.override_error) {
-      pushMessage('error', 'PB8 override configs are unavailable: ' + detail.override_error);
+    if (detail.native_config_error || detail.override_error) {
+      pushMessage('error', detail.native_config_error || detail.override_error);
       return;
     }
     optimizeVersion();
@@ -4303,12 +4294,14 @@ window.PBGUI_SERIAL = "%%SERIAL%%";
       && state.strategyCompareBaseline.config_index !== state.selectedConfigIndex
       ? state.strategyCompareBaseline
       : null;
+    var done = window.PBGuiPending?.begin('Opening Strategy Explorer…');
+    var generation = resultContextGeneration;
     fetch(explorerBase + '/draft', {
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        config: detail.full_config,
+        config: optimizeVersion() === 'v9' ? extractConfigSections(detail.full_config) : detail.full_config,
         compare_config: compareBaseline ? compareBaseline.config : undefined,
         compare_override_configs: compareBaseline ? compareBaseline.override_configs : undefined,
         override_configs: detail.override_configs || {},
@@ -4321,27 +4314,28 @@ window.PBGUI_SERIAL = "%%SERIAL%%";
       if (!res.ok) return res.text().then(function(text) { throw new Error(text || ('HTTP ' + res.status)); });
       return res.json();
     }).then(function(draft) {
+      if (generation !== resultContextGeneration || detail !== state.selectedDetail) return;
       window.location.href = explorerBase + '/main_page?draft_id=' + encodeURIComponent((draft && draft.draft_id) || '');
     }).catch(function(err) {
-      pushMessage('error', 'Open Strategy Explorer failed: ' + err.message);
-    });
+      if (generation === resultContextGeneration && detail === state.selectedDetail) pushMessage('error', 'Open Strategy Explorer failed: ' + err.message);
+    }).finally(function() { done?.(); });
   }
 
   function pinSelectedStrategyBaseline() {
-    if (optimizeVersion() !== 'v8') return;
+    if (optimizeVersion() === 'v7') return;
     var detail = state.selectedDetail;
     if (!detail || !detail.full_config || detail.config_index !== state.selectedConfigIndex) {
       pushMessage('error', 'No selected config with full configuration is available yet.');
       return;
     }
-    if (detail.override_error) {
-      pushMessage('error', 'PB8 override configs are unavailable: ' + detail.override_error);
+    if (detail.native_config_error || detail.override_error) {
+      pushMessage('error', detail.native_config_error || detail.override_error);
       return;
     }
     state.strategyCompareBaseline = {
       result_path: state.resultPath,
       config_index: state.selectedConfigIndex,
-      config: JSON.parse(JSON.stringify(detail.full_config)),
+      config: JSON.parse(JSON.stringify(optimizeVersion() === 'v9' ? extractConfigSections(detail.full_config) : detail.full_config)),
       override_configs: JSON.parse(JSON.stringify(detail.override_configs || {}))
     };
     var button = el('btn-pin-strategy-baseline');

@@ -478,9 +478,7 @@ def test_unsupported_editor_tools_do_not_forward_to_legacy_runtimes(backtest):
     """Only connected native capabilities are actionable in the editor sidebar."""
     page=backtest.page
     expect(page.locator('#cfg-name')).to_have_value('fixture')
-    for action in ['goStrategyExplorer()']:
-        expect(page.locator('#sidebar-editor button[onclick="'+action+'"]')).to_be_hidden()
-    for action in ['goBalanceCalc()','goCalcBalance()']:
+    for action in ['goStrategyExplorer()', 'goBalanceCalc()','goCalcBalance()']:
         expect(page.locator('#sidebar-editor button[onclick="'+action+'"]')).to_be_visible()
     expect(page.locator('#sb-btn-ohlcv-preflight')).to_be_visible()
     assert backtest.unexpected==[]
@@ -1478,10 +1476,9 @@ def test_result_action_gating_tracks_selection_sort_reload_and_mixed_versions(ba
     expect(button).to_be_disabled()
     page.locator('#results-list tr[data-path="'+native['path']+'"]').click()
     expect(button).to_be_enabled()
-    for action in ('strategyExplorerFromResult()',):
-        hidden = page.locator('#ctx-results button[onclick="'+action+'"]')
-        expect(hidden).to_be_hidden()
-        expect(hidden).to_be_disabled()
+    explorer = page.locator('#ctx-results button[onclick="strategyExplorerFromResult()"]')
+    expect(explorer).to_be_visible()
+    expect(explorer).to_be_enabled()
     expect(page.locator('#ctx-results button[onclick="optimizePresetFromResult()"]')).to_be_enabled()
     assert backtest.errors == backtest.unexpected == []
 
@@ -1846,6 +1843,69 @@ def test_table_columns_default_intrinsic_width(backtest):
     assert not backtest.errors
 
 
+def test_large_compare_keeps_result_rows_and_actions_interactive(backtest):
+    """Exercise the last of thousands of mixed results with a comparison open."""
+    backtest.page.route_web_socket('**/*', lambda socket: socket.on_message(lambda _message: None))
+    page, _, _, native = _comparison_fixture(backtest, linked=False)
+    page.set_viewport_size({'width': 1800, 'height': 900})
+    page.wait_for_function("!_resultsReadController && results.length")
+    data = [dict(native, path=f'/fixture/run/{i}', config_name=f'test_run_{i}',
+                 modified='2026-12-10T12:13:14') for i in range(6394)]
+    for version, rows in [('v7', data[:1]), ('v8', []), ('v9', data[1:])]:
+        page.route(f'**/api/backtest-{version}/results[?]*',
+                   lambda route, rows=rows: route.fulfill(json={'results': rows}))
+    page.route('**/api/backtest-v9/results/analysis?*',
+               lambda route: route.fulfill(json={'sharpe_ratio_strategy_equity': 2.5}))
+    page.locator('#results-version-filter').select_option('both')
+    page.wait_for_function("!_resultsReadController && results.length === 6394")
+    page.evaluate("setSelectedResults(results.slice(0, 4).map(r => r.path))")
+    page.locator('#sidebar button[onclick="compareSelected()"]').click()
+    expect(page.locator('#compare-chart-div .legendtext')).to_have_count(8)
+    wrap = page.locator('#results-list-wrap')
+    assert wrap.evaluate("""w => w.scrollHeight > 6394 * 25 &&
+        w.querySelectorAll('tr[data-path]').length === 6394 &&
+        w.querySelectorAll('td.actions-cell').length < 250""")
+    wrap.evaluate('w => { w.scrollTop = w.scrollHeight; }')
+    last = page.locator('#results-list tr[data-path$="/6393"]')
+    pending = []
+    page.route('**/api/backtest-v7/results[?]*', pending.append)
+    page.evaluate("""() => {
+        window.__queueRead = loadResults(undefined, {queueUpdate:true, keepVisible:true});
+    }""")
+    expect(page.locator('#results-count-label')).to_contain_text('Loaded 6393')
+    last.locator('td').nth(1).click()
+    assert page.evaluate('getSelectedResults().length') == 5
+    action = last.locator('button[data-action="analysis"]')
+    action.click()
+    expect(page.locator('#results-charts')).to_contain_text('sharpe_ratio_strategy_equity')
+    assert page.locator('#analysis-wrap-6393').evaluate("""section => {
+        const area = document.querySelector('#results-scroll-area').getBoundingClientRect();
+        const top = section.getBoundingClientRect().top;
+        return top >= area.top - 1 && top < area.bottom;
+    }""")
+    pending.pop().fulfill(json={'results': data[:1]})
+    page.evaluate("window.__queueRead.then(() => true)")
+    assert page.evaluate('getSelectedResults().length') == 5
+    wrap.evaluate('w => { w.scrollTop = w.scrollLeft = 0; }')
+    page.wait_for_function("""!document.querySelector('#results-list tr[data-idx="6392"] td')""")
+    assert action.evaluate("b => b.classList.contains('active')")
+    page.locator('#results-list th[title="Sort by Backtest Name"]').click()
+    assert action.evaluate("b => b.classList.contains('active')")
+    generation = page.evaluate('_resultsLoadGeneration')
+    page.locator('#results-filter').fill('test_run_00000')
+    assert page.locator('#results-list tr[data-path]').count() == 0
+    page.locator('#results-filter').fill('test_run_6393')
+    assert page.evaluate('getSelectedResults().length') == 1
+    assert action.evaluate("b => b.classList.contains('active')")
+    action.click()
+    assert page.locator('#results-charts').is_hidden()
+    page.locator('#results-filter').fill('')
+    assert page.evaluate('_resultsLoadGeneration') == generation
+    assert page.evaluate('getSelectedResults().length') == 5
+    assert page.locator('#compare-chart-div').is_visible()
+    assert not backtest.errors
+
+
 def test_results_scroll_to_actions_without_leaving_first_row(backtest):
     """Keep wide results reachable and restore the table after closing charts."""
     page, _, _, _ = _comparison_fixture(backtest, linked=False)
@@ -1951,9 +2011,12 @@ def test_live_compare_balance_reload_and_ai(backtest):
     assert backtest.errors == [] and backtest.unexpected == []
 
 
-@pytest.mark.parametrize('trigger', ['request', 'button', 'completion'])
+@pytest.mark.parametrize('trigger', ['request', 'button', 'completion', 'queue_update'])
 def test_migration_compare_from_run(backtest, trigger):
     """Run hands off the exact original and winner. Only the chart page acknowledges."""
+    # Keep synthetic sockets open across the handoff. Auto-closing unhandled sockets
+    # otherwise schedules reconnects in the page being destroyed by navigation.
+    backtest.page.route_web_socket('**/*', lambda socket: socket.on_message(lambda _message: None))
     page, calls, older, newer = _comparison_fixture(backtest, linked=False)
     older.update(backtest_version='v7', path='/fixture/pb7/combined/source')
     chat, proposal = 'a' * 32, 'b' * 32
@@ -1966,7 +2029,8 @@ def test_migration_compare_from_run(backtest, trigger):
     chart = dict(source='v7', target='v9', original='original', name='converted',
                  completed=1, status='complete', proposal_id=proposal, selectors=selectors,
                  points=[[100, 100], [110, 120]], first='2025-01-01', last='2025-01-02',
-                 gain=[1.1, 1.2], final=[1100, 1200], drawdown=[0, 0], hsl=[None, 0], windows={})
+                 gain=[1.1, 1.2], final=[1100, 1200], drawdown=[0, 0], hsl=[None, 0], windows={},
+                 run_offer=dict(proposal_id=proposal, version='v9', winner='converted', account='fixture'))
 
     def ai(route):
         """Use tab-local synthetic history without any AI provider."""
@@ -2006,17 +2070,73 @@ def test_migration_compare_from_run(backtest, trigger):
     page.route(start, lambda route: route.fulfill(content_type='text/html', body=f'''
         <nav id="topnav"></nav><script>window.PBGUI_NAV_CONFIG={{current:'v7_run',authenticated:true}};</script>
         <script src="/app/pbgui_nav.js"></script><script>{marker}</script>'''))
-    page.goto(start)
-    if trigger == 'button':
-        page.get_by_role('button', name='Open Compare', exact=True).click()
+    if trigger == 'queue_update':
+        page.goto('http://backtest9.test/api/backtest-v9/main_page?panel=results')
+        page.wait_for_function("currentPanel === 'results' && !_resultsReadController")
+        page.evaluate("""() => {
+          window.addEventListener('pbgui:ai-ui-action', function update(event) {
+            if (event.detail.type !== 'backtest.compare_results') return;
+            window.removeEventListener('pbgui:ai-ui-action', update);
+            for (const status of ['running', 'complete']) {
+              ws.onmessage({data:JSON.stringify({type:'queue_update',items:[{filename:'fixture',status}]})});
+            }
+          });
+        }""")
+    else:
+        page.goto(start)
+    if trigger in ('button', 'queue_update'):
+        compare = page.get_by_role('button', name='Open Compare', exact=True)
+        expect(compare).to_be_visible()
+        expect(page.get_by_role('button', name='Create disabled PB9 Run', exact=True)).to_be_visible()
+        assert page.evaluate("""() => {
+          const style = getComputedStyle(document.querySelector('.pai-head button'));
+          const buttons = [...document.querySelectorAll('.pai-migration-actions button')];
+          return buttons.length === 2 && buttons.every(button => {
+            const css = getComputedStyle(button);
+            return css.backgroundColor === style.backgroundColor && css.borderRadius === style.borderRadius
+              && button.offsetHeight >= 32 && button.scrollWidth <= button.clientWidth;
+          });
+        }""")
+        if trigger == 'queue_update':
+            page.evaluate("document.getElementById('pbgui-ai-drawer').style.width='210px'")
+            page.wait_for_function("""() => {
+              const row = document.querySelector('.pai-migration-actions');
+              return row.scrollWidth <= row.clientWidth && row.children[1].offsetTop > row.children[0].offsetTop;
+            }""")
+        compare.click()
     page.wait_for_url('**/api/backtest-v9/main_page*', timeout=6000)
-    page.wait_for_function("document.getElementById('compare-chart-div')?.data?.length===4", timeout=8000)
+    page.wait_for_function("document.getElementById('compare-chart-div')?.data?.length===4 || document.querySelector('.pai-status.error')?.textContent.includes('Results changed')", timeout=8000)
+    assert 'Results changed' not in page.locator('.pai-status').inner_text()
+    assert page.evaluate("document.getElementById('compare-chart-div')?.data?.length") == 4
     assert set(page.evaluate('getSelectedResults()')) == {older['path'], newer['path']}
     assert page.evaluate("JSON.parse(sessionStorage.getItem('pbgui.liveCompare.v9')).users") == []
     assert not history_requests
     assert len(receipts) == int(trigger == 'request')
     if receipts:
         assert receipts[0]['context']['page_key'] == 'v9_backtest'
+
+
+@pytest.mark.parametrize('interrupt', ['queue', 'version'])
+def test_migration_compare_respects_newer_navigation(backtest, interrupt):
+    """A real panel or version change cancels the old request without selecting stale rows."""
+    page, calls, older, newer = _comparison_fixture(backtest, linked=False)
+    page.wait_for_function("!_resultsReadController")
+    outcome = page.evaluate("""async interrupt => {
+      const opening = openAIBacktestCompare({target:{version:'v9'},payload:{selectors:[
+        {backtest_version:'v8',config_name:'original'}, {backtest_version:'v9',config_name:'converted'}
+      ]}});
+      if (interrupt === 'queue') selectPanel('queue');
+      else {
+        document.getElementById('results-version-filter').value = 'v9';
+        changeResultsVersion();
+      }
+      try { await opening; return 'unexpected success'; }
+      catch (error) { return error.message; }
+    }""", interrupt)
+    assert 'Results changed' in outcome
+    assert page.evaluate('currentPanel') == ('queue' if interrupt == 'queue' else 'results')
+    assert not page.evaluate('getSelectedResults()')
+    assert not any(path.endswith('/equity') for path in calls)
 
 
 def test_live_compare_keeps_history_outside_shared_days(backtest):
@@ -2052,3 +2172,18 @@ def test_live_compare_keeps_history_outside_shared_days(backtest):
     assert lines[2][1] == pytest.approx([200, 220, 242])
     assert lines[1][2] == ['—', '40.000 pp', '—', '—']
     assert not backtest.errors
+
+
+def test_backtest_editor_opens_native_strategy_explorer(backtest):
+    """Use the current sparse edit without saving or invoking legacy runtime endpoints."""
+    page = backtest.page
+    expect(page.locator('#cfg-name')).to_have_value('fixture')
+    requests = []
+    page.route('**/api/strategy-explorer-v9/draft', lambda route: (
+        requests.append(route.request.post_data_json), route.fulfill(json={'draft_id':'native'})))
+    page.route('**/api/strategy-explorer-v9/main_page?*', lambda route: route.fulfill(body='Explorer'))
+    page.locator('#sidebar-editor button[onclick="goStrategyExplorer()"]').click()
+    page.wait_for_url('**/api/strategy-explorer-v9/main_page?draft_id=native')
+    assert requests[0]['config']['config_version'] == 'v9.0.0'
+    assert requests[0]['config']['bot']['long'] == {'enabled':True}
+    assert not backtest.saved and not backtest.errors and not backtest.unexpected

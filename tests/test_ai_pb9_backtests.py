@@ -171,3 +171,77 @@ def test_reject_ambiguous_calendar(change):
                   dict(start_date='2026-01-01', end_date='2026-02-01')]}}}
     with pytest.raises(HTTPException):
         _training_windows(config, SOURCE['backtest'])
+
+
+@pytest.mark.parametrize('mode,per_candidate', [('full_timerange', 1), ('holdout', 1),
+                                                ('holdout_and_full_timerange', 2),
+                                                ('configured', 1), ('configured_and_holdout_and_full_timerange', 3)])
+def test_pb9_pareto_review_and_local_queue(tmp_path, monkeypatch, mode, per_candidate):
+    """The exact selected PB9 snapshots must survive approval, edits and retries."""
+    from ai_capabilities import AICapabilityError
+    from api import backtest_v9 as bt
+    from api.optimize_v9 import engine
+    service = AICapabilityService(tmp_path / 'review')
+    owner, chat = 'a' * 32, 'b' * 32
+    run = service._virtual_uri('optimizer-run', 'v9', 'run')
+    rows = [{'name': f'candidate_{i}', 'path': f'run/pareto/{i}.json'} for i in range(6)]
+    ids = [service._virtual_uri('pareto', 'v9', row['path']) for row in rows]
+    config = copy.deepcopy(SOURCE)
+    config['backtest'].update(suite_enabled=True, scenarios=[{'label': 'training'}])
+    config['coin_overrides'] = {'BTC': {'bot': {}}}
+    holdout = {'label': 'final', 'start_date': '2026-10-01', 'end_date': '2026-11-30'}
+    queued, validated = [], []
+
+    def enqueue(body, cancel):
+        """Record only synthetic native job identities."""
+        queued.append(body)
+        return {'filename': body['operation_id']}
+
+    monkeypatch.setattr(service, '_resolve_listed_resource', lambda *args: {'path': 'run', 'name': 'optimizer'})
+    monkeypatch.setattr(engine, 'list_paretos', lambda *a, **kw: {'paretos': rows})
+    monkeypatch.setattr(engine, 'get_pareto_file', lambda path, session: {
+        'config': copy.deepcopy(config), 'validation_holdouts': [holdout]})
+    monkeypatch.setattr(engine.native, 'exchanges', lambda: {'backtest': ['bybit']})
+    monkeypatch.setattr(bt, '_queue_settings', lambda: {'autostart': True})
+    monkeypatch.setattr(bt, '_native', lambda value, cancel: validated.append(copy.deepcopy(value)))
+    monkeypatch.setattr(bt, '_enqueue', enqueue)
+
+    async def scenario():
+        """Check the public action boundary and its immutable review."""
+        try:
+            args = dict(version='v9', run_resource=run, candidate_resources=ids, validation_mode=mode)
+            if mode.startswith('configured'):
+                args['exchanges'] = ['bybit']
+            tool = 'propose_pareto_backtests'
+            foreign = service._virtual_uri('pareto', 'v9', 'other/pareto/7.json')
+            with pytest.raises(AICapabilityError, match='unavailable'):
+                await service.dispatch(owner, chat, tool, dict(args, candidate_resources=[foreign]))
+            created = await service.dispatch(owner, chat, tool, args)
+            preview = created['preview']
+            assert preview['version'] == 'v9' and preview['validation_mode'] == mode
+            assert preview['may_start_immediately'] and preview['job_count'] == 6 * per_candidate
+            assert [row['resource'] for row in preview['candidates']] == ids
+            assert not queued and len(validated) == preview['job_count']
+            config['backtest']['starting_balance'] = 1
+            proposal = service.proposals[created['proposal_id']]
+            result = await service.approve(owner, proposal.id, proposal.payload_digest, chat)
+            assert result == await service.approve(owner, proposal.id, proposal.payload_digest, chat)
+            assert result['kind'] == 'pareto' and result['version'] == 'v9' and result['compare_after_completion']
+            assert len(queued) == len({item['operation_id'] for item in queued}) == 6 * per_candidate
+            assert [item['config'] for item in queued] == validated
+            for item, detail in zip(queued, result['queued'], strict=True):
+                settings = item['config']['backtest']
+                assert settings['starting_balance'] == 100000 and item['config']['coin_overrides'] == config['coin_overrides']
+                if 'exchange' in detail:
+                    assert settings['exchanges'] == ['bybit'] and settings['suite_enabled']
+                else:
+                    assert 'scenarios' not in settings and 'suite_enabled' not in settings
+                    assert settings['exchanges'] == SOURCE['backtest']['exchanges']
+                    period = SOURCE['backtest'] if detail['validation'] == 'full_timerange' else holdout
+                    assert all(settings[key] == period[key] for key in ('start_date', 'end_date'))
+                    if mode == 'full_timerange':
+                        assert detail['validation'] == mode
+        finally:
+            await service.shutdown()
+
+    asyncio.run(scenario())

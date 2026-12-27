@@ -142,6 +142,10 @@ def test_menu_bootstrap_failure_raw_recovery_and_followup_errors(
     editor.fill(json.dumps(config))
     expect(page.locator("#raw-config-status")).to_have_text("JSON valid. Snapshot updated.")
 
+    if version == "v8":
+        # A native comparison requires a stored result or a pinned baseline.
+        expect(page.locator("#btn-run-compare")).to_be_disabled()
+        page.evaluate("applyBacktestHandoff({compare_available: true}, '')")
     for stage, button in [("simulation", "#btn-run-local-sim"), ("compare", "#btn-run-compare"), ("movie", "#btn-build-movie")]:
         page.locator(f'[data-stage="{stage}"]').click()
         page.locator(button).click()
@@ -416,3 +420,605 @@ def test_pb8_missing_ema_tabs_show_native_failure_and_preserve_cached_context(ex
     finally:
         for other in extra:
             other.close()
+
+
+def test_pb9_menu_native_controls_guide_and_restore(explorer_browser):
+    """Exercise the real version menu, inherited parameters, sidebar and tab restoration."""
+    state = explorer_browser
+    page = state.page
+    state.bootstrap_status = 200
+    config = {'config_version':'v9.0.0', 'bot':{'global':{'risk':{'max_positions':5}},
+              'long':{'enabled':True},'short':{}},'backtest':{'exchanges':['binance']}}
+    state.bootstrap_snapshot = {
+        **_snapshot(config), 'param_groups':[{'key':'risk','label':'Risk','fields':['risk.max_positions']}],
+        'param_field_meta':{'risk.max_positions':{'path':'risk.max_positions','type':'number','step':1}},
+        'sides':{'long':{'params':{'risk':{'max_positions':5}}},'short':{'params':{'risk':{'max_positions':5}}}},
+    }
+    page.locator('.nav-group-btn[data-group="pbv9"]').click()
+    page.locator('.nav-item[data-page="v9_strategy_explorer"]').click()
+    assert page.url == 'http://explorer.test/api/strategy-explorer-v9/main_page'
+    page.wait_for_function('state.markets && state.markets.exchanges.length')
+    assert page.evaluate('document.title') == 'PBGui - PB9 Strategy Explorer'
+    assert page.evaluate('window.PBGUI_NAV_CONFIG.current') == 'v9_strategy_explorer'
+    assert page.evaluate('state.activeSimulationMode') == 'pb9_engine'
+    assert page.evaluate('selectedMovieFrameOptions("").sim_max_candles') <= 20000
+    expect(page.locator('#movie-engine-select')).to_have_value('pb9_engine')
+    assert page.locator('#sidebar').evaluate('node=>node.offsetWidth') == 240
+    for key, width in [('Home',160),('End',420)]:
+        page.locator('#sidebar-resize').press(key)
+        page.wait_for_function(f'document.getElementById("sidebar").offsetWidth === {width}')
+        assert page.locator('#sidebar').evaluate('node=>node.scrollWidth<=node.clientWidth')
+    slider = page.locator('#long-tuning [data-param-name="risk.max_positions"]')
+    expect(slider).to_have_value('5')
+    slider.press('ArrowRight')
+    page.wait_for_function('state.config.bot.long.risk?.max_positions === 6')
+    assert page.evaluate('state.config.bot.global.risk.max_positions') == 5
+    assert page.evaluate('state.config.bot.short') == {}
+    page.locator('[data-stage="movie"]').click()
+    page.locator('#movie-step-select').select_option('15')
+    page.locator('[data-stage="simulation"]').click()
+    expect(page.locator('#btn-run-local-sim')).to_have_text('PB9 Native Replay')
+    expect(page.locator('#btn-run-pb7-engine')).to_be_hidden()
+    page.locator('#max-candles-input').fill('1200')
+    destination = page.url
+    page.locator('#pbgui-guide-btn').click()
+    expect(page.locator('#pbgui-shared-help-ovl')).to_be_visible()
+    assert page.url == destination
+    page.locator('#pbgui-shared-help-close').click()
+    page.reload()
+    page.wait_for_function('state.markets && state.markets.exchanges.length')
+    expect(page.locator('[data-stage="simulation"]')).to_have_class('sb-section active')
+    expect(page.locator('#movie-step-select')).to_have_value('15')
+    expect(page.locator('#max-candles-input')).to_have_value('1200')
+    assert page.evaluate('state.config.bot.long.risk.max_positions') == 6
+    assert page.locator('#sidebar').evaluate('node=>node.offsetWidth') == 420
+    for width in [750, 980]:
+        page.set_viewport_size({'width':width,'height':800})
+        assert page.locator('#sidebar').evaluate('node=>node.scrollWidth<=node.clientWidth')
+        expect(page.locator('#main-content')).to_be_visible()
+    assert not state.errors
+
+
+def test_pb9_side_switch_sparse_balance_and_disabled_reload(explorer_browser):
+    """Use current markets on side changes and keep Risk editable after a reload."""
+    state = explorer_browser
+    page = state.page
+    config = {"config_version": "v9.0.0", "bot": {"long": {"enabled": True}, "short": {"enabled": False}}}
+    settings = {"starting_balance": 100000, "start_date": "2021-04-01", "exchanges": ["binance"]}
+    requests = []
+
+    def markets(doc):
+        """Return different approved coins for the two active sides."""
+        coins = [coin for side, coin in (("long", "BTC"), ("short", "ETH")) if doc["bot"][side]["enabled"]]
+        return {"exchanges": ["binance"], "coins_by_exchange": {"binance": coins}, "effective_backtest": settings}
+
+    def snapshot(doc, coin):
+        """Emulate an editable calculation failure for a configuration with both sides off."""
+        available = bool(coin and coin in markets(doc)["coins_by_exchange"]["binance"])
+        result = _snapshot(doc)
+        result["market"]["coin"] = coin
+        result["market"]["engine_status"] = "Ready" if available else "PB9 snapshot unavailable"
+        result["ok"] = available
+        result["messages"] = [] if available else [{"level": "error", "text": "Enable Long or Short in Risk"}]
+        result["effective_backtest"] = settings
+        result["param_groups"] = [{"key": "risk", "fields": ["enabled", "risk.total_wallet_exposure_limit_ratio"]}]
+        result["param_field_meta"] = {"enabled": {"type": "bool", "path": "enabled"}}
+        result["sides"] = {side: {"params": {"risk": {"total_wallet_exposure_limit_ratio": 1}, **doc["bot"][side]}}
+                           for side in ("long", "short")}
+        return result
+
+    def calculate(route):
+        """Observe the posted selection and the opted-in editable fallback."""
+        payload = route.request.post_data_json
+        requests.append(payload)
+        route.fulfill(json=snapshot(payload["config"], payload["options"]["coin"]))
+
+    def send_markets(route):
+        """Delay one list while a newer parameter edit supersedes its request."""
+        if state.hold_markets:
+            state.pending_markets.append(route)
+            return
+        route.fulfill(json=markets(route.request.post_data_json["config"]))
+
+    state.bootstrap_status = 200
+    state.bootstrap_snapshot = snapshot(config, "BTC")
+    page.route("**/strategy-explorer-v9/markets", send_markets)
+    page.route("**/strategy-explorer-v9/snapshot", calculate)
+    page.goto("http://explorer.test/api/strategy-explorer-v9/main_page")
+    expect(page.locator("#balance-input")).to_have_value("100000")
+    expect(page.locator("#coin-select")).to_have_value("BTC")
+    ratio = page.locator("#long-tuning .param-slider")
+    assert ratio.evaluate("el=>el.step") == "0.001"
+    short = page.locator("#short-tuning .param-bool")
+    long = page.locator("#long-tuning .param-bool")
+    short.click()
+    page.wait_for_function("state.snapshot.config.bot.short.enabled")
+    state.hold_markets = True
+    long.click()
+    page.wait_for_function("state.marketsDirty && !!explorerRequests['/markets']")
+    assert len(state.pending_markets) == 1
+    page.evaluate("runSimulation('pb9_engine')")
+    assert not any(path.endswith("/simulate") for _, path in state.requests)
+    state.hold_markets = False
+    ratio.press("ArrowRight")
+    page.wait_for_function("state.snapshot.market.coin === 'ETH'")
+    assert requests[-1]["config"]["bot"]["long"]["risk"]["total_wallet_exposure_limit_ratio"] == 1.001
+    expect(page.locator("#coin-select")).to_have_value("ETH")
+    short.click()
+    expect(page.locator("#engine-chip")).to_have_text("PB9 snapshot unavailable")
+    page.reload()
+    expect(page.locator("#messages")).to_contain_text("Enable Long or Short in Risk")
+    long.click()
+    page.wait_for_function("state.snapshot.ok && state.snapshot.market.coin === 'BTC'")
+    assert all(r["editable_fallback"] and r["options"]["balance"] == 100000 for r in requests)
+    assert all("backtest" not in r["config"] for r in requests)
+    assert page.evaluate("selectedMovieFrameOptions('').balance") == 100000
+    assert not state.errors
+
+
+def test_pb9_qualified_market_survives_missing_candles_and_raw_edits(explorer_browser):
+    """A configured but empty first exchange must not replace the viable second venue."""
+    state = explorer_browser
+    page = state.page
+    coin = "bybit::BTC/USDT:USDT"
+    settings = {"exchanges": ["binance", "bybit"], "starting_balance": 100000, "start_date": "2021-04-01"}
+    config = {"config_version": "v9.0.0", "backtest": {"exchanges": settings["exchanges"]},
+              "bot": {"long": {"enabled": True, "universe": {"approved_coins": [coin]}}}}
+    state.bootstrap_status = 200
+    state.bootstrap_snapshot = {**_snapshot(config), "ok": False, "effective_backtest": settings,
+                                "market": {"exchange": "binance", "coin": "", "engine_status": "Missing candles"}}
+    payloads = []
+
+    def calculate(route):
+        """Record the exact selected venue and the post-edit defaults."""
+        payload = route.request.post_data_json
+        payloads.append(payload)
+        result = _snapshot(payload["config"])
+        result["market"].update(exchange="bybit", coin=coin)
+        route.fulfill(json=result)
+
+    page.route("**/strategy-explorer-v9/snapshot", calculate)
+    page.route("**/strategy-explorer-v9/markets", lambda route: route.fulfill(json={
+        "exchanges": settings["exchanges"], "coins_by_exchange": {"binance": [], "bybit": [coin]},
+        "effective_backtest": settings}))
+    page.goto("http://explorer.test/api/strategy-explorer-v9/main_page")
+    expect(page.locator("#exchange-select")).to_have_value("bybit")
+    expect(page.locator("#coin-select")).to_have_value(coin)
+    page.locator('[data-stage="raw"]').click()
+    config["bot"]["long"]["risk"] = {"max_positions": 3}
+    page.locator("#raw-config-json").fill(json.dumps(config))
+    expect(page.locator("#raw-config-status")).to_have_text("JSON valid. Snapshot updated.")
+    assert payloads[-1]["options"]["exchange"] == "bybit"
+    assert payloads[-1]["options"]["coin"] == coin
+    assert payloads[-1]["options"]["balance"] == 100000
+    assert payloads[-1]["config"] == config
+    assert not state.errors
+
+
+def _explorer_tool(page, tool, **arguments):
+    """Round-trip an actual page registration, including tab binding and evidence validation."""
+    from ai_strategy_explorer import action, bind, validate_receipt
+
+    context = page.evaluate("PBGuiAI.collectContext({include_controls:false})")
+    command = action(tool, bind(tool, arguments, context))["ui_action"]
+    result = page.evaluate("""async command => {
+        const event = new CustomEvent('pbgui:ai-ui-action', {cancelable:true, detail: command});
+        window.dispatchEvent(event);
+        if (!event.defaultPrevented) throw new Error('Unregistered Explorer command');
+        return await command.browser_completion;
+    }""", command)
+    return validate_receipt(result, command["payload"])
+
+
+@pytest.mark.parametrize("version", ["v7", "v8", "v9"])
+def test_ai_explorer_workflow(explorer_browser, version):
+    """Drive real controls and Plotly with bounded synthetic native/local results."""
+    test = explorer_browser
+    page = test.page
+    base = "http://explorer.test/api/strategy-explorer" + ("" if version == "v7" else "-" + version)
+    config = {"bot": {"long": {"n_positions": 2}, "short": {}}, "backtest": {"starting_balance": 1000}}
+    field = "n_positions"
+    if version == "v9":
+        field = "risk.n_positions"
+        config["bot"]["long"] = {"risk": {"n_positions": 2}}
+    history = []
+    start = 1617235200000
+    candles = [{"timestamp": f"2021-04-01T00:{i:02}:00Z", "timestamp_ms": start + 60000 * i,
+                "open": 90, "close": 92, "high": 94, "low": 89, "volume": 25} for i in range(12)]
+
+    def snapshot(doc):
+        """Expose one editable field and a visible order."""
+        result = _snapshot(doc)
+        result["param_groups"] = [{"key": "risk", "fields": [field]}]
+        result["candles"] = candles
+        result["sides"] = {"long": {"active": True, "params": doc["bot"]["long"],
+            "orders": {"entries": [{"price": 90, "qty": 1, "order_type": "entry_normal_long"}]}}}
+        return result
+
+    def simulate(route):
+        """Record posted configs to catch changes leaking from temporary variants."""
+        body = route.request.post_data_json
+        history.append(body["config"]["bot"]["long"])
+        route.fulfill(json={"ok": True, "mode": body["mode"], "candles": candles,
+            "metadata": {"start_timestamp_ms": start}, "events": {"long": [
+                {"timestamp_ms": start, "event": "entry", "wallet_balance": 1000},
+                {"timestamp_ms": start + 300000, "event": "close_normal_long", "wallet_balance": 950}]},
+            "equities": [{"timestamp": candles[i]["timestamp"], "strategy_equity": v}
+                         for i, v in [(0, 1000), (5, 900), (8, 1050)]] if version != "v7" else []})
+
+    def movie(route):
+        """Provide fresh data to the unmodified Plotly figure builder."""
+        opts = route.request.post_data_json["options"]
+        assert opts["start_date"] == "2021-04-01" and opts["start_time"] == "00:00"
+        frames = [{"index": i, "timestamp": item["timestamp"], "candle": item,
+                   "long": {"orders": {}, "summary": {}}, "short": {"orders": {}, "summary": {}}}
+                  for i, item in enumerate(candles[:10])]
+        route.fulfill(json={"ok": True, "frames": frames, "events": {}, "metadata": {}, "engine": opts["movie_engine"]})
+
+    test.bootstrap_status = 200
+    test.bootstrap_snapshot = snapshot(config)
+    page.route(base + "/snapshot", lambda route: route.fulfill(json=snapshot(route.request.post_data_json["config"])))
+    page.route(base + "/simulate", simulate)
+    page.route(base + "/compare", lambda route: route.fulfill(json={"ok": True,
+        "summary": {"coverage": {"partial": True}, "long": {"match": 3, "mismatch": 1}}}))
+    page.route(base + "/movie/frames", movie)
+    page.route(base + "/movie/export", lambda route: route.fulfill(body=b"synthetic", content_type="video/mp4"))
+    page.goto(base + "/main_page")
+    page.wait_for_function("state.markets && state.snapshotRevision === configRevision")
+    read = "inspect_strategy_explorer"
+    make = "strategy_explorer_movie"
+    assert _explorer_tool(page, read)["coin"] == "BTC"
+    assert _explorer_tool(page, read, view="parameters")["rows"][0]["parameter"] == field
+    assert _explorer_tool(page, read, view="orders")["rows"][0]["price"] == 90
+    assert _explorer_tool(page, read, view="candles")["high"] == 94
+    assert _explorer_tool(page, make, operation="export_mp4")["error"] == "no_movie"
+    assert _explorer_tool(page, "configure_strategy_explorer", coin="UNKNOWN")["error"] == "invalid_settings"
+    assert _explorer_tool(page, "configure_strategy_explorer", parameter=field, side="long", value=3)["value"] == 3
+    result = _explorer_tool(page, "simulate_strategy_explorer", parameter=field, side="long", candles=120,
+                            engine="local" if version == "v7" else "native", values=[1, 4])
+    assert result["simulation"]["drawdown_fraction"] == (0.05 if version == "v7" else 0.1)
+    assert [item.get("risk", item)["n_positions"] for item in history] == [3, 1, 4]
+    assert _explorer_tool(page, read, view="parameters")["rows"][0]["value"] == 3
+    assert _explorer_tool(page, read, view="fills")["rows"][1]["kind"] == "close"
+    if version != "v7":
+        page.evaluate("applyBacktestHandoff({provenance_available: true}, '')")
+    comparison = _explorer_tool(page, "compare_strategy_explorer", candles=120)
+    assert comparison["partial"] and comparison["long"]["match"] == 3
+    result = _explorer_tool(page, make, operation="generate", scene="largest_drawdown", frames=10, step_minutes=1)
+    assert result["focus_ms"] == start + 300000 and not result["partial"]
+    assert _explorer_tool(page, read, view="movie")["total"] == 10
+    assert _explorer_tool(page, make, operation="play")["playing"]
+    assert not _explorer_tool(page, make, operation="pause")["playing"]
+    exported = _explorer_tool(page, make, operation="export_mp4")
+    assert exported["download_ready"] and exported["bytes"] == 9
+    expect(page.locator("#movie-export-download")).to_be_visible()
+    page.evaluate("invalidateConfigRequests()")
+    assert _explorer_tool(page, read, view="fills")["error"] == "stale"
+    assert not test.errors
+
+
+def _show_movie_frame(page, frame):
+    """Show a known 420-frame movie with real Plotly controls and synthetic OHLCV."""
+    page.evaluate("""async frame => {
+        const frames = Array.from({length:420}, (_,i) => ({
+            timestamp:new Date(Date.UTC(2021,3,1,0,i)).toISOString(),
+            candle:{open:21,high:22,low:20,close:21+i%5/10},
+            long:{orders:{},summary:{}},short:{orders:{},summary:{}}
+        }));
+        document.getElementById('movie-step-select').value = '1';
+        applyMovieFrameResult({ok:true,engine:'pb9_engine',frames,metadata:{},events:{long:[
+            {timestamp:frames[380].timestamp, event:'entry', qty:2, price:21, pos_price:21,
+             pos_size:2, wallet_balance:1000, wallet_exposure:0.04}
+        ]}});
+        await state.moviePlotReady;
+        const plot = document.getElementById('movie-plot');
+        plot.scrollIntoView({block:'center'});
+        await Plotly.animate(plot, [String(frame)], {mode:'immediate',frame:{duration:0,redraw:false},transition:{duration:0}});
+    }""", frame)
+
+
+def test_movie_fullscreen_restores_axes_and_frame(explorer_browser):
+    """Resize the real Plotly animation with future candles beyond the visible frame."""
+    test = explorer_browser
+    test.bootstrap_status = 200
+    page = test.page
+    page.set_viewport_size({"width": 1787, "height": 940})
+    page.locator('.nav-group-btn[data-group="pbv9"]').click()
+    page.locator('.nav-item[data-page="v9_strategy_explorer"]').click()
+    page.wait_for_function("state.markets && state.markets.exchanges.length")
+    page.locator('[data-stage="movie"]').click()
+    _show_movie_frame(page, 385)
+    toggle = page.locator('#movie-plot .modebar-btn[data-title="Toggle Fullscreen"]')
+
+    def check_plot(fullscreen):
+        """Require the SVG and both clip boundaries to track their rendered host."""
+        page.wait_for_function("""() => {
+            const plot = document.getElementById('movie-plot');
+            if ((document.fullscreenElement === plot) !== FULL) return false;
+            const rect = selector => plot.querySelector(selector).getBoundingClientRect();
+            const svg = rect('svg.main-svg');
+            const padding = FULL ? 16 : 0;
+            const box = plot._fullLayout._size;
+            const clip = plot.querySelector('.plotclip rect');
+            const guard = getComputedStyle(plot.querySelector('.overplot')).clipPath;
+            return svg.width === plot.clientWidth - padding && svg.height === plot.clientHeight - padding
+              && Number(clip.getAttribute('width')) === box.w && Number(clip.getAttribute('height')) === box.h
+              && guard === 'inset(' + [box.t, box.r, box.b, box.l].join('px ') + 'px) view-box'
+              && rect('g.legend').top > rect('.annotation').bottom;
+        }""".replace("FULL", json.dumps(fullscreen)))
+        assert page.evaluate("currentMovieFrameIndex()") == 385
+        assert page.evaluate("document.querySelector('#movie-plot .slider-label').textContent") == "Frame: 386"
+        assert page.evaluate("document.querySelector('#movie-plot .annotation').textContent.startsWith('Frame: 386')")
+        assert page.evaluate("document.querySelector('#main-content').scrollWidth <= document.querySelector('#main-content').clientWidth")
+
+    check_plot(False)
+    toggle.click()
+    check_plot(True)
+    full_width = page.evaluate("document.getElementById('movie-plot')._fullLayout._size.w")
+    page.keyboard.press("Escape")
+    check_plot(False)
+    # Reproduce a stale animation clip independently of GPU timing. Frame 381
+    # must still paint while future frame 391 remains outside the visible plot.
+    assert page.evaluate("""fullWidth => {
+        const plot = document.getElementById('movie-plot');
+        const clip = plot.querySelector('.plotclip rect');
+        const width = clip.getAttribute('width');
+        const marks = plot.querySelectorAll('.boxlayer path.box');
+        function hit(index) {
+            const mark = marks[index];
+            mark.style.pointerEvents = 'all';
+            const rect = mark.getBoundingClientRect();
+            const visible = document.elementsFromPoint(rect.left + rect.width/2, rect.top + rect.height/2).includes(mark);
+            mark.style.removeProperty('pointer-events');
+            return visible;
+        }
+        clip.setAttribute('width', fullWidth);
+        try { return [hit(380), hit(390)]; }
+        finally { clip.setAttribute('width', width); }
+    }""", full_width) == [True, False]
+    for key in ("Home", "End"):
+        page.locator("#sidebar-resize").press(key)
+        check_plot(False)
+    for width in (720, 1240, 1787):
+        page.set_viewport_size({"width": width, "height": 940})
+        check_plot(False)
+    toggle.click()
+    check_plot(True)
+    toggle.click()
+    check_plot(False)
+    page.evaluate("stepMovieFrame(1)")
+    page.wait_for_function("currentMovieFrameIndex() === 386")
+    assert not test.errors
+
+
+def test_movie_playback_tracks_4k_fullscreen(explorer_browser):
+    """Two successive viewport changes must not leave a running movie clipped at the first size."""
+    test = explorer_browser
+    test.bootstrap_status = 200
+    page = test.page
+    normal = {"width": 2880, "height": 1260}
+    page.set_viewport_size(normal)
+    page.locator('.nav-group-btn[data-group="pbv9"]').click()
+    page.locator('.nav-item[data-page="v9_strategy_explorer"]').click()
+    page.wait_for_function("state.markets && state.markets.exchanges.length")
+    page.locator('[data-stage="movie"]').click()
+    _show_movie_frame(page, 170)
+    toggle = page.locator('#movie-plot .modebar-btn[data-title="Toggle Fullscreen"]')
+    buttons = page.locator('#movie-plot .updatemenu-button')
+    buttons.first.click()
+    page.wait_for_function("!moviePlaybackPaused && currentMovieFrameIndex() > 171")
+    for full, viewport in [(True, {"width": 3840, "height": 2120}), (False, normal)]:
+        toggle.click()
+        # Chrome first promotes the plot, then changes the viewport to the monitor size.
+        page.wait_for_function("full => !!document.fullscreenElement === full", full)
+        page.set_viewport_size(viewport)
+        page.wait_for_function("""() => {
+            const plot = document.getElementById('movie-plot');
+            return plot._fullLayout.width === plot.clientWidth - (document.fullscreenElement ? 16 : 0);
+        }""")
+        previous = page.evaluate("currentMovieFrameIndex()")
+        for _ in range(3):
+            page.wait_for_function("""last => {
+                const plot = document.getElementById('movie-plot');
+                return !plot._transitioning && !moviePlaybackPaused && currentMovieFrameIndex() > last;
+            }""", previous)
+            metrics = page.evaluate("""() => {
+                const plot = document.getElementById('movie-plot');
+                const svg = plot.querySelector('svg.main-svg').getBoundingClientRect();
+                const box = plot._fullLayout._size;
+                const clip = plot.querySelector('.plotclip rect');
+                const tick = plot.querySelector('.xtick text').getBoundingClientRect();
+                const frame = currentMovieFrameIndex();
+                const candle = plot.querySelectorAll('.boxlayer path.box')[frame].getBoundingClientRect();
+                return {frame, clipWidth: Number(clip.getAttribute('width')), width:box.w,
+                    clipHeight:Number(clip.getAttribute('height')), height:box.h,
+                    candleOffset:(candle.left+candle.right)/2 - svg.left - box.l - box.w,
+                    tickOffset:tick.top - svg.top - box.t - box.h};
+            }""")
+            assert metrics["width"] == metrics["clipWidth"]
+            assert metrics["height"] == metrics["clipHeight"]
+            assert abs(metrics["candleOffset"]) < 2
+            assert 0 <= metrics["tickOffset"] < 15
+            previous = metrics["frame"]
+    buttons.nth(3).click()
+    page.wait_for_function("moviePlaybackPaused")
+    assert not test.errors
+
+
+def _open_explorer(test, version):
+    """Open the real menu and wait until the synthetic market is ready."""
+    test.bootstrap_status = 200
+    page = test.page
+    page.locator(f'.nav-group-btn[data-group="pb{version}"]').click()
+    page.locator(f'.nav-item[data-page="{version}_strategy_explorer"]').click()
+    page.wait_for_function("state.markets && state.snapshotRevision === configRevision")
+    return page
+
+
+@pytest.mark.parametrize("version", ["v7", "v8", "v9"])
+def test_explorer_market_and_raw_edit_invalidate_results(explorer_browser, version):
+    """Keep market overrides, fills, Compare and pending JSON tied to the correct inputs."""
+    test = explorer_browser
+    page = test.page
+    base = "http://explorer.test/api/strategy-explorer" + ("" if version == "v7" else "-" + version)
+    requests = []
+
+    def snapshot(route):
+        """Reflect the selected market and price in the response."""
+        body = route.request.post_data_json
+        requests.append(body["options"])
+        result = _snapshot(body["config"])
+        result["market"].update(coin=body["options"]["coin"], reference_price=body["options"]["reference_price"])
+        route.fulfill(json=result)
+
+    page.route(base + "/markets", lambda r: r.fulfill(json={
+        "exchanges": ["binance"], "coins_by_exchange": {"binance": ["BTC", "ETH"]}}))
+    page.route(base + "/snapshot", snapshot)
+    page.route(base + "/simulate", lambda r: r.fulfill(json={
+        "ok": True, "events": {"long": [{"event": "BTC entry", "price": 123}] * 672}}))
+    page.route(base + "/compare", lambda r: r.fulfill(json={
+        "ok": True, "summary": {"long": {"match": 9876}}}))
+    _open_explorer(test, version)
+    assert page.evaluate("document.getElementById('compare-max-candles').validity.valid")
+    if version != "v7":
+        expect(page.locator("#btn-run-compare")).to_be_disabled()
+        page.evaluate("applyBacktestHandoff({compare_available: true}, '')")
+    else:
+        page.evaluate("""() => {
+          const input = document.getElementById('reference-price-input');
+          input.value = 123; input.dispatchEvent(new Event('change'));
+        }""")
+        page.wait_for_function("state.snapshot.market.reference_price === 123")
+    page.locator('[data-stage="exchange-state"]').click()
+    page.locator('#auto-exchange-params').click()
+    page.wait_for_function("state.snapshotRevision === configRevision")
+    page.evaluate("""() => {
+      const input = document.getElementById('ep-min-cost');
+      input.value = 7; input.dispatchEvent(new Event('change'));
+    }""")
+    page.wait_for_function("state.snapshotRevision === configRevision")
+    page.locator('[data-stage="movie"]').click()
+    page.locator('#movie-frames-input').fill('77')
+    page.reload()
+    page.wait_for_function("state.markets && state.snapshotRevision === configRevision")
+    expect(page.locator('[data-stage="movie"]')).to_have_class('sb-section active')
+    expect(page.locator('#movie-frames-input')).to_have_value("77")
+    assert requests[-1]["exchange_params"]["min_cost"] == 7
+    assert page.evaluate("!state.autoExchangeParams && state.exchangeParamOverrides.min_cost === 7")
+    page.evaluate("applyBacktestHandoff({compare_available: true}, '')")
+    page.locator('[data-stage="simulation"]').click()
+    page.locator('#btn-run-local-sim').click()
+    expect(page.locator('#sim-long')).to_contain_text("BTC entry")
+    page.locator('#sim-long button').nth(1).click()
+    expect(page.locator('#sim-long')).to_contain_text("501–672 of 672")
+    expect(page.locator('#sim-long tbody tr').first).to_contain_text("501")
+    page.locator('[data-stage="compare"]').click()
+    page.locator('#btn-run-compare').click()
+    page.wait_for_function("!!state.lastComparison")
+    page.locator('#coin-select').select_option('ETH')
+    page.wait_for_function("state.snapshot.market.coin === 'ETH'")
+    assert requests[-1]["exchange_params"] == {}
+    assert page.evaluate("""!state.lastComparison && !Object.keys(state.simulations).length &&
+        !document.getElementById('sim-long').textContent.includes('BTC entry') &&
+        !document.getElementById('compare-summary').textContent.includes('9876')""")
+    page.locator('[data-stage="raw"]').click()
+    page.locator('#raw-config-json').fill('{invalid')
+    expect(page.locator('#raw-config-status')).to_contain_text("Invalid JSON")
+    page.locator('[data-stage="simulation"]').click()
+    expect(page.locator('#config-validation')).to_be_visible()
+    for button in ("run-local-sim", "run-compare", "build-movie", "export-movie"):
+        expect(page.locator("#btn-" + button)).to_be_disabled()
+    assert not test.errors
+
+
+def test_movie_utc_and_result_handoff(explorer_browser):
+    """Unzoned PB7 candles and fills must align in Zurich in both seasons."""
+    page = _open_explorer(explorer_browser, "v7")
+    page.cdp.send("Emulation.setTimezoneOverride", {"timezoneId": "Europe/Zurich"})
+    page.locator('[data-stage="movie"]').click()
+    options = page.evaluate("""() => {
+      applyBacktestHandoff({fill_start:'2025-01-01T14:00:00',fill_end:'2025-01-02T01:40:00'}, '');
+      return selectedMovieFrameOptions('test');
+    }""")
+    assert options["start_time"] == "14:00"
+    assert options["frames"] * options["step_mins"] > 700
+    for month in ("01", "07"):
+        diff = page.evaluate("""async month => {
+          const frames = Array.from({length:10}, (_,i) => ({
+            timestamp:'2025-'+month+'-01T14:0'+i+':00', candle:{open:21,high:22,low:20,close:21},
+            long:{orders:{},summary:{}}, short:{orders:{},summary:{}}}));
+          const spec = buildMovieFigureSpec({frames,events:{long:[{timestamp:frames[5].timestamp,qty:1,price:21}]}},9);
+          const plot = await Plotly.newPlot('movie-plot',spec.data,spec.layout);
+          const ax = plot._fullLayout.xaxis;
+          return ax.d2l(spec.data[8].x[0])-ax.d2l(spec.data[0].x[5]);
+        }""", month)
+        assert abs(diff) <= 1000  # one-second jitter separates overlapping markers
+
+
+def test_movie_limits_export_and_pending_request_cleanup(explorer_browser):
+    """Reject impossible durations, remove stale downloads, cancel server work and reset pending UI."""
+    test = explorer_browser
+    page = _open_explorer(test, "v9")
+    page.locator('[data-stage="movie"]').click()
+    page.locator('#movie-step-select').select_option("240")
+    expect(page.locator('#btn-build-movie')).to_be_disabled()
+    expect(page.locator('#movie-validation')).to_contain_text("83")
+    page.locator('#movie-step-select').select_option("1")
+    page.locator('#movie-frames-input').fill("10")
+    base = "http://explorer.test/api/strategy-explorer-v9"
+    frames = [{"index": i + 1, "timestamp": f"2025-01-01T00:{i:02}:00Z",
+               "candle": {"open": 21, "high": 22, "low": 20, "close": 21}} for i in range(10)]
+    pending = []
+
+    def movie(route):
+        """Leave the second movie pending for an input change."""
+        if route.request.post_data_json["options"]["frames"] == 11:
+            pending.append(route)
+        else:
+            route.fulfill(json={"ok": True, "frames": frames, "events": {}})
+
+    page.route(base + "/movie/frames", movie)
+    page.route(base + "/movie/export", lambda r: r.fulfill(body=b"synthetic", content_type="video/mp4"))
+    page.locator('#btn-export-movie').click()
+    expect(page.locator('#movie-export-download')).to_be_visible()
+    page.locator('#movie-frames-input').fill("11")
+    assert page.evaluate("!lastMovieData && !lastMovieExportUrl && !document.querySelector('#movie-export-download').hasAttribute('href')")
+    page.locator('#btn-build-movie').click()
+    page.wait_for_function("!!movieProgressId")
+    progress = page.evaluate("movieProgressId")
+    page.locator('#movie-frames-input').fill("12")
+    page.wait_for_function("!movieProgressId && !movieAbortController")
+    expect(page.locator('#btn-build-movie')).to_be_enabled()
+    assert pending and ("POST", f"/api/strategy-explorer-v9/movie/progress/{progress}/cancel") in test.requests
+    page.evaluate("applyBacktestHandoff({compare_available:true}, '')")
+    page.route(base + "/compare", lambda r: pending.append(r))
+    page.locator('[data-stage="compare"]').click()
+    page.locator('#btn-run-compare').click()
+    page.wait_for_function("!!compareProgressId")
+    page.locator('#compare-mismatches-only').click()
+    expect(page.locator('#btn-run-compare')).to_be_enabled()
+    expect(page.locator('#compare-summary')).to_contain_text('Settings changed')
+    assert not page.locator('#compare-progress').is_visible()
+    assert not test.errors
+
+
+@pytest.mark.parametrize("version", ["v7", "v8", "v9"])
+def test_explorer_remaining_width(explorer_browser, version):
+    """All six stages fit the main view as the shared sidebar and window resize."""
+    page = _open_explorer(explorer_browser, version)
+    for width, key in [(1280, "Home"), (1280, "End"), (800, "End"), (720, None), (390, None)]:
+        page.set_viewport_size({"width": width, "height": 900})
+        if key:
+            page.locator("#sidebar-resize").press(key)
+        page.wait_for_timeout(200)
+        overflow = page.evaluate("""async () => {
+          const main = document.getElementById('main-content'), result = {};
+          for (const button of document.querySelectorAll('.sb-section[data-stage]')) {
+            button.click();
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            if (main.scrollWidth > main.clientWidth) result[button.dataset.stage] = main.scrollWidth-main.clientWidth;
+          }
+          return result;
+        }""")
+        assert not overflow, (width, key, overflow)
+    assert not explorer_browser.errors

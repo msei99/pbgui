@@ -1,19 +1,19 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<link rel="stylesheet" href="/app/css/ai_migration.css?v=2">
-<script src="/app/js/ai_migration.js?v=7"></script>
+<link rel="stylesheet" href="/app/css/ai_migration.css?v=3">
+<script src="/app/js/ai_migration.js?v=8"></script>
 <script src="/app/js/ohlcv_start_dates.js?v=4"></script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>PBGui — %%BACKTEST_LABEL%% Backtest</title>
 <script src="/app/plotly.min.js?v=1"></script>
 <link rel="stylesheet" href="/app/css/modals_shared.css?v=3">
-<script src="/app/js/backtest_shell.js?v=7"></script>
-<script src="/app/js/backtest_editor_adapter.js?v=24"></script>
-<script src="/app/js/backtest_v9_editor.js?v=27"></script>
+<script src="/app/js/backtest_shell.js?v=8"></script>
+<script src="/app/js/backtest_editor_adapter.js?v=25"></script>
+<script src="/app/js/backtest_v9_editor.js?v=30"></script>
 <script src="/app/js/backtest_live_compare.js?v=5"></script>
-<script src="/app/js/backtest_result_filters.js?v=4"></script>
+<script src="/app/js/backtest_result_filters.js?v=6"></script>
 <script src="/app/js/backtest_v9_migration.js?v=5" defer></script>
 <script src="/app/js/backtest_advanced_fields.js?v=2"></script>
   <link rel="stylesheet" href="/app/css/sidebar.css?v=6">
@@ -395,6 +395,7 @@ a:hover { text-decoration: underline; }
 .ms-option.in-other.selected { color: var(--accent); }
 
 /* Icon toggle buttons in results table */
+#results-list tr[data-path]:empty { height: var(--result-row-height, 31px); }
 .icon-btn { background: none; border: 1px solid transparent; border-radius: 4px; color: var(--text-dim);
             cursor: pointer; padding: 2px 5px; font-size: 15px; transition: all .15s; opacity: 0.5; line-height: 1; }
 .icon-btn:hover { opacity: 0.8; }
@@ -730,7 +731,7 @@ textarea.json-invalid:focus {
 </style>
 <link rel="stylesheet" href="/app/css/metadata_fields.css?v=2">
 <link rel="stylesheet" href="/app/css/backtest_shell.css?v=10">
-<link rel="stylesheet" href="/app/css/backtest_result_filters.css?v=2">
+<link rel="stylesheet" href="/app/css/backtest_result_filters.css?v=3">
 <link rel="stylesheet" href="/app/css/pb8_parameter_help.css?v=1">
 <script src="/app/js/date_overwrite.js?v=3"></script>
 <script defer src="/app/js/pb8_parameter_help.js?v=6"></script>
@@ -1111,7 +1112,7 @@ textarea.json-invalid:focus {
 <div id="data-tip-tooltip"></div>
 
 <script src="/app/js/editor_coin_filters.js?v=1"></script>
-<script src="/app/js/editor_shared.js?v=34"></script>
+<script src="/app/js/editor_shared.js?v=35"></script>
 <script src="/app/js/pb8_hsl_report.js?v=1"></script>
 <script src="/app/js/json_panel.js?v=1"></script>
 <script src="/app/js/optimize_preset_builder.js?v=8"></script>
@@ -1140,6 +1141,7 @@ var _lastQueueHash = '';       // JSON hash of last queue state (skip re-render 
 var results     = [];          // backtest results
 var RESULTS_PAGE_SIZE = 100;
 var _resultsLoadGeneration = 0;
+var _completedResultsGeneration = -1;
 var _resultsReadController = null;
 var _selectedResultPaths = new Set();
 var _resultsEmptyRetryTimer = null;
@@ -1637,8 +1639,8 @@ function connectWS() {
           });
           if (justCompleted) {
             loadConfigs();
-            results = [];
-            if (currentPanel === 'results') loadResults();
+            if (currentPanel === 'results') loadResults(undefined, {queueUpdate:true, keepVisible:true});
+            else results = [];
           }
         }
         _lastQueueHash = newHash;
@@ -1798,7 +1800,10 @@ function persistBacktestViewState() {
    ════════════════════════════════════════════════ */
 function selectPanel(id, opts) {
   opts = opts || {};
-  if (currentPanel !== id) rebacktestRequest++;
+  if (currentPanel !== id) {
+    rebacktestRequest++;
+    if (currentPanel === 'configs') editConfig.request?.abort();
+  }
   if (id !== 'optimize-preset' && currentPanel === 'optimize-preset') {
     window.PBGuiOptimizePresetBuilder.close(true);
     _backtestPresetState = null;
@@ -2130,18 +2135,37 @@ function sortFn(a, b) {
   return 0;
 }
 
-function editConfig(name) {
+async function loadBacktestEditor(path) {
   var generation = (editConfig.loadGeneration || 0) + 1;
   editConfig.loadGeneration = generation;
-  apiFetch('/configs/' + encodeURIComponent(name)).then(async function(data) {
-    if (generation !== editConfig.loadGeneration || currentPanel !== 'configs') return;
+  editConfig.request?.abort();
+  var request = new AbortController();
+  editConfig.request = request;
+  var done = window.PBGuiPending?.begin('Opening config…');
+  function current() {
+    return !request.signal.aborted && generation === editConfig.loadGeneration && currentPanel === 'configs';
+  }
+  try {
+    var data = await apiFetch(path, {signal: request.signal});
+    return current() ? data : null;
+  } catch (error) {
+    if (current()) throw error;
+    return null;
+  } finally {
+    if (editConfig.request === request) editConfig.request = null;
+    done?.();
+  }
+}
 
-    if (generation !== editConfig.loadGeneration || currentPanel !== 'configs') return;
+async function editConfig(name) {
+  try {
+    var data = await loadBacktestEditor('/configs/' + encodeURIComponent(name));
+    if (!data) return;
     if (backtestEditorAdapter.metadataDriven) window._nativeConfigRevision = data.revision || null;
-    editingConfig = data && data.name ? data.name : name;
+    editingConfig = data.name || name;
     markBacktestDraftSaved();
-    showConfigEditor(editingConfig, (data && data.config) || {}, null, (data && data.param_status) || {});
-  }).catch(function(e) { toast('Load failed: ' + e.message, 'err'); });
+    showConfigEditor(editingConfig, data.config || {}, null, data.param_status || {});
+  } catch (e) { toast('Load failed: ' + e.message, 'err'); }
 }
 
 function v8MigrationTargetName(parts) {
@@ -2404,6 +2428,7 @@ function goStrategyExplorer() {
   if (!ensureRawJsonValidForSave()) return;
   if (!ensureStructuredJsonFieldsValidForSave()) return;
   var explorerBase = strategyExplorerApiBase();
+  var done = window.PBGuiPending?.begin('Opening Strategy Explorer…');
   try {
     var cfg = collectConfig();
     var overridesPromise = backtestEditorAdapter.isV8 && typeof coinOvSnapshotAllFiles === 'function'
@@ -2419,21 +2444,27 @@ function goStrategyExplorer() {
           : { config: cfg })
       });
     }).then(function(res) {
-      if (!res.ok) throw new Error('HTTP ' + res.status);
+      if (!res.ok) return res.json().catch(function() { return {}; }).then(function(error) {
+        var detail = error && typeof error.detail === 'string' ? error.detail.trim() : '';
+        throw new Error(detail || ('HTTP ' + res.status));
+      });
       return res.json();
     }).then(function(data) {
       var url = explorerBase + '/main_page?draft_id=' + encodeURIComponent(data.draft_id || '');
       window.location.href = url;
+      if (done) window.PBGuiPending.untilNavigation(done);
     }).catch(function(e) {
       toast('Failed to open Strategy Explorer: ' + e.message, 'err');
+      done?.();
     });
   } catch (e) {
+    done?.();
     toast('Failed to prepare Strategy Explorer: ' + e.message, 'err');
   }
 }
 
 function strategyExplorerApiBase(version) {
-  if (String(version || backtestEditorAdapter.version).toLowerCase() === 'v9') throw new Error('Strategy Explorer is not available for PB9.');
+  if (String(version || backtestEditorAdapter.version).toLowerCase() === 'v9') return BASE_PREFIX + '/api/strategy-explorer-v9';
   var isV8 = version ? String(version).toLowerCase() === 'v8' : backtestEditorAdapter.isV8;
   return BASE_PREFIX + (isV8 ? '/api/strategy-explorer-v8' : '/api/strategy-explorer');
 }
@@ -2479,19 +2510,18 @@ function openLogPanel() {
 }
 
 async function newConfig() {
-  var loadGeneration = (editConfig.loadGeneration || 0) + 1;
-  editConfig.loadGeneration = loadGeneration;
   window._nativeMigrationReport = null;
   var tmpl = {};
   var tmplParamStatus = {};
   try {
-    var data = await apiFetch('/configs/new-config');
-    if (data && data.config) tmpl = data.config;
+    var data = await loadBacktestEditor('/configs/new-config');
+    if (!data) return;
+    if (data.config) tmpl = data.config;
     if (data && data.param_status) tmplParamStatus = data.param_status;
   } catch(e) {
     console.warn('newConfig: failed to fetch template, using empty defaults', e);
   }
-  if (currentPanel !== 'configs' || editConfig.loadGeneration !== loadGeneration) return;
+  if (currentPanel !== 'configs') return;
   if (backtestEditorAdapter.metadataDriven) window._nativeConfigRevision = null;
   editingConfig = '__new__';
   markBacktestDraftSaved();
@@ -2996,6 +3026,7 @@ async function loadLoopEvaluationResults(selection, filterName, options) {
       try{var saved=JSON.parse(sessionStorage.getItem('pbgui.loopEvaluationComparison')||'null');if(saved&&saved.key===selection.key&&saved.all===false&&Array.isArray(saved.paths)){chosen=saved.paths.filter(function(path){return typeof path==='string';});all=false;}}catch(_){}
     }
     _applyResultsData(matches,filterName);
+    _completedResultsGeneration = generation;
     if(selection.top){
       var availableNames=new Set(matches.map(function(item){return item.config_name;}));
       var ranked=jobs.filter(function(job){return availableNames.has(job.name)&&(job.ai_selected===true||(typeof job.evaluation_score==='number'&&Number.isFinite(job.evaluation_score)));});
@@ -6087,8 +6118,12 @@ function addConfigToQueue(name) {
 }
 
 function viewConfigResults(name) {
+  // Explicit Queue/Configs navigation must reveal the target even when the
+  // previous Results view showed only selected or liquidated rows.
+  _clearResultsFilters();
+  var version = document.getElementById('results-version-filter');
+  if (version && version.value !== 'both') version.value = backtestEditorAdapter.version;
   _pendingResultFilter = name;
-  document.getElementById('results-filter').value = '';
   var cfgSel = document.getElementById('results-config-filter');
   if (cfgSel && name) {
     var hasRequestedOption = Array.prototype.some.call(cfgSel.options, function(option) {
@@ -6114,6 +6149,7 @@ function viewConfigResults(name) {
     hideResultsCountLabel('results-count-label');
     selectPanel('results', { deferResultsLoad: true });
   }
+  if (backtestEditorAdapter.metadataDriven) window.PBGuiBacktestV9.rememberResults({searchOnly:true});
   loadResults(name, { keepVisible: hasCachedResults });
 }
 
@@ -6557,6 +6593,16 @@ function loadResults(filterName, loadOptions) {
     _resultsEmptyRetryTimer = null;
   }
   var resultsStarted=performance.now();
+  // A completed job replaces the active result read. Let the same Compare
+  // request follow that replacement, but never a navigation or filter change.
+  var compareRequest = loadOptions.compareRequest;
+  var pendingCompare = _resultsReadController?.compareRequest;
+  if (loadOptions.queueUpdate && pendingCompare && currentPanel === 'results' &&
+      pendingCompare.generation === _resultsLoadGeneration && !selectedFilter &&
+      pendingCompare.version === selectedResultsVersion()) {
+    compareRequest = pendingCompare;
+    loadOptions.skipCompareRestore = true;
+  }
   var loadGeneration = ++_resultsLoadGeneration;
   if(_resultsReadController)_resultsReadController.abort();
   var readController=new AbortController();_resultsReadController=readController;
@@ -6570,6 +6616,9 @@ function loadResults(filterName, loadOptions) {
     });
   }
   var retainedVisible = !!(loadOptions.keepVisible && results.length);
+  // Never replace clickable rows with a partial list during a background
+  // update. Compare also needs all versions before it can resolve the paths.
+  var waitForAllPages = !!compareRequest || (retainedVisible && loadOptions.queueUpdate);
   var configPicker = document.getElementById('results-config-filter');
   var lastConfigChoice = configPicker && configPicker.value;
   var displayedResultPage = false;
@@ -6580,7 +6629,10 @@ function loadResults(filterName, loadOptions) {
   });
   if (!loadOptions.emptyRetry && !loadOptions.keepVisible) {
     var initialList = document.getElementById('results-list');
-    if (initialList) initialList.innerHTML = '\x3Cdiv class="empty-state">Loading results…\x3C/div>';
+    if (initialList) {
+      initialList._resultContext?.dispose?.();
+      initialList.innerHTML = '\x3Cdiv class="empty-state">Loading results…\x3C/div>';
+    }
     hideResultsCountLabel('results-count-label');
   }
 
@@ -6589,12 +6641,12 @@ function loadResults(filterName, loadOptions) {
     var applied;
     if(paintNow) {
       // A user can choose a config while the remaining pages are in flight.
-      if (selectedVersion === 'v9' && configPicker && configPicker.value !== lastConfigChoice)
+      if ((selectedVersion === 'v9' || waitForAllPages) && configPicker && configPicker.value !== lastConfigChoice)
         selectedFilter = configPicker.value;
       applied=_applyResultsData(combined,selectedFilter);
       lastConfigChoice = configPicker && configPicker.value;
       displayedResultPage=true;
-    } else if (!retainedVisible || selectedVersion !== 'v9') {
+    } else if (!waitForAllPages && (!retainedVisible || selectedVersion !== 'v9')) {
       // Keep current data available to filters/actions without recreating a
       // growing multi-thousand-row table after every small network page.
       results=combined;applied=results;
@@ -6665,9 +6717,11 @@ function loadResults(filterName, loadOptions) {
         : progress[version].loaded;
       progress[version].hasMore = !!(pagination && pagination.has_more);
       // Keep an existing PB9 table and its selection intact until all pages arrive.
-      var paint = !progress[version].hasMore || (selectedVersion === 'v9'
-        ? offset === 0 && !retainedVisible
-        : offset === 0 || progress[version].loaded % 1000 === 0);
+      var paint = waitForAllPages
+        ? versions.every(function(v) { return !progress[v].hasMore; })
+        : !progress[version].hasMore || (selectedVersion === 'v9'
+          ? offset === 0 && !retainedVisible
+          : offset === 0 || progress[version].loaded % 1000 === 0);
       renderLoadedPages(paint);
       if (progress[version].hasMore) {
         var nextOffset = Number(pagination.next_offset);
@@ -6687,7 +6741,7 @@ function loadResults(filterName, loadOptions) {
     });
   }
 
-  return Promise.all(versions.map(function(version) {
+  var loading = Promise.all(versions.map(function(version) {
     return loadVersionPage(version, 0);
   })).then(function() {
     if (loadGeneration !== _resultsLoadGeneration) return results;
@@ -6708,6 +6762,7 @@ function loadResults(filterName, loadOptions) {
       }, retryDelay);
     } else {
       _resultsEmptyRetryCount = 0;
+      _completedResultsGeneration = loadGeneration;
     }
     return applied;
   }).catch(function(e) {
@@ -6727,6 +6782,12 @@ function loadResults(filterName, loadOptions) {
   }).finally(function(){
     if(_resultsReadController===readController)_resultsReadController=null;
   });
+  readController.loading = loading;
+  if (compareRequest) {
+    readController.compareRequest = compareRequest;
+    Object.assign(compareRequest, {loading:loading, generation:loadGeneration, version:selectedVersion});
+  }
+  return loading;
 }
 
 function refreshResults() { loadResults(); }
@@ -6864,6 +6925,7 @@ function hideResultsCountLabel(id) {
 /* ── Shared results table renderer (used by both Results tab and Archive panel) ── */
 function _renderResultsTableInto(el, data, chartsEl, rthFn, options) {
   if (!el) return;
+  el._resultContext?.dispose?.();
   options = options || {};
   data = Array.isArray(data) ? data : [];
   _activeResultsCtx = el._resultContext = { data: data, chartsEl: chartsEl };
@@ -6941,23 +7003,31 @@ function _renderResultsTableInto(el, data, chartsEl, rthFn, options) {
     '\x3Cth style="text-align:center">Actions\x3C/th>' +
     '\x3C/tr>\x3C/thead>\x3Ctbody>';
 
+  // Keep row identities for selection and group operations. Only build the
+  // expensive metric cells and action buttons near the visible part of large lists.
+  var windowed = el.id === 'results-list' && data.length > 500;
   function appendResultRow(r, i, grouped, hidden) {
     r = r || {};
-    var btName = r.display_name || (r.config_name + '/' + (r.exchange_dir || '') + '/' + r.result_name);
-    var coinsText = r.coins_text || (Array.isArray(r.coins) ? r.coins.join(', ') : '');
     var liqStyle = r.liquidated ? ' style="background:rgba(255,75,75,.10)"' : '';
-    var liqTitle = r.liquidated ? ' ⚠ liquidated' : '';
-    var convertAction = options.allowV8Convert && r.backtest_version === 'v7'
-      ? '\x3Cbutton class="icon-btn" onclick="convertResultToV8(' + i + ')" title="Convert this V7 result config to V8">V8\x3C/button>'
-      : '';
     var rowClasses = [];
     if (_selectedResultPaths.has(r.path)) rowClasses.push('selected');
     if (grouped) rowClasses.push('result-group-member');
     html += '\x3Ctr data-idx="' + i + '" data-path="' + escAttr(r.path) + '"' +
       (grouped ? ' data-result-group-key="' + escAttr(resultGroupKey(r)) + '"' : '') +
       (rowClasses.length ? ' class="' + rowClasses.join(' ') + '"' : '') +
-      (hidden ? ' hidden' : '') + liqStyle + '>' +
-      (showVersion && hasColumn('backtest_version') ? '\x3Ctd>PB' + esc((r.backtest_version || '').toUpperCase()) + '\x3C/td>' : '') +
+      (hidden ? ' hidden' : '') + liqStyle + '>';
+    if (!windowed || i < 48) html += resultCells(r, i);
+    html += '\x3C/tr>';
+  }
+
+  function resultCells(r, i) {
+    var btName = r.display_name || (r.config_name + '/' + (r.exchange_dir || '') + '/' + r.result_name);
+    var coinsText = r.coins_text || (Array.isArray(r.coins) ? r.coins.join(', ') : '');
+    var liqTitle = r.liquidated ? ' ⚠ liquidated' : '';
+    var convertAction = options.allowV8Convert && r.backtest_version === 'v7'
+      ? '\x3Cbutton class="icon-btn" onclick="convertResultToV8(' + i + ')" title="Convert this V7 result config to V8">V8\x3C/button>'
+      : '';
+    return (showVersion && hasColumn('backtest_version') ? '\x3Ctd>PB' + esc((r.backtest_version || '').toUpperCase()) + '\x3C/td>' : '') +
       '\x3Ctd title="' + escAttr(btName) + escAttr(liqTitle) + '" style="max-width:250px">' + (r.liquidated ? '\x3Cspan style="color:var(--red)" title="Liquidated">\u26a0\ufe0f\x3C/span> ' : '') + esc(btName) + '\x3C/td>' +
       (showStrategy && hasColumn('strategy') ? '\x3Ctd class="mono">' + esc(r.strategy || '-') + '\x3C/td>' : '') +
       (showCoins && hasColumn('coins_text') ? '\x3Ctd title="' + escAttr(coinsText) + '" style="max-width:140px">' + esc(coinsText) + '\x3C/td>' : '') +
@@ -6987,8 +7057,7 @@ function _renderResultsTableInto(el, data, chartsEl, rthFn, options) {
         convertAction +
         (r.backtest_version === 'v9' && r.comparison_reference ? '<button class="icon-btn" onclick="compareSourceResult(' + i + ')" title="Compare with PB8 source">↔8</button>' : '') +
         (backtestEditorAdapter.isV8 && r.backtest_version === 'v8' ? '<button class="icon-btn" data-migrate-pb9="result" data-result-index="' + i + '" title="Open as PB9 Backtest">V9</button>' : '') +
-      '\x3C/td>' +
-      '\x3C/tr>';
+      '\x3C/td>';
   }
 
   var renderedGroups = new Set();
@@ -7057,6 +7126,58 @@ function _renderResultsTableInto(el, data, chartsEl, rthFn, options) {
   });
   html += '\x3C/tbody>\x3C/table>';
   el.innerHTML = html;
+  if (windowed) mountResultRows(el, data, resultCells);
+}
+
+function mountResultRows(el, data, resultCells) {
+  const wrap = el.parentElement, context = el._resultContext;
+  const rows = Array.from(el.querySelectorAll('tbody tr[data-path]:not([hidden])'));
+  const sample = rows.find(row => row.cells.length);
+  const mounted = new Set();
+  function fill(row) {
+    if (row.cells.length) return;
+    const index = Number(row.dataset.idx);
+    row.innerHTML = resultCells(data[index], index);
+    mounted.add(row);
+  }
+  context.fill = fill;
+  function update() {
+    if (!wrap.clientHeight || !rows.length) return;
+    const rect = wrap.getBoundingClientRect();
+    const first = resultRowAtY(rows, rect.top - 640);
+    const last = resultRowAtY(rows, rect.bottom + 640);
+    const visible = new Set(rows.slice(first, last + 1));
+    mounted.forEach(row => {
+      if (visible.has(row) || row.contains(document.activeElement) || row.querySelector('.icon-btn.active')) return;
+      row.replaceChildren();
+      mounted.delete(row);
+    });
+    visible.forEach(fill);
+  }
+  function resize() {
+    const height = sample?.getBoundingClientRect().height;
+    if (height) el.style.setProperty('--result-row-height', height + 'px');
+    update();
+  }
+  const observer = new ResizeObserver(resize);
+  observer.observe(wrap);
+  if (sample) observer.observe(sample);
+  wrap.addEventListener('scroll', update, {passive:true});
+  context.dispose = function() {
+    observer.disconnect();
+    wrap.removeEventListener('scroll', update);
+  };
+  resize();
+}
+
+function resultRowAtY(rows, y) {
+  let low = 0, high = rows.length;
+  while (low < high) {
+    const mid = (low + high) >>> 1;
+    if (rows[mid].getBoundingClientRect().top <= y) low = mid + 1;
+    else high = mid;
+  }
+  return Math.max(0, low - 1);
 }
 
 function renderResults() {
@@ -7076,7 +7197,7 @@ function renderResults() {
       var hay = ((r.config_name || '') + ' ' + (r.result_name || '')).toLowerCase();
       return hay.indexOf(filter) >= 0;
     });
-    if (window.backtestResultFilters) filtered = window.backtestResultFilters.apply(filtered, !!(cfgFilter || filter));
+    if (window.backtestResultFilters) filtered = window.backtestResultFilters.apply(filtered, !!(cfgFilter || filter), resultItems);
     updateResultsCountLabel('results-count-label', filtered.length, resultItems.length);
 
     // Sort
@@ -7250,23 +7371,13 @@ function setResultRowSelection(row, selected) {
   function rowsOfRes() {
     return Array.from(document.querySelectorAll('#results-list .tbl tbody tr:not([hidden])'));
   }
-  function rowIdxAtY(rows, y) {
-    var idx = 0;
-    for (var i = 0; i < rows.length; i++) {
-      if (y >= rows[i].getBoundingClientRect().top) idx = i;
-    }
-    return idx;
-  }
   function applyRange(y) {
     var rows = rowsOfRes();
     var anchor = rows.indexOf(_rowDragStart.tr);
-    var cur = rowIdxAtY(rows, y);
+    if (anchor < 0) return;
+    var cur = resultRowAtY(rows, y);
     var lo = Math.min(anchor, cur), hi = Math.max(anchor, cur);
-    rows.forEach(function(r, i) {
-      if (i >= lo && i <= hi) {
-        setResultRowSelection(r, _rowDragMode === 'add');
-      }
-    });
+    for (var i = lo; i <= hi; i++) setResultRowSelection(rows[i], _rowDragMode === 'add');
   }
   document.addEventListener('mousedown', function(e) {
     if (e.button !== 0) return;
@@ -7302,6 +7413,7 @@ function setResultRowSelection(row, selected) {
     if(changedSelection) {
       updateVersionBoundResultActions();
       if(backtestEditorAdapter.metadataDriven)window.PBGuiBacktestV9.rememberResults();
+      window.backtestResultFilters?.selectionChanged();
     }
   });
 })();
@@ -7531,6 +7643,7 @@ function deselectAllResults() {
   document.querySelectorAll('#results-list .tbl tbody tr[data-path]').forEach(function(tr) { setResultRowSelection(tr, false); });
   updateVersionBoundResultActions();
   if(backtestEditorAdapter.metadataDriven)window.PBGuiBacktestV9.rememberResults();
+  window.backtestResultFilters?.selectionChanged();
 }
 
 function getSelectedResults() {
@@ -7541,10 +7654,19 @@ function getSelectedResults() {
 
 function setSelectedResults(paths) {
   _selectedResultPaths = new Set((paths || []).map(function(path) { return String(path || ''); }).filter(Boolean));
+  // Update each group once, even when thousands of members change together.
+  const groups = new Map();
   document.querySelectorAll('#results-list .tbl tbody tr[data-path]').forEach(function(tr) {
-    setResultRowSelection(tr, _selectedResultPaths.has(tr.dataset.path));
+    const selected = _selectedResultPaths.has(tr.dataset.path);
+    tr.classList.toggle('selected', selected);
+    const key = tr.dataset.resultGroupKey;
+    if (key) groups.set(key, selected && groups.get(key) !== false);
+  });
+  document.querySelectorAll('#results-list tr.result-group-row').forEach(function(row) {
+    row.classList.toggle('selected', groups.get(row.dataset.resultGroupKey) === true);
   });
   updateVersionBoundResultActions();
+  window.backtestResultFilters?.selectionChanged();
 }
 
 function selectAllArchiveResults() {
@@ -7959,8 +8081,20 @@ function toggleResultsSticky() {
 var _activeResultsCtx = { data: [], chartsEl: null };
 
 function toggleResultAction(btn) {
-  btn.classList.toggle('active');
-  onResultActionsChanged({table: btn.closest('#results-list, #archive-results-table, #legacy-results-table')});
+  const active = btn.classList.toggle('active');
+  const table = btn.closest('#results-list, #archive-results-table, #legacy-results-table');
+  onResultActionsChanged({table: table});
+  if (!active || table.id !== 'results-list') return;
+  const prefix = {view:'view-section-', analysis:'analysis-wrap-', config:'config-wrap-',
+    plot:'plot-section-', fills:'fills-section-'}[btn.dataset.action];
+  const section = document.getElementById(prefix + btn.dataset.idx);
+  if (!section) return;
+  const area = document.getElementById('results-scroll-area');
+  if (document.getElementById('panel-results').classList.contains('unpinned')) {
+    section.scrollIntoView({block:'start', inline:'nearest'});
+  } else {
+    area.scrollTop += section.getBoundingClientRect().top - area.getBoundingClientRect().top;
+  }
 }
 
 /* ── Plotly config factory: responsive + custom fullscreen modebar button ── */
@@ -9407,16 +9541,18 @@ function _resolveQueueComparePaths(selectedQueueItems) {
 function normalizeAIQueueCompareRequest(value) {
   var native = backtestEditorAdapter.version === 'v9';
   if ((!native && !backtestEditorAdapter.isV8) || !value || value.version !== (native ? 'v9' : 'v8') || !Array.isArray(value.filenames)) return null;
-  if (native && !/^pbgui:\/\/backtest\/v9\/[a-f0-9]{32}$/.test(value.source_resource || '')) return null;
+  var pareto = native && value.kind === 'pareto';
+  if (native && !pareto && !/^pbgui:\/\/backtest\/v9\/[a-f0-9]{32}$/.test(value.source_resource || '')) return null;
   var filenames = value.filenames.map(String).filter(function(filename) {
     return /^[A-Za-z0-9_.-]{1,128}$/.test(filename);
   });
   filenames = Array.from(new Set(filenames));
   var createdAt = Number(value.created_at || 0);
-  if (filenames.length < (native ? 1 : 2) || filenames.length > 1000 || !Number.isFinite(createdAt) || Date.now() - createdAt > 7 * 24 * 60 * 60 * 1000) return null;
+  if (filenames.length < (native && !pareto ? 1 : 2) || filenames.length > 1000 || !Number.isFinite(createdAt) || Date.now() - createdAt > 7 * 24 * 60 * 60 * 1000) return null;
   return {
     version: value.version,
-    source_resource: native ? value.source_resource : undefined,
+    kind: pareto ? 'pareto' : undefined,
+    source_resource: native && !pareto ? value.source_resource : undefined,
     proposal_id: String(value.proposal_id || ''),
     filenames: filenames,
     created_at: createdAt
@@ -9494,9 +9630,10 @@ function maybeOpenAIQueueCompare() {
   });
   if (!terminal) return;
   var completedItems = selectedItems.filter(function(item) { return item.status === 'complete'; });
-  if (completedItems.length < (native ? 1 : 2)) {
+  var withOriginal = native && request.kind !== 'pareto';
+  if (completedItems.length < (withOriginal ? 1 : 2)) {
     clearAIQueueCompareRequest();
-    toast(native ? 'No PB9 variants completed successfully.' : 'Fewer than 2 backtests completed successfully; Results Compare was not opened.', 'err');
+    toast(withOriginal ? 'No PB9 variants completed successfully.' : 'Fewer than 2 backtests completed successfully; Results Compare was not opened.', 'err');
     return;
   }
   aiQueueCompareOpening = true;
@@ -9515,8 +9652,12 @@ function maybeOpenAIQueueCompare() {
     if (native && currentPanel !== 'queue') { aiQueueCompareOpening = false; return; }
     var matched;
     if (native) {
-      var original = results.find(function(row) { return row.resource === request.source_resource; });
-      matched = {paths: original ? [original.path] : [], unmatched: original ? [] : ['original']};
+      matched = {paths: [], unmatched: []};
+      if (request.kind !== 'pareto') {
+        var original = results.find(function(row) { return row.resource === request.source_resource; });
+        if (original) matched.paths.push(original.path);
+        else matched.unmatched.push('original');
+      }
       completedItems.forEach(function(item) {
         var rows = results.filter(function(row) {
           return row.config_name === item.name && String(row.path).split(/[\\/]/).includes(item.filename);
@@ -9607,6 +9748,7 @@ async function openSourceComparison(path) {
     var visible=new URL(window.location.href).searchParams.get('result_compare')==='1';
     window.PBGuiBacktestV9.rememberComparison(selected,visible,'both');
     _applyResultsData(pair,'');
+    _completedResultsGeneration = mine;
     if(visible)await _compareResultPaths(selected,pair,document.getElementById('compare-chart-area'),'compare-chart-div',current);
   } catch(error) {
     if(!current() || error.name==='AbortError')return;
@@ -10489,11 +10631,7 @@ function strategyExplorerFromResult() {
   var selectedResult = results.find(function(result) { return result.path === path; }) || {
     backtest_version: backtestEditorAdapter.version
   };
-  if (String(selectedResult.backtest_version).toLowerCase() === 'v9') {
-    toast('Strategy Explorer is not available for PB9.', 'err');
-    return;
-  }
-  var selectedIsV8 = String(selectedResult.backtest_version || '').toLowerCase() === 'v8';
+  var selectedIsNative = ['v8', 'v9'].includes(String(selectedResult.backtest_version || backtestEditorAdapter.version).toLowerCase());
   var explorerBase = strategyExplorerApiBase(selectedResult.backtest_version);
   toast('Opening Strategy Explorer…', 'ok');
   resultApiFetch(selectedResult, '/results/config?path=' + encodeURIComponent(path)).then(function(cfg) {
@@ -10501,18 +10639,21 @@ function strategyExplorerFromResult() {
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(selectedIsV8 ? {
+      body: JSON.stringify(selectedIsNative ? {
         config: cfg,
         result_path: path,
         provenance: { kind: 'backtest_result' }
       } : { config: cfg })
     });
   }).then(function(res) {
-    if (!res.ok) throw new Error('HTTP ' + res.status);
+    if (!res.ok) return res.json().catch(function() { return {}; }).then(function(error) {
+      var detail = error && typeof error.detail === 'string' ? error.detail.trim() : '';
+      throw new Error(detail || ('HTTP ' + res.status));
+    });
     return res.json();
   }).then(function(data) {
     var url = explorerBase + '/main_page?draft_id=' + encodeURIComponent(data.draft_id || '');
-    if (!selectedIsV8) url += '&result_path=' + encodeURIComponent(path);
+    if (!selectedIsNative) url += '&result_path=' + encodeURIComponent(path);
     window.location.href = url;
   }).catch(function(e) {
     toast('Failed to open Strategy Explorer: ' + e.message, 'err');
@@ -10529,7 +10670,7 @@ function goBalanceCalculatorFromResult() {
 
   toast('Loading\u2026', 'ok');
   apiFetch('/results/config?path=' + encodeURIComponent(path)).then(function(cfg) {
-    openBalanceCalculatorWithConfig(cfg, defaultExchange);
+    return openBalanceCalculatorWithConfig(cfg, defaultExchange);
   }).catch(function(e) { toast('Failed to load config: ' + e.message, 'err'); });
 }
 
@@ -10547,7 +10688,7 @@ function goBalanceCalculatorFromArchive() {
 
   toast('Loading\u2026', 'ok');
   archiveResultApiFetch(path, '/results/config?path=' + encodeURIComponent(path)).then(function(cfg) {
-    openBalanceCalculatorWithConfig(cfg, defaultExchange || getConfigDefaultExchange(cfg));
+    return openBalanceCalculatorWithConfig(cfg, defaultExchange || getConfigDefaultExchange(cfg));
   }).catch(function(e) { toast('Failed to load config: ' + e.message, 'err'); });
 }
 
@@ -12151,7 +12292,11 @@ backtestShell = window.PBGuiBacktestShell.upgradeLegacy({
     'selectPanel:archive': function() { selectPanel('archive'); },
     'selectPanel:legacy': function() { selectPanel('legacy'); },
     filterConfigs: renderConfigs,
-    filterResults: changeResultsConfigFilter,
+    filterResults: function() {
+      renderResults();
+      if (backtestEditorAdapter.metadataDriven) window.PBGuiBacktestV9.rememberResults({searchOnly:true});
+    },
+    changeResultsConfigFilter: changeResultsConfigFilter,
     changeResultsVersion: function() { changeResultsVersion(); }
   }
 });
@@ -12160,6 +12305,8 @@ initializeLoopEvaluationControls();
 document.getElementById('results-version-filter').value = backtestEditorAdapter.version;
 backtestEditorAdapter.configureUi();
 window.backtestResultFilters = window.PBGuiResultFilters.create(document.getElementById('results-advanced-filters'), {
+  selection: function() { return _selectedResultPaths; },
+  persistSelection: !backtestEditorAdapter.metadataDriven,
   key: BACKTEST_VIEW_STATE_KEY + ':numeric_time_filters:v1:' + JSON.stringify(
     ['result_loop', 'result_evaluation', 'result_selection', 'compare_source'].map(function(key) {
       return (new URL(location.href).searchParams.get(key) || '').slice(0, 128);
@@ -12189,7 +12336,7 @@ window.backtestResultFilters = window.PBGuiResultFilters.create(document.getElem
     document.getElementById('results-config-filter').value = '';
     _pendingResultFilter = '';
     var url = new URL(location.href); url.searchParams.delete('result_filter'); history.replaceState(null, '', url);
-    if (backtestEditorAdapter.metadataDriven) window.PBGuiBacktestV9.rememberResults(true);
+    if (backtestEditorAdapter.metadataDriven) window.PBGuiBacktestV9.rememberResults({allowEmpty:true});
     if (hadConfigFilter) loadResults('', {keepVisible: true}).catch(function(error) {
       console.error('Could not reset the result config filter:', error);
     });
@@ -12258,10 +12405,15 @@ async function openAIBacktestCompare(action) {
   _clearResultsFilters();
   selectPanel('results', { deferResultsLoad: true });
   toast('Loading selected results for Compare…', 'info');
-  const loading = loadResults('', {skipCompareRestore:true});
-  const generation = typeof _resultsLoadGeneration === 'number' ? _resultsLoadGeneration : null;
-  await loading;
-  if (generation !== null && (generation !== _resultsLoadGeneration || currentPanel !== 'results'))
+  const request = {};
+  request.loading = loadResults('', {skipCompareRestore:true, compareRequest:request});
+  request.generation = typeof _resultsLoadGeneration === 'number' ? _resultsLoadGeneration : null;
+  let loading;
+  do {
+    loading = request.loading;
+    await loading;
+  } while (request.loading !== loading);
+  if (request.generation !== null && (request.generation !== _resultsLoadGeneration || currentPanel !== 'results'))
     throw Error('Results changed while opening Compare.');
   var paths = selectors.map(function(selector) {
     var matches = results.filter(function(result) { return aiBacktestSelectorMatches(result, selector, selector.backtest_version || version); });
@@ -12301,12 +12453,19 @@ window.addEventListener('pbgui:ai-backtest-compare-request', function(event) {
 });
 function aiResultFilterReceipt() {
   if (currentPanel !== 'results' || !window.backtestResultFilters) return undefined;
-  var count = document.getElementById('results-count-label');
+  const rows = document.getElementById('results-list')._resultContext?.data || [];
+  const selected = new Set(getSelectedResults());
+  let liquidated = 0, selectedLiquidated = 0;
+  for (const row of rows) {
+    if (row.liquidated !== true) continue;
+    liquidated++;
+    if (selected.has(row.path)) selectedLiquidated++;
+  }
   return {
     state: window.backtestResultFilters.getState(),
-    matched: (window._filteredResults || []).length,
+    matched: rows.length, selected: selected.size, liquidated, selected_liquidated: selectedLiquidated,
     loaded: resultsForSelectedVersion(results).length,
-    loading: !!_resultsReadController || !!(count && /^Loaded |^Loading/.test(count.textContent)) || /^Loading/.test(document.getElementById('results-list').textContent),
+    loading: !!_resultsReadController || _completedResultsGeneration !== _resultsLoadGeneration,
     error: (document.querySelector('#results-advanced-filters .result-filter-error') || {}).textContent || '',
     config: ((document.getElementById('results-config-filter') || {}).value || '').slice(0,128),
     name: ((document.getElementById('results-filter') || {}).value || '').slice(0,128),
@@ -12356,11 +12515,44 @@ window.PBGUI_AI_PAGE_CONTEXT = function () {
     })
   };
 };
-window.PBGUI_AI_PAGE_ACTIONS = ['set_result_filters', 'read_result_filters'].map(function(action) {
+async function selectLiquidatedResults() {
+  const generation = _resultsLoadGeneration;
+  const previous = Array.from(_selectedResultPaths);
+  const scope = () => JSON.stringify([selectedResultsVersion(), document.getElementById('results-config-filter').value,
+    document.getElementById('results-filter').value, window.backtestResultFilters.getState()]);
+  const originalScope = scope();
+  // Complete with the current receipt even on cancellation. Otherwise the drawer
+  // would replay the stale selection on its next poll.
+  if (_resultsReadController?.loading) {
+    try { await _resultsReadController.loading; }
+    catch (error) {
+      console.warn('Liquidation selection stopped during result loading', error);
+      return;
+    }
+  }
+  const receipt = aiResultFilterReceipt();
+  if (!receipt || receipt.loading || receipt.error || generation !== _resultsLoadGeneration ||
+      scope() !== originalScope || previous.length !== _selectedResultPaths.size ||
+      previous.some(path => !_selectedResultPaths.has(path))) {
+    toast('Results are incomplete or changed. Selection was not applied.', 'warn');
+    return;
+  }
+  const table = document.getElementById('results-list');
+  const rows = table._resultContext?.data;
+  if (!rows || rows.length !== table.querySelectorAll('tr[data-path]').length) {
+    throw new Error('The Results table is unavailable.');
+  }
+  const paths = rows.filter(row => row.liquidated === true).map(row => row.path);
+  setSelectedResults(paths);
+  if (backtestEditorAdapter.metadataDriven) window.PBGuiBacktestV9.rememberResults({allowEmpty:true});
+  toast('Selected ' + paths.length + ' liquidated backtest results.', 'ok');
+}
+
+window.PBGUI_AI_PAGE_ACTIONS = ['set_result_filters', 'read_result_filters', 'select_liquidated_results'].map(function(action) {
   return {id:action, entity_kind:'backtest_results', run:function(name, entity, payload) {
     if (currentPanel !== 'results' || !window.backtestResultFilters || name !== 'results') throw new Error('Open Backtest Results first.');
+    if (action === 'select_liquidated_results') return selectLiquidatedResults();
     if (action === 'set_result_filters') window.backtestResultFilters.setState(JSON.parse(payload.value));
-    renderResults();
     return aiResultFilterReceipt();
   }};
 }).concat([{

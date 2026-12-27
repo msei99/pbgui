@@ -335,8 +335,12 @@ class ClaudeRuntime:
                         deadline.reschedule(min(loop.time() + CHAT_IDLE_TIMEOUT, hard_deadline))
                     if kind == "tool":
                         tool_count += 1
-                        if tool_count > 64 or not handler or not isinstance(event.get("id"), str):
-                            raise ClaudeCodeError("Claude requested an unavailable PBGui capability")
+                        if tool_count > 64:
+                            raise ClaudeCodeError("Claude reached the limit of 64 tool calls for this request.")
+                        if not handler:
+                            raise ClaudeCodeError("PBGui tools are unavailable for this Claude request.")
+                        if not isinstance(event.get("id"), str):
+                            raise ClaudeCodeError("Claude returned an invalid tool request ID.")
                         output = await handler(event.get("name"), event.get("arguments"), event['id']) if handler_with_id else await handler(event.get("name"), event.get("arguments"))
                         process.stdin.write((json.dumps({"type": "tool_result", "id": event["id"], "result": output}, allow_nan=False) + "\n").encode())
                         await process.stdin.drain()

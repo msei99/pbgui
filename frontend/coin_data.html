@@ -569,7 +569,11 @@
     }
 
     .details-card {
-      display: none;
+      /* Keep the fixed card in the layout tree so opening it doesn't lay out
+         the large symbol table again during synchronous content fitting. */
+      display: flex;
+      visibility: hidden;
+      pointer-events: none;
       position: fixed;
       top: 50%;
       left: 50%;
@@ -590,7 +594,7 @@
       backdrop-filter: blur(12px);
     }
 
-    .details-card.visible { display: flex; }
+    .details-card.visible { visibility: visible; pointer-events: auto; }
 
     .details-head {
       display: flex;
@@ -1666,7 +1670,7 @@
     </div>
   </div>
 
-  <script src="/app/js/editor_shared.js?v=34"></script>
+  <script src="/app/js/editor_shared.js?v=35"></script>
   <script>
     var API_BASE = "%%API_BASE%%";
     var PBGUI_VERSION = "%%VERSION%%";

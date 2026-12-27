@@ -27,7 +27,7 @@
 <script src="/app/js/floating_window.js?v=1"></script>
 <link rel="stylesheet" href="/app/css/ai_loop_templates.css?v=6">
 <script src="/app/js/ai_loop_windows.js?v=1"></script>
-<script src="/app/js/ai_loop_templates.js?v=25"></script>
+<script src="/app/js/ai_loop_templates.js?v=26"></script>
 <script src="/app/js/pb8_loop_instructions.js?v=2"></script>
 <script src="/app/js/loop_gpu_replacement.js?v=1"></script>
 <script src="/app/js/pb8_loop_optimizer.js?v=124"></script>
@@ -2896,7 +2896,7 @@ input.cloud-invalid, select.cloud-invalid { border-color:#ef4444 !important; out
 <div id="data-tip-tooltip"></div>
 
 <script src="/app/js/editor_coin_filters.js?v=1"></script>
-<script src="/app/js/editor_shared.js?v=34"></script>
+<script src="/app/js/editor_shared.js?v=35"></script>
 <script src="/app/js/date_overwrite.js?v=3"></script>
 <link rel="stylesheet" href="/app/css/scenario_visual_editor.css?v=9">
 <script src="/app/js/scenario_visual_editor.js?v=25"></script>
@@ -12328,7 +12328,10 @@ function setPanel(panel, vastView) {
   if (panel === 'vast' && ['offers','rental','hosts','performance','account'].includes(vastView)) state.vastView = vastView;
   if (panel === 'settings') loadSettings();
   el('settings-modal').classList.toggle('open', panel === 'settings');
-  if (state.panel !== panel) state.navigationSeq += 1;
+  if (state.panel !== panel) {
+    state.navigationSeq += 1;
+    state.editorRequest?.abort();
+  }
   state.panel = panel;
   scheduleOptimizeConfigs(true);
   Object.keys(PANEL_META).forEach(function(name) {
@@ -12392,8 +12395,9 @@ function renderQueueMaybeDeferred() {
 }
 
 function pruneSelectionSet(setName, existingKeys) {
+  var existing = new Set(existingKeys);
   state[setName] = new Set(Array.from(state[setName]).filter(function(key) {
-    return existingKeys.indexOf(key) >= 0;
+    return existing.has(key);
   }));
 }
 
@@ -12500,18 +12504,26 @@ function initRowSelection(tbodyId, setName, attrName, afterChange, onDoubleClick
   }
 }
 
+function syncBulkRows(tbodyId, attribute, selected) {
+  el(tbodyId).querySelectorAll('tr[' + attribute + ']').forEach(function(row) {
+    row.classList.toggle('selected', selected.has(row.getAttribute(attribute)));
+  });
+}
+
 function selectAllConfigs() {
   filterConfigs().forEach(function(cfg) {
     state.selectedConfigs.add(cfg.name);
   });
-  renderConfigs();
+  syncBulkRows('configs-tbody', 'data-name', state.selectedConfigs);
+  updateConfigSelectionUi();
 }
 
 function deselectAllConfigs() {
   filterConfigs().forEach(function(cfg) {
     state.selectedConfigs.delete(cfg.name);
   });
-  renderConfigs();
+  syncBulkRows('configs-tbody', 'data-name', state.selectedConfigs);
+  updateConfigSelectionUi();
 }
 
 function selectAllQueue() {
@@ -12519,7 +12531,8 @@ function selectAllQueue() {
   queueItems.forEach(function(item) {
     state.selectedQueue.add(item.filename);
   });
-  renderQueue();
+  syncBulkRows('queue-tbody', 'data-filename', state.selectedQueue);
+  updateQueueSelectionUi();
 }
 
 function deselectAllQueue() {
@@ -12527,35 +12540,40 @@ function deselectAllQueue() {
   queueItems.forEach(function(item) {
     state.selectedQueue.delete(item.filename);
   });
-  renderQueue();
+  syncBulkRows('queue-tbody', 'data-filename', state.selectedQueue);
+  updateQueueSelectionUi();
 }
 
 function selectAllResults() {
   filterResults().forEach(function(result) {
     state.selectedResults.add(result.path);
   });
-  renderResults();
+  syncBulkRows('results-tbody', 'data-path', state.selectedResults);
+  updateResultSelectionUi();
 }
 
 function deselectAllResults() {
   filterResults().forEach(function(result) {
     state.selectedResults.delete(result.path);
   });
-  renderResults();
+  syncBulkRows('results-tbody', 'data-path', state.selectedResults);
+  updateResultSelectionUi();
 }
 
 function selectAllParetos() {
   state.paretos.forEach(function(item) {
     state.selectedParetos.add(item.path);
   });
-  renderParetos();
+  syncBulkRows('paretos-tbody', 'data-path', state.selectedParetos);
+  updateParetoSelectionUi();
 }
 
 function deselectAllParetos() {
   state.paretos.forEach(function(item) {
     state.selectedParetos.delete(item.path);
   });
-  renderParetos();
+  syncBulkRows('paretos-tbody', 'data-path', state.selectedParetos);
+  updateParetoSelectionUi();
 }
 
 function renderEmpty(tbodyId, cols, message, actionText, actionId) {
@@ -12640,7 +12658,6 @@ function renderConfigs() {
 }
 
 function updateConfigSelectionUi(filteredConfigs) {
-  var configs = filteredConfigs || filterConfigs();
   if (state.configsLoadedOnce) pruneSelectionSet('selectedConfigs', state.configs.map(function(cfg) { return cfg.name; }));
   persistConfigNavigation();
   var selectedCount = state.selectedConfigs.size;
@@ -13196,7 +13213,6 @@ function renderResults() {
 }
 
 function updateResultSelectionUi(filteredResults) {
-  var results = filteredResults || filterResults();
   pruneSelectionSet('selectedResults', state.results.map(function(result) { return result.path; }));
   var selectedCount = state.selectedResults.size;
   var selected = selectedCount === 1 ? syncSelectedResultFromSelection() : null;
@@ -13458,8 +13474,27 @@ function openEditorWithConfig(configOrPayload, name, sourceName) {
 }
 
 
+// All editor entry points share one owner, including queue and result drafts.
+async function loadOptimizeEditor(path, base) {
+  state.editorRequest?.abort();
+  var request = new AbortController();
+  state.editorRequest = request;
+  var done = window.PBGuiPending?.begin('Opening config…');
+  try {
+    var data = await apiFetch(path, {signal: request.signal}, base);
+    return request.signal.aborted ? null : data;
+  } catch (error) {
+    if (request.signal.aborted) return null;
+    throw error;
+  } finally {
+    if (state.editorRequest === request) state.editorRequest = null;
+    done?.();
+  }
+}
+
 async function openNewConfig() {
-  var data = await apiFetch('/configs/new-config');
+  var data = await loadOptimizeEditor('/configs/new-config');
+  if (!data) return false;
   state.editorMigrationReport = null;
   openEditorWithConfig(data, '', '');
   var iterations = el('opted-iters');
@@ -13472,15 +13507,13 @@ async function openNewConfig() {
 }
 
 async function openConfigEditor(name, options) {
-  var generation = (openConfigEditor.loadGeneration || 0) + 1;
-  openConfigEditor.loadGeneration = generation;
   var cloudJobId = options && options.cloudJobId || '';
   if (cloudJobId && !/^[0-9a-f]{32}$/.test(cloudJobId)) throw new Error('Invalid cloud optimizer job');
   var data = cloudJobId
-    ? await apiFetch('/jobs/' + cloudJobId + '/config', null,
+    ? await loadOptimizeEditor('/jobs/' + cloudJobId + '/config',
         API_BASE.replace(/\/optimize-v[89]$/, optimizeEditorAdapter.isV9 ? '/vast-v9' : '/vast'))
-    : await apiFetch('/configs/' + encodeURIComponent(name));
-  if (generation !== openConfigEditor.loadGeneration) return;
+    : await loadOptimizeEditor('/configs/' + encodeURIComponent(name));
+  if (!data) return false;
   if (options && options.execution === 'vast') {
     data = deepClone(data);
     var config = data.config && typeof data.config === 'object' ? data.config : data;
@@ -13814,7 +13847,7 @@ async function importArchiveOptimizeConfigDraft() {
     }
     var localName = normalizeOptimizeImportName((imported || {}).name) || suggestedName;
     closeAllModals();
-    await openConfigEditor(localName);
+    if (await openConfigEditor(localName) === false) return;
     setPageEditorStatus('Imported archived config as local Optimize config "' + localName + '".', 'ok');
     toast('Archived config imported as ' + localName + ' and opened.', 'ok');
   } catch (error) {
@@ -13915,7 +13948,7 @@ async function openConfigFromQueueChoice(name) {
   var configName = String(name || '').trim();
   if (!configName) return;
   closeAllModals();
-  await openConfigEditor(configName);
+  if (await openConfigEditor(configName) === false) return;
   setPageEditorStatus('Opened matching config. Save or queue it again to refresh the old queue entry.', 'ok');
 }
 
@@ -13942,7 +13975,7 @@ async function repairQueueItemFromQueueChoice(name) {
     return;
   }
   if (intent === 'edit') {
-    await openConfigEditor(configName);
+    if (await openConfigEditor(configName) === false) return;
     setPageEditorStatus('Queue item updated to matching config and now keeps the repaired path.', 'ok');
     return;
   }
@@ -13951,7 +13984,8 @@ async function repairQueueItemFromQueueChoice(name) {
 
 async function openQueueConfigEditor(filename) {
   try {
-    var data = await apiFetch('/queue/' + encodeURIComponent(filename) + '/config');
+    var data = await loadOptimizeEditor('/queue/' + encodeURIComponent(filename) + '/config');
+    if (!data) return false;
     var configName = data && data.name ? String(data.name) : '';
     openEditorWithConfig(data, configName, configName);
     state.editorQueueFilename = String(filename || '');
@@ -13976,14 +14010,15 @@ async function refreshOpenedQueueSnapshot(filename, name) {
 }
 
 async function openResultConfig(path, suggestedName) {
-  var config = await apiFetch(optimizeEditorAdapter.resultConfigPath(path));
+  var config = await loadOptimizeEditor(optimizeEditorAdapter.resultConfigPath(path));
+  if (!config) return false;
   openEditorWithConfig(config, suggestedName || '', '');
 }
 
 async function openSeededOptimizeFromResult(resultPath, seedPath, suggestedName, statusMessage) {
-  var resultPayload = normalizeOptimizeEditorPayload(
-    await apiFetch(optimizeEditorAdapter.resultConfigPath(resultPath))
-  );
+  var data = await loadOptimizeEditor(optimizeEditorAdapter.resultConfigPath(resultPath));
+  if (!data) return false;
+  var resultPayload = normalizeOptimizeEditorPayload(data);
   var draft = extractConfigSections(resultPayload.config);
   applyOptimizeSeedConfig(draft, 'path', seedPath);
   openEditorWithConfig({
@@ -16305,7 +16340,7 @@ async function handleOpenConfigParam() {
     else {
       // Always check current existence/access on the server before restoring a
       // named draft. The existing tab-local store still rejects secret fields.
-      await openConfigEditor(configName, cloudJobId ? {cloudJobId:cloudJobId, execution:'vast', returnPanel:'queue'} : null);
+      if (await openConfigEditor(configName, cloudJobId ? {cloudJobId:cloudJobId, execution:'vast', returnPanel:'queue'} : null) === false) return;
       if (cloudJobId) configName = state.editorSourceName;
       if (recovery && recovery.source_name === configName && recovery.config
           && (recovery.cloud_job_id || '') === cloudJobId

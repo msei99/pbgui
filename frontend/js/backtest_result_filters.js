@@ -6,13 +6,25 @@
     'final_equity', 'balance_equity_diff', 'twe_long', 'twe_short', 'pos_long', 'pos_short'];
   var OPERATORS = ['>', '>=', '<', '<='];
   var PERIODS = ['all', '24h', '2d', '7d', 'custom'];
+  var SHOW = ['all', 'selected', 'liquidated'];
   var SCOPES = ['all', 'training', 'holdout', 'full', 'other'];
 
-  function empty() { return {metrics: [], period: 'all', from: '', to: '', scope: 'all'}; }
+  function coinName(value) {
+    return typeof value === 'string' ? value.trim().toUpperCase() : '';
+  }
+  function validCoin(value) {
+    return /^[\p{L}\p{N}._:@$+\-]{1,64}$/u.test(coinName(value));
+  }
+  function validCoins(value) {
+    return Array.isArray(value) && value.length <= 32 && value.every(validCoin);
+  }
+  function empty() { return {coins: [], metrics: [], period: 'all', from: '', to: '', scope: 'all', show: 'all'}; }
   function normalize(raw) {
     raw = raw && typeof raw === 'object' ? raw : {};
     var result = empty();
+    if (validCoins(raw.coins)) result.coins = Array.from(new Set(raw.coins.map(coinName)));
     if (PERIODS.includes(raw.period)) result.period = raw.period;
+    if (SHOW.includes(raw.show)) result.show = raw.show;
     if (SCOPES.includes(raw.scope)) result.scope = raw.scope;
     ['from', 'to'].forEach(function (key) {
       if (typeof raw[key] === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw[key])) result[key] = raw[key];
@@ -31,7 +43,9 @@
   }
   function patchState(state, patch) {
     if (!patch || typeof patch !== 'object' || Array.isArray(patch) ||
-        Object.keys(patch).some(function (key) { return !['metrics', 'period', 'from', 'to', 'scope'].includes(key); })) throw new Error('Invalid result filters.');
+        Object.keys(patch).some(function (key) { return !['metrics', 'period', 'from', 'to', 'scope', 'show', 'coins'].includes(key); })) throw new Error('Invalid result filters.');
+    if ('coins' in patch && !validCoins(patch.coins)) throw new Error('Use a list of up to 32 valid coin names.');
+    if ('show' in patch && !SHOW.includes(patch.show)) throw new Error('Invalid result display filter.');
     if ('period' in patch && !PERIODS.includes(patch.period) || 'scope' in patch && !SCOPES.includes(patch.scope)) throw new Error('Invalid result filter choice.');
     ['from', 'to'].forEach(function (key) {
       if (key in patch && (typeof patch[key] !== 'string' || patch[key] !== '' && !Number.isFinite(day(patch[key])))) throw new Error('Enter valid result dates.');
@@ -73,8 +87,9 @@
     if (/(?:^|\/)combined(?:\/|$)/.test(text)) return 'full';
     return 'other';
   }
-  function filter(rows, raw, now) {
+  function filter(rows, raw, now, selectedPaths) {
     var state = normalize(raw), error = '', lower = -Infinity, upper = Infinity;
+    var coins = new Set(state.coins);
     var rules = state.metrics.filter(function (rule) { return rule.value.trim() !== ''; });
     if (rules.some(function (rule) { return !Number.isFinite(number(rule.value)); })) error = 'Enter a valid numeric threshold.';
     if (state.period === 'custom') {
@@ -88,6 +103,9 @@
     }
     if (error) return {rows: [], error: error};
     return {error: '', rows: rows.filter(function (row) {
+      if (coins.size && (!Array.isArray(row.coins) || !row.coins.some(coin => coins.has(coin) || coins.has(coinName(coin))))) return false;
+      if (state.show === 'selected' && !selectedPaths?.has(row.path)) return false;
+      if (state.show === 'liquidated' && row.liquidated !== true) return false;
       if (state.scope !== 'all' && scope(row) !== state.scope) return false;
       if (lower !== -Infinity || upper !== Infinity) {
         var time = stamp(row.modified);
@@ -102,8 +120,21 @@
   }
   function create(host, options) {
     var state = empty(), timer = null, listeners = new AbortController();
-    try { state = normalize(JSON.parse(sessionStorage.getItem(options.key) || 'null')); } catch (_) {}
-    function save() { try { sessionStorage.setItem(options.key, JSON.stringify(state)); } catch (_) {} }
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(options.key) || 'null');
+      state = normalize(saved);
+      if (options.persistSelection && state.show === 'selected' && Array.isArray(saved.selectedPaths)) {
+        const paths = options.selection();
+        saved.selectedPaths.forEach(path => { if (typeof path === 'string') paths.add(path); });
+      }
+    } catch (_) {}
+    function save() {
+      // PB9 already stores the selection in its Results view. Keep PB7/8 row
+      // identities local to this tab, separate from the AI filter receipt.
+      const saved = options.persistSelection && state.show === 'selected'
+        ? {...state, selectedPaths:Array.from(options.selection())} : state;
+      try { sessionStorage.setItem(options.key, JSON.stringify(saved)); } catch (_) {}
+    }
     function element(tag, text, className) {
       var node = document.createElement(tag);
       if (text) node.textContent = text;
@@ -131,6 +162,61 @@
     var fromControl = control('From', from), toControl = control('To', to);
     var scopeSelect = select('Result scope', [['all', 'All types'], ['training', 'Training windows'], ['holdout', 'Holdout'], ['full', 'Combined / full range'], ['other', 'Other']], state.scope);
     scopeSelect.id = 'results-scope-filter';
+    var show = select('Show', [['all', 'All results'], ['selected', 'Selected only'], ['liquidated', 'Liquidated only']], state.show);
+    show.id = 'results-show-filter';
+    var coinWrap = element('div', '', 'ms-wrap');
+    coinWrap.id = 'results-coins-filter';
+    var coinInput = element('input', '', 'ms-input');
+    coinInput.autocomplete = 'off';
+    coinInput.setAttribute('aria-label', 'Coins');
+    coinInput.title = 'Match any selected coin exactly, ignoring case';
+    var coinMenu = element('div', '', 'ms-dropdown');
+    coinWrap.append(coinInput, coinMenu);
+    var picker = window.PBGuiEditorShared.createMultiselectController({
+      controllerName: 'result-filters', coinIds: {[coinWrap.id]: true},
+      onAfterRender: function (id, selection) {
+        if (!validCoins(selection.selected)) {
+          picker.setValues(id, state.coins, {silent:true});
+          error.textContent = 'Select up to 32 coins.';
+          return;
+        }
+        state.coins = selection.selected.slice();
+        changed();
+      }
+    });
+    // Index only distinct identifiers, on demand. Name and metric filters
+    // must not hide available choices or rebuild the open menu on each click.
+    var coinRows = [], indexedRows = null;
+    function refreshCoins() {
+      if (indexedRows && indexedRows.length === coinRows.length &&
+          indexedRows.every((row, index) => row === coinRows[index])) return false;
+      var names = new Set();
+      coinRows.forEach(function (row) {
+        if (Array.isArray(row.coins)) row.coins.forEach(coin => names.add(coin));
+      });
+      var available = new Set(Array.from(names).filter(validCoin).map(coinName));
+      picker.rebuild(coinWrap.id, Array.from(available).sort(), state.coins, {silent:true});
+      indexedRows = coinRows;
+      return true;
+    }
+    function syncCoins() {
+      coinInput.value = '';
+      picker.setValues(coinWrap.id, state.coins, {silent:true});
+      if (document.activeElement === coinInput) picker.showDropdown(coinWrap.id, '');
+    }
+    coinInput.addEventListener('focus', refreshCoins);
+    coinInput.addEventListener('keydown', function (event) {
+      if (event.key !== 'Enter' || coinMenu.querySelector('.highlighted')) return;
+      // Enter must never turn a partial name into a different coin. Arrow
+      // navigation and explicit suggestion clicks still use the shared picker.
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      var exact = coinName(coinInput.value);
+      if (!exact || !picker.state[coinWrap.id].options.includes(exact)) return;
+      if (!state.coins.includes(exact)) picker.setValues(coinWrap.id, state.coins.concat(exact));
+      coinInput.value = '';
+      picker.showDropdown(coinWrap.id, '');
+    });
     var resetButton = element('button', 'Reset filters', 'act-btn');
     resetButton.id = 'results-reset-filters'; resetButton.type = 'button';
     var toggle = element('button', 'Filters', 'act-btn result-filter-toggle');
@@ -144,12 +230,13 @@
     more.setAttribute('aria-controls', panel.id);
     var close = element('button', 'Close', 'act-btn'); close.type = 'button';
     close.id = 'results-filters-close';
-    toolbar.append(control('Result time', period), control('Scope', scopeSelect), fromControl, toControl);
+    toolbar.append(control('Result time', period), control('Scope', scopeSelect), control('Show', show), control('Coins', coinWrap), fromControl, toControl);
     var metricRows = element('div', '', 'result-filter-rules');
     var add = element('button', 'Add metric filter', 'act-btn'); add.type = 'button'; add.id = 'results-add-metric-filter';
     var error = element('span', '', 'result-filter-error'); error.setAttribute('role', 'status');
     panel.append(toolbar, metricRows, close);
     host.replaceChildren(toggle, chips, resetButton, panel, error);
+    picker.rebuild(coinWrap.id, [], state.coins, {silent:true});
     function expand(open, focus) {
       panel.hidden = !open;
       toggle.setAttribute('aria-expanded', String(open));
@@ -192,6 +279,7 @@
     var observer = new ResizeObserver(fitChips);
     observer.observe(chips);
     function drawChips() {
+      coinInput.placeholder = state.coins.length ? 'Add coin…' : 'All coins';
       var items = [];
       function chip(label, remove) {
         var button = element('button', label, 'act-btn result-filter-chip');
@@ -212,6 +300,15 @@
       if (state.scope !== 'all') {
         chip(scopeSelect.selectedOptions[0].text, function () { state.scope = scopeSelect.value = 'all'; });
       }
+      if (state.show !== 'all') {
+        chip(show.selectedOptions[0].text, function () { state.show = show.value = 'all'; });
+      }
+      state.coins.forEach(function (coin) {
+        chip('Coin ' + coin, function () {
+          state.coins = state.coins.filter(value => value !== coin);
+          syncCoins();
+        });
+      });
       var labels = new Map(definitions().map(function (item) { return [item.key, item.label]; }));
       state.metrics.forEach(function (rule, index) {
         if (!rule.value.trim()) return;
@@ -265,6 +362,7 @@
     period.addEventListener('change', function () { state.period = period.value; datesVisibility(); stopTimer(); startTimer(); changed(); });
     from.addEventListener('change', function () { state.from = from.value; changed(); });
     to.addEventListener('change', function () { state.to = to.value; changed(); });
+    show.addEventListener('change', function () { state.show = show.value; changed(); });
     scopeSelect.addEventListener('change', function () { state.scope = scopeSelect.value; changed(); });
     add.addEventListener('click', function () {
       var available = definitions().filter(function (item) { return item.visible; });
@@ -274,7 +372,7 @@
       metricRows.querySelector('[data-rule="' + (state.metrics.length - 1) + '"] select').focus();
     });
     function reset(notify) {
-      state = empty(); period.value = scopeSelect.value = 'all'; from.value = to.value = '';
+      state = empty(); syncCoins(); period.value = scopeSelect.value = show.value = 'all'; from.value = to.value = '';
       stopTimer();
       datesVisibility(); drawRules(); drawChips(); save(); error.textContent = '';
       resetButton.hidden = true;
@@ -299,14 +397,25 @@
       setState: function (patch) {
         var next = patchState(state, patch);
         state = next;
-        period.value = state.period; scopeSelect.value = state.scope;
+        if ('coins' in patch) syncCoins();
+        period.value = state.period; scopeSelect.value = state.scope; show.value = state.show;
         from.value = state.from; to.value = state.to;
         stopTimer(); datesVisibility(); drawRules(); startTimer(); changed();
       },
-      apply: function (rows, baseActive) {
-        resetButton.hidden = !(baseActive || state.metrics.length || state.period !== 'all' || state.scope !== 'all' || state.from || state.to);
+      selectionChanged: function () {
+        if (state.show !== 'selected') return;
+        if (options.persistSelection) save();
+        options.changed();
+      },
+      apply: function (rows, baseActive, versionRows) {
+        coinRows = versionRows || rows;
+        if (document.activeElement !== coinInput) indexedRows = null;
+        else if (coinMenu.classList.contains('open') && refreshCoins()) {
+          picker.showDropdown(coinWrap.id, coinInput.value);
+        }
+        resetButton.hidden = !(baseActive || state.coins.length || state.metrics.length || state.period !== 'all' || state.scope !== 'all' || state.show !== 'all' || state.from || state.to);
         metricRows.querySelectorAll('.result-metric-key').forEach(function (node, index) { metricOptions(node, state.metrics[index].metric); });
-        var result = filter(rows, state);
+        var result = filter(rows, state, undefined, options.selection?.());
         if (Array.from(metricRows.querySelectorAll('input')).some(function (node) { return node.validity.badInput; })) {
           result = {rows: [], error: 'Enter a valid numeric threshold.'};
         }
@@ -317,5 +426,5 @@
       destroy: function () { stopTimer(); observer.disconnect(); listeners.abort(); host.replaceChildren(); }
     };
   }
-  window.PBGuiResultFilters = {create: create, filter: filter, scope: scope};
+  window.PBGuiResultFilters = {create: create, filter: filter, scope: scope, validCoins: validCoins};
 })();

@@ -1,7 +1,8 @@
-"""PBGui-side client for isolated Passivbot V8 Strategy Explorer operations."""
+"""PBGui-side client for isolated Passivbot V8/V9 Strategy Explorer operations."""
 
 from __future__ import annotations
 
+from contextvars import ContextVar
 import copy
 from dataclasses import dataclass, field
 import json
@@ -19,6 +20,55 @@ from pb8_config import PB8ConfigurationError, PB8RuntimeBusyError, _runtime_fing
 from logging_helpers import human_log as _log
 
 SERVICE = "StrategyExplorer"
+# Set only by the PB9 router dependency. FastAPI propagates this into its sync workers.
+native9 = ContextVar("strategy_explorer_native9", default=False)
+
+
+def _native9_command(request: dict) -> tuple[list[str], str, dict]:
+    """Bind an isolated worker to the inspected PB9 slot under the master runtime lease."""
+    from api.v9_instances import _paths
+    from pb9_runtime import inspect_pb9_runtime
+    from pb9_backtest_runtime import launch_environment, require_runtime_available
+
+    paths = _paths()
+    status = inspect_pb9_runtime(paths["pb9dir"], paths["pb9venv"],
+                                 {k: v for k, v in paths.items() if not k.startswith("pb9")})
+    try:
+        require_runtime_available(PBGDIR)
+    except RuntimeError as exc:
+        raise PB8StrategyExplorerUnavailableError("PB9 installation is incomplete") from exc
+    if not status.get("detected"):
+        raise PB8StrategyExplorerUnavailableError("The separate PB9 runtime is not detected")
+    request.update(pb9_dir=status["pb9dir"], config_schema=status["config_schema"],
+                   package_version=status["package_version"])
+    if request["operation"] == "capabilities" and "config" not in request:
+        source = Path(PBGDIR) / "data" / "ohlcv"
+        if source.is_dir() and not source.is_symlink():
+            request["default_source"] = str(source)
+    from pb9_strategy_explorer_helper import _coin_id, approved_by_side
+    from api.editor_market_data import exact_market_catalog
+    documents = (request.get("config"), request.get("compare_config"))
+    for document in (() if request["operation"] == "capabilities" else documents):
+        if not isinstance(document, dict):
+            continue
+        try:
+            approvals = approved_by_side(document)
+            exchanges = document.get("backtest", {}).get("exchanges", request.get("default_exchanges", []))
+        except (AttributeError, TypeError) as exc:
+            raise PB8StrategyExplorerError("Invalid PB9 market selection") from exc
+        if any("ALL" in coins for coins in approvals.values()):
+            if not isinstance(exchanges, list) or len(exchanges) > 16:
+                raise PB8StrategyExplorerError("Invalid PB9 exchange selection")
+            for exchange in exchanges:
+                rows = exact_market_catalog(PBGDIR, [exchange])["catalog"]
+                request.setdefault("catalog", {})[exchange] = sorted({_coin_id(row["coin"]) for row in rows})
+                request.setdefault("market_ids", {})[exchange] = {
+                    row["config_id"]: _coin_id(row["coin"]) for row in rows
+                }
+    python = str(status["pb9venv"])
+    helper = Path(__file__).with_name("pb9_strategy_explorer_helper.py").resolve()
+    return [python, "-I", "-B", str(helper)], str(status["pb9dir"]), {"env": launch_environment(python)}
+
 
 
 class PB8StrategyExplorerError(RuntimeError):
@@ -197,7 +247,7 @@ def _acquire_helper_slot(operation: str, op_id: str, lifecycle: int) -> None:
             return
         remaining = deadline - time.monotonic()
         if remaining <= 0:
-            raise PB8StrategyExplorerBusyError("Two PB8 Strategy Explorer operations are already running; retry shortly")
+            raise PB8StrategyExplorerBusyError("Two native Strategy Explorer operations are already running; retry shortly")
         # Cancellation/shutdown are rechecked after each bounded wait.
         time.sleep(min(_WAIT_INTERVAL_SECONDS, remaining))
 
@@ -226,6 +276,26 @@ def _call_helper(
         raise PB8StrategyExplorerError(f"Strategy Explorer request is not valid JSON: {_detail(exc)}") from exc
     if len(request_bytes) > _MAX_REQUEST_BYTES:
         raise PB8StrategyExplorerError("Strategy Explorer request exceeds the 2 MiB limit")
+    if native9.get() and operation != "capabilities":
+        # Resolve a missing venue list before acquiring a slot or runtime lease.
+        # The child needs the local catalog only for an explicit 'all' universe.
+        from pb9_strategy_explorer_helper import approved_by_side
+        for document in (request.get("config"), request.get("compare_config")):
+            if not isinstance(document, dict):
+                continue
+            backtest = document.get("backtest", {})
+            if not isinstance(backtest, dict):
+                raise PB8StrategyExplorerError("Invalid PB9 backtest settings")
+            if "exchanges" in backtest:
+                continue
+            try:
+                approvals = approved_by_side(document)
+            except (AttributeError, TypeError) as exc:
+                raise PB8StrategyExplorerError("Invalid PB9 market selection") from exc
+            if any("ALL" in coins for coins in approvals.values()):
+                defaults = capabilities(document)["strategy"]["effective_backtest"]
+                request["default_exchanges"] = defaults["exchanges"]
+                break
     if not _admitted and not _ADMISSION_SLOTS.acquire(blocking=False):
         raise PB8StrategyExplorerBusyError("Strategy Explorer request limit reached; retry shortly")
 
@@ -250,11 +320,15 @@ def _call_helper(
             lease = acquire_master_runtime_lock(Path(PBGDIR))
         except MasterUpdateBusyError as exc:
             raise PB8StrategyExplorerBusyError(
-                "PB8 is being installed or updated. Retry when the update finishes."
+                "Passivbot is being installed or updated. Retry when the update finishes."
             ) from exc
-        status = _runtime()
-        helper = Path(__file__).resolve().with_name("pb8_strategy_explorer_helper.py")
-        request["pb8_dir"] = str(status["pb8dir"])
+        if native9.get():
+            command, cwd, process_options = _native9_command(request)
+        else:
+            status = _runtime()
+            helper = Path(__file__).resolve().with_name("pb8_strategy_explorer_helper.py")
+            request["pb8_dir"] = str(status["pb8dir"])
+            command, cwd, process_options = [str(status["pb8venv"]), str(helper)], str(status["pb8dir"]), {}
         request_bytes = json.dumps(request, separators=(",", ":"), allow_nan=False).encode("utf-8")
         if len(request_bytes) > _MAX_REQUEST_BYTES:
             raise PB8StrategyExplorerError("Strategy Explorer request exceeds the 2 MiB limit")
@@ -262,15 +336,14 @@ def _call_helper(
             _check_operation(op_id, lifecycle)
         try:
             proc = subprocess.Popen(
-                [str(status["pb8venv"]), str(helper)],
-                cwd=str(status["pb8dir"]),
+                command, cwd=cwd, **process_options,
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 shell=False,
             )
         except OSError as exc:
-            raise PB8StrategyExplorerError(f"Could not start PB8 Strategy Explorer helper: {_detail(exc)}") from exc
+            raise PB8StrategyExplorerError(f"Could not start native Strategy Explorer helper: {_detail(exc)}") from exc
         with _PROCESS_LOCK:
             _check_operation(op_id, lifecycle)
             _PROCESSES[op_id] = proc
@@ -278,7 +351,7 @@ def _call_helper(
             stdout, stderr = proc.communicate(input=request_bytes, timeout=timeout_value)
         except subprocess.TimeoutExpired as exc:
             raise PB8StrategyExplorerError(
-                f"PB8 Strategy Explorer {operation} timed out after {timeout_value:g} seconds"
+                f"Native Strategy Explorer {operation} timed out after {timeout_value:g} seconds"
             ) from exc
         except (OSError, ValueError):
             # Shutdown may close a pipe while communicate is returning. Preserve
@@ -289,20 +362,24 @@ def _call_helper(
         with _PROCESS_LOCK:
             _check_operation(op_id, lifecycle)
         if len(stdout or b"") > _MAX_RESPONSE_BYTES:
-            raise PB8StrategyExplorerError("PB8 Strategy Explorer response exceeds the 32 MiB limit")
+            raise PB8StrategyExplorerError("Native Strategy Explorer response exceeds the 32 MiB limit")
         try:
             response = json.loads((stdout or b"").decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            if native9.get():
+                raise PB8StrategyExplorerError("Invalid PB9 Strategy Explorer response") from exc
             diagnostic = _detail((stderr or stdout or b"empty helper response").decode("utf-8", errors="replace"))
             raise PB8StrategyExplorerError(f"Invalid PB8 Strategy Explorer response: {diagnostic}") from exc
         if not isinstance(response, dict):
-            raise PB8StrategyExplorerError("PB8 Strategy Explorer helper returned a non-object response")
+            raise PB8StrategyExplorerError("Native Strategy Explorer helper returned a non-object response")
         if proc.returncode != 0 or not response.get("ok"):
+            if native9.get():
+                raise PB8StrategyExplorerError(_detail(response.get("detail")) or "PB9 Strategy Explorer operation failed")
             diagnostic = _detail(response.get("detail") or (stderr or b"").decode("utf-8", errors="replace"))
             raise PB8StrategyExplorerError(diagnostic or "PB8 Strategy Explorer operation failed")
         result = response.get("result")
         if not isinstance(result, dict):
-            raise PB8StrategyExplorerError("PB8 Strategy Explorer helper returned no result")
+            raise PB8StrategyExplorerError("Native Strategy Explorer helper returned no result")
         return result
     finally:
         try:
@@ -347,7 +424,7 @@ def _capabilities_fingerprint() -> tuple:
 def capabilities(config: dict | None = None, *, operation_id: str | None = None) -> dict[str, Any]:
     """Cache only default capabilities, sharing one bounded cold calculation."""
     global _CAPABILITIES_CACHE, _CAPABILITIES_FLIGHT
-    if config is not None or operation_id is not None:
+    if native9.get() or config is not None or operation_id is not None:
         payload = {"config": config} if isinstance(config, dict) else {}
         return _call_helper("capabilities", payload, operation_id=operation_id, timeout=60)
 

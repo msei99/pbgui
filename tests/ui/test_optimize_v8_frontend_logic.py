@@ -2133,7 +2133,7 @@ def test_saving_a_queue_opened_config_refreshes_that_queue_snapshot() -> None:
     page = (ROOT / "frontend" / "v7_optimize.html").read_text(encoding="utf-8")
     functions = "\n\n".join(
         _page_function(page, name)
-        for name in ("openQueueConfigEditor", "refreshOpenedQueueSnapshot")
+        for name in ("loadOptimizeEditor", "openQueueConfigEditor", "refreshOpenedQueueSnapshot")
     )
     save_source = _page_function(page, "saveEditor")
     script = textwrap.dedent(

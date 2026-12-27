@@ -92,8 +92,9 @@ def test_jev_preview_is_exact_owner_bound_one_time_and_read_only(tmp_path: Path)
             await service.start_turn(other, conversation_id, message, jev_preview_id=token)
         assert token in service.jev_previews
         captured = []
-        async def fake_detached(conversation, clean_message, turn_id, internal, approved_payload):
+        async def fake_detached(conversation, clean_message, turn_id, internal, approved_payload, job_watch_key):
             """Capture the exact task payload without contacting a provider."""
+            assert job_watch_key is None
             captured.append(approved_payload)
         service._run_detached_turn = fake_detached
         started = await service.start_turn(owner, conversation_id, message, jev_preview_id=token)

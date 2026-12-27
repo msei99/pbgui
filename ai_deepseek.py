@@ -113,7 +113,7 @@ def balances(payload):
     return {'is_available': payload['is_available'], 'balances': rows}
 
 
-def input_reserve(body, image_reserve=1024):
+def input_reserve(body, image_reserve=1024, *, estimate_catalog=False):
     """Budget text conservatively and images at the documented 1024-token maximum.
 
     Base64 bytes are transport overhead, not text tokens:
@@ -129,7 +129,25 @@ def input_reserve(body, image_reserve=1024):
                     image_tokens += image_reserve
                     part.clear()
                     part.update(type='text', text='')
-    return len(json.dumps(projection, ensure_ascii=False, allow_nan=False).encode('utf-8')) + 1024 + image_tokens
+    catalog_tokens = 0
+    if estimate_catalog and projection.get('tools'):
+        # Large, fixed English schemas and agent instructions exceed 128k bytes.
+        # Keep the conservative byte bound for all conversation and tool data.
+        from ai_token_budget import estimate_input_tokens
+        catalog = {'tools': projection['tools']}
+        messages = projection.get('messages') or []
+        if messages and messages[0].get('role') == 'system':
+            catalog['system'] = messages[0]
+        try:
+            catalog_tokens = estimate_input_tokens(catalog)
+        except (ImportError, OSError, ValueError):
+            # A missing vocabulary must never remove the catalog from the budget.
+            catalog_tokens = 0
+        else:
+            projection.pop('tools')
+            if 'system' in catalog:
+                messages.pop(0)
+    return len(json.dumps(projection, ensure_ascii=False, allow_nan=False).encode('utf-8')) + 1024 + image_tokens + catalog_tokens
 
 
 async def _read_json(response):

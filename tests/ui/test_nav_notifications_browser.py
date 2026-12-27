@@ -212,8 +212,10 @@ def test_notification_all_close_paths_are_idempotent(nav, close_action):
 def test_notification_escape_cancels_loading_without_focus_theft(nav):
     """A cancelled script completion creates neither a viewer nor a log connection."""
     nav.begin()
+    nav.expect(nav.page.locator("#pbgui-pending")).to_be_visible()
     nav.page.locator("#draft").focus()
     nav.page.keyboard.press("Escape")
+    nav.expect(nav.page.locator("#pbgui-pending")).not_to_be_visible()
     nav.release()
     nav.page.wait_for_function("typeof LogViewerPanel === 'function'")
     _assert_closed(nav)
@@ -322,7 +324,7 @@ def test_notification_on_help_through_real_menu(nav):
     page.locator('.nav-group-btn[data-group="information"]').click()
     page.locator('.nav-item[data-page="help"]').click()
     nav.expect(page).to_have_url(re.compile(
-        re.escape("http://notify.test" + nav.prefix + "/app/help.html?v=1792") + r"(?:&.*)?$"
+        re.escape("http://notify.test" + nav.prefix + "/app/help.html?v=1800") + r"(?:&.*)?$"
     ))
     nav.expect(page.locator("#help-content")).to_contain_text("Isolated guide content")
     destination = page.url
@@ -427,3 +429,152 @@ def test_restart_overlay_recovers_once_after_replacement(nav, serial, service):
     }""", [serial, service])
     nav.page.wait_for_function("window.probes >= 4")
     assert nav.page.evaluate("window.restartPosts") == 1
+
+
+def test_ai_click_joins_model_loading_and_shows_feedback_before_assets(nav):
+    """Simulate an AI action loading dependencies before a user opens the drawer."""
+    page = nav.page
+    held = []
+    page.route("**/pbgui_dialogs.js?*", held.append)
+    page.evaluate("""() => {
+      window.selectionResult = PBGuiAI.ensureSelection().catch(() => null);
+      window.readyCount = 0;
+      addEventListener('pbgui:ai-ready', () => readyCount++);
+      const button = document.querySelector('#pbgui-ai-btn');
+      button.addEventListener('click', () => {
+        const start = performance.now();
+        requestAnimationFrame(() => {
+          if (document.querySelector('#pbgui-pending')?.offsetWidth)
+            window.feedbackMs = performance.now() - start;
+        });
+      }, {capture:true, once:true});
+    }""")
+    page.wait_for_function("document.querySelector('script[src*=pbgui_dialogs]') !== null")
+    button = page.locator("#pbgui-ai-btn")
+    button.click()
+    page.wait_for_function("window.feedbackMs !== undefined", timeout=1500)
+    latency = page.evaluate("window.feedbackMs")
+    print(f"AI click to visible status frame {latency:.1f} ms")
+    assert latency < 100
+    nav.expect(button).to_have_attribute("aria-busy", "true")
+    assert page.evaluate("getComputedStyle(document.querySelector('#pbgui-pending')).pointerEvents") == "none"
+    button.click()
+    assert len(held) == 1
+    assert "/app/js/ai_drawer.js" in nav.requests
+    held.pop().fulfill(content_type="text/javascript", body=(ROOT / "frontend/js/pbgui_dialogs.js").read_text())
+    nav.expect(page.locator("#pbgui-ai-drawer")).to_be_visible()
+    nav.expect(button).to_have_attribute("aria-busy", "false")
+    nav.expect(page.locator("#pbgui-pending")).not_to_be_visible()
+    assert page.evaluate("window.readyCount") == 1
+    assert page.locator("script[src*='ai_drawer.js']").count() == 1
+
+
+def test_ai_invalid_dependency_fails_promptly_and_can_retry(nav):
+    """A missing script export must neither loop nor strand the selection promise."""
+    page = nav.page
+    page.route("**/marked.min.js?*", lambda route: route.fulfill(
+        content_type="text/javascript", body="/* missing export */"
+    ), times=1)
+    page.evaluate("""() => {
+        document.querySelector('#pbgui-ai-btn').click();
+        PBGuiAI.ensureSelection().catch(e => {window.aiError = e.message;});
+    }""")
+    page.wait_for_function("!!window.aiError", timeout=3000)
+    nav.expect(page.locator("#pbgui-pending")).not_to_be_visible()
+    assert page.locator("script[src*='ai_drawer.js']").count() == 0
+    page.locator("#pbgui-ai-btn").click()
+    nav.expect(page.locator("#pbgui-ai-drawer")).to_be_visible()
+    assert page.locator("link[rel=stylesheet][href*='ai_drawer.css']").count() == 1
+
+
+def test_pending_feedback_only_tracks_click_requests_and_handles_overlap(nav):
+    """Polling stays silent and a rejected click request cannot clear another action."""
+    page = nav.page
+    held = []
+    page.route("**/held/*", held.append)
+    page.evaluate("""() => {
+      fetch('/held/poll');
+      document.querySelector('#outside').onclick = () => {
+        window.clickStart = performance.now();
+        const observer = new MutationObserver(() => {
+          if (!document.querySelector('#pbgui-pending')?.offsetWidth) return;
+          window.delayMs = performance.now() - clickStart;
+          observer.disconnect();
+        });
+        observer.observe(document.body, {childList:true,subtree:true,attributes:true});
+        fetch('/held/action').catch(() => {});
+        fetch('/held/other').catch(() => {});
+      };
+    }""")
+    page.wait_for_timeout(120)
+    assert page.locator("#pbgui-pending").count() == 0
+    page.locator("#outside").click()
+    page.wait_for_function("window.delayMs !== undefined", timeout=1500)
+    latency = page.evaluate("window.delayMs")
+    print(f"Click to visible request status {latency:.1f} ms")
+    assert latency < 100
+    assert len(held) == 3
+    held[1].abort("failed")
+    page.wait_for_timeout(50)
+    nav.expect(page.locator("#pbgui-pending")).to_be_visible()
+    held[2].fulfill(json={})
+    nav.expect(page.locator("#pbgui-pending")).not_to_be_visible()
+    held[0].fulfill(json={})
+
+
+def test_ai_timeout_retry_uses_the_original_script(nav):
+    """Retry before a stalled download completes must never run two copies."""
+    page = nav.page
+    page.clock.install()
+    held = []
+    page.route("**/pbgui_dialogs.js?*", held.append)
+    button = page.locator("#pbgui-ai-btn")
+    button.click()
+    page.wait_for_function("document.querySelector('script[src*=pbgui_dialogs]') !== null")
+    page.clock.fast_forward(15001)
+    nav.expect(button).to_have_attribute("aria-busy", "false")
+    button.click()
+    assert len(held) == 1
+    assert page.locator("script[src*=pbgui_dialogs]").count() == 1
+    held.pop().fulfill(content_type="text/javascript", body=(ROOT / "frontend/js/pbgui_dialogs.js").read_text())
+    nav.expect(page.locator("#pbgui-ai-drawer")).to_be_visible()
+    nav.expect(button).to_have_attribute("aria-busy", "false")
+    assert page.locator("script[src*='ai_drawer.js']").count() == 1
+
+
+def test_balance_draft_click_is_single_until_navigation_and_recovers_after_error(nav):
+    """One user intent creates one draft, including while the destination is loading."""
+    page = nav.page
+    page.add_script_tag(path=ROOT / "frontend/js/editor_shared.js")
+    drafts, destinations = [], []
+    page.route("**/balance-calc/draft", drafts.append)
+    def cancel_navigation(route):
+        """A 204 response keeps the old document active, like a cancelled navigation."""
+        destinations.append(route.request.url)
+        route.fulfill(status=204, body="")
+
+    page.route("**/balance-calc/main_page?*", cancel_navigation)
+    page.evaluate("""() => {
+      document.querySelector('#outside').onclick = () => {
+        PBGuiEditorShared.openBalanceCalcPage({
+          apiBase: '/api/backtest-v9', config: {}, exchange: 'bybit'
+        }).catch(() => { window.failedDraft = true; });
+      };
+    }""")
+    button = page.locator("#outside")
+    button.click()
+    button.click()
+    nav.expect(page.locator("#pbgui-pending")).to_contain_text("Opening Balance Calculator")
+    assert len(drafts) == 1
+    drafts.pop().fulfill(status=500, json={"detail": "Fixture draft unavailable"})
+    page.wait_for_function("window.failedDraft")
+    nav.expect(page.locator("#pbgui-pending")).not_to_be_visible()
+    button.click()
+    assert len(drafts) == 1
+    with page.expect_request("**/balance-calc/main_page?*"):
+        drafts[0].fulfill(json={"draft_id": "synthetic"})
+    page.evaluate("document.querySelector('#outside').click()")
+    assert len(drafts) == len(destinations) == 1
+    nav.expect(page.locator("#pbgui-pending")).to_be_visible()
+    page.evaluate("window.dispatchEvent(new Event('pagehide'))")
+    nav.expect(page.locator("#pbgui-pending")).not_to_be_visible()

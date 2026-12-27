@@ -1,6 +1,10 @@
 # Tutorial: Movie Builder
 
-Movie Builder erzeugt eine schrittweise Replay im gemeinsamen PB7/PB8-Strategy-Explorer-Seitenrahmen.
+Für Movies gilt UTC. Beim Öffnen eines PB7-Ergebnisses bleibt die Startzeit des ersten Fills erhalten. Eine Dauer mit fester Startzeit passt **Start Time** an. Änderst du die Uhrzeit von Hand, wechselt die Auswahl zu **Custom (Frames)**. Bei PB8 und PB9 sind mit 4h-Schritten höchstens 83 Frames möglich. Ist das Fenster zu groß, reduziere **Frames** oder **Step Size**. Änderungen an den Movie-Einstellungen brechen laufende Aufträge ab und entfernen den bisherigen MP4-Download.
+
+Der Movie Builder zeigt im Strategy Explorer für PB7, PB8 und PB9 den Verlauf einer Simulation in einzelnen Zeitschritten.
+
+Wähle unter **PBv9 → Strategy Explorer** den Bereich **Movie Builder → PB9 Native Replay**. Die folgenden Hinweise zu PB8 gelten auch für PB9, einschließlich der Replay-Limits, fehlender historischer Orders, der Wiederherstellung im Tab und des MP4-Exports. Für das Offline-Beispiel eignen sich **1h** und **7 days**. Bei kürzeren Datenzeiträumen können weniger Frames entstehen.
 
 ---
 
@@ -65,6 +69,9 @@ Wenn eine Seite keine Fills hat, waehle die andere. Bei PB8 ist eine leere Order
 ---
 
 ## 4) Generieren und pruefen
+
+Mit **Toggle Fullscreen** in der Chartleiste öffnest du den Film im Vollbild. Mit **Esc** oder demselben Symbol kehrst du zurück. Du kannst auch während der Wiedergabe umschalten. Ein pausierter Film bleibt beim gewählten Frame. Schieberegler und Frame-Details zählen beide ab 1.
+
 1. Klicke **Generate Movie**.
 2. Starte die Wiedergabe mit Plotlys **Play**, **Slow** oder **Very Slow** unterhalb des Charts. **Pause** stoppt beim aktuellen Frame.
 3. Ziehe Plotlys Frame-Slider unterhalb des Charts, um eine bestimmte Candle, einen Order-Zustand oder Fill-Marker zu pruefen.

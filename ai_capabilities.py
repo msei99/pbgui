@@ -31,7 +31,8 @@ import psutil
 from fastapi import HTTPException
 from pb8_config import PB8ConfigurationError
 
-from ai_result_filters import validate_filter_patch
+from ai_result_filters import RESULT_ACTIONS, validate_filter_patch
+import ai_strategy_explorer as explorer_ai
 from file_lock import advisory_file_lock
 from logging_helpers import human_log as _log
 from pbgui_purefunc import PBGDIR, load_ini_section
@@ -387,6 +388,11 @@ class AICapabilityService:
     @staticmethod
     def page_arguments(tool, arguments, context):
         """Keep optimizer mutations and navigation on the browser-selected generation."""
+        if tool in explorer_ai.TOOLS:
+            try:
+                return explorer_ai.bind(tool, arguments, context)
+            except ValueError as exc:
+                raise AICapabilityError(str(exc)) from exc
         match = re.fullmatch(r'v([89])_optimize', str((context or {}).get('page_key') or ''))
         if not match:
             return arguments
@@ -442,6 +448,11 @@ class AICapabilityService:
         encoded = json.dumps(args, allow_nan=False, separators=(",", ":")).encode("utf-8")
         if len(encoded) > _MAX_CONFIG_BYTES:
             raise AICapabilityError("Tool arguments are too large")
+        if tool in explorer_ai.TOOLS:
+            try:
+                return explorer_ai.action(tool, args)
+            except (TypeError, ValueError) as exc:
+                raise AICapabilityError(str(exc)) from exc
         from ai_vps_deploy import query as deploy_query
         from ai_bot_log_tools import query as bot_log_query
         from ai_vast_optimizer import propose as propose_vast_optimizer, read_job as read_vast_optimizer_job, list_jobs as list_vast_optimizer_jobs
@@ -1300,6 +1311,12 @@ class AICapabilityService:
         result_path = str(raw.get("path") or "")
         if not result_path:
             raise AICapabilityError("Optimizer run is unavailable")
+        if args.get("diagnose") is True:
+            if version != "v9":
+                raise AICapabilityError("Native training diagnostics require PB9")
+            from ai_optimizer_diagnostics import saved_run
+            return {"version": version, "resource": resource,
+                    "diagnostics": saved_run(self._optimizer_api(version), result_path, args)}
         statistic = str(args.get("statistic") or "mean").strip().lower()
         scenario = str(args.get("scenario") or "Aggregated").strip() or "Aggregated"
         all_metrics = args.get("all_metrics") is True
@@ -1378,7 +1395,7 @@ class AICapabilityService:
                 raise AICapabilityError("Candidate ranking criterion is invalid")
             metric = str(item.get("metric") or "").strip()
             direction = str(item.get("direction") or "").strip().lower()
-            if not metric or len(metric) > 128 or direction not in {"min", "max"}:
+            if not re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", metric) or direction not in {"min", "max"}:
                 raise AICapabilityError("Candidate ranking criterion is invalid")
             try:
                 weight = float(item.get("weight", 1.0))
@@ -1394,15 +1411,34 @@ class AICapabilityService:
                 raise AICapabilityError("Candidate ranking maximum is invalid")
             if minimum is not None and maximum is not None and minimum > maximum:
                 raise AICapabilityError("Candidate ranking thresholds are invalid")
-            criteria.append({"metric": metric, "direction": direction, "weight": weight, "minimum": minimum, "maximum": maximum})
+            reducer = str(item.get("statistic") or statistic).strip().lower()
+            if reducer not in {"mean", "median", "min", "max", "std"}:
+                raise AICapabilityError("Invalid Pareto statistic")
+            if reducer != statistic and (version == "v7" or scenario != "Aggregated"):
+                raise AICapabilityError("Mixed statistics require aggregated PB8 or PB9 results")
+            criteria.append({"metric": metric, "statistic": reducer, "direction": direction, "weight": weight, "minimum": minimum, "maximum": maximum})
         if len({item["metric"].casefold() for item in criteria}) != len(criteria):
             raise AICapabilityError("Candidate ranking criteria contain duplicate metrics")
         if version in {"v8", "v9"}:
             module = self._optimizer_api(version)
 
-            payload = module.list_paretos(
-                result_path, scenario=scenario, statistic=statistic, session=object(), metrics=""
-            )
+            metrics = ",".join(c["metric"] for c in criteria)
+            projections = {}
+            for reducer in dict.fromkeys(c["statistic"] for c in criteria):
+                page = module.list_paretos(
+                    result_path, scenario=scenario, statistic=reducer, session=object(), metrics=metrics
+                )
+                meta = page.get("meta") or {}
+                if meta.get("selected_scenario", scenario) != scenario:
+                    raise AICapabilityError("Requested Pareto scenario is unavailable")
+                # Never combine data from different candidates or revisions of a running optimizer.
+                projection = {(row["path"], row.get("modified")): row for row in page["paretos"]}
+                if not projections:
+                    payload = page
+                    identities = projection.keys()
+                elif projection.keys() != identities:
+                    raise AICapabilityError("Pareto candidates changed during ranking. Retry the scan.")
+                projections[reducer] = projection
         else:
             from api import optimize_v7 as module
 
@@ -1414,19 +1450,26 @@ class AICapabilityService:
         metric_counts = {criterion["metric"]: 0 for criterion in criteria}
         threshold_rejections = {criterion["metric"]: 0 for criterion in criteria}
         paretos = payload.get("paretos", [])
+        reported = raw.get("pareto_count")
+        complete_scan = type(reported) is not int or reported == len(paretos)
         for item in paretos:
             if not isinstance(item, dict):
                 continue
-            summary = item.get("summary") if isinstance(item.get("summary"), dict) else {}
-            keys = {str(key).casefold(): key for key in summary}
+            summaries = {statistic: item.get("summary") or {}}
+            if version in {"v8", "v9"}:
+                identity = (item["path"], item.get("modified"))
+                summaries = {key: projection[identity].get("summary") or {}
+                             for key, projection in projections.items()}
             values = {}
             valid = True
             for criterion in criteria:
+                summary = summaries[criterion["statistic"]]
+                keys = {str(key).casefold(): key for key in summary}
                 actual_key = keys.get(criterion["metric"].casefold())
                 value = summary.get(actual_key) if actual_key is not None else None
                 if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(float(value)):
                     valid = False
-                    break
+                    continue
                 number = float(value)
                 metric_counts[criterion["metric"]] += 1
                 values[criterion["metric"]] = number
@@ -1450,7 +1493,7 @@ class AICapabilityService:
             rows = comparable_rows
             thresholds_relaxed = True
         if not rows:
-            available_metrics = sorted({str(key) for item in paretos if isinstance(item, dict) and isinstance(item.get("summary"), dict) for key in item["summary"]})
+            available_metrics = sorted(set((payload.get("meta") or {}).get("available_metrics", [])) | {str(key) for item in paretos if isinstance(item, dict) and isinstance(item.get("summary"), dict) for key in item["summary"]})
             return {
                 "version": version,
                 "resource": resource,
@@ -1458,7 +1501,7 @@ class AICapabilityService:
                 "criteria": criteria,
                 "scanned": len(paretos),
                 "eligible": 0,
-                "complete_scan": True,
+                "complete_scan": complete_scan,
                 "ranked": [],
                 "returned": 0,
                 "diagnostics": {
@@ -1511,11 +1554,14 @@ class AICapabilityService:
             "scanned": len(paretos),
             "eligible": strict_eligible,
             "ranked_pool": len(rows),
-            "complete_scan": True,
+            "complete_scan": complete_scan,
             "thresholds_relaxed": thresholds_relaxed,
             "required_user_clarification": thresholds_relaxed,
             "diagnostics": {
                 "comparable": len(comparable_rows),
+                "missing_metrics": len(paretos) - len(comparable_rows),
+                "eligible_ranges": {key: {"min": low, "max": high} for key, (low, high) in ranges.items()}
+                                   if not thresholds_relaxed else {},
                 "threshold_rejections": threshold_rejections,
             },
             "ranked": ranked_result,
@@ -1701,7 +1747,9 @@ class AICapabilityService:
             )
         ):
             raise AICapabilityError("Invalid page action")
-        if action in {'set_result_filters', 'read_result_filters'}:
+        if action in explorer_ai.TOOLS or entity_kind == "strategy_explorer":
+            raise AICapabilityError("Use the dedicated Strategy Explorer tools on the open page")
+        if action in RESULT_ACTIONS:
             if page_key not in {'v7_backtest', 'v8_backtest', 'v9_backtest'} or (entity_kind, entity_name) != ('backtest_results', 'results'):
                 raise AICapabilityError("Invalid Backtest results target")
             if action == 'set_result_filters':
@@ -1710,7 +1758,7 @@ class AICapabilityService:
                 except (ValueError, TypeError, OverflowError) as exc:
                     raise AICapabilityError("Invalid result filters: " + str(exc)) from exc
             elif value is not None:
-                raise AICapabilityError("Read result filters takes no value")
+                raise AICapabilityError(f"{action} takes no value")
         payload = {
             "action": action,
             "entity": {"kind": entity_kind, "name": entity_name},
@@ -3185,10 +3233,17 @@ class AICapabilityService:
     async def _propose_pareto_backtests(
         self, owner: str, conversation_id: str, args: dict[str, Any]
     ) -> dict[str, Any]:
-        """Propose an exact run-bound matrix of PB8 Pareto backtests."""
-        version = self._version(args)
-        if version != "v8":
-            raise AICapabilityError("AI backtest queue proposals currently require PB8")
+        """Freeze one run-bound batch off the API loop before requesting approval."""
+        payload, preview = await self._to_thread_uncancellable(self._pareto_backtest_payload, args)
+        return await self._create_custom_proposal(
+            owner, conversation_id, "queue_backtests", preview["name"], payload, preview
+        )
+
+    def _pareto_backtest_payload(self, args):
+        """Resolve candidate IDs exclusively against the selected optimizer run."""
+        version = self._optimizer_version(args)
+        if version not in {"v8", "v9"}:
+            raise AICapabilityError("Pareto backtest proposals require PB8 or PB9")
         run_resource = self._resource_uri(args.get("run_resource"), "optimizer-run", version)
         raw = self._resolve_listed_resource("optimizer-run", version, run_resource)
         resources = args.get("candidate_resources")
@@ -3215,13 +3270,21 @@ class AICapabilityService:
         selected_exchanges = [str(item or "").strip().lower() for item in exchanges] if isinstance(exchanges, list) else []
         if len(set(candidate_resources)) != len(candidate_resources) or len(set(selected_exchanges)) != len(selected_exchanges):
             raise AICapabilityError("Backtest proposal contains duplicates")
-        from api import backtest_v8, optimize_v8
-
-        allowed = set(backtest_v8.get_settings(session=object()).get("exchange_options", []))
+        optimizer = self._optimizer_api(version)
+        if version == "v9":
+            from api import backtest_v9
+            settings = backtest_v9._queue_settings()
+            allowed = set(optimizer.native.exchanges()["backtest"]) if selected_exchanges else set()
+            if selected_exchanges and not includes_configured:
+                raise AICapabilityError("Validation keeps the candidate exchanges. Omit exchanges for this mode.")
+        else:
+            from api import backtest_v8
+            settings = backtest_v8.get_settings(session=object())
+            allowed = set(settings.get("exchange_options", []))
         if any(exchange not in allowed for exchange in selected_exchanges):
             raise AICapabilityError("Backtest proposal contains an unsupported exchange")
         result_path = str(raw.get("path") or "")
-        listed = optimize_v8.list_paretos(
+        listed = optimizer.list_paretos(
             result_path, scenario="Aggregated", statistic="mean", session=object(), metrics=""
         )
         items_by_resource = {
@@ -3234,11 +3297,14 @@ class AICapabilityService:
             item = items_by_resource.get(resource)
             if item is None:
                 raise AICapabilityError("One or more Pareto candidates are unavailable for this optimizer run")
-            bundle = optimize_v8.get_pareto_file(str(item.get("path") or ""), session=object())
+            bundle = optimizer.get_pareto_file(str(item.get("path") or ""), session=object())
+            config = bundle.get("config")
+            if version == "v9" and (not isinstance(config, dict) or not isinstance(config.get("backtest"), dict)):
+                raise AICapabilityError("PB9 candidate has no native backtest settings")
             candidate = {
                 "resource": resource,
                 "name": str(item.get("name") or "pareto_backtest")[:128],
-                "config": bundle.get("config") or {},
+                "config": config or {},
                 "override_configs": bundle.get("override_configs") or {},
             }
             if includes_validation:
@@ -3251,7 +3317,9 @@ class AICapabilityService:
                     "configured_and_holdout_and_full_timerange",
                 }:
                     sweep = bundle.get("sweep_cycles") if isinstance(bundle.get("sweep_cycles"), dict) else {}
-                    holdouts = sweep.get("holdout_scenarios") if isinstance(sweep.get("holdout_scenarios"), list) else []
+                    holdouts = bundle.get("validation_holdouts") or sweep.get("holdout_scenarios")
+                    if not isinstance(holdouts, list):
+                        holdouts = []
                     for index, holdout in enumerate(holdouts):
                         if not isinstance(holdout, dict):
                             continue
@@ -3309,11 +3377,14 @@ class AICapabilityService:
                     "jobs": job_count,
                 },
             }],
-            "may_start_immediately": bool(backtest_v8.get_settings(session=object()).get("autostart")),
+            "may_start_immediately": bool(settings.get("autostart")),
         }
-        return await self._create_custom_proposal(
-            owner, conversation_id, "queue_backtests", preview["name"], payload, preview
-        )
+        if version == "v9":
+            import ai_pb9_backtests
+            payload.update(version="v9", kind="pareto")
+            preview.update(version="v9", kind="pareto", compare_after_completion=job_count >= 2)
+            ai_pb9_backtests.validate_pareto(payload, job_count)
+        return payload, preview
 
     async def _research_results(self, owner, conversation_id, args):
         """List report status without exposing untrusted content to the model."""
@@ -5458,6 +5529,20 @@ class AICapabilityService:
             if spec['name'] in allowed and 'version' in spec.get('schema', {}).get('properties', {}):
                 spec['schema']['properties']['version'] = {'type': 'string', 'enum': ['v7', 'v8', 'v9']}
         native_proposal = next(item for item in specs if item['name'] == 'propose_pb9_optimizer_config')
+        native_proposal['schema']['required'] = ['name']
+        native_proposal['schema']['properties'].update(
+            source_job_id={'type': 'string', 'pattern': '^[0-9a-f]{32}$'},
+            limit_updates={'type': 'array', 'minItems': 1, 'maxItems': 16,
+                           'items': AICapabilityService._object_schema({
+                               'metric': {'type': 'string'},
+                               'reducer': {'type': 'string', 'enum': ['min', 'max', 'mean', 'median', 'std']},
+                               'penalize_if': {'type': 'string', 'enum': ['less_than', 'less_than_or_equal',
+                                                                          'greater_than', 'greater_than_or_equal']},
+                               'value': {'type': 'number'}}, ['metric', 'reducer', 'penalize_if', 'value'])})
+        native_proposal['description'] += (
+            ' Alternative after PB9 Vast diagnosis: provide ONLY a fresh name, source_job_id and limit_updates.'
+            ' Each update sets or adds one enabled metric/reducer limit. Preserve direction, use fractional CAGR.'
+            ' PBGui copies the verified job snapshot including training and holdouts. No overwrite or launch.')
         native_proposal['schema']['properties']['additional_configs'] = {
             'type': 'array', 'minItems': 1, 'maxItems': 9,
             'items': AICapabilityService._object_schema({'name': {'type': 'string'}, 'config': {'type': 'object'},
@@ -5491,8 +5576,15 @@ class AICapabilityService:
         variant = {"anyOf": [edit, self._object_schema({
             "changes": {"type": "array", "minItems": 1, "maxItems": 12, "items": edit}}, ["changes"])]}
         version_schema = {"type": "string", "enum": ["v7", "v8"]}
+        diagnostic_fields = {
+            "diagnose": {"type": "boolean", "description": "PB9 only. Read frozen settings and aggregate training evidence, including a bounded read of a running Vast job's exact results."},
+            "recovery_days": {"type": "array", "minItems": 1, "maxItems": 12,
+                              "items": {"type": "integer", "minimum": 1, "maximum": 3650},
+                              "description": "Optional recovery limits to compare in days. Defaults to 14, 30, 45, 60, 90."},
+        }
         return self._native_optimizer_specs([
-            {'name': 'get_vast_optimizer_job', 'description': 'Read one PB8/PB9 cloud optimizer and its exact linked worker by the approval job_id. execution_phase distinguishes waiting_capacity, waiting_offer, waiting_handover, provisioning, uploading, optimizing, blocked and terminal states. optimizer_running is true only for the running optimizer; rental_state comes from its worker, while job_status is the original input state. start_error explains blocked/deferred work. Authorized waiting may reuse a compatible GPU after its guard confirms fresh per-job time/budget limits, or rent after a slot is verifiably free. It needs no repeated approval and never exceeds the rental cap. Includes job-specific convergence_config. Set open_log=true to open the shared GUI log.', 'schema': self._object_schema({'version': {'type': 'string', 'enum': ['v8', 'v9']}, 'job_id': {'type': 'string', 'pattern': '^[0-9a-f]{32}$'}, 'open_log': {'type': 'boolean'}}, ['version', 'job_id'])},
+            *explorer_ai.tool_specs(),
+            {'name': 'get_vast_optimizer_job', 'description': 'Read one PB8/PB9 cloud optimizer and its exact linked worker by the approval job_id. execution_phase distinguishes waiting_capacity, waiting_offer, waiting_handover, provisioning, uploading, optimizing, blocked and terminal states. optimizer_running is true only for the running optimizer; rental_state comes from its worker, while job_status is the original input state. start_error explains blocked/deferred work. Authorized waiting may reuse a compatible GPU after its guard confirms fresh per-job time/budget limits, or rent after a slot is verifiably free. It needs no repeated approval and never exceeds the rental cap. Includes PB9 feasibility and convergence. For poor results, set diagnose=true to measure limits on the active worker. Set open_log=true to open the shared GUI log.', 'schema': self._object_schema({'version': {'type': 'string', 'enum': ['v8', 'v9']}, 'job_id': {'type': 'string', 'pattern': '^[0-9a-f]{32}$'}, 'open_log': {'type': 'boolean'}, **diagnostic_fields}, ['version', 'job_id'])},
             {'name': 'list_optimizer_queue', 'description': 'Read the actual local PB8/PB9 optimizer queue for the current version. Cloud jobs use get_vast_optimizer_job; never substitute a local queue ID for a cloud job.', 'schema': self._object_schema({'version': {'type': 'string', 'enum': ['v8', 'v9']}, 'limit': {'type': 'integer', 'minimum': 1, 'maximum': 100}}, ['version'])},
             {'name': 'list_vast_optimizer_jobs', 'description': 'Read the real PB8/PB9 cloud optimizer queue with full job IDs, config names, actual linked rental states, capacity and paid-start approval evidence. Use this when page context has shortened IDs. A queued prepared job is not proof of accepted approval: approval.automatic_start distinguishes durable waiting; failed legacy approvals require a new review. When approval.can_reuse_prepared_job is true, propose_vast_optimizer_run with existing_job_id reuses the same queue item without a duplicate. Local reads only; never rents, starts, stops or repairs jobs.', 'schema': self._object_schema({'version': {'type': 'string', 'enum': ['v8', 'v9']}, 'name': {'type': 'string'}, 'limit': {'type': 'integer', 'minimum': 1, 'maximum': 100}, 'offset': {'type': 'integer', 'minimum': 0, 'maximum': 100000}}, ['version'])},
             {'name': 'propose_pb9_optimizer_config', 'description': 'Propose a complete native PB9 optimizer config. Read PB9 template/metadata and current config first. Explicit user review saves only; never starts, queues, rents or changes live bots. Preserve paths and account identity. Use native Global/Portfolio and metric names. For new configs retain Auto/null population and native Auto batch/search cohort unless the user requests fixed GPU sizes. Read the PBGui template rather than pinning the native template population of 128.', 'schema': self._object_schema({'name': {'type': 'string'}, 'config': {'type': 'object'}}, ['name', 'config']), 'effect': 'draft'},
@@ -5681,7 +5773,7 @@ class AICapabilityService:
             },
             {
                 "name": "get_optimizer_run_analysis",
-                "description": "Read bounded Pareto candidates and metrics from an optimizer-run virtual resource.",
+                "description": "Read bounded Pareto candidates from an optimizer-run resource. For PB9 run quality, use diagnose=true for aggregate Pareto and available all_results evidence instead of a sample.",
                 "schema": self._object_schema(
                     {
                         "version": version_schema,
@@ -5690,6 +5782,7 @@ class AICapabilityService:
                         "statistic": {"type": "string", "maxLength": 32},
                         "limit": {"type": "integer", "minimum": 1, "maximum": 200},
                         "offset": {"type": "integer", "minimum": 0, "maximum": 5000},
+                        **diagnostic_fields,
                         "all_metrics": {"type": "boolean", "description": "Project all available numeric metrics; limits each page to 24 candidates."},
                     },
                     ["version", "resource"],
@@ -5699,7 +5792,7 @@ class AICapabilityService:
             },
             {
                 "name": "rank_optimizer_run_candidates",
-                "description": "Scan and rank every Pareto candidate using explicit weighted min/max metrics and optional thresholds. Use this when the selected metrics and weights are justified by the user or available evidence; ask about a missing preference only if it would materially change the choice. A connected Jev can provide a separate structured qualitative decision. If strict thresholds yield zero matches, alternatives are returned only as relaxed_suggestions with required_user_clarification and must not be selected automatically.",
+                "description": "Rank the entire Pareto set locally and return only the leaders. For PB8/PB9 Aggregated use per-criterion statistic, e.g. mean CAGR with max recovery and max drawdown. Use this when the selected metrics and weights are justified by the user or available evidence; ask about a missing preference only if it would materially change the choice. A connected Jev can provide a separate structured qualitative decision. If strict thresholds yield zero matches, alternatives are returned only as relaxed_suggestions with required_user_clarification and must not be selected automatically.",
                 "schema": self._object_schema(
                     {
                         "version": version_schema,
@@ -5714,6 +5807,7 @@ class AICapabilityService:
                                 "type": "object",
                                 "properties": {
                                     "metric": {"type": "string", "maxLength": 128},
+                                    "statistic": {"type": "string", "enum": ["mean", "median", "min", "max", "std"]},
                                     "direction": {"type": "string", "enum": ["min", "max"]},
                                     "weight": {"type": "number", "exclusiveMinimum": 0, "maximum": 100},
                                     "minimum": {"type": "number"},
@@ -5772,7 +5866,7 @@ class AICapabilityService:
             },
             {
                 "name": "select_backtest_results",
-                "description": "Open Results Compare. version is the open page. Mix PB7, PB8 and PB9 resources together on the PB9 page, including the original and migration winner in one replace request. PB7/PB8 pages support PB7 and PB8. To overlay requested live Dashboard accounts on current selected rows, use the page version, mode add, live_users and OMIT resources. Otherwise pass exact opaque list_backtests resources (1-20 add or 2-20 replace, 1 enough with live_users). Live uses realized balances, normalized by default.",
+                "description": "Open Results Compare. To mark liquidated rows without Compare use perform_page_action with select_liquidated_results. version is the open page. Mix PB7, PB8 and PB9 resources together on the PB9 page, including the original and migration winner in one replace request. PB7/PB8 pages support PB7 and PB8. To overlay requested live Dashboard accounts on current selected rows, use the page version, mode add, live_users and OMIT resources. Otherwise pass exact opaque list_backtests resources (1-20 add or 2-20 replace, 1 enough with live_users). Live uses realized balances, normalized by default.",
                 "schema": self._object_schema(
                     {
                         "version": {"type": "string", "enum": ["v7", "v8", "v9"]},
@@ -5794,7 +5888,7 @@ class AICapabilityService:
             },
             {
                 "name": "perform_page_action",
-                "description": "Run one reversible action explicitly advertised in the current PBGui page context for an exact visible entity. Use the page_key, action id, entity_kind, and entity_name exactly as advertised. For Backtest Results use set_result_filters on backtest_results/results with JSON value containing period (all/24h/2d/7d/custom), from/to (YYYY-MM-DD inclusive local dates), scope (all/training/holdout/full/other), metrics (max 8 objects: metric, op, value). Example JSON: {\"period\":\"2d\",\"metrics\":[{\"metric\":\"gain\",\"op\":\">\",\"value\":\"5\"}]}. Omitted fields stay unchanged; metrics replaces all numeric rules ([] clears). 2d means rolling 48 hours. Metric keys include gain (factor), drawdown_worst (fraction), sharpe_ratio and adg. read_result_filters takes no value. These actions return compact browser-confirmed filter state and loaded/matched counts (may still be loading). No arbitrary JavaScript.",
+                "description": "Run one reversible action explicitly advertised in the current PBGui page context for an exact visible entity. Use the page_key, action id, entity_kind, and entity_name exactly as advertised. For Backtest Results, select_liquidated_results on backtest_results/results takes no value and replaces the selection with all liquidated rows matching current filters, without opening Compare. Use set_result_filters on backtest_results/results with JSON value containing show (selected for only marked rows, liquidated for only flagged rows, all to remove this display restriction), period (all/24h/2d/7d/custom), from/to (YYYY-MM-DD inclusive local dates), scope (all/training/holdout/full/other), coins (array of up to 32 exact coin names, case-insensitive, matches any, [] clears), metrics (max 8 objects: metric, op, value). Example JSON: {\"period\":\"2d\",\"metrics\":[{\"metric\":\"gain\",\"op\":\">\",\"value\":\"5\"}]}. Omitted fields stay unchanged; metrics replaces all numeric rules ([] clears). 2d means rolling 48 hours. Metric keys include gain (factor), drawdown_worst (fraction), sharpe_ratio and adg. read_result_filters takes no value. These actions return compact browser-confirmed filter state and loaded/matched counts (may still be loading). No arbitrary JavaScript.",
                 "schema": self._object_schema(
                     {
                         "page_key": {"type": "string", "maxLength": 128},
@@ -6051,10 +6145,10 @@ class AICapabilityService:
             },
             {
                 "name": "propose_pareto_backtests",
-                "description": "Propose up to 1000 PB8 Pareto backtest jobs in one approval: configured candidate-by-exchange jobs, standalone Holdout/full-timerange validation, or both together. Use configured_and_holdout_and_full_timerange when the request includes both packages; do not split it into sequential proposals. After approval, PBGui waits for the exact queued jobs and opens their Results Compare automatically. Validation modes preserve each candidate's configured exchanges. Never queues or starts jobs without user approval.",
+                "description": "Propose up to 1000 local PB8 or PB9 Pareto backtest jobs in one approval: configured candidate-by-exchange jobs, standalone Holdout/full-timerange validation, or both together. Use configured_and_holdout_and_full_timerange when the request includes both packages; do not split it into sequential proposals. After approval, PBGui waits for the exact queued jobs and opens their Results Compare automatically. For full range only use full_timerange without exchanges. Validation keeps each candidate's exchanges. Never queues or starts jobs without user approval.",
                 "schema": self._object_schema(
                     {
-                        "version": {"type": "string", "enum": ["v8"]},
+                        "version": {"type": "string", "enum": ["v8", "v9"]},
                         "run_resource": {"type": "string", "maxLength": 128},
                         "candidate_resources": {
                             "type": "array", "minItems": 1, "maxItems": _MAX_PARETO_BACKTEST_CANDIDATES,
@@ -6078,8 +6172,8 @@ class AICapabilityService:
                     ["version", "run_resource", "candidate_resources"],
                 ),
                 "effect": "execute",
-                "versions": ["v8"],
-                "resources": ["pbgui://optimizer-run/v8/{opaque-id}", "pbgui://pareto/v8/{opaque-id}"],
+                "versions": ["v8", "v9"],
+                "resources": ["pbgui://optimizer-run/{version}/{opaque-id}", "pbgui://pareto/{version}/{opaque-id}"],
             },
             {
                 "name": "propose_dashboard_from_template",

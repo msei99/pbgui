@@ -34,8 +34,11 @@ def test_local_master_installs_only_selected_products(tmp_path, monkeypatch, pro
     monkeypatch.setattr(core, '_prepare_master_wheel', lambda repo, product, *args: ('a'*40, tmp_path / product, {}))
     monkeypatch.setattr(core, '_install_master_wheel', lambda product, *args: calls['wheels'].append(product))
     monkeypatch.setattr(core, '_validate_pb8_install', lambda *args: None)
+    # The mocked venv installation has no interpreter to run the password helper.
+    monkeypatch.setattr(core, '_write_auth_secret', lambda config, directory: calls.update(auth_dir=directory))
     cfg = core.LocalMasterConfig(install_dir=str(root), runtime_profile=profile, start_services=False)
     result = core.run_local_master_install(cfg, lambda _: None)
+    assert calls['auth_dir'] == pbgui
     selected = profile.split('_')
     assert calls['clones'] == calls['wheels'] == selected
     assert not (root / '.pbgui-pb8-update-active').exists()

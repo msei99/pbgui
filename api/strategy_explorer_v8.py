@@ -1,4 +1,4 @@
-"""FastAPI backend for the isolated Passivbot V8 Strategy Explorer."""
+"""FastAPI backend for the isolated Passivbot V8/V9 Strategy Explorer."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import asyncio
 import copy
 import csv
 import datetime as dt
+import gzip
 import hashlib
 import json
 import secrets
@@ -30,7 +31,7 @@ from api.pb8_ohlcv_tools import (
 )
 import pb8_strategy_explorer as explorer
 
-SERVICE = "StrategyExplorerV8"
+SERVICE = "StrategyExplorer"
 router = APIRouter()
 
 _DRAFT_TTL_SECONDS = 600.0
@@ -46,9 +47,24 @@ _progress_store: dict[str, dict[str, Any]] = {}
 _started = False
 
 
+async def use_pb9(response: Response):
+    """Keep route generation request-local, including concurrent PB8 and PB9 workers."""
+    token = explorer.native9.set(True)
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        yield
+    finally:
+        explorer.native9.reset(token)
+
+
+def _label() -> str:
+    """Return the generation selected by the authenticated route."""
+    return "PB9" if explorer.native9.get() else "PB8"
+
+
 def _owner(session: SessionToken) -> str:
     """Return a non-reversible process-local ownership digest for a session token."""
-    return hashlib.sha256(session.token.encode("utf-8")).hexdigest()
+    return hashlib.sha256((_label() + ":" + session.token).encode("utf-8")).hexdigest()
 
 
 def _clean_stores(*, reserve_draft: bool = False, reserve_progress: bool = False) -> None:
@@ -103,37 +119,47 @@ def _draft(draft_id: str, session: SessionToken, *, touch: bool = True) -> dict[
 
 
 def _validate_result_path(value: Any) -> str:
-    """Validate one result through the PB8 backtest router's managed-root boundary."""
+    """Validate a result against the selected backtest router's managed roots."""
     if not str(value or "").strip():
         return ""
+    if explorer.native9.get():
+        from api.backtest_v9 import _read_result
+        return str(_read_result(value))
     from api.backtest_v8 import _resolve_result_dir
 
     return str(_resolve_result_dir(str(value), allow_archives=True))
 
 
-def _canonical_config(config: Any) -> dict[str, Any]:
-    """Canonicalize a draft config in the isolated PB8 helper."""
+def _canonical_config(config: Any, *, settings: dict | None = None) -> dict[str, Any]:
+    """Validate a draft with its native runtime, retaining PB9 inheritance."""
     if not isinstance(config, dict):
         raise HTTPException(status_code=400, detail="config must be an object")
-    result = _call("canonicalize config", explorer.capabilities, config)
+    result = _call("canonicalize config", explorer.capabilities, _validated_ohlcv_config(config) if explorer.native9.get() else config)
     canonical = result.get("canonical_config")
     if not isinstance(canonical, dict):
-        raise HTTPException(status_code=500, detail="PB8 did not return a canonical configuration")
+        raise HTTPException(status_code=500, detail=f"{_label()} did not return a canonical configuration")
+    if settings is not None:
+        settings.update(result.get("strategy", {}).get("effective_backtest", {}))
     return canonical
 
 
 def _result_initial_options(result_path: str, config: dict[str, Any]) -> dict[str, str]:
-    """Derive one valid initial market and timestamp from PB8 result artifacts."""
+    """Derive one valid initial market and timestamp from native result artifacts."""
     if not result_path:
         return {}
-    from api.backtest_v8 import _read_json, _resolve_result_file
+    if explorer.native9.get():
+        from api.backtest_v9 import _read as _read_json, _safe as _resolve_result_file
+    else:
+        from api.backtest_v8 import _read_json, _resolve_result_file
 
     result_dir = Path(result_path)
     try:
         dataset = _read_json(_resolve_result_file(result_dir, "dataset.json"))
     except (HTTPException, RuntimeError) as exc:
-        _log(SERVICE, f"PB8 result has no usable dataset metadata: {exc}", level="WARNING")
-        return {}
+        _log(SERVICE, f"{_label()} result has no usable dataset metadata: {exc}", level="WARNING")
+        if not explorer.native9.get():
+            return {}
+        dataset = {}
 
     backtest = config.get("backtest") if isinstance(config.get("backtest"), dict) else {}
     live = config.get("live") if isinstance(config.get("live"), dict) else {}
@@ -146,6 +172,9 @@ def _result_initial_options(result_path: str, config: dict[str, Any]) -> dict[st
         if str(value or "").strip()
     }
     approved = live.get("approved_coins")
+    if explorer.native9.get():
+        from pb9_strategy_explorer_helper import approved_by_side
+        approved = approved_by_side(config)
     if isinstance(approved, list):
         approved = {"long": approved, "short": approved}
     approved = approved if isinstance(approved, dict) else {}
@@ -156,11 +185,19 @@ def _result_initial_options(result_path: str, config: dict[str, Any]) -> dict[st
         if str(value or "").strip()
     }
 
+    if explorer.native9.get() and "ALL" in allowed_coins:
+        allowed_coins.update(str(c).upper() for c in dataset.get("coins", []) if isinstance(c, str))
     coin = ""
     timestamp = ""
     try:
         fills_path = _resolve_result_file(result_dir, "fills.csv")
-        with fills_path.open("r", encoding="utf-8", newline="") as handle:
+        if explorer.native9.get() and not fills_path.exists():
+            fills_path = _resolve_result_file(result_dir, "fills.csv.gz")
+        if (not fills_path.is_file() or fills_path.is_symlink()
+                or (explorer.native9.get() and fills_path.stat().st_size > 64 * 1024 * 1024)):
+            raise OSError("No safe fills for market selection")
+        opener = gzip.open if fills_path.suffix == ".gz" else open
+        with opener(fills_path, "rt", encoding="utf-8", newline="") as handle:
             for scanned, fill in enumerate(csv.DictReader(handle), start=1):
                 if scanned > 1_000_000:
                     break
@@ -169,8 +206,8 @@ def _result_initial_options(result_path: str, config: dict[str, Any]) -> dict[st
                     coin = candidate
                     timestamp = str(fill.get("timestamp") or "").strip()
                     break
-    except (HTTPException, OSError, UnicodeError, csv.Error):
-        pass
+    except (HTTPException, OSError, UnicodeError, csv.Error, EOFError):
+        _log(SERVICE, "No readable fills for initial market selection", level="DEBUG")
 
     dataset_coins = dataset.get("coins") if isinstance(dataset.get("coins"), list) else []
     if coin not in allowed_coins:
@@ -192,14 +229,20 @@ def _result_initial_options(result_path: str, config: dict[str, Any]) -> dict[st
     if exchange not in allowed_exchanges:
         dataset_exchange = str(dataset.get("exchange") or "").strip().lower()
         exchange = dataset_exchange if dataset_exchange in allowed_exchanges else ""
+    if not exchange and explorer.native9.get() and len(allowed_exchanges) == 1:
+        exchange = next(iter(allowed_exchanges))
     if not exchange:
         return {}
 
     selected_dt: dt.datetime | None = None
     if timestamp:
         try:
-            selected_dt = dt.datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
-        except ValueError:
+            if timestamp.replace(".", "", 1).isdigit():
+                numeric = float(timestamp)
+                selected_dt = dt.datetime.fromtimestamp(numeric / (1000 if numeric > 1e10 else 1), tz=dt.timezone.utc)
+            else:
+                selected_dt = dt.datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
+        except (ValueError, OverflowError, OSError):
             selected_dt = None
     quality = selection.get("selected_quality") if isinstance(selection.get("selected_quality"), dict) else {}
     if selected_dt is None:
@@ -213,6 +256,8 @@ def _result_initial_options(result_path: str, config: dict[str, Any]) -> dict[st
     if selected_dt.tzinfo is None:
         selected_dt = selected_dt.replace(tzinfo=dt.timezone.utc)
     selected_dt = selected_dt.astimezone(dt.timezone.utc)
+    if explorer.native9.get():
+        coin = next((c for side in approved.values() for c in side if c.upper() == coin), coin)
     return {
         "exchange": exchange,
         "coin": coin,
@@ -222,7 +267,10 @@ def _result_initial_options(result_path: str, config: dict[str, Any]) -> dict[st
 
 
 def _validated_ohlcv_config(config: dict[str, Any]) -> dict[str, Any]:
-    """Normalize PB8 OHLCV paths below approved runtime or PBGui data roots."""
+    """Normalize OHLCV paths below approved runtime or PBGui data roots."""
+    if explorer.native9.get():
+        from api.backtest_v9 import _archive_data_paths
+        return _archive_data_paths(copy.deepcopy(config))
     backtest = config.get("backtest") if isinstance(config.get("backtest"), dict) else {}
     if not str(backtest.get("ohlcv_source_dir") or "").strip():
         return config
@@ -247,6 +295,10 @@ def _merge_sparse_overrides(config: Any, overrides: Any) -> dict[str, Any]:
         overrides = {}
     if not isinstance(overrides, dict):
         raise HTTPException(status_code=400, detail="override_configs must be an object")
+    if explorer.native9.get():
+        if overrides:
+            raise HTTPException(422, "PB9 requires inline coin overrides")
+        return copy.deepcopy(config)
     from api.backtest_v8 import _validate_override_payloads
 
     validated = _validate_override_payloads(config, overrides)
@@ -292,7 +344,7 @@ def _safe_filename(value: Any) -> str:
 
 
 def _call(label: str, function: Callable[..., dict[str, Any]], *args, **kwargs) -> dict[str, Any]:
-    """Map isolated PB8 failures to logged browser-safe HTTP errors."""
+    """Map isolated native failures to logged browser-safe HTTP errors."""
     try:
         return function(*args, **kwargs)
     except HTTPException:
@@ -423,26 +475,43 @@ def _unavailable_snapshot(
     backtest = config.get("backtest") if isinstance(config.get("backtest"), dict) else {}
     live = config.get("live") if isinstance(config.get("live"), dict) else {}
     bot = config.get("bot") if isinstance(config.get("bot"), dict) else {}
-    exchanges = backtest.get("exchanges") if isinstance(backtest.get("exchanges"), list) else []
-    approved = live.get("approved_coins")
-    if isinstance(approved, list):
-        approved = {"long": approved, "short": approved}
-    approved = approved if isinstance(approved, dict) else {}
-    coins = []
-    for side in ("long", "short"):
-        for coin in approved.get(side) if isinstance(approved.get(side), list) else []:
-            value = str(coin or "").strip().upper()
-            if value and value not in coins:
-                coins.append(value)
     strategy = capabilities.get("strategy") if isinstance(capabilities.get("strategy"), dict) else {}
+    if explorer.native9.get():
+        backtest = {**backtest, **strategy.get("effective_backtest", {})}
+        bot = strategy.get("effective_sides", bot)
+    exchanges = backtest.get("exchanges") if isinstance(backtest.get("exchanges"), list) else []
+    selected_exchange = str(options.get("exchange") or (exchanges[0] if exchanges else ""))
+    approved = live.get("approved_coins")
+    if explorer.native9.get():
+        from pb9_strategy_explorer_helper import markets
+        # Without candles we can still resolve qualified, side-dependent venues.
+        # An unexpanded "all" is a policy, never a coin for the market chip.
+        view = {**config, "backtest": backtest, "bot": {**config.get("bot", {}), **bot}}
+        choices = markets(view, {})["coins_by_exchange"]
+        if not choices.get(selected_exchange):
+            selected_exchange = next((ex for ex, values in choices.items() if values), selected_exchange)
+        coins = choices.get(selected_exchange, [])
+    else:
+        if isinstance(approved, list):
+            approved = {"long": approved, "short": approved}
+        approved = approved if isinstance(approved, dict) else {}
+        coins = []
+        for side in ("long", "short"):
+            for coin in approved.get(side) if isinstance(approved.get(side), list) else []:
+                value = str(coin or "").strip().upper()
+                if value and value not in coins:
+                    coins.append(value)
+    selected_coin = str(options.get("coin") or "")
+    if explorer.native9.get() and selected_coin not in coins:
+        selected_coin = ""
     sides = {}
     for side in ("long", "short"):
         side_config = bot.get(side) if isinstance(bot.get(side), dict) else {}
         risk = side_config.get("risk") if isinstance(side_config.get("risk"), dict) else {}
-        n_positions = int(risk.get("n_positions") or 0)
-        total_limit = float(risk.get("total_wallet_exposure_limit") or 0.0)
+        n_positions = int(risk.get("max_positions" if explorer.native9.get() else "n_positions") or 0)
+        total_limit = float(risk.get("total_wallet_exposure_limit_ratio" if explorer.native9.get() else "total_wallet_exposure_limit") or 0.0)
         sides[side] = {
-            "active": n_positions > 0 and total_limit > 0.0,
+            "active": n_positions > 0 and total_limit > 0.0 and side_config.get("enabled", True),
             "params": copy.deepcopy(side_config),
             "visual_params": copy.deepcopy(side_config),
             "modes": {"entry": "Unavailable", "close": "Unavailable"},
@@ -467,12 +536,12 @@ def _unavailable_snapshot(
     return {
         "ok": False,
         "source": "posted",
-        "title": f"PB8 {str(live.get('strategy_kind') or 'strategy')}",
+        "title": f"{_label()} {strategy.get('active_kind') or live.get('strategy_kind') or 'strategy'}",
         "market": {
-            "exchange": str(options.get("exchange") or (exchanges[0] if exchanges else "")),
-            "coin": str(options.get("coin") or (coins[0] if coins else "")),
+            "exchange": selected_exchange,
+            "coin": selected_coin or (coins[0] if coins else ""),
             "reference_price": 100.0,
-            "engine_status": "PB8 snapshot unavailable",
+            "engine_status": f"{_label()} snapshot unavailable",
             "ohlcv_status": "Candle availability unknown: native snapshot failed",
             "metadata": {
                 "ohlcv": {
@@ -481,9 +550,10 @@ def _unavailable_snapshot(
                 }
             },
         },
-        "labels": {"engine": "PB8 Backtest Engine", "snapshot": "Unavailable"},
+        "labels": {"engine": f"{_label()} Backtest Engine", "snapshot": "Unavailable"},
         "param_groups": strategy.get("param_groups") or [],
         "param_field_meta": strategy.get("param_field_meta") or {},
+        **({"effective_backtest": strategy.get("effective_backtest", {})} if explorer.native9.get() else {}),
         "sides": sides,
         "candles": [],
         "config": copy.deepcopy(config),
@@ -491,7 +561,7 @@ def _unavailable_snapshot(
         "messages": [
             {
                 "level": "error",
-                "text": f"PB8 snapshot unavailable: {str(detail or 'native snapshot calculation failed')}",
+                "text": f"{_label()} snapshot unavailable: {str(detail or 'native snapshot calculation failed')}",
             }
         ],
     }
@@ -530,7 +600,7 @@ def main_page(
     if not html_path.is_file():
         raise HTTPException(status_code=404, detail="v7_strategy_explorer.html not found")
     html = html_path.read_text(encoding="utf-8")
-    html = render_page_urls(request, html, "/api/strategy-explorer-v8")
+    html = render_page_urls(request, html, "/api/strategy-explorer-v9" if explorer.native9.get() else "/api/strategy-explorer-v8")
     replacements = {
         '"%%DRAFT_ID%%"': _script_json(str(draft_id or "")),
         '"%%RESULT_PATH%%"': _script_json(""),
@@ -562,7 +632,7 @@ def get_session(
         config = entry["config"]
         source = "draft"
     if not isinstance(config, dict):
-        raise HTTPException(status_code=500, detail="PB8 default configuration is unavailable")
+        raise HTTPException(status_code=500, detail=f"{_label()} default configuration is unavailable")
     initial_options = (
         entry.get("initial_options")
         if entry and isinstance(entry.get("initial_options"), dict)
@@ -580,8 +650,8 @@ def get_session(
         "ok": True,
         "page": {
             "title": "Strategy Explorer",
-            "subtitle": "PB8 Strategy Explorer",
-            "strategy_label": "PB8",
+            "subtitle": f"{_label()} Strategy Explorer",
+            "strategy_label": _label(),
             "stages": [
                 {"key": "analysis", "label": "Analysis"},
                 {"key": "exchange-state", "label": "Exchange / State"},
@@ -600,7 +670,7 @@ def get_session(
             "provenance_available": bool(entry and entry.get("result_path")),
             "compare_available": bool(entry and isinstance(entry.get("compare_config"), dict)),
         },
-        "movie": {"available": True, "message": "Build replay frames with the PB8 native backtest engine."},
+        "movie": {"available": True, "message": f"Build replay frames with the {_label()} native backtest engine."},
         "messages": snapshot.get("messages") or [],
     }
 
@@ -612,7 +682,7 @@ def create_draft(body: dict[str, Any], session: SessionToken = Depends(require_a
         raise HTTPException(status_code=400, detail="request body must be an object")
     result_path = _validate_result_path(body.get("result_path"))
     overrides = body.get("override_configs") if "override_configs" in body else None
-    if overrides is None and result_path:
+    if overrides is None and result_path and not explorer.native9.get():
         from api.backtest_v8 import _load_override_payloads
 
         raw_config = body.get("config")
@@ -622,8 +692,13 @@ def create_draft(body: dict[str, Any], session: SessionToken = Depends(require_a
     if overrides is None:
         overrides = {}
     effective_config = _merge_sparse_overrides(body.get("config"), overrides)
-    canonical = _canonical_config(effective_config)
-    initial_options = _result_initial_options(result_path, canonical)
+    if explorer.native9.get() and result_path:
+        settings = {}
+        canonical = _canonical_config(effective_config, settings=settings)
+        initial_options = _result_initial_options(result_path, {**canonical, "backtest": settings or canonical.get("backtest", {})})
+    else:
+        canonical = _canonical_config(effective_config)
+        initial_options = _result_initial_options(result_path, canonical)
     provenance = body.get("provenance") or {}
     if not isinstance(overrides, dict):
         raise HTTPException(status_code=400, detail="override_configs must be an object")
@@ -678,16 +753,24 @@ def get_draft(draft_id: str, session: SessionToken = Depends(require_auth)) -> d
 
 @router.post("/markets")
 def post_markets(body: dict[str, Any], session: SessionToken = Depends(require_auth)) -> dict[str, Any]:
-    """Return config-approved PB8 markets from local metadata only."""
+    """Return config-approved markets from local metadata only."""
     config, options, _entry = _request_parts(body, session)
     return _call("load markets", explorer.markets, config, options)
 
 
 @router.post("/snapshot")
 def build_snapshot(body: dict[str, Any], session: SessionToken = Depends(require_auth)) -> dict[str, Any]:
-    """Build a PB7-compatible native PB8 ideal-order snapshot."""
+    """Build a PB7-compatible native ideal-order snapshot."""
     config, options, _entry = _request_parts(body, session)
-    return _call("build snapshot", explorer.snapshot, config, options)
+    try:
+        return _call("build snapshot", explorer.snapshot, config, options)
+    except HTTPException as exc:
+        if not explorer.native9.get() or exc.status_code != 422 or body.get("editable_fallback") is not True:
+            raise
+        # Keep valid configurations editable when both sides are disabled or
+        # the selected window lacks candles. Invalid configs still return 422.
+        capabilities = _call("load capabilities", explorer.capabilities, config)
+        return _unavailable_snapshot(config, capabilities, str(exc.detail), options)
 
 
 def _run_progress_operation(
@@ -698,7 +781,7 @@ def _run_progress_operation(
     call: Callable[[], dict[str, Any]],
 ) -> dict[str, Any]:
     """Run one synchronous helper operation while publishing lifecycle progress."""
-    _progress_update(progress_id, operation_id=operation_id, progress=0.1, message=f"Running PB8 {kind}...")
+    _progress_update(progress_id, operation_id=operation_id, progress=0.1, message=f"Running {_label()} {kind}...")
     try:
         result = call()
     except HTTPException as exc:
@@ -711,7 +794,7 @@ def _run_progress_operation(
             error=str(exc.detail),
         )
         raise
-    message = str(result.get("message") or f"PB8 {kind} finished.")
+    message = str(result.get("message") or f"{_label()} {kind} finished.")
     _progress_update(
         progress_id,
         operation_id=operation_id,
@@ -725,12 +808,12 @@ def _run_progress_operation(
 
 @router.post("/simulate")
 def run_simulation(body: dict[str, Any], session: SessionToken = Depends(require_auth)) -> dict[str, Any]:
-    """Run the requested legacy mode through the single PB8 native replay engine."""
+    """Run the requested legacy mode through the selected native replay engine."""
     config, options, _entry = _request_parts(body, session)
     if str(options.get("sim_start_state") or "flat").strip().lower() == "manual":
         raise HTTPException(
             status_code=422,
-            detail="PB8 Native Replay does not support manual starting positions; use the flat native state.",
+            detail=f"{_label()} Native Replay does not support manual starting positions; use the flat native state.",
         )
     progress_id = _progress_id(body, options)
     operation_id = _progress_begin(progress_id, "Simulation", session)
@@ -750,21 +833,23 @@ def get_simulation_progress(progress_id: str, session: SessionToken = Depends(re
 
 @router.post("/compare")
 def run_compare(body: dict[str, Any], session: SessionToken = Depends(require_auth)) -> dict[str, Any]:
-    """Compare a fresh PB8 replay with owner-bound provenance or another replay."""
+    """Compare a fresh replay with owner-bound provenance or another replay."""
     config, options, entry = _request_parts(body, session, require_draft=True)
     progress_id = _progress_id(body, options)
-    operation_id = _progress_begin(progress_id, "Compare", session)
     compare_config = body.get("compare_config") if isinstance(body.get("compare_config"), dict) else None
     if compare_config is None and isinstance((entry or {}).get("compare_config"), dict):
         compare_config = entry["compare_config"]
     result_path = str((entry or {}).get("result_path") or "")
+    if result_path and explorer.native9.get():
+        result_path = _validate_result_path(result_path)
     if compare_config is not None:
         compare_config = _validated_ohlcv_config(compare_config)
     if not result_path and compare_config is None:
         raise HTTPException(
             status_code=422,
-            detail="Compare requires a stored-result handoff or a distinct pinned PB8 baseline config.",
+            detail=f"Compare requires a stored-result handoff or a distinct pinned {_label()} baseline config.",
         )
+    operation_id = _progress_begin(progress_id, "Compare", session)
     return _run_progress_operation(
         kind="Compare",
         progress_id=progress_id,
@@ -789,7 +874,7 @@ def get_compare_progress(progress_id: str, session: SessionToken = Depends(requi
 
 @router.post("/movie/frames")
 def get_movie_frames(body: dict[str, Any], session: SessionToken = Depends(require_auth)) -> dict[str, Any]:
-    """Build bounded movie frames from PB8 native replay candles and fills."""
+    """Build bounded movie frames from native replay candles and fills."""
     config, options, _entry = _request_parts(body, session)
     progress_id = _progress_id(body, options)
     operation_id = _progress_begin(progress_id, "Movie Builder", session)
@@ -920,4 +1005,4 @@ def cancel_movie_progress(progress_id: str, session: SessionToken = Depends(requ
     return {"ok": True, "cancelled": True}
 
 
-__all__ = ["router", "startup", "shutdown"]
+__all__ = ["router", "startup", "shutdown", "use_pb9"]

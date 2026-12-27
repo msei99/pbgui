@@ -1,8 +1,8 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<link rel="stylesheet" href="/app/css/ai_migration.css?v=2">
-<script src="/app/js/ai_migration.js?v=7"></script>
+<link rel="stylesheet" href="/app/css/ai_migration.css?v=3">
+<script src="/app/js/ai_migration.js?v=8"></script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>%%RUN_LABEL%% Run</title>
@@ -1217,6 +1217,10 @@ async function executeDelete(name) {
 function openBalanceCalculator(name) {
   var inst = instances.find(function(item) { return item.name === name; }) || {};
   if (runListAdapter.isV8) {
+    if (openBalanceCalculator.pending) return;
+    openBalanceCalculator.pending = true;
+    var done = window.PBGuiPending?.begin('Opening Balance Calculator…');
+    function release() { openBalanceCalculator.pending = false; done?.(); }
     apiFetch('/instances/' + encodeURIComponent(name) + '/config').then(function(response) {
       if (!response.ok) throw new Error('HTTP ' + response.status);
       return response.json();
@@ -1233,7 +1237,9 @@ function openBalanceCalculator(name) {
     }).then(function(payload) {
       var params = new URLSearchParams({ draft_id: payload.draft_id || '', exchange: String(inst.exchange || '').toLowerCase() });
       window.location.href = window.location.origin + '/api/balance-calc/main_page?' + params.toString();
-    }).catch(function(error) { toast('Balance Calculator failed: ' + error.message, 'err'); });
+      if (window.PBGuiPending) window.PBGuiPending.untilNavigation(release);
+      else release();
+    }).catch(function(error) { release(); toast('Balance Calculator failed: ' + error.message, 'err'); });
     return;
   }
   var params = new URLSearchParams({ instance: name, instance_version: 'v7' });

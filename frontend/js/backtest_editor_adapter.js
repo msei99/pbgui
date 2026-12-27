@@ -52,16 +52,13 @@
         window.PBGuiBacktestV9.restoreSearch();
         document.querySelectorAll('button[onclick]').forEach(function(button) {
           var action=button.getAttribute('onclick') || '';
-          if (/^(?:strategyExplorerFromResult|convertConfigToV8|goStrategyExplorer)/.test(action)) {
+          if (/^convertConfigToV8/.test(action)) {
             button.hidden=true;button.disabled=true;button.style.display='none';
           }
         });
         window.optimizeFromResult = resultOptimizeAction('v9', String(window.API_BASE).replace(/\/api\/backtest-v9$/, ''));
         var readiness=document.getElementById('sb-btn-ohlcv-preflight');
         if (readiness) readiness.title='Check PB9 OHLCV readiness for the current config';
-        ['goStrategyExplorer'].forEach(function(action) {
-          window[action]=function() {window.toast('This tool is not yet available for native PB9.','err');};
-        });
         var openCalculator=window.openBalanceCalculatorWithConfig, inlineCalculator=window._showBalanceCalcModal;
         window.openBalanceCalculatorWithConfig=async function(config,exchange) {
           return openCalculator(/^v9\./.test(String((config || {}).config_version)) ? await window.PBGuiBacktestV9.balanceConfig(config) : config,exchange);

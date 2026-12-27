@@ -21,7 +21,7 @@ retains its historical source/image identities and test limits.
 | Published worker | Official source `4c278756`, immutable digest `sha256:edc3d288dd52a6bed79cc3bd0ef11a3da5b669643002a918f23943f396fb9e76`; clean source/Rust and offline CLI/calibration checks recorded in v2.12.14 |
 | Paid cloud execution | Implemented with publication/source/schema admission checks and explicit rental approval; physical GPU qualification of the current image remains outstanding |
 | AI Loops | Shared controller, routes, Template and UI; separate PB9 state and native policy/metric/backtest bindings. Offline and browser-fixture verification; no paid end-to-end AI/GPU run |
-| Strategy Explorer | Deferred as requested |
+| Strategy Explorer | Native PB9 snapshots, replay, Movie Builder and comparison against a pinned Pareto candidate or stored backtest fills |
 | Pareto Explorer | PB9 result root, `v9` generation, native result reader for handoffs, global/portfolio parameters, native-metric presets |
 | Sweep Cycles | Window gain derived from per-window `cagr_fraction_strategy_equity`; PB9 Sweep preset and Long/Global position bounds |
 | PB8 migration | Official converter for saved PB8 Optimize and Pareto configs through the shared review dialog; unsaved PB9 draft |

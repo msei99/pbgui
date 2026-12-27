@@ -20,6 +20,12 @@ PB9 zeigt beim ersten Laden bereits die erste Ergebnisseite. Bei einer Aktualisi
 
 Öffne unter **Results** den Bereich **Filters** für Zeitraum, Ergebnistyp und Zahlenfilter. Änderungen wirken sofort. **Close** oder **Esc** klappt die Eingaben zu und behält die Filter bei. Die Leiste zeigt aktive Bedingungen an, auch wenn die KI sie gesetzt hat. Ein Klick auf einen Filter entfernt genau diese Bedingung. Bei wenig Platz öffnet **+N more** die vollständige Liste. Auf schmalen Bildschirmen findest du Auswahl und Anheften unter **Actions**.
 
+Gib unter **Results → Filters → Coins** einen Coin ein und wähle einen Vorschlag oder bestätige den vollständigen Namen mit Enter. **HYPE** findet auch Multi-Coin-Ergebnisse mit einem Hash als Namen. Die Großschreibung spielt keine Rolle. **HYPE2** zählt als eigener Coin. Bei mehreren Coins genügt ein Treffer. Alle anderen Filter bleiben aktiv. Entferne einzelne Coins mit × oder lösche alle Filter mit **Reset filters**. Die Auswahl bleibt beim Neuladen im selben Tab erhalten.
+
+Wähle unter **Results → Filters → Show** die Option **Selected only**, um nur markierte Zeilen zu sehen. Hebst du eine Markierung auf, verschwindet die Zeile aus dieser Ansicht. **Liquidated only** nutzt das gespeicherte Liquidationsmerkmal unabhängig von Drawdown und Equity. **All results** hebt diese Einschränkung auf. Die übrigen Filter und die Markierungen bleiben erhalten.
+
+**View Results** in **Queue** oder **Configs** setzt die bisherige Suche und die Filter zurück und zeigt die angeforderte Konfiguration. Markierungen bleiben erhalten. Öffnest du **Results** über die Seitenleiste, bleiben die Filter aktiv.
+
 Mit **Add metric filter** lassen sich bis zu acht Bedingungen per UND kombinieren, etwa **Gain > 5** und **Worst DD Strategy <= 0.25**. Das Metrikmenü folgt den sichtbaren Zahlenspalten; aktive Bedingungen bleiben erhalten, wenn ihre Spalte ausgeblendet wird. Die Werte entsprechen den Rohwerten der Tabelle: Gain ist ein Faktor (5 bedeutet 5×), Drawdown ein Anteil (0.25 bedeutet 25 %). Leere Grenzwerte werden ignoriert; fehlende Messwerte zählen nicht als null.
 
 **Result time** verwendet den Änderungszeitpunkt des Ergebnisses, nicht die Start-/Enddaten seines Backtests. Wähle die letzten 24 Stunden, 2 oder 7 Tage oder einschließlich geltende **From/To**-Kalendertage. Gleitende Zeitfenster aktualisieren sich automatisch. **Scope** erkennt Trainingsfenster, Holdout oder Combined/Full Range anhand von Bezeichnung, Name und Pfad; die tatsächliche Trainingsrolle wird damit nicht unabhängig geprüft. Der Zähler zeigt passende Ergebnisse. **Select All**, **Compare** und **Add to Archive** verwenden die sichtbaren Zeilen. **Reset filters** löscht Grenzwerte, Datumsbereich, Scope, Config und Namenssuche; die PB-Version bleibt erhalten. Die Filter überstehen Neuladen im aktuellen Browser-Tab und bleiben für ausdrückliche Loop-/Vergleichsziele getrennt.
@@ -90,7 +96,7 @@ Ergebnislisten erscheinen schrittweise und laden die übrigen Seiten automatisch
 
 Gemeinsame Backtest-Slots gehören zur aktuellen PBGui-Installation. Backtests einer getrennten Installation wie `pbgui-share` belegen deren Slots nicht, auch wenn beide dasselbe Passivbot-Verzeichnis verwenden.
 
-Für PB9 fehlt derzeit noch **Strategy Explorer**. Native KI-Vorschläge und AI Loops sind unter **PBv9 → Optimize** verfügbar. **Optimize from Result** öffnet wie bei PB8 einen nativen Entwurf unter **PBv9 → Optimize**. Noch nicht angebundene Werkzeuge werden ausgeblendet und leiten native Konfigurationen nicht an PB7-/PB8-Handler weiter. Editor, manuelle Warteschlange, Ergebnisdiagramme und versionsübergreifendes Compare sind verfügbar.
+Öffne **Strategy Explorer** im Editor, um ungespeicherte Einstellungen zu prüfen. Wähle unter **Results** ein PB9-Ergebnis und dann **Strategy Explorer → Compare**, um die gespeicherten Fills eines Marktes mit einem neuen nativen Replay zu vergleichen. Native KI-Vorschläge und AI Loops sind unter **PBv9 → Optimize** verfügbar. **Optimize from Result** öffnet wie bei PB8 einen nativen Entwurf unter **PBv9 → Optimize**. Noch nicht angebundene Werkzeuge werden ausgeblendet und leiten native Konfigurationen nicht an PB7-/PB8-Handler weiter. Editor, manuelle Warteschlange, Ergebnisdiagramme und versionsübergreifendes Compare sind verfügbar.
 
 ### Optimize Preset aus einem Ergebnis
 
@@ -274,6 +280,8 @@ Neue Linux-Jobs bleiben nach Änderungen der Systemzeit korrekt zugeordnet. Verh
 ## Live-Konten mit Backtests vergleichen
 
 Markiere unter **Results** mindestens einen Backtest und öffne **Compare**. Wähle bei **Live account** bis zu sechs Dashboard-Konten. Mit **×** entfernst du ein Konto. Ohne Live-Konto erscheinen wieder Balance und Equity. Beim Neuladen desselben Vergleichs bleiben Auswahl und Skalierung erhalten. Änderst du die Backtests oder ihre Reihenfolge, wird die Live-Auswahl aufgehoben. KI-Migrationen öffnen zunächst nur Balance und Equity.
+
+Ein Klick auf eine Zeile markiert sie oder hebt die Markierung auf. Ein Klick auf ein Symbol unter **Actions** bringt die zugehörigen Details unter dem Vergleich ins Blickfeld. Ein weiterer Klick auf dasselbe Symbol schließt die Details. Die Namenssuche und **Select All** berücksichtigen auch Zeilen außerhalb des sichtbaren Bereichs der gefilterten Liste.
 
 Das Diagramm zeigt den gesamten täglichen Balance-Verlauf jedes Backtests und die verfügbaren Live-Daten in diesem Zeitraum. Nur die Tabelle und die Tagesdifferenzen nutzen gemeinsame UTC-Schlusswerte. Der laufende Live-Tag bleibt außen vor. **Normalize to first backtest** setzt alle Kurven am ersten gemeinsamen Tag auf die Balance des ersten Backtests. Die Tabelle zeigt Rendite, maximalen Rückgang der Tagesschlusswerte und geometrische Tagesrendite. **Δ** gibt die Differenz zum ersten Live-Konto in Prozentpunkten an. Beim Überfahren der Kurve siehst du die Differenz für den einzelnen Tag.
 

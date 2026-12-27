@@ -3,14 +3,14 @@
   const endpoint = new URL('../../api/ai/migration-request', document.currentScript.src);
   let busy = false;
 
-  function settings(version, run, label, selection) {
+  function settings(version, run, label, ai) {
     const dialog = document.createElement('dialog');
     dialog.setAttribute('aria-labelledby', 'migration-title');
     dialog.className = 'ai-migration';
     dialog.innerHTML = `<form method="dialog">
       <h2 id="migration-title">AI Migration</h2>
       <strong class="source"></strong>
-      <span class="model"></span>
+      <span class="model" role="status">Checking the selected AI model…</span>
       <label>Target<select name="target"><option value="v8">PB8</option><option value="v9">PB9</option></select></label>
       <fieldset class="exchanges"><legend>Backtest exchanges</legend></fieldset>
       <label>Output<select name="output"><option value="test">Backtest only</option><option value="run">Backtest + Create Run (disabled)</option></select></label>
@@ -19,11 +19,12 @@
       <label>Focus period<select name="focus"><option>7</option><option>14</option><option>28</option><option selected>60</option><option>90</option></select> days</label>
       <label>Additional instructions<textarea name="instructions" maxlength="800" rows="3"></textarea></label>
       <div class="description"></div>
-      <div class="actions"><button type="button">Cancel</button><button type="submit">Review in AI chat</button></div>
+      <div class="actions"><button type="button">Cancel</button><button type="submit" disabled>Review in AI chat</button></div>
     </form>`;
     const form = dialog.querySelector('form'), fields = form.elements;
     dialog.querySelector('.source').textContent = version.toUpperCase() + ' · ' + label;
-    dialog.querySelector('.model').textContent = selection.provider + ' · ' + selection.model + ' (selected in PBGui AI)';
+    const model = dialog.querySelector('.model');
+    const review = form.querySelector('button[type=submit]');
     if (version === 'v8') fields.target.options[0].remove();
     const markets = new Set();
     const picker = dialog.querySelector('.exchanges');
@@ -41,7 +42,7 @@
       picker.appendChild(button);
     }
     if (!run) fields.output.parentElement.hidden = true;
-    const claude = selection.provider === 'claude-code';
+    let selection = null, countsEdited = false;
     let wantedSave = 3;
     function clampSave() {
       // Run on committed values only. Typing "15" passes through "1".
@@ -62,35 +63,63 @@
           run || markets.size ? 'The original and the migration are backtested on the same exchange over the full local coin history. ' : 'Compare against the selected result. ') +
         (exact ? 'Official PB7 conversion with one PB8 validation backtest per exchange. ' :
           'PB7 sources use the official PB8 conversion first. ' +
-          (claude ? 'Claude can refine PB9 candidates between rounds. ' :
+          (!selection ? '' : selection.provider === 'claude-code' ? 'Claude can refine PB9 candidates between rounds. ' :
             'More than one variant needs Claude Agent, except for trailing grid sources. ')) +
         (fields.output.value === 'run' ? 'Create a disabled copy for the same account, without overwriting existing targets. ' : '') +
         'Local queues only. The original stays unchanged.';
     }
     fields.target.onchange = () => {
-      fields.limit.value = fields.target.value === 'v8' || !claude ? 1 : 20;
+      countsEdited = false;
+      fields.limit.value = fields.target.value === 'v9' && selection?.provider === 'claude-code' ? 20 : 1;
       wantedSave = 3;
       clampSave();
       update();
     };
     fields.output.onchange = update;
-    fields.limit.oninput = update;
+    fields.limit.oninput = () => { countsEdited = true; update(); };
     fields.limit.onblur = clampSave;
-    fields.save.oninput = () => { wantedSave = Number(fields.save.value); };
+    fields.save.oninput = () => { countsEdited = true; wantedSave = Number(fields.save.value); };
     fields.target.onchange();
     form.querySelector('.actions button').onclick = () => dialog.close();
-    form.onsubmit = event => { event.preventDefault(); clampSave(); dialog.close('review'); };
+    form.onsubmit = event => {
+      event.preventDefault();
+      if (!selection || review.disabled) return;
+      clampSave();
+      dialog.close('review');
+    };
+    async function loadSelection() {
+      if (!dialog.open) return;
+      try {
+        const current = await ai.ensureSelection();
+        if (!dialog.open) return;
+        if (!current?.provider || !current.model) throw new Error('Select a connected model in PBGui AI.');
+        selection = current;
+        model.textContent = selection.provider + ' · ' + selection.model + ' (selected in PBGui AI)';
+        if (countsEdited || [fields.limit, fields.save].includes(document.activeElement)) update();
+        else fields.target.onchange();
+        review.disabled = false;
+      } catch (error) {
+        if (!dialog.open) return;
+        console.warn('AI Migration model check failed', error);
+        model.textContent = error.message || 'Could not load the selected model. Check PBGui AI and reopen this dialog.';
+        model.classList.add('error');
+      }
+    }
     document.body.append(dialog);
     return new Promise(resolve => {
+      let frame;
       dialog.onclose = () => {
+        cancelAnimationFrame(frame);
         dialog.remove();
-        resolve(dialog.returnValue === 'review' ? {
+        resolve(dialog.returnValue === 'review' && selection ? {selection, options: {
           version, run, ...(markets.size ? {exchanges: Array.from(markets)} : {}), target: fields.target.value, create_run: run && fields.output.value === 'run',
           max_backtests: +fields.limit.value, save_top: +fields.save.value,
           focus_days: +fields.focus.value, instructions: fields.instructions.value.trim()
-        } : null);
+        }} : null);
       };
       dialog.showModal();
+      // Let the form paint before the AI drawer builds its UI and loads models.
+      frame = requestAnimationFrame(() => { frame = requestAnimationFrame(loadSelection); });
     });
   }
 
@@ -99,9 +128,9 @@
     busy = true;
     try {
       const ai = window.PBGuiAI;
-      const selection = await ai.ensureSelection();
-      const options = await settings(version, run, label, selection);
-      if (!options) return;
+      const study = await settings(version, run, label, ai);
+      if (!study) return;
+      const {selection, options} = study;
       const current = await ai.getSelection();
       if (current.provider !== selection.provider || current.model !== selection.model || ai.isBusy())
         throw new Error('AI selection changed or the assistant is busy. Reopen the study dialog.');
