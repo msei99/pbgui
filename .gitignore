@@ -6,6 +6,9 @@ caches/
 .cache/
 pbgui.ini
 pbgui.ini.lock
+# Cluster Sync fallback when no PB7 checkout is configured
+/api-keys.json
+/.api-keys.json.pbgui-merge.lock
 start.sh
 .streamlit/secrets.toml
 .streamlit/config.toml

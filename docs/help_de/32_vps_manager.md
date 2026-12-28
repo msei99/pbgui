@@ -2,6 +2,8 @@
 
 PBGui-Updates und Versionswechsel stoppen bei geänderten, vorgemerkten oder neuen, nicht ignorierten Dateien. Prüfe `git status` und sichere deine Änderungen. Normale Updates erfordern einen Fast-Forward. Das Setup lässt bestehende Checkouts unverändert.
 
+Aktualisiere zuerst den steuernden Master. Falls alte Cluster-Sync-Dateien bereits dessen Update blockieren, verwende den neuesten Webinstaller. Wähle danach auf jedem VPS **Update PBGui**. Der aktualisierte Installer und der Master erkennen die beiden alten Dateien im PBGui-Hauptverzeichnis schon vor dem Download. Manuelle Git-Ausnahmen sind dafür nicht nötig. PBCluster prüft nach der Synchronisierung, ob eine identische Kopie vorliegt.
+
 Die Übersicht passt Spalten zunächst an den Inhalt an. Scrolle innerhalb der Tabelle horizontal bis zu PB9 GitHub und Reset view. Zeige mit der Maus auf einen gekürzten Custom-Commit, um den vollständigen Hash zu sehen. Ein Doppelklick auf den rechten Spaltenrand passt die Breite erneut an und speichert sie im Browser. Pos1 am markierten Trenner stellt die Standardbreite wieder her.
 
 Bei HTTP 404 beim Herunterladen eines Ubuntu-Sicherheitspakets während des Upgrades versucht PBGui es einmal über archive.ubuntu.com mit temporären Paketlisten. Die Signaturprüfung bleibt aktiv und die Systemquellen bleiben unverändert. Die abschließende Ansible-Zusammenfassung zeigt, ob der zweite Versuch erfolgreich war.
@@ -441,7 +443,11 @@ des Browsers erhalten. Eine Neuinstallation darf bestehende oder konfigurierte
 Generationen nicht auslassen; wähle sie mit aus oder verwende die Wartung.
 Ein bestehender PB9-Checkout oder eine bestehende Umgebung
 muss über **Install/Update PB9** mit Konfigurationsprüfung aktualisiert werden.
-**Update PBGui and installed bots** berücksichtigt PB9 erst, wenn es konfiguriert ist.
+
+Bei einem bestehenden lokalen Master wählt der Webinstaller **Update PBGui and
+installed bots** vor und zeigt die erkannten lokalen Versionen an. Diese Aktion
+berücksichtigt PB9 erst, wenn es konfiguriert ist. Wähle **Update PB9**, um nur
+PB9 zu aktualisieren. Beim Neuladen des Tabs bleibt deine Auswahl erhalten.
 
 PB9 nutzt denselben Wheel-Bau, dieselbe Update-Sperre und Prüfung wie PB8.
 Quellcode liegt im benachbarten Verzeichnis `pb9`, die Umgebung in `venv_pb9`.

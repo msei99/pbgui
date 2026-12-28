@@ -283,7 +283,7 @@ def _html() -> str:
     .modal p { margin:0; color:var(--muted); line-height:1.5; }
     .modal-actions { display:flex; gap:10px; justify-content:flex-end; flex-wrap:wrap; }
     .danger-button { background:var(--danger); color:#190606; }
-    .path-preview { grid-column:1/-1; border:1px solid var(--line); background:#0b1220; color:var(--muted); padding:10px; border-radius:10px; font-size:13px; line-height:1.45; }
+    .path-preview { grid-column:1/-1; overflow-wrap:anywhere; border:1px solid var(--line); background:#0b1220; color:var(--muted); padding:10px; border-radius:10px; font-size:13px; line-height:1.45; }
     .path-preview strong { color:var(--text); }
     .progress-wrap { display:grid; gap:8px; margin-bottom:12px; }
     .progress-row { display:flex; justify-content:space-between; gap:12px; color:var(--muted); font-size:13px; }
@@ -307,9 +307,9 @@ def _html() -> str:
     <form id="install-form" class="grid" method="post">
       <label class="full">Install mode
         <select name="install_mode" id="install-mode">
-          <option value="local-pb8" %%MAINTENANCE_SELECTED%%>Install/Update PB8</option>
+          <option value="local-pb8">Install/Update PB8</option>
           <option value="local-pb9">Install/Update PB9</option>
-          <option value="local-update-all">Update PBGui and installed bots</option>
+          <option value="local-update-all" %%MAINTENANCE_SELECTED%%>Update PBGui and installed bots</option>
           <option value="local" %%FRESH_SELECTED%%>Fresh/Reinstall Local Master</option>
           <option value="remote">Remote Master VPS</option>
           <option value="local-uninstall">Local Master Uninstall</option>
@@ -499,6 +499,7 @@ const defaultLocalInstallDir = %%LOCAL_INSTALL_DIR_JSON%%;
 const defaultLocalMasterName = %%LOCAL_MASTER_NAME_JSON%%;
 const localSudoPasswordUseful = %%LOCAL_SUDO_PASSWORD_USEFUL_JSON%%;
 let localMasterStatus = %%LOCAL_MASTER_STATUS_JSON%%;
+let inspectedParent = defaultLocalInstallDir;
 let localStatusGeneration = 0;
 let pollTimer = null;
 let progressTimer = null;
@@ -527,17 +528,24 @@ function syncInstallDir() {
 function joinPath(parent, child) {
   return String(parent || '').replace(/\/+$/, '') + '/' + child;
 }
+const botProducts = ['pb7', 'pb8', 'pb9'];
+function detectedBots() {
+  return botProducts.filter(product => localMasterStatus[product + '_installed'] || localMasterStatus[product + '_configured']);
+}
 function syncInstallPreview() {
   const parent = (installDir.value || defaultInstallDir()).trim();
   const valid = parent.startsWith('/') || parent === '~' || parent.startsWith('~/');
   const mode = installMode.value;
   const action = mode === 'local-uninstall' ? 'Will remove ' : (isMaintenanceMode() ? 'Existing ' : '');
-  const products = mode === 'local-uninstall' || mode === 'local-update-all' ? ['pb7','pb8','pb9']
+  const products = mode === 'local-uninstall' ? botProducts : mode === 'local-update-all' ? detectedBots()
     : (['local-pb8','local-pb9'].includes(mode) ? [mode.slice(6)] : document.getElementById('runtime-profile').value.split('_'));
+  const paths = isMaintenanceMode() ? localMasterStatus : {};
+  const productPath = product => paths[product + '_dir'] || joinPath(parent, product);
+  const venvPath = product => paths[product + '_venv'] || joinPath(parent, 'venv_' + product);
   installPreview.innerHTML = (valid ? '' : '<div style="color:var(--danger)">Install parent directory must be an absolute path or start with ~.</div>')
-    + '<div><strong>' + action + 'PBGui:</strong> ' + escapeHtml(joinPath(parent, 'pbgui')) + '</div>'
-    + products.map(product => '<div><strong>' + action + product.toUpperCase() + ':</strong> ' + escapeHtml(joinPath(parent, product)) + '</div>').join('')
-    + '<div><strong>' + action + 'Venvs:</strong> ' + ['pbgui', ...products].map(product => escapeHtml(joinPath(parent, 'venv_' + product))).join(', ') + '</div>'
+    + '<div><strong>' + action + 'PBGui:</strong> ' + escapeHtml(productPath('pbgui')) + '</div>'
+    + products.map(product => '<div><strong>' + action + product.toUpperCase() + ':</strong> ' + escapeHtml(productPath(product)) + '</div>').join('')
+    + '<div><strong>' + action + 'Venvs:</strong> ' + ['pbgui', ...products].map(product => escapeHtml(venvPath(product))).join(', ') + '</div>'
     + (mode === 'local-uninstall' ? '<div><strong>Will remove systemd user units:</strong> pbgui-api, pbgui-pbcluster, pbgui-pbrun, pbgui-pbdata, pbgui-pbcoindata, obsolete pbgui-pbremote if present</div>' : '');
 }
 const runtimeProfile = document.getElementById('runtime-profile');
@@ -553,15 +561,46 @@ runtimeProfile.addEventListener('change', () => {
 });
 
 function isMaintenanceMode() { return ['local-pb8','local-pb9','local-update-all'].includes(installMode.value); }
+function checkoutLabel(product) {
+  if (product !== 'pbgui' && !localMasterStatus[product + '_installed']) return 'Configured, installation incomplete';
+  const version = localMasterStatus.versions?.[product];
+  if (!version) return 'Installed, version unavailable';
+  const ahead = version.match(/^(.+)-(\d+)-g([a-f0-9]+)$/);
+  if (ahead) return ahead[1] + ' + ' + ahead[2] + (ahead[2] === '1' ? ' commit' : ' commits') + ' (' + ahead[3] + ')';
+  return /^[a-f0-9]+$/.test(version) ? 'Commit ' + version : version;
+}
 function renderLocalMasterStatus() {
   if (!localMasterStatusEl) return;
+  if (isMaintenanceMode() && localMasterStatus.pending) {
+    localMasterStatusEl.textContent = 'Checking local installation…';
+    startBtn.disabled = true;
+    syncInstallPreview();
+    return;
+  }
   const installed = !!localMasterStatus.installed;
   const pb8Installed = !!localMasterStatus.pb8_installed;
   const errors = installMode.value === 'local-update-all' ? (localMasterStatus.update_all_errors || []) : (installMode.value === 'local-pb9' ? (localMasterStatus.pb9_maintenance_errors || []) : (localMasterStatus.maintenance_errors || []));
-  localMasterStatusEl.innerHTML = installed
-    ? '<div><strong>Existing local master detected.</strong></div><div>PBGui: ' + escapeHtml(localMasterStatus.pbgui_dir || '') + '</div><div>PB8: ' + (pb8Installed ? 'installed' : 'not installed') + '</div><div>PB9: ' + (localMasterStatus.pb9_installed ? 'installed' : 'not installed') + '</div>'
-      + (errors.length ? '<div style="color:var(--danger)">' + errors.map(escapeHtml).join('<br>') + '</div>' : '<div style="color:var(--ok)">Maintenance preflight passed.</div>')
-    : '<div style="color:var(--danger)">No existing local PBGui master was detected under this install parent.</div>';
+  localMasterStatusEl.replaceChildren();
+  if (installed) {
+    const heading = document.createElement('strong');
+    heading.textContent = 'Existing local master detected.';
+    localMasterStatusEl.append(heading);
+    for (const product of ['pbgui', ...detectedBots()]) {
+      const row = document.createElement('div');
+      const name = product === 'pbgui' ? 'PBGui' : product.toUpperCase();
+      row.textContent = name + ': ' + checkoutLabel(product);
+      localMasterStatusEl.append(row);
+    }
+  }
+  const messages = !installed ? ['No existing local PBGui master was detected under this install parent.']
+    : errors.length ? errors : ['Maintenance preflight passed.'];
+  for (const message of messages) {
+    const row = document.createElement('div');
+    row.style.color = installed && !errors.length ? 'var(--ok)' : 'var(--danger)';
+    row.textContent = message;
+    localMasterStatusEl.append(row);
+  }
+  if (isMaintenanceMode()) syncInstallPreview();
   const pb8Option = installMode.querySelector('option[value="local-pb8"]');
   if (pb8Option) pb8Option.textContent = pb8Installed ? 'Update PB8' : 'Install PB8';
   if (installMode.value === 'local-pb8') {
@@ -580,8 +619,13 @@ let statusTimer = null;
 function refreshLocalMasterStatus() {
   if (statusTimer) clearTimeout(statusTimer);
   const generation = ++localStatusGeneration;
+  const parent = (installDir.value || defaultLocalInstallDir).trim();
+  if (parent !== inspectedParent) {
+    inspectedParent = parent;
+    localMasterStatus = {pending:true};
+    renderLocalMasterStatus();
+  }
   statusTimer = setTimeout(() => {
-    const parent = (installDir.value || defaultLocalInstallDir).trim();
     fetch('/api/local-master-status?install_dir=' + encodeURIComponent(parent))
       .then(r => r.json().then(data => ({ok:r.ok, data})))
       .then(({ok, data}) => {
@@ -656,7 +700,7 @@ function syncInstallMode() {
     localSudoWrap.style.display = showSudo ? '' : 'none';
     localSudoWrap.querySelectorAll('input,select,button,textarea').forEach(ctrl => { ctrl.disabled = !showSudo; });
   }
-  modeTitle.textContent = isUninstall ? 'Local Master Uninstall' : (isRemote ? 'Remote Master VPS' : (['local-pb8','local-pb9'].includes(installMode.value) ? ((localMasterStatus[installMode.value.slice(6) + '_installed'] ? 'Update ' : 'Install ') + installMode.value.slice(6).toUpperCase()) : (installMode.value === 'local-update-all' ? 'Update Local Master' : 'Fresh/Reinstall Local Master')));
+  modeTitle.textContent = isUninstall ? 'Local Master Uninstall' : (isRemote ? 'Remote Master VPS' : (['local-pb8','local-pb9'].includes(installMode.value) ? ((localMasterStatus[installMode.value.slice(6) + '_installed'] ? 'Update ' : 'Install ') + installMode.value.slice(6).toUpperCase()) : (installMode.value === 'local-update-all' ? 'Update PBGui and installed bots' : 'Fresh/Reinstall Local Master')));
   startBtn.textContent = isUninstall ? 'Uninstall Local Master' : (isRemote ? 'Install Remote Master' : (['local-pb8','local-pb9'].includes(installMode.value) ? ((localMasterStatus[installMode.value.slice(6) + '_installed'] ? 'Update ' : 'Install ') + installMode.value.slice(6).toUpperCase()) : (installMode.value === 'local-update-all' ? 'Update PBGui and installed bots' : 'Fresh/Reinstall Local Master')));
   if (!masterNameTouched && !isUninstall) masterName.value = defaultMasterName();
   if (!bindHostTouched && !isUninstall) pbguiBindHost.value = defaultBindHost();
@@ -677,6 +721,9 @@ installMode.addEventListener('change', () => {
 }); sshMode.addEventListener('change', syncMode); loginMode.addEventListener('change', syncLogin); sshUsername.addEventListener('input', () => { if (loginMode.value === 'sudo') { targetUser.value = sshUsername.value; syncInstallDir(); } }); targetUser.addEventListener('input', syncInstallDir); installDir.addEventListener('input', () => { installDirTouched = true; syncInstallPreview(); if (isMaintenanceMode()) refreshLocalMasterStatus(); }); masterName.addEventListener('input', () => { masterNameTouched = true; }); pbguiBindHost.addEventListener('input', () => { bindHostTouched = true; }); swapSizeSelect.addEventListener('change', syncSwapSize); swapCustom.addEventListener('input', syncSwapSize);
 syncInstallMode();
 syncSwapSize();
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && isMaintenanceMode() && !currentJobId) refreshLocalMasterStatus();
+});
 document.querySelectorAll('.password-toggle').forEach(btn => {
   btn.addEventListener('click', () => {
     const input = document.getElementById(btn.dataset.target || '');
@@ -965,6 +1012,7 @@ function preflightRemoteHostKey(confirmedUninstall) {
     .catch(err => { showStartError('Could not read SSH host key: ' + err); });
 }
 function startJob(confirmedUninstall, confirmedHostKey) {
+  if (isMaintenanceMode() && startBtn.disabled) return;
   if (installMode.value === 'remote' && sshMode.value === 'anywhere' && !sshRisk.checked) {
     showStartError('Please confirm the public SSH warning before continuing.');
     return;

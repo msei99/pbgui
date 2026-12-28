@@ -62,6 +62,7 @@ def test_pb9_credential_projection_uses_separate_verified_slot(tmp_path, monkeyp
     root = tmp_path / 'pbgui'
     source = root / 'data/passivbot_v9'
     source.mkdir(parents=True)
+    (tmp_path / 'pb7').mkdir()
     snapshot = configparser.ConfigParser()
     snapshot['main'] = {'pb9dir': str(source), 'pb9venv': str(root / 'data/venv_pb9/bin/python')}
     monkeypatch.setattr(sync, 'PBGDIR', root)

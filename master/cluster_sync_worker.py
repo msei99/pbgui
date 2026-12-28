@@ -45,6 +45,7 @@ from credential_migration import (
     run_credential_migration,
 )
 from credential_rolling_bootstrap import bootstrap_local_legacy_credentials
+from master.legacy_exchange_keys import cleanup_legacy_exchange_keys
 from file_lock import advisory_file_lock
 from logging_helpers import human_log as _log
 from master.cluster_state import (
@@ -269,6 +270,7 @@ class ClusterSyncWorker:
         self.trigger_path = ClusterPaths.from_root(self.cluster_root).root / "sync_request"
         self.peer_client = peer_client or SshClusterPeerClient(cluster_root=self.cluster_root)
         self._peer_backoff: dict[str, dict[str, Any]] = {}
+        self._legacy_keys_status = ""
         self._blob_coverage_cursors: dict[str, int] = {}
         self._blob_recovery_cursors: dict[str, int] = {}
         self._local_state_lock = threading.Lock()
@@ -500,6 +502,14 @@ class ClusterSyncWorker:
             api_result = api_preview
             if api_preview.get("can_apply"):
                 api_result = _materialize_api_keys(self.cluster_root, write=True)
+            cleanup = cleanup_legacy_exchange_keys(self.pbgdir, api_result, max_bytes=MAX_SECRET_BLOB_BYTES)
+            if cleanup != self._legacy_keys_status:
+                if cleanup == "removed":
+                    _log(SERVICE, "Removed obsolete Cluster Sync files from the PBGui root")
+                elif cleanup == "review":
+                    _log(SERVICE, "Legacy root credential files retained. Automatic cleanup could not verify safe removal.", level="WARNING")
+                self._legacy_keys_status = cleanup
+            base["legacy_exchange_key_cleanup"] = cleanup
             credential_preview = _materialize_credentials(self.cluster_root, write=False)
             credential_result = credential_preview
             if credential_preview.get("can_apply"):

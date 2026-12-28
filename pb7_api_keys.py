@@ -28,6 +28,17 @@ _STATUS_VERSION = 1
 _TRADFI_KEY = "tradfi"
 
 
+def configured_pb7_keys_path(directory: str | Path | None, pbgui_dir: str | Path) -> Path | None:
+    """Only an existing PB7 directory can own the PB7 exchange-key file."""
+    configured = str(directory or "").strip()
+    if not configured:
+        return None
+    root = Path(configured)
+    if not root.is_absolute() or not root.is_dir() or root.resolve() == Path(pbgui_dir).resolve():
+        return None
+    return root / "api-keys.json"
+
+
 class PB7ApiKeysConflictError(RuntimeError):
     """Raised when an api-keys compare-and-swap generation is stale."""
 

@@ -17,8 +17,8 @@ from cluster_sync_command import (
 from credential_store import CredentialStore, credential_mutation_lock
 from backend.market.cmc_pool import CmcPoolClient
 from master.cluster_state import default_cluster_root, rebuild_materialized_state
-from pb7_api_keys import project_active_tradfi_profiles
-from pbgui_purefunc import pb7dir
+from pb7_api_keys import configured_pb7_keys_path, project_active_tradfi_profiles
+from pbgui_purefunc import PBGDIR, pb7dir
 
 
 SERVICE = "CredentialReconciler"
@@ -102,12 +102,12 @@ def _rewrap_if_membership_changed(publisher: Any, credential_id: str) -> bool:
 def _project_tradfi(store: CredentialStore, pending_profile_id: str | None = None) -> dict[str, Any]:
     """Project the initiating master's exact active/pending selection."""
 
-    configured = str(pb7dir() or "").strip()
-    if not configured or not Path(configured).is_dir():
+    target = configured_pb7_keys_path(pb7dir(), PBGDIR)
+    if target is None:
         raise RuntimeError("PB7 directory is not configured")
     return project_active_tradfi_profiles(
         store,
-        Path(configured) / "api-keys.json",
+        target,
         pending_profile_id=pending_profile_id,
     )
 

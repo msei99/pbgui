@@ -47,6 +47,8 @@ PBGUI_INSTALLER_BRANCH=test-installer bash <(curl -fsSL https://raw.githubuserco
 
 Run the same installer to manage an existing local master. Check the selected maintenance action and installation directory before proceeding. **Local Master Uninstall** removes checkouts, environments and services under the selected parent.
 
+When the web installer detects an existing master, it preselects **Update PBGui and installed bots**. Review the local versions and paths before starting. A commit count shows how far a checkout is past its last version tag. If no local version tag is available, the installer shows the commit ID. Select **Update PB8** or **Update PB9** to update just that bot. Reloading the tab preserves your selection.
+
 - Updating PBGui alone does not install PB9. Install it on each relevant host in [VPS Manager → PB9 Versions](help/32_vps_manager.md#pb9-versions).
 - Before publishing a PB9 configuration, update all active [Cluster Sync replicas](help/39_cluster_sync.md) to a version that supports PB9.
 - For older PBRemote, API Sync or V7 SSH Sync installations, follow the [cluster migration guide](help/40_cluster_migration.md). For existing VPS services, review the systemd migration preview in VPS Manager first.

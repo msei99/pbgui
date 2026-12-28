@@ -8,9 +8,32 @@
   check_mode: false
   no_log: true
 
+# The first upgrade runs against the old checkout, before its .gitignore changes.
+# Never exclude a tracked change, a directory or a symlink. Cleanup belongs to
+# PBCluster after successful key synchronization, not to the Git transaction.
+- name: Check legacy Cluster Sync files without reading credentials
+  ansible.builtin.stat:
+    path: "{{ checkout_dir }}/{{ item }}"
+    follow: false
+    get_checksum: false
+    get_mime: false
+    get_attributes: false
+  loop:
+    - api-keys.json
+    - .api-keys.json.pbgui-merge.lock
+  when: "('?? ' ~ item) in pbgui_local_status.stdout_lines"
+  register: pbgui_legacy_files
+  no_log: true
+
 - name: Protect local PBGui work before changing versions
   ansible.builtin.fail:
     msg: >-
       PBGui update or branch switch blocked. The checkout contains modified, staged
       or untracked files. Review git status and save your work before retrying.
-  when: pbgui_local_status.stdout != ''
+  vars:
+    legacy_untracked: >-
+      {{ pbgui_legacy_files.results | selectattr('stat', 'defined')
+         | selectattr('stat.isreg', 'defined') | selectattr('stat.isreg')
+         | selectattr('stat.nlink', 'equalto', 1) | map(attribute='item')
+         | map('regex_replace', '^', '?? ') | list }}
+  when: (pbgui_local_status.stdout_lines | difference(legacy_untracked) | length) > 0

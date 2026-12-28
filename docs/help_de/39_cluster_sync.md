@@ -272,9 +272,11 @@ Der Desired State speichert nur Metadaten wie Serial und Payload-Hash. Der API-K
 
 **Vertrauensgrenze für Exchange-Konten.** Ein VPS, der die Exchange-Schlüssel synchronisiert, erhält die Zugangsdaten aller Exchange-Konten, auch wenn dort kein Bot läuft. Die Instanzzuordnung steuert den Ausführungsort der Bots. Sie begrenzt den Schlüsselerhalt der Replikate nicht. Die Migration auf Protokoll v2 trennt TradFi ab und behält die Exchange-Konten gemeinsam bei. Nimm nur Replikate auf, denen du alle Exchange-Konten anvertrauen kannst. Das Entfernen eines Knotens macht bereits erhaltene Kopien nicht ungültig. Wenn du einem Knoten nicht mehr vertraust, ersetze die betroffenen Schlüssel bei der Börse.
 
+Cluster Sync schreibt `api-keys.json` in die konfigurierten Bot-Verzeichnisse. Ein Host mit ausschliesslich PB8 oder PB9 braucht kein PB7-Verzeichnis. Nach erfolgreicher Synchronisierung entfernt PBCluster die alte Kopie im PBGui-Hauptverzeichnis nur, wenn das lokale Journal ihre Herkunft bestätigt und sie mit allen aktiven PB8/PB9-Kopien bytegenau übereinstimmt. Auch die unbenutzte leere Sperrdatei wird entfernt. Schlägt die Prüfung fehl, bleiben die Dateien erhalten und PBCluster protokolliert eine Warnung. Behandle verbliebene Kopien als vertraulich. Falls ein PB7-Speichervorgang unterbrochen wurde, muss das ursprüngliche PB7-Verzeichnis wieder erreichbar sein, damit die Veröffentlichung fortgesetzt werden kann.
+
 Die Installation von API-Keys auf einem Node nutzt die Sicherheitsstufen der Cluster-Sync-Materialisierung:
 
-- Backup auf Master-Nodes erstellen, wenn eine bestehende Datei abweicht
+- Auf Master-Nodes die vorhandene PB7-Datei sichern, wenn der Inhalt abweicht
 - lokale Backups auf VPS-Runnern ueberspringen
 - neue Datei schreiben
 - Payload verifizieren

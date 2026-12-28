@@ -96,6 +96,7 @@ from master.cluster_checkpoint import (
 from pb7_api_keys import (
     PB7ApiKeysMergeWriter,
     build_tradfi_projection,
+    configured_pb7_keys_path,
     exchange_payload,
     project_active_tradfi_profiles,
 )
@@ -1806,12 +1807,16 @@ def _repair_local_v7_config_blobs(
     return repaired
 
 
-def _credential_runtime_status(cluster_root: Path) -> dict[str, Any]:
+def _credential_runtime_status(
+    cluster_root: Path, *, targets: list[tuple[str, Path, Path]] | None = None,
+) -> dict[str, Any]:
     """Read secret-free credential adoption state without probing keys or processes."""
     from credential_runtime import CredentialRuntimeJournal
 
     runtimes = {}
-    for runtime, target, status_path in _api_keys_projection_targets(cluster_root):
+    if targets is None:
+        targets = _api_keys_projection_targets(cluster_root)
+    for runtime, target, status_path in targets:
         try:
             runtimes[runtime] = CredentialRuntimeJournal(target, status_path).public_status()
         except (OSError, ValueError, RuntimeError, KeyError, TypeError) as exc:
@@ -1828,6 +1833,15 @@ def _materialize_api_keys(cluster_root: Path, *, write: bool) -> dict[str, Any]:
         if pending.is_symlink():
             raise ClusterSyncCommandError("Refusing symlinked exchange publication marker")
         if pending.exists():
+            # Only a PB7 save creates this intent. A replica cannot prove it committed.
+            target = configured_pb7_keys_path(pb7dir(), PBGDIR)
+            if target is None:
+                reason = "Pending exchange-key publication requires the original PB7 directory"
+                if write:
+                    raise ClusterSyncCommandError(reason)
+                return {"ok": False, "read_only": True, "can_apply": False,
+                        "status": "error", "action": "skip", "reason": reason,
+                        "counts": {"write": 0, "current": 0, "error": 1, "missing": 0, "written": 0}}
             if not write:
                 return {"ok": True, "read_only": True, "can_apply": True,
                         "status": "pending", "action": "write",
@@ -1836,8 +1850,7 @@ def _materialize_api_keys(cluster_root: Path, *, write: bool) -> dict[str, Any]:
             from User import _exchange_publication_committed, _record_cluster_api_keys_update
             from secure_files import read_regular_file_nofollow
 
-            _name, target, status_path = _api_keys_projection_targets(cluster_root)[0]
-            writer = PB7ApiKeysMergeWriter(target, status_path)
+            writer = PB7ApiKeysMergeWriter(target, pending.with_name("pb7_projection.json"))
             with writer._locked():
                 intent = json.loads(read_regular_file_nofollow(pending, pending.parent))
                 current = writer.read()
@@ -1856,7 +1869,8 @@ def _project_api_keys(cluster_root: Path, *, write: bool) -> dict[str, Any]:
     identity = _safe_state_call(lambda: read_local_identity(cluster_root))
     desired_state = materialized.get("desired_state") if isinstance(materialized, dict) else {}
     desired_state = desired_state if isinstance(desired_state, dict) else {}
-    plan = _build_materialize_api_keys_plan(Path(cluster_root), desired_state, str(identity["node_id"]))
+    targets = _api_keys_projection_targets(cluster_root)
+    plan = _build_materialize_api_keys_plan(Path(cluster_root), desired_state, str(identity["node_id"]), targets=targets)
     if not write:
         plan.update({"ok": True, "read_only": True})
         return plan
@@ -1872,13 +1886,14 @@ def _project_api_keys(cluster_root: Path, *, write: bool) -> dict[str, Any]:
     is_vps_runner = str(identity.get("role") or "").strip().lower() == "vps"
     written = 0
     changed_hl_users: set[str] = set()
-    for projection_name, target, status_path in _api_keys_projection_targets(cluster_root):
+    has_pb7 = any(name == "pb7" for name, _, _ in targets)
+    for projection_name, target, status_path in targets:
         writer = PB7ApiKeysMergeWriter(target, status_path)
         current = writer.read()
         if exchange_payload(current) == exchange_payload(source_payload):
             continue
-        # Runtime state belongs to the authoritative PB7 snapshot, not PB8 drift.
-        if projection_name == "pb7":
+        # Keep PB7 authoritative when present. Native-only nodes have no PB7 snapshot.
+        if projection_name == "pb7" or not has_pb7:
             changed_hl_users.update(_changed_hl_credential_users(current, source_payload))
         backup_file = None
         if projection_name == "pb7" and not is_vps_runner and target.is_file():
@@ -1915,7 +1930,7 @@ def _project_api_keys(cluster_root: Path, *, write: bool) -> dict[str, Any]:
         "action": "write",
         "status": "written",
         "message": "Exchange API keys were verified. PBRun will restart affected running bots locally.",
-        "runtime_adoption": _credential_runtime_status(cluster_root),
+        "runtime_adoption": _credential_runtime_status(cluster_root, targets=targets),
     })
     return plan
 
@@ -1947,23 +1962,29 @@ def _changed_hl_credential_users(current: dict[str, Any], desired: dict[str, Any
     return changed
 
 
-def _build_materialize_api_keys_plan(cluster_root: Path, desired_state: dict[str, Any], node_id: str) -> dict[str, Any]:
+def _build_materialize_api_keys_plan(
+    cluster_root: Path, desired_state: dict[str, Any], node_id: str,
+    *, targets: list[tuple[str, Path, Path]] | None = None,
+) -> dict[str, Any]:
     """Build a read-only plan for api-keys.json materialization."""
 
     api_keys = desired_state.get("api_keys") if isinstance(desired_state, dict) else None
-    projection_targets = _api_keys_projection_targets(cluster_root)
-    target = projection_targets[0][1]
+    projection_targets = _api_keys_projection_targets(cluster_root) if targets is None else targets
     base: dict[str, Any] = {
         "cluster_id": str(desired_state.get("cluster_id") or ""),
         "node_id": node_id,
-        "path": str(target),
+        "path": str(projection_targets[0][1]) if projection_targets else "",
         "projection_paths": {name: str(path) for name, path, _status in projection_targets},
-        "runtime_adoption": _credential_runtime_status(cluster_root),
+        "runtime_adoption": _credential_runtime_status(cluster_root, targets=projection_targets),
         "counts": {"write": 0, "current": 0, "error": 0, "missing": 0, "written": 0},
         "can_apply": False,
     }
     if not isinstance(api_keys, dict):
         base.update({"action": "skip", "status": "missing", "reason": "desired state has no api_keys metadata"})
+        base["counts"]["missing"] = 1
+        return base
+    if not projection_targets:
+        base.update({"action": "skip", "status": "not_configured", "reason": "No configured exchange-key target is available"})
         base["counts"]["missing"] = 1
         return base
 
@@ -2236,15 +2257,15 @@ def _materialize_credentials(cluster_root: Path, *, write: bool) -> dict[str, An
             "reason": "TradFi projection is master-only",
         }
     elif has_tradfi_state:
-        configured_pb7_dir = str(pb7dir() or "").strip()
-        if not configured_pb7_dir or not Path(configured_pb7_dir).is_dir():
+        pb7_keys = configured_pb7_keys_path(pb7dir(), PBGDIR)
+        if pb7_keys is None:
             tradfi_projection = {
                 "status": "pending",
                 "reason": "PB7 directory is not configured",
             }
         elif not write:
             projection_writer = PB7ApiKeysMergeWriter(
-                Path(configured_pb7_dir) / "api-keys.json",
+                pb7_keys,
                 Path(cluster_root).parent / "credentials" / "pb7_projection.json",
             )
             tradfi_projection = projection_writer.projection_status()
@@ -2258,7 +2279,7 @@ def _materialize_credentials(cluster_root: Path, *, write: bool) -> dict[str, An
                 assert store is not None
                 tradfi_projection = project_active_tradfi_profiles(
                     store,
-                    Path(configured_pb7_dir) / "api-keys.json",
+                    pb7_keys,
                 )
             except Exception as exc:
                 counts["error"] += 1
@@ -2316,11 +2337,11 @@ def _append_tradfi_projection_ack(
     }
     status = dict(projection or {})
     if not status:
-        configured_pb7_dir = str(pb7dir() or "").strip()
-        if not configured_pb7_dir or not Path(configured_pb7_dir).is_dir():
+        pb7_keys = configured_pb7_keys_path(pb7dir(), PBGDIR)
+        if pb7_keys is None:
             return {"status": "pending", "reason": "PB7 directory is not configured"}
         status = PB7ApiKeysMergeWriter(
-            Path(configured_pb7_dir) / "api-keys.json",
+            pb7_keys,
             Path(cluster_root).parent / "credentials" / "pb7_projection.json",
         ).projection_status()
     if str(status.get("status") or "") != "current":
@@ -2898,32 +2919,24 @@ def _credential_error_text(exc: Exception) -> str:
     return str(exc)
 
 
-def _api_keys_target_path() -> Path:
-    """Return the local api-keys.json target path for PB7."""
-
-    try:
-        directory = pb7dir()
-    except Exception:
-        directory = ""
-    if directory:
-        return Path(directory) / "api-keys.json"
-    return Path(PBGDIR) / "api-keys.json"
-
-
 def _api_keys_projection_targets(cluster_root: Path) -> list[tuple[str, Path, Path]]:
     """Return distinct exchange-key targets for explicitly configured runtimes."""
 
     credentials_root = Path(cluster_root).parent / "credentials"
-    targets = [("pb7", _api_keys_target_path(), credentials_root / "pb7_projection.json")]
+    targets = []
+    pb7_target = configured_pb7_keys_path(pb7dir(), PBGDIR)
+    if pb7_target is not None:
+        targets.append(("pb7", pb7_target, credentials_root / "pb7_projection.json"))
     try:
         pb8_directory = str(pb8dir() or "").strip()
     except Exception:
         pb8_directory = ""
     pb8_root = Path(pb8_directory).resolve(strict=False) if pb8_directory else None
-    install_root = Path(PBGDIR).resolve(strict=False).parent
-    if pb8_root is not None and pb8_root.parent == install_root and (pb8_root / ".git").is_dir():
+    gui_root = Path(PBGDIR).resolve(strict=False)
+    install_root = gui_root.parent
+    if pb8_root is not None and pb8_root != gui_root and pb8_root.parent == install_root and (pb8_root / ".git").is_dir():
         pb8_target = pb8_root / "api-keys.json"
-        if pb8_target != targets[0][1]:
+        if pb8_target != pb7_target:
             targets.append(("pb8", pb8_target, credentials_root / "pb8_projection.json"))
     # PB9 has its own source tree and credential journal. Never infer its slot
     # from a package version (the v8 and v9 development versions overlap).
@@ -2938,7 +2951,7 @@ def _api_keys_projection_targets(cluster_root: Path) -> list[tuple[str, Path, Pa
         local_data = Path(PBGDIR).resolve(strict=False) / "data"
         if lexical.is_absolute() and not lexical.is_symlink():
             pb9_root = lexical.resolve(strict=False)
-            if pb9_root.parent in {install_root, local_data}:
+            if pb9_root != gui_root and pb9_root.parent in {install_root, local_data}:
                 identity = classify_passivbot_source(pb9_root)
                 if identity["generation"] == "pb9" and not identity["errors"]:
                     target = pb9_root / "api-keys.json"

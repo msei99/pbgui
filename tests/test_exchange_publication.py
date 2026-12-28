@@ -91,6 +91,36 @@ def test_publication_failure_retries_authoritative_file(storage, monkeypatch, st
     assert not marker.exists()
 
 
+@pytest.mark.parametrize("slot", ["unset", "missing", "gui"])
+def test_missing_pb7_preserves_publication_and_ignores_legacy_keys(storage, monkeypatch, slot):
+    """Never publish from a replica or consume a stale file in the GUI directory."""
+    gui, pb7, pb8, root = storage
+    directory = {"unset": "", "missing": str(gui.parent / "missing"), "gui": str(gui)}[slot]
+    for module in (User, sync, api_keys.pbgui_purefunc):
+        monkeypatch.setattr(module, "pb7dir", lambda: directory)
+    monkeypatch.chdir(gui)
+    (gui / "api-keys.json").write_text("legacy fixture")
+    assert not User.Users().users
+    with pytest.raises(User.ApiKeysPersistenceUnavailableError):
+        User.Users().save()
+    with pytest.raises(api_keys.HTTPException) as error:
+        api_keys.diff_backups(api_keys.DiffRequest(filename1="_current_pb7", filename2="_current_pb7"),
+                              api_keys.Response(), session=None)
+    assert error.value.status_code == 404
+    marker = gui / "data/credentials/exchange_publication.pending"
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.write_text("pending fixture")
+    before = pb7.read_bytes(), pb8.read_bytes()
+    preview = sync._materialize_api_keys(root, write=False)
+    assert not preview["can_apply"] and preview["status"] == "error"
+    with pytest.raises(sync.ClusterSyncCommandError, match="original PB7 directory"):
+        sync._materialize_api_keys(root, write=True)
+    assert marker.read_text() == "pending fixture"
+    assert (pb7.read_bytes(), pb8.read_bytes()) == before
+    assert not (gui / ".api-keys.json.pbgui-merge.lock").exists()
+    assert not (gui.parent / "missing").exists()
+
+
 def test_pb8_failure_is_visible_and_retriable(storage, monkeypatch):
     """A failed PB8 merge reports partial persistence and PBCluster can retry it."""
     _gui, pb7, pb8, root = storage

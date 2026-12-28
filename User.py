@@ -8,7 +8,7 @@ from pathlib import Path
 from datetime import datetime, timezone
 from api_key_state import strip_runtime_extra
 from logging_helpers import human_log as _log
-from pb7_api_keys import PB7ApiKeysConflictError, PB7ApiKeysMergeWriter, exchange_payload
+from pb7_api_keys import PB7ApiKeysConflictError, PB7ApiKeysMergeWriter, configured_pb7_keys_path, exchange_payload
 from file_lock import advisory_file_lock
 import pbgui_purefunc
 from pbgui_purefunc import pb7dir, PBGDIR, is_pb7_installed
@@ -49,7 +49,7 @@ def _serialized_exchange_save(func):
         from master.cluster_state import default_cluster_root
         from cluster_sync_command import _materialize_api_keys
 
-        if not is_pb7_installed() or not Path(self.api7_path).parent.is_dir():
+        if not self.api7_path or not is_pb7_installed() or not Path(self.api7_path).parent.is_dir():
             raise ApiKeysPersistenceUnavailableError("PB7 is not installed/configured; credentials were not saved")
         root = default_cluster_root(Path(PBGDIR))
         pending = root.parent / "credentials" / "exchange_publication.pending"
@@ -178,7 +178,8 @@ class Users:
     def __init__(self):
         self.users = []
         self.index = 0
-        self.api7_path = f'{pb7dir()}/api-keys.json'
+        target = configured_pb7_keys_path(pb7dir(), PBGDIR)
+        self.api7_path = str(target) if target else ""
         self.api_backup = Path(f'{PBGDIR}/data/api-keys')
         self._top_level_extras = {}
         self._loaded_api_serial = 0
@@ -291,7 +292,7 @@ class Users:
         self._top_level_extras = {}
         self._loaded_api_serial = 0
         try:
-            if Path(self.api7_path).exists():
+            if self.api7_path and Path(self.api7_path).exists():
                 with Path(self.api7_path).open(encoding="UTF-8") as f:
                     loaded = json.load(f)
                     if not isinstance(loaded, dict):

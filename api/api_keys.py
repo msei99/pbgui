@@ -47,7 +47,9 @@ from credential_reconciler import reconcile_pending_credentials
 from logging_helpers import human_log as _log
 from file_lock import advisory_file_lock
 from master.cluster_state import default_cluster_root, ensure_local_identity, read_local_identity, rebuild_materialized_state
-from pb7_api_keys import PB7ApiKeysConflictError, PB7ApiKeysMergeWriter, project_active_tradfi_profiles
+from pb7_api_keys import (
+    PB7ApiKeysConflictError, PB7ApiKeysMergeWriter, configured_pb7_keys_path, project_active_tradfi_profiles,
+)
 import pbgui_purefunc
 from pbgui_purefunc import PBGDIR as _PBGDIR
 
@@ -273,11 +275,12 @@ def _project_local_tradfi(
     """Project active vault profiles into the reserved PB7 TradFi subtree."""
 
     _py, pb7_dir = _get_pb7_paths()
-    if not pb7_dir:
+    target = configured_pb7_keys_path(pb7_dir, _PBGDIR)
+    if target is None:
         raise HTTPException(status_code=409, detail="PB7 directory is not configured")
     return project_active_tradfi_profiles(
         store,
-        _Path(pb7_dir) / "api-keys.json",
+        target,
         pending_profile_id=pending_profile_id,
     )
 
@@ -1159,8 +1162,8 @@ def list_backups(
     ]:
         try:
             if is_inst_fn():
-                live = _Path(get_dir_fn()) / "api-keys.json"
-                if live.exists():
+                live = configured_pb7_keys_path(get_dir_fn(), _PBGDIR)
+                if live is not None and live.exists():
                     stat = live.stat()
                     current.append(BackupEntry(
                         filename=sentinel,
@@ -1214,9 +1217,9 @@ def restore_backup(
     from pbgui_purefunc import is_pb7_installed, pb7dir
 
     if is_pb7_backup:
-        if not is_pb7_installed():
+        target_path = configured_pb7_keys_path(pb7dir(), _PBGDIR)
+        if target_path is None or not is_pb7_installed():
             raise HTTPException(status_code=400, detail="pb7 is not installed/configured")
-        target_path = _Path(pb7dir()) / "api-keys.json"
         store = _credential_store()
         writer = PB7ApiKeysMergeWriter(target_path, store.root / "pb7_projection.json")
         with credential_mutation_lock(store.root):
@@ -1266,8 +1269,8 @@ def diff_backups(
     def read_lines(filename: str) -> list:
         if filename in _CURRENT_SENTINELS:
             from pbgui_purefunc import pb7dir
-            live = _Path(pb7dir()) / "api-keys.json"
-            if not live.exists():
+            live = configured_pb7_keys_path(pb7dir(), _PBGDIR)
+            if live is None or not live.exists():
                 raise HTTPException(status_code=404, detail=f"Live api-keys.json not found for {filename}")
             path = live
         else:
@@ -2165,7 +2168,8 @@ def _tradfi_projection_status(store: CredentialStore) -> dict[str, Any]:
     """Return the stable secret-free PB7 projection retry state."""
 
     _py, pb7_dir = _get_pb7_paths()
-    if not pb7_dir:
+    target = configured_pb7_keys_path(pb7_dir, _PBGDIR)
+    if target is None:
         return {
             "status": "pending",
             "desired_generation": 0,
@@ -2174,7 +2178,7 @@ def _tradfi_projection_status(store: CredentialStore) -> dict[str, Any]:
             "last_error": "PB7 directory is not configured",
         }
     status = PB7ApiKeysMergeWriter(
-        _Path(pb7_dir) / "api-keys.json",
+        target,
         store.root / "pb7_projection.json",
     ).projection_status()
     return {

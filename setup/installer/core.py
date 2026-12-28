@@ -966,6 +966,15 @@ def _git_output(checkout: Path, *args: str) -> str:
     return str(proc.stdout or "").strip()
 
 
+def _checkout_version(checkout: Path) -> str:
+    """Describe the local checkout without importing it or fetching remote tags."""
+    try:
+        return _git_output(checkout, "describe", "--tags", "--match", "v[0-9]*", "--always", "--abbrev=9")
+    except (OSError, RuntimeError, subprocess.TimeoutExpired, UnicodeError):
+        # A missing tag or unreadable revision must not change maintenance eligibility.
+        return ""
+
+
 def inspect_local_master_install(install_dir_value: str) -> dict[str, object]:
     """Inspect an existing local master without changing runtime state."""
     install_dir = Path(normalize_local_install_dir(install_dir_value))
@@ -1048,9 +1057,12 @@ def inspect_local_master_install(install_dir_value: str) -> dict[str, object]:
     pb9_exists = (pb9_dir / ".git").exists()
     status["pb9_installed"] = bool(pb9_exists and (pb9_venv / "bin/passivbot").is_file())
     status["pb9_configured"] = bool(pb9_source or pb9_python or pb9_dir.exists())
+    versions = {"pbgui": _checkout_version(pbgui_dir)}
     try:
         from passivbot_install_paths import validate_install_paths
         validate_install_paths("pb9", pbgui_dir, pb9_dir, pb9_venv)
+        if status["pb9_installed"]:
+            versions["pb9"] = _checkout_version(pb9_dir)
         if pb9_dir.exists() and not pb9_exists and any(pb9_dir.iterdir()):
             pb9_errors.append("PB9 target exists but is not a Git checkout.")
         if pb9_exists and _git_output(pb9_dir, "status", "--porcelain", "--untracked-files=no"):
@@ -1062,6 +1074,8 @@ def inspect_local_master_install(install_dir_value: str) -> dict[str, object]:
     pb8_venv = install_dir / "venv_pb8"
     pb8_exists = (pb8_dir / ".git").is_dir()
     status["pb8_installed"] = bool(pb8_exists and (pb8_venv / "bin" / "passivbot").is_file())
+    if status["pb8_installed"]:
+        versions["pb8"] = _checkout_version(pb8_dir)
     if pb8_dir.exists() and not pb8_exists and any(pb8_dir.iterdir()):
         common_errors.append("PB8 target exists but is not a Git checkout.")
 
@@ -1081,6 +1095,9 @@ def inspect_local_master_install(install_dir_value: str) -> dict[str, object]:
             update_all_errors.append("PBGui origin is not the supported official HTTPS repository.")
     except RuntimeError as exc:
         update_all_errors.append(f"Could not inspect PBGui checkout: {exc}")
+    status["pb7_installed"] = bool(pb7_dir and pb7_dir.is_absolute() and (pb7_dir / ".git").is_dir() and pb7_venv)
+    if status["pb7_installed"]:
+        versions["pb7"] = _checkout_version(pb7_dir)
     if pb7_dir is not None and (pb7_dir / ".git").is_dir():
         try:
             if _git_output(pb7_dir, "status", "--porcelain", "--untracked-files=no"):
@@ -1091,6 +1108,7 @@ def inspect_local_master_install(install_dir_value: str) -> dict[str, object]:
     status.update(
         {
             "role": role,
+            "versions": versions,
             "pbgui_python": str(pbgui_python) if pbgui_python is not None else "",
             "ansible_playbook": str(ansible_playbook) if ansible_playbook is not None else "",
             "pb7_configured": pb7_configured,

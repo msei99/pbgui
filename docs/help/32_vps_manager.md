@@ -2,6 +2,8 @@
 
 PBGui updates and version switches stop if Git finds modified, staged or untracked files. Review `git status` and save your changes first. Normal updates require a fast-forward. Setup leaves existing checkouts untouched.
 
+For older installations, update the controlling master first. If its own update is blocked by legacy Cluster Sync files, use the latest web installer. Then choose **Update PBGui** on each VPS. The updated installer and master recognise the two legacy files in the PBGui root before fetching. No manual Git exclusions are needed. PBCluster checks for a verified duplicate after synchronization.
+
 Overview columns initially fit their contents. Scroll horizontally within the table to reach PB9 GitHub and Reset view. Hover over a shortened custom commit to see its full hash. Double-click the right edge of a header to fit that column again and save its width in this browser. Press Home on the focused separator to restore the default.
 
 If an Ubuntu security package download returns HTTP 404 during the upgrade, PBGui retries once using archive.ubuntu.com with temporary package lists. Signature checks remain enabled. System sources stay unchanged. Check the final Ansible recap to see whether recovery succeeded.
@@ -427,8 +429,12 @@ receive source checkouts, virtual environments, verified wheels and configuratio
 paths. The preview follows the selection, which survives browser reload.
 Reinstall refuses to omit an already installed or configured generation; include
 it or use master maintenance. An existing PB9 checkout or environment must use **Install/Update PB9**, which
-performs the guarded configuration check. **Update PBGui and installed bots**
-includes PB9 only after it is configured.
+performs the guarded configuration check.
+
+For an existing local master, the web installer preselects **Update PBGui and
+installed bots** and lists the detected local versions. This action includes
+PB9 only after it is configured. Select **Update PB9** to update PB9 alone.
+Reloading the tab preserves your selection.
 
 PB9 reuses the PB8 binary build, update lock and validation workflow. Its source
 is a sibling `pb9` directory and its environment is `venv_pb9`; neither may

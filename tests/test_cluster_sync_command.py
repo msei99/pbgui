@@ -6,6 +6,7 @@ import base64
 import hashlib
 import json
 import stat
+import subprocess
 import sys
 from pathlib import Path
 
@@ -1925,6 +1926,7 @@ def test_materialize_api_keys_blocks_when_secret_blob_is_missing(tmp_path: Path)
     """materialize-api-keys refuses to write when the desired secret blob is missing."""
 
     root = _init_cluster(tmp_path, publisher=NODE_A)
+    (tmp_path / "pb7").mkdir()
     append_operation(
         root,
         "UPSERT_API_KEYS",
@@ -1938,6 +1940,169 @@ def test_materialize_api_keys_blocks_when_secret_blob_is_missing(tmp_path: Path)
     assert preview["counts"]["error"] == 1
     with pytest.raises(ClusterSyncCommandError, match="missing api-keys secret blob"):
         run_command(root, NODE_B, "materialize-api-keys")
+
+
+@pytest.mark.parametrize("runtimes", [("pb8",), ("pb9",), ("pb8", "pb9"), ()])
+def test_exchange_keys_without_pb7_only_use_configured_targets(tmp_path, monkeypatch, runtimes):
+    """A native-only VPS must never use the PBGui checkout as a PB7 store."""
+    import configparser
+    import passivbot_runtime
+    import pbgui_purefunc
+
+    root = _init_cluster(tmp_path, publisher=NODE_A)
+    ensure_local_identity(root, role="vps", pbname="native-vps", cluster_id=CLUSTER_ID, node_id=NODE_A, created_at=100)
+    gui = tmp_path / "pbgui"
+    gui.mkdir()
+    (gui / ".git").mkdir()
+    legacy = gui / "api-keys.json"
+    if "pb9" in runtimes:
+        legacy.write_bytes(b"untouched legacy fixture")
+    for runtime in runtimes:
+        (tmp_path / runtime / ".git").mkdir(parents=True)
+    snapshot = configparser.ConfigParser()
+    if "pb9" in runtimes:
+        snapshot["main"] = {"pb9dir": str(tmp_path / "pb9"), "pb9venv": str(tmp_path / "venv_pb9/bin/python")}
+    monkeypatch.setattr(pbgui_purefunc, "load_ini_snapshot", lambda: snapshot)
+    monkeypatch.setattr(passivbot_runtime, "classify_passivbot_source",
+                        lambda path: {"generation": "pb9", "errors": []})
+    monkeypatch.setattr(cluster_sync_command, "PBGDIR", str(gui))
+    monkeypatch.setattr(cluster_sync_command, "pb7dir", lambda: "")
+    monkeypatch.setattr(cluster_sync_command, "pb8dir", lambda: str(tmp_path / "pb8") if "pb8" in runtimes else "")
+    raw = b'{"_api_serial":3,"alice":{"exchange":"bybit","secret":"fixture"}}'
+    digest = "sha256:" + hashlib.sha256(raw).hexdigest()
+    _write_secret_blob(root, digest, raw)
+    append_operation(root, "UPSERT_API_KEYS",
+                     {"api_serial": 3, "payload_hash": HASH_A, "secret_blob_hash": digest}, created_at=102)
+    preview = run_command(root, NODE_B, "materialize-api-keys-preview")
+    assert set(preview["projection_paths"]) == set(runtimes)
+    assert set(preview["runtime_adoption"]["runtimes"]) == set(runtimes)
+    if runtimes:
+        assert preview["can_apply"]
+        result = run_command(root, NODE_B, "materialize-api-keys")
+        assert result["counts"]["written"] == len(runtimes)
+        for runtime in runtimes:
+            target = tmp_path / runtime / "api-keys.json"
+            assert json.loads(target.read_bytes())["alice"]["exchange"] == "bybit"
+            assert stat.S_IMODE(target.stat().st_mode) == 0o600
+        assert run_command(root, NODE_B, "materialize-api-keys-preview")["status"] == "current"
+    else:
+        assert not preview["can_apply"] and not preview["path"] and preview["status"] == "not_configured"
+        monkeypatch.setattr(cluster_sync_command, "pb8dir", lambda: str(gui))
+        with pytest.raises(ClusterSyncCommandError, match="No configured exchange-key target"):
+            run_command(root, NODE_B, "materialize-api-keys")
+    assert not (gui / ".api-keys.json.pbgui-merge.lock").exists()
+    if "pb9" in runtimes:
+        assert legacy.read_bytes() == b"untouched legacy fixture"
+    else:
+        assert not legacy.exists()
+
+
+@pytest.mark.parametrize("runtime,already_current", [("pb8", True), ("pb9", False)])
+def test_pbcluster_boot_retires_verified_legacy_copy(tmp_path, monkeypatch, runtime, already_current):
+    """A post-update sync cleans up an old projection even if the bot is current."""
+    from master.cluster_sync_worker import ClusterSyncWorker
+    from pb7_api_keys import PB7ApiKeysMergeWriter
+    import configparser
+    import passivbot_runtime
+    import pbgui_purefunc
+
+    gui, bot = tmp_path / "pbgui", tmp_path / runtime
+    subprocess.run(["git", "init", "-q", str(gui)], check=True)
+    subprocess.run(["git", "-C", str(gui), "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+                    "commit", "-q", "--allow-empty", "-m", "fixture"], check=True)
+    (bot / ".git").mkdir(parents=True)
+    snapshot = configparser.ConfigParser()
+    if runtime == "pb9":
+        snapshot["main"] = {"pb9dir": str(bot), "pb9venv": str(tmp_path / "venv_pb9/bin/python")}
+    monkeypatch.setattr(pbgui_purefunc, "load_ini_snapshot", lambda: snapshot)
+    monkeypatch.setattr(passivbot_runtime, "classify_passivbot_source",
+                        lambda path: {"generation": "pb9", "errors": []})
+    monkeypatch.setattr(cluster_sync_command, "PBGDIR", str(gui))
+    monkeypatch.setattr(cluster_sync_command, "pb7dir", lambda: "")
+    monkeypatch.setattr(cluster_sync_command, "pb8dir", lambda: str(bot) if runtime == "pb8" else "")
+    root = _init_cluster(gui / "data", publisher=NODE_A)
+    raw = b'{"_api_serial":3,"alice":{"exchange":"bybit","secret":"fixture"}}'
+    digest = "sha256:" + hashlib.sha256(raw).hexdigest()
+    _write_secret_blob(root, digest, raw)
+    append_operation(root, "UPSERT_API_KEYS",
+                     {"api_serial": 3, "payload_hash": HASH_A, "secret_blob_hash": digest}, created_at=102)
+    ensure_local_identity(root, role="vps", pbname="native-vps", cluster_id=CLUSTER_ID, node_id=NODE_A, created_at=100)
+    old = gui / "api-keys.json"
+    lock = gui / ".api-keys.json.pbgui-merge.lock"
+    PB7ApiKeysMergeWriter(old, gui / "data/credentials/pb7_projection.json").write_exchange_payload(json.loads(raw))
+    expected = old.read_bytes()
+    if already_current:
+        cluster_sync_command._materialize_api_keys(root, write=True)
+    assert old.exists() and lock.exists()
+    worker = ClusterSyncWorker(gui)
+    monkeypatch.setattr(worker, "_sync_peers", lambda *args: [])
+    status = worker.run_once(reason="boot")
+    assert status["ok"], status.get("error")
+    assert status["legacy_exchange_key_cleanup"] == "removed"
+    assert not old.exists() and not lock.exists()
+    assert (bot / "api-keys.json").read_bytes() == expected
+    assert worker.run_once(reason="periodic")["legacy_exchange_key_cleanup"] == "absent"
+
+
+@pytest.mark.parametrize("case", [
+    "different", "unproven", "pending", "busy", "tracked", "symlink", "hardlink",
+    "nonempty_lock", "not_synced", "pb7", "missing_bot", "orphan_lock",
+])
+def test_legacy_cleanup_safety(tmp_path, case):
+    """Cleanup preserves uncertain files and retries a busy legacy merge lock."""
+    import fcntl
+    from master.legacy_exchange_keys import cleanup_legacy_exchange_keys
+    from pb7_api_keys import PB7ApiKeysMergeWriter
+
+    gui = tmp_path / "pbgui"
+    subprocess.run(["git", "init", "-q", str(gui)], check=True)
+    subprocess.run(["git", "-C", str(gui), "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+                    "commit", "-q", "--allow-empty", "-m", "fixture"], check=True)
+    old, lock = gui / "api-keys.json", gui / ".api-keys.json.pbgui-merge.lock"
+    credentials = gui / "data/credentials"
+    writer = PB7ApiKeysMergeWriter(old, credentials / "pb7_projection.json")
+    writer.write_exchange_payload({"_api_serial": 3, "alice": {"exchange": "bybit", "secret": "fixture"}})
+    live = tmp_path / "pb8/api-keys.json"
+    live.parent.mkdir()
+    live.write_bytes(old.read_bytes())
+    live.chmod(0o600)
+    result = {"ok": True, "status": "current", "projection_paths": {"pb8": str(live)}}
+    if case == "different":
+        old.write_bytes(b"other data")
+    elif case == "unproven":
+        (credentials / "pb7_projection.runtime.json").unlink()
+    elif case == "pending":
+        (credentials / "exchange_publication.pending").touch()
+    elif case == "tracked":
+        subprocess.run(["git", "-C", str(gui), "add", "-f", "api-keys.json"], check=True)
+    elif case == "symlink":
+        old.unlink()
+        old.symlink_to(live)
+    elif case == "hardlink":
+        (gui / "other").hardlink_to(old)
+    elif case == "nonempty_lock":
+        lock.write_text("user data")
+    elif case == "not_synced":
+        result["status"] = "error"
+    elif case == "pb7":
+        result["projection_paths"]["pb7"] = str(tmp_path / "pb7/api-keys.json")
+    elif case == "missing_bot":
+        live.unlink()
+    elif case == "orphan_lock":
+        old.unlink()
+        assert cleanup_legacy_exchange_keys(gui, result, max_bytes=4096) == "removed"
+        assert not lock.exists() and live.exists()
+        return
+    before = old.read_bytes(), lock.read_bytes()
+    with lock.open("rb") as handle:
+        if case == "busy":
+            fcntl.flock(handle, fcntl.LOCK_EX)
+        status = cleanup_legacy_exchange_keys(gui, result, max_bytes=4096)
+    assert status == ("waiting" if case in {"busy", "not_synced"} else "review")
+    assert (old.read_bytes(), lock.read_bytes()) == before
+    if case == "busy":
+        assert cleanup_legacy_exchange_keys(gui, result, max_bytes=4096) == "removed"
+        assert live.read_bytes() == before[0]
 
 
 def test_materialize_api_keys_projects_exchange_keys_to_pb8(monkeypatch, tmp_path: Path) -> None:

@@ -265,9 +265,11 @@ The desired state stores only metadata such as serial and payload hash. The API-
 
 **Trust boundary for exchange accounts.** A VPS that synchronizes the exchange key data receives the credentials for all exchange accounts, even if it runs no bots. Instance assignments control where bots run. They do not limit which account keys a replica receives. The protocol-v2 migration separates TradFi and retains all exchange accounts together. Only enroll replicas you trust with every exchange account. Removing a replica cannot revoke copies it already received. Rotate affected keys at the exchange if a node loses your trust.
 
+Cluster Sync writes `api-keys.json` to the configured bot directories. A PB8-only or PB9-only node needs no PB7 directory. After a successful sync, PBCluster removes the old copy in the PBGui root only if the local journal confirms its origin and it matches every active PB8/PB9 copy byte for byte. It also removes the unused empty merge lock. If verification fails, the files stay in place and PBCluster logs a warning. Treat retained copies as sensitive. If a PB7 save was interrupted, restore access to the original PB7 directory so publication can resume.
+
 Installing API keys on a node uses the Cluster Sync materialization safety steps:
 
-- create a backup on master nodes when an existing file differs
+- back up the existing PB7 file on master nodes when its contents differ
 - skip local backups on VPS runner nodes
 - write the new file
 - verify the payload

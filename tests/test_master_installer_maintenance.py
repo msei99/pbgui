@@ -186,6 +186,47 @@ def test_existing_master_detection_enables_safe_maintenance(tmp_path: Path, monk
     assert status["update_all_errors"] == []
 
 
+def test_local_versions_describe_each_installed_checkout(tmp_path, monkeypatch):
+    """Report local tags, commits past a tag and untagged revisions independently."""
+    root = _existing_master(tmp_path, monkeypatch)
+    for product in ("pb8", "pb9"):
+        _init_checkout(root / product)
+        entry = root / f"venv_{product}" / "bin" / "passivbot"
+        entry.parent.mkdir(parents=True)
+        entry.touch()
+    for product, tag in (("pbgui", "v2.18.2"), ("pb8", "v8.2.1"), ("pb9", "v9.0.0")):
+        subprocess.run(["git", "-C", str(root / product), "tag", tag], check=True)
+    subprocess.run(
+        ["git", "-C", str(root / "pb9"), "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+         "commit", "--quiet", "--allow-empty", "-m", "after tag"], check=True,
+    )
+    status = core.inspect_local_master_install(str(root))
+    assert status["can_update_all"]
+    assert status["versions"] == {
+        "pbgui": "v2.18.2",
+        "pb7": core._git_output(root / "pb7", "rev-parse", "--short=9", "HEAD"),
+        "pb8": "v8.2.1",
+        "pb9": "v9.0.0-1-g" + core._git_output(root / "pb9", "rev-parse", "--short=9", "HEAD"),
+    }
+
+
+def test_version_lookup_failure_does_not_block_maintenance(tmp_path, monkeypatch):
+    """A failed optional description is distinct from a failed preflight."""
+    root = _existing_master(tmp_path, monkeypatch)
+    git_output = core._git_output
+
+    def without_describe(checkout, *args):
+        """Simulate a checkout whose version cannot be read."""
+        if args[0] == "describe":
+            raise subprocess.TimeoutExpired("git describe", 15)
+        return git_output(checkout, *args)
+
+    monkeypatch.setattr(core, "_git_output", without_describe)
+    status = core.inspect_local_master_install(str(root))
+    assert status["can_update_all"]
+    assert status["versions"] == {"pbgui": "", "pb7": ""}
+
+
 def test_dirty_pbgui_blocks_update_all_but_not_pb8_only(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """PBGui changes are preserved while independent PB8 installation remains available."""
     install_dir = _existing_master(tmp_path, monkeypatch)
@@ -475,6 +516,6 @@ def test_web_installer_exposes_existing_master_maintenance_actions() -> None:
     source = Path("setup/installer/web.py").read_text(encoding="utf-8")
 
     assert '<option value="local-pb8"' in source
-    assert '<option value="local-update-all">Update PBGui and installed bots</option>' in source
+    assert '<option value="local-update-all" %%MAINTENANCE_SELECTED%%>Update PBGui and installed bots</option>' in source
     assert "Fresh/Reinstall is disruptive" in source
     assert "/api/local-master-status" in source

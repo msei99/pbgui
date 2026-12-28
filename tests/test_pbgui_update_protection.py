@@ -29,6 +29,9 @@ def test_checkout_preserves_local_work(tmp_path, operation):
 
     git(origin, "init", "-b", "main")
     for version in ("first", "second"):
+        if version == "second":
+            (origin / ".gitignore").write_bytes(Path(".gitignore").read_bytes())
+            git(origin, "add", "--force", ".gitignore")
         (origin / "code").write_text(version)
         git(origin, "add", "code")
         git(origin, "commit", "-m", version)
@@ -67,6 +70,21 @@ def test_checkout_preserves_local_work(tmp_path, operation):
 
     code = repo / "code"
     pristine = code.read_bytes()
+    # Cluster Sync can materialize these in the checkout on a PB8/PB9-only VPS.
+    runtime_files = [repo / "api-keys.json", repo / ".api-keys.json.pbgui-merge.lock"]
+    for path in runtime_files:
+        path.write_text("fixture")
+    if operation == "update":
+        # Simulate a deployed version that still lacks both ignore rules.
+        assert set(git(repo, "status", "--porcelain").splitlines()) == {"?? " + path.name for path in runtime_files}
+        runtime_files[0].unlink()
+        runtime_files[0].symlink_to(code)
+        assert "PBGui update or branch switch blocked" in run()
+        runtime_files[0].unlink()
+        runtime_files[0].write_text("fixture")
+        git(repo, "add", "api-keys.json")
+        assert "PBGui update or branch switch blocked" in run()
+        git(repo, "restore", "--staged", "api-keys.json")
     for kind in ("untracked", "modified", "staged"):
         path = repo / "new" if kind == "untracked" else code
         path.write_text("unsaved")
@@ -88,5 +106,12 @@ def test_checkout_preserves_local_work(tmp_path, operation):
     git(repo, "branch", "-m", "preserved")
     git(repo, "checkout", "-b", "main", original)
     run(success=True)
+    assert all(path.read_text() == "fixture" for path in runtime_files)
+    if operation == "update":
+        assert not git(repo, "status", "--porcelain")
+        assert git(repo, "check-ignore", "api-keys.json", ".api-keys.json.pbgui-merge.lock",
+                   "other/api-keys.json", "other/.api-keys.json.pbgui-merge.lock").splitlines() == [
+            path.name for path in runtime_files
+        ]
     assert code.read_text() == ("first" if operation == "switch" else "second")
     assert git(repo, "rev-parse", "preserved") == local
