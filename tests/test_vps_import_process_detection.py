@@ -3443,6 +3443,61 @@ def test_master_branch_switch_playbook_retains_required_unit_probe() -> None:
     assert "changed_when: systemd_setup_result.rc == 0" in systemd_setup_block
 
 
+@pytest.mark.parametrize("caller", ["legacy", "current", "standalone"])
+@pytest.mark.parametrize(("pbrun", "pbdata"), [(True, False), (False, True), (False, False), (True, True)])
+def test_master_switch_restarts_running_workers_only(
+    tmp_path: Path, caller: str, pbrun: bool, pbdata: bool,
+) -> None:
+    """Both generations of the switch handler must respect stopped workers."""
+    root = Path(__file__).resolve().parents[1]
+    unit_dir = tmp_path / ".config/systemd/user"
+    unit_dir.mkdir(parents=True)
+    core_units = {"pbcluster", "pbcoindata", "monitor-agent"}
+    for unit in core_units | {"pbrun", "pbdata"}:
+        (unit_dir / f"pbgui-{unit}.service").touch()
+    (tmp_path / "setup").mkdir()
+    helper = tmp_path / "setup/vps_service_control.sh"
+    helper.symlink_to(root / "setup/vps_service_control.sh")
+    (tmp_path / "starter.py").write_text("echo PBCluster\n", encoding="utf-8")
+    (tmp_path / "sleep").write_text("#!/bin/bash\nexit 0\n", encoding="utf-8")
+    (tmp_path / "sleep").chmod(0o755)
+    (tmp_path / "systemctl").write_text(
+        """#!/bin/bash
+case "$2" in
+    is-active) test -f "$HOME/$4.active" ;;
+    restart) shift 2; printf '%s\\n' "$@" >> "$HOME/restarted" ;;
+    show-environment|show) exit 0 ;;
+    *) exit 1 ;;
+esac
+""", encoding="utf-8")
+    (tmp_path / "systemctl").chmod(0o755)
+    active = set(core_units)
+    if pbrun:
+        active.add("pbrun")
+    if pbdata:
+        active.add("pbdata")
+    for unit in active:
+        (tmp_path / f"pbgui-{unit}.service.active").touch()
+
+    env = {"PATH": f"{tmp_path}:/usr/bin:/bin", "HOME": str(tmp_path), "PBGUI_DIR": str(tmp_path)}
+    command = ["bash", str(helper), "restart", "PBCluster", "PBCoinData", "PBMonitorAgent"]
+    if caller == "legacy":
+        env["PBGUI_REQUIRE_PBCOINDATA"] = "1"
+    elif caller == "current":
+        play = yaml.safe_load((root / "playbooks/master-switch-pbgui-branch.yml").read_text(encoding="utf-8"))[0]
+        handler = next(h for h in play["handlers"] if h["name"] == "Restart PBGui services for target branch")
+        shell = handler["shell"].replace("{{ pbgdir }}", str(tmp_path))
+        shell = shell.replace("{{ pbgui_python | default(ansible_playbook_python) }}", "/bin/bash")
+        env["PBGUI_REQUIRE_PBCOINDATA"] = handler["environment"]["PBGUI_REQUIRE_PBCOINDATA"]
+        command = ["bash", "-c", shell]
+
+    result = subprocess.run(command, env=env, cwd=tmp_path, text=True, capture_output=True, timeout=10)
+    assert result.returncode == 0, result.stderr
+    expected = core_units if caller == "standalone" else active
+    restarted = (tmp_path / "restarted").read_text(encoding="utf-8").splitlines()
+    assert sorted(restarted) == sorted(f"pbgui-{unit}.service" for unit in expected)
+
+
 @pytest.mark.parametrize("playbook_path", [
     "master-update-pbgui.yml",
     "master-update-pb.yml",

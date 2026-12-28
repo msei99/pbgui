@@ -149,6 +149,15 @@ service_is_running() {
 }
 
 requested_services=("$@")
+# The pre-2.19 master switch handler runs from the old checkout but calls
+# this script from the new one. Only extend that exact legacy invocation.
+if [[ "$action" == restart && "${PBGUI_REQUIRE_PBCOINDATA:-}" == 1 && $# == 3 &&
+      "$1" == PBCluster && "$2" == PBCoinData && "$3" == PBMonitorAgent ]]; then
+  if service_is_running PBRun; then
+    requested_services+=(PBRun)
+  fi
+  requested_services+=(PBData)
+fi
 active_services=()
 for service in "${requested_services[@]}"; do
   unit_for "$service" >/dev/null

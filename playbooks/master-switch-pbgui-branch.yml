@@ -3,7 +3,7 @@
 # Steps:
 # 1. Fetch the selected branch from its controller-approved source
 # 2. Protect local files and unpublished commits before switching versions.
-# 3. Sync systemd units and restart PBCluster/PBCoinData/PBMonitorAgent
+# 3. Sync systemd units and restart core services plus active PBRun and PBData
 
 - hosts: "{{ target_hosts | default('localhost') }}"
   gather_facts: "{{ debug }}"
@@ -179,8 +179,13 @@
         set -euo pipefail
         starter_help="$({{ pbgui_python | default(ansible_playbook_python) }} "{{ pbgdir }}/starter.py" -h 2>&1 || true)"
         if printf '%s' "$starter_help" | grep -q 'PBCluster'; then
+          services=(PBCluster PBCoinData PBMonitorAgent)
+          if systemctl --user is-active --quiet pbgui-pbrun.service; then
+            services+=(PBRun)
+          fi
+          # The service helper skips PBData when it is stopped.
           PBGUI_DIR="{{ pbgdir }}" PBGUI_PYTHON="{{ pbgui_python | default(ansible_playbook_python) }}" \
-            /bin/bash "{{ pbgdir }}/setup/vps_service_control.sh" restart PBCluster PBCoinData PBMonitorAgent
+            /bin/bash "{{ pbgdir }}/setup/vps_service_control.sh" restart "${services[@]}" PBData
           exit 0
         fi
         services=(PBRun PBCoinData)
