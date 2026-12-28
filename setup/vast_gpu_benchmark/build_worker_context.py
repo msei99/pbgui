@@ -15,7 +15,7 @@ def prepare(runtime,output, *, revision=None, repository=None, reuse_runtime_bas
             native_preparation=False):
     """Copy public build inputs only; never include PBGui config, keys or user data."""
     sys.path.insert(0,str(ROOT))
-    from vast_worker_profiles import worker_profile
+    from backend.vast.vast_worker_profiles import worker_profile
     profile=worker_profile(runtime)
     revision = profile.revision if revision is None else revision
     repository = profile.repository if repository is None else repository
@@ -39,7 +39,7 @@ def prepare(runtime,output, *, revision=None, repository=None, reuse_runtime_bas
             if hashlib.sha256((source/name).read_bytes()).hexdigest() != expected:
                 raise ValueError('PB9 preparation checksum mismatch')
     if reuse_runtime_base and runtime == 'pb8':
-        from vast_jobs import SUPPORTED_RENTAL_IMAGE_REVISIONS
+        from backend.vast.vast_jobs import SUPPORTED_RENTAL_IMAGE_REVISIONS
         candidate = json.loads((source/'worker_candidate_pb8_current.json').read_text())
         if (revision != candidate['base_revision'] or repository != candidate['upstream_repository']
                 or candidate['runtime_base'] not in SUPPORTED_RENTAL_IMAGE_REVISIONS):
@@ -83,8 +83,9 @@ def prepare(runtime,output, *, revision=None, repository=None, reuse_runtime_bas
     for name in ('run.py','cloud_worker.py'):
         shutil.copy2(source/name,output/name)
     if runtime == 'pb9':
-        for name in ('optimize_cli.py', 'pb9_optimize_options.py', 'vast_native_calibration.py', 'vast_native_pipeline.py'):
-            shutil.copy2(ROOT/name, output/name)
+        for relative in ('optimize/optimize_cli.py', 'pb9/pb9_optimize_options.py',
+                         'vast/vast_native_calibration.py', 'vast/vast_native_pipeline.py'):
+            shutil.copy2(ROOT / 'backend' / relative, output / Path(relative).name)
         shutil.copy2(source/'verify_native_calibration.py', output/'verify_native_calibration.py')
         shutil.copy2(source/'verify_native_pipeline.py', output/'verify_native_pipeline.py')
     if candidate is not None:

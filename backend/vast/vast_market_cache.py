@@ -9,9 +9,9 @@ import shlex
 import tempfile
 import time
 
-from logging_helpers import human_log
-from secure_files import read_regular_file_nofollow, atomic_write_private_text, ensure_private_directory
-from file_lock import advisory_file_lock
+from backend.core.logging_helpers import human_log
+from backend.core.secure_files import read_regular_file_nofollow, atomic_write_private_text, ensure_private_directory
+from backend.core.file_lock import advisory_file_lock
 from backend.vast.vast_provider import VastError
 
 from backend.vast.vast_exchanges import SUPPORTED_EXCHANGES, CCXT_EXCHANGES, quote_currency

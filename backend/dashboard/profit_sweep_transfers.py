@@ -19,7 +19,7 @@ from typing import Any
 import requests
 import ccxt
 
-from Exchange import Exchange
+from backend.market.Exchange import Exchange
 from backend.market.hyperliquid_nonce import allocate_hyperliquid_nonce
 
 

@@ -13,8 +13,8 @@ import shutil
 import tempfile
 import time
 
-from secure_files import read_regular_file_nofollow
-from vast_jobs import job_id, write_json
+from backend.core.secure_files import read_regular_file_nofollow
+from backend.vast.vast_jobs import job_id, write_json
 from backend.vast.vast_provider import VastError
 from backend.vast.vast_snapshot import bounded_lock, snapshot
 

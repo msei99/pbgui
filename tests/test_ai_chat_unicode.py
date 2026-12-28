@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from ai_chat import AIChatService
+from backend.ai.ai_chat import AIChatService
 
 
 @pytest.mark.parametrize('text', ['\ud83c', '\udf89', '\ud83c\udf89', '📊 Results', 'abc\ud83c'])

@@ -6,7 +6,7 @@ import math
 import os
 import time
 
-from file_lock import advisory_file_lock
+from backend.core.file_lock import advisory_file_lock
 from backend.loops.pb8_loop_store import identifier
 from backend.vast.vast_deadline import budget_deadline, effective_intent, maximum_deadline, request_budget, request_deadline
 from backend.vast.vast_provider import VastError

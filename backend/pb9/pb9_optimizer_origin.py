@@ -6,7 +6,7 @@ from pathlib import Path
 
 from backend.pb9.pb9_gui_preferences import optimizer_preferences
 from backend.pb9.pb9_result_records import result_config_view
-from secure_files import read_regular_file_nofollow
+from backend.core.secure_files import read_regular_file_nofollow
 
 SERVICE = 'OptimizeV9'
 
@@ -43,7 +43,7 @@ def cloud_preferences(directory, store_root, *, allow_missing_job=False):
 
 def _cloud_config(origin, store_root, *, allow_missing_job=False):
     """Resolve only a validated job identity with its matching immutable input hash."""
-    from vast_jobs import JobStore, MissingJobDirectory
+    from backend.vast.vast_jobs import JobStore, MissingJobDirectory
     from backend.vast.vast_provider import VastError
     origin = optimizer_preferences({'optimizer_origin': origin})['optimizer_origin']
     try:

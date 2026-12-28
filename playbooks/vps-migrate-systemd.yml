@@ -67,7 +67,7 @@
       copy:
         src: ../starter.py
         dest: "{{ pbgui_dir }}/starter.py"
-        mode: "0755"
+        mode: "0644"
 
     - name: preinstall PBGui systemd user units without starting services
       command:

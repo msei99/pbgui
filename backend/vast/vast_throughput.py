@@ -263,7 +263,7 @@ def _workload_key(store, identifier):
     try:
         intent = store.read(identifier, 'intent.json')
     except (OSError, VastError, ValueError) as exc:
-        from logging_helpers import human_log
+        from backend.core.logging_helpers import human_log
         human_log(SERVICE, 'Cannot identify comparison workload: ' + type(exc).__name__, level='WARNING')
         return None
     bundle = intent.get('bundle_sha256')
@@ -339,7 +339,7 @@ def with_block_rates(sample, stats):
 
 def observe_throughput(store, identifier: str, raw_log: bytes) -> dict | None:
     """Persist only new observations under the job's reentrant cross-process state lock."""
-    from file_lock import advisory_file_lock
+    from backend.core.file_lock import advisory_file_lock
 
     with advisory_file_lock(store.directory(identifier) / '.state-lock'):
         state = store.read(identifier)

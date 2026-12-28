@@ -8,7 +8,7 @@ from pathlib import Path
 from backend.market import cmc_runtime
 from backend.market import cmc_pool
 from backend.market.cmc_runtime import build_cmc_pool_client
-from credential_store import CredentialStore
+from backend.credentials.credential_store import CredentialStore
 
 
 class _Mailbox:

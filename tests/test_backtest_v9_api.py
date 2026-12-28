@@ -12,7 +12,7 @@ import pytest
 from fastapi import HTTPException
 
 from api import backtest_v9 as bt
-from pb9_config import PB9CancelSignal
+from backend.pb9.pb9_config import PB9CancelSignal
 
 
 @pytest.fixture
@@ -27,7 +27,7 @@ def native(tmp_path, monkeypatch):
     from api import backtest_v7
     monkeypatch.setattr(backtest_v7, '_archive_retests_dir', lambda: tmp_path/'archive-retest-state')
     monkeypatch.setattr(bt,'_pbgui_data_path',lambda:str(tmp_path/'data/ohlcv'))
-    import logging_helpers
+    from backend.core import logging_helpers
     monkeypatch.setattr(logging_helpers,'LOG_ROOT',tmp_path/'data/logs')
     from backend.backtest import backtest_autostart
     monkeypatch.setattr(backtest_autostart,'PBGDIR',tmp_path)
@@ -385,7 +385,7 @@ def test_stop_keeps_a_completed_native_state(native):
 
 def test_gui_preferences_survive_every_handoff_without_native_pollution(native):
     """Safe filters follow drafts, saved configs and results, not the native input."""
-    from pb9_backtest_runtime import publish_result_source
+    from backend.pb9.pb9_backtest_runtime import publish_result_source
     source, _, _ = native
     prefs = {'market_cap': 25, 'vol_mcap': 5.5, 'tags': ['defi'], 'only_cpt': True,
              'notices_ignore': False, 'note': 'review me'}
@@ -925,7 +925,7 @@ def test_migration_rejects_deep_source_with_diagnostic(native,migration):
 @pytest.mark.parametrize('chosen_source',[None,'/custom/ohlcv'])
 def test_new_backtest_and_run_handoff_default_to_same_pbgui_source(native,monkeypatch,chosen_source):
     """Only new configs/handoffs acquire the default; saved/imported source choices survive."""
-    import pb9_config
+    from backend.pb9 import pb9_config
     source,_,_=native
     monkeypatch.setattr(pb9_config,'load_pb9_template',lambda *args,**kwargs:{'config':copy.deepcopy(source)})
     created=operation('new_config')['config']
@@ -1043,7 +1043,7 @@ def test_price_overlay_retains_shared_exchange_validation(native,monkeypatch):
 def test_migrated_result_reference_survives_save_queue_and_result_publication(native,migration,monkeypatch):
     """Reviewed PB8 provenance reaches results without entering native bot parameters."""
     from api import backtest_v8 as pb8
-    from pb9_backtest_runtime import publish_result_source
+    from backend.pb9.pb9_backtest_runtime import publish_result_source
     service,_,config,_=migration
     source8=native[2]/'results8/example/binance/original';source8.mkdir(parents=True)
     (source8/'analysis.json').write_text('{}');(source8/'config.original.json').write_text(json.dumps(config))
@@ -1693,7 +1693,7 @@ def native_retest(archived_native, monkeypatch):
 
 def finish_native_retest(run, *, liquidated=False, balance=1200., equity=1300., state=True):
     """Publish native completion exactly as the runner does, without running a backtest."""
-    from pb9_backtest_runtime import publish_result_source
+    from backend.pb9.pb9_backtest_runtime import publish_result_source
     snapshot=bt._job_path(run['queue_filename'],'.config.json')
     config=bt._read(snapshot)
     config['backtest']['starting_balance']=config['backtest'].get('starting_balance') or 1000

@@ -4,9 +4,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from secure_files import ensure_private_directory
-from vast_jobs import JobStore, write_json
-from vast_queue import CloudQueue
+from backend.core.secure_files import ensure_private_directory
+from backend.vast.vast_jobs import JobStore, write_json
+from backend.vast.vast_queue import CloudQueue
 from backend.vast.vast_provider import VastError
 from backend.vast.vast_deadline import effective_intent, request_budget, request_deadline, reconcile_deadline, maximum_deadline
 from setup.vast_gpu_benchmark.cloud_worker import apply_deadline_request
@@ -299,8 +299,8 @@ def test_migrated_confirmation_keeps_pending_on_transport_failure(rental, monkey
 @pytest.mark.parametrize('extra_hours', [24, 48])
 def test_pb9_budget_extension_crosses_first_day_only_after_ack(rental, extra_hours):
     """Extend 16 hours by full days with the actual published guard's request handler."""
-    from vast_job_runner import rental_payload
-    from vast_worker_profiles import PB9
+    from backend.vast.vast_job_runner import rental_payload
+    from backend.vast.vast_worker_profiles import PB9
     queue, identifier, intent = rental
     start = intent['accepted_at']
     intent.update(image=PB9.image, multi_day_guard=True, label='pbgui-vast-' + identifier,
@@ -326,7 +326,7 @@ def test_pb9_budget_extension_crosses_first_day_only_after_ack(rental, extra_hou
 @pytest.mark.parametrize('hours', [16, 24])
 def test_same_pb9_digest_does_not_expand_a_pre_activation_guard(rental, hours):
     """Old guards still enforce their original hard stop even after image verification."""
-    from vast_worker_profiles import PB9
+    from backend.vast.vast_worker_profiles import PB9
     from backend.vast.vast_deadline import budget_deadline
     queue, identifier, intent = rental
     intent.update(image=PB9.image, budget_usd=3, deadline=intent['accepted_at'] + hours * 3600)
@@ -340,7 +340,7 @@ def test_same_pb9_digest_does_not_expand_a_pre_activation_guard(rental, hours):
 def test_pb9_deadline_step_longer_than_one_day_stays_within_budget(rental):
     """The browser API and the locked controller accept a 48-hour step with sufficient funds."""
     from api.vast import DeadlineRequest
-    from vast_worker_profiles import PB9
+    from backend.vast.vast_worker_profiles import PB9
     queue, identifier, intent = rental
     intent.update(image=PB9.image, multi_day_guard=True, budget_usd=10)
     write_json(queue.store.directory(identifier) / 'intent.json', intent)

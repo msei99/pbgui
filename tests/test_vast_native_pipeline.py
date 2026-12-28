@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from vast_native_pipeline import (NativePipelineReader, case_settings, host_identity,
+from backend.vast.vast_native_pipeline import (NativePipelineReader, case_settings, host_identity,
                                   pipeline_decision, pipeline_plan, validate_case,
                                   validate_plan, workload_fingerprint)
 
@@ -133,7 +133,7 @@ def test_workload_identity_preserves_policy_and_data_but_excludes_test_axes():
 def test_worker_runs_same_matrix_without_cuda_or_runtime_data(tmp_path,monkeypatch,stop_tail,protocol):
     """Exercise shared production process ownership, stopping and independent knobs."""
     from setup.vast_gpu_benchmark import cloud_worker as w
-    import vast_native_pipeline as pipeline
+    from backend.vast import vast_native_pipeline as pipeline
     monkeypatch.setattr(w,'ROOT',tmp_path);monkeypatch.setattr(w,'GUARD_ROOT',tmp_path)
     monkeypatch.setattr(w,'seed_calibration_case_caches',lambda *_:None)
     monkeypatch.setattr(w,'gpu_memory_used_bytes',lambda:100)
@@ -198,8 +198,8 @@ def test_worker_runs_same_matrix_without_cuda_or_runtime_data(tmp_path,monkeypat
 @pytest.fixture(params=[6, 7])
 def measured_profile(monkeypatch, request):
     """Supply isolated complete evidence; never read the user's calibration catalog."""
-    import vast_calibration as calibration
-    from vast_worker_profiles import worker_profile
+    from backend.vast import vast_calibration as calibration
+    from backend.vast.vast_worker_profiles import worker_profile
     native = worker_profile('pb9')
     plan = pipeline_plan(protocol=request.param); cases, chosen = complete_matrix(plan)
     config = {'config_version':'v9.0.0','optimize':{'population_size':None,'n_cpus':12,
@@ -232,7 +232,7 @@ def measured_profile(monkeypatch, request):
 
 def test_complete_profile_applies_independent_auto_axes(measured_profile):
     """A measured batch can be much larger than the retained population, without disabling Max."""
-    from vast_pb9 import resolve_gpu_settings
+    from backend.vast.vast_pb9 import resolve_gpu_settings
     config,state,evidence=measured_profile
     result=resolve_gpu_settings(config,state,{})
     assert result['applied_by']=='native_calibration'
@@ -244,7 +244,7 @@ def test_complete_profile_applies_independent_auto_axes(measured_profile):
 @pytest.mark.parametrize('field,value',[('population_size',128),('batch_size',1024),('search_cohort_size',512),('tuning_mode','off')])
 def test_explicit_values_prevent_pipeline_override(measured_profile,field,value):
     """A saved explicit search/execution choice cannot be replaced by a faster profile."""
-    from vast_pb9 import resolve_gpu_settings
+    from backend.vast.vast_pb9 import resolve_gpu_settings
     config,state,_=measured_profile
     owner=config['optimize'] if field=='population_size' else config['optimize']['gpu'];owner[field]=value
     before=deepcopy(config);result=resolve_gpu_settings(config,state,{})
@@ -254,7 +254,7 @@ def test_explicit_values_prevent_pipeline_override(measured_profile,field,value)
 @pytest.mark.parametrize('change', ['cpu_model','cpu_cores','workers','revision','image','workload','gpu_power'])
 def test_profile_never_crosses_host_or_source_scope(measured_profile,change):
     """Measured pipeline throughput is not portable to a different CPU, policy or source."""
-    from vast_native_pipeline import matching_profile
+    from backend.vast.vast_native_pipeline import matching_profile
     config,state,evidence=measured_profile
     if change in ('cpu_model','cpu_cores'):state['hardware'][change]='Other CPU' if change=='cpu_model' else 8
     elif change=='workers':state['workers']=8
@@ -267,7 +267,7 @@ def test_profile_never_crosses_host_or_source_scope(measured_profile,change):
 
 def test_finalize_refuses_partial_matrix_before_source_or_credentials():
     """Timeouts and incomplete followup generations never create an automatic profile."""
-    from vast_native_pipeline import finalize_result
+    from backend.vast.vast_native_pipeline import finalize_result
     class Store:
         """Fail if partial evidence reaches any external/runtime read."""
         def read(self,*_):pytest.fail('Unnecessary persistent or credential access')
@@ -293,8 +293,8 @@ def test_partial_and_buffered_cohorts_cannot_inflate_rate(tmp_path):
 @pytest.mark.parametrize('prior_growth', [False, True])
 def test_finalize_complete_matrix_through_shared_boundary(tmp_path,monkeypatch,measured_profile,prior_growth):
     """Only a complete reviewed matrix from the bound worker becomes a local profile."""
-    from vast_calibration import finalize_calibration_result
-    import vast_pb9
+    from backend.vast.vast_calibration import finalize_calibration_result
+    from backend.vast import vast_pb9
     config,state,evidence=measured_profile
     identifier='a'*32;lease='b'*32;root=tmp_path/identifier
     (root/'final-results').mkdir(parents=True)
@@ -318,8 +318,8 @@ def test_finalize_complete_matrix_through_shared_boundary(tmp_path,monkeypatch,m
             return tmp_path/owner
     monkeypatch.setattr(vast_pb9,'_adapter',lambda:SimpleNamespace(load=lambda _:deepcopy(config)))
     if prior_growth:
-        from vast_worker_profiles import PB9_PRIOR_GROWTH
-        import vast_calibration as calibration
+        from backend.vast.vast_worker_profiles import PB9_PRIOR_GROWTH
+        from backend.vast import vast_calibration as calibration
         evidence['worker_image'] = PB9_PRIOR_GROWTH.image
         evidence['pb8_revision'] = PB9_PRIOR_GROWTH.revision
         registry = 'WIDE_PIPELINE_CALIBRATION_IMAGES' if evidence['protocol'] == 7 else 'PIPELINE_CALIBRATION_IMAGES'
@@ -338,8 +338,8 @@ def test_finalize_complete_matrix_through_shared_boundary(tmp_path,monkeypatch,m
 
 def test_measured_host_order_never_guesses_unknown_cpu_speed(monkeypatch,measured_profile):
     """Only exact measured machine/workload/CPU evidence can reorder affordable offers."""
-    from vast_native_pipeline import measured_host_scores
-    import vast_calibration
+    from backend.vast.vast_native_pipeline import measured_host_scores
+    from backend.vast import vast_calibration
     config,state,evidence=measured_profile
     offers=[];profiles=[]
     for machine,model,rate in [(1,'Slow CPU',5),(2,'Fast CPU',15)]:
@@ -373,8 +373,8 @@ def test_reader_fails_fast_if_completed_cohorts_lack_dispatches(tmp_path):
 
 def test_measured_host_order_accepts_native_auto_spellings(monkeypatch, measured_profile):
     """Native Auto strings must not be mistaken for authored numeric constraints."""
-    from vast_native_pipeline import measured_host_scores
-    import vast_calibration
+    from backend.vast.vast_native_pipeline import measured_host_scores
+    from backend.vast import vast_calibration
     config,state,evidence=measured_profile
     config['optimize']['population_size']='auto'
     config['optimize']['gpu'].update(batch_size='auto',search_cohort_size='auto')
@@ -396,8 +396,8 @@ def test_reader_rejects_backlog_instead_of_crediting_old_work(tmp_path):
 
 def test_newer_complete_profile_is_preferred_without_duplicate_pin_registration(monkeypatch, measured_profile):
     """Catalog order cannot make legacy evidence shadow the wider complete matrix."""
-    import vast_calibration as calibration
-    from vast_native_pipeline import matching_profile, measured_host_scores
+    from backend.vast import vast_calibration as calibration
+    from backend.vast.vast_native_pipeline import matching_profile, measured_host_scores
     config, state, evidence = measured_profile
     if evidence['protocol'] != 7:
         return
@@ -424,8 +424,8 @@ def test_newer_complete_profile_is_preferred_without_duplicate_pin_registration(
 
 def test_invalid_catalog_row_does_not_shadow_valid_profile(monkeypatch, measured_profile):
     """An incomplete old matrix is ignored by matching and host ranking."""
-    import vast_calibration as calibration
-    import vast_native_pipeline as pipeline
+    from backend.vast import vast_calibration as calibration
+    from backend.vast import vast_native_pipeline as pipeline
     config, state, evidence = measured_profile
     evidence['hardware_identity']['provider'] = {'machine_id':7, 'gpu_name':'RTX 3060', 'vram_gb':12}
     broken = deepcopy(evidence)

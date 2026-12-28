@@ -14,12 +14,12 @@ from pydantic import ValidationError, StrictInt
 
 from api.auth import SessionToken, require_auth
 from api.page_templates import render_page_urls, script_json
-from ai_chat import AIChatError, get_ai_chat_service, owner_key
+from backend.ai.ai_chat import AIChatError, get_ai_chat_service, owner_key
 from backend.support.support_issue_ai import IssueDraftRequest, draft_for_request
-from logging_helpers import human_log as _log
+from backend.core.logging_helpers import human_log as _log
 from pbgui_purefunc import PBGDIR, pb7dir, pb8dir
 from backend.support.support_debug import collect, text
-from support_debug_crypto import MAX_REPORT_BYTES, encrypt_report
+from backend.support.support_debug_crypto import MAX_REPORT_BYTES, encrypt_report
 
 SERVICE = 'SupportDebug'
 router = APIRouter()

@@ -216,7 +216,7 @@ def test_transient_owner_inspection_failure_preserves_live_ownership(monkeypatch
 
 def test_ownership_loss_runs_worker_coordinated_shutdown(monkeypatch, tmp_path: Path) -> None:
     """Ownership leases remain held until an active job thread has stopped."""
-    import task_worker
+    from backend.services import task_worker
 
     events: list[str] = []
     running_dir = tmp_path / "running"
@@ -271,7 +271,7 @@ def test_ownership_loss_runs_worker_coordinated_shutdown(monkeypatch, tmp_path: 
         def close(self) -> None:
             events.append("close-capability")
 
-    import credential_process_registry
+    from backend.credentials import credential_process_registry
 
     monkeypatch.setattr(task_worker, "_STOP", False)
     monkeypatch.setattr(task_worker, "ensure_task_dirs", lambda: None)
@@ -325,7 +325,7 @@ def test_ownership_loss_runs_worker_coordinated_shutdown(monkeypatch, tmp_path: 
 
 def test_repeated_loop_errors_run_worker_coordinated_shutdown(monkeypatch, tmp_path: Path) -> None:
     """Fatal loop errors keep worker leases until an active job has stopped."""
-    import task_worker
+    from backend.services import task_worker
 
     events: list[str] = []
     running_dir = tmp_path / "running"
@@ -380,7 +380,7 @@ def test_repeated_loop_errors_run_worker_coordinated_shutdown(monkeypatch, tmp_p
         def close(self) -> None:
             events.append("close-capability")
 
-    import credential_process_registry
+    from backend.credentials import credential_process_registry
 
     monkeypatch.setattr(task_worker, "_STOP", False)
     monkeypatch.setattr(task_worker, "ensure_task_dirs", lambda: None)

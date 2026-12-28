@@ -4,7 +4,7 @@ from __future__ import annotations
 import math
 import re
 
-from logging_helpers import _redact_text
+from backend.core.logging_helpers import _redact_text
 
 SERVICE = 'AILoop'
 ARCHIVE_FIELDS = {'settings', 'ai_pause', 'claude_decision_rejections',

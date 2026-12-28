@@ -13,7 +13,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import api.coin_data as api
-from file_lock import advisory_file_lock
+from backend.core.file_lock import advisory_file_lock
 
 
 @pytest.fixture

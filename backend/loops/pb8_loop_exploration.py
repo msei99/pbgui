@@ -16,7 +16,7 @@ def _template_search_coverage(record):
     from backend.ai.ai_loop_windows import bound_plan
     if record.get('settings', {}).get('execution') not in {'gpu', 'vast'} or bound_plan(record['settings']) is None:
         return None
-    from vast_config_validation import METRICS, REDUCERS
+    from backend.vast.vast_config_validation import METRICS, REDUCERS
     from backend.loops.loop_runtime import native
     if native(record.get('initial_config')):
         from backend.loops.pb9_loop_policy import metric_catalog

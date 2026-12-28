@@ -6,8 +6,8 @@ import hashlib
 from pathlib import Path
 from email.utils import parsedate_to_datetime
 
-from file_lock import advisory_file_lock
-from secure_files import ensure_private_directory, read_regular_file_nofollow, atomic_write_private_text
+from backend.core.file_lock import advisory_file_lock
+from backend.core.secure_files import ensure_private_directory, read_regular_file_nofollow, atomic_write_private_text
 
 import json
 import math

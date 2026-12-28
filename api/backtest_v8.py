@@ -32,7 +32,7 @@ from shutil import rmtree, which
 from typing import Optional
 
 import psutil
-from linux_process_identity import (capture_identity_fields, identity_fields, process_record_matches, ProcessIdentityUncertain)
+from backend.services.linux_process_identity import (capture_identity_fields, identity_fields, process_record_matches, ProcessIdentityUncertain)
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, HTMLResponse
 
@@ -50,12 +50,12 @@ from api.pb8_ohlcv_tools import (
     start_pb8_ohlcv_preload_job,
     stop_pb8_ohlcv_preload_job,
 )
-from file_lock import advisory_file_lock
-from logging_helpers import human_log as _log, rotate_managed_log_before_open
+from backend.core.file_lock import advisory_file_lock
+from backend.core.logging_helpers import human_log as _log, rotate_managed_log_before_open
 from master_update_lock import MasterUpdateBusyError, acquire_master_runtime_lock
 from backend.backtest.backtest_autostart import BacktestQueueWorker, claim_backtest_slot, publish_backtest_process, release_backtest_slot
 from backend.backtest.backtest_result_index import attach_result_resources, invalidate_result as invalidate_result_index, load_indexed_results, _SUMMARY_SCHEMA_VERSION
-from backtest_result_discovery import ResultDiscoveryUnavailable, ResultDiscoveryWorker, discover_result_paths
+from backend.backtest.backtest_result_discovery import ResultDiscoveryUnavailable, ResultDiscoveryWorker, discover_result_paths
 from backend.optimize.ParetoDataLoader import _flatten_bot_params
 from backend.optimize.pareto_preset_generator import (
     OPTIMIZE_PRESET_DIRECTIONS,
@@ -67,7 +67,7 @@ from api.v8_migration_context import (
     extract_legacy_churn_gate,
     postprocess_v7_migration,
 )
-from pb8_config import (
+from backend.pb8.pb8_config import (
     PB8ConfigurationError,
     cache_prepared_pb8_config,
     get_pb8_result_metrics,
@@ -94,7 +94,7 @@ from pbgui_purefunc import (
     pb8_runtime_status,
     save_ini_section,
 )
-from secure_files import atomic_write_private_text
+from backend.core.secure_files import atomic_write_private_text
 
 SERVICE = "BacktestV8"
 router = APIRouter()
@@ -2826,8 +2826,8 @@ def migrate_v7(body: dict, session: SessionToken = Depends(require_auth)) -> dic
     if target != "v9" or body.get("source_type") != "run_config":
         raise HTTPException(422, "Choose a V7 Run config for a V9 draft")
     from api import backtest_v9, v9_instances, pb9_migration
-    from ai_strategy_study import _migrate
-    from pb9_config import PB9ConfigError
+    from backend.ai.ai_strategy_study import _migrate
+    from backend.pb9.pb9_config import PB9ConfigError
 
     preview = {}
     document = _convert_v7(dict(body, allow_manual_review_output=True), run_preview=preview)
@@ -2945,7 +2945,7 @@ def _resolve_run_coins(candidate, exchange):
 
 def _normalized_v7_run(raw, directory):
     """Resolve legacy PB7 fields and local override precedence on a disposable copy."""
-    from pb7_config import prepare_pb7_config_dict
+    from backend.pb7.pb7_config import prepare_pb7_config_dict
 
     data = copy.deepcopy(raw)
     live = data["live"]

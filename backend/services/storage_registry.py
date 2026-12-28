@@ -20,8 +20,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
-from file_lock import advisory_file_lock
-from secure_files import atomic_write_private_text, ensure_private_directory
+from backend.core.file_lock import advisory_file_lock
+from backend.core.secure_files import atomic_write_private_text, ensure_private_directory
 
 SERVICE = "Storage"
 
@@ -404,8 +404,8 @@ def _vast_components(ctx: StorageContext) -> tuple[list[tuple[list[dict], bool]]
     if not (root / "jobs").is_dir():
         return [], None
     try:
-        from vast_jobs import JobStore
-        from vast_queue import CloudQueue, can_remove_job
+        from backend.vast.vast_jobs import JobStore
+        from backend.vast.vast_queue import CloudQueue, can_remove_job
     except Exception as exc:  # pragma: no cover - import failures are environment problems
         return [], f"Cloud queue unavailable: {type(exc).__name__}"
     try:
@@ -475,7 +475,7 @@ def _vast_listing(ctx: StorageContext, *, completed: bool) -> Listing:
 
 def _measurement_block(root, identifier):
     """Protect live jobs and fail closed if their state cannot be established."""
-    from vast_jobs import JobStore
+    from backend.vast.vast_jobs import JobStore
     from backend.vast.vast_performance import TERMINAL
     from backend.vast.vast_provider import VastError
 
@@ -1184,8 +1184,8 @@ def delete_item(ctx: StorageContext, category: Category, item: dict[str, Any], t
                 raise ItemBlocked("Measurements have changed")
         return 0, 0  # The shared SQLite file reuses pages internally.
     if category.deleter == "vast":
-        from vast_jobs import JobStore
-        from vast_queue import CloudQueue
+        from backend.vast.vast_jobs import JobStore
+        from backend.vast.vast_queue import CloudQueue
 
         ids = [job for job in item.get("meta", {}).get("job_ids", []) if _VAST_ID_RE.match(str(job))]
         if not ids:
@@ -1193,7 +1193,7 @@ def delete_item(ctx: StorageContext, category: Category, item: dict[str, Any], t
         CloudQueue(JobStore(ctx.data / "vast")).purge_job_histories(ids)
         return int(item.get("size") or 0), int(item.get("files") or 0)
     if category.deleter == "rotated_log":
-        from logging_helpers import canonical_log_lock_target
+        from backend.core.logging_helpers import canonical_log_lock_target
 
         freed = files = 0
         for path in paths:

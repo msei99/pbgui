@@ -241,7 +241,7 @@ def test_ai_semantic_filters_apply_atomically_and_report_state(result_page):
     assert applied['receipt']['loaded'] == 8
     assert applied['receipt']['loading'] is False
     assert applied['receipt']['state']['period'] == '2d'
-    from ai_chat import AIChatService
+    from backend.ai.ai_chat import AIChatService
     context = page.evaluate("window.PBGuiAI.collectContext({include_controls:false})")
     assert AIChatService._validate_page_context(context)['result_filters'] == applied['receipt']
     expect(page.locator('#results-list tr[data-path]')).to_have_count(2)
@@ -324,8 +324,8 @@ def test_inline_chips_keyboard_overflow_and_selection(result_page):
 
 def test_ai_selects_liquidated_results_across_filtered_table(result_page):
     """One page action replaces selection across all matching rows without opening Compare."""
-    from ai_capabilities import AICapabilityService
-    from ai_chat import AIChatService
+    from backend.ai.ai_capabilities import AICapabilityService
+    from backend.ai.ai_chat import AIChatService
 
     app, rows = result_page
     page = app.page
@@ -394,8 +394,8 @@ def test_pending_liquidation_selection_respects_manual_changes(result_page):
 
 def test_exact_selected_and_liquidated_views(result_page):
     """Show 34 selected rows among 49 high-drawdown rows without inferring liquidation."""
-    from ai_capabilities import AICapabilityService
-    from ai_chat import AIChatService
+    from backend.ai.ai_capabilities import AICapabilityService
+    from backend.ai.ai_chat import AIChatService
 
     app, rows = result_page
     page = app.page
@@ -553,7 +553,7 @@ def test_coin_picker_exact_match_chips_and_reload(result_page):
 
 def test_coin_filter_mixed_versions_and_ai_receipt(result_page):
     """Apply exact coin membership to every generation, including hashed validation groups."""
-    from ai_chat import AIChatService
+    from backend.ai.ai_chat import AIChatService
 
     app, rows = result_page
     page = app.page

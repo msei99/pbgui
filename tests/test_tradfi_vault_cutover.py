@@ -10,7 +10,7 @@ import pytest
 from fastapi import FastAPI, Response
 from fastapi.testclient import TestClient
 
-from credential_store import CredentialStore
+from backend.credentials.credential_store import CredentialStore
 
 
 @pytest.fixture
@@ -18,7 +18,7 @@ def isolated_tradfi_publisher(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     """Keep real snapshot, identity, vault, and PB7 writes inside the test root."""
 
     import cluster_sync_command
-    import credential_reconciler
+    from backend.credentials import credential_reconciler
     from api import api_keys
 
     ini_path = tmp_path / "pbgui.ini"
@@ -382,7 +382,7 @@ def test_market_data_and_runtime_consumers_resolve_tiingo_from_vault(monkeypatch
     """Market Data and standalone runtime helpers use the same active vault profile."""
 
     from api import market_data as market_data_api
-    import hyperliquid_best_1m as hb
+    from backend.market import hyperliquid_best_1m as hb
 
     store = CredentialStore(tmp_path / "data" / "credentials")
     record = store.create_tradfi("tiingo", {"api_key": "server-only-token"})

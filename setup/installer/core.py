@@ -33,9 +33,9 @@ from master_update_lock import (
     release_pb8_update_writer,
     wait_for_master_update_barrier,
 )
-from secure_files import atomic_write_private_text, ensure_private_directory
-from pb8_gpu_install import pb8_gpu_extras
-from passivbot_runtime import RUNTIME_PROFILES, release_commit
+from backend.core.secure_files import atomic_write_private_text, ensure_private_directory
+from backend.pb8.pb8_gpu_install import pb8_gpu_extras
+from backend.core.passivbot_runtime import RUNTIME_PROFILES, release_commit
 import pb8_wheels
 
 from .ssh import SSHConnection
@@ -1059,7 +1059,7 @@ def inspect_local_master_install(install_dir_value: str) -> dict[str, object]:
     status["pb9_configured"] = bool(pb9_source or pb9_python or pb9_dir.exists())
     versions = {"pbgui": _checkout_version(pbgui_dir)}
     try:
-        from passivbot_install_paths import validate_install_paths
+        from backend.core.passivbot_install_paths import validate_install_paths
         validate_install_paths("pb9", pbgui_dir, pb9_dir, pb9_venv)
         if status["pb9_installed"]:
             versions["pb9"] = _checkout_version(pb9_dir)

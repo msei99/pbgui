@@ -9,7 +9,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
 
-import User as user_module
+from backend.credentials import User as user_module
 import pytest
 from fastapi import HTTPException
 from master.cluster_state import default_cluster_root, load_operations, read_local_identity, rebuild_materialized_state
@@ -18,7 +18,7 @@ from master.cluster_state import default_cluster_root, load_operations, read_loc
 @pytest.fixture(autouse=True)
 def isolated_api_key_paths(tmp_path, monkeypatch):
     """Keep legacy tests and newly synchronous projection away from runtime data."""
-    import api_key_state
+    from backend.credentials import api_key_state
     import cluster_sync_command
     from api import api_keys
 
@@ -401,7 +401,7 @@ def test_api_key_rename_patch_route_is_authenticated_compatibility_wrapper(monke
 
 def test_user_state_journal_commits_and_rolls_back_exact_preimages(monkeypatch, tmp_path: Path) -> None:
     """The durable state journal applies its target or exact prior entries."""
-    import api_key_state
+    from backend.credentials import api_key_state
 
     state_file = tmp_path / "state" / "api_key_state.json"
     state_file.parent.mkdir(parents=True)
@@ -484,7 +484,7 @@ class _FileUsers:
 def _install_file_transaction_fixtures(monkeypatch, tmp_path: Path, failure_mode: str | None):
     """Install isolated credential, state, journal, and lock files for one route call."""
     from api import api_keys
-    import api_key_state
+    from backend.credentials import api_key_state
 
     credentials = tmp_path / "credentials.json"
     credentials.write_text(json.dumps({

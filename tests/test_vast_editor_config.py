@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 from api import vast, vast_v9
 from api.auth import require_auth
-from vast_jobs import JobStore, digest, write_json
+from backend.vast.vast_jobs import JobStore, digest, write_json
 
 
 @pytest.fixture

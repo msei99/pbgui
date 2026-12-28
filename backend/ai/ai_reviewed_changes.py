@@ -11,8 +11,8 @@ import time
 from contextlib import nullcontext
 from uuid import uuid4
 
-from file_lock import advisory_file_lock
-from secure_files import read_regular_file_nofollow, secure_private_file
+from backend.core.file_lock import advisory_file_lock
+from backend.core.secure_files import read_regular_file_nofollow, secure_private_file
 
 ACTION = 'reviewed_config_change'
 PROPOSAL_TTL = 600
@@ -30,7 +30,7 @@ class ReviewedConfigChanges:
     @staticmethod
     def _error(message):
         """Avoid a module import cycle while retaining the public safe error contract."""
-        from ai_capabilities import AICapabilityError
+        from backend.ai.ai_capabilities import AICapabilityError
         return AICapabilityError(message)
 
     def _target(self, kind, version, name):
@@ -80,7 +80,7 @@ class ReviewedConfigChanges:
             return self.caps._digest(entries)
         before = fingerprint()
         if version == 'v9':
-            from pb9_config import PB9ConfigError
+            from backend.pb9.pb9_config import PB9ConfigError
             from backend.pb9.pb9_config_storage import inspect_pb9_config_revision, inspect_pb9_frozen_metadata
 
             native = self.caps._optimizer_api(version).native
@@ -97,10 +97,10 @@ class ReviewedConfigChanges:
                 config = inspect_pb9_frozen_metadata(
                     path.name, context, expected_revision=revision)['metadata']
         elif version == 'v8':
-            from pb8_config import load_pb8_config
+            from backend.pb8.pb8_config import load_pb8_config
             config = load_pb8_config(path)
         else:
-            from pb7_config import load_pb7_config
+            from backend.pb7.pb7_config import load_pb7_config
             config = load_pb7_config(path)
         if before != fingerprint() or paths != sorted(path.parent.glob('*.json')):
             raise self._error('Config changed while reading; request a new proposal')
@@ -208,7 +208,7 @@ class ReviewedConfigChanges:
                 candidate = self.caps._validate_optimizer_config(version, name, candidate)
                 self.caps._preserve_protected_config_fields(current, candidate)
             else:
-                from pb8_config import prepare_pb8_config
+                from backend.pb8.pb8_config import prepare_pb8_config
                 candidate = prepare_pb8_config(candidate, base_config_path=str(self._target(kind, version, name)))
                 self.caps._preserve_protected_config_fields(current, candidate)
             self.caps._require_bounded_config(candidate)
@@ -249,7 +249,7 @@ class ReviewedConfigChanges:
 
     def _next_optimizer(self, args):
         """Apply only explicit numerical limit edits to the verified PB9 job snapshot."""
-        from vast_jobs import JobStore, job_id
+        from backend.vast.vast_jobs import JobStore, job_id
         from backend.vast.vast_provider import VastError
 
         if set(args) != {'name', 'source_job_id', 'limit_updates'}:
@@ -439,7 +439,7 @@ class ReviewedConfigChanges:
                     raise
                 secure_private_file(target)
         except Exception:
-            from logging_helpers import human_log
+            from backend.core.logging_helpers import human_log
             incomplete = False
             for target, expected in reversed(attempted):
                 try:
@@ -551,7 +551,7 @@ class ReviewedConfigChanges:
                 if not isinstance(draft, dict) or draft.get('owner') != proposal.owner or draft.get('config') != payload['config']:
                     raise self._error('Draft binding failed')
                 with advisory_file_lock(self.caps.lock_target):
-                    from ai_capabilities import _MAX_DRAFTS_PER_OWNER, _MAX_DRAFTS_GLOBAL
+                    from backend.ai.ai_capabilities import _MAX_DRAFTS_PER_OWNER, _MAX_DRAFTS_GLOBAL
                     if len(self.caps._owner_files(self.caps.draft_root, proposal.owner)) >= _MAX_DRAFTS_PER_OWNER or self.caps._count_private_files(self.caps.draft_root) >= _MAX_DRAFTS_GLOBAL:
                         raise self._error('Draft capacity reached')
                     target = self.caps._owner_path(self.caps.draft_root, proposal.owner, draft['id'])
@@ -560,7 +560,7 @@ class ReviewedConfigChanges:
                     self.caps._write_private_json(target, draft)
                 result = {'draft_id': draft['id'], 'resource': f"pbgui://draft/{version}/{draft['id']}"}
             else:
-                from pb8_config import save_prepared_pb8_config
+                from backend.pb8.pb8_config import save_prepared_pb8_config
                 target = self.caps._optimizer_api(version)._config_file(name) if version == 'v9' else self._target(kind, version, name)
                 if version == 'v9':
                     api = self.caps._optimizer_api(version)

@@ -9,11 +9,11 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from cluster_credential_publisher import ClusterCredentialPublisher
-from cluster_credentials import ensure_node_key_material, sign_operation
-import credential_reconciler
-from credential_reconciler import reconcile_pending_credentials
-from credential_store import CredentialStore
+from backend.cluster.cluster_credential_publisher import ClusterCredentialPublisher
+from backend.cluster.cluster_credentials import ensure_node_key_material, sign_operation
+from backend.credentials import credential_reconciler
+from backend.credentials.credential_reconciler import reconcile_pending_credentials
+from backend.credentials.credential_store import CredentialStore
 from master.cluster_state import (
     append_operation,
     create_join_authorization,

@@ -812,7 +812,7 @@ def test_okx_latest_success_logs_info_even_with_errors_field(monkeypatch) -> Non
 def test_bitget_market_data_dispatch_tables_include_bitget() -> None:
     """Best-1m and status dispatch tables expose Bitget."""
 
-    import task_worker
+    from backend.services import task_worker
     from api import market_data
 
     assert market_data.BEST_1M_EXCHANGES["bitget"]["job_type"] == "bitget_best_1m"

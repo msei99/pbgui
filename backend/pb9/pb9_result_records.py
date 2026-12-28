@@ -15,7 +15,7 @@ def result_config_view(document):
         raise InvalidPB9ResultRecord('Expected a result config object')
     if 'result_version' not in document:
         return document
-    from passivbot_runtime import generation_from_schema
+    from backend.core.passivbot_runtime import generation_from_schema
     config = document.get('config')
     if (type(document['result_version']) is not int or document['result_version'] != 1
             or set(document) - {'result_version', 'config', 'provenance', 'metrics', 'suite_metrics'}

@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from ai_chat import AIChatError, AIChatService
+from backend.ai.ai_chat import AIChatError, AIChatService
 from api import loop_optimizer_v8 as routes
 from backend.loops.pb8_loop_ai import LoopAI, LoopAIRetryScheduled
 from backend.loops.pb8_loop_evidence import LoopAIPause

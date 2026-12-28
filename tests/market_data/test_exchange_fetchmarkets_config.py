@@ -1,6 +1,6 @@
 """Tests for Exchange fetchMarkets HIP-3 configuration."""
 
-import Exchange as ExchangeModule
+from backend.market import Exchange as ExchangeModule
 
 
 class DummySyncExchange:

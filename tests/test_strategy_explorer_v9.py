@@ -9,9 +9,9 @@ from fastapi.testclient import TestClient
 
 from api import backtest_v9, strategy_explorer_v8 as api
 from api.auth import SessionToken, require_auth
-import pb8_strategy_explorer as client
-import pb8_strategy_explorer_helper as shared
-import pb9_strategy_explorer_helper as native
+from backend.pb8 import pb8_strategy_explorer as client
+from backend.pb8 import pb8_strategy_explorer_helper as shared
+from backend.pb9 import pb9_strategy_explorer_helper as native
 
 
 @pytest.fixture
@@ -256,7 +256,7 @@ def test_native_errors_preserve_safe_limits_only():
 def test_catalog_for_inherited_venues_uses_local_mapping(monkeypatch, tmp_path, config):
     """Resolve an 'all' universe without a declared venue, network access or real runtime files."""
     from api import editor_market_data, v9_instances
-    import pb9_backtest_runtime
+    from backend.pb9 import pb9_backtest_runtime
     from backend.pb9 import pb9_runtime
 
     config["backtest"] = {}

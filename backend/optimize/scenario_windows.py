@@ -146,7 +146,7 @@ def build_validation_plan(config: dict) -> dict | None:
 def validation_holdouts(result_dir) -> list[dict]:
     """Read bounded, validated result metadata; never infer holdouts from names."""
     import json
-    from logging_helpers import human_log
+    from backend.core.logging_helpers import human_log
     path = result_dir / VALIDATION_PLAN_FILENAME
     if not path.exists() or path.is_symlink():
         return []

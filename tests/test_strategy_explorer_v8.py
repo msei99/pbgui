@@ -16,7 +16,7 @@ from api.auth import SessionToken
 from api import backtest_v8
 from api import strategy_explorer_v8 as api
 from api import strategy_explorer as api_v7
-import pb8_strategy_explorer as client
+from backend.pb8 import pb8_strategy_explorer as client
 
 
 @pytest.fixture(autouse=True)
@@ -1317,7 +1317,7 @@ def test_shared_budget_admits_before_actual_fingerprint_lock(cached_runtime, mon
     """One helper and 15 scan-lock waiters consume the budget before any blocking scan."""
     import threading
     from concurrent.futures import ThreadPoolExecutor
-    import pb8_config
+    from backend.pb8 import pb8_config
 
     helper_entered, helper_release = threading.Event(), threading.Event()
     scans_entered = threading.Event()

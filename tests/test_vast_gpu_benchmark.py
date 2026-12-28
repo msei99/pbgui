@@ -26,7 +26,7 @@ runner = load_module("run.py")
 @pytest.fixture(autouse=True)
 def native_warmup(monkeypatch):
     """Keep standalone export tests independent of an installed PB8 runtime."""
-    monkeypatch.setattr('pb8_config._call_helper', lambda operation, **payload:
+    monkeypatch.setattr('backend.pb8.pb8_config._call_helper', lambda operation, **payload:
                         {'minutes': [0] * len(payload['configs'])})
 
 

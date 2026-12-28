@@ -16,7 +16,7 @@ from backend.ai.ai_chat_stream import provider_error as _error, read_chat_stream
 from backend.ai.ai_deepseek import MAX_CONTENT_CHARS, REQUEST_TIMEOUT, stream_limit
 from backend.ai.ai_model_routing import is_decision_model
 from backend.ai.ai_openrouter import OPENROUTER_API
-from logging_helpers import human_log as _log
+from backend.core.logging_helpers import human_log as _log
 from backend.loops.pb8_loop_dialog import StreamAccumulator
 
 SERVICE = 'AIOpenRouterChat'
@@ -492,7 +492,7 @@ async def _read_error_body(response):
 
 async def request(session, api_key, body, metadata, *, on_text=None, on_reasoning=None, data_collection=None):
     """Send only to OpenRouter and return a validated, completely received response."""
-    from ai_chat import AIChatError, AIChatService
+    from backend.ai.ai_chat import AIChatError, AIChatService
     payload = copy.deepcopy(body)
     payload['stream'] = True
     apply_routing(payload, data_collection() if data_collection is not None else 'deny')

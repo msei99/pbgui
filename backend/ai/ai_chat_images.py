@@ -8,9 +8,9 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from file_lock import advisory_file_lock
-from secure_files import atomic_write_private_bytes, ensure_private_directory_tree, read_regular_file_nofollow
-from support_debug_crypto import decoded_screenshots
+from backend.core.file_lock import advisory_file_lock
+from backend.core.secure_files import atomic_write_private_bytes, ensure_private_directory_tree, read_regular_file_nofollow
+from backend.support.support_debug_crypto import decoded_screenshots
 
 SERVICE = 'AIChatImages'
 MAX_CONVERSATION_BYTES = 20 * 1024 * 1024

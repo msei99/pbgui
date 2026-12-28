@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from ai_chat import AIChatError
+from backend.ai.ai_chat import AIChatError
 from backend.ai.ai_deepseek_context import observe, prepare, projection, restore
 from tests.test_ai_deepseek import OWNER, KEY, HTTP, Response, sse, service, catalog_payload
 

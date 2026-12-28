@@ -1,7 +1,7 @@
 # Direct service entry: acquire the shared lifetime guard before any heavy import.
 if __name__ == "__main__":
     from pathlib import Path as _GuardPath
-    from pbcoindata_guard import acquire_service_daemon as _acquire_daemon
+    from backend.services.pbcoindata_guard import acquire_service_daemon as _acquire_daemon
     _DAEMON_GUARD = _acquire_daemon(_GuardPath.cwd())
 
 import psutil
@@ -23,15 +23,15 @@ from dataclasses import dataclass
 from functools import wraps
 import tempfile
 from urllib.parse import urlparse
-from Exchange import Exchange, Exchanges, V7
+from backend.market.Exchange import Exchange, Exchanges, V7
 from backend.market.cmc_pool import CmcPoolClient, CmcPoolExhaustedError
 from backend.market.cmc_runtime import build_cmc_pool_client
-from file_lock import advisory_file_lock
-from logging_helpers import human_log as _log
+from backend.core.file_lock import advisory_file_lock
+from backend.core.logging_helpers import human_log as _log
 from backend.market.market_symbol_mapping import disambiguate_multiplier_market_coins
 from pbgui_purefunc import IniSnapshot, load_ini_snapshot, save_ini, update_ini
-from ini_watcher import IniWatcher
-from secure_files import secure_private_file
+from backend.core.ini_watcher import IniWatcher
+from backend.core.secure_files import secure_private_file
 
 SERVICE = "PBCoinData"
 
@@ -1231,8 +1231,8 @@ class CoinData:
         Returns:
             List of market IDs or empty list
         """
-        from Exchange import Exchange
-        from User import Users
+        from backend.market.Exchange import Exchange
+        from backend.credentials.User import Users
         
         # Load remembered user from pbgui.ini
         remembered_user_name = self._load_cpt_user(exchange_id)
@@ -1288,7 +1288,7 @@ class CoinData:
         Returns:
             List of symbols on success, None on failure
         """
-        from Exchange import Exchange
+        from backend.market.Exchange import Exchange
         
         try:
             exchange = Exchange(exchange_id, user)
@@ -1475,26 +1475,26 @@ class CoinData:
 
     def run(self):
         """Use the shared exact, bounded legacy start path."""
-        from pbcoindata_process import manual_action, start
+        from backend.services.pbcoindata_process import manual_action, start
         root = self.pidfile.resolve().parent.parent.parent
         with manual_action(root, "start") as authorization:
             start(root, authorization=authorization)
 
     def stop(self):
         """Stop only this checkout's freshly verified exact process."""
-        from pbcoindata_process import manual_action, stop
+        from backend.services.pbcoindata_process import manual_action, stop
         root = self.pidfile.resolve().parent.parent.parent
         with manual_action(root, "stop") as authorization:
             stop(root, authorization=authorization)
 
     def restart(self):
         """Hold the action locks across the entire explicit restart."""
-        from pbcoindata_process import restart
+        from backend.services.pbcoindata_process import restart
         restart(self.pidfile.resolve().parent.parent.parent)
 
     def is_running(self):
         """Do not collapse an inaccessible or foreign identity into a stopped PID."""
-        from pbcoindata_process import ProcessStateError, snapshot
+        from backend.services.pbcoindata_process import ProcessStateError, snapshot
         state = snapshot(self.pidfile.resolve().parent.parent.parent)
         self.my_pid = state.get("pid")
         if state["status"] not in {"running", "stopped"}:
@@ -1512,7 +1512,7 @@ class CoinData:
 
     def save_pid(self):
         """Publish the singleton-owned numeric PID and private exact sidecar."""
-        from pbcoindata_process import register_current
+        from backend.services.pbcoindata_process import register_current
         self.my_pid = register_current(self.pidfile.resolve().parent.parent.parent).pid
 
     def has_new_config(self):
@@ -1640,7 +1640,7 @@ class CoinData:
     @_exchange_transaction
     def fetch_ccxt_markets(self, exchange_id: str):
         """Fetch CCXT markets for a specific exchange and save to coindata/{exchange}/ccxt_markets.json"""
-        from Exchange import Exchange
+        from backend.market.Exchange import Exchange
         
         _log(SERVICE, f'Fetching CCXT markets for {exchange_id}', level='INFO')
         
@@ -1666,7 +1666,7 @@ class CoinData:
         _log(SERVICE, f'Building mapping for {exchange_id}', level='INFO')
         
         try:
-            from Exchange import Exchange
+            from backend.market.Exchange import Exchange
 
             # Ensure CMC datasets are available for market-cap/tag enrichment
             if not self.data:
@@ -2208,7 +2208,7 @@ class CoinData:
     @_exchange_transaction
     def update_prices(self, exchange_id: str):
         """Update mapping prices and retain a structured result for callers."""
-        from Exchange import Exchange, _ccxt_should_retry
+        from backend.market.Exchange import Exchange, _ccxt_should_retry
 
         def finish(*, requested=0, priced=0, recovered=0, missing=0, failed=0, ok=False):
             result = {
@@ -3169,7 +3169,7 @@ class CoinData:
     @staticmethod
     def _has_dynamic_ignore_bots() -> bool:
         """Compatibility wrapper: unknown consumers must not imply idle."""
-        from pbcoindata_lifecycle import IDLE, consumer_demand
+        from backend.services.pbcoindata_lifecycle import IDLE, consumer_demand
 
         try:
             cfg = load_ini_snapshot(Path.cwd() / "pbgui.ini").parser
@@ -3187,9 +3187,9 @@ class CoinData:
         sync_tradfi_spec runs on all nodes (master + slave).
         """
         try:
-            from tradfi_sync import sync_tradfi_spec
+            from backend.market.tradfi_sync import sync_tradfi_spec
             if self._is_master():
-                from tradfi_sync import fetch_xyz_spec
+                from backend.market.tradfi_sync import fetch_xyz_spec
                 instruments = fetch_xyz_spec(pbgui_dir=Path.cwd())
                 _log(SERVICE, f'XYZ spec refreshed: {len(instruments)} instruments', level='INFO')
             summary = sync_tradfi_spec(pbgui_dir=Path.cwd())
@@ -3355,7 +3355,7 @@ class CoinData:
 
 def _daemon_mapping_exchanges():
     """Restrict only explicit slaves with a complete, supported consumer scan."""
-    from pbcoindata_lifecycle import consumer_snapshot
+    from backend.services.pbcoindata_lifecycle import consumer_snapshot
 
     try:
         cfg = load_ini_snapshot(Path.cwd() / "pbgui.ini").parser
@@ -3370,10 +3370,10 @@ def _daemon_mapping_exchanges():
 
 
 def main():
-    from credential_process_registry import ProcessCapabilityHeartbeat
-    from pbcoindata_process import clear_owned_files
-    from pbcoindata_guard import acquire_daemon
-    from process_identity import ProcessIdentity
+    from backend.credentials.credential_process_registry import ProcessCapabilityHeartbeat
+    from backend.services.pbcoindata_process import clear_owned_files
+    from backend.services.pbcoindata_guard import acquire_daemon
+    from backend.services.process_identity import ProcessIdentity
     import signal
 
     root = Path.cwd().resolve()

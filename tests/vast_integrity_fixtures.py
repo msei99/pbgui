@@ -1,9 +1,9 @@
 """Synthetic proof envelopes for controller unit tests, without data admission I/O."""
 
-from secure_files import ensure_private_directory
+from backend.core.secure_files import ensure_private_directory
 import time
-from vast_jobs import REVISION, digest, write_json
-from vast_ohlcv_integrity import seal_manifest, signature
+from backend.vast.vast_jobs import REVISION, digest, write_json
+from backend.vast.vast_ohlcv_integrity import seal_manifest, signature
 
 
 def freeze_test_proof(store, identifier):
@@ -34,5 +34,5 @@ def selection_only_boundaries(monkeypatch):
         ex: {'markets': {f'{coin}/{quote}:{quote}': {} for coin in ('BTC', 'SOL', 'ETH')
                         for quote in ('USDT', 'USDC')}, 'fetched_at': 1} for ex in exchanges})
     monkeypatch.setattr('backend.vast.vast_inception.ensure_local_inception', lambda markets: {'synthetic': True})
-    monkeypatch.setattr('vast_ohlcv_integrity.validate_export', lambda shards, *args: {
+    monkeypatch.setattr('backend.vast.vast_ohlcv_integrity.validate_export', lambda shards, *args: {
         str(relative): {'signature': list(signature(path)), 'sha256': digest(path)} for path, relative in shards})

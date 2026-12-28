@@ -58,10 +58,10 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator, ValidationEr
 from api.auth import SessionToken, require_auth
 
 
-from ai_chat import AIChatError, get_ai_chat_service, owner_key
+from backend.ai.ai_chat import AIChatError, get_ai_chat_service, owner_key
 
 
-from logging_helpers import human_log as _log
+from backend.core.logging_helpers import human_log as _log
 
 
 from pbgui_purefunc import PBGDIR
@@ -872,7 +872,7 @@ class LoopOptimizerEngine:
         """Keep filesystem reads and native preflight off the API event loop."""
         opt = self.profile.api()
         from api.vast import rental_preferences_for
-        from vast_queue import CloudQueue
+        from backend.vast.vast_queue import CloudQueue
         from backend.vast.vast_credentials import VastCredentialStore
         if probe_only and (list_only or skip_gpu or not source_kind):
             raise self.HTTPException(422, 'GPU checks require a loop source')
@@ -951,7 +951,7 @@ class LoopOptimizerEngine:
             settings['jev_budget_usd'] = settings['jev_max_cost_usd'] * body.max_runs
             if body.execution == 'vast':
                 from api.vast import rental_preferences_for
-                from vast_queue import CloudQueue
+                from backend.vast.vast_queue import CloudQueue
                 from backend.vast.vast_credentials import VastCredentialStore
                 if not VastCredentialStore(CloudQueue().root).metadata()['configured']:
                     raise ValueError('Connect Vast.ai before starting a cloud loop')
@@ -1003,8 +1003,8 @@ class LoopOptimizerEngine:
             name = name or directory.name
             provenance['result_path'] = source.id
         elif source.kind == 'cloud':
-            from vast_jobs import JobStore
-            from pb8_config import load_pb8_config
+            from backend.vast.vast_jobs import JobStore
+            from backend.pb8.pb8_config import load_pb8_config
             store = JobStore()
             data = store.read(source.id)
             if data.get('kind') in {'worker', 'calibration'} or data.get('loop_id') and data.get('loop_owner') != owner:
@@ -1097,7 +1097,7 @@ class LoopOptimizerEngine:
             # Rental settings constrain the editor as well as Queue/Start.
             if validated['execution'] == 'vast':
                 from api.vast import rental_preferences_for
-                from vast_queue import CloudQueue
+                from backend.vast.vast_queue import CloudQueue
                 rental = rental_preferences_for('pb9' if self.profile.native else 'pb8').from_queue(CloudQueue().read())
                 if validated['hours'] > rental.hours or validated['parallel'] > rental.max_rentals:
                     raise ValueError('Loop duration and concurrency must fit Rental & Automation')
@@ -1222,7 +1222,7 @@ class LoopOptimizerEngine:
     async def loop_gpu_review(self, loop_id: str, body: LoopGPUReview, session: SessionToken = Depends(require_auth)):
         """Prepare an authenticated, read-only review of one Loop infrastructure change."""
         from backend.loops.pb8_loop_gpu_replacement import review
-        from vast_queue import CloudQueue
+        from backend.vast.vast_queue import CloudQueue
         import uuid
         try:
             row = await self.asyncio.to_thread(self._controller.store.read, self._owner(session), loop_id)
@@ -1248,7 +1248,7 @@ class LoopOptimizerEngine:
     async def _replace_loop_gpu_owned(self, owner, loop_id, body):
         """Share native authorization with the durable AI proposal executor."""
         from backend.loops.pb8_loop_gpu_replacement import GPUReplacement
-        from vast_queue import CloudQueue
+        from backend.vast.vast_queue import CloudQueue
         if not body.authorization:
             raise self.HTTPException(422, 'Explicit GPU replacement authorization is required')
         service = GPUReplacement(self._controller.store, CloudQueue(), self._controller.backend)
@@ -1259,7 +1259,7 @@ class LoopOptimizerEngine:
     async def loop_rental(self, loop_id: str, session: SessionToken = Depends(require_auth)):
         """Read public rental controls only for the authenticated owner's run."""
         from backend.loops.pb8_loop_rental_controls import rental_snapshot
-        from vast_queue import CloudQueue
+        from backend.vast.vast_queue import CloudQueue
         try:
             row = await self.asyncio.to_thread(self._controller.store.read, self._owner(session), loop_id, fields=self._RENTAL_FIELDS)
             rental = await self.asyncio.to_thread(rental_snapshot, CloudQueue(), row)
@@ -1273,7 +1273,7 @@ class LoopOptimizerEngine:
     async def extend_loop_rental(self, loop_id: str, body: LoopRentalExtension, session: SessionToken = Depends(require_auth)):
         """Extend this run on its current rental without increasing its budget."""
         from backend.loops.pb8_loop_rental_controls import extend_rental
-        from vast_queue import CloudQueue
+        from backend.vast.vast_queue import CloudQueue
         try:
             await self.asyncio.to_thread(extend_rental, self._controller.store, CloudQueue(), self._owner(session), loop_id,
                                    body.worker_id, body.expected_deadline, body.expected_loop_deadline, body.minutes)
@@ -1287,7 +1287,7 @@ class LoopOptimizerEngine:
     async def loop_rental_budget(self, loop_id: str, body: LoopRentalBudget, session: SessionToken = Depends(require_auth)):
         """Submit an explicit budget change to this owner's current rental guard."""
         from backend.loops.pb8_loop_rental_controls import change_budget
-        from vast_queue import CloudQueue
+        from backend.vast.vast_queue import CloudQueue
         try:
             result = await self.asyncio.to_thread(change_budget, self._controller.store, CloudQueue(), self._owner(session), loop_id,
                                             body.worker_id, body.expected_deadline, body.expected_budget_usd, body.budget_usd)
@@ -1302,7 +1302,7 @@ class LoopOptimizerEngine:
         """Read cached provider costs independently of the Loop progress poll."""
         from backend.loops.pb8_loop_rental_controls import public_billing, rental_snapshot
         from backend.vast.vast_billing import instance_charges
-        from vast_queue import CloudQueue
+        from backend.vast.vast_queue import CloudQueue
         try:
             queue = CloudQueue()
             row = await self.asyncio.to_thread(self._controller.store.read, self._owner(session), loop_id, fields=self._RENTAL_FIELDS)
@@ -1545,7 +1545,7 @@ class LoopOptimizerEngine:
         """Export a selected bot with its original search domain and training-only windows."""
         from backend.optimize.optimize_convergence import runtime_defaults
         from backend.optimize.scenario_windows import build_validation_plan
-        from vast_config_validation import MAX_ITERATIONS
+        from backend.vast.vast_config_validation import MAX_ITERATIONS
         report = next((job for job in row.get('observer_jobs', []) if job['operation'] == operation), None)
         if (not report or report.get('kind') not in {'observer_holdout', 'observer_full_range'}
                 or report.get('status') not in {'complete', 'completed'}
@@ -1628,7 +1628,7 @@ class LoopOptimizerEngine:
             if not body.authorization:
                 raise ValueError('Authorize replacing this Loop on its existing GPU')
             from backend.loops.pb8_loop_handover import begin
-            from vast_queue import CloudQueue
+            from backend.vast.vast_queue import CloudQueue
             # Verify provider/model readiness before any stop or GPU reservation.
             target = await self.asyncio.to_thread(self._controller.store.read, owner, body.target_loop_id)
             if body.selection is not None and not set(body.selection) <= {'provider', 'model', 'profile', 'effort', 'service_tier'}:
@@ -1783,7 +1783,7 @@ class LoopOptimizerEngine:
                     settings['ai_budget_model'] = waiting['settings'].get('ai_budget_model')
                 if settings['execution'] == 'vast':
                     from api.vast import rental_preferences_for
-                    from vast_queue import CloudQueue
+                    from backend.vast.vast_queue import CloudQueue
                     from backend.vast.vast_credentials import VastCredentialStore
                     queue = CloudQueue()
                     if not VastCredentialStore(queue.root).metadata()['configured']:
@@ -2043,7 +2043,7 @@ class LoopOptimizerEngine:
                 raw['hours'] = body.hours
             if raw['execution'] == 'vast':
                 from api.vast import rental_preferences_for
-                from vast_queue import CloudQueue
+                from backend.vast.vast_queue import CloudQueue
                 rental = rental_preferences_for('pb9' if self.profile.native else 'pb8').from_queue(CloudQueue().read())
                 if body.hours is not None and body.hours > rental.hours:
                     raise ValueError(f'Continuation hours cannot exceed current Maximum rental hours ({rental.hours:g}). '

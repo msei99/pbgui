@@ -2,8 +2,8 @@
 import json
 import time
 
-from file_lock import advisory_file_lock
-from logging_helpers import human_log as _log
+from backend.core.file_lock import advisory_file_lock
+from backend.core.logging_helpers import human_log as _log
 from backend.vast.vast_credentials import VastCredentialStore
 from backend.vast.vast_provider import VastClient, VastError, number, positive_id
 

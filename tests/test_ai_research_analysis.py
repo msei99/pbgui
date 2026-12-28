@@ -5,8 +5,8 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from ai_capabilities import AICapabilityError, AICapabilityService
-from ai_chat import AIChatError, AIChatService, Conversation
+from backend.ai.ai_capabilities import AICapabilityError, AICapabilityService
+from backend.ai.ai_chat import AIChatError, AIChatService, Conversation
 
 OWNER = 'a' * 32
 CID = 'b' * 32
@@ -19,11 +19,11 @@ QUESTIONS = {'risk': {'type': 'noul', 'instructions': 'Is the public evidence su
 def chat(tmp_path, monkeypatch):
     """Keep credentials, journals, histories and provider requests entirely isolated."""
     caps = AICapabilityService(tmp_path / 'caps')
-    monkeypatch.setattr('ai_chat.get_ai_capability_service', lambda: caps)
+    monkeypatch.setattr('backend.ai.ai_chat.get_ai_capability_service', lambda: caps)
     monkeypatch.setattr('backend.ai.ai_jev.check_jev_connection', AsyncMock())
     monkeypatch.setattr('backend.ai.ai_research_summary.summarize_research', AsyncMock(return_value='Final risk table'))
     service = AIChatService(tmp_path / 'chat')
-    monkeypatch.setattr('ai_chat.get_ai_chat_service', lambda: service)
+    monkeypatch.setattr('backend.ai.ai_chat.get_ai_chat_service', lambda: service)
     service.loaded_owners.add(OWNER)
     conversation = Conversation(id=CID, owner=OWNER, provider='opencode-go', model='test-model')
     conversation.research_items = [{'id': RID, 'status': 'completed', 'prompt': 'Public coin research', 'answer': EVIL}]

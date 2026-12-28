@@ -10,7 +10,7 @@ import stat
 
 import pytest
 
-from credential_store import CredentialNotFoundError, CredentialStore
+from backend.credentials.credential_store import CredentialNotFoundError, CredentialStore
 
 
 def _create_cmc_in_process(root: str, index: int, queue) -> None:

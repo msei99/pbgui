@@ -106,7 +106,7 @@ def test_training_overlap_allowed_but_sweep_rejects_it():
 
 def test_runner_persists_generic_validation_without_fake_sweep(tmp_path, monkeypatch):
     """The detached runner stores generic holdouts without inventing a Sweep plan."""
-    import pb8_optimize_runner as runner
+    from backend.pb8 import pb8_optimize_runner as runner
     folder = tmp_path / 'optimize_results' / 'one'
     folder.mkdir(parents=True)
     monkeypatch.setattr(runner.psutil, 'Process', lambda *_: SimpleNamespace(open_files=lambda: [SimpleNamespace(path=str(folder / 'all_results.bin'))]))

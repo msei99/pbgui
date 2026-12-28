@@ -19,7 +19,7 @@ import urllib.request
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from cleanup import ROOT, WORK_ROOT, RejectRedirects, VastCleanupClient, validate_cleanup_job
-from secure_files import atomic_write_private_text, secure_private_file
+from backend.core.secure_files import atomic_write_private_text, secure_private_file
 
 SERVICE = "VastGpuRental"
 

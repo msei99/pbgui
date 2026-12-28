@@ -9,8 +9,8 @@ import pytest
 import yaml
 from jinja2 import Environment, StrictUndefined
 
-import pb9_versions as versions
-import vps_manager_service as service_mod
+from backend.pb9 import pb9_versions as versions
+from backend.vps import vps_manager_service as service_mod
 
 COMMIT = 'a' * 40
 PIN = 'b' * 40
@@ -105,7 +105,7 @@ def test_target_cli_updates_recommended_pin_but_keeps_custom_commit(tmp_path, ki
     state.mkdir(parents=True)
     (state / 'pb9-target.json').write_text(json.dumps({
         'kind': kind, 'ref': COMMIT if kind == 'commit' else '', 'commit': COMMIT}))
-    result = subprocess.run([sys.executable, str(ROOT / 'pb9_versions.py'), 'select',
+    result = subprocess.run([sys.executable, str(ROOT / 'backend/pb9/pb9_versions.py'), 'select',
                              '--root', str(tmp_path), '--pin', PIN],
                             text=True, capture_output=True, timeout=10, check=True)
     assert json.loads(result.stdout)['commit'] == expected

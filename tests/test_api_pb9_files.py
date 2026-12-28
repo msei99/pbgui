@@ -9,7 +9,7 @@ import stat
 import pytest
 
 from api import pb9
-import pb9_config
+from backend.pb9 import pb9_config
 from tests.test_api_pb9 import endpoint
 
 
@@ -223,7 +223,7 @@ def test_overlong_utf8_name_is_rejected_without_provisioning(library, name):
 
 def test_file_api_stop_after_publication_returns_success_and_keeps_file(library, monkeypatch):
     """The HTTP boundary reports a committed save honestly despite a simultaneous stop."""
-    import secure_files
+    from backend.core import secure_files
 
     original = secure_files.os.link
 

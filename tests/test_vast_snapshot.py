@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from file_lock import advisory_file_lock
+from backend.core.file_lock import advisory_file_lock
 from backend.vast.vast_snapshot import bounded_lock, work_boundary
 from backend.vast.vast_provider import VastError
 
@@ -35,7 +35,7 @@ def test_reentrancy_uses_the_legacy_registry(tmp_path, first, second):
 @pytest.mark.parametrize('first,second', [(advisory_file_lock, bounded_lock), (bounded_lock, advisory_file_lock)])
 def test_symlink_ancestors_share_legacy_identity(tmp_path, ancestor, first, second):
     """Supported data links use the same descriptor through logical and real paths."""
-    from file_lock import _HELD_LOCKS
+    from backend.core.file_lock import _HELD_LOCKS
     real = tmp_path / 'volume/vast'
     real.mkdir(parents=True)
     if ancestor == 'data':
@@ -158,14 +158,14 @@ def test_manual_work_bounds_global_import_lock(tmp_path):
 
 def test_queue_import_does_not_require_new_loaded_module_symbols(monkeypatch):
     """A legacy guard can lazy-import the new queue with its old file_lock API."""
-    import file_lock
-    import vast_jobs
-    import vast_queue
+    from backend.core import file_lock
+    from backend.vast import vast_jobs
+    from backend.vast import vast_queue
     legacy = types.ModuleType('file_lock')
     # These are the symbols present in the approved base, not a new API.
     for name in ('advisory_file_lock', '_thread_lock', '_HELD_LOCKS'):
         setattr(legacy, name, getattr(file_lock, name))
-    monkeypatch.setitem(sys.modules, 'file_lock', legacy)
+    monkeypatch.setitem(sys.modules, 'backend.core.file_lock', legacy)
     spec = importlib.util.spec_from_file_location('isolated_legacy_queue', vast_queue.__file__)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -195,9 +195,9 @@ def test_provider_reads_shorten_socket_timeout(monkeypatch):
 
 def test_stop_finalizer_lock_wait_uses_persisted_budget(tmp_path):
     """A blocked Finalize cannot outlive the Stop caller's existing deadline."""
-    from vast_jobs import JobStore, write_json
-    from secure_files import ensure_private_directory
-    from vast_job_runner import finalize_collected_results
+    from backend.vast.vast_jobs import JobStore, write_json
+    from backend.core.secure_files import ensure_private_directory
+    from backend.vast.vast_job_runner import finalize_collected_results
     store = JobStore(tmp_path / 'cloud')
     identifier = 'a' * 32
     directory = ensure_private_directory(store.root / 'jobs' / identifier)

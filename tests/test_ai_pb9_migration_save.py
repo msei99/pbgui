@@ -6,10 +6,10 @@ from pathlib import Path
 
 import pytest
 
-from ai_capabilities import AICapabilityError
-from pb9_config import PB9ConfigError
+from backend.ai.ai_capabilities import AICapabilityError
+from backend.pb9.pb9_config import PB9ConfigError
 from backend.pb9.pb9_config_storage import PB9FileContext
-from secure_files import atomic_write_private_text
+from backend.core.secure_files import atomic_write_private_text
 from test_ai_pb9_working_copy import working_source
 
 OWNER, CID = 'a' * 32, 'b' * 32

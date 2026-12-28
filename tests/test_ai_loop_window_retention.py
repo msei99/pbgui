@@ -5,8 +5,8 @@ import json
 
 import pytest
 
-from ai_chat import AIChatError, AIChatService, _MAX_HISTORY_MESSAGES
-from ai_capabilities import AICapabilityError, AICapabilityService
+from backend.ai.ai_chat import AIChatError, AIChatService, _MAX_HISTORY_MESSAGES
+from backend.ai.ai_capabilities import AICapabilityError, AICapabilityService
 from backend.ai.ai_loop_request import bind_request, current_request, validate_request
 from backend.ai.ai_loop_windows import MARKER, stored_plan
 from backend.loops.pb8_loop_store import LoopStore
@@ -17,7 +17,7 @@ from tests.test_pb8_loop_optimizer import OWNER, settings
 @pytest.fixture(autouse=True)
 def isolated_capabilities(tmp_path, monkeypatch):
     """Keep the shared capability service under the same temporary chat root."""
-    import ai_chat
+    from backend.ai import ai_chat
     capabilities = AICapabilityService(tmp_path / 'ai' / 'capabilities')
     monkeypatch.setattr(ai_chat, 'get_ai_capability_service', lambda: capabilities)
     yield capabilities

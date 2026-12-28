@@ -14,7 +14,7 @@ import sqlite3
 import time
 from typing import Any, Mapping, Sequence
 
-from file_lock import advisory_file_lock
+from backend.core.file_lock import advisory_file_lock
 
 
 SERVICE = "ProfitSweep"

@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from fastapi import HTTPException
 
-import pb8_config
+from backend.pb8 import pb8_config
 from backend.loops import pb8_loop_backend
 
 
@@ -112,7 +112,7 @@ def test_unresolved_editor_draft_never_selects_a_restart_policy(monkeypatch):
 def test_vast_old_worker_is_rejected_before_runtime_probes_or_launch(tmp_path, monkeypatch):
     """A migrated schema cannot be queued against the known immutable old worker."""
     from api import optimize_v8 as opt
-    import vast_jobs
+    from backend.vast import vast_jobs
     from backend.loops.pb8_loop_store import LoopStore
 
     snapshot = legacy_bundle()

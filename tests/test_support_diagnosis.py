@@ -10,7 +10,7 @@ import pytest
 from pydantic import ValidationError
 
 from backend.support import support_diagnosis as diagnosis
-from ai_chat import AIChatError
+from backend.ai.ai_chat import AIChatError
 
 
 @pytest.fixture

@@ -9,7 +9,7 @@ from pathlib import Path
 import re
 import sys
 
-from passivbot_runtime import classify_passivbot_source
+from backend.core.passivbot_runtime import classify_passivbot_source
 
 
 SERVICE = "PB9Runtime"

@@ -13,15 +13,15 @@ import time
 from typing import Any, Callable, Mapping
 import uuid
 
-from cluster_credentials import (
+from backend.cluster.cluster_credentials import (
     ClusterCredentialError,
     ensure_node_key_material,
     sign_operation,
     verify_operation,
 )
-from file_lock import advisory_file_lock
+from backend.core.file_lock import advisory_file_lock
 from master.cluster_state import ClusterPaths, read_local_identity, rebuild_materialized_state
-from secure_files import (
+from backend.core.secure_files import (
     atomic_write_private_text,
     ensure_private_directory,
     ensure_private_directory_tree,

@@ -44,7 +44,10 @@ def verify_official_source():
 def verify():
     """Generate native diagnostics with a simulated clock and verify their contract."""
     from optimization.progress import CohortDiagnostics
-    from vast_native_calibration import native_calibration_progress, validate_native_case
+    if __package__:
+        from backend.vast.vast_native_calibration import native_calibration_progress, validate_native_case
+    else:
+        from vast_native_calibration import native_calibration_progress, validate_native_case
     log = io.StringIO()
     handler = logging.StreamHandler(log)
     logger = logging.getLogger()

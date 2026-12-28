@@ -22,15 +22,15 @@ from typing import Any
 from urllib.request import Request, urlopen
 
 from backend.market.cmc_pool import CmcPoolClient
-from credential_store import CredentialStore
-from logging_helpers import human_log as _log
+from backend.credentials.credential_store import CredentialStore
+from backend.core.logging_helpers import human_log as _log
 from master.cluster_state import (
     default_cluster_root,
     local_cmc_credential_readiness,
     read_local_identity,
 )
 import pbgui_purefunc
-from pbcoindata_lifecycle import IDLE, lifecycle_decision
+from backend.services.pbcoindata_lifecycle import IDLE, lifecycle_decision
 from backend.services.service_lifecycle_lock import acquire_service_lifecycle_lock, ServiceLifecycleBusyError
 
 
@@ -308,8 +308,8 @@ def _auto_heal_enabled() -> bool:
 
 def _coindata_recovery_metadata() -> dict[str, Any]:
     """Publish one consistent, freshly verified recovery owner in every collector."""
-    from pbcoindata_controller import controller_metadata
-    from pbcoindata_process import inspect_pid
+    from backend.services.pbcoindata_controller import controller_metadata
+    from backend.services.pbcoindata_process import inspect_pid
     recovery = controller_metadata(PBGDIR)
     if recovery["controller"] == "none":
         recovery["controller"] = "monitor-agent"
@@ -406,7 +406,7 @@ def _collector_status_snapshot(loop_state: dict[str, dict[str, Any]]) -> dict[st
 
 def _run_hl_rate_limits() -> None:
     """Sample one address per running local Hyperliquid bot wallet."""
-    from User import Users
+    from backend.credentials.User import Users
 
     snapshot = _read_json(DATA_DIR / "instance_snapshot.json", {})
     generated_at = snapshot.get("generated_at") if isinstance(snapshot, dict) else None
@@ -766,8 +766,8 @@ def _reconcile_coindata() -> tuple[dict[str, Any], dict[str, Any]]:
     decision = _pbcoindata_lifecycle()
     status = _service_status(unit, pid_file, process_match)
     if status.get("manager") != "systemd":
-        from pbcoindata_controller import agent_fallback, controller_metadata
-        import pbcoindata_process as processes
+        from backend.services.pbcoindata_controller import agent_fallback, controller_metadata
+        from backend.services import pbcoindata_process as processes
         manager = processes.manager_state(PBGDIR)
         if manager["manager"] == "legacy":
             result = agent_fallback(PBGDIR, lambda: _local_credential_capability().get("credential_active"))
@@ -802,7 +802,7 @@ def _reconcile_coindata() -> tuple[dict[str, Any], dict[str, Any]]:
             if (status.get("manager") == "systemd" and status.get("status") == "running"
                     and type(status.get("pid")) is int and status["pid"] > 0
                     and status.get("main_pid") == status.get("pid") and _owned_coindata_process(status["pid"])):
-                import pbcoindata_process as processes
+                from backend.services import pbcoindata_process as processes
                 exact = processes.inspect_pid(PBGDIR, status["pid"])
                 preflight = processes.unload_preflight(
                     PBGDIR, decision, exact, manager="systemd",
@@ -838,7 +838,7 @@ def _reconcile_coindata() -> tuple[dict[str, Any], dict[str, Any]]:
                 and status.get("manager") == "systemd"
                 and status.get("systemd_state") in {"inactive", "failed"}):
             if decision["role"] == "slave":
-                import pbcoindata_process as processes
+                from backend.services import pbcoindata_process as processes
                 try:
                     processes.ownership_conflicts(PBGDIR, processes.snapshot(PBGDIR))
                 except (processes.ProcessStateError, OSError, ValueError) as exc:
@@ -1153,7 +1153,7 @@ def _process_memory_mb(proc_dir: Path) -> tuple[float, float]:
 def _append_live_sample(payload: dict[str, Any]) -> None:
     """Append a live metrics sample to NDJSON."""
 
-    from logging_helpers import append_managed_transcript_line
+    from backend.core.logging_helpers import append_managed_transcript_line
 
     append_managed_transcript_line(
         DATA_DIR / "live_metrics.ndjson",
@@ -1165,7 +1165,7 @@ def _append_live_sample(payload: dict[str, Any]) -> None:
 def _rotate_live_samples() -> None:
     """Apply configured managed rotation to the closed live metrics file."""
 
-    from logging_helpers import rotate_managed_log_before_open
+    from backend.core.logging_helpers import rotate_managed_log_before_open
 
     path = DATA_DIR / "live_metrics.ndjson"
     try:
@@ -1287,7 +1287,7 @@ def run() -> None:
 
 
 if __name__ == "__main__":
-    from credential_process_registry import ProcessCapabilityHeartbeat
+    from backend.credentials.credential_process_registry import ProcessCapabilityHeartbeat
 
     with ProcessCapabilityHeartbeat(PBGDIR, SERVICE):
         run()

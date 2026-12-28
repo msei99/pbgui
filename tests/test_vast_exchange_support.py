@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import pytest
 
 from backend.vast.vast_exchanges import CCXT_EXCHANGES, SUPPORTED_EXCHANGES, quote_currency
-from vast_config_validation import validate_cloud_config
+from backend.vast.vast_config_validation import validate_cloud_config
 from vast_direction_fixtures import complete_direction
 from backend.vast.vast_inception import required_markets, CACHE_FILES
 from backend.vast.vast_market_cache import fetch_markets, stage_public_markets
@@ -23,7 +23,7 @@ from setup.vast_gpu_benchmark.cloud_worker import safe_path
 @pytest.fixture(autouse=True)
 def native_warmup(monkeypatch):
     """Provide native warmup results without reading local runtime configuration."""
-    monkeypatch.setattr('pb8_config._call_helper', lambda operation, **payload:
+    monkeypatch.setattr('backend.pb8.pb8_config._call_helper', lambda operation, **payload:
                         {'minutes': [0] * len(payload['configs'])})
 
 

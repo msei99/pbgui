@@ -30,7 +30,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 
 from api.auth import require_auth, validate_token, SessionToken
-from logging_helpers import human_log as _log
+from backend.core.logging_helpers import human_log as _log
 
 router = APIRouter()
 
@@ -109,7 +109,7 @@ async def _ensure_watcher(user_name: str, kind: str, queue: asyncio.Queue, user:
         task = _watcher_tasks.get(key)
         if task is None or task.done():
             if user is None:
-                from User import Users  # lazy import to avoid circular deps at module load
+                from backend.credentials.User import Users  # lazy import to avoid circular deps at module load
 
                 users = Users()
                 users.load()
@@ -183,7 +183,7 @@ async def shutdown() -> None:
 async def live_status(session: SessionToken = Depends(require_auth)) -> dict[str, Any]:
     """Return value-free live-session resource counts for operational validation."""
     del session
-    from Exchange import Exchange
+    from backend.market.Exchange import Exchange
 
     async with _get_lock():
         watcher_tasks = dict(_watcher_tasks)
@@ -265,8 +265,8 @@ async def _watcher_loop(user: Any, kind: str) -> None:
     Broadcasts normalized data to all SSE subscribers whenever new data arrives.
     Restarts automatically after transient errors; stops when cancelled.
     """
-    from Exchange import Exchange
-    from Database import Database
+    from backend.market.Exchange import Exchange
+    from backend.database.Database import Database
 
     key = _wkey(user.name, kind)
     caller = f"live_session.{kind}"
@@ -499,7 +499,7 @@ async def live_stream(
         last_keepalive = asyncio.get_running_loop().time()
         try:
             yield f"data: {json.dumps({'type': 'connected', 'users': requested})}\n\n"
-            from User import Users
+            from backend.credentials.User import Users
 
             users = Users()
             users.load()

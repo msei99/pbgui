@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from ai_capabilities import AICapabilityService, AICapabilityError
+from backend.ai.ai_capabilities import AICapabilityService, AICapabilityError
 
 
 @pytest.mark.parametrize('tool,args', [
@@ -35,9 +35,9 @@ def test_vast_and_queue_inherit_current_generation_without_mutating_arguments():
 
 def test_claude_agent_guard_runs_before_tool_can_create_wrong_config(tmp_path, monkeypatch):
     """Exercise the provider's real dispatcher, not only the pure policy helper."""
-    from ai_chat import AIChatService
+    from backend.ai.ai_chat import AIChatService
     capabilities = AICapabilityService(tmp_path / 'capabilities')
-    monkeypatch.setattr('ai_chat.get_ai_capability_service', lambda: capabilities)
+    monkeypatch.setattr('backend.ai.ai_chat.get_ai_capability_service', lambda: capabilities)
     async def run():
         """No provider call is made; recorded tool invocations are inert."""
         service = AIChatService(tmp_path / 'chat')

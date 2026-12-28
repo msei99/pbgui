@@ -5,7 +5,7 @@ import threading
 import pytest
 import yaml
 
-import vps_manager_service as service
+from backend.vps import vps_manager_service as service
 
 
 @pytest.fixture

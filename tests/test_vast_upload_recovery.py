@@ -3,10 +3,10 @@ from types import SimpleNamespace
 
 import pytest
 
-import vast_job_runner as runner
-from vast_jobs import JobStore, IMAGE, REVISION, digest, write_json
+from backend.vast import vast_job_runner as runner
+from backend.vast.vast_jobs import JobStore, IMAGE, REVISION, digest, write_json
 from backend.vast.vast_provider import VastError
-from pb8_config import PB8RuntimeBusyError
+from backend.pb8.pb8_config import PB8RuntimeBusyError
 
 
 class UploadFinished(BaseException):

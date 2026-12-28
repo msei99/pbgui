@@ -11,7 +11,7 @@ UNIT_PATTERN = re.compile(r'pbgui-vast-([0-9a-f]{32})-(run|guard)\.service')
 
 def _upload_in_progress(root, state):
     """Protect direct jobs and the current child of a shared rental during transfer."""
-    from vast_jobs import JobStore
+    from backend.vast.vast_jobs import JobStore
     from backend.vast.vast_provider import VastError
     active = state.get('active_job')
     if active:

@@ -25,12 +25,12 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from logging_helpers import human_log as _log
+from backend.core.logging_helpers import human_log as _log
 from master.cluster_capabilities import capability_evidence, merge_capability_evidence, MAX_BYTES as MAX_CAPABILITY_BYTES
 
 SERVICE = "ClusterSync"
 
-from cluster_credentials import (
+from backend.cluster.cluster_credentials import (
     ClusterCredentialError,
     EnvelopeValidationError,
     NotRecipientError,
@@ -48,8 +48,8 @@ from backend.market.cmc_leases import (
     ClusterMailbox,
     MAX_MAILBOX_MESSAGE_BYTES,
 )
-from credential_store import CredentialStore
-from file_lock import advisory_file_lock
+from backend.credentials.credential_store import CredentialStore
+from backend.core.file_lock import advisory_file_lock
 from master.cluster_state import (
     ClusterPaths,
     ClusterStateError,
@@ -93,7 +93,7 @@ from master.cluster_checkpoint import (
     verify_checkpoint_proposal,
     write_checkpoint_object,
 )
-from pb7_api_keys import (
+from backend.credentials.pb7_api_keys import (
     PB7ApiKeysMergeWriter,
     build_tradfi_projection,
     configured_pb7_keys_path,
@@ -101,7 +101,7 @@ from pb7_api_keys import (
     project_active_tradfi_profiles,
 )
 from pbgui_purefunc import PBGDIR, pb7dir, pb8dir
-from secure_files import atomic_write_private_bytes, ensure_private_directory_tree
+from backend.core.secure_files import atomic_write_private_bytes, ensure_private_directory_tree
 
 PROTOCOL_VERSION = 2
 MAX_COMMAND_BYTES = 4096
@@ -1576,7 +1576,7 @@ def _materialize_pb8_configs(
                     f"file blob for {instance}/{filename}",
                 )
                 if runtime == "pb9":
-                    from secure_files import ensure_private_directory_tree
+                    from backend.core.secure_files import ensure_private_directory_tree
                     ensure_private_directory_tree(run_root, target_dir)
                 _atomic_write_bytes(target_dir / filename, raw, mode=0o600 if runtime == "pb9" else 0o644)
                 files_written += 1
@@ -1638,13 +1638,13 @@ def _require_pb9_owned(target: Path) -> None:
 
 def _pb9_process_references(target: Path) -> bool:
     """Observe process ownership without failing an entire reconciliation batch."""
-    from native_live_process import config_is_referenced
+    from backend.services.native_live_process import config_is_referenced
     return config_is_referenced(target / "config.json")
 
 
 def _pb9_safe_control_update(cluster_root: Path, target: Path, row: dict[str, Any]) -> bool:
     """Allow only existing-policy risk controls while deferring ordinary Cluster writes."""
-    from live_bundle_files import read_pb9_bundle
+    from backend.services.live_bundle_files import read_pb9_bundle
     from master_update_lock import safe_pb9_mode_change
     if row.get('action') != 'update':
         return False
@@ -1665,8 +1665,8 @@ def _pb9_safe_control_update(cluster_root: Path, target: Path, row: dict[str, An
 
 def _publish_pb9_bundle(cluster_root: Path, target: Path, row: dict[str, Any]) -> dict[str, Any]:
     """Use the Run API's complete-bundle publisher with a private recovery copy."""
-    from live_bundle_files import publish_staged_bundle
-    from secure_files import ensure_private_directory_tree
+    from backend.services.live_bundle_files import publish_staged_bundle
+    from backend.core.secure_files import ensure_private_directory_tree
 
     stage = target.parent / f".pbgui-v9-stage-{uuid.uuid4().hex}"
     backup = None
@@ -1744,7 +1744,7 @@ def _new_pb8_backup_path(cluster_root: Path, instance: str, prefix: str, *, runt
     timestamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
     backup_root = Path(cluster_root).parent / "backup" / ("v9" if runtime == "pb9" else "v8") / instance
     if runtime == "pb9":
-        from secure_files import ensure_private_directory_tree
+        from backend.core.secure_files import ensure_private_directory_tree
         ensure_private_directory_tree(Path(cluster_root).parent / "backup", backup_root)
     else:
         backup_root.mkdir(parents=True, exist_ok=True)
@@ -1811,7 +1811,7 @@ def _credential_runtime_status(
     cluster_root: Path, *, targets: list[tuple[str, Path, Path]] | None = None,
 ) -> dict[str, Any]:
     """Read secret-free credential adoption state without probing keys or processes."""
-    from credential_runtime import CredentialRuntimeJournal
+    from backend.credentials.credential_runtime import CredentialRuntimeJournal
 
     runtimes = {}
     if targets is None:
@@ -1847,8 +1847,8 @@ def _materialize_api_keys(cluster_root: Path, *, write: bool) -> dict[str, Any]:
                         "status": "pending", "action": "write",
                         "reason": "Local exchange-key publication requires retry",
                         "counts": {"write": 1, "current": 0, "error": 0, "missing": 0, "written": 0}}
-            from User import _exchange_publication_committed, _record_cluster_api_keys_update
-            from secure_files import read_regular_file_nofollow
+            from backend.credentials.User import _exchange_publication_committed, _record_cluster_api_keys_update
+            from backend.core.secure_files import read_regular_file_nofollow
 
             writer = PB7ApiKeysMergeWriter(target, pending.with_name("pb7_projection.json"))
             with writer._locked():
@@ -1913,7 +1913,7 @@ def _project_api_keys(cluster_root: Path, *, write: bool) -> dict[str, Any]:
         written += 1
 
     if changed_hl_users:
-        from api_key_state import clear_user_state
+        from backend.credentials.api_key_state import clear_user_state
 
         for user_name in sorted(changed_hl_users):
             clear_user_state(
@@ -2459,7 +2459,7 @@ def _append_credential_migration_acks(
             "recipient_generations": expected_recipients,
         }
 
-    from credential_process_registry import process_barrier_readiness
+    from backend.credentials.credential_process_registry import process_barrier_readiness
 
     process_readiness = process_barrier_readiness(Path(cluster_root).parent.parent)
     if not process_readiness["ready"]:
@@ -2519,7 +2519,7 @@ def _append_credential_migration_acks(
             "inventory_status": "ready",
         }
 
-    from credential_migration import local_legacy_credential_inventory
+    from backend.credentials.credential_migration import local_legacy_credential_inventory
 
     source_fingerprints, source_generations = local_legacy_credential_inventory(
         Path(cluster_root).parent.parent,
@@ -2669,7 +2669,7 @@ def _append_credential_scan_ack(cluster_root: Path, node_id: str) -> dict[str, A
     if current_matches and current_status == "clean":
         return {"scan_status": "clean"}
 
-    from credential_migration import local_managed_credential_scan
+    from backend.credentials.credential_migration import local_managed_credential_scan
 
     findings = local_managed_credential_scan(Path(cluster_root).parent.parent)
     status = "blocked" if findings else "clean"
@@ -2941,7 +2941,7 @@ def _api_keys_projection_targets(cluster_root: Path) -> list[tuple[str, Path, Pa
     # PB9 has its own source tree and credential journal. Never infer its slot
     # from a package version (the v8 and v9 development versions overlap).
     from pbgui_purefunc import load_ini_snapshot
-    from passivbot_runtime import classify_passivbot_source
+    from backend.core.passivbot_runtime import classify_passivbot_source
 
     snapshot = load_ini_snapshot()
     configured = snapshot.get("main", "pb9dir").strip() if snapshot.has_option("main", "pb9dir") else ""
@@ -3267,8 +3267,8 @@ def _build_materialize_pb8_plan(
 
 def _validate_pb9_materialize_bundle(blobs: Path, row: dict[str, Any], *, cluster_root: Path) -> None:
     """Require the native account and exact sidecar version before staging any PB9 file."""
-    from pb9_config_helper import check_inline_config
-    from live_bundle_files import validate_target
+    from backend.pb9.pb9_config_helper import check_inline_config
+    from backend.services.live_bundle_files import validate_target
 
     files = {item["name"]: item for item in row["files"] if item.get("action") != "remove"}
     if set(files) != {"config.json", "pbgui.json"}:

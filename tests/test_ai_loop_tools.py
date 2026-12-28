@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from ai_capabilities import AICapabilityService, AICapabilityError
+from backend.ai.ai_capabilities import AICapabilityService, AICapabilityError
 from backend.loops.pb8_loop_store import LoopStore
 
 OWNER = 'a' * 32
@@ -18,7 +18,7 @@ REQUEST = 'Optimize HYPE Long using the configured limits. Adapt optimizer setti
 def environment(tmp_path, monkeypatch):
     """Isolate definitions, source configs, rentals and proposals from live data."""
     from api import loop_optimizer_v8 as loops, optimize_v8, vast
-    import vast_queue
+    from backend.vast import vast_queue
     from backend.vast import vast_credentials
     service = AICapabilityService(tmp_path / 'ai')
     store = LoopStore(tmp_path / 'loops')
@@ -147,7 +147,7 @@ def test_vast_rtx3060_settings_require_approval_and_preserve_other_limits(enviro
 
 def test_loop_setup_tools_expose_pinned_gpu_metric_policy(environment):
     """The assistant can inspect eligibility before preparing a fresh source config."""
-    from vast_config_validation import METRICS, _METRIC_CONTRACT
+    from backend.vast.vast_config_validation import METRICS, _METRIC_CONTRACT
     service, _, _, _ = environment
     async def scenario():
         """Read the setup catalog without creating proposals or jobs."""
@@ -385,7 +385,7 @@ def test_native_queue_proposal_rejects_incompatible_saved_source(native_runs, in
         expected = 'includes 0'
     # Reconstruct legacy invalid state without going through the now-protected save gate.
     import json
-    from secure_files import atomic_write_private_text
+    from backend.core.secure_files import atomic_write_private_text
     atomic_write_private_text(store.definition_path(OWNER, 'native_loop'), json.dumps(row, indent=4))
     updated = row
     async def scenario():
@@ -466,7 +466,7 @@ def test_reviewed_replace_uses_existing_worker_without_normal_start(native_runs,
 @pytest.mark.parametrize('operation', ['queue', 'queue_and_start', 'start'])
 def test_native_gpu_loop_uses_owned_chat_without_saved_selection(native_runs, tmp_path, monkeypatch, operation):
     """Local GPU proposals freeze the active chat selection when preferences are absent."""
-    from ai_chat import AIChatService, Conversation
+    from backend.ai.ai_chat import AIChatService, Conversation
     from api import loop_optimizer_v8 as runtime
     service, store, _, calls, _ = native_runs
     chat = AIChatService(tmp_path / 'chat')
@@ -557,7 +557,7 @@ def diagnostic_run(environment, tmp_path, monkeypatch):
     """Create an owned failed run with isolated native job/log evidence."""
     from api import optimize_v8 as opt, backtest_v8 as bt
     from api.loop_optimizer_v8 import LoopStart
-    import vast_jobs
+    from backend.vast import vast_jobs
     service, store, _, _ = environment
     row = store.create(OWNER, LoopStart(max_rounds=10, config_name='source', provider='chatgpt', model='test').model_dump(), {}, {}, {}, [], {})
     operation = 'd' * 32

@@ -13,7 +13,7 @@ from fastapi.routing import APIRoute
 from api.auth import SessionToken, require_auth
 from api.optimize_engine import OptimizeEngine
 from backend.optimize.optimize_profile import OptimizeProfile
-from pb9_config import PB9CancelSignal, PB9ConfigError
+from backend.pb9.pb9_config import PB9CancelSignal, PB9ConfigError
 from backend.pb9.pb9_optimize_adapter import NativeOptimizeAdapter, REQUEST_CANCEL, source_hash
 
 SERVICE = 'OptimizeV9'
@@ -64,7 +64,7 @@ class NativeOptimizeEngine(OptimizeEngine):
 
     def _config_compatibility_error(self, config):
         """Keep retired configs visible and deletable, without invoking native code."""
-        from pb9_config_helper import incompatible_pb9_layout, INCOMPATIBLE_PB9_MESSAGE
+        from backend.pb9.pb9_config_helper import incompatible_pb9_layout, INCOMPATIBLE_PB9_MESSAGE
         return INCOMPATIBLE_PB9_MESSAGE if incompatible_pb9_layout(config) else ''
 
     def _validate_queue_config(self, config):
@@ -105,7 +105,7 @@ class NativeOptimizeEngine(OptimizeEngine):
 
     def _validate_launch_options(self, raw):
         """Keep PB8 validation and add the native CLI contract without path inputs."""
-        from pb9_optimize_options import validate_options
+        from backend.pb9.pb9_optimize_options import validate_options
         result = super()._validate_launch_options(raw)
         try:
             from backend.pb9.pb9_optimize_manifests import resolve_manifest
@@ -122,7 +122,7 @@ class NativeOptimizeEngine(OptimizeEngine):
 
     def _validate_options_for_config(self, options, config):
         """Reject stale scenario selections before queue publication or launch."""
-        from pb9_optimize_options import validate_options
+        from backend.pb9.pb9_optimize_options import validate_options
         try:
             validate_options(options, config)
             active = [key for key in ('scenarios', 'filter_starting_configs', 'compress_starting_configs', 'preparation_manifest') if options.get(key)]
@@ -135,7 +135,7 @@ class NativeOptimizeEngine(OptimizeEngine):
 
     def _result_launch_options(self, result_dir, config):
         """Resume the original subset and imported prepared-input report."""
-        from pb9_optimize_options import MAX_OPTIONS_BYTES, OPTIONS_FILENAME, validate_options
+        from backend.pb9.pb9_optimize_options import MAX_OPTIONS_BYTES, OPTIONS_FILENAME, validate_options
         path = Path(result_dir) / OPTIONS_FILENAME
         if not path.exists() and not path.is_symlink():
             return {}
@@ -221,7 +221,7 @@ class NativeOptimizeEngine(OptimizeEngine):
     def cloud_validate(self, body, session=None):
         """Validate native cloud drafts inside the existing cancellable PB9 request owner."""
         from api.vast_v9 import _profile
-        from vast_pb9 import validate
+        from backend.vast.vast_pb9 import validate
         config=body.get('config') if isinstance(body,dict) else None
         if not isinstance(config,dict):raise HTTPException(422,'Expected a config object')
         errors=validate(config)
@@ -251,7 +251,7 @@ class NativeOptimizeEngine(OptimizeEngine):
     def _strict_runtime(self):
         """Require a clean native source tree; report local changes as a conflict."""
         try:
-            from pb9_backtest_runtime import require_runtime_available
+            from backend.pb9.pb9_backtest_runtime import require_runtime_available
             require_runtime_available(self.PBGDIR)
             return self.native.runtime(strict=True)
         except RuntimeError as exc:
@@ -351,7 +351,7 @@ class NativeOptimizeEngine(OptimizeEngine):
 
     def _optimizer_environment(self, interpreter):
         """Use the same credential-free environment boundary as native PB9 backtests."""
-        from pb9_backtest_runtime import launch_environment
+        from backend.pb9.pb9_backtest_runtime import launch_environment
         return {**launch_environment(interpreter), 'PASSIVBOT_GPU_PROFILE':'1'}
 
     def _optimizer_command(self, command, environment):
@@ -379,7 +379,7 @@ router = engine.router
 @router.post('/preparation-manifests')
 def import_preparation_manifest(body: dict, session=Depends(require_auth)):
     """Import one bounded user attachment without interpreting a filesystem path."""
-    from logging_helpers import human_log
+    from backend.core.logging_helpers import human_log
     from backend.pb9.pb9_optimize_manifests import store_manifest
     try:
         return {'manifest':store_manifest(engine._manifest_root(), body)}
@@ -486,7 +486,7 @@ def _operation(operation, cancel, payload):
         args['body'] = envelope.get('body')
     token = REQUEST_CANCEL.set(cancel)
     try:
-        from pb9_config import pb9_validation_scope
+        from backend.pb9.pb9_config import pb9_validation_scope
         with pb9_validation_scope():
             return getattr(engine, name)(**args)
     except PB9ConfigError as exc:

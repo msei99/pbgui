@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 import pytest
 
 from api.pb8_ohlcv_runtime_helper import _build_start_date_options
-from pb9_ohlcv_probe import constrain_btc_start_dates
+from backend.pb9.pb9_ohlcv_probe import constrain_btc_start_dates
 from tests.ui.test_optimize_v9_browser import native_page
 
 

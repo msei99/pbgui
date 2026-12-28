@@ -314,14 +314,14 @@ def validate_change(record, config, overrides):
                     if isinstance(before, dict) or isinstance(after, dict):
                         protected(before if isinstance(before, dict) else {}, after if isinstance(after, dict) else {}, path + '.' + str(index))
     protected(initial, config)
-    from pb9_config import PB9ConfigError
+    from backend.pb9.pb9_config import PB9ConfigError
     try:
         LoopRuntime('v9').prepare(config)
     except PB9ConfigError as exc:
         # Rejected model-authored values belong to the shared decision repair
         # dialog. Runtime/transport failures must keep their operational type.
         if set(exc.error_codes) <= {'native_config_rejected', 'gpu_policy_unsupported'}:
-            from pb9_config_helper import checked_validation_issue, VALIDATION_RULES
+            from backend.pb9.pb9_config_helper import checked_validation_issue, VALIDATION_RULES
             issue = checked_validation_issue(exc.validation_issue)
             hint = ('. Native fields: ' + ', '.join(issue['fields']) + '. '
                     + VALIDATION_RULES[issue['rule']] if issue else '')
@@ -416,7 +416,7 @@ def validate_cloud(config, execution, metrics_only=False):
     from backend.loops.loop_runtime import LoopRuntime
     api = LoopRuntime('v9').api()
     if execution == 'vast':
-        from vast_pb9 import validate
+        from backend.vast.vast_pb9 import validate
         errors = validate(config)
         if errors:
             raise ValueError('PB9 cloud config rejected: ' + '; '.join(item['path'] + ': ' + item['message'] for item in errors[:8]))

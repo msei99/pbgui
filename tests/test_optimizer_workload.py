@@ -11,7 +11,7 @@ from backend.optimize.optimizer_workload import estimate_coin_candles, estimate_
 
 def test_snapshot_estimate_is_shared_and_invalidated_by_replacement(tmp_path, monkeypatch):
     """Concurrent metadata reads share cache; same-size replacements reload without a bot."""
-    import pb8_config
+    from backend.pb8 import pb8_config
     from backend.optimize import optimizer_workload
     root = tmp_path / 'jobs'
     root.mkdir()
@@ -45,7 +45,7 @@ def test_snapshot_estimate_is_shared_and_invalidated_by_replacement(tmp_path, mo
 
 def test_cached_snapshot_still_checks_containment_and_symlinks(tmp_path, monkeypatch):
     """A cached estimate cannot bypass a different root or a symlink selector."""
-    import pb8_config
+    from backend.pb8 import pb8_config
     root = tmp_path / 'jobs'
     root.mkdir()
     path = root / 'job.json'
@@ -78,7 +78,7 @@ def test_snapshot_parse_failure_can_recover_without_file_change(tmp_path, monkey
 @pytest.mark.parametrize('schema', ['v8.4.0', 'v8.6.0', 'v9.0.0', 'v10.0.0', None])
 def test_frozen_estimate_never_requires_runtime_validation(tmp_path, monkeypatch, schema):
     """Historical PB8 inputs remain estimable; other generations require their own adapter."""
-    import pb8_config
+    from backend.pb8 import pb8_config
     path = tmp_path / 'config.json'
     source = {**config(), 'config_version': schema}
     source['bot'] = {'long': {'hsl': {'enabled': True}}}

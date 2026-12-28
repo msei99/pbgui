@@ -36,18 +36,18 @@ from cluster_sync_command import (
     _materialize_v7_configs,
     _validate_sealed_blob_payload,
 )
-from cluster_credentials import ClusterCredentialError
+from backend.cluster.cluster_credentials import ClusterCredentialError
 from backend.market.cmc_leases import ClusterMailbox
-from credential_reconciler import reconcile_pending_credentials
-from credential_migration import (
+from backend.credentials.credential_reconciler import reconcile_pending_credentials
+from backend.credentials.credential_migration import (
     advance_local_credential_migration,
     credential_migration_is_complete,
     run_credential_migration,
 )
-from credential_rolling_bootstrap import bootstrap_local_legacy_credentials
+from backend.credentials.credential_rolling_bootstrap import bootstrap_local_legacy_credentials
 from master.legacy_exchange_keys import cleanup_legacy_exchange_keys
-from file_lock import advisory_file_lock
-from logging_helpers import human_log as _log
+from backend.core.file_lock import advisory_file_lock
+from backend.core.logging_helpers import human_log as _log
 from master.cluster_state import (
     validate_cluster_ssh_target,
     append_operation,
@@ -71,7 +71,7 @@ from master.cluster_state import (
     V2_CREDENTIAL_OPS,
     write_operation,
 )
-from secure_files import atomic_write_private_bytes, ensure_private_directory_tree
+from backend.core.secure_files import atomic_write_private_bytes, ensure_private_directory_tree
 from master.cluster_ssh_keys import ensure_cluster_ssh_key
 from master.cluster_capabilities import capability_evidence, merge_capability_evidence, verified_capability_flags
 from master.cluster_checkpoint import (

@@ -12,11 +12,11 @@ import sys
 from pathlib import Path
 from types import SimpleNamespace
 
-import pb8_config
-import pb8_config_helper
+from backend.pb8 import pb8_config
+from backend.pb8 import pb8_config_helper
 import pytest
 from master_update_lock import MasterUpdateBusyError
-from config_dates import normalize_backtest_dates, parse_config_date
+from backend.core.config_dates import normalize_backtest_dates, parse_config_date
 
 
 @pytest.mark.parametrize("value, expected", [

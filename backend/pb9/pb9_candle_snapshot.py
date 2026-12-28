@@ -12,9 +12,9 @@ import shutil
 import stat
 import time
 
-from file_lock import advisory_file_lock
-from logging_helpers import human_log
-from secure_files import atomic_write_private_text, ensure_private_directory_tree, read_regular_file_nofollow
+from backend.core.file_lock import advisory_file_lock
+from backend.core.logging_helpers import human_log
+from backend.core.secure_files import atomic_write_private_text, ensure_private_directory_tree, read_regular_file_nofollow
 
 SERVICE = "PB9CandleSnapshot"
 DATA = Path(__file__).resolve().parents[2] / "data"

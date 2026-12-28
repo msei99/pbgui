@@ -60,7 +60,7 @@ def test_diagnostic_projection_is_bounded_redacted_and_idempotent(tmp_path):
 @pytest.mark.parametrize('version', ['v8', 'v9'])
 def test_versioned_ai_run_tool_exposes_owned_rejections_and_loop_model(tmp_path, monkeypatch, version):
     """Real native tool dispatch returns stored facts without consulting the chat's model."""
-    from ai_capabilities import AICapabilityService, AICapabilityError
+    from backend.ai.ai_capabilities import AICapabilityService, AICapabilityError
     from pbgui_purefunc import PBGUI_VERSION
     store = LoopStore(tmp_path / ('loops-' + version))
     row = paused_record(store)

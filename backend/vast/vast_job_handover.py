@@ -3,13 +3,13 @@ from __future__ import annotations
 
 import time
 
-from file_lock import advisory_file_lock
-from logging_helpers import human_log as _log
+from backend.core.file_lock import advisory_file_lock
+from backend.core.logging_helpers import human_log as _log
 from backend.vast.vast_credentials import VastCredentialStore
-from vast_worker_capabilities import multi_day_guard
-from vast_jobs import job_id, digest, TERMINAL
+from backend.vast.vast_worker_capabilities import multi_day_guard
+from backend.vast.vast_jobs import job_id, digest, TERMINAL
 from backend.vast.vast_provider import VastClient, VastError, gpu_name_matches, number
-from vast_queue import validated_job_authorization, check_job_rental_settings, offer_host_allowed, blocked_machine_ids
+from backend.vast.vast_queue import validated_job_authorization, check_job_rental_settings, offer_host_allowed, blocked_machine_ids
 
 SERVICE = 'VastRunner'
 PENDING = {'reserved', 'renewing'}
@@ -28,7 +28,7 @@ def _scope(queue, row):
 
 def _eligible(queue, worker, row, intent):
     """Reuse only hardware satisfying the successor's exact reviewed requirements."""
-    from vast_queue import worker_compatible_jobs, preflight_gpu_snapshots
+    from backend.vast.vast_queue import worker_compatible_jobs, preflight_gpu_snapshots
     scope = _scope(queue, row)
     settings, offer = scope['settings'], intent['offer']
     if (row.get('offline_parent') or row.get('runtime', 'pb8') != worker.get('runtime', 'pb8') or row.get('loop_id')
@@ -165,8 +165,8 @@ def advance(queue, identifier):
     """Confirm the independent guard outside Queue locks, then commit the same lease once."""
     from backend.vast.vast_deadline import effective_intent
     from backend.vast.vast_guard_migration import upgrade_guard
-    from vast_pool import rental_reservations
-    from vast_queue import preflight_local_metadata, preflight_gpu_snapshots
+    from backend.vast.vast_pool import rental_reservations
+    from backend.vast.vast_queue import preflight_local_metadata, preflight_gpu_snapshots
     identifier = job_id(identifier)
     store = queue.store
     with advisory_file_lock(store.directory(identifier) / '.job-handover-lock'):

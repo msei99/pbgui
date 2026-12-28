@@ -9,8 +9,8 @@ import threading
 
 import pytest
 
-import pb7_config
-from pb9_config import PB9ConfigError
+from backend.pb7 import pb7_config
+from backend.pb9.pb9_config import PB9ConfigError
 from backend.pb9 import pb9_config_storage as storage
 from tests.test_pb9_config_storage import library, private_library
 

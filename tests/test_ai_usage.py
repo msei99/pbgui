@@ -2,7 +2,7 @@
 import asyncio
 from unittest.mock import AsyncMock
 
-from ai_chat import AIChatService
+from backend.ai.ai_chat import AIChatService
 
 
 def test_go_usage_projects_only_numeric_windows(tmp_path, monkeypatch):

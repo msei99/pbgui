@@ -22,14 +22,14 @@ from fastapi.responses import HTMLResponse, Response
 
 from api.auth import SessionToken, require_auth
 from api.page_templates import render_page_urls
-from logging_helpers import human_log as _log
+from backend.core.logging_helpers import human_log as _log
 from pbgui_purefunc import PBGUI_SERIAL, PBGUI_VERSION, pb8_runtime_status
 from api.pb8_ohlcv_tools import (
     PB8OhlcvError,
     PB8OhlcvUnavailableError,
     resolve_pb8_ohlcv_paths,
 )
-import pb8_strategy_explorer as explorer
+from backend.pb8 import pb8_strategy_explorer as explorer
 
 SERVICE = "StrategyExplorer"
 router = APIRouter()
@@ -173,7 +173,7 @@ def _result_initial_options(result_path: str, config: dict[str, Any]) -> dict[st
     }
     approved = live.get("approved_coins")
     if explorer.native9.get():
-        from pb9_strategy_explorer_helper import approved_by_side
+        from backend.pb9.pb9_strategy_explorer_helper import approved_by_side
         approved = approved_by_side(config)
     if isinstance(approved, list):
         approved = {"long": approved, "short": approved}
@@ -483,7 +483,7 @@ def _unavailable_snapshot(
     selected_exchange = str(options.get("exchange") or (exchanges[0] if exchanges else ""))
     approved = live.get("approved_coins")
     if explorer.native9.get():
-        from pb9_strategy_explorer_helper import markets
+        from backend.pb9.pb9_strategy_explorer_helper import markets
         # Without candles we can still resolve qualified, side-dependent venues.
         # An unexpanded "all" is a policy, never a coin for the market chip.
         view = {**config, "backtest": backtest, "bot": {**config.get("bot", {}), **bot}}

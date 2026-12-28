@@ -69,7 +69,7 @@ def test_failed_support_read_does_not_claim_success_or_copy_failure_text():
 @pytest.mark.parametrize('provider_path', ['shared_agent', 'codex'])
 def test_real_provider_paths_persist_specific_activity(tmp_path: Path, provider_path):
     """Claude/shared agents and Codex use the same operation/result presentation."""
-    from ai_chat import AIChatService, CodexRuntime
+    from backend.ai.ai_chat import AIChatService, CodexRuntime
 
     async def scenario():
         """Exercise actual activity persistence under one synthetic authenticated owner."""

@@ -4,9 +4,9 @@ from pathlib import Path
 
 import pytest
 
-import Exchange as exchange_module
-import task_worker
-import vps_manager_core
+from backend.market import Exchange as exchange_module
+from backend.services import task_worker
+from backend.vps import vps_manager_core
 
 
 def test_save_income_other_emits_structured_diagnostic_without_raw_file(tmp_path, monkeypatch):
@@ -87,6 +87,6 @@ def test_job_transcript_failures_are_logged_without_raising(tmp_path, monkeypatc
 
 def test_exchange_tracebacks_use_structured_metadata() -> None:
     """Exchange diagnostics must not embed formatted tracebacks in messages."""
-    source = Path("Exchange.py").read_text(encoding="utf-8")
+    source = Path("backend/market/Exchange.py").read_text(encoding="utf-8")
     assert 'f"Traceback:\\n{' not in source
     assert "meta={\"traceback\":" in source

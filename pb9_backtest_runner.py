@@ -1,17 +1,10 @@
-"""PB9 entry point for the shared independent backtest runner."""
-from pathlib import Path
-import sys
-import os
-
-SERVICE = "BacktestsV9"
-
-# -I excludes the script directory. Select only this trusted PBGui checkout.
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-from pb8_backtest_runner import configure_loop_output, main
+"""Stable command path for detached processes across upgrades and rollbacks."""
 
 if __name__ == "__main__":
-    os.umask(0o077)
-    configure_loop_output()
-    import logging_helpers
-    logging_helpers.LOG_ROOT = Path(sys.argv[2]).parent.parent / "logs"
-    raise SystemExit(main(runtime="v9"))
+    import runpy
+    import sys
+    from pathlib import Path
+
+    # Isolated Python (-I) omits the script directory.
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    runpy.run_module("backend.pb9.pb9_backtest_runner", run_name="__main__")

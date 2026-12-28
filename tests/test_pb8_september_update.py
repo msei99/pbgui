@@ -6,7 +6,7 @@ from contextlib import contextmanager
 import pytest
 
 from api import pb8_ohlcv_runtime_helper as helper
-from vast_config_validation import validate_cloud_config
+from backend.vast.vast_config_validation import validate_cloud_config
 
 
 @pytest.mark.parametrize('offline', [False, True])

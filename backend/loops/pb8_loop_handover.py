@@ -6,7 +6,7 @@ import fcntl
 import os
 import time
 
-from file_lock import advisory_file_lock
+from backend.core.file_lock import advisory_file_lock
 from backend.loops.pb8_loop_store import identifier
 from backend.vast.vast_provider import VastError
 
@@ -95,7 +95,7 @@ def begin(loops, queue, owner, source_id, target_id, *, expected_worker=None, ex
         # baseline must retain the authored source/cache acquisition policy.
         if not profile.native and target['initial_config']['backtest'].get('offline') is not True:
             raise VastError('Replacement requires offline inputs', 422)
-        from vast_worker_compatibility import worker_compatibility_errors
+        from backend.vast.vast_worker_compatibility import worker_compatibility_errors
         intent = queue.store.read(worker['id'], 'intent.json')
         errors = worker_compatibility_errors(target['initial_config'], intent['pb8_revision'], for_preparation=True)
         if errors:

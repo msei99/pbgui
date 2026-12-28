@@ -24,7 +24,7 @@ from starlette.websockets import WebSocketState
 from api import api_keys, auth, dashboards
 from backend.market import market_data
 import pbgui_purefunc
-from secure_files import harden_sensitive_paths
+from backend.core.secure_files import harden_sensitive_paths
 from setup.installer import core
 from setup.installer import web
 from backend.services import task_queue
@@ -250,7 +250,8 @@ def test_local_installer_writes_owner_only_credentials(tmp_path: Path) -> None:
     python = tmp_path / "venv_pbgui/bin/python"
     # Reuse only the test interpreter, with all installation data under tmp_path.
     python.parent.parent.symlink_to(Path(sys.prefix), target_is_directory=True)
-    for module in ("pbgui_auth_store.py", "secure_files.py", "file_lock.py"):
+    for module in ("pbgui_auth_store.py", "backend/core/secure_files.py", "backend/core/file_lock.py"):
+        (pbgui_dir / module).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(module, pbgui_dir / module)
     core._write_auth_secret(config, pbgui_dir)
     from pbgui_auth_store import load_settings

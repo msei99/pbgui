@@ -4,7 +4,7 @@ from concurrent.futures.process import BrokenProcessPool
 import multiprocessing
 import threading
 
-from logging_helpers import human_log as _log
+from backend.core.logging_helpers import human_log as _log
 
 SERVICE = 'PB8Loop'
 

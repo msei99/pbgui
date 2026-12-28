@@ -9,8 +9,8 @@ from pathlib import Path
 import re
 from typing import Callable
 
-from file_lock import advisory_file_lock
-from secure_files import atomic_write_private_text, ensure_private_directory
+from backend.core.file_lock import advisory_file_lock
+from backend.core.secure_files import atomic_write_private_text, ensure_private_directory
 
 
 PBGDIR = Path(__file__).resolve().parents[2]

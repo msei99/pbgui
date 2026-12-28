@@ -191,7 +191,7 @@ def _shared_run_coins(reference, candidate, venues):
 def prepare(service, request):
     """Freeze a managed source, official conversion and allowed outputs for review."""
     from api import backtest_v8 as v8, backtest_v9 as bt, v8_instances, pb9_migration
-    import ai_strategy_study as study
+    from backend.ai import ai_strategy_study as study
     version, target, run = request['version'], request['target'], request['run']
     value = request['source']
     if run:
@@ -467,7 +467,7 @@ def confirm_run(payload, config):
 def finish_v8(service, proposal, state, path):
     """Save the verified PB8 conversion once, resuming only its own interrupted save."""
     from api import backtest_v8 as v8, backtest_v9 as bt
-    from ai_strategy_study import _checkpoint, _name, _ranked
+    from backend.ai.ai_strategy_study import _checkpoint, _name, _ranked
     if not _ranked(state):
         raise HTTPException(422, 'No valid variant')
     source, name = proposal.config['source'], _name(proposal, 1)
@@ -501,7 +501,7 @@ def curve(reference, result):
 
 def _chart_pair(proposal, state, row, ref, original, name, market=None):
     """Expose the two measured series and their native metrics for a single market."""
-    from ai_strategy_study import _name, _ranked
+    from backend.ai.ai_strategy_study import _name, _ranked
     ranked = _ranked(state)
     comparison = row['comparison']
     compare = {}
@@ -540,7 +540,7 @@ def run_source(proposal):
 
 def chart(service, proposal):
     """Project only the current best comparison for its owning chat."""
-    from ai_strategy_study import _name, _path, _ranked
+    from backend.ai.ai_strategy_study import _name, _path, _ranked
     state = service._read_private_json(_path(service, proposal), service.proposal_root)
     if state['digest'] != proposal.payload_digest:
         raise HTTPException(409, 'Migration identity changed')

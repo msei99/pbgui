@@ -13,7 +13,7 @@ import re
 from dataclasses import dataclass
 from typing import Callable, TypeVar
 
-from secure_files import atomic_write_private_text
+from backend.core.secure_files import atomic_write_private_text
 
 
 def coin_from_symbol_code(symbol_code: str) -> str:
@@ -128,7 +128,7 @@ def _reject_retired_credential_ini_field(section: str, parameter: str) -> None:
         and normalized_parameter in _RETIRED_TRADFI_INI_FIELDS
     )
     if denied:
-        from credential_store import legacy_credential_writes_frozen
+        from backend.credentials.credential_store import legacy_credential_writes_frozen
 
         if legacy_credential_writes_frozen(Path(pbgui_ini_path()).parent):
             raise ValueError(
@@ -260,7 +260,7 @@ def update_ini(
     path: str | os.PathLike[str] | None = None,
 ) -> _T:
     """Apply one locked read-modify-write transaction to an INI file."""
-    from file_lock import advisory_file_lock
+    from backend.core.file_lock import advisory_file_lock
 
     ini_path = _canonical_ini_path(path)
     with advisory_file_lock(ini_path):
@@ -336,7 +336,7 @@ def migrate_ini_sections():
     ini_path = pbgui_ini_path()
     if not ini_path.exists():
         return
-    from file_lock import advisory_file_lock
+    from backend.core.file_lock import advisory_file_lock
 
     with advisory_file_lock(ini_path):
         cfg = load_ini_snapshot(ini_path).parser

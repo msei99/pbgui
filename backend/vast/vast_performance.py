@@ -14,11 +14,11 @@ import threading
 import time
 import zipfile
 
-from file_lock import advisory_file_lock
+from backend.core.file_lock import advisory_file_lock
 from backend.optimize.optimizer_workload import estimate_coin_candles, estimate_snapshot
-from logging_helpers import human_log as _log
-from secure_files import ensure_private_directory, secure_private_file
-from vast_jobs import job_id
+from backend.core.logging_helpers import human_log as _log
+from backend.core.secure_files import ensure_private_directory, secure_private_file
+from backend.vast.vast_jobs import job_id
 from backend.vast.vast_provider import VastError
 from backend.vast.vast_throughput import LOG_TAIL_BYTES, observe_throughput
 
@@ -43,7 +43,7 @@ def digest(value):
 
 def load_config(path):
     """Use PBGui's canonical PB8 config loader."""
-    from pb8_config import load_pb8_config
+    from backend.pb8.pb8_config import load_pb8_config
     return load_pb8_config(path)
 
 
@@ -84,8 +84,8 @@ def workload_metadata(store, row, image, stop=None):
         raise ValueError('Oversized optimizer config')
     native=row.get('runtime','pb8')=='pb9'
     if native:
-        from pb7_config import inspect_frozen_pb9_metadata
-        from pb9_config import PB9ConfigError
+        from backend.pb7.pb7_config import inspect_frozen_pb9_metadata
+        from backend.pb9.pb9_config import PB9ConfigError
         from backend.pb9.pb9_config_storage import PB9FileContext
 
         context = PB9FileContext(folder.absolute(), None, None, cancel_event=stop)

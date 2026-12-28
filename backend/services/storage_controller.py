@@ -19,9 +19,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from file_lock import advisory_file_lock
-from logging_helpers import human_log as _log
-from secure_files import atomic_write_private_text, ensure_private_directory
+from backend.core.file_lock import advisory_file_lock
+from backend.core.logging_helpers import human_log as _log
+from backend.core.secure_files import atomic_write_private_text, ensure_private_directory
 from backend.services import storage_registry as registry
 
 SERVICE = "Storage"
@@ -145,7 +145,7 @@ class StorageController:
         self.pbgdir = Path(pbgdir)
         self.state_dir = self.pbgdir / "data" / "storage"
         self.python = python
-        self.worker_script = worker_script or self.pbgdir / "storage_worker.py"
+        self.worker_script = worker_script or self.pbgdir / "backend/services/storage_worker.py"
         self._snapshot: dict[str, Any] | None = None
         self._snapshot_mtime = 0.0
         self._generation = 0

@@ -11,7 +11,7 @@ from datetime import date as _date, datetime as _datetime, timedelta as _timedel
 from pathlib import Path
 from typing import Any
 
-from file_lock import advisory_file_lock
+from backend.core.file_lock import advisory_file_lock
 
 try:
     from zoneinfo import ZoneInfo as _ZoneInfo

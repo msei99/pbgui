@@ -9,16 +9,16 @@ import threading
 import time
 
 from fastapi import HTTPException
-from logging_helpers import human_log as _log
+from backend.core.logging_helpers import human_log as _log
 
-from pb7_config import load_pb7_config, save_pb7_config
-from pb9_config import (PB9CancelSignal, PB9ConfigError, get_pb9_optimize_metadata,
+from backend.pb7.pb7_config import load_pb7_config, save_pb7_config
+from backend.pb9.pb9_config import (PB9CancelSignal, PB9ConfigError, get_pb9_optimize_metadata,
                         validate_pb9_document, validate_pb9_result_documents, get_pb9_optimize_effective,
                         get_pb9_optimize_cloud_plan)
 from backend.pb9.pb9_config_storage import PB9FileContext
 from backend.pb9.pb9_runtime import inspect_pb9_runtime
-from passivbot_runtime import classify_passivbot_source
-from pb9_backtest_runtime import source_identity
+from backend.core.passivbot_runtime import classify_passivbot_source
+from backend.pb9.pb9_backtest_runtime import source_identity
 
 SERVICE = 'OptimizeV9'
 REQUEST_CANCEL = ContextVar('pb9_optimize_cancel', default=None)

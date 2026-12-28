@@ -7,8 +7,8 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
-import Database as database_module
-import Exchange as exchange_module
+from backend.database import Database as database_module
+from backend.market import Exchange as exchange_module
 from ccxt.base.errors import BadSymbol
 
 

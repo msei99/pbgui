@@ -32,8 +32,8 @@ from api.live_bundle_store import (
     validate_name as _validate_name,
     validate_target as _validate_target,
 )
-from file_lock import _HELD_LOCKS, advisory_file_lock
-from logging_helpers import human_log as _log
+from backend.core.file_lock import _HELD_LOCKS, advisory_file_lock
+from backend.core.logging_helpers import human_log as _log
 from master.cluster_state import (
     PB8_OPERATION_CAPABILITY,
     append_node_placeholder,
@@ -50,7 +50,7 @@ from master.cluster_state import (
 )
 from master.cluster_sync_worker import push_pb8_activation
 from master.cluster_capabilities import verified_capability_flags
-from pb8_config import (
+from backend.pb8.pb8_config import (
     _runtime_fingerprint,
     PB8ConfigurationError,
     is_hsl_migration_error,
@@ -73,7 +73,7 @@ from pb8_config import (
 )
 import pbgui_purefunc
 from pbgui_purefunc import PBGDIR
-from secure_files import atomic_write_private_text, ensure_private_directory_tree, secure_private_file
+from backend.core.secure_files import atomic_write_private_text, ensure_private_directory_tree, secure_private_file
 
 
 SERVICE = "V8Instances"
@@ -2514,7 +2514,7 @@ def get_v8_users(session: SessionToken = Depends(require_auth)) -> dict[str, Any
 def _available_users() -> list[dict[str, str]]:
     """Return configured exchange users without exposing credential values."""
 
-    from User import Users
+    from backend.credentials.User import Users
 
     users = Users()
     supported = set(get_pb8_exchange_metadata()["live"])

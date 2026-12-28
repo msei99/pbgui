@@ -27,10 +27,10 @@ from typing import Any
 import psutil
 
 from api.pb7_bridge import ensure_pb7_src_importable
-from logging_helpers import human_log as _log
-from pb7_config import prepare_pb7_config_dict, save_pb7_config, strip_pbgui_param_status
+from backend.core.logging_helpers import human_log as _log
+from backend.pb7.pb7_config import prepare_pb7_config_dict, save_pb7_config, strip_pbgui_param_status
 from pbgui_purefunc import PBGDIR, pb7dir, pb7venv
-from secure_files import atomic_write_private_text
+from backend.core.secure_files import atomic_write_private_text
 
 SERVICE = "PB7OhlcvAPI"
 

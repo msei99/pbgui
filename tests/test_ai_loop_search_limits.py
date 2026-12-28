@@ -85,7 +85,7 @@ def test_actual_loop_proposal_preserves_template_controls(environment, monkeypat
     """Typed user controls survive the real chat-to-approval boundary unchanged."""
     from unittest.mock import AsyncMock
     from api import loop_optimizer_v8 as api, optimize_v8
-    from ai_capabilities import AICapabilityError
+    from backend.ai.ai_capabilities import AICapabilityError
     from tests.test_pb8_loop_optimizer import valid_gpu_config
     service, store, _, _ = environment
     value = validate_plan(dict(plan(), max_twe=8, max_validations=137))

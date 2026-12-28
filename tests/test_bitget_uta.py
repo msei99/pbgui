@@ -11,8 +11,8 @@ import pytest
 from ccxt.base.errors import AuthenticationError, ExchangeError, RequestTimeout
 
 from backend.market import bitget_uta as uta
-import Exchange as exchange_module
-from Exchange import Exchange
+from backend.market import Exchange as exchange_module
+from backend.market.Exchange import Exchange
 
 
 @pytest.fixture(autouse=True)

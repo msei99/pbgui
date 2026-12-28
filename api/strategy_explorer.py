@@ -19,8 +19,8 @@ from api.page_templates import render_page_urls, script_json
 from api.strategy_explorer_movie import movie_builder_status
 from api.strategy_explorer_sim import simulation_modes
 from api.strategy_explorer_errors import StrategyExplorerConfigurationError, safe_failure_reason
-from logging_helpers import human_log as _log
-from pb7_config import PB7ConfigurationError
+from backend.core.logging_helpers import human_log as _log
+from backend.pb7.pb7_config import PB7ConfigurationError
 from pbgui_purefunc import PBGUI_SERIAL, PBGUI_VERSION
 
 SERVICE = "StrategyExplorer"
@@ -220,7 +220,7 @@ def get_session(
     from api.strategy_explorer_calc import backtest_result_handoff_options, build_strategy_snapshot, default_strategy_config
     from api.strategy_explorer_core import _resolve_safe_backtest_dir
     from api.pb7_bridge import get_hsl_signal_modes
-    from pb7_config import load_pb7_config
+    from backend.pb7.pb7_config import load_pb7_config
 
     config = _get_draft_config(draft_id) if draft_id else None
     source = "draft" if config is not None else "default"

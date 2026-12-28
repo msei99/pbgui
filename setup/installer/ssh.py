@@ -10,7 +10,7 @@ import socket
 import time
 from typing import Callable
 
-from secure_files import atomic_write_private_bytes
+from backend.core.secure_files import atomic_write_private_bytes
 
 try:
     import paramiko

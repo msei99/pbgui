@@ -6,7 +6,7 @@ import threading
 import time
 from pathlib import Path
 
-from ini_watcher import IniWatcher
+from backend.core.ini_watcher import IniWatcher
 
 
 class TestIniWatcher:

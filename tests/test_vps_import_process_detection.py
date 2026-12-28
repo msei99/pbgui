@@ -23,9 +23,9 @@ import master.async_pool as async_pool
 import monitor_agent
 from master.async_monitor import INSTANCE_COLLECT_SCRIPT, CpuHistoryStore, VPSMonitor, collect_live_alerts
 from master.async_store import SystemMetrics
-import vps_manager_core as core
-import vps_manager_service as service_mod
-from vps_manager_service import VPSManagerService, _ensure_import_public_key, _import_process_line_is_legacy, _set_import_key_check
+from backend.vps import vps_manager_core as core
+from backend.vps import vps_manager_service as service_mod
+from backend.vps.vps_manager_service import VPSManagerService, _ensure_import_public_key, _import_process_line_is_legacy, _set_import_key_check
 
 
 @pytest.mark.parametrize("value", ["198.51.100.1", "10.8.0.0/24", "10.8.0.1/32", "0.0.0.0/0"])
@@ -81,8 +81,8 @@ def test_vps_package_status_is_monitor_agent_only() -> None:
     relevant_paths = (
         "api/vps.py",
         "api/vps_manager.py",
-        "vps_manager_core.py",
-        "vps_manager_service.py",
+        "backend/vps/vps_manager_core.py",
+        "backend/vps/vps_manager_service.py",
         "monitor_agent.py",
         "master/async_monitor.py",
     )
@@ -94,10 +94,10 @@ def test_vps_package_status_is_monitor_agent_only() -> None:
     assert not hasattr(core.VPS, "fetch_package_status")
     assert not hasattr(core.VPSManager, "fetch_package_status")
     assert not hasattr(VPSManagerService, "_refresh_local_package_status")
-    for path in ("api/vps.py", "api/vps_manager.py", "vps_manager_core.py", "vps_manager_service.py"):
+    for path in ("api/vps.py", "api/vps_manager.py", "backend/vps/vps_manager_core.py", "backend/vps/vps_manager_service.py"):
         assert "fetch_package_status" not in sources[path]
-    assert "dist-upgrade" not in sources["vps_manager_core.py"]
-    assert "dist-upgrade" not in sources["vps_manager_service.py"]
+    assert "dist-upgrade" not in sources["backend/vps/vps_manager_core.py"]
+    assert "dist-upgrade" not in sources["backend/vps/vps_manager_service.py"]
     assert [path for path, source in sources.items() if "dist-upgrade" in source] == [
         "master/async_monitor.py"
     ]
@@ -2697,7 +2697,7 @@ def test_vps_manager_refresh_uses_cached_releases_without_git_probes() -> None:
     assert calls == ["inventory", "linux-cache", "inventory", "linux-cache"]
     assert not hasattr(service, "_local_package_status_ts")
     assert not hasattr(service, "_refresh_local_package_status")
-    source = Path("vps_manager_service.py").read_text(encoding="utf-8")
+    source = Path("backend/vps/vps_manager_service.py").read_text(encoding="utf-8")
     refresh_body = source.split("    def refresh(self, *, force: bool = False)", 1)[1].split("\n    def ", 1)[0]
     assert "self._refresh_completed_linux_updates()" in refresh_body
     assert "subprocess" not in refresh_body
@@ -3059,7 +3059,7 @@ def test_cluster_onboarding_survives_request_cancellation() -> None:
 
 def test_vps_manager_full_detail_does_not_force_host_meta_refresh() -> None:
     """Opening a host leaves monitor-owned deep metadata collection in the background."""
-    source = Path("vps_manager_service.py").read_text(encoding="utf-8")
+    source = Path("backend/vps/vps_manager_service.py").read_text(encoding="utf-8")
     start = source.index("    def build_vps_detail(")
     end = source.index("\n    def get_cpu_history", start)
 

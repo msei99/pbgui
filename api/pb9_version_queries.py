@@ -11,7 +11,7 @@ from fastapi import HTTPException
 SERVICE = 'PB9Versions'
 _tasks: set[asyncio.Task] = set()
 _closed = False
-SCRIPT = Path(__file__).resolve().parents[1] / 'pb9_versions.py'
+SCRIPT = Path(__file__).resolve().parents[1] / 'backend/pb9/pb9_versions.py'
 
 
 def startup() -> None:

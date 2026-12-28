@@ -18,7 +18,10 @@ def verify(fixture):
     """Evaluate one scenario, then consume its saved Pareto as a compressed seed."""
     import passivbot_rust  # The native stamp verifier checks the loaded module.
     from rust_utils import verify_loaded_runtime_extension
-    from optimize_cli import optimizer_argv
+    if __package__:
+        from backend.optimize.optimize_cli import optimizer_argv
+    else:
+        from optimize_cli import optimizer_argv
     identity = verify_loaded_runtime_extension()
     assert identity['runtime_compiled_source_stamp'] == identity['expected_source_fingerprint']
     assert Path('/opt/pbgui/worker.py').is_file()

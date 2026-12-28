@@ -10,7 +10,7 @@ import msgpack
 import pytest
 
 from backend.vast.vast_convergence import DEFAULTS, observe, observe_points
-from vast_jobs import JobStore, write_json
+from backend.vast.vast_jobs import JobStore, write_json
 from backend.vast.vast_native_snapshot import native_result_snapshot
 from backend.vast.vast_provider import VastError
 from backend.vast.vast_transfer import WorkerConnection
@@ -105,7 +105,7 @@ def test_native_prefix_handles_metric_diffs_infeasible_rows_and_partial_tail(tmp
 
 def test_live_counts_without_convergence_and_final_recount(tmp_path, monkeypatch):
     """A count-only scan cannot activate early stopping, even for a large flat front."""
-    from vast_job_runner import observe_native_results
+    from backend.vast.vast_job_runner import observe_native_results
     from types import SimpleNamespace
     store, identifier, _ = _job(tmp_path, monkeypatch)
     store.update(identifier, convergence_config={**DEFAULTS, 'convergence_enabled': False})

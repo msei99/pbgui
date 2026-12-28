@@ -93,8 +93,8 @@ def test_native_fingerprint_excludes_only_gui_metadata(tmp_path, monkeypatch, in
     import json
     from types import SimpleNamespace
     from backend.market import market_data
-    import pb9_config
-    from pb9_config_helper import _HelperError, check_inline_config
+    from backend.pb9 import pb9_config
+    from backend.pb9.pb9_config_helper import _HelperError, check_inline_config
     from backend.loops.loop_runtime import LoopRuntime
     from backend.loops.pb8_loop_store import digest
     from setup.vast_gpu_benchmark import prepare

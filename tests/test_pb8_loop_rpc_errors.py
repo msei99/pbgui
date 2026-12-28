@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from ai_chat import AIChatError, CodexRuntime
+from backend.ai.ai_chat import AIChatError, CodexRuntime
 from backend.loops.pb8_loop_ai import LoopAIRetryScheduled, LoopAIRequestFailed, _transient_ai_error
 from tests.test_pb8_loop_ai_retries import SequenceAI, clock
 from tests.test_pb8_loop_optimizer import OWNER, record

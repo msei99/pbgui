@@ -776,7 +776,7 @@ def test_authorized_keys_purge_is_locked_atomic_and_preserves_metadata(tmp_path:
     assert stat.S_IMODE(lock_path.stat().st_mode) == 0o600
     assert not list(ssh_dir.glob(".authorized_keys.pbgui.*"))
     source = (ROOT / "playbooks" / "vps-purge-install.yml").read_text(encoding="utf-8")
-    file_lock_source = (ROOT / "file_lock.py").read_text(encoding="utf-8")
+    file_lock_source = (ROOT / "backend/core/file_lock.py").read_text(encoding="utf-8")
     assert 'target_path.with_name(f"{target_path.name}.lock")' in file_lock_source
     assert "path.with_name(f'{path.name}.lock')" in source
     assert ".authorized_keys.pbgui.lock" not in source

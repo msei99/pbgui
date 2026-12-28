@@ -29,7 +29,7 @@ OPENCODE_RESEARCH_INSTRUCTIONS = (
 
 def _error(message):
     """Keep the same safe user-facing error contract without a circular import."""
-    from ai_chat import AIChatError
+    from backend.ai.ai_chat import AIChatError
     return AIChatError(message)
 
 
@@ -59,7 +59,7 @@ async def _post(session, url, headers, body):
                         reason = 'rate limit reached'
                     elif response.status in (401, 403):
                         reason = 'authentication/access rejected'
-            from logging_helpers import human_log
+            from backend.core.logging_helpers import human_log
             diagnostic = f'{source}: {reason} (HTTP {response.status})'
             human_log(SERVICE, diagnostic, level='WARNING')
             raise _error(diagnostic + '; no automatic retry or provider fallback was used')
@@ -117,7 +117,7 @@ def _search_evidence(raw):
 
 async def _model_text(session, chat, record, metadata, key, content):
     """Use only the selected native protocol with fixed instructions and no tool catalog."""
-    from ai_chat import AIChatService, _OPENCODE_PROVIDERS
+    from backend.ai.ai_chat import AIChatService, _OPENCODE_PROVIDERS
     protocol = metadata.get('protocol')
     model = record['model']
     message = {'role': 'user', 'content': json.dumps(content, ensure_ascii=False)}
@@ -141,7 +141,7 @@ async def _model_text(session, chat, record, metadata, key, content):
         from backend.ai.ai_deepseek import DEEPSEEK_PROVIDER
     config = DEEPSEEK_PROVIDER if deepseek else _OPENCODE_PROVIDERS[record['provider']]
     headers = {'Authorization': f'Bearer {key}', 'Content-Type': 'application/json'} if deepseek else AIChatService._opencode_request_headers(key, record['id'], protocol)
-    from ai_chat import AIChatError
+    from backend.ai.ai_chat import AIChatError
     stage_label = 'report generation' if content.get('stage') == 'answer' else 'query planning'
     try:
         raw = await _post(session, config['base_url'] + '/' + endpoint, headers, body)

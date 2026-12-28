@@ -7,13 +7,13 @@ import pytest
 
 from api.vast import RentalPreferences
 from pydantic import ValidationError
-from secure_files import ensure_private_directory
-from vast_jobs import JobStore, IMAGE, REVISION, write_json
+from backend.core.secure_files import ensure_private_directory
+from backend.vast.vast_jobs import JobStore, IMAGE, REVISION, write_json
 from vast_direction_fixtures import direction_config
 from vast_integrity_fixtures import freeze_test_proof
 from backend.vast.vast_provider import VastError
-from vast_queue import CloudQueue, worker_step
-import vast_pool as pool
+from backend.vast.vast_queue import CloudQueue, worker_step
+from backend.vast import vast_pool as pool
 
 
 def add_row(queue, number, *, worker=False, **changes):
@@ -84,8 +84,8 @@ def test_idle_capacity_and_cpu_compatibility(queue):
 def test_old_idle_rental_cannot_hide_new_job_capacity_and_mixed_queue_reuses_both(
         queue, monkeypatch, reverse_workers, ordinary_first):
     """Each idle slot claims only jobs supported by its frozen image/revision."""
-    import vast_jobs
-    from vast_queue import worker_compatible_jobs
+    from backend.vast import vast_jobs
+    from backend.vast.vast_queue import worker_compatible_jobs
 
     revision = 'b9d6692ea41266ecb4ab81d40bb5e5baef29b50a'
     image = 'ghcr.io/msei99/pbgui-pb8-worker@sha256:' + 'e' * 64
@@ -126,7 +126,7 @@ def test_offer_selection_does_not_query_provider_for_incompatible_jobs(queue, mo
     config = queue.store.read(job, 'input/optimize.json')
     config['bot']['long'].setdefault('hsl', {})['scale_budget_with_excess_allowance'] = True
     write_json(queue.store.directory(job) / 'input/optimize.json', config)
-    from vast_queue import worker_compatible_jobs
+    from backend.vast.vast_queue import worker_compatible_jobs
     monkeypatch.setattr(pool, 'worker_compatible_jobs', lambda store, jobs: worker_compatible_jobs(
         store, jobs, image='ghcr.io/msei99/pbgui-pb8-worker@sha256:47032b1e42076555a29909a9b888cd24efb69dec6ccd80d06ac26b0bc653ac99',
         revision='00ce7d0ddf123071ae67db149753d6b3619f52ac'))
@@ -236,9 +236,9 @@ def test_reconstruction_and_lower_limit_preserve_existing_rentals(queue):
 
 def test_real_start_admits_three_and_no_more(queue, monkeypatch):
     """Exercise durable start and cap checks while mocking all paid boundaries."""
-    import vast_jobs
+    from backend.vast import vast_jobs
     from backend.vast import vast_image
-    monkeypatch.setattr('vast_queue.preflight_local_metadata', lambda *args: None)
+    monkeypatch.setattr('backend.vast.vast_queue.preflight_local_metadata', lambda *args: None)
     monkeypatch.setattr(vast_jobs, 'services_available', lambda: True)
     monkeypatch.setattr(vast_image, 'require_public_image', lambda *args: None)
     monkeypatch.setattr(vast_jobs, 'VastCredentialStore', lambda *args: SimpleNamespace(
@@ -375,7 +375,7 @@ def test_stale_authorization_cannot_create_rental(queue):
 
 def test_loop_offer_selection_uses_explicit_pb9_profile_without_changing_pool(queue, monkeypatch):
     """A native Loop selects its own image even while ordinary pool defaults are PB8."""
-    from vast_worker_profiles import worker_profile
+    from backend.vast.vast_worker_profiles import worker_profile
     identifier = add_row(queue, 10)
     before = queue.read()
     seen = []

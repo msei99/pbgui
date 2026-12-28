@@ -148,8 +148,8 @@ def test_restored_optimizer_cannot_run_without_cpu_objective(tmp_path):
 
 def test_real_optimizer_proposal_rejects_objective_substitution(tmp_path, monkeypatch):
     """Exercise the actual owned conversation and config proposal save boundary."""
-    from ai_capabilities import AICapabilityService, AICapabilityError
-    import ai_capabilities
+    from backend.ai.ai_capabilities import AICapabilityService, AICapabilityError
+    from backend.ai import ai_capabilities
     _, row, value = reviewed_run(tmp_path)
     chat = 'b' * 32
     root = tmp_path / 'ai'

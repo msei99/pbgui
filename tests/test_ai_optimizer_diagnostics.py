@@ -6,9 +6,9 @@ from types import SimpleNamespace
 import msgpack
 import pytest
 
-from ai_capabilities import AICapabilityError, AICapabilityService
+from backend.ai.ai_capabilities import AICapabilityError, AICapabilityService
 from backend.ai import ai_optimizer_diagnostics as diagnostics
-import ai_vast_optimizer
+from backend.ai import ai_vast_optimizer
 from backend.vast.vast_provider import VastError
 
 CAGR = 'cagr_fraction_strategy_equity'
@@ -179,7 +179,7 @@ def test_cloud_status_and_explicit_diagnostic_are_separate(tmp_path, monkeypatch
 
 def test_agent_and_tools_offer_diagnosis(tmp_path):
     """The shared instructions and Anthropic tool schema expose the same operations."""
-    from ai_chat import _agent_rules
+    from backend.ai.ai_chat import _agent_rules
     rules = _agent_rules()
     assert 'diagnose=true' in rules and 'fills_gap_max_days' in rules
     assert 'recovery_sweep' in rules and 'reported_total' in rules
@@ -196,12 +196,12 @@ def test_agent_and_tools_offer_diagnosis(tmp_path):
 @pytest.mark.parametrize('mode', ['valid', 'wrong_instance', 'handover', 'stale_after_scan'])
 def test_live_diagnosis_requires_stable_lease_and_pinned_identity(tmp_path, monkeypatch, mode):
     """A diagnostic cannot read a different rental or publish a stale result."""
-    import vast_collect
+    from backend.vast import vast_collect
     from backend.vast import vast_credentials
-    import vast_job_runner
+    from backend.vast import vast_job_runner
     from backend.vast import vast_provider
     from backend.vast import vast_transfer
-    from vast_jobs import JobStore
+    from backend.vast.vast_jobs import JobStore
     store = JobStore(tmp_path)
     identity = tmp_path / 'jobs' / LEASE
     identity.mkdir(parents=True)
@@ -246,7 +246,7 @@ def followup_job(tmp_path, monkeypatch):
     import copy
     import hashlib
     from contextlib import nullcontext
-    from vast_jobs import JobStore, write_json
+    from backend.vast.vast_jobs import JobStore, write_json
 
     store = JobStore(tmp_path / 'vast')
     folder = store.root / 'jobs' / JOB
@@ -259,7 +259,7 @@ def followup_job(tmp_path, monkeypatch):
     digest = hashlib.sha256((folder / 'editor.json').read_bytes()).hexdigest()
     write_json(folder / 'intent.json', {'editor_sha256': digest})
     write_json(folder / 'state.json', dict(id=JOB, config_name='original', iterations=1000, runtime='pb9'))
-    monkeypatch.setattr('vast_jobs.JobStore', lambda: store)
+    monkeypatch.setattr('backend.vast.vast_jobs.JobStore', lambda: store)
     service = AICapabilityService(tmp_path / 'ai')
     configs = tmp_path / 'configs'
     configs.mkdir()
@@ -326,7 +326,7 @@ def test_next_run_offer_is_a_real_review_and_create_only(followup_job):
                                   'path', 'reverse', 'extra', 'mixed', 'unchanged'])
 def test_next_run_fails_closed(followup_job, case):
     """No overwrites, forged inputs or ambiguous threshold updates."""
-    from vast_jobs import write_json
+    from backend.vast.vast_jobs import write_json
     env = followup_job
     args = env.args
     if case == 'existing':
@@ -358,12 +358,12 @@ def test_next_run_fails_closed(followup_job, case):
 def test_claude_optimizer_offer_survives_reload(followup_job, tmp_path, monkeypatch, response):
     """A plain Claude diagnosis gets a clickable fallback without replacing an actual review."""
     from unittest.mock import AsyncMock
-    from ai_chat import AIChatService
+    from backend.ai.ai_chat import AIChatService
 
     async def scenario():
         """Exercise native capability dispatch and detached chat persistence without a provider."""
         caps = followup_job.service
-        monkeypatch.setattr('ai_chat.get_ai_capability_service', lambda: caps)
+        monkeypatch.setattr('backend.ai.ai_chat.get_ai_capability_service', lambda: caps)
         service = AIChatService(tmp_path / 'chat')
         owner = 'c' * 32
         monkeypatch.setattr(service.claude, 'models', AsyncMock(return_value=[{'id': 'fixture', 'tools': True}]))

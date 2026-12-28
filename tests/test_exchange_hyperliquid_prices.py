@@ -4,7 +4,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from Exchange import Exchange
+from backend.market.Exchange import Exchange
 
 
 @pytest.fixture

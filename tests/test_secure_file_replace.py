@@ -6,7 +6,7 @@ import stat
 
 import pytest
 
-import secure_files
+from backend.core import secure_files
 from tests.test_secure_file_create import private_directory
 
 

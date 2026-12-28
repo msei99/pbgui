@@ -14,7 +14,7 @@ authenticated envelope.
 To decrypt a downloaded attachment on the maintainer machine:
 
 ```sh
-/home/mani/software/venv_pbgui/bin/python support_debug_crypto.py report.zip \
+/home/mani/software/venv_pbgui/bin/python -m backend.support.support_debug_crypto report.zip \
     --private-key .local-work/support-keys/pbgui-support-private.pem \
     --output /tmp/pbgui-support-report.json \
     --screenshots-dir /tmp/pbgui-support-screenshots

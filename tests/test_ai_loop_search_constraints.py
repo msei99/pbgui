@@ -169,7 +169,7 @@ def test_launch_guard_runs_before_any_backend_save_or_rental(tmp_path, bounded, 
 
 def test_approval_preview_and_read_diagnostics_disclose_both_caps(tmp_path, bounded, monkeypatch):
     """Bind exact original text to a reviewable contract without saving or launching work."""
-    from ai_capabilities import AICapabilityService
+    from backend.ai.ai_capabilities import AICapabilityService
     from backend.ai.ai_loop_tools import AILoopTools
     from backend.ai.ai_loop_request import current_request
     from api.loop_optimizer_engine import LoopStart

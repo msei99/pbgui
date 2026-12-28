@@ -18,9 +18,9 @@ from typing import Any, Callable, Iterable
 
 from fastapi import HTTPException
 
-from file_lock import advisory_file_lock
-from live_bundle_files import publish_staged_bundle, validate_target as validate_target_value
-from secure_files import ensure_private_directory_tree, secure_private_file
+from backend.core.file_lock import advisory_file_lock
+from backend.services.live_bundle_files import publish_staged_bundle, validate_target as validate_target_value
+from backend.core.secure_files import ensure_private_directory_tree, secure_private_file
 
 
 SERVICE = "LiveBundleStore"

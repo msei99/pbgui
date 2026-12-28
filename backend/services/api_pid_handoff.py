@@ -12,8 +12,8 @@ import time
 
 import psutil
 
-from file_lock import advisory_file_lock
-from process_identity import (
+from backend.core.file_lock import advisory_file_lock
+from backend.services.process_identity import (
     ProcessIdentity,
     clear_process_identity,
     exact_process_alive,
@@ -23,7 +23,7 @@ from process_identity import (
     signal_exact_process,
     write_process_identity,
 )
-from secure_files import atomic_write_private_text
+from backend.core.secure_files import atomic_write_private_text
 
 
 API_RESTART_EXPECTED_PID_ENV = "PBGUI_RESTART_EXPECTED_PID"

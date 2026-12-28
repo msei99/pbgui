@@ -6,7 +6,7 @@ import importlib.util
 from bs4 import BeautifulSoup
 
 
-tradfi_sync_path = Path(__file__).parent.parent.parent / "tradfi_sync.py"
+tradfi_sync_path = Path(__file__).parent.parent.parent / "backend/market/tradfi_sync.py"
 tradfi_sync_spec = importlib.util.spec_from_file_location("tradfi_sync_real", tradfi_sync_path)
 tradfi_sync = importlib.util.module_from_spec(tradfi_sync_spec)
 tradfi_sync_spec.loader.exec_module(tradfi_sync)

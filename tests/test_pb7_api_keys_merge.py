@@ -10,7 +10,7 @@ import stat
 
 import pytest
 
-from pb7_api_keys import PB7ApiKeysConflictError, PB7ApiKeysMergeWriter
+from backend.credentials.pb7_api_keys import PB7ApiKeysConflictError, PB7ApiKeysMergeWriter
 
 
 def _write_exchange(path: str, status_path: str, start, queue) -> None:
@@ -150,7 +150,7 @@ def test_writer_revalidates_target_symlink_before_every_access(tmp_path: Path) -
 def test_restore_merges_exchange_owner_and_reprojects_vault(tmp_path: Path) -> None:
     """Backup TradFi is ignored while exchange content and vault projection are restored together."""
 
-    from credential_store import CredentialStore
+    from backend.credentials.credential_store import CredentialStore
 
     pb7 = tmp_path / "pb7"
     pb7.mkdir()

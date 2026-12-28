@@ -9,8 +9,8 @@ import sys
 
 import pytest
 
-import ai_capabilities as ai
-from ai_capabilities import AICapabilityError, AICapabilityService as Service
+from backend.ai import ai_capabilities as ai
+from backend.ai.ai_capabilities import AICapabilityError, AICapabilityService as Service
 
 
 @pytest.mark.parametrize("ids", [None, [], "pb7", [None], ["pb7", "pb7"], ["../pb7"], ["/tmp"]])

@@ -15,7 +15,7 @@ import re
 import statistics
 from typing import Any
 
-from ai_token_budget import JEV_CONTEXT_TOKENS, estimate_jev_input_tokens
+from backend.ai.ai_token_budget import JEV_CONTEXT_TOKENS, estimate_jev_input_tokens
 
 SERVICE = "AIJev"
 JEV_MODEL = "typesafe/jev-1.13"

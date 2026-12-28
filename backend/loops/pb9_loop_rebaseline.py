@@ -4,7 +4,7 @@ from __future__ import annotations
 import copy
 import re
 
-from file_lock import advisory_file_lock
+from backend.core.file_lock import advisory_file_lock
 from backend.loops.pb8_loop_store import digest, run_deletable
 
 SERVICE = 'PB8Loop'

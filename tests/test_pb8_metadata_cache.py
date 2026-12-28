@@ -9,8 +9,8 @@ from types import ModuleType, SimpleNamespace
 
 import pytest
 
-import pb8_config as client
-import pb8_config_helper as helper
+from backend.pb8 import pb8_config as client
+from backend.pb8 import pb8_config_helper as helper
 from master_update_lock import acquire_master_update_lock
 
 _REAL_FINGERPRINT = client._runtime_fingerprint

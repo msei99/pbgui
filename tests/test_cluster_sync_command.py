@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 import cluster_sync_command
-from cluster_credentials import (
+from backend.cluster.cluster_credentials import (
     SecretContext,
     SecretRecipient,
     ensure_node_key_material,
@@ -22,7 +22,7 @@ from cluster_credentials import (
     sign_operation,
 )
 from cluster_sync_command import ClusterSyncCommandError, main, run_command
-from credential_store import CredentialStore
+from backend.credentials.credential_store import CredentialStore
 from master.cluster_state import (
     ClusterPaths,
     _load_membership_trust,
@@ -48,7 +48,7 @@ HASH_A = "sha256:" + "a" * 64
 @pytest.fixture(autouse=True)
 def isolated_projection_paths(tmp_path, monkeypatch):
     """Prevent default projection paths and transaction locks touching real runtimes."""
-    import api_key_state
+    from backend.credentials import api_key_state
 
     monkeypatch.setattr(cluster_sync_command, "PBGDIR", str(tmp_path))
     monkeypatch.setattr(cluster_sync_command, "pb7dir", lambda: str(tmp_path / "pb7"))
@@ -231,7 +231,7 @@ def test_current_clean_credential_scan_ack_skips_repeated_managed_scan(
     def fail_scan(_root: Path) -> list[str]:
         raise AssertionError("current scan ACK must be reused")
 
-    monkeypatch.setattr("credential_migration.local_managed_credential_scan", fail_scan)
+    monkeypatch.setattr("backend.credentials.credential_migration.local_managed_credential_scan", fail_scan)
 
     result = cluster_sync_command._append_credential_scan_ack(tmp_path / "data" / "cluster", NODE_A)
 
@@ -1901,7 +1901,7 @@ def test_materialize_api_keys_clears_only_changed_hl_expiry_state(monkeypatch, t
     monkeypatch.setattr("cluster_sync_command.pb7dir", lambda: str(pb7))
     cleared = []
     monkeypatch.setattr(
-        "api_key_state.clear_user_state",
+        "backend.credentials.api_key_state.clear_user_state",
         lambda name, keys: cleared.append((name, tuple(keys))),
     )
     raw_secret = json.dumps(desired).encode("utf-8")
@@ -1946,7 +1946,7 @@ def test_materialize_api_keys_blocks_when_secret_blob_is_missing(tmp_path: Path)
 def test_exchange_keys_without_pb7_only_use_configured_targets(tmp_path, monkeypatch, runtimes):
     """A native-only VPS must never use the PBGui checkout as a PB7 store."""
     import configparser
-    import passivbot_runtime
+    from backend.core import passivbot_runtime
     import pbgui_purefunc
 
     root = _init_cluster(tmp_path, publisher=NODE_A)
@@ -2001,9 +2001,9 @@ def test_exchange_keys_without_pb7_only_use_configured_targets(tmp_path, monkeyp
 def test_pbcluster_boot_retires_verified_legacy_copy(tmp_path, monkeypatch, runtime, already_current):
     """A post-update sync cleans up an old projection even if the bot is current."""
     from master.cluster_sync_worker import ClusterSyncWorker
-    from pb7_api_keys import PB7ApiKeysMergeWriter
+    from backend.credentials.pb7_api_keys import PB7ApiKeysMergeWriter
     import configparser
-    import passivbot_runtime
+    from backend.core import passivbot_runtime
     import pbgui_purefunc
 
     gui, bot = tmp_path / "pbgui", tmp_path / runtime
@@ -2052,7 +2052,7 @@ def test_legacy_cleanup_safety(tmp_path, case):
     """Cleanup preserves uncertain files and retries a busy legacy merge lock."""
     import fcntl
     from master.legacy_exchange_keys import cleanup_legacy_exchange_keys
-    from pb7_api_keys import PB7ApiKeysMergeWriter
+    from backend.credentials.pb7_api_keys import PB7ApiKeysMergeWriter
 
     gui = tmp_path / "pbgui"
     subprocess.run(["git", "init", "-q", str(gui)], check=True)

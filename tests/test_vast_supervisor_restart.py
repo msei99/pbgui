@@ -71,7 +71,7 @@ def test_restart_button_lists_legacy_supervisor_and_schedules_before_api(monkeyp
 def test_vast_restart_activity_reads_only_local_job_state(monkeypatch, rows, expected):
     """Restart context distinguishes idle, queued, active and closed rentals."""
     import PBApiServer as api
-    import vast_queue
+    from backend.vast import vast_queue
 
     monkeypatch.setattr(vast_queue, 'CloudQueue', lambda: SimpleNamespace(store=SimpleNamespace(list=lambda: rows)))
     assert api._vast_restart_activity() == expected

@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 import pytest
 
 from api import api_keys
-import api_key_state
+from backend.credentials import api_key_state
 from test_user_cluster_api_keys import _install_file_transaction_fixtures, _api_key_user
 
 OLD_KEY = 'ab' * 32
@@ -213,10 +213,10 @@ def test_shared_update_can_atomically_rename_source(group):
 
 def test_real_writer_publishes_one_group_and_rotates_only_affected_runtime_revisions(group, tmp_path, monkeypatch):
     """Exercise real User.save, private writer, cluster publication and restart journal."""
-    import User as user_module
+    from backend.credentials import User as user_module
     import cluster_sync_command
-    from credential_runtime import CredentialRuntimeJournal
-    from pb7_api_keys import PB7ApiKeysMergeWriter
+    from backend.credentials.credential_runtime import CredentialRuntimeJournal
+    from backend.credentials.pb7_api_keys import PB7ApiKeysMergeWriter
     from master.cluster_state import load_operations, default_cluster_root
 
     pb7 = tmp_path / 'pb7'; pb7.mkdir()
@@ -292,7 +292,7 @@ def test_journal_preparation_failure_restores_all_buffered_users(group, monkeypa
 
 def test_publication_failure_preserves_whole_saved_group_and_returns_pending(group, monkeypatch):
     """A post-save publication error is reported honestly without rolling back stored keys."""
-    from User import ApiKeysPublicationError
+    from backend.credentials.User import ApiKeysPublicationError
     from test_user_cluster_api_keys import _FileUsers
 
     save = _FileUsers.save

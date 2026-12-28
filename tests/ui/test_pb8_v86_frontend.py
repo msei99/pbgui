@@ -320,7 +320,7 @@ def test_real_pb8_run_editor_loads_current_fields_without_retired_controls(width
 
 def test_optimizer_adjustment_notice_in_real_page_preserves_edits_and_navigation():
     """Real menu, editor, Guide and reload work with isolated adjustment responses."""
-    import pb8_config
+    from backend.pb8 import pb8_config
 
     config = json.loads((ROOT / 'tests/fixtures/pb8_october_template.json').read_text())['config']
     config['optimize']['backend'] = 'gpu'

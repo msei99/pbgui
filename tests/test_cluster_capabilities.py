@@ -8,7 +8,7 @@ import time
 
 import pytest
 
-from cluster_credentials import ensure_node_key_material, load_node_key_material, sign_operation
+from backend.cluster.cluster_credentials import ensure_node_key_material, load_node_key_material, sign_operation
 from cluster_sync_command import ClusterSyncCommandError, run_command
 from master import cluster_capabilities as evidence
 from master import cluster_sync_worker as worker_module

@@ -6,8 +6,8 @@ from unittest.mock import Mock
 import pytest
 import yaml
 
-import vps_manager_core as core
-import vps_manager_service as service
+from backend.vps import vps_manager_core as core
+from backend.vps import vps_manager_service as service
 
 
 @pytest.fixture

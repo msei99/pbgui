@@ -5,7 +5,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
-from ai_chat import AIChatService, AIChatError
+from backend.ai.ai_chat import AIChatService, AIChatError
 
 
 @pytest.mark.parametrize('method', ['start_codex_login', 'start_codex_browser_login'])

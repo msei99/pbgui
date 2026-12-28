@@ -13,7 +13,7 @@ from pydantic import BaseModel
 
 from api.auth import SessionToken, require_auth
 from api.page_templates import render_page_urls, script_json
-from logging_helpers import human_log as _log
+from backend.core.logging_helpers import human_log as _log
 from pbgui_purefunc import PBGDIR, load_ini
 from backend.services import storage_controller
 from backend.services.storage_controller import StorageController, StorageError, live_mounts

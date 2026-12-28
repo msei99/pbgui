@@ -6,13 +6,13 @@ from pathlib import Path
 
 import pytest
 
-import pb8_config_helper
-from vast_config_validation import validate_cloud_config
-from vast_worker_compatibility import config_for_worker, worker_compatibility_errors, HSL_BUDGET_SCALING_REVISIONS
+from backend.pb8 import pb8_config_helper
+from backend.vast.vast_config_validation import validate_cloud_config
+from backend.vast.vast_worker_compatibility import config_for_worker, worker_compatibility_errors, HSL_BUDGET_SCALING_REVISIONS
 from vast_direction_fixtures import direction_config
 from tests.test_vast_direction_preflight import queue, prepared, worker
-from vast_queue import worker_step
-from vast_jobs import IMAGE, REVISION, SUPPORTED_RENTAL_IMAGE_REVISIONS, native_job_config
+from backend.vast.vast_queue import worker_step
+from backend.vast.vast_jobs import IMAGE, REVISION, SUPPORTED_RENTAL_IMAGE_REVISIONS, native_job_config
 
 OLD_IMAGE = "ghcr.io/msei99/pbgui-pb8-worker@sha256:47032b1e42076555a29909a9b888cd24efb69dec6ccd80d06ac26b0bc653ac99"
 OLD_REVISION = "00ce7d0ddf123071ae67db149753d6b3619f52ac"

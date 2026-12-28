@@ -20,11 +20,11 @@ from urllib.request import Request, urlopen
 
 import numpy as np
 
-from file_lock import advisory_file_lock
+from backend.core.file_lock import advisory_file_lock
 from backend.market.market_data import get_exchange_raw_root_dir, get_market_data_root_dir, normalize_market_data_coin_dir
 from backend.market.market_data_sources import SOURCE_CODE_OTHER, get_source_codes_for_day
 from backend.market.market_symbol_mapping import disambiguate_multiplier_market_coins
-from secure_files import atomic_write_private_text, ensure_private_directory, secure_private_file
+from backend.core.secure_files import atomic_write_private_text, ensure_private_directory, secure_private_file
 
 
 SCHEMA_VERSION = 1

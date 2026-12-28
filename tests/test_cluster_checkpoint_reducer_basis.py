@@ -169,7 +169,7 @@ def test_same_generation_freezes_do_not_partition_acknowledgements():
 
 def test_signed_checkpoint_rebuild_after_pruned_recipient_history(tmp_path, monkeypatch):
     """A real signed checkpoint retains the envelope chain after isolated history removal."""
-    from cluster_credentials import ensure_node_key_material
+    from backend.cluster.cluster_credentials import ensure_node_key_material
     from master.cluster_state import append_operation, ensure_local_identity, load_operations, rebuild_materialized_state
 
     root = tmp_path / "cluster"

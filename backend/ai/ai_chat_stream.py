@@ -8,7 +8,7 @@ SERVICE = 'AIChatStream'
 
 def provider_error(message):
     """Retain the shared sanitized error contract without an import cycle."""
-    from ai_chat import AIChatError
+    from backend.ai.ai_chat import AIChatError
     return AIChatError(message)
 
 

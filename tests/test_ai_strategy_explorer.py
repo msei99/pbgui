@@ -5,8 +5,8 @@ import asyncio
 import pytest
 
 from backend.ai import ai_strategy_explorer as explorer
-from ai_capabilities import AICapabilityError, AICapabilityService
-from ai_chat import AIChatError, AIChatService
+from backend.ai.ai_capabilities import AICapabilityError, AICapabilityService
+from backend.ai.ai_chat import AIChatError, AIChatService
 
 
 def context(version="v9", tab="a", revision=2):

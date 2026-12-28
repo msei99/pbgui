@@ -97,7 +97,7 @@ def test_real_controller_tick_dispatches_the_automatic_replacement(watched, monk
     from backend.loops.pb8_loop_handover import controller_claims
     loops, queue, row, backend, _, _, _ = watched
     run_stalled(watched, samples=10)
-    monkeypatch.setattr('vast_queue.CloudQueue', lambda: queue)
+    monkeypatch.setattr('backend.vast.vast_queue.CloudQueue', lambda: queue)
     controller = LoopController(loops.root.parent.parent, store=loops, backend=backend)
     with controller_claims(loops, OWNER, row['id']):
         asyncio.run(controller._tick(loops.read_execution(OWNER, row['id'])))

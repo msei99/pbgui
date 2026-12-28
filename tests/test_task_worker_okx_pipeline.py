@@ -10,7 +10,7 @@ import time
 
 import pytest
 
-import task_worker
+from backend.services import task_worker
 
 
 class _FakeOkxResult:

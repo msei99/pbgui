@@ -5,7 +5,7 @@ from types import ModuleType, SimpleNamespace
 
 import pytest
 
-import pb8_config_helper as helper
+from backend.pb8 import pb8_config_helper as helper
 
 
 @pytest.fixture

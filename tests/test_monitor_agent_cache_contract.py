@@ -18,7 +18,7 @@ from typing import Any
 
 import pytest
 
-import logging_helpers
+from backend.core import logging_helpers
 import monitor_agent
 import master.async_monitor as monitor_mod
 from master.async_monitor import MonitorAgentPayloadError, VPSMonitor

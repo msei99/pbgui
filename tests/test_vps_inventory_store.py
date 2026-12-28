@@ -12,7 +12,7 @@ import pytest
 
 from backend.services.vps_inventory_store import delete_inventory_path, patch_inventory_json, write_inventory_json
 import master.async_pool as async_pool
-import vps_manager_core as core
+from backend.vps import vps_manager_core as core
 
 
 def _patch_worker(root: str, path: str, key: str) -> None:

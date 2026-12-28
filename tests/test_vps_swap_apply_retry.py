@@ -4,8 +4,8 @@ from types import SimpleNamespace
 
 import pytest
 
-import vps_manager_core as core
-from vps_manager_service import VPSManagerService
+from backend.vps import vps_manager_core as core
+from backend.vps.vps_manager_service import VPSManagerService
 
 
 @pytest.mark.parametrize("password", [None, "test-password"])

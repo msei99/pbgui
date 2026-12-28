@@ -19,7 +19,7 @@ from starlette.requests import Request
 
 from backend.optimize import optimize_autostart
 from api import optimize_v8
-from pb8_config import PB8ConfigurationError, PB8RuntimeBusyError
+from backend.pb8.pb8_config import PB8ConfigurationError, PB8RuntimeBusyError
 
 
 def test_scenario_template_preview_uses_shared_deterministic_generator(monkeypatch) -> None:
@@ -118,7 +118,7 @@ def optimize_v8_roots(tmp_path, monkeypatch):
     monkeypatch.setattr(optimize_v8, "_v7_configs_dir", lambda: v7_configs)
     monkeypatch.setattr(optimize_v8, "prepare_pb8_config", lambda config, **kwargs: copy.deepcopy(config))
     monkeypatch.setattr(optimize_v8, "load_pb8_config", lambda path: json.loads(Path(path).read_text(encoding="utf-8")))
-    monkeypatch.setattr("pb8_config.load_pb8_config", optimize_v8.load_pb8_config)
+    monkeypatch.setattr("backend.pb8.pb8_config.load_pb8_config", optimize_v8.load_pb8_config)
     monkeypatch.setattr(optimize_v8, "validate_pb8_override_bundle", lambda _path: None)
     monkeypatch.setattr(optimize_v8, "validate_pb8_optimizer_overrides", lambda _config, **_kwargs: None)
     with optimize_v8._result_progress_cache_lock:
@@ -2793,7 +2793,7 @@ def test_dash_startup_recovery_signals_only_exact_process_owner(dash_runtime_roo
     reused_id = "2" * 12
     verified = _dash_record(verified_id, 111, 11.0)
     reused = _dash_record(reused_id, 222, 22.0)
-    import linux_process_identity as kernel
+    from backend.services import linux_process_identity as kernel
     boot = '11111111-1111-4111-8111-111111111111'
     for record in (verified, reused):
         record.update(boot_id=boot, start_ticks=record['pid'], owner_boot_id=boot, owner_start_ticks=1)
@@ -2844,7 +2844,7 @@ def test_dash_startup_recovery_signals_only_exact_process_owner(dash_runtime_roo
 def test_dash_launch_racing_shutdown_cleans_ready_process(dash_runtime_roots, monkeypatch, tmp_path) -> None:
     """A Dash process becoming ready after shutdown admission closes must never be registered."""
     session_id = "3" * 12
-    import linux_process_identity as kernel
+    from backend.services import linux_process_identity as kernel
     monkeypatch.setattr(kernel, 'kernel_identity', lambda pid: {'boot_id': '11111111-1111-4111-8111-111111111111', 'start_ticks': pid})
     result_dir = tmp_path / "pb8" / "optimize_results" / "run"
     result_dir.mkdir(parents=True)
@@ -3918,7 +3918,7 @@ def test_result_resume_preserves_reviewed_settings_and_convergence_history(
     optimize_v8_roots, monkeypatch, legacy, stopped,
 ):
     """Native results without pbgui survive result rename, immutable queueing and actual launch options."""
-    import pb8_local_convergence as local
+    from backend.pb8 import pb8_local_convergence as local
     from backend.optimize.optimize_convergence import advance, DEFAULTS
     configs, _queue, _logs, results = optimize_v8_roots
 
@@ -4352,8 +4352,8 @@ def test_config_summary_external_edits_actions_and_count_ttl(optimize_v8_roots):
 def test_config_list_default_and_internal_callers_remain_compatible(optimize_v8_roots, monkeypatch, tmp_path):
     """Default API, Vast, AI capability and Loop options retain names/counts and response shapes."""
     from api import vast, loop_optimizer_v8
-    from ai_capabilities import AICapabilityService
-    import vast_queue
+    from backend.ai.ai_capabilities import AICapabilityService
+    from backend.vast import vast_queue
     from backend.vast import vast_credentials
 
     configs, *_ = optimize_v8_roots
@@ -4902,8 +4902,8 @@ def test_config_count_slow_scan_preserves_synchronous_callers(
 ):
     """Legacy callers wait for a complete count beyond one asynchronous scan step."""
     from api import vast, loop_optimizer_v8
-    from ai_capabilities import AICapabilityService
-    import vast_queue
+    from backend.ai.ai_capabilities import AICapabilityService
+    from backend.vast import vast_queue
     from backend.vast import vast_credentials
 
     configs, *_ = optimize_v8_roots
@@ -5085,8 +5085,8 @@ def test_config_count_synchronous_completion_keeps_safety_limits(optimize_v8_roo
 def test_save_datetime_dates_through_shared_helper(tmp_path, monkeypatch, suffix):
     """Real optimize_v8 staging and validation persist date-only bounds for thirty scenarios."""
     from collections import OrderedDict
-    import pb8_config
-    import pb8_config_helper
+    from backend.pb8 import pb8_config
+    from backend.pb8 import pb8_config_helper
 
     configs = tmp_path / "configs"
     monkeypatch.setattr(optimize_v8, "_configs_dir", lambda: configs)

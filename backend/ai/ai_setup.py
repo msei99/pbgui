@@ -6,8 +6,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from logging_helpers import _redact_text
-from ai_chat import AIChatError
+from backend.core.logging_helpers import _redact_text
+from backend.ai.ai_chat import AIChatError
 from backend.ai.ai_model_routing import is_decision_model
 from backend.support.support_issue_ai import IssueDraftRequest, draft_for_request, provider_reply
 

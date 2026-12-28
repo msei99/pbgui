@@ -10,8 +10,8 @@ from unittest.mock import Mock
 
 import pytest
 
-import Database as database_module
-from database_lock import DatabaseBusyError, acquire_database_lock
+from backend.database import Database as database_module
+from backend.database.database_lock import DatabaseBusyError, acquire_database_lock
 
 
 @pytest.fixture

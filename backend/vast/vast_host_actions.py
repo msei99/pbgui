@@ -4,11 +4,11 @@ import copy
 import math
 import time
 
-from file_lock import advisory_file_lock
-from secure_files import ensure_private_directory
-from vast_jobs import job_id, write_json
+from backend.core.file_lock import advisory_file_lock
+from backend.core.secure_files import ensure_private_directory
+from backend.vast.vast_jobs import job_id, write_json
 from backend.vast.vast_provider import VastError, positive_id
-from vast_queue import blocked_machine_ids
+from backend.vast.vast_queue import blocked_machine_ids
 
 SERVICE = 'VastRunner'
 RECEIPT_TTL = 8 * 86400  # Longer than the seven-day proposal approval window.

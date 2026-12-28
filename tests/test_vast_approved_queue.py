@@ -8,10 +8,10 @@ import pytest
 from api.vast import RentalPreferences
 from backend.optimize.optimize_convergence import DEFAULTS
 from backend.vast.vast_credentials import VastCredentialStore
-from vast_jobs import JobStore
+from backend.vast.vast_jobs import JobStore
 from backend.vast.vast_provider import VastError
-from vast_queue import CloudQueue, single_job_worker_id
-import vast_pool as pool
+from backend.vast.vast_queue import CloudQueue, single_job_worker_id
+from backend.vast import vast_pool as pool
 from backend.vast import vast_single_job as single
 from test_vast_pool import add_row
 
@@ -20,7 +20,7 @@ from test_vast_pool import add_row
 def approved_queue(tmp_path, monkeypatch):
     """Use real durable queue/start admission and replace every paid/process boundary."""
     from backend.vast import vast_image
-    import vast_jobs
+    from backend.vast import vast_jobs
     queue = CloudQueue(JobStore(tmp_path / 'vast'))
     settings = RentalPreferences(max_rentals=2, auto_rent=False, gpu_name='RTX 3060',
                                  max_price=.3, hours=16, budget=5).model_dump()
@@ -31,7 +31,7 @@ def approved_queue(tmp_path, monkeypatch):
              'download_gb_usd': .001, 'upload_gb_usd': .001}
     monkeypatch.setattr(pool, 'select_offer', lambda *args, **kwargs: calls.append('offer') or dict(offer))
     monkeypatch.setattr(pool, 'launch_pool', lambda *args: calls.append('scheduler'))
-    monkeypatch.setattr('vast_queue.preflight_local_metadata', lambda *args: None)
+    monkeypatch.setattr('backend.vast.vast_queue.preflight_local_metadata', lambda *args: None)
     monkeypatch.setattr(vast_jobs, 'services_available', lambda: True)
     monkeypatch.setattr(vast_image, 'require_public_image', lambda *args: None)
     monkeypatch.setattr(VastCredentialStore, 'metadata', lambda self: {'configured': True, 'generation': 1})
@@ -134,11 +134,11 @@ def test_api_startup_restores_approved_wait_without_global_auto_rent(approved_qu
     single.submit_authorized(queue, approval(queue, 40))
     calls.clear()
     monkeypatch.setattr(vast, 'CloudQueue', lambda: CloudQueue(queue.store))
-    monkeypatch.setattr('vast_collect.startup', lambda: None)
+    monkeypatch.setattr('backend.vast.vast_collect.startup', lambda: None)
     monkeypatch.setattr(vast, '_PERFORMANCE_COLLECTOR', SimpleNamespace())
     monkeypatch.setattr(vast, '_PREPARATION_EXECUTOR', SimpleNamespace())
     monkeypatch.setattr(vast, '_DELETION_EXECUTOR', SimpleNamespace())
-    monkeypatch.setattr('vast_job_runner.recover_cancelled_empty_results', lambda *args: None)
+    monkeypatch.setattr('backend.vast.vast_job_runner.recover_cancelled_empty_results', lambda *args: None)
     vast.startup()
     assert calls == ['scheduler']
     assert queue.read()['paused'] is True and not queue.read().get('pool_enabled')

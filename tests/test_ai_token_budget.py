@@ -5,7 +5,7 @@ from unittest.mock import Mock
 import pytest
 
 from backend.ai import ai_jev as jev
-import ai_token_budget as budget
+from backend.ai import ai_token_budget as budget
 
 
 @pytest.mark.parametrize('report', ['Public evidence about liquidity and volatility. ' * 1000,

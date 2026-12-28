@@ -98,7 +98,7 @@ class QueueHarness:
 @pytest.fixture
 def queues(tmp_path, monkeypatch):
     """Own every descriptor and redirect all diagnostics away from real runtime logs."""
-    import logging_helpers
+    from backend.core import logging_helpers
     monkeypatch.setattr(logging_helpers, 'LOG_ROOT', tmp_path / 'logs')
     monkeypatch.setattr(events, '_log', lambda *args, **kwargs: None)
     clock, owned = [100.0], []

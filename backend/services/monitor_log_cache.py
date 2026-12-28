@@ -15,8 +15,8 @@ import re
 import sqlite3
 import time
 
-from file_lock import advisory_file_lock
-from secure_files import ensure_private_directory, secure_private_file
+from backend.core.file_lock import advisory_file_lock
+from backend.core.secure_files import ensure_private_directory, secure_private_file
 
 SERVICE = "MonitorLogCache"
 WINDOW_HOURS = 24 * 28

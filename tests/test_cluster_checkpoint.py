@@ -8,7 +8,7 @@ import os
 from pathlib import Path
 
 import pytest
-import credential_migration
+from backend.credentials import credential_migration
 
 from master import cluster_checkpoint as checkpoint_module
 from master.cluster_checkpoint import (

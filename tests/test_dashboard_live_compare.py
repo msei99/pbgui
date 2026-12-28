@@ -7,7 +7,7 @@ import pytest
 
 from backend.dashboard import dashboard_live_compare as live
 from api import dashboard
-from ai_capabilities import AICapabilityService, AICapabilityError
+from backend.ai.ai_capabilities import AICapabilityService, AICapabilityError
 
 
 @pytest.fixture

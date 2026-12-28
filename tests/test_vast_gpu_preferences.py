@@ -6,8 +6,8 @@ from fastapi import HTTPException, Response
 from pydantic import ValidationError
 
 from api import vast
-from vast_jobs import JobStore
-from vast_queue import CloudQueue
+from backend.vast.vast_jobs import JobStore
+from backend.vast.vast_queue import CloudQueue
 
 
 @pytest.fixture
@@ -62,7 +62,7 @@ def test_startup_restores_enabled_pool_supervisor(tmp_path, monkeypatch):
                  pool_authorization={'id':'a' * 32, 'settings':settings})
     calls = []
     monkeypatch.setattr(vast, 'CloudQueue', lambda: queue)
-    monkeypatch.setattr('vast_pool.launch_pool', lambda target: calls.append(target.root))
+    monkeypatch.setattr('backend.vast.vast_pool.launch_pool', lambda target: calls.append(target.root))
     monkeypatch.setattr(vast, '_PERFORMANCE_COLLECTOR', SimpleNamespace())
     monkeypatch.setattr(vast, '_PREPARATION_EXECUTOR', SimpleNamespace())
     monkeypatch.setattr(vast, '_DELETION_EXECUTOR', SimpleNamespace(submit=lambda *args: None))
@@ -78,7 +78,7 @@ def test_startup_revokes_legacy_pool_when_auto_rent_is_off(tmp_path, monkeypatch
                  pool_authorization={'id':'a' * 32, 'settings':settings})
     calls = []
     monkeypatch.setattr(vast, 'CloudQueue', lambda: queue)
-    monkeypatch.setattr('vast_pool.launch_pool', lambda target: calls.append(target.root))
+    monkeypatch.setattr('backend.vast.vast_pool.launch_pool', lambda target: calls.append(target.root))
     monkeypatch.setattr(vast, '_PERFORMANCE_COLLECTOR', SimpleNamespace())
     monkeypatch.setattr(vast, '_PREPARATION_EXECUTOR', SimpleNamespace())
     monkeypatch.setattr(vast, '_DELETION_EXECUTOR', SimpleNamespace(submit=lambda *args: None))
@@ -94,7 +94,7 @@ def test_saved_manual_start_with_multi_gpu_limit_rents_only_once(rental, monkeyp
     settings = vast.RentalPreferences(max_rentals=3, auto_rent=False).model_dump()
     queue.read = lambda: {'gpu_preferences':settings}
     monkeypatch.setattr(vast, '_reconcile_pool_consent', lambda target: None)
-    monkeypatch.setattr('vast_pool.authorize_pool', lambda *args, **kwargs: (_ for _ in ()).throw(
+    monkeypatch.setattr('backend.vast.vast_pool.authorize_pool', lambda *args, **kwargs: (_ for _ in ()).throw(
         AssertionError('Manual start authorized an automatic pool')))
     rows.append(offer(42))
     result = vast.start_queue(vast.StartJobRequest(use_saved_settings=True,

@@ -3,7 +3,7 @@
 # controller-only preference can silently reset a host managed elsewhere.
 - name: Read or validate host-owned PB9 version selection
   script:
-    cmd: "../pb9_versions.py select --root {{ pbgdir | quote }} --pin {{ passivbot_release_commit | quote }} --selection {{ ((pb9_selection | to_json) if pb9_selection is defined else '') | quote }}"
+    cmd: "../backend/pb9/pb9_versions.py select --root {{ pbgdir | quote }} --pin {{ passivbot_release_commit | quote }} --selection {{ ((pb9_selection | to_json) if pb9_selection is defined else '') | quote }}"
     executable: "{{ pbgui_python | default(ansible_playbook_python) }}"
   register: pb9_version_probe
   changed_when: false

@@ -5,10 +5,10 @@ import json
 
 import pytest
 
-from ai_capabilities import AICapabilityError
+from backend.ai.ai_capabilities import AICapabilityError
 from backend.ai.ai_loop_request import bind_request, current_request, preserve_request, validate_request
 from backend.ai.ai_loop_windows import bound_plan
-from secure_files import atomic_write_private_text
+from backend.core.secure_files import atomic_write_private_text
 from tests.test_ai_loop_tools import OWNER, CHAT, REQUEST, approve, environment, native_runs
 
 START_REQUEST = 'Start the saved native_loop unchanged with the selected Claude model. Create no definition.'

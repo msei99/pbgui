@@ -74,10 +74,10 @@ def _wrapper(tmp_path: Path) -> Path:
         import sys
         from pathlib import Path
         sys.path.insert(0, {str(ROOT)!r})
-        import logging_helpers
+        from backend.core import logging_helpers
         logging_helpers.LOG_ROOT = Path({str(tmp_path / 'worker-logs')!r})
         from backend.services import storage_registry as registry
-        import storage_worker
+        from backend.services import storage_worker
         import signal
         registry._active_task_job_ids = lambda: set()
         registry._pb_running = lambda ctx, base, scripts: False

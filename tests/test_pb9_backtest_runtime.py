@@ -7,7 +7,7 @@ import subprocess
 
 import pytest
 
-from pb9_backtest_runtime import launch_environment, publish_result_source, source_identity
+from backend.pb9.pb9_backtest_runtime import launch_environment, publish_result_source, source_identity
 
 
 @pytest.fixture
@@ -76,7 +76,7 @@ def test_changed_snapshot_cannot_publish_false_result_provenance(tmp_path):
 
 def test_offline_market_metadata_references_shared_files_without_copy(tmp_path):
     """PBGui public metadata is read through a link; source bytes/inodes stay unchanged."""
-    from pb9_backtest_runtime import prepare_market_metadata
+    from backend.pb9.pb9_backtest_runtime import prepare_market_metadata
     data=tmp_path/'coindata';(data/'bybit').mkdir(parents=True)
     path=data/'bybit/ccxt_markets.json';path.write_text(json.dumps({'HYPE':{'symbol':'HYPE/USDT:USDT'}}))
     before=path.read_bytes();inode=path.stat().st_ino
@@ -90,7 +90,7 @@ def test_offline_market_metadata_references_shared_files_without_copy(tmp_path):
 
 def test_offline_listing_metadata_uses_one_existing_versioned_bundle(tmp_path):
     """Native listing proof files are referenced together, not fabricated from local candle dates."""
-    from pb9_backtest_runtime import prepare_market_metadata
+    from backend.pb9.pb9_backtest_runtime import prepare_market_metadata
     native=tmp_path/'native';cache=native/'caches';(cache/'bybit').mkdir(parents=True)
     (cache/'bybit/markets.json').write_text(json.dumps({'HYPE':{'symbol':'HYPE/USDT:USDT'}}))
     names=['first_ohlcv_timestamps_unified.version','first_ohlcv_timestamps_unified.json',
@@ -104,7 +104,7 @@ def test_offline_listing_metadata_uses_one_existing_versioned_bundle(tmp_path):
 @pytest.mark.parametrize('online', [False,True])
 def test_metadata_links_are_never_given_to_online_writers(tmp_path,online):
     """Online jobs obtain their own cache; unavailable offline metadata fails before launch."""
-    from pb9_backtest_runtime import prepare_market_metadata
+    from backend.pb9.pb9_backtest_runtime import prepare_market_metadata
     work=tmp_path/'work';work.mkdir()
     config={'backtest':{'offline':not online,'exchanges':['bybit']}}
     if online:prepare_market_metadata(work,config,tmp_path/'missing',tmp_path/'native')
@@ -116,7 +116,7 @@ def test_metadata_links_are_never_given_to_online_writers(tmp_path,online):
 
 def test_shared_metadata_links_and_traversal_are_rejected(tmp_path):
     """Only server-selected regular cache files and canonical exchange names are accepted."""
-    from pb9_backtest_runtime import prepare_market_metadata
+    from backend.pb9.pb9_backtest_runtime import prepare_market_metadata
     source=tmp_path/'coindata';(source/'bybit').mkdir(parents=True)
     outside=tmp_path/'outside.json';outside.write_text(json.dumps({'HYPE':{'symbol':'HYPE/USDT:USDT'}}))
     (source/'bybit/ccxt_markets.json').symlink_to(outside)
@@ -128,7 +128,7 @@ def test_shared_metadata_links_and_traversal_are_rejected(tmp_path):
 @pytest.mark.parametrize('offline,has_native', [(False,False),(True,False),(True,True)])
 def test_execution_offline_metadata_uses_only_persistent_native_cache(tmp_path,offline,has_native):
     """Offline execution reads its own inputs and never creates shared metadata links."""
-    from pb9_backtest_runtime import require_cached_market_metadata
+    from backend.pb9.pb9_backtest_runtime import require_cached_market_metadata
     repo=tmp_path/'pb9';repo.mkdir()
     config={'backtest':{'offline':offline,'exchanges':['bybit']}}
     if has_native:
@@ -144,7 +144,7 @@ def test_execution_offline_metadata_uses_only_persistent_native_cache(tmp_path,o
 def test_offline_seed_is_atomic_and_native_cache_wins(tmp_path):
     """Concurrent launches may only create one native file and never replace it."""
     from concurrent.futures import ThreadPoolExecutor
-    from pb9_backtest_runtime import require_cached_market_metadata
+    from backend.pb9.pb9_backtest_runtime import require_cached_market_metadata
     repo = tmp_path / 'pb9'
     repo.mkdir()
     source = tmp_path / 'coins/binance/ccxt_markets.json'
@@ -164,7 +164,7 @@ def test_offline_seed_is_atomic_and_native_cache_wins(tmp_path):
 @pytest.mark.parametrize('bad', ['source_link', 'bad_json', 'bad_symbol', 'target_link', 'parent_link', 'existing'])
 def test_offline_seed_rejects_unsafe_or_invalid_inputs(tmp_path, bad):
     """Links and existing invalid files must fail closed without writes outside the cache."""
-    from pb9_backtest_runtime import require_cached_market_metadata
+    from backend.pb9.pb9_backtest_runtime import require_cached_market_metadata
     repo = tmp_path / 'pb9'
     repo.mkdir()
     source = tmp_path / 'coins/binance/ccxt_markets.json'

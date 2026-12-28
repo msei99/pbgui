@@ -6,7 +6,7 @@ from urllib.parse import urlparse
 
 from browser_driver import expect
 
-from ai_chat import AIChatError, AIChatService
+from backend.ai.ai_chat import AIChatError, AIChatService
 
 ROOT = Path(__file__).resolve().parents[2]
 _fixture_spec = importlib.util.spec_from_file_location(

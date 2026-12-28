@@ -12,7 +12,7 @@ import time
 from fastapi import HTTPException
 
 from backend.loops.pb8_loop_store import digest, evaluate, validate_change, apply_run_limit, windows, configured_direction, fresh_optimizer_config, apply_hsl_policy, validate_hsl_policy
-from file_lock import advisory_file_lock
+from backend.core.file_lock import advisory_file_lock
 
 SERVICE = 'PB8Loop'
 
@@ -23,7 +23,7 @@ validation_digests = ContextVar('validation_digests', default=None)
 @contextmanager
 def _backtest_time(record, job, phase):
     """Measure one local step without logging input configs, commands or credentials."""
-    from logging_helpers import human_log
+    from backend.core.logging_helpers import human_log
     started = time.monotonic()
     success = False
     try:
@@ -45,7 +45,7 @@ def migrate_loop_bundle(bundle):
         return native_bundle(bundle)
     from tempfile import TemporaryDirectory
     from api import optimize_v8 as opt
-    from pb8_config import PB8ConfigurationError, preview_pb8_hsl_migration, save_prepared_pb8_config
+    from backend.pb8.pb8_config import PB8ConfigurationError, preview_pb8_hsl_migration, save_prepared_pb8_config
 
     config = copy.deepcopy(bundle['config'])
     if bundle.get('migration_unresolved'):
@@ -108,7 +108,7 @@ class LoopBackend:
         bundle = migrate_loop_bundle(bundle)
         config, overrides = bundle['config'], bundle['override_configs']
         if settings['execution'] == 'vast':
-            from vast_jobs import REVISION
+            from backend.vast.vast_jobs import REVISION
             # This immutable worker revision supports only schema v8.4.0.
             # Do not rent it for a newly migrated, incompatible local snapshot.
             version = config.get('config_version')
@@ -166,7 +166,7 @@ class LoopBackend:
             else:
                 # Preflight the captured overrides, including when the source was deleted.
                 from tempfile import TemporaryDirectory
-                from pb8_config import save_prepared_pb8_config
+                from backend.pb8.pb8_config import save_prepared_pb8_config
                 with TemporaryDirectory(prefix='pbgui-loop-preflight-') as temporary:
                     destination = Path(temporary) / 'optimize.json'
                     opt._write_override_payloads(destination.parent, overrides)
@@ -200,7 +200,7 @@ class LoopBackend:
         stage = 'native_plan'
         try:
             if self.profile.native:
-                from pb9_config import get_pb9_optimize_cloud_plan
+                from backend.pb9.pb9_config import get_pb9_optimize_cloud_plan
                 plan_config = copy.deepcopy(config)
                 plan_config.pop('pbgui', None)
                 plans = get_pb9_optimize_cloud_plan(plan_config, *opt.native.options(), cancel_event=opt.native.stop_flag())['data_plans']
@@ -229,7 +229,7 @@ class LoopBackend:
                 shards = select_shards(config, Path(get_market_data_root_dir()), self.root / 'data/coindata')
             files = shards
         except (ValueError, OSError, KeyError) as exc:
-            from logging_helpers import human_log
+            from backend.core.logging_helpers import human_log
             failure = planning_failure(exc, stage) if self.profile.native else None
             human_log(SERVICE, f'Loop data fingerprint unavailable: {type(exc).__name__}', level='WARNING',
                       meta=failure.diagnostic if failure else {})
@@ -306,7 +306,7 @@ class LoopBackend:
         opt, bt = self.profile.api(), self.profile.api("backtest")
         execution = record['settings']['execution']
         if execution == 'vast':
-            from vast_queue import CloudQueue
+            from backend.vast.vast_queue import CloudQueue
             queue = CloudQueue()
             limits = record['settings']['vast']
             active = [row for row in queue.store.list() if row.get('kind') == 'worker'
@@ -401,7 +401,7 @@ class LoopBackend:
                 from backend.loops.pb8_loop_research import execution_check
                 execution_check(config, prepared, overrides)
             if record['settings']['execution'] == 'vast':
-                from vast_jobs import JobStore, digest as file_digest
+                from backend.vast.vast_jobs import JobStore, digest as file_digest
                 cloud = JobStore()
                 existing = next((row for row in cloud.list() if row.get('loop_operation') == job['operation'] and row.get('loop_id') == record['id'] and row.get('loop_owner') == record['owner'] and row.get('loop_runtime', 'v8') == self.profile.version), None)
                 if existing:
@@ -532,8 +532,8 @@ class LoopBackend:
             # A reviewed replacement is bound to one existing rental, including
             # after failure/deletion. Never silently buy another GPU for it.
             return
-        from vast_queue import CloudQueue
-        from vast_pool import select_offer
+        from backend.vast.vast_queue import CloudQueue
+        from backend.vast.vast_pool import select_offer
         queue = CloudQueue()
         settings = record['settings']['vast']
         active = queue.workers()
@@ -564,7 +564,7 @@ class LoopBackend:
             raise ValueError('Invalid native loop job type')
         cloud = backend.get('execution') == 'vast'
         if cloud:
-            from vast_jobs import JobStore, job_id
+            from backend.vast.vast_jobs import JobStore, job_id
             try:
                 job_id(identifier)
                 source = JobStore().read(identifier)
@@ -588,7 +588,7 @@ class LoopBackend:
         opt, bt = self.profile.api(), self.profile.api("backtest")
         backend = job['backend']
         if backend['execution'] == 'vast':
-            from vast_jobs import JobStore
+            from backend.vast.vast_jobs import JobStore
             row = JobStore().read(backend['id'])
             if row.get('loop_id') != record['id'] or row.get('loop_owner') != record['owner'] or row.get('loop_runtime', 'v8') != self.profile.version:
                 raise ValueError('Cloud job ownership mismatch')
@@ -625,7 +625,7 @@ class LoopBackend:
     def _result_origin(self, source):
         """Resolve cloud provenance through the exact persisted job, never a label."""
         opt = self.profile.api()
-        from vast_jobs import JobStore
+        from backend.vast.vast_jobs import JobStore
         from backend.vast.vast_provider import VastError
         directory = opt._resolve_result_path(source['path'])
         marker = directory / '.pbgui_vast.json'
@@ -641,7 +641,7 @@ class LoopBackend:
                 raise ValueError('Optimizer import job identity mismatch')
             return state.get('config_name'), identifier
         except (ValueError, RuntimeError, OSError, VastError) as exc:
-            from logging_helpers import human_log
+            from backend.core.logging_helpers import human_log
             human_log(SERVICE, f'Optimizer import attribution unavailable: {type(exc).__name__}', level='WARNING')
             return None, None
 
@@ -690,7 +690,7 @@ class LoopBackend:
             try:
                 result.extend(self._result_candidates(record, source, job, historical=True))
             except (ValueError, RuntimeError, OSError, HTTPException) as exc:
-                from logging_helpers import human_log
+                from backend.core.logging_helpers import human_log
                 human_log(SERVICE, f'Saved optimizer evidence unavailable: {type(exc).__name__}', level='WARNING')
         return result
 
@@ -706,7 +706,7 @@ class LoopBackend:
             try:
                 artifacts.append((path.name, opt._read_json(path)))
             except (RuntimeError, ValueError, OSError) as exc:
-                from logging_helpers import human_log
+                from backend.core.logging_helpers import human_log
                 human_log(SERVICE, f'Optimizer candidate unavailable: {type(exc).__name__}', level='WARNING')
         native_loaded = len(artifacts)
         coverage = None
@@ -734,7 +734,7 @@ class LoopBackend:
         if self.profile.native:
             configs = opt.native.result_configs([item[1] for item in prepared_artifacts])
             if len(configs) != len(prepared_artifacts):
-                from pb9_config import PB9ConfigError
+                from backend.pb9.pb9_config import PB9ConfigError
                 raise PB9ConfigError('invalid_response')
         else:
             configs = [{key:copy.deepcopy(item[1].get(key,job['config'].get(key))) for key in job['config']}
@@ -892,7 +892,7 @@ class LoopBackend:
             return
         self.poll(record, job)
         if job['backend']['execution'] == 'vast':
-            from vast_jobs import JobStore
+            from backend.vast.vast_jobs import JobStore
             store = JobStore()
             row = store.read(job['backend']['id'])
             if row['status'] == 'ready':
@@ -912,7 +912,7 @@ class LoopBackend:
         """End only this loop's owned cloud rentals after securing job outputs."""
         if record['settings']['execution'] != 'vast':
             return
-        from vast_queue import CloudQueue
+        from backend.vast.vast_queue import CloudQueue
         queue = CloudQueue()
         for worker in queue.workers():
             if worker.get('loop_id') == record['id'] and worker.get('loop_owner') == record['owner']:
@@ -926,7 +926,7 @@ class LoopBackend:
         """Do not declare stop complete before every reserved replacement lease is absent."""
         if not record.get('gpu_replacements'):
             return False
-        from vast_jobs import JobStore
+        from backend.vast.vast_jobs import JobStore
         cloud = JobStore()
         identifiers = {worker for operation in record['gpu_replacements'].values()
                        for worker in (*operation['chain'], operation.get('worker_id')) if worker}
@@ -955,5 +955,5 @@ class LoopBackend:
     def handover_step(self, record):
         """Resume durable rental transfer without starting a new rental."""
         from backend.loops.pb8_loop_handover import advance
-        from vast_queue import CloudQueue
+        from backend.vast.vast_queue import CloudQueue
         return advance(self.store, CloudQueue(), record)

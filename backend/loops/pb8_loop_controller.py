@@ -11,7 +11,7 @@ import time
 import traceback
 import uuid
 
-from logging_helpers import human_log as _log
+from backend.core.logging_helpers import human_log as _log
 from backend.loops.pb8_loop_store import ACTIVE, TERMINAL, LoopStore, LoopDeletionConflict, digest, validate_change, config_changes, apply_optimizer_start, qualified_winner, fresh_optimizer_config, validate_hsl_policy, round_limit, optimizer_execution_evidence
 from backend.loops.pb8_loop_ai import LoopAI, LoopAIRetryScheduled, LoopAIRequestFailed, validate_rubric
 from backend.loops.pb8_loop_evidence import LoopAIPause, BootstrapWithoutAdvice
@@ -706,13 +706,13 @@ class LoopController:
         from backend.loops.pb8_loop_gpu_replacement import open_replacement, GPUReplacement
         replacement = open_replacement(record)
         if replacement and record['status'] not in {'stopping', *TERMINAL}:
-            from vast_queue import CloudQueue
+            from backend.vast.vast_queue import CloudQueue
             await owned_thread(GPUReplacement(self.store, CloudQueue(), self.backend).step, record)
             return
         if (record['status'] == 'running' and record['phase'] == 'optimize'
                 and record['settings'].get('auto_startup_replacement') is True):
             from backend.loops.pb8_loop_startup_watchdog import StartupWatchdog
-            from vast_queue import CloudQueue
+            from backend.vast.vast_queue import CloudQueue
             watchdog = StartupWatchdog(self.store, CloudQueue(), self.backend)
             if await owned_thread(watchdog.tick, record):
                 return
@@ -724,7 +724,7 @@ class LoopController:
                 raise LoopAIPause('round_limit', str(exc)) from exc
         if record.get('rental_extension'):
             from backend.loops.pb8_loop_rental_controls import reconcile_extension
-            from vast_queue import CloudQueue
+            from backend.vast.vast_queue import CloudQueue
             record = await owned_thread(reconcile_extension, self.store, CloudQueue(), record)
         handover = record.get('rental_handover') or {}
         if handover.get('status') == 'collecting':

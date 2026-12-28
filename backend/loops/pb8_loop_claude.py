@@ -209,7 +209,7 @@ async def claude_dialog(ai, record, content, output_tokens, active):
                 feedback += (' Return exactly one valid JSON object. Separate all members with commas; '
                              'use quoted keys and strings, with no comments or arithmetic expressions.')
             else:
-                from ai_chat import AIChatService
+                from backend.ai.ai_chat import AIChatService
                 rejection = {'kind': 'decision_contract', 'error_type': type(exc).__name__,
                              'message': AIChatService._redact_page_evidence(str(exc))[:500]}
             await _retain_rejection(ai, record, call_id, session, text, rejection)

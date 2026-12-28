@@ -7,6 +7,60 @@ import sys
 
 import pytest
 
+from setup.pbgui_legacy_streamlit import is_legacy_streamlit_file
+
+
+_LAUNCHER = b'''#!/usr/bin/env bash
+set -euo pipefail
+
+STREAMLIT_SCRIPT="pbgui.py"
+
+# Function to check if Streamlit is running
+is_streamlit_running() {
+    pgrep -f "streamlit run $STREAMLIT_SCRIPT" > /dev/null 2>&1
+}
+
+# Change directory to where your app is located
+cd "/home/fixture/pbgui"
+
+# Activate the virtual environment
+source "/home/fixture/venv_pbgui/bin/activate"
+
+# Check if Streamlit is already running
+if is_streamlit_running; then
+    echo "[INFO] Streamlit is already running. Skipping start."
+else
+    echo "[INFO] Streamlit is not running. Starting streamlit..."
+    nohup streamlit run "$STREAMLIT_SCRIPT" &
+    echo "[INFO] Streamlit started."
+fi
+'''
+_LOG = (b"\n  \x1b[34mYou can now view your Streamlit app in your browser.\x1b[0m\n\n"
+        b"  Local URL: http://localhost:8501\n")
+
+
+@pytest.mark.parametrize("name,content", [
+    ("start_streamlit.sh", _LAUNCHER),
+    ("streamlit.log", _LOG),
+    ("nohup.out", b"nohup: ignoring input\n" + _LOG),
+])
+def test_streamlit_detection_rejects_unrelated_or_linked_files(tmp_path, name, content):
+    """Recognise generated files but refuse custom content, links and other names."""
+    path = tmp_path / name
+    path.write_bytes(content)
+    assert is_legacy_streamlit_file(path)
+    path.write_bytes(_LAUNCHER + b"echo custom\n" if name.endswith(".sh") else b"unrelated\n" + content)
+    assert not is_legacy_streamlit_file(path)
+    path.unlink()
+    other = tmp_path / "test-req.txt"
+    other.write_bytes(content)
+    assert not is_legacy_streamlit_file(other)
+    path.symlink_to(other)
+    assert not is_legacy_streamlit_file(path)
+    path.unlink()
+    path.hardlink_to(other)
+    assert not is_legacy_streamlit_file(path)
+
 
 @pytest.mark.parametrize("operation", ["update", "switch"])
 def test_checkout_preserves_local_work(tmp_path, operation):
@@ -43,7 +97,9 @@ def test_checkout_preserves_local_work(tmp_path, operation):
         git(repo, "merge", "--ff-only", "refs/remotes/pbgui-selected/main")
     original = git(repo, "rev-parse", "HEAD")
     tasks = Path("setup", f"pbgui_{operation}_checkout.yml").resolve()
-    play = tmp_path / "fixture.yml"
+    play = tmp_path / "playbooks" / "fixture.yml"
+    play.parent.mkdir()
+    (tmp_path / "setup").symlink_to(tasks.parent, target_is_directory=True)
     play.write_text(f"""- hosts: localhost
   connection: local
   gather_facts: false
@@ -85,8 +141,16 @@ def test_checkout_preserves_local_work(tmp_path, operation):
         git(repo, "add", "api-keys.json")
         assert "PBGui update or branch switch blocked" in run()
         git(repo, "restore", "--staged", "api-keys.json")
+    legacy = {"start_streamlit.sh": _LAUNCHER, "streamlit.log": _LOG, "nohup.out": _LOG}
+    for filename, content in legacy.items():
+        (repo / filename).write_bytes(content)
+    if operation == "update":
+        script = repo / "start_streamlit.sh"
+        script.write_bytes(_LAUNCHER + b"echo custom\n")
+        assert "PBGui update or branch switch blocked" in run()
+        script.write_bytes(_LAUNCHER)
     for kind in ("untracked", "modified", "staged"):
-        path = repo / "new" if kind == "untracked" else code
+        path = repo / "test-req.txt" if kind == "untracked" else code
         path.write_text("unsaved")
         if kind == "staged":
             git(repo, "add", "code")
@@ -107,8 +171,9 @@ def test_checkout_preserves_local_work(tmp_path, operation):
     git(repo, "checkout", "-b", "main", original)
     run(success=True)
     assert all(path.read_text() == "fixture" for path in runtime_files)
+    assert all((repo / filename).read_bytes() == content for filename, content in legacy.items())
     if operation == "update":
-        assert not git(repo, "status", "--porcelain")
+        assert set(git(repo, "status", "--porcelain").splitlines()) == {"?? " + name for name in legacy}
         assert git(repo, "check-ignore", "api-keys.json", ".api-keys.json.pbgui-merge.lock",
                    "other/api-keys.json", "other/.api-keys.json.pbgui-merge.lock").splitlines() == [
             path.name for path in runtime_files

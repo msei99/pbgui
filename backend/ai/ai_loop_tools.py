@@ -7,8 +7,8 @@ import os
 from pathlib import Path
 import stat
 
-from file_lock import advisory_file_lock
-from secure_files import ensure_private_directory
+from backend.core.file_lock import advisory_file_lock
+from backend.core.secure_files import ensure_private_directory
 
 SERVICE = 'AIChat'
 LOOP_ACTION = 'save_ai_loop_config'
@@ -72,8 +72,8 @@ class AILoopTools:
         try:
             return operation(*args)
         except (ValueError, FileNotFoundError) as exc:
-            from ai_capabilities import AICapabilityError, SERVICE
-            from logging_helpers import human_log
+            from backend.ai.ai_capabilities import AICapabilityError, SERVICE
+            from backend.core.logging_helpers import human_log
             human_log(SERVICE, f'AI Loop/Vast settings rejected: {type(exc).__name__}', level='WARNING')
             raise AICapabilityError(self.caps._path_free_error(str(exc))) from exc
 
@@ -85,7 +85,7 @@ class AILoopTools:
     def _rental(self):
         """Read only typed non-secret rental preferences from the shared queue."""
         from api.vast import rental_preferences_for
-        from vast_queue import CloudQueue
+        from backend.vast.vast_queue import CloudQueue
         queue = CloudQueue()
         return queue, rental_preferences_for('pb9' if self.profile.native else 'pb8').from_queue(queue.read())
 
@@ -105,7 +105,7 @@ class AILoopTools:
     def _host_checked(operation, *args):
         """Expose safe host-specific failures as structured tool evidence."""
         from backend.vast.vast_provider import VastError
-        from logging_helpers import human_log
+        from backend.core.logging_helpers import human_log
         try:
             return operation(*args)
         except (VastError, OSError, ValueError) as exc:
@@ -186,7 +186,7 @@ class AILoopTools:
 
     def _summaries(self, rows, owner, detailed, history_offset=0, history_limit=5):
         """Resolve owned native cloud IDs off the event loop, using retained metadata."""
-        from vast_jobs import JobStore, job_id
+        from backend.vast.vast_jobs import JobStore, job_id
         from backend.vast.vast_provider import VastError
         summaries = [self._run_summary(row, detailed=detailed) for row in rows]
         if detailed:
@@ -204,7 +204,7 @@ class AILoopTools:
                         if native.get('loop_id') == row['id'] and native.get('loop_owner') == owner:
                             projected['cloud_job_id'] = identifier
                     except VastError:
-                        from logging_helpers import human_log
+                        from backend.core.logging_helpers import human_log
                         human_log(SERVICE, 'Native cloud job identity unavailable', level='WARNING')
         return summaries
 
@@ -213,7 +213,7 @@ class AILoopTools:
         from backend.vast.vast_host_actions import prepare
         if set(args) != {'job_id', 'blocked'}:
             raise ValueError('Specify exactly job_id and blocked')
-        from vast_queue import CloudQueue
+        from backend.vast.vast_queue import CloudQueue
         payload = await self.caps._to_thread_uncancellable(self._host_checked, prepare, CloudQueue(), args['job_id'], args['blocked'])
         if payload.get('status') == 'failed':
             return payload
@@ -225,7 +225,7 @@ class AILoopTools:
     @staticmethod
     def _run_summary(row, detailed=False):
         """Return identifiers and execution state, not configs or runtime paths."""
-        from ai_chat import AIChatService
+        from backend.ai.ai_chat import AIChatService
         def safe(value):
             """Redact persisted error text before it reaches a model."""
             if isinstance(value, (bool, int, float)):
@@ -283,7 +283,7 @@ class AILoopTools:
 
     def _read_log(self, owner, args):
         """Validate both Loop and native ownership before opening a fixed log path."""
-        from ai_chat import AIChatService
+        from backend.ai.ai_chat import AIChatService
         opt, bt = self.profile.api(), self.profile.api("backtest")
         loop_id = self.caps._opaque_id(args.get('loop_id'), 'loop')
         operation = self.caps._opaque_id(args.get('operation'), 'operation')
@@ -295,7 +295,7 @@ class AILoopTools:
             raise ValueError('This Loop operation has no native job/log yet')
         backend = job['backend']
         if backend.get('execution') == 'vast':
-            from vast_jobs import JobStore
+            from backend.vast.vast_jobs import JobStore
             store = JobStore()
             native = store.read(self.caps._opaque_id(backend.get('id'), 'cloud job'))
             root = store.directory(backend['id'])
@@ -335,8 +335,8 @@ class AILoopTools:
         preferences = await self.caps._to_thread_uncancellable(chat.get_preferences, owner)
         selection = preferences.get('selection')
         if not selection:
-            from ai_chat import AIChatError
-            from ai_capabilities import AICapabilityError
+            from backend.ai.ai_chat import AIChatError
+            from backend.ai.ai_capabilities import AICapabilityError
             try:
                 conversation = await chat.get_conversation(owner, conversation_id)
             except AIChatError as exc:
@@ -375,7 +375,7 @@ class AILoopTools:
         import uuid
         from backend.loops.pb8_loop_gpu_replacement import review
         from backend.vast.vast_provider import VastError
-        from ai_capabilities import AICapabilityError
+        from backend.ai.ai_capabilities import AICapabilityError
         if set(args) != {'loop_id', 'worker_id'}:
             raise AICapabilityError('Choose exactly loop_id and worker_id for GPU replacement')
         loop_id = self.caps._opaque_id(args['loop_id'], 'loop')
@@ -384,7 +384,7 @@ class AILoopTools:
         try:
             preview = await self.caps._to_thread_uncancellable(review, self._rental()[0], row, worker_id)
         except VastError as exc:
-            from logging_helpers import human_log
+            from backend.core.logging_helpers import human_log
             human_log('PB8Loop', 'AI GPU replacement review rejected', level='WARNING')
             raise AICapabilityError(str(exc)) from exc
         payload = {'loop_id': loop_id, 'worker_id': worker_id, 'expected_generation': row['control_generation'],
@@ -399,7 +399,7 @@ class AILoopTools:
     async def execute_gpu_replacement(self, proposal):
         """The proposal's persistent identity makes execution/approval replay idempotent."""
         from backend.vast.vast_provider import VastError
-        from ai_capabilities import AICapabilityError
+        from backend.ai.ai_capabilities import AICapabilityError
         runtime = self._runtime()
         data = dict(proposal.config)
         data.pop('loop_runtime', None)
@@ -407,7 +407,7 @@ class AILoopTools:
         try:
             await runtime._replace_loop_gpu_owned(proposal.owner, loop_id, runtime.LoopGPUReplacement(**data))
         except VastError as exc:
-            from logging_helpers import human_log
+            from backend.core.logging_helpers import human_log
             human_log('PB8Loop', 'Approved GPU replacement rejected', level='WARNING')
             raise AICapabilityError(str(exc)) from exc
         return {'action': GPU_ACTION, 'status': 'executed', 'loop_id': loop_id,
@@ -415,7 +415,7 @@ class AILoopTools:
 
     def retained_gpu_replacement(self, payload):
         """Recover approval acknowledgement from committed intent without repeating an action."""
-        from ai_capabilities import AICapabilityError
+        from backend.ai.ai_capabilities import AICapabilityError
         data = payload.get('config') or {}
         owner = self.caps._opaque_id(payload.get('owner'), 'owner')
         loop_id = self.caps._opaque_id(data.get('loop_id'), 'loop')
@@ -556,8 +556,8 @@ class AILoopTools:
             result["version"] = self.profile.version
             return result
         except (ValueError, FileNotFoundError) as exc:
-            from ai_capabilities import AICapabilityError, SERVICE
-            from logging_helpers import human_log
+            from backend.ai.ai_capabilities import AICapabilityError, SERVICE
+            from backend.core.logging_helpers import human_log
             human_log(SERVICE, f'Approved Loop run rejected: {type(exc).__name__}', level='WARNING')
             raise AICapabilityError(self.caps._path_free_error(str(exc))) from exc
 
@@ -702,8 +702,8 @@ class AILoopTools:
     async def _request(self, owner, conversation_id):
         """Bind tools to authenticated user text instead of an assistant's paraphrase."""
         from backend.ai.ai_loop_request import current_request
-        from ai_chat import AIChatError
-        from ai_capabilities import AICapabilityError
+        from backend.ai.ai_chat import AIChatError
+        from backend.ai.ai_capabilities import AICapabilityError
         try:
             conversation = await self._runtime().get_ai_chat_service().get_conversation(owner, conversation_id)
         except AIChatError as exc:
@@ -846,7 +846,7 @@ class AILoopTools:
         payload = proposal.config
         if proposal.action == HOST_ACTION:
             from backend.vast.vast_host_actions import execute
-            from vast_queue import CloudQueue
+            from backend.vast.vast_queue import CloudQueue
             return execute(CloudQueue(), proposal)
         if proposal.action == LOOP_ACTION:
             runtime = self._runtime()
@@ -865,7 +865,7 @@ class AILoopTools:
         if proposal.action != VAST_ACTION:
             raise ValueError('Unsupported Loop action')
         from api.vast import _apply_gpu_preferences
-        from vast_queue import CloudQueue
+        from backend.vast.vast_queue import CloudQueue
         queue = CloudQueue()
         ensure_private_directory(queue.root)
         with advisory_file_lock(queue.root / '.queue-lock'):

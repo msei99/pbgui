@@ -5,12 +5,12 @@ from pathlib import Path
 
 import pytest
 
-from ai_capabilities import AICapabilityError, AICapabilityService
-import ai_vast_optimizer as capability
+from backend.ai.ai_capabilities import AICapabilityError, AICapabilityService
+from backend.ai import ai_vast_optimizer as capability
 from api.vast import RentalPreferences
 from backend.vast.vast_credentials import VastCredentialStore
-from vast_jobs import JobStore, native_job_config
-from vast_queue import CloudQueue
+from backend.vast.vast_jobs import JobStore, native_job_config
+from backend.vast.vast_queue import CloudQueue
 
 
 @pytest.fixture
@@ -18,7 +18,7 @@ def cloud(tmp_path, monkeypatch, request):
     """Use native durable proposals and job state with inert preparation/provider boundaries."""
     from api import optimize_v8
     version = getattr(request, 'param', 'v8')
-    import vast_pool
+    from backend.vast import vast_pool
     from vast_direction_fixtures import direction_config
     service = AICapabilityService(tmp_path / 'ai')
     queue = CloudQueue(JobStore(tmp_path / 'vast'))
@@ -42,7 +42,7 @@ def cloud(tmp_path, monkeypatch, request):
     monkeypatch.setattr(service, '_validate_pb8_config', lambda name, config: copy.deepcopy(config))
     monkeypatch.setattr(optimize_v8, '_results_root', lambda: tmp_path / 'results')
     if version == 'v9':
-        import vast_pb9
+        from backend.vast import vast_pb9
         monkeypatch.setattr(vast_pb9, 'validate', lambda *args, **kwargs: [])
         monkeypatch.setattr(service, '_current_pb8_bundle', lambda *_: pytest.fail('PB8 source used for PB9'))
         monkeypatch.setattr(service, '_current_optimizer_bundle', lambda selected, name: (
@@ -66,7 +66,7 @@ def cloud(tmp_path, monkeypatch, request):
 
     def start(offer, hours, budget, idle_seconds, *, job_authorization):
         """Reserve one inert worker so process-recovery replay can be tested."""
-        from vast_queue import single_job_worker_id
+        from backend.vast.vast_queue import single_job_worker_id
         assert idle_seconds == 0
         calls.append(('rent', hours, budget, copy.deepcopy(job_authorization)))
         worker = {'id': single_job_worker_id(job_authorization['id']), 'kind': 'worker',
@@ -141,7 +141,7 @@ def test_normal_vast_run_approval_and_recovery_are_scoped_and_idempotent(cloud, 
 def test_busy_capacity_preview_approval_and_tools_report_durable_wait(cloud):
     """The real AI approval journal accepts DD40 while DD30/DD35 occupy both slots."""
     from test_vast_pool import add_row
-    from vast_pool import pool_step
+    from backend.vast.vast_pool import pool_step
     service, queue, current, calls = cloud
     version = 'v9' if str(current['source'].get('config_version', '')).startswith('v9.') else 'v8'
     dd30, dd35 = add_row(queue, 1, worker=True), add_row(queue, 2, worker=True)
@@ -182,8 +182,8 @@ def test_busy_capacity_preview_approval_and_tools_report_durable_wait(cloud):
 def legacy_prepared_job(cloud):
     """Create an isolated older failed approval and its still-unpaid frozen input."""
     import uuid
-    from vast_jobs import IMAGE, REVISION, write_json
-    from secure_files import ensure_private_directory
+    from backend.vast.vast_jobs import IMAGE, REVISION, write_json
+    from backend.core.secure_files import ensure_private_directory
     service, queue, current, calls = cloud
     old = 'e' * 32
     identifier = uuid.uuid5(uuid.NAMESPACE_URL, 'pbgui-vast-input:' + old).hex
@@ -241,10 +241,10 @@ def test_cloud_listing_finds_full_id_and_explains_failed_legacy_approval_without
 def test_new_approval_reuses_exact_legacy_job_and_waits_without_duplicate_preparation(cloud):
     """A failed old DD40 needs new consent, while its prepared input remains the same job."""
     from test_vast_pool import add_row
-    from vast_pool import pool_step
+    from backend.vast.vast_pool import pool_step
     service, queue, _, calls = cloud
     identifier = legacy_prepared_job(cloud)
-    from vast_queue import single_job_worker_id
+    from backend.vast.vast_queue import single_job_worker_id
     old_authorization = queue.store.read(identifier)['rental_authorization_id']
     old_reservation = single_job_worker_id(old_authorization)
     queue.store.publish({'id': old_reservation, 'kind': 'worker', 'status': 'ready', 'rental_state': 'none'},
@@ -316,7 +316,7 @@ def test_two_reviews_for_same_legacy_input_cannot_authorize_two_starts(cloud):
 @pytest.mark.parametrize('changed', ['input', 'authorization', 'stop', 'lease', 'source'])
 def test_reuse_approval_rejects_changed_prepared_input_or_ownership(cloud, changed):
     """No new authority is persisted when the exact reviewed existing input changes."""
-    from vast_jobs import write_json
+    from backend.vast.vast_jobs import write_json
     service, queue, current, calls = cloud
     identifier = legacy_prepared_job(cloud)
 
@@ -508,7 +508,7 @@ def test_changed_review_inputs_never_prepare_or_rent(cloud, changed):
         with pytest.raises(AICapabilityError, match='changed after review'):
             await service.approve('a' * 32, proposal.id, proposal.payload_digest, 'b' * 32)
         assert calls == [] and queue.store.list() == []
-        from ai_capabilities import restart_block_reason
+        from backend.ai.ai_capabilities import restart_block_reason
         assert restart_block_reason(service.root) == ''
         await service.shutdown()
 
@@ -564,7 +564,7 @@ def test_preparation_operation_replay_keeps_one_input_and_checks_identity(tmp_pa
 def test_twenty_million_iterations_pass_real_cloud_validation_without_local_gpu():
     """The normal request must survive both public validation and native export."""
     from api.vast import PrepareJobRequest
-    from vast_config_validation import validate_cloud_config
+    from backend.vast.vast_config_validation import validate_cloud_config
     from vast_direction_fixtures import direction_config
     from backend.vast.vast_provider import VastError
     source = direction_config()
@@ -582,7 +582,7 @@ def test_twenty_million_iterations_pass_real_cloud_validation_without_local_gpu(
 def test_failed_local_action_retires_only_with_no_launch_evidence(cloud, tmp_path, monkeypatch, evidence):
     """A prelaunch failure may unblock restart; uncertain or started work must remain recoverable."""
     from contextlib import nullcontext
-    from ai_capabilities import ActionProposal, restart_block_reason
+    from backend.ai.ai_capabilities import ActionProposal, restart_block_reason
     from api import optimize_v8
     service, queue, current, calls = cloud
     proposal = ActionProposal(id='e' * 32, owner='a' * 32, conversation_id='b' * 32,
@@ -690,7 +690,7 @@ def rotating(cloud, monkeypatch, tmp_path):
     """Use native project stores with no external runtime, credentials, rental or market reads."""
     from api import backtest_v9 as bt
     from api.optimize_v9 import engine
-    from vast_jobs import write_json
+    from backend.vast.vast_jobs import write_json
     service, queue, current, calls = cloud
     monkeypatch.setattr(bt, '_runtime', lambda *_: ({'commit': 'test-commit'}, {}))
     monkeypatch.setattr(bt, '_queue_settings', lambda: {'autostart': True})
@@ -726,10 +726,10 @@ async def _rotation(service, **kwargs):
 def test_rotating_approval_and_comparison(rotating, tmp_path):
     """Exercise a full approval through five independent jobs, restart and local exchange checks."""
     from datetime import date, timedelta
-    import ai_pb9_holdouts as experiment
-    import ai_job_followups as followups
+    from backend.ai import ai_pb9_holdouts as experiment
+    from backend.ai import ai_job_followups as followups
     from api import backtest_v9 as bt
-    from vast_jobs import write_json
+    from backend.vast.vast_jobs import write_json
     service, queue, current, calls = rotating
     prior = copy.deepcopy(current['source'])
 
@@ -833,7 +833,7 @@ def test_rotation_guards(rotating):
 @pytest.mark.parametrize('cloud', ['v9'], indirect=True)
 def test_rotation_interrupted_submission(rotating, monkeypatch):
     """A partial dispatch names the uncertain job and does not continue or create a new watch."""
-    import ai_job_followups
+    from backend.ai import ai_job_followups
     from backend.vast import vast_single_job
     from backend.vast.vast_provider import VastError
     service, queue, _, calls = rotating
@@ -891,8 +891,8 @@ def test_rotation_freeze_fails_before_spending(rotating, monkeypatch):
 @pytest.mark.parametrize('cloud', ['v9'], indirect=True)
 def test_rotation_stops_without_final_results(rotating, monkeypatch):
     """Failed, partial and foreign imports are never ranked or submitted locally."""
-    import ai_job_followups
-    import ai_pb9_holdouts as experiment
+    from backend.ai import ai_job_followups
+    from backend.ai import ai_pb9_holdouts as experiment
     from api import backtest_v9 as bt
     service, queue, _, _ = rotating
     monkeypatch.setattr(bt, '_enqueue', lambda *_: pytest.fail('Unexpected local job'))
@@ -919,7 +919,7 @@ def test_rotation_resume_after_approval_before_watch(rotating, tmp_path):
     """Startup restores the original monitor if the approval response never reached the chat."""
     from types import SimpleNamespace
     from unittest.mock import AsyncMock
-    import ai_job_followups as jobs
+    from backend.ai import ai_job_followups as jobs
     service, _, _, calls = rotating
 
     async def scenario():

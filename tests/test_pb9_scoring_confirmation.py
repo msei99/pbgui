@@ -216,7 +216,7 @@ def test_vast_requires_new_explicit_budget_and_keeps_source_cap(confirmation_env
     body=LoopConfirm(operations=[op],hours=2)
     with pytest.raises(ValueError,match='separate total rental budget'):
         prepare(env.controller,parent['owner'],parent['id'],body)
-    monkeypatch.setattr('vast_queue.CloudQueue',lambda:SimpleNamespace(read=lambda:{'gpu_preferences':{'hours':16}}))
+    monkeypatch.setattr('backend.vast.vast_queue.CloudQueue',lambda:SimpleNamespace(read=lambda:{'gpu_preferences':{'hours':16}}))
     prepared=prepare(env.controller,parent['owner'],parent['id'],body.model_copy(update={'total_rental_budget_usd':1}))
     assert prepared['preview']['settings']['max_total_rental_budget_usd']==1
     assert env.controller.store.read(parent['owner'],parent['id'])['settings']['max_total_rental_budget_usd']==5
@@ -224,7 +224,7 @@ def test_vast_requires_new_explicit_budget_and_keeps_source_cap(confirmation_env
 
 def test_internal_ai_preview_proposal_and_approval_queue_only(confirmation_env,tmp_path,monkeypatch):
     """The real owned capability/approval service uses the same confirmation contract."""
-    from ai_capabilities import AICapabilityService
+    from backend.ai.ai_capabilities import AICapabilityService
     from api import loop_optimizer_v9
     env,parent=confirmation_env
     service=AICapabilityService(tmp_path/'ai')

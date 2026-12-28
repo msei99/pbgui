@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
-import pb8_exchange_bridge
+from backend.pb8 import pb8_exchange_bridge
 
 
 def _user(exchange: str = "weex") -> SimpleNamespace:

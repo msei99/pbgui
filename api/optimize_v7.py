@@ -51,9 +51,9 @@ from api.pb7_ohlcv_tools import (
     start_ohlcv_preload_job,
     stop_ohlcv_preload_job,
 )
-from logging_helpers import human_log as _log
+from backend.core.logging_helpers import human_log as _log
 from backend.optimize.optimize_autostart import claim_autostart, publish_autostart_process, release_autostart
-from pb7_config import load_pb7_config, prepare_pb7_config_dict, save_pb7_config
+from backend.pb7.pb7_config import load_pb7_config, prepare_pb7_config_dict, save_pb7_config
 from pbgui_purefunc import PBGDIR, load_ini_section, pb7_suite_preflight_errors, pb7dir, pb7venv, save_ini_section
 
 SERVICE = "OptimizeQueueAPI"
@@ -1913,7 +1913,7 @@ def _launch_pareto_dash_session(session_id: str, result_dir: Path, pathname_pref
     data_root.mkdir(parents=True, exist_ok=False)
     log_path.parent.mkdir(parents=True, exist_ok=True)
 
-    from logging_helpers import rotate_managed_log_before_open
+    from backend.core.logging_helpers import rotate_managed_log_before_open
     with _pareto_dash_lock:
         active_log_owner = any(
             session.get("process") is not None and session["process"].poll() is None
@@ -2495,7 +2495,7 @@ class OptimizeWorker:
 
         env = os.environ.copy()
         env["PATH"] = os.path.dirname(pb7venv()) + os.pathsep + env.get("PATH", "")
-        from logging_helpers import rotate_managed_log_before_open
+        from backend.core.logging_helpers import rotate_managed_log_before_open
 
         rotate_managed_log_before_open(log_path, "optimizes")
         log_file = open(log_path, "w", encoding="utf-8")

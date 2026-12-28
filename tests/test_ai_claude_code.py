@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from ai_claude_code import ClaudeCodeError, ClaudeRuntime
+from backend.ai.ai_claude_code import ClaudeCodeError, ClaudeRuntime
 
 
 @pytest.mark.parametrize('version, supported', [
@@ -16,7 +16,7 @@ from ai_claude_code import ClaudeCodeError, ClaudeRuntime
 ])
 def test_sdk_minimum(monkeypatch, version, supported):
     """Accept newer installed releases and reject old or malformed versions."""
-    monkeypatch.setattr('ai_claude_code.importlib.metadata.version', lambda package: version)
+    monkeypatch.setattr('backend.ai.ai_claude_code.importlib.metadata.version', lambda package: version)
     monkeypatch.setattr(ClaudeRuntime, 'executable', staticmethod(lambda: Path(sys.executable)))
     assert ClaudeRuntime.available() is supported
 
@@ -108,7 +108,7 @@ def test_status_allowlists_metadata_and_rejects_api_billing(tmp_path, monkeypatc
         runtime = ClaudeRuntime(tmp_path / 'claude')
         runtime.profile('a'*32)
         monkeypatch.setattr(runtime, 'available', lambda: True)
-        monkeypatch.setattr('ai_claude_code.ClaudeRuntime.available', lambda: True)
+        monkeypatch.setattr('backend.ai.ai_claude_code.ClaudeRuntime.available', lambda: True)
         native = AsyncMock(return_value=(0,json.dumps({'loggedIn':True,'authMethod':'api_key','apiKey':'fixture-secret'}).encode()))
         monkeypatch.setattr(runtime, '_native', native)
         result = await runtime.status('a'*32)
@@ -238,15 +238,15 @@ else: print(json.dumps({'type':'result','result':'Completed'}),flush=True)
 
 def test_claude_uses_existing_dispatcher_without_approval_bypass(tmp_path,monkeypatch):
     """Tools and clarification gates remain owned by PBGui, not by the SDK host."""
-    from ai_chat import AIChatService,AIChatError
-    from ai_capabilities import AICapabilityService
+    from backend.ai.ai_chat import AIChatService,AIChatError
+    from backend.ai.ai_capabilities import AICapabilityService
     async def scenario():
         caps=AICapabilityService(tmp_path/'capabilities')
-        monkeypatch.setattr('ai_chat.get_ai_capability_service',lambda:caps)
+        monkeypatch.setattr('backend.ai.ai_chat.get_ai_capability_service',lambda:caps)
         service=AIChatService(tmp_path/'ai')
         owner='a'*32
         conv=await service._conversation(owner,'claude-code','claude-fixture',None)
-        from ai_strategy_advisor import chat_model
+        from backend.ai.ai_strategy_advisor import chat_model
 
         async def bound_dispatch(*args):
             """Only the authenticated Claude handler supplies the study model."""
@@ -297,13 +297,13 @@ def test_claude_uses_existing_dispatcher_without_approval_bypass(tmp_path,monkey
 @pytest.mark.parametrize("repeat_plan", [False, True])
 def test_claude_choice_plan_survives_reload_once(tmp_path, monkeypatch, repeat_plan):
     """Keep the plan with its choices even when Claude finishes with a short acknowledgement."""
-    from ai_chat import AIChatService
-    from ai_capabilities import AICapabilityService
+    from backend.ai.ai_chat import AIChatService
+    from backend.ai.ai_capabilities import AICapabilityService
 
     async def scenario():
         """Exercise the real detached turn and conversation storage offline."""
         caps = AICapabilityService(tmp_path / "capabilities")
-        monkeypatch.setattr("ai_chat.get_ai_capability_service", lambda: caps)
+        monkeypatch.setattr("backend.ai.ai_chat.get_ai_capability_service", lambda: caps)
         service = AIChatService(tmp_path / "ai")
         owner = "a" * 32
         monkeypatch.setattr(service.claude, "models", AsyncMock(return_value=[
@@ -347,11 +347,11 @@ def test_claude_choice_plan_survives_reload_once(tmp_path, monkeypatch, repeat_p
 
 def test_claude_detached_turn_stream_stop_and_persistent_history(tmp_path,monkeypatch):
     """Claude uses the real shared turn lifecycle, including cancelled partial replies."""
-    from ai_chat import AIChatService
-    from ai_capabilities import AICapabilityService
+    from backend.ai.ai_chat import AIChatService
+    from backend.ai.ai_capabilities import AICapabilityService
     async def scenario():
         caps=AICapabilityService(tmp_path/'capabilities')
-        monkeypatch.setattr('ai_chat.get_ai_capability_service',lambda:caps)
+        monkeypatch.setattr('backend.ai.ai_chat.get_ai_capability_service',lambda:caps)
         service=AIChatService(tmp_path/'ai')
         owner='a'*32
         monkeypatch.setattr(service.claude,'models',AsyncMock(return_value=[{'id':'claude-fixture','tools':True}]))
@@ -435,8 +435,8 @@ def test_claude_chat_activity_deadlines_and_cleanup(tmp_path, monkeypatch, case)
     async def scenario():
         """Drive the real bridge with synthetic protocol events and no provider access."""
         runtime = ClaudeRuntime(tmp_path / 'claude')
-        monkeypatch.setattr('ai_claude_code.CHAT_IDLE_TIMEOUT', .2)
-        monkeypatch.setattr('ai_claude_code.CHAT_TOTAL_TIMEOUT', .65 if case != 'total' else .25)
+        monkeypatch.setattr('backend.ai.ai_claude_code.CHAT_IDLE_TIMEOUT', .2)
+        monkeypatch.setattr('backend.ai.ai_claude_code.CHAT_TOTAL_TIMEOUT', .65 if case != 'total' else .25)
         reader = asyncio.StreamReader()
         stderr = asyncio.StreamReader()
         stderr.feed_eof()

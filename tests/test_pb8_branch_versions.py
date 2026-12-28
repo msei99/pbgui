@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from pbgui_purefunc import list_remote_git_branch_heads
-import vps_manager_service
+from backend.vps import vps_manager_service
 
 
 def _git(*args: str, cwd: Path, env: dict[str, str] | None = None) -> None:

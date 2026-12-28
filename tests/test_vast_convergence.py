@@ -52,7 +52,7 @@ def test_missing_invalid_or_unsupported_front_never_stops(points):
 def test_observer_persists_stop_and_ignores_infeasible_points(tmp_path, monkeypatch):
     """A verified feasible front drives the owned job stop and survives recreation."""
     import json
-    from vast_jobs import JobStore, write_json
+    from backend.vast.vast_jobs import JobStore, write_json
     from backend.vast.vast_convergence import observe
     monkeypatch.setattr('backend.vast.vast_convergence._log', lambda *args, **kwargs: None)
     store = JobStore(tmp_path)
@@ -75,7 +75,7 @@ def test_observer_persists_stop_and_ignores_infeasible_points(tmp_path, monkeypa
 
 def test_live_points_continue_stagnation_after_full_backup_limit(tmp_path, monkeypatch):
     """A lightweight worker front can stop a run after archive backups are capped."""
-    from vast_jobs import JobStore, write_json
+    from backend.vast.vast_jobs import JobStore, write_json
     from backend.vast.vast_convergence import observe_points
     monkeypatch.setattr('backend.vast.vast_convergence._log', lambda *args, **kwargs: None)
     store = JobStore(tmp_path)
@@ -117,7 +117,7 @@ def test_three_axis_volume_matches_independent_cell_union(seed):
 def test_large_front_tracks_and_stops_without_size_cutoff(tmp_path, monkeypatch):
     """A valid 1,501-file snapshot is tracked and stops after unchanged patience."""
     import json
-    from vast_jobs import JobStore, write_json
+    from backend.vast.vast_jobs import JobStore, write_json
     from backend.vast.vast_convergence import observe
     monkeypatch.setattr('backend.vast.vast_convergence._log', lambda *args, **kwargs: None)
     store = JobStore(tmp_path)

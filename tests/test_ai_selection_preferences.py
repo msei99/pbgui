@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi import HTTPException
 
-from ai_chat import AIChatService, AIChatError
+from backend.ai.ai_chat import AIChatService, AIChatError
 from api import ai as ai_api
 
 

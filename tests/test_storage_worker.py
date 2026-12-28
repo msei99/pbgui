@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from backend.services import storage_registry as registry
-import storage_worker
+from backend.services import storage_worker
 
 DAY = 86400
 

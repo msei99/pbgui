@@ -16,7 +16,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException
 
 from api.auth import SessionToken, require_auth
-from file_lock import advisory_file_lock
+from backend.core.file_lock import advisory_file_lock
 
 import re
 
@@ -70,7 +70,7 @@ def list_users(
     session: SessionToken = Depends(require_auth),
 ) -> dict[str, list[str]]:
     """Return the sorted list of available user names."""
-    from User import Users
+    from backend.credentials.User import Users
     u = Users()
     u.load()
     names = sorted(u.list(), key=str.lower)

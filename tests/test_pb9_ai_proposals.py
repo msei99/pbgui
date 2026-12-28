@@ -9,8 +9,8 @@ from types import SimpleNamespace
 import pytest
 from unittest.mock import AsyncMock
 
-from ai_capabilities import AICapabilityService, AICapabilityError
-from secure_files import atomic_write_private_text
+from backend.ai.ai_capabilities import AICapabilityService, AICapabilityError
+from backend.core.secure_files import atomic_write_private_text
 
 OWNER = 'b' * 32
 CID = 'c' * 32
@@ -61,7 +61,7 @@ def test_native_approved_save_continues_only_unrestricted_chat(environment, monk
 @pytest.fixture
 def environment(tmp_path, monkeypatch):
     """Keep sources, durable proposals and writes strictly in temporary storage."""
-    import ai_capabilities
+    from backend.ai import ai_capabilities
     monkeypatch.setattr(ai_capabilities, 'PBGDIR', str(tmp_path))
     caps = AICapabilityService(tmp_path / 'ai')
     config = json.loads((Path(__file__).parent / 'fixtures/pb9_optimize_metadata.json').read_text())['template']
@@ -249,7 +249,7 @@ def test_native_save_does_not_turn_trusted_creation_into_research_only(environme
         """No provider call, rental, queue entry or trading process is created."""
         calls.append(args['version'])
         return {'status': 'awaiting_approval'}
-    monkeypatch.setattr('ai_vast_optimizer.propose', cloud_review)
+    monkeypatch.setattr('backend.ai.ai_vast_optimizer.propose', cloud_review)
     async def run():
         receipt = await caps.dispatch(OWNER, CID, 'propose_pb9_optimizer_config',
             {'name': 'new', 'config': caps._sanitize_config(config)})

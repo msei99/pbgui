@@ -3,7 +3,7 @@ name: PBGui GitHub Telegram Bot
 on:
   push:
     branches:
-      - '**'
+      - main
   workflow_dispatch:
     inputs:
       version:

@@ -119,7 +119,7 @@ def test_opencode_finishes_in_same_dialog_after_optional_notice(record, protocol
 @pytest.mark.parametrize('compact', [False, True])
 def test_native_codex_commits_decision_after_budget_notice_without_restarting_dialog(record, tmp_path, monkeypatch, compact):
     """The real Codex stream/tool bridge finishes selection rather than pausing the Loop."""
-    import ai_chat
+    from backend.ai import ai_chat
     from tests.test_pb8_loop_gpt_timeout import native_ai, stop_feeders
     store, row = record
     notices = []

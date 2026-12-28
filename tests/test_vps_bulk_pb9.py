@@ -8,9 +8,9 @@ import pytest
 import yaml
 from jinja2 import Environment, StrictUndefined
 
-import vps_manager_core
-import vps_manager_service as service_mod
-from vps_manager_service import VPSManagerService
+from backend.vps import vps_manager_core
+from backend.vps import vps_manager_service as service_mod
+from backend.vps.vps_manager_service import VPSManagerService
 
 COMMANDS = ('vps-update-runtime', 'vps-update-pbgui-runtime')
 

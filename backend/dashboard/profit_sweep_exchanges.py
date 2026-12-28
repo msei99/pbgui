@@ -1022,7 +1022,7 @@ def _owned_client(user: Any, exchange: str, timeout_s: float) -> tuple[Any, Any]
 
     factory = Exchange
     if factory is None:
-        from Exchange import Exchange as factory
+        from backend.market.Exchange import Exchange as factory
 
     owner = factory(exchange, user)
     try:

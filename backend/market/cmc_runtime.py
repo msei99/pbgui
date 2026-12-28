@@ -8,8 +8,8 @@ from typing import Any, Mapping
 
 from backend.market.cmc_leases import CmcLeaseAuthority, CmcLeaseProvider, ClusterMailbox
 from backend.market.cmc_pool import CmcPoolClient
-from credential_rolling_bootstrap import bootstrap_local_legacy_credentials
-from credential_store import CredentialStore
+from backend.credentials.credential_rolling_bootstrap import bootstrap_local_legacy_credentials
+from backend.credentials.credential_store import CredentialStore
 from master.cluster_state import default_cluster_root, read_local_identity, read_materialized_state
 
 

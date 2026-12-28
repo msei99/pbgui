@@ -25,7 +25,7 @@ from datetime import datetime
 
 import pytest
 from backend.market.cmc_pool import CmcPoolClient
-from credential_store import CredentialStore
+from backend.credentials.credential_store import CredentialStore
 
 # Import real PBCoinData module directly (bypassing mock in tests/)
 # This is needed because the test validates actual normalization and CMC matching
@@ -35,7 +35,7 @@ PBCoinData = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(PBCoinData)
 
 # Import Exchange for market data
-exchange_path = Path(__file__).parent.parent.parent / "Exchange.py"
+exchange_path = Path(__file__).parent.parent.parent / "backend/market/Exchange.py"
 spec_exchange = importlib.util.spec_from_file_location("Exchange_real", exchange_path)
 Exchange_module = importlib.util.module_from_spec(spec_exchange)
 spec_exchange.loader.exec_module(Exchange_module)

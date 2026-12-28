@@ -197,8 +197,8 @@ def test_old_template_flags_cannot_disable_reports(tmp_path, enabled):
 
 def test_save_proposal_uses_owned_persisted_request_and_explicit_contract(tmp_path, monkeypatch):
     """Approval payloads preserve the dates and reject substituted generation or stale chats."""
-    import ai_capabilities
-    from ai_capabilities import AICapabilityService, AICapabilityError
+    from backend.ai import ai_capabilities
+    from backend.ai.ai_capabilities import AICapabilityService, AICapabilityError
     value = plan()
     req = request(value)
     directory = tmp_path/'conversations'/OWNER
@@ -249,7 +249,7 @@ def test_save_proposal_uses_owned_persisted_request_and_explicit_contract(tmp_pa
 def test_saved_loop_definition_preserves_plan_and_rejects_changed_source(environment, monkeypatch, followup):
     """Exercise the native reviewed definition save, without queueing or starting jobs."""
     from api import loop_optimizer_v8 as runtime, optimize_v8
-    from ai_capabilities import AICapabilityError
+    from backend.ai.ai_capabilities import AICapabilityError
     service, store, _, _ = environment
     value = plan()
     messages = [{'role':'user','content':request(value)['text']}]

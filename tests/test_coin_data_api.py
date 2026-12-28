@@ -24,7 +24,7 @@ import api.services as services_api
 def test_state_get_preserves_migrated_files_with_real_coindata(monkeypatch, tmp_path: Path) -> None:
     """Eight HTTP reads use real construction/bootstrap without republishing either file."""
     from backend.market import cmc_runtime
-    import credential_rolling_bootstrap as rolling
+    from backend.credentials import credential_rolling_bootstrap as rolling
     import pbgui_purefunc
 
     # conftest deliberately imports a fallback PBCoinData; load production code

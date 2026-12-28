@@ -18,7 +18,7 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
-from file_lock import advisory_file_lock
+from backend.core.file_lock import advisory_file_lock
 from master.cluster_state import default_cluster_root, ensure_local_identity, read_local_identity
 from pbgui_purefunc import PBGDIR, load_ini_snapshot
 

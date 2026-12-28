@@ -11,9 +11,9 @@ from typing import Literal
 import aiohttp
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
-from ai_chat import AIChatError, CodexRuntime
-from support_debug_crypto import decoded_screenshots
-from secure_files import atomic_write_private_bytes
+from backend.ai.ai_chat import AIChatError, CodexRuntime
+from backend.support.support_debug_crypto import decoded_screenshots
+from backend.core.secure_files import atomic_write_private_bytes
 
 SERVICE = 'SupportIssueAI'
 TIMEOUT = 120
@@ -81,7 +81,7 @@ def image_url(image):
 
 async def opencode_image_draft(session, chat, record, metadata, key, content, images, instructions=INSTRUCTIONS):
     """Send actual image blocks through the selected native protocol, with no tool catalog."""
-    from ai_chat import AIChatService, _OPENCODE_PROVIDERS
+    from backend.ai.ai_chat import AIChatService, _OPENCODE_PROVIDERS
     from backend.ai.ai_research_opencode import _post
     protocol = metadata.get('protocol')
     text = json.dumps(content, ensure_ascii=False)

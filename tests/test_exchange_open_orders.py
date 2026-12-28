@@ -6,7 +6,7 @@ from unittest.mock import Mock
 import ccxt
 import pytest
 
-from Exchange import Exchange
+from backend.market.Exchange import Exchange
 from api import dashboard
 from backend.market import exchange_open_orders as reader
 

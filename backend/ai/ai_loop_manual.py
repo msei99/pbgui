@@ -4,8 +4,8 @@ from __future__ import annotations
 import hashlib
 from pathlib import Path
 
-from logging_helpers import human_log as _log
-from secure_files import read_regular_file_nofollow
+from backend.core.logging_helpers import human_log as _log
+from backend.core.secure_files import read_regular_file_nofollow
 
 SERVICE = 'AILoopManual'
 MAX_DOCUMENT_BYTES = 512 * 1024

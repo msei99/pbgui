@@ -7,8 +7,8 @@ import shlex
 import time
 from pathlib import Path
 
-from logging_helpers import human_log as _log
-from secure_files import atomic_write_private_text, ensure_private_directory
+from backend.core.logging_helpers import human_log as _log
+from backend.core.secure_files import atomic_write_private_text, ensure_private_directory
 from backend.vast.vast_provider import VastError
 
 SERVICE = 'VastRunner'
@@ -213,7 +213,7 @@ def gpu_summary(row, metrics):
 
 def capture_legacy_gpu_sample(store, row):
     """Include snapshots from already running supervisors without restarting them."""
-    from file_lock import advisory_file_lock
+    from backend.core.file_lock import advisory_file_lock
 
     if gpu_summary(row, row.get('runtime_metrics') or {}) == (row.get('gpu_summary') or {}):
         return row
@@ -271,7 +271,7 @@ def sample_metrics(connection, store, identifier):
             _log(SERVICE, f'{identifier}: utilization temporarily unavailable', level='WARNING')
         result = {**previous, 'available': False, 'checked_at': now}
     if row.get('runtime') == 'pb9' and result['available']:
-        from file_lock import advisory_file_lock
+        from backend.core.file_lock import advisory_file_lock
 
         with advisory_file_lock(store.directory(identifier) / '.state-lock'):
             current = store.read(identifier)

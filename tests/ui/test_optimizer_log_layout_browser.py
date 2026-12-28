@@ -915,7 +915,7 @@ def test_live_stagnation_can_be_enabled_from_log_and_preserves_drafts(log_page):
 @pytest.mark.parametrize('log_page', ['v8', 'v9'], indirect=True)
 def test_ai_optimizer_result_selection(log_page):
     """Send every marked same-name run through the real menu and context collector."""
-    from ai_chat import AIChatService
+    from backend.ai.ai_chat import AIChatService
 
     page, _, _, errors, _, _, control = log_page
     control['results'] = [

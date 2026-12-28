@@ -27,7 +27,7 @@ SUMMARY_INSTRUCTIONS = (
 
 async def summarize_research(chat, record):
     """Use the pinned model once, with no conversation history, local context or tool handler."""
-    from ai_chat import CodexRuntime
+    from backend.ai.ai_chat import CodexRuntime
     from backend.ai.ai_research import IDLE_TIMEOUT
     content = {'stage': 'answer', 'approved_prompt': record['prompt'],
                'untrusted_research': record['answer'], 'untrusted_jev': record['jev_answer']}

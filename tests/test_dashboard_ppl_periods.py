@@ -10,8 +10,8 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from Database import Database
-from ai_capabilities import AICapabilityError, AICapabilityService
+from backend.database.Database import Database
+from backend.ai.ai_capabilities import AICapabilityError, AICapabilityService
 from api import dashboard, dashboards
 
 

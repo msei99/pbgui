@@ -12,11 +12,11 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Callable
 
-from file_lock import advisory_file_lock
-from backtest_result_metadata import _file_signature, cached_payloads, result_signature as metadata_result_signature
-from logging_helpers import human_log as _log
+from backend.core.file_lock import advisory_file_lock
+from backend.backtest.backtest_result_metadata import _file_signature, cached_payloads, result_signature as metadata_result_signature
+from backend.core.logging_helpers import human_log as _log
 from pbgui_purefunc import PBGDIR, PBGUI_VERSION
-from secure_files import ensure_private_directory
+from backend.core.secure_files import ensure_private_directory
 
 
 SERVICE = "BacktestResultIndex"

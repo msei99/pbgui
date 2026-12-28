@@ -277,7 +277,7 @@ def test_loop_optimizer_draft_keeps_vast_stagnation_and_training_holdout(native_
     # response would hide mismatched session and Loop storage owner IDs.
     with TestClient(app) as client:
         if handoff == 'refine':
-            import pb9_config
+            from backend.pb9 import pb9_config
             from backend.optimize.pareto_preset_generator import build_optimize_preset
             def validate(config, *args, **kwargs):
                 """Stub only the subprocess; require the actual Optimize validation contract."""

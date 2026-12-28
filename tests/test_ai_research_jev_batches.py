@@ -6,7 +6,7 @@ from unittest.mock import Mock
 import pytest
 from backend.ai import ai_jev as jev
 from backend.ai.ai_openrouter import OpenRouterJevTransport
-from ai_token_budget import estimate_jev_input_tokens, JEV_CONTEXT_TOKENS
+from backend.ai.ai_token_budget import estimate_jev_input_tokens, JEV_CONTEXT_TOKENS
 
 
 def questions(count=39):

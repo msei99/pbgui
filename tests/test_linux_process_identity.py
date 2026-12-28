@@ -8,8 +8,8 @@ import pytest
 from fastapi import HTTPException
 import psutil
 
-import linux_process_identity as kernel
-import process_identity as lifecycle
+from backend.services import linux_process_identity as kernel
+from backend.services import process_identity as lifecycle
 from backend.optimize.optimizer_process_identity import inspect_optimizer_process
 from test_optimizer_process_diagnostics import local_optimizer, OWNER
 

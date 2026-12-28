@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 
 import pytest
 
-from ai_claude_code import ClaudeCodeError, ClaudeRuntime
+from backend.ai.ai_claude_code import ClaudeCodeError, ClaudeRuntime
 
 
 @pytest.mark.skipif(not ClaudeRuntime.available(), reason="Supported Claude SDK is not installed")
@@ -167,7 +167,7 @@ def test_installed_sdk_routes_native_mcp_tool_without_real_account(tmp_path, mon
                           'input_schema': {'type': 'object', 'properties': {'value': {'type': 'string'}},
                                            'required': ['value']}}]
                 if full_catalog:
-                    from ai_capabilities import AICapabilityService
+                    from backend.ai.ai_capabilities import AICapabilityService
                     tools.extend(object.__new__(AICapabilityService).messages_tools())
                     assert len(tools) > 64
                 return await runtime.reply('a' * 32, model,
@@ -185,7 +185,7 @@ def test_installed_sdk_routes_native_mcp_tool_without_real_account(tmp_path, mon
                 assert answer == expected
             assert handled == ['fixture_tool']
             if full_catalog:
-                from ai_capabilities import AICapabilityService
+                from backend.ai.ai_capabilities import AICapabilityService
                 expected_tools = {'mcp__pbgui__' + tool['name']
                                   for tool in object.__new__(AICapabilityService).messages_tools()}
                 offered = {tool['name'] for body in requests for tool in body.get('tools', [])}

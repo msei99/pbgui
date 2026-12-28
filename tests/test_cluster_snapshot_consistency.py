@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 import pytest
 
-from file_lock import advisory_file_lock
+from backend.core.file_lock import advisory_file_lock
 from master import cluster_state as state
 
 

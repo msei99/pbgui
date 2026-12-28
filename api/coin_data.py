@@ -30,11 +30,11 @@ from pydantic import BaseModel, Field
 
 from api.auth import SessionToken, require_auth
 from api.page_templates import render_page_urls, script_json
-from Exchange import V7
+from backend.market.Exchange import V7
 from PBCoinData import CoinData, compute_coin_name
-from logging_helpers import human_log as _log
-from file_lock import advisory_file_lock
-from secure_files import atomic_write_private_text
+from backend.core.logging_helpers import human_log as _log
+from backend.core.file_lock import advisory_file_lock
+from backend.core.secure_files import atomic_write_private_text
 
 SERVICE = "CoinDataUI"
 router = APIRouter()

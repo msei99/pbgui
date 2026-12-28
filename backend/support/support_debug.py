@@ -16,7 +16,7 @@ import sys
 import time
 from pathlib import Path
 
-from logging_helpers import _redact_text, human_log as _log
+from backend.core.logging_helpers import _redact_text, human_log as _log
 
 SERVICE = 'SupportDebug'
 MAX_FILES = 400

@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
-import pb8_optimize_runner
+from backend.pb8 import pb8_optimize_runner
 from backend.optimize.sweep_cycles import SWEEP_PLAN_FILENAME, build_sweep_plan
 
 
@@ -220,7 +220,7 @@ def _local_native(tmp_path, monkeypatch, *, backend='pymoo', fault=None, gpu_thr
     import logging
     import threading
     import time
-    import pb8_local_convergence as local
+    from backend.pb8 import pb8_local_convergence as local
 
     events = []
     record_threads, signal_threads, handler_threads, watchdogs = [], [], [], []
@@ -505,7 +505,7 @@ def test_local_convergence_failures_never_claim_success(tmp_path, monkeypatch, f
 def test_exact_snapshot_rejects_incomplete_active_front_and_ignores_stale_files(tmp_path):
     """No silently smaller front or unrelated on-disk candidates can drive convergence."""
     import threading
-    from pb8_local_convergence import exact_snapshot
+    from backend.pb8.pb8_local_convergence import exact_snapshot
     directory = tmp_path / 'run'
     pareto = directory / 'pareto'
     pareto.mkdir(parents=True)
@@ -533,7 +533,7 @@ def test_exact_snapshot_rejects_incomplete_active_front_and_ignores_stale_files(
 def test_convergence_resume_watermark_never_consumes_history_twice(tmp_path, monkeypatch, mode, stopped, compatible):
     """Restored counts are watermarks; only new exact records advance preserved patience."""
     import threading
-    import pb8_local_convergence as local
+    from backend.pb8 import pb8_local_convergence as local
     from backend.optimize.optimize_convergence import advance, DEFAULTS
     directory = tmp_path / 'run'
     (directory / 'pareto').mkdir(parents=True)
@@ -584,7 +584,7 @@ def test_convergence_resume_watermark_never_consumes_history_twice(tmp_path, mon
 
 def test_missing_native_contract_is_unavailable_and_preserves_normal_run(tmp_path, monkeypatch):
     """An older native install cannot enable a guessed interrupt fallback."""
-    import pb8_local_convergence as local
+    from backend.pb8 import pb8_local_convergence as local
     monkeypatch.setattr(local, '_log', lambda *a, **k: None)
     monkeypatch.setattr(local.importlib, 'import_module', lambda _: SimpleNamespace())
     monitor = local.LocalConvergence(SimpleNamespace(), {'convergence_config': {'convergence_enabled': True}},
@@ -600,7 +600,7 @@ def test_missing_native_contract_is_unavailable_and_preserves_normal_run(tmp_pat
 def test_watchdog_bounds_and_pid_verification_use_only_mocked_processes(tmp_path, monkeypatch, marker_error):
     """TERM/KILL deadlines survive parent termination and never signal a recycled child PID."""
     import signal
-    import pb8_convergence_watchdog as watchdog
+    from backend.pb8 import pb8_convergence_watchdog as watchdog
     calls, waits = [], []
     class Process:
         """No process or signal is created by this test."""
@@ -617,7 +617,7 @@ def test_watchdog_bounds_and_pid_verification_use_only_mocked_processes(tmp_path
     parent, child = Process(20, 2), Process(10, 1)
     monkeypatch.setattr(watchdog.psutil, 'Process', lambda pid: parent if pid == 20 else child)
     monkeypatch.setattr(watchdog.os, 'getpid', lambda: 30)
-    import linux_process_identity as kernel
+    from backend.services import linux_process_identity as kernel
     boot = '11111111-1111-4111-8111-111111111111'
     monkeypatch.setattr(kernel, 'kernel_identity', lambda pid: {'boot_id': boot, 'start_ticks': int((parent if pid == 20 else child).created)})
     monkeypatch.setattr(watchdog, 'capture_child_identity', lambda pid, owner: kernel.kernel_identity(pid))
@@ -642,7 +642,7 @@ def test_watchdog_bounds_and_pid_verification_use_only_mocked_processes(tmp_path
 
 def test_watchdog_error_exit_excludes_convergence_even_without_forced_marker(tmp_path, monkeypatch):
     """A late successful native cleanup cannot hide escalation with failed marker persistence."""
-    import pb8_local_convergence as local
+    from backend.pb8 import pb8_local_convergence as local
     from backend.optimize.optimize_convergence import convergence_complete
     monkeypatch.setattr(local, '_log', lambda *a, **k: None)
     monitor = local.LocalConvergence(SimpleNamespace(), {}, tmp_path / 'state.json', tmp_path)
@@ -660,7 +660,7 @@ def test_watchdog_error_exit_excludes_convergence_even_without_forced_marker(tmp
 def test_local_invalid_front_waits_without_erasing_baseline(tmp_path, monkeypatch, kind):
     """Invalid and incomplete fronts suspend stopping; exact-only normalization stays frozen."""
     import threading
-    import pb8_local_convergence as local
+    from backend.pb8 import pb8_local_convergence as local
     directory = tmp_path / 'run'
     (directory / 'pareto').mkdir(parents=True)
     point = directory / 'pareto' / 'a.json'
@@ -746,7 +746,7 @@ with pytest.MonkeyPatch.context() as patch:
 def test_cpu_background_observation_postpones_without_disabling_detection(tmp_path, monkeypatch):
     """Wrong-thread CPU calls neither signal nor consume evidence; main can check it later."""
     import threading
-    import pb8_local_convergence as local
+    from backend.pb8 import pb8_local_convergence as local
     directory = tmp_path / 'run'
     (directory / 'pareto').mkdir(parents=True)
     point = directory / 'pareto' / 'a.json'

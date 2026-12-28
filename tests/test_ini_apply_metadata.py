@@ -15,8 +15,8 @@ import api.auth as auth_api
 import api.logging as logging_api
 import api.market_data as market_data_api
 import api.services as services
-from ini_settings import APPLY_GROUPS, SETTING_APPLY_REGISTRY, apply_metadata
-from ini_settings import apply_metadata_for
+from backend.core.ini_settings import APPLY_GROUPS, SETTING_APPLY_REGISTRY, apply_metadata
+from backend.core.ini_settings import apply_metadata_for
 
 
 def test_registry_covers_editable_setting_families_without_values() -> None:

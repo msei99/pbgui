@@ -9,7 +9,7 @@ import pytest
 from fastapi import HTTPException
 
 from api import optimize_v8
-from ai_capabilities import AICapabilityError, AICapabilityService
+from backend.ai.ai_capabilities import AICapabilityError, AICapabilityService
 from backend.optimize.scenario_windows import VALIDATION_PLAN_FILENAME, preview_windows
 
 
@@ -118,7 +118,7 @@ def test_checkpoint_resume_preserves_windows_before_any_save(suite_result, tmp_p
 @pytest.mark.parametrize('existing', [False, True])
 def test_ai_suite_reuse_preserves_selected_bot_and_native_windows(suite_result, tmp_path, monkeypatch, existing):
     """One immutable proposal combines selected strategy with explicitly sourced training windows."""
-    import ai_capabilities
+    from backend.ai import ai_capabilities
     result, config, preview = suite_result
     (result / 'config.json').write_text(json.dumps(config))
     monkeypatch.setattr(ai_capabilities, 'load_ini_section', lambda section: {})

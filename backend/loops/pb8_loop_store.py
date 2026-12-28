@@ -12,8 +12,8 @@ import time
 import threading
 import uuid
 
-from file_lock import advisory_file_lock
-from secure_files import atomic_write_private_text, ensure_private_directory, read_regular_file_nofollow
+from backend.core.file_lock import advisory_file_lock
+from backend.core.secure_files import atomic_write_private_text, ensure_private_directory, read_regular_file_nofollow
 from backend.loops.pb8_loop_storage import LoopArchive, LoopStorageError, MAX_MANIFEST_BYTES, HOT_FIELDS, manifest
 
 SERVICE = 'PB8Loop'
@@ -408,7 +408,7 @@ def cloud_loop_metric_contract(runtime='v8'):
         from api.optimize_v9 import engine
         metadata = engine.native.metadata()
         return {'execution': 'vast', 'allowed_metrics': metadata['scoring']['metrics'], 'allowed_reducers': metadata['scoring'].get('reducers', ['mean', 'min', 'max']), 'exact_only_metrics': [], 'applies_to': ['optimize.scoring', 'optimize.limits'], 'rule': 'Use native PB9 metrics without PB8 aliases.'}
-    from vast_config_validation import METRICS, REDUCERS, PROFILE_REVISION, _METRIC_CONTRACT
+    from backend.vast.vast_config_validation import METRICS, REDUCERS, PROFILE_REVISION, _METRIC_CONTRACT
     return {'execution': 'vast', 'worker_revision': PROFILE_REVISION,
             'allowed_metrics': sorted(METRICS),
             'allowed_reducers': sorted(REDUCERS),
@@ -430,7 +430,7 @@ def validate_cloud_loop_metrics(config, execution):
         return validate_cloud(config, execution, metrics_only=True)
     if execution != 'vast':
         return
-    from vast_config_validation import METRICS, REDUCERS, cloud_alternatives
+    from backend.vast.vast_config_validation import METRICS, REDUCERS, cloud_alternatives
     for group in ('scoring', 'limits'):
         for index, entry in enumerate(config.get('optimize', {}).get(group) or []):
             metric = entry.get('metric') if isinstance(entry, dict) else entry
@@ -459,7 +459,7 @@ def validate_cloud_loop_config(config, execution):
         return validate_cloud(config, execution)
     validate_cloud_loop_metrics(config, execution)
     if execution == 'vast':
-        from vast_config_validation import validate_cloud_config
+        from backend.vast.vast_config_validation import validate_cloud_config
         errors = validate_cloud_config(config)
     elif execution == 'gpu':
         from backend.vast.vast_direction_validation import validate_gpu_directions
@@ -828,7 +828,7 @@ class LoopStore:
 
     def definitions(self, owner):
         """List this owner's saved configurations with corruption diagnostics."""
-        from logging_helpers import human_log
+        from backend.core.logging_helpers import human_log
         directory = self.definition_path(owner, '_').parent
         rows = []
         for path in directory.glob('*.json'):
@@ -1079,7 +1079,7 @@ class LoopStore:
                             while len(self._metadata_cache) > 128:
                                 self._metadata_cache.popitem(last=False)
                 except (OSError, ValueError) as exc:
-                    from logging_helpers import human_log
+                    from backend.core.logging_helpers import human_log
                     human_log(SERVICE, f'Cannot read Loop metadata {path.name}: {type(exc).__name__}', level='WARNING')
         return sorted(result, key=lambda row: row['created_at'], reverse=True)
 
@@ -1249,7 +1249,7 @@ class LoopStore:
 
     def list(self, owner=None):
         """Enumerate bounded metadata, ignoring corrupt records with logged diagnostics."""
-        from logging_helpers import human_log
+        from backend.core.logging_helpers import human_log
         dirs = [self.owner_dir(owner)] if owner else (list(self.root.iterdir()) if self.root.exists() else [])
         result = []
         for directory in dirs:
@@ -1283,7 +1283,7 @@ class LoopStore:
             count = len(knowledge['entries'])
             knowledge.update(entries=[], learning_reset_at=reset_at)
             atomic_write_private_text(path, json.dumps(knowledge, indent=4, allow_nan=False) + '\n')
-        from logging_helpers import human_log
+        from backend.core.logging_helpers import human_log
         human_log(SERVICE, f'User-requested learning reset archived {count} entries; Holdout accounting retained')
         return {'cleared_entries': count, 'reset_at': reset_at, 'backup': str(backup)}
 

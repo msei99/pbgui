@@ -13,7 +13,7 @@ import re
 
 def _scope(args):
     """Reject arbitrary paths/hosts and validate the managed bot identifier."""
-    from ai_capabilities import AICapabilityError, AICapabilityService
+    from backend.ai.ai_capabilities import AICapabilityError, AICapabilityService
     name = AICapabilityService._name(args.get("name"))
     version = args.get("version", "v8")
     if version not in {"v7", "v8"}:
@@ -87,7 +87,7 @@ def _local_read(path, needle, limit):
     descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     with os.fdopen(descriptor, "rb") as handle:
         if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
-            from ai_capabilities import AICapabilityError
+            from backend.ai.ai_capabilities import AICapabilityError
             raise AICapabilityError("Log is not a regular file")
         while True:
             raw = handle.readline(65536)
@@ -105,8 +105,8 @@ def _local_read(path, needle, limit):
 
 async def query(args, *, read=False):
     """List files or fetch actual bounded text; never operate the browser viewer."""
-    from ai_capabilities import AICapabilityError
-    from ai_chat import AIChatService
+    from backend.ai.ai_capabilities import AICapabilityError
+    from backend.ai.ai_chat import AIChatService
     from api import vps
     name, version = _scope(args)
     entries = await asyncio.to_thread(_inventory, name, version)

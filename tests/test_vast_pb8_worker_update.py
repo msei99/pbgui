@@ -7,7 +7,7 @@ import shutil
 import pytest
 
 from setup.vast_gpu_benchmark import build_worker_context as builder
-from vast_worker_profiles import worker_profile
+from backend.vast.vast_worker_profiles import worker_profile
 
 ROOT = Path(__file__).resolve().parents[1]/'setup/vast_gpu_benchmark'
 METADATA = json.loads((ROOT/'worker_candidate_pb8_current.json').read_text())
@@ -44,9 +44,9 @@ def test_unreviewed_pb8_target_rejected_before_context_creation(tmp_path, revisi
 
 def test_published_pin_and_historical_images_keep_separate_revisions():
     """New jobs use the publication, while old rentals keep their actual source."""
-    from vast_jobs import IMAGE, REVISION, SUPPORTED_RENTAL_IMAGE_REVISIONS
-    from vast_calibration import calibration_worker_available, COMPATIBLE_CALIBRATION_IMAGES
-    from vast_worker_compatibility import worker_compatibility_errors
+    from backend.vast.vast_jobs import IMAGE, REVISION, SUPPORTED_RENTAL_IMAGE_REVISIONS
+    from backend.vast.vast_calibration import calibration_worker_available, COMPATIBLE_CALIBRATION_IMAGES
+    from backend.vast.vast_worker_compatibility import worker_compatibility_errors
 
     receipt = json.loads((ROOT/'worker_release_15d6404.json').read_text())
     assert IMAGE == 'ghcr.io/msei99/pbgui-pb8-worker@'+receipt['digest']
@@ -78,7 +78,7 @@ def test_changed_pb8_overlay_rejected_before_context_creation(tmp_path, monkeypa
 
 def test_old_revision_calibration_is_not_reused_for_new_worker(monkeypatch):
     """Historical measurements stay readable without sizing a different revision."""
-    import vast_calibration
+    from backend.vast import vast_calibration
     from backend.vast.vast_gpu_tuning import resolve_gpu_settings
     from tests.test_vast_gpu_tuning import workload
 

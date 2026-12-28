@@ -10,7 +10,7 @@ import math
 import tempfile
 from uuid import uuid4
 
-from logging_helpers import human_log as _log
+from backend.core.logging_helpers import human_log as _log
 
 SERVICE = "AIResearch"
 RESEARCH_INSTRUCTIONS = (
@@ -42,7 +42,7 @@ class ResearchService:
     @staticmethod
     def _error(message):
         """Use the existing safe API error contract without an import cycle."""
-        from ai_chat import AIChatError
+        from backend.ai.ai_chat import AIChatError
         return AIChatError(message)
 
     def _prune(self) -> None:
@@ -171,7 +171,7 @@ class ResearchService:
         """Use the typed Decisions API, never the optimizer adapter or UI capture callback."""
         from backend.ai.ai_jev import JEV_MODEL, decide_user_jev_request, decide_research_jev_requests, prepare_research_jev_payloads, JevBudgetExceeded, OpenRouterDecisionError
         from backend.ai.ai_openrouter import OpenRouterJevTransport
-        from ai_chat import AIChatError
+        from backend.ai.ai_chat import AIChatError
         if not record.get('jev_questions'):
             return
         record['phase'] = 'jev'
@@ -463,7 +463,7 @@ class ResearchService:
     async def _finish(self, record: dict) -> None:
         """Complete the approved workflow without feeding evidence to an action-capable chat."""
         from backend.ai.ai_research_summary import SUMMARY_APPROVAL, summarize_research
-        from ai_chat import AIChatError
+        from backend.ai.ai_chat import AIChatError
         if record.get("status") == "budget_review":
             return
         if (record.get('auto_summary') and SUMMARY_APPROVAL in record.get('instructions', '')
@@ -483,7 +483,7 @@ class ResearchService:
 
     async def _run(self, record: dict) -> None:
         """Execute in a dedicated runtime with no capability callback or prior thread."""
-        from ai_chat import AIChatError, CodexRuntime
+        from backend.ai.ai_chat import AIChatError, CodexRuntime
         from backend.ai.ai_jev import check_jev_connection, OpenRouterDecisionError
         from backend.ai.ai_openrouter import OpenRouterJevTransport
         runtime = None

@@ -4,13 +4,13 @@ import json
 
 import pytest
 
-from vast_jobs import JobStore, REVISION, write_json, digest
+from backend.vast.vast_jobs import JobStore, REVISION, write_json, digest
 from backend.vast.vast_transfer import execution_input
 
 
 def test_cpu_execution_copy_preserves_original_and_manifest(tmp_path, monkeypatch):
     """A measured worker count changes only the verified execution configuration."""
-    import pb8_config
+    from backend.pb8 import pb8_config
     monkeypatch.setattr(pb8_config, 'load_pb8_config', lambda p: json.loads(p.read_text()))
     store = JobStore(tmp_path)
     identifier = 'a'*32
@@ -120,8 +120,8 @@ def test_unknown_rented_allocation_fails_closed(rented):
 def test_runner_caps_workers_before_upload(tmp_path, monkeypatch):
     """The actual runner uses immutable rental capacity before making execution input."""
     import time
-    import vast_job_runner as runner
-    import vast_jobs
+    from backend.vast import vast_job_runner as runner
+    from backend.vast import vast_jobs
     from backend.vast import vast_provisioning_log
     from backend.vast.vast_provider import VastError
     from backend.vast import vast_runtime_metrics

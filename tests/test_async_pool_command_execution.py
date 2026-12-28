@@ -12,7 +12,7 @@ import asyncssh
 import pytest
 from fastapi import HTTPException
 
-import db_maintenance as maintenance
+from backend.database import db_maintenance as maintenance
 from master import async_pool
 from test_db_maintenance import Control, _bundle, _request, _values, tools
 

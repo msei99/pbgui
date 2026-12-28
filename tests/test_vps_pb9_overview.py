@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 
-import vps_manager_service as module
+from backend.vps import vps_manager_service as module
 
 
 @pytest.fixture

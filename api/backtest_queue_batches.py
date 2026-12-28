@@ -10,9 +10,9 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable
 
-from file_lock import advisory_file_lock
-from logging_helpers import human_log as _log
-from secure_files import atomic_write_private_text, ensure_private_directory
+from backend.core.file_lock import advisory_file_lock
+from backend.core.logging_helpers import human_log as _log
+from backend.core.secure_files import atomic_write_private_text, ensure_private_directory
 
 SERVICE = "BacktestQueueBatches"
 

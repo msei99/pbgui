@@ -15,21 +15,21 @@ from pbgui_purefunc import IniSnapshot, PBGDIR, load_ini_snapshot, save_ini
 import json
 import re
 from pathlib import Path as _Path
-from Database import Database
-from database_lock import acquire_database_lock
-from User import Users
+from backend.database.Database import Database
+from backend.database.database_lock import acquire_database_lock
+from backend.credentials.User import Users
 from collections import defaultdict
 import asyncio
 import random
-from logging_helpers import human_log as _human_log, set_service_min_level, is_debug_enabled
+from backend.core.logging_helpers import human_log as _human_log, set_service_min_level, is_debug_enabled
 
 SERVICE = "PBData"
 DB_MAINTENANCE_PROTOCOL = 1
-from Exchange import MAX_PRIVATE_WS_GLOBAL, set_ws_limits, Exchange as _Exchange
-from ini_watcher import IniWatcher
+from backend.market.Exchange import MAX_PRIVATE_WS_GLOBAL, set_ws_limits, Exchange as _Exchange
+from backend.core.ini_watcher import IniWatcher
 from backend.market.market_data import get_daily_hour_coverage_for_dataset, get_effective_enabled_coins, load_market_data_config, set_enabled_coins
 from backend.core.rate_limit_budget import RateLimitBudget, EXCHANGE_RATE_LIMITS, get_weight
-from hyperliquid_best_1m import update_latest_hyperliquid_1m_api_for_coin
+from backend.market.hyperliquid_best_1m import update_latest_hyperliquid_1m_api_for_coin
 from backend.market.binance_best_1m import update_latest_binance_1m_for_coin
 from backend.market.candle_public_clients import PublicCandleClients
 from backend.market.okx_best_1m import update_latest_okx_1m_for_coin
@@ -701,7 +701,7 @@ class PBData():
 
         # Register with Exchange to be notified when private clients are closed
         try:
-            from Exchange import register_private_client_close_listener
+            from backend.market.Exchange import register_private_client_close_listener
             # register a small synchronous callback that schedules the async clear
             def _on_closed_cb(exchange_id, user_name):
                 try:
@@ -1970,8 +1970,8 @@ class PBData():
         decide whether to reserve a slot or return None, and call
         Exchange.get_private_ws_client while the reservation is held.
         """
-        from Exchange import Exchange as _ExchCls
-        import Exchange as _ExMod
+        from backend.market.Exchange import Exchange as _ExchCls
+        from backend.market import Exchange as _ExMod
         while True:
             try:
                 exchange_id, user, caller, fut = await self._private_client_queue.get()
@@ -2129,8 +2129,8 @@ class PBData():
         the manager's 'warned' flags don't stay stuck.
         """
         try:
-            from Exchange import Exchange as _ExchCls
-            import Exchange as _ExMod
+            from backend.market.Exchange import Exchange as _ExchCls
+            from backend.market import Exchange as _ExMod
             base_key = 'kucoinfutures' if exchange_id == 'kucoin' else exchange_id
             try:
                 metrics = _ExchCls.get_client_metrics()
@@ -2564,7 +2564,7 @@ class PBData():
         """Periodic metrics logger: logs counts of shared/private clients and backoff states."""
         while True:
             try:
-                from Exchange import Exchange
+                from backend.market.Exchange import Exchange
                 metrics = Exchange.get_client_metrics()
                 lines = []
                 for exch, vals in metrics.items():
@@ -3432,7 +3432,7 @@ class PBData():
                                 # 3-4 extra REST calls per user per cycle → 429s.  With a
                                 # persistent instance the cache hit skips those calls entirely.
                                 _n_due = int(_balance_due) + int(_positions_due) + int(_orders_due)
-                                from Exchange import credential_fingerprint as _credential_fingerprint
+                                from backend.market.Exchange import credential_fingerprint as _credential_fingerprint
                                 current_fingerprint = _credential_fingerprint(user)
                                 cached_exchange = _user_exch.get(user.name)
                                 if cached_exchange is not None and getattr(cached_exchange, 'credential_fingerprint', '') != current_fingerprint:
@@ -3593,7 +3593,7 @@ class PBData():
         return symbol
 
     async def _price_exchange_ws_loop(self, exchange: str):
-        from Exchange import Exchange
+        from backend.market.Exchange import Exchange
         last_price_write_ts = {}
         throttle_interval_sec = 1.0
 
@@ -4477,7 +4477,7 @@ class PBData():
 
 def main():
     """Entry point kept synchronous; spins up an async loop internally."""
-    from credential_process_registry import ProcessCapabilityHeartbeat
+    from backend.credentials.credential_process_registry import ProcessCapabilityHeartbeat
 
     dest = Path(f'{PBGDIR}/data/logs')
     dest.mkdir(parents=True, exist_ok=True)
@@ -4535,7 +4535,7 @@ def main():
             except Exception:
                 pass
             await _bounded_shutdown_step(pbdata.stop_config_reload(), 3, "config reload stop")
-            from Exchange import Exchange
+            from backend.market.Exchange import Exchange
             await _bounded_shutdown_step(Exchange.close_all_ws_clients(), 5, "websocket close")
             # Disable further buffering and attempt a final flush before cancelling tasks
             try:

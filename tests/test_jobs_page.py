@@ -29,7 +29,7 @@ def jobs_page(monkeypatch):
             "retry_failed_job", "requeue_done_job",
         )
     }))
-    monkeypatch.setitem(sys.modules, "task_worker", SimpleNamespace(start_pending_job=reject_runtime))
+    monkeypatch.setitem(sys.modules, "backend.services.task_worker", SimpleNamespace(start_pending_job=reject_runtime))
     spec = importlib.util.spec_from_file_location("jobs_page_under_test", ROOT / "api" / "jobs.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

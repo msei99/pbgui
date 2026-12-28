@@ -10,9 +10,9 @@ import pytest
 import psutil
 
 import PBRun as pbrun
-import credential_runtime as runtime
-from credential_runtime import CredentialRuntimeJournal
-from pb7_api_keys import PB7ApiKeysMergeWriter
+from backend.credentials import credential_runtime as runtime
+from backend.credentials.credential_runtime import CredentialRuntimeJournal
+from backend.credentials.pb7_api_keys import PB7ApiKeysMergeWriter
 
 
 @pytest.fixture

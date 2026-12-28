@@ -4,7 +4,7 @@ from __future__ import annotations
 import copy
 import re
 
-from file_lock import advisory_file_lock
+from backend.core.file_lock import advisory_file_lock
 from backend.loops.pb8_loop_store import digest
 from backend.pb9.pb9_scoring_study import enabled, frozen, canonical
 
@@ -113,7 +113,7 @@ def prepare(controller, owner, parent_id, body):
         if body.total_rental_budget_usd is None:
             raise ValueError('Set a separate total rental budget for the confirmation run')
         from api.vast import rental_preferences_for
-        from vast_queue import CloudQueue
+        from backend.vast.vast_queue import CloudQueue
         rental=rental_preferences_for('pb9').from_queue(CloudQueue().read())
         if body.hours>rental.hours:
             raise ValueError('Confirmation duration exceeds current Vast rental hours')

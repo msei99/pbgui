@@ -266,7 +266,7 @@ def test_result_discovery_worker_lifespan_is_owned_and_shutdown_is_idempotent(mo
 
 def test_result_discovery_busy_is_explicit_retryable_http_error(tmp_path, monkeypatch):
     """A bounded reader rejects excess work without reporting an empty result set."""
-    from backtest_result_discovery import ResultDiscoveryUnavailable
+    from backend.backtest.backtest_result_discovery import ResultDiscoveryUnavailable
     monkeypatch.setattr(backtest_v8, '_results_root', lambda: tmp_path)
 
     def busy(root, selected):
@@ -1945,7 +1945,7 @@ def test_results_reuse_persistent_summary_index(tmp_path, monkeypatch) -> None:
 
 def test_isolated_warm_page_retains_managed_result_identity(tmp_path, monkeypatch) -> None:
     """The reader shortcut returns the same managed identity as a cold index read."""
-    from ai_capabilities import AICapabilityService
+    from backend.ai.ai_capabilities import AICapabilityService
 
     root = tmp_path / 'pb8' / 'backtests' / 'pbgui'
     result_dir = root / 'demo' / 'bybit' / 'run-1'
@@ -2574,8 +2574,8 @@ def test_queue_websocket_suppresses_unchanged_frames_and_pauses_when_hidden(monk
 def test_save_datetime_dates_through_shared_helper(tmp_path, monkeypatch, suffix):
     """Real backtest_v8 staging and validation persist date-only bounds for thirty scenarios."""
     from collections import OrderedDict
-    import pb8_config
-    import pb8_config_helper
+    from backend.pb8 import pb8_config
+    from backend.pb8 import pb8_config_helper
 
     configs = tmp_path / "configs"
     monkeypatch.setattr(backtest_v8, "_configs_dir", lambda: configs)

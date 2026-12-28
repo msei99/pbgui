@@ -13,7 +13,7 @@ try:
 except ImportError:  # pragma: no cover - PBGui production targets Linux
     fcntl = None
 
-from secure_files import ensure_private_directory
+from backend.core.secure_files import ensure_private_directory
 
 
 _SERVICE_NAME_RE = re.compile(r"^[a-z0-9-]+$")

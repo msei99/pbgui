@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 from backend.market import market_data_integrity
 import pytest
-import task_worker
+from backend.services import task_worker
 
 
 def _write_job(path: Path, job_type: str, payload: dict) -> None:

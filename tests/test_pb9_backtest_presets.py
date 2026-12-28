@@ -18,7 +18,7 @@ from tests.test_backtest_v9_api import native, operation
 def preset_result(native, monkeypatch):
     """Preserve actual ownership/path helpers while faking only native helper calls."""
     source, _, root = native
-    import pb9_config
+    from backend.pb9 import pb9_config
     from backend.optimize import pareto_preset_generator
     metadata = json.loads((Path(__file__).parent / 'fixtures/pb9_optimize_metadata.json').read_text())
     source = copy.deepcopy(source)
@@ -152,7 +152,7 @@ def test_refine_draft_rejects_invalid_validation_target(preset_result, target):
 
 def test_refine_draft_native_rejection_does_not_publish(preset_result, monkeypatch):
     """Preserving GUI options does not bypass native validation or publish failed drafts."""
-    import pb9_config
+    from backend.pb9 import pb9_config
     _, source, _, _ = preset_result
     def reject(*args, **kwargs):
         """Reject the candidate as the installed native Optimize validator would."""

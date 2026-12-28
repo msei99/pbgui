@@ -13,7 +13,7 @@ import numpy as np
 
 from backend.market.market_data import append_exchange_download_log, get_exchange_raw_root_dir, normalize_market_data_coin_dir
 from PBCoinData import get_symbol_for_coin, _normalize_hyperliquid_hip3_alias, get_hyperliquid_hip3_alias
-from logging_helpers import human_log as _log
+from backend.core.logging_helpers import human_log as _log
 
 
 HYPERLIQUID_INFO_URL = "https://api.hyperliquid.xyz/info"

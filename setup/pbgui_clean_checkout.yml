@@ -25,6 +25,22 @@
   register: pbgui_legacy_files
   no_log: true
 
+- name: Recognise original PBGui Streamlit launchers and log headers
+  vars:
+    candidates: >-
+      {{ pbgui_local_status.stdout_lines
+         | intersect(['?? start_streamlit.sh', '?? nohup.out', '?? streamlit.log'])
+         | map('regex_replace', '^...','') | list }}
+  ansible.builtin.command:
+    argv: "{{ ['python3', '-I', '-S', '-'] + candidates }}"
+    stdin: "{{ lookup('ansible.builtin.file', playbook_dir + '/../setup/pbgui_legacy_streamlit.py') }}"
+    chdir: "{{ checkout_dir }}"
+  when: candidates | length > 0
+  register: pbgui_legacy_streamlit
+  changed_when: false
+  check_mode: false
+  no_log: true
+
 - name: Protect local PBGui work before changing versions
   ansible.builtin.fail:
     msg: >-
@@ -36,4 +52,6 @@
          | selectattr('stat.isreg', 'defined') | selectattr('stat.isreg')
          | selectattr('stat.nlink', 'equalto', 1) | map(attribute='item')
          | map('regex_replace', '^', '?? ') | list }}
-  when: (pbgui_local_status.stdout_lines | difference(legacy_untracked) | length) > 0
+  when: >-
+    (pbgui_local_status.stdout_lines | difference(legacy_untracked)
+     | difference(pbgui_legacy_streamlit.stdout_lines | default([])) | length) > 0

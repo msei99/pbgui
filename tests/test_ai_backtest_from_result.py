@@ -4,7 +4,7 @@ import copy
 
 import pytest
 
-from ai_capabilities import AICapabilityError, AICapabilityService
+from backend.ai.ai_capabilities import AICapabilityError, AICapabilityService
 
 OWNER = 'a' * 32
 CONVERSATION = 'b' * 32
@@ -153,7 +153,7 @@ def test_unavailable_or_invalid_source_never_creates_review(rerun, monkeypatch, 
     """Missing managed evidence, overrides or native validity cannot be deferred past approval."""
     from api import backtest_v8
     from fastapi import HTTPException
-    from pb8_config import PB8ConfigurationError
+    from backend.pb8.pb8_config import PB8ConfigurationError
     service, _, _, _, queued = rerun
 
     def reject(*args, **kwargs):

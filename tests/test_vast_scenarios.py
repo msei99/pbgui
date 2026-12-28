@@ -6,9 +6,9 @@ from pathlib import Path
 import pytest
 
 from setup.vast_gpu_benchmark.prepare import select_shards
-from vast_config_validation import validate_cloud_config
+from backend.vast.vast_config_validation import validate_cloud_config
 from backend.vast.vast_exchanges import CCXT_EXCHANGES, quote_currency
-from vast_jobs import JobStore, native_job_config
+from backend.vast.vast_jobs import JobStore, native_job_config
 from backend.vast.vast_scenarios import scenario_plan
 from vast_integrity_fixtures import selection_only_boundaries
 
@@ -16,15 +16,15 @@ from vast_integrity_fixtures import selection_only_boundaries
 @pytest.fixture(autouse=True)
 def native_warmup(monkeypatch):
     """The scenario fixtures require 31 days of native optimizer warmup."""
-    monkeypatch.setattr('pb8_config._call_helper', lambda operation, **payload:
+    monkeypatch.setattr('backend.pb8.pb8_config._call_helper', lambda operation, **payload:
                         {'minutes': [31 * 1440] * len(payload['configs'])})
 
 
 def test_requeue_rebuilds_history_instead_of_reusing_old_bundle(config, tmp_path, monkeypatch):
     """Requeue invokes the real exporter; repeated clicks reuse only its new job."""
     import api.vast as api
-    from vast_queue import CloudQueue
-    from vast_jobs import write_json
+    from backend.vast.vast_queue import CloudQueue
+    from backend.vast.vast_jobs import write_json
 
     store = JobStore(tmp_path / 'vast')
     queue = CloudQueue(store)
@@ -34,7 +34,7 @@ def test_requeue_rebuilds_history_instead_of_reusing_old_bundle(config, tmp_path
     write_json(store.directory(old['id']) / 'input/manifest.json', legacy)
     make_market(tmp_path, 'binance', ['BTC'])
     selection_only_boundaries(monkeypatch)
-    monkeypatch.setattr('pb8_config.save_prepared_pb8_config',
+    monkeypatch.setattr('backend.pb8.pb8_config.save_prepared_pb8_config',
                         lambda value, path: path.write_text(json.dumps(value)))
     monkeypatch.setattr(api, 'CloudQueue', lambda: queue)
 
@@ -205,7 +205,7 @@ def test_disabled_scenarios_do_not_expand_export(config, tmp_path):
 
 def test_frozen_job_stages_every_exported_exchange(config, tmp_path, monkeypatch):
     """Persist added scenario exchanges for market metadata and inception staging."""
-    import pb8_config
+    from backend.pb8 import pb8_config
     selection_only_boundaries(monkeypatch)
     monkeypatch.setattr(pb8_config, 'save_prepared_pb8_config', lambda value, path: path.write_text(json.dumps(value)))
     config['backtest']['scenarios'] = [{'label': 'extra', 'coins': ['SOL'], 'exchanges': ['bybit']}]

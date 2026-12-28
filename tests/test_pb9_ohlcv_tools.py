@@ -12,7 +12,7 @@ import pytest
 from fastapi import HTTPException
 
 from api import backtest_v9, pb8_ohlcv_tools as shared, pb9_ohlcv_tools as native
-from pb9_config import PB9CancelSignal, PB9ConfigError
+from backend.pb9.pb9_config import PB9CancelSignal, PB9ConfigError
 
 
 @pytest.fixture
@@ -145,7 +145,7 @@ def test_stop_during_native_preparation_is_joined(runtime):
 @pytest.mark.parametrize('operation',['ohlcv_preflight','ohlcv_start_dates'])
 def test_probe_protocol_binds_schema_and_does_not_return_identity_as_ui_data(tmp_path,operation):
     """Native OHLCV output retains the existing helper identity boundary."""
-    from pb9_config import _checked_response
+    from backend.pb9.pb9_config import _checked_response
     status={'pb9dir':str(tmp_path/'source'),'config_schema':'v9.0.0','package_version':'8.2.0.dev0',
             'commit':None,'commit_available':False}
     result={'config_schema':'v9.0.0','package_version':'8.2.0.dev0',
@@ -163,7 +163,7 @@ def test_probe_protocol_binds_schema_and_does_not_return_identity_as_ui_data(tmp
 @pytest.mark.parametrize('work_mode',['missing','relative','symlink','source'])
 def test_probe_context_is_rejected_before_native_imports(tmp_path,work_mode):
     """Only a separate private temporary workspace may receive metadata links."""
-    from pb9_config_helper import handle, _HelperError
+    from backend.pb9.pb9_config_helper import handle, _HelperError
     source=tmp_path/'source';source.mkdir()
     work=tmp_path/'work';work.mkdir()
     if work_mode=='missing':work=tmp_path/'missing'
@@ -226,8 +226,8 @@ def test_online_probe_never_writes_through_published_metadata_links(tmp_path,mon
     """Cached metadata is read-only; online acquisition owns only private files."""
     from contextlib import contextmanager
     from types import SimpleNamespace
-    import pb9_backtest_runtime
-    import pb9_ohlcv_probe as probe
+    from backend.pb9 import pb9_backtest_runtime
+    from backend.pb9 import pb9_ohlcv_probe as probe
     work=tmp_path/'work';work.mkdir();public=tmp_path/'public.json';public.write_text('published')
     monkeypatch.setattr(pb9_backtest_runtime,'require_cached_market_metadata',lambda *_:None)
     config={'backtest':{'offline':offline},'bot':{'long':{'enabled':True},'short':{'enabled':False}}}
@@ -282,7 +282,7 @@ def test_native_catalog_contract_in_shared_readiness_reader(tmp_path, status, st
     from functools import partial
     from types import SimpleNamespace
     from api.pb8_ohlcv_runtime_helper import _build
-    from pb9_ohlcv_probe import _plan_catalog_range
+    from backend.pb9.pb9_ohlcv_probe import _plan_catalog_range
 
     catalog_path = tmp_path / 'caches/ohlcvs/catalog.sqlite'
     catalog_path.parent.mkdir(parents=True)
@@ -385,7 +385,7 @@ def test_native_catalog_contract_in_shared_readiness_reader(tmp_path, status, st
 
 def test_prepared_dataset_is_reported_as_native_validation_not_raw_candle_failure(tmp_path):
     """An expert dataset bypass cannot falsely appear blocked by missing raw data."""
-    from pb9_ohlcv_probe import build,ProbeError
+    from backend.pb9.pb9_ohlcv_probe import build,ProbeError
     config={'backtest':{'hlcvs_data_dir':'/selected/dataset','offline':True}}
     result=build(config,tmp_path/'repo',work=tmp_path/'work')
     assert result['summary']['overall_status']=='unknown'
@@ -396,7 +396,7 @@ def test_prepared_dataset_is_reported_as_native_validation_not_raw_candle_failur
 
 def test_stop_running_native_transport_reaps_before_workspace_cleanup(runtime,monkeypatch):
     """PB9 Stop cancels the selector client without the legacy reader threads."""
-    import pb9_config
+    from backend.pb9 import pb9_config
     config,paths,root=runtime
     paths['pb9venv']=sys.executable
     helper=root/'waiting_probe.py'
@@ -425,7 +425,7 @@ while True: time.sleep(.1)
 @pytest.mark.parametrize('outcome',['success','wrong_schema','selection_error','timeout'])
 def test_complete_production_transport_pipeline(runtime,monkeypatch,outcome):
     """Exercise progress, parent identity/error checks and timeout through plan.run."""
-    import pb9_config
+    from backend.pb9 import pb9_config
     config,paths,root=runtime
     paths['pb9venv']=sys.executable
     helper=root/'complete_probe.py'
@@ -470,7 +470,7 @@ def test_source_readiness_uses_native_admission_and_restores_manager_range(outco
     from types import SimpleNamespace
     from contextlib import contextmanager
     from pathlib import Path
-    from pb9_ohlcv_probe import check_source_window
+    from backend.pb9.pb9_ohlcv_probe import check_source_window
     class OfflineError(ValueError):
         """Represent the native loader's strict local-source exception."""
     calls=[]

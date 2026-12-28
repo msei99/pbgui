@@ -12,7 +12,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-import support_debug_crypto as crypto
+from backend.support import support_debug_crypto as crypto
 from api import support_debug as api
 from api.auth import require_auth
 

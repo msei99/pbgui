@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from ai_chat import AIChatError, AIChatService
+from backend.ai.ai_chat import AIChatError, AIChatService
 
 OWNER = 'a' * 32
 OTHER = 'b' * 32
@@ -65,7 +65,7 @@ def test_concurrent_profile_name_collisions_are_serialized(tmp_path, rename):
 
 def test_legacy_duplicate_names_load_noop_rename_and_remove(tmp_path, monkeypatch):
     """Old duplicates retain IDs, permit unchanged renames without writes and delete normally."""
-    from secure_files import atomic_write_private_text
+    from backend.core.secure_files import atomic_write_private_text
 
     async def scenario():
         """Exercise only metadata and unused temporary profile directories."""
@@ -78,7 +78,7 @@ def test_legacy_duplicate_names_load_noop_rename_and_remove(tmp_path, monkeypatc
         assert service.chatgpt_profiles(OWNER) == rows
         with monkeypatch.context() as patch:
             write = Mock(side_effect=AssertionError('Unexpected write'))
-            patch.setattr('ai_chat.atomic_write_private_text', write)
+            patch.setattr('backend.ai.ai_chat.atomic_write_private_text', write)
             assert service.save_chatgpt_profile(OWNER, ' Trading ', rows[1]['id']) == rows[1]
             write.assert_not_called()
         assert path.read_bytes() == before
@@ -121,7 +121,7 @@ def test_profile_collisions_over_http_preserve_status_inventory(tmp_path, monkey
     from fastapi import FastAPI
     from httpx import ASGITransport, AsyncClient
     from api import ai as routes
-    from ai_chat import CodexRuntime, owner_key
+    from backend.ai.ai_chat import CodexRuntime, owner_key
 
     async def scenario():
         """Use ASGI transport with synthetic authentication and no provider processes."""
@@ -260,7 +260,7 @@ def test_unconnected_profile_can_be_removed_without_starting_codex(tmp_path, mon
 def test_profile_api_routes_preserve_owner_and_selected_profile(tmp_path, monkeypatch):
     """Authenticated endpoint parameters never accept an alternate owner."""
     from api import ai as routes
-    from ai_chat import owner_key
+    from backend.ai.ai_chat import owner_key
     from fastapi import HTTPException
     async def scenario():
         service = AIChatService(tmp_path / 'ai')
@@ -282,7 +282,7 @@ def test_profile_api_routes_preserve_owner_and_selected_profile(tmp_path, monkey
 
 def test_profile_limits_are_numeric_and_cached(tmp_path, monkeypatch):
     """Usage projection excludes raw provider metadata and avoids repeated reads."""
-    from ai_chat import CodexRuntime
+    from backend.ai.ai_chat import CodexRuntime
     async def scenario():
         runtime = CodexRuntime(OWNER, tmp_path / 'runtime')
         request = AsyncMock(return_value={'rateLimits': {'primary': {

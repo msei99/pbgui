@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from ai_chat import AIChatError, AIChatService
+from backend.ai.ai_chat import AIChatError, AIChatService
 
 
 class Response:

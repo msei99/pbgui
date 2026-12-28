@@ -54,7 +54,7 @@ def test_continue_respects_current_rental_limit_without_silent_explicit_clamp(re
     monkeypatch.setattr(api, '_start_loop', start)
     monkeypatch.setattr(api, 'loop_action', action)
     monkeypatch.setattr(api, 'projection', lambda value:{'id':value['id']})
-    monkeypatch.setattr('vast_queue.CloudQueue', lambda:SimpleNamespace(read=lambda:{'gpu_preferences':{'hours':rental_hours, 'budget':5}}))
+    monkeypatch.setattr('backend.vast.vast_queue.CloudQueue', lambda:SimpleNamespace(read=lambda:{'gpu_preferences':{'hours':rental_hours, 'budget':5}}))
     body = api.LoopContinue(rounds=25, hours=hours, authorization=True)
     if expected is None:
         with pytest.raises(HTTPException) as error:

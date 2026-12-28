@@ -15,10 +15,10 @@ from types import SimpleNamespace
 import pytest
 from fastapi import HTTPException
 
-import database_lock
+from backend.database import database_lock
 import master_update_lock
 from backend.core import sqlite_backup as backup
-import db_maintenance
+from backend.database import db_maintenance
 
 
 @pytest.fixture

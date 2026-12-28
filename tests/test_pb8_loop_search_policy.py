@@ -137,7 +137,7 @@ def test_backend_initial_clears_population_sources_and_applies_hsl(tmp_path, mon
     monkeypatch.setattr(scenario_windows, 'build_validation_plan', lambda config: None)
     monkeypatch.setattr(LoopBackend, 'fingerprint', lambda self, config: {})
     if execution == 'gpu':
-        import pb8_config
+        from backend.pb8 import pb8_config
         monkeypatch.setattr(pb8_config, 'save_prepared_pb8_config', lambda *args, **kwargs: None)
     effective, overrides, *_ = LoopBackend(tmp_path, LoopStore(tmp_path)).initial(
         'source', settings(hsl_mode='off', execution=execution), {'config':source, 'override_configs':{}})

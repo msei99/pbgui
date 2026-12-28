@@ -22,7 +22,7 @@ import uuid
 
 import numpy as np
 import psutil
-from linux_process_identity import (capture_identity_fields, identity_fields, process_record_matches, ProcessIdentityUncertain)
+from backend.services.linux_process_identity import (capture_identity_fields, identity_fields, process_record_matches, ProcessIdentityUncertain)
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, Response, FileResponse
 
@@ -33,21 +33,21 @@ from api.pb9_migration import (carry_comparison_reference, config_comparison_ref
 from api.page_templates import render_page_urls, script_json
 from api.v9_instances import _NoStoreRoute, _run, _paths, _native_http_error
 from backend.backtest.backtest_result_index import load_indexed_results, invalidate_results, bounded_result_page
-from backtest_result_discovery import discover_result_paths, ResultDiscoveryUnavailable
+from backend.backtest.backtest_result_discovery import discover_result_paths, ResultDiscoveryUnavailable
 from backend.backtest.backtest_autostart import BacktestQueueWorker, claim_backtest_slot, publish_backtest_process, release_backtest_slot
-from file_lock import advisory_file_lock
-from logging_helpers import human_log as _log
-from pb9_config import PB9ConfigError, PB9CancelSignal, get_pb9_editor_metadata, validate_pb9_backtest_config
-from pb9_config_helper import check_inline_config, incompatible_pb9_layout
-from pb9_backtest_runtime import launch_environment, source_identity, require_cached_market_metadata
+from backend.core.file_lock import advisory_file_lock
+from backend.core.logging_helpers import human_log as _log
+from backend.pb9.pb9_config import PB9ConfigError, PB9CancelSignal, get_pb9_editor_metadata, validate_pb9_backtest_config
+from backend.pb9.pb9_config_helper import check_inline_config, incompatible_pb9_layout
+from backend.pb9.pb9_backtest_runtime import launch_environment, source_identity, require_cached_market_metadata
 from api.backtest_v8 import _launch_backtest_runner
 from backend.pb9.pb9_runtime import inspect_pb9_runtime
 from backend.pb9.pb9_result_helpers import load_equity_arrays, summarize_native_result
 from backend.pb9.pb9_result_records import InvalidPB9ResultRecord, result_config_view
-from pb7_config import load_pb7_config, save_pb7_config
+from backend.pb7.pb7_config import load_pb7_config, save_pb7_config
 from backend.pb9.pb9_config_storage import PB9FileContext
 from pbgui_purefunc import PBGDIR, PBGUI_VERSION, PBGUI_SERIAL, load_ini_section, save_ini_section
-from secure_files import atomic_write_private_text, ensure_private_directory
+from backend.core.secure_files import atomic_write_private_text, ensure_private_directory
 from backend.services.queue_scan_index import QueueScanIndex, queue_row_is_dynamic
 
 SERVICE = "BacktestV9"
@@ -137,7 +137,7 @@ def _runtime(cancel=None):
     if not status.get('commit'):
         raise HTTPException(409, "The PB9 source commit cannot be verified")
     try:
-        from pb9_backtest_runtime import require_runtime_available
+        from backend.pb9.pb9_backtest_runtime import require_runtime_available
         require_runtime_available(PBGDIR)
         evidence = source_identity(Path(paths['pb9dir']))
     except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
@@ -615,7 +615,7 @@ def _read_result(path):
         if exc.status_code not in {404, 422}:
             raise
     from api.backtest_v7 import _archives_dir
-    from passivbot_runtime import generation_from_schema
+    from backend.core.passivbot_runtime import generation_from_schema
     root = Path(_archives_dir()).absolute()
     if not isinstance(path, str) or not path or any(ord(c) < 32 for c in path) or not Path(path).is_absolute():
         raise HTTPException(404, 'PB9 result not found')
@@ -765,7 +765,7 @@ def _result_optimize_preset(body, cancel):
     from backend.optimize.ParetoDataLoader import _flatten_bot_params
     from api.backtest_v8 import _pb8_result_near_bounds, _sanitize_optimize_preset_name
     from backend.optimize.pareto_preset_generator import OPTIMIZE_PRESET_DIRECTIONS, build_optimize_preset
-    from pb9_config import get_pb9_optimize_metadata, get_pb9_optimize_effective, validate_pb9_document
+    from backend.pb9.pb9_config import get_pb9_optimize_metadata, get_pb9_optimize_effective, validate_pb9_document
 
     path = body.get('result_path', body.get('path'))
     if not isinstance(path, str) or not path.strip():
@@ -930,7 +930,7 @@ def _operation(operation, cancel, payload=None):
                     {key: value for key, value in paths.items() if not key.startswith('pb9')}, cancel_event=cancel)
         if operation == 'bt9_new_config':
             paths = _paths()
-            from pb9_config import load_pb9_template
+            from backend.pb9.pb9_config import load_pb9_template
             result = load_pb9_template(paths['pb9dir'], paths['pb9venv'],
                     {key: value for key, value in paths.items() if not key.startswith('pb9')}, cancel_event=cancel)
             result['config']['backtest']['ohlcv_source_dir'] = _pbgui_data_path()
@@ -950,7 +950,7 @@ def _operation(operation, cancel, payload=None):
                 if isinstance(backtest, dict) and not backtest.get('ohlcv_source_dir'):
                     backtest['ohlcv_source_dir'] = _pbgui_data_path()
             if target == 'optimize':
-                from pb9_config import validate_pb9_document
+                from backend.pb9.pb9_config import validate_pb9_document
                 _, paths = _runtime(cancel)
                 checked = validate_pb9_document(candidate, paths['pb9dir'], paths['pb9venv'],
                     {key: value for key, value in paths.items() if not key.startswith('pb9')},
@@ -968,7 +968,7 @@ def _operation(operation, cancel, payload=None):
                 owner = args['owner']
                 if value and isinstance(value['owner'], tuple):
                     # AI tools receive only the opaque key, never the raw session user.
-                    from ai_chat import owner_key
+                    from backend.ai.ai_chat import owner_key
                     owner = ('ai', owner_key(owner))
                 if not value or value['owner'] != owner or time.monotonic() - value['created'] > 600:
                     raise HTTPException(404, 'Draft expired or not owned by this user')

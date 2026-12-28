@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from logging_helpers import human_log as _log
+from backend.core.logging_helpers import human_log as _log
 
 
 SERVICE = "EditorMarketData"
@@ -181,7 +181,7 @@ def exact_market_catalog(root, exchanges, identifiers=None) -> dict:
     import re
     from pathlib import Path
     from fastapi import HTTPException
-    from secure_files import read_regular_file_nofollow
+    from backend.core.secure_files import read_regular_file_nofollow
 
     if (not isinstance(exchanges, list) or not 1 <= len(exchanges) <= 16
             or any(not isinstance(x, str) or not re.fullmatch(r"[a-z0-9_-]+", x) for x in exchanges)):
@@ -259,7 +259,7 @@ def _first_candles(runtime, exchange):
     import json
     from pathlib import Path
     from pbgui_purefunc import load_ini
-    from secure_files import read_regular_file_nofollow
+    from backend.core.secure_files import read_regular_file_nofollow
 
     configured = load_ini("main", runtime + "dir")
     if not configured or not Path(configured).is_absolute():

@@ -6,10 +6,10 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from logging_helpers import human_log as _log
-from secure_files import atomic_write_private_text, ensure_private_directory
+from backend.core.logging_helpers import human_log as _log
+from backend.core.secure_files import atomic_write_private_text, ensure_private_directory
 from backend.vast.vast_provider import NoRedirect, VastError, positive_id
-from vast_jobs import job_id
+from backend.vast.vast_jobs import job_id
 
 LOG_ROOT = Path(__file__).resolve().parents[2] / 'data/logs/optimizes_v8'
 
@@ -112,7 +112,7 @@ def image_layer_progress(text, previous=None, *, image=None):
     result = {'layers': layers, 'total': len(layers), 'ready': ready,
             'downloaded': sum(rank >= 2 for rank in layers.values()),
             'percent': 100 * ready / len(layers)}
-    from vast_image_layers import IMAGE_LAYERS
+    from backend.vast.vast_image_layers import IMAGE_LAYERS
     sizes = IMAGE_LAYERS.get(image)
     if sizes:
         # Wrapper layers in host logs are excluded from the pinned image totals.

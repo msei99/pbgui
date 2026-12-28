@@ -7,9 +7,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from pb8_optimize_runner import _optimizer_argv, _install_evaluation_progress_publisher
-from pb9_optimize_options import OPTIONS_FILENAME, cli_arguments, stage_manifest, validate_options
-from secure_files import atomic_write_private_text
+from backend.pb8.pb8_optimize_runner import _optimizer_argv, _install_evaluation_progress_publisher
+from backend.pb9.pb9_optimize_options import OPTIONS_FILENAME, cli_arguments, stage_manifest, validate_options
+from backend.core.secure_files import atomic_write_private_text
 
 
 def manifest():
@@ -154,7 +154,7 @@ importlib.import_module('optimize').main()
 def test_cloud_seed_bundle_is_independent_of_original_files(tmp_path, monkeypatch):
     """Managed seeds freeze their bytes; cloud argv cannot contain the original path."""
     from api import optimize_v9
-    from vast_pb9 import launch_bundle
+    from backend.vast.vast_pb9 import launch_bundle
     seeds = tmp_path/'pareto'; seeds.mkdir()
     original = seeds/'candidate.json'; original.write_text('{"config_version":"v9.0.0"}')
     options = {'mode':'pareto_seed', 'source':str(seeds), 'compress_starting_configs':2}
@@ -172,7 +172,7 @@ def test_cloud_validation_preserves_actionable_native_error(monkeypatch):
     """Detached cloud preparation retains a native 422 instead of a generic error."""
     from fastapi import HTTPException
     from api import optimize_v9
-    from vast_pb9 import launch_bundle
+    from backend.vast.vast_pb9 import launch_bundle
     from backend.vast.vast_provider import VastError
     def invalid(source):
         """Simulate the native API validator's error contract."""

@@ -47,9 +47,9 @@ import threading
 
 import pytest
 
-from credential_store import CredentialStore
+from backend.credentials.credential_store import CredentialStore
 import pbgui_purefunc
-from ini_watcher import IniWatcher
+from backend.core.ini_watcher import IniWatcher
 
 # Ensure project root is on path
 ROOT_DIR = Path(__file__).parent.parent.resolve()
@@ -1811,7 +1811,7 @@ class TestBuildMapping:
             }
         })
 
-        with patch("Exchange.Exchange") as exchange_cls:
+        with patch("backend.market.Exchange.Exchange") as exchange_cls:
             exchange_cls.return_value.fetch_prices.return_value = {}
             assert coindata.build_mapping("hyperliquid") is True
 
@@ -2304,14 +2304,14 @@ class TestPIDManagement:
     @pytest.mark.parametrize("state", ["foreign", "unknown"])
     def test_running_check_preserves_unconfirmed_ownership(self, coindata, monkeypatch, state):
         """Boolean compatibility must not turn foreign or denied identity into stopped."""
-        import pbcoindata_process
+        from backend.services import pbcoindata_process
         monkeypatch.setattr(pbcoindata_process, "snapshot", lambda root: {"status": state, "pid": 23, "error": "unconfirmed"})
         with pytest.raises(pbcoindata_process.ProcessStateError):
             coindata.is_running()
 
     def test_pid_sidecar_is_private_and_exact(self, coindata):
         """Numeric compatibility publication also stores only PID and kernel start time."""
-        from process_identity import identity_path
+        from backend.services.process_identity import identity_path
         coindata.save_pid()
         path = identity_path(coindata.pidfile)
         identity = json.loads(path.read_text())
@@ -3954,7 +3954,7 @@ class TestCPTUserDiscovery:
 
         with patch.object(coindata, '_get_cpt_candidate_users', return_value=[user_main, user_cpt]):
             with patch.object(coindata, '_try_fetch_cpt_for_user', side_effect=mock_try_fetch):
-                with patch.dict('sys.modules', {'User': MagicMock()}):
+                with patch.dict('sys.modules', {'backend.credentials.User': MagicMock()}):
                     result = coindata._fetch_cpt_with_user_discovery("bitget")
 
         assert tried_users[0] == "bitget_cpt", "Remembered user should be tried first"
@@ -3979,7 +3979,7 @@ class TestCPTUserDiscovery:
 
         with patch.object(coindata, '_get_cpt_candidate_users', return_value=[user_old, user_new]):
             with patch.object(coindata, '_try_fetch_cpt_for_user', side_effect=mock_try_fetch):
-                with patch.dict('sys.modules', {'User': MagicMock()}):
+                with patch.dict('sys.modules', {'backend.credentials.User': MagicMock()}):
                     result = coindata._fetch_cpt_with_user_discovery("bitget")
 
         assert "bitget_old" in tried_users
@@ -3991,7 +3991,7 @@ class TestCPTUserDiscovery:
     def test_no_candidates_returns_empty(self, coindata, tmp_workdir):
         """No candidate users reports discovery as unavailable."""
         with patch.object(coindata, '_get_cpt_candidate_users', return_value=[]):
-            with patch.dict('sys.modules', {'User': MagicMock()}):
+            with patch.dict('sys.modules', {'backend.credentials.User': MagicMock()}):
                 result = coindata._fetch_cpt_with_user_discovery("bitget")
         assert result is None
 
@@ -4004,7 +4004,7 @@ class TestCPTUserDiscovery:
 
         with patch.object(coindata, '_get_cpt_candidate_users', return_value=[user1, user2]):
             with patch.object(coindata, '_try_fetch_cpt_for_user', return_value=None):
-                with patch.dict('sys.modules', {'User': MagicMock()}):
+                with patch.dict('sys.modules', {'backend.credentials.User': MagicMock()}):
                     result = coindata._fetch_cpt_with_user_discovery("bitget")
         assert result is None
 
@@ -4023,7 +4023,7 @@ class TestCPTUserDiscovery:
         setattr(exchange_client.instance, method_name, MagicMock(return_value={"data": []}))
         user = SimpleNamespace(name="cpt-user")
 
-        with patch("Exchange.Exchange", return_value=exchange_client):
+        with patch("backend.market.Exchange.Exchange", return_value=exchange_client):
             result = coindata._try_fetch_cpt_for_user(exchange, user)
 
         assert result == []
@@ -4034,7 +4034,7 @@ class TestCPTUserDiscovery:
         exchange_client = MagicMock()
         exchange_client.connect.side_effect = RuntimeError("API unavailable")
 
-        with patch("Exchange.Exchange", return_value=exchange_client):
+        with patch("backend.market.Exchange.Exchange", return_value=exchange_client):
             result = coindata._try_fetch_cpt_for_user(
                 exchange,
                 SimpleNamespace(name="cpt-user"),
@@ -4053,7 +4053,7 @@ class TestCPTUserDiscovery:
         else:
             exchange_client.instance.privateCopyGetV2CopyMixTraderConfigQuerySymbols.return_value = {}
 
-        with patch("Exchange.Exchange", return_value=exchange_client):
+        with patch("backend.market.Exchange.Exchange", return_value=exchange_client):
             result = coindata._try_fetch_cpt_for_user(
                 exchange,
                 SimpleNamespace(name="cpt-user"),
@@ -4160,7 +4160,7 @@ class TestUpdatePrices:
                 return {"last": 1.0, "timestamp": 1710000001000}
 
         durations = {}
-        with patch("Exchange.Exchange", FakeExchange):
+        with patch("backend.market.Exchange.Exchange", FakeExchange):
             total_start = time.perf_counter()
             for ex in exchanges:
                 start = time.perf_counter()
@@ -4237,7 +4237,7 @@ class TestUpdatePrices:
                 FakeExchange.fetch_price_calls += 1
                 return {"last": 2500.0, "timestamp": 1710000001000}
 
-        with patch("Exchange.Exchange", FakeExchange):
+        with patch("backend.market.Exchange.Exchange", FakeExchange):
             start = time.perf_counter()
             ok = coindata.update_prices("bitget")
             duration = time.perf_counter() - start
@@ -4324,7 +4324,7 @@ class TestUpdatePrices:
                 time.sleep(0.1)
                 return {"last": 1.0, "timestamp": 1710000001000}
 
-        with patch("Exchange.Exchange", FakeExchange):
+        with patch("backend.market.Exchange.Exchange", FakeExchange):
             start = time.perf_counter()
             ok = coindata.update_prices("hyperliquid")
             duration = time.perf_counter() - start
@@ -4389,7 +4389,7 @@ class TestUpdatePrices:
                 FakeExchange.individual_calls += 1
                 return {"last": 100.0, "timestamp": 1}
 
-        with patch("Exchange.Exchange", FakeExchange):
+        with patch("backend.market.Exchange.Exchange", FakeExchange):
             assert coindata.update_prices("bitget") is True
 
         assert len(FakeExchange.batch_calls) == 2
@@ -4445,7 +4445,7 @@ class TestUpdatePrices:
             def fetch_price(self, _symbol, _market_type):
                 raise AssertionError("complete bulk response must not use individual fallback")
 
-        with patch("Exchange.Exchange", FakeExchange):
+        with patch("backend.market.Exchange.Exchange", FakeExchange):
             assert coindata.update_prices(exchange_id) is True
 
         assert FakeExchange.batch_calls == 1
@@ -4486,7 +4486,7 @@ class TestUpdatePrices:
                 FakeExchange.individual_calls.append(symbol)
                 return {"last": 2.0, "timestamp": 1}
 
-        with patch("Exchange.Exchange", FakeExchange):
+        with patch("backend.market.Exchange.Exchange", FakeExchange):
             assert coindata.update_prices("okx") is False
 
         assert len(FakeExchange.individual_calls) == limit
@@ -4528,7 +4528,7 @@ class TestUpdatePrices:
                 FakeExchange.individual_calls += 1
                 return {"last": 1}
 
-        with patch("Exchange.Exchange", FakeExchange):
+        with patch("backend.market.Exchange.Exchange", FakeExchange):
             assert coindata.update_prices("hyperliquid") is False
 
         assert FakeExchange.individual_calls == 0
@@ -4586,7 +4586,7 @@ class TestUpdatePrices:
             def fetch_price(self, _symbol, _market_type):
                 raise AssertionError("Hyperliquid fallback must stay disabled")
 
-        with patch("Exchange.Exchange", FakeExchange):
+        with patch("backend.market.Exchange.Exchange", FakeExchange):
             assert coindata.update_prices("hyperliquid") is (failure == "transient")
 
         assert FakeExchange.batch_calls == expected_calls
@@ -4752,7 +4752,7 @@ class TestUpdateMappings:
     @pytest.mark.parametrize("complete", [True, False])
     def test_only_explicit_slave_daemon_limits_exchanges(self, coindata, tmp_workdir, monkeypatch, role, complete):
         """Master/unknown roles and incomplete scans retain all-exchange automatic work."""
-        import pbcoindata_lifecycle as lifecycle
+        from backend.services import pbcoindata_lifecycle as lifecycle
         (tmp_workdir / "pbgui.ini").write_text(f"[main]\nrole={role}\n")
         scan = MagicMock(return_value=lifecycle.ConsumerSnapshot("ACTIVE", complete, frozenset({"bybit"})))
         monkeypatch.setattr(lifecycle, "consumer_snapshot", scan)
@@ -4796,7 +4796,7 @@ class TestUpdateMappings:
                     coindata.update_mappings()
 
         # Only V7-supported exchanges should be processed.
-        from Exchange import V7
+        from backend.market.Exchange import V7
         v7_exchanges = V7.list()
         for exchange in v7_exchanges:
             assert exchange in fetch_ccxt_called, f"fetch_ccxt_markets not called for {exchange}"

@@ -11,16 +11,16 @@ from types import SimpleNamespace
 import pytest
 from fastapi import HTTPException
 
-from ai_capabilities import AICapabilityError, AICapabilityService
+from backend.ai.ai_capabilities import AICapabilityError, AICapabilityService
 from backend.ai.ai_loop_tools import AILoopTools
-from pb9_config import PB9ConfigError
+from backend.pb9.pb9_config import PB9ConfigError
 
 
 @pytest.fixture
 def working_source(tmp_path, monkeypatch):
     """Use the real no-follow migration snapshot with a synthetic native converter."""
     from api import optimize_v9
-    import pb9_config
+    from backend.pb9 import pb9_config
 
     root = tmp_path / "configs"
     path = root / "old" / "optimize.json"
@@ -123,7 +123,7 @@ def test_migration_rejects_symlinked_saved_sources(working_source, tmp_path, par
 
 def test_migration_warnings_do_not_expose_host_paths(working_source, monkeypatch):
     """Native warnings stay actionable without leaking temporary or operator filesystem paths."""
-    import pb9_config
+    from backend.pb9 import pb9_config
     env = working_source
     converter = pb9_config.migrate_pb8_config_to_pb9
 
@@ -171,7 +171,7 @@ def test_plain_error_text_cannot_authorize_native_migration(working_source):
 def test_required_migration_choice_is_not_guessed(working_source, monkeypatch):
     """A converter's blocked decision does not expose a config or create approvals/jobs."""
     env = working_source
-    monkeypatch.setattr("pb9_config.migrate_pb8_config_to_pb9", lambda *_a, **_kw: {
+    monkeypatch.setattr("backend.pb9.pb9_config.migrate_pb8_config_to_pb9", lambda *_a, **_kw: {
         "migration": {"status": "blocked", "required_decisions": ["realized_loss_memory"]}})
     before = env.path.read_bytes()
     with pytest.raises(AICapabilityError, match="Migrate"):
@@ -197,7 +197,7 @@ def test_current_invalid_config_retains_original_native_rejection(working_source
             raise HTTPException(422, 'Unsupported source schema')
         monkeypatch.setattr('api.pb9_migration.source_snapshot', unsupported)
     else:
-        monkeypatch.setattr('pb9_config.migrate_pb8_config_to_pb9', lambda *_a, **_kw: {
+        monkeypatch.setattr('backend.pb9.pb9_config.migrate_pb8_config_to_pb9', lambda *_a, **_kw: {
             'migration': {'status': 'blocked', 'message': 'Still invalid'}})
     with pytest.raises(HTTPException) as caught:
         env.service._get_optimizer_config({'version': 'v9', 'name': 'old'})
@@ -209,7 +209,7 @@ def test_current_invalid_config_retains_original_native_rejection(working_source
 @pytest.mark.parametrize('missing', ['source_version', 'target_version', 'mode', 'warnings'])
 def test_incomplete_native_report_is_a_typed_protocol_failure(working_source, monkeypatch, missing):
     """Malformed helper evidence never leaks a KeyError or returns an undocumented migration."""
-    import pb9_config
+    from backend.pb9 import pb9_config
     env = working_source
     original = pb9_config.migrate_pb8_config_to_pb9
 
@@ -243,7 +243,7 @@ def test_converted_config_must_pass_native_optimizer_validation(working_source):
     {'migration': {'status': 'ready'}}, {'migration': {'status': 'ready', 'config': []}}])
 def test_malformed_conversion_envelope_is_a_typed_failure(working_source, monkeypatch, response):
     """An incomplete native result cannot escape as a raw KeyError or be treated as a working copy."""
-    monkeypatch.setattr('pb9_config.migrate_pb8_config_to_pb9', lambda *_a, **_kw: response)
+    monkeypatch.setattr('backend.pb9.pb9_config.migrate_pb8_config_to_pb9', lambda *_a, **_kw: response)
     with pytest.raises(PB9ConfigError) as caught:
         working_source.service._get_optimizer_config({'version': 'v9', 'name': 'old'})
     assert caught.value.error_codes == ('invalid_response',)

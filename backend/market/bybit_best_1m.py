@@ -53,7 +53,7 @@ from backend.market.market_data_sources import (
     replace_source_index_for_day,
     update_source_index_for_day,
 )
-from file_lock import advisory_file_lock
+from backend.core.file_lock import advisory_file_lock
 from backend.market.market_data_integrity import catalog_operation_lock
 
 # ---------------------------------------------------------------------------

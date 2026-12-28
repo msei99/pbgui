@@ -263,7 +263,7 @@ def test_cloud_setup_editor_selection_and_queue(tmp_path):
             payload = json.loads(self.rfile.read(int(self.headers.get('Content-Length',0))) or '{}')
             calls.append(self.path)
             if self.path == '/api/vast/validate-config':
-                from vast_config_validation import METRICS, validate_cloud_config
+                from backend.vast.vast_config_validation import METRICS, validate_cloud_config
                 warnings = []
                 errors = validate_cloud_config(payload['config'], warnings=warnings)
                 data = {'valid':not errors,'errors':errors,'warnings':warnings,'metrics':sorted(METRICS),'revision':'ee2b7d4','image':'pinned-test-image'}

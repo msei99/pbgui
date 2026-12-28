@@ -10,8 +10,8 @@ import re
 import sqlite3
 import zlib
 
-from file_lock import advisory_file_lock
-from secure_files import atomic_write_private_bytes, ensure_private_directory, secure_private_file
+from backend.core.file_lock import advisory_file_lock
+from backend.core.secure_files import atomic_write_private_bytes, ensure_private_directory, secure_private_file
 
 SERVICE = 'PB8LoopStorage'
 FORMAT = 1

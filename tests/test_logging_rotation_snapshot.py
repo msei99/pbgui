@@ -6,9 +6,9 @@ from pathlib import Path
 
 import pytest
 
-import logging_helpers as h
+from backend.core import logging_helpers as h
 import api.logging as logging_api
-from ini_settings import apply_metadata
+from backend.core.ini_settings import apply_metadata
 
 
 @pytest.fixture

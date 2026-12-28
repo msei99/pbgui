@@ -21,9 +21,9 @@ from fastapi.testclient import TestClient
 from api import cluster
 from api import v7_instances, v8_instances
 from api.page_templates import script_json
-from cluster_credential_publisher import ClusterCredentialPublisher
-from cluster_credentials import ensure_node_key_material, sign_operation
-from credential_store import CredentialStore
+from backend.cluster.cluster_credential_publisher import ClusterCredentialPublisher
+from backend.cluster.cluster_credentials import ensure_node_key_material, sign_operation
+from backend.credentials.credential_store import CredentialStore
 from master import cluster_state
 from master.cluster_state import (
     append_operation as _append_operation,
@@ -1426,7 +1426,7 @@ def test_credential_status_reports_only_service_names_for_local_process_barrier(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Rolling status exposes blocked service names without PID or command metadata."""
-    import credential_process_registry
+    from backend.credentials import credential_process_registry
 
     monkeypatch.setattr(cluster, "read_local_identity", lambda _root: {"node_id": NODE_A})
     monkeypatch.setattr(
@@ -4800,7 +4800,7 @@ def test_status_completes_while_another_thread_holds_append_lock(snapshot_reads)
     """A real authenticated route read completes before a foreign lock is released."""
     import threading
     from concurrent.futures import ThreadPoolExecutor
-    from file_lock import advisory_file_lock
+    from backend.core.file_lock import advisory_file_lock
 
     root, _replay = snapshot_reads
     cluster.get_status(session=None)

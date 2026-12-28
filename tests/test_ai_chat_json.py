@@ -6,7 +6,7 @@ import asyncio
 import json
 from pathlib import Path
 
-from ai_chat import AIChatService, owner_key
+from backend.ai.ai_chat import AIChatService, owner_key
 from api.ai import _json
 
 

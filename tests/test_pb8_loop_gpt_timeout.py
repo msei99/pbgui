@@ -7,9 +7,9 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-import ai_chat
+from backend.ai import ai_chat
 from backend.loops import pb8_loop_ai
-from ai_chat import CodexRuntime
+from backend.ai.ai_chat import CodexRuntime
 from backend.loops.pb8_loop_evidence import LoopAIPause
 from backend.loops.pb8_loop_ai import LoopAI, LoopAIRequestFailed, LoopAIRetryScheduled
 from tests.test_pb8_loop_optimizer import OWNER, record

@@ -7,7 +7,7 @@ from unittest.mock import Mock
 
 import pytest
 
-import Database as database_module
+from backend.database import Database as database_module
 from api import dashboard
 
 

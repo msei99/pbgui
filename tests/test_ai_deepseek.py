@@ -10,7 +10,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from backend.ai import ai_deepseek
-from ai_chat import AICredentialStore, AIChatError, AIChatService, _OPENCODE_PROVIDERS, owner_key
+from backend.ai.ai_chat import AICredentialStore, AIChatError, AIChatService, _OPENCODE_PROVIDERS, owner_key
 
 # Reuse the standard isolated native Loop fixture.
 from tests.test_pb8_loop_optimizer import record
@@ -103,9 +103,9 @@ def sse(*deltas, finish='stop', done=True):
 @pytest.fixture
 def service(tmp_path, monkeypatch):
     """Keep every capability, credential, history and log below the temporary root."""
-    from ai_capabilities import AICapabilityService
+    from backend.ai.ai_capabilities import AICapabilityService
     caps = AICapabilityService(tmp_path / 'capabilities')
-    monkeypatch.setattr('ai_chat.get_ai_capability_service', lambda: caps)
+    monkeypatch.setattr('backend.ai.ai_chat.get_ai_capability_service', lambda: caps)
     chat = AIChatService(tmp_path / 'ai')
     monkeypatch.setattr(chat, '_deepseek_models', AsyncMock(side_effect=lambda owner: ai_deepseek.models(catalog_payload())))
     yield chat
@@ -493,7 +493,7 @@ def test_status_and_saved_selection_do_not_expose_keys(service, monkeypatch):
     monkeypatch.setattr(service, '_ensure_reaper', lambda: None)
     monkeypatch.setattr(service, '_ensure_health_monitor', lambda: None)
     monkeypatch.setattr(service.claude, 'status', AsyncMock(return_value={'available':False,'connected':False}))
-    monkeypatch.setattr('ai_chat.CodexRuntime.available', staticmethod(lambda:False))
+    monkeypatch.setattr('backend.ai.ai_chat.CodexRuntime.available', staticmethod(lambda:False))
     status = asyncio.run(service.status(OWNER))
     assert status['providers']['deepseek'] == {'available':True,'connected':True}
     assert not status['providers']['opencode-go']['connected']
@@ -663,7 +663,7 @@ def test_deepseek_image_turn_survives_reload_and_followup(service, monkeypatch):
 
 def test_deepseek_catalog_budget_preserves_conversation_and_fails_closed(monkeypatch):
     """Estimate fixed schemas locally while retaining byte bounds for chat and tool results."""
-    import ai_token_budget
+    from backend.ai import ai_token_budget
 
     body = {
         'tools': [{'type': 'function', 'function': {'name': 'inspect', 'description': 'Read orders. ' * 6000}}],

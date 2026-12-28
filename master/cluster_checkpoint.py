@@ -11,8 +11,8 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any, Iterable, Mapping
 
-from file_lock import advisory_file_lock
-from cluster_credentials import (
+from backend.core.file_lock import advisory_file_lock
+from backend.cluster.cluster_credentials import (
     ClusterCredentialError,
     ensure_node_key_material,
     sign_operation,
@@ -44,7 +44,7 @@ from master.cluster_state import (
     rebuild_materialized_state,
     validate_operation,
 )
-from secure_files import (
+from backend.core.secure_files import (
     _harden_private_file_if_needed,
     atomic_write_private_text,
     ensure_private_directory,

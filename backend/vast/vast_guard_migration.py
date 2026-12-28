@@ -9,7 +9,7 @@ import tempfile
 import threading
 import time
 
-from logging_helpers import human_log as _log
+from backend.core.logging_helpers import human_log as _log
 from backend.vast.vast_provider import VastError
 
 SERVICE = 'VastRunner'
@@ -49,7 +49,7 @@ def apply_migrated_deadline(queue, identifier, intent, request):
 def upgrade_guard(store, identifier, intent, *, renewal=None):
     """Upgrade the owned guard or confirm one separately authorized job allowance."""
     from backend.vast.vast_credentials import VastCredentialStore
-    from vast_job_runner import owned_instance
+    from backend.vast.vast_job_runner import owned_instance
     from backend.vast.vast_provider import VastClient
     from backend.vast.vast_transfer import WorkerConnection
 
@@ -67,11 +67,11 @@ def upgrade_guard(store, identifier, intent, *, renewal=None):
                    hard_deadline=intent['accepted_at'] + 86400,
                    source=source, sha256=hashlib.sha256(source.encode()).hexdigest())
     if renewal is not None:
-        from vast_worker_capabilities import multi_day_guard
+        from backend.vast.vast_worker_capabilities import multi_day_guard
         request.update(renewal_id=renewal['id'], renewal_started_at=renewal['accepted_at'],
                        renewal_deadline=renewal['deadline'], hard_deadline=renewal['deadline'])
         if multi_day_guard(intent):
-            from vast_job_runner import _guard_hard_deadline
+            from backend.vast.vast_job_runner import _guard_hard_deadline
             request.update(renewal_hours=renewal['job_authorization']['hours'],
                            renewal_budget=renewal['budget_usd'], renewal_reserve=renewal['transfer_reserve_usd'],
                            renewal_rate=intent['offer']['price_hour_usd'],

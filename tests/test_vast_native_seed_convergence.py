@@ -4,7 +4,7 @@ import pytest
 import msgpack
 
 from backend.vast.vast_convergence import DEFAULTS, advance, observe, observe_points
-from vast_jobs import JobStore, write_json
+from backend.vast.vast_jobs import JobStore, write_json
 
 
 def _job(tmp_path, monkeypatch, runtime='pb9'):
@@ -91,7 +91,7 @@ def test_seed_telemetry_never_undoes_an_existing_stop(tmp_path, monkeypatch, rou
 def test_final_snapshot_remains_a_retrospective_check_during_initialization(tmp_path, monkeypatch):
     """Initialization never blocks final auditing or starts a retrospective stop."""
     from backend.vast.vast_convergence import observe
-    from vast_jobs import write_json
+    from backend.vast.vast_jobs import write_json
     store, identifier = _job(tmp_path, monkeypatch)
     store.update(identifier, evaluations=8192)
     front = store.directory(identifier) / 'final-results/optimize_results/run/pareto'

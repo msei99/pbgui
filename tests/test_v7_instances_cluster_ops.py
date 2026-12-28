@@ -20,7 +20,7 @@ def test_http_save_owns_activation_after_response(monkeypatch, tmp_path):
     monkeypatch.setattr(v7_instances, 'PBGDIR', str(tmp_path))
     monkeypatch.setattr(v7_instances, '_monitor', None)
     monkeypatch.setattr(v7_instances, 'save_pb7_config', lambda cfg, path: path.write_text(json.dumps(cfg)))
-    monkeypatch.setitem(sys.modules, 'User', SimpleNamespace(Users=lambda: SimpleNamespace(find_exchange=lambda _: '')))
+    monkeypatch.setitem(sys.modules, 'backend.credentials.User', SimpleNamespace(Users=lambda: SimpleNamespace(find_exchange=lambda _: '')))
     calls = []
 
     async def compatible(*args):
@@ -262,7 +262,7 @@ def test_backup_draft_save_clears_tombstone(monkeypatch, tmp_path: Path) -> None
 
     monkeypatch.setattr(v7_instances, "_ensure_target_runtime_compatible", noop_runtime_check)
     monkeypatch.setattr(v7_instances, "_ssh_sync_instance", noop_ssh_sync)
-    monkeypatch.setitem(sys.modules, "User", SimpleNamespace(Users=lambda: FakeUsers()))
+    monkeypatch.setitem(sys.modules, "backend.credentials.User", SimpleNamespace(Users=lambda: FakeUsers()))
     v7_instances._record_cluster_instance_delete("test_inst", 7)
 
     asyncio.run(v7_instances.save_instance_config("test_inst", SimpleNamespace(json=request_json), session=None))
@@ -311,7 +311,7 @@ def test_save_after_deleted_instance_uses_highest_cluster_version(monkeypatch, t
 
     monkeypatch.setattr(v7_instances, "_ensure_target_runtime_compatible", noop_runtime_check)
     monkeypatch.setattr(v7_instances, "_ssh_sync_instance", noop_ssh_sync)
-    monkeypatch.setitem(sys.modules, "User", SimpleNamespace(Users=lambda: FakeUsers()))
+    monkeypatch.setitem(sys.modules, "backend.credentials.User", SimpleNamespace(Users=lambda: FakeUsers()))
 
     result = asyncio.run(v7_instances.save_instance_config("test_inst", SimpleNamespace(json=request_json), session=None))
     desired = _read_json(tmp_path / "data" / "cluster" / "desired_state.json")
@@ -352,7 +352,7 @@ def test_save_imported_config_ignores_submitted_version(monkeypatch, tmp_path: P
 
     monkeypatch.setattr(v7_instances, "_ensure_target_runtime_compatible", noop_runtime_check)
     monkeypatch.setattr(v7_instances, "_ssh_sync_instance", noop_ssh_sync)
-    monkeypatch.setitem(sys.modules, "User", SimpleNamespace(Users=lambda: FakeUsers()))
+    monkeypatch.setitem(sys.modules, "backend.credentials.User", SimpleNamespace(Users=lambda: FakeUsers()))
 
     next_version = v7_instances.get_instance_next_version("test_inst", session=None)
     result = asyncio.run(v7_instances.save_instance_config("test_inst", SimpleNamespace(json=request_json), session=None))
@@ -423,7 +423,7 @@ def test_copy_instance_config_copies_referenced_override_files(monkeypatch, tmp_
     monkeypatch.setattr(v7_instances, "save_pb7_config", fake_save)
     monkeypatch.setattr(v7_instances, "_ensure_target_runtime_compatible", noop_runtime_check)
     monkeypatch.setattr(v7_instances, "_ssh_sync_instance", noop_ssh_sync)
-    monkeypatch.setitem(sys.modules, "User", SimpleNamespace(Users=lambda: FakeUsers()))
+    monkeypatch.setitem(sys.modules, "backend.credentials.User", SimpleNamespace(Users=lambda: FakeUsers()))
 
     result = asyncio.run(v7_instances.copy_instance_config("source_user", SimpleNamespace(json=request_json), session=None))
     target_cfg = _read_json(tmp_path / "data" / "run_v7" / "target_user" / "config.json")

@@ -13,7 +13,7 @@ import dateutil.parser
 import numpy as np
 import pandas as pd
 
-from vast_jobs import REVISION
+from backend.vast.vast_jobs import REVISION
 
 ROOT = Path(__file__).parent / 'reference/pb8_ohlcv'
 PIN = '15d6404f33bd5623d46a46e04ea694188ea7acea'

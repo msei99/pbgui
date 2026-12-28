@@ -8,9 +8,9 @@ from tempfile import TemporaryDirectory
 from fastapi import HTTPException
 
 from api import pb8_ohlcv_tools as shared
-from pb9_backtest_runtime import launch_environment
-from pb9_config import PB9CancelSignal, PB9ConfigError, _checked_response, _config_operation, _run_helper
-from pb9_ohlcv_probe import PROBE_ERROR_MESSAGES
+from backend.pb9.pb9_backtest_runtime import launch_environment
+from backend.pb9.pb9_config import PB9CancelSignal, PB9ConfigError, _checked_response, _config_operation, _run_helper
+from backend.pb9.pb9_ohlcv_probe import PROBE_ERROR_MESSAGES
 
 SERVICE = "BacktestV9"
 
@@ -66,7 +66,7 @@ def start_date_plan(raw_config: dict, cancel=None) -> dict:
         return PROBE_ERROR_MESSAGES.get(codes[0]) if codes else None
     env = launch_environment(paths["pb9venv"])
     env.update({key:os.environ[key] for key in ("TMPDIR","TMP","TEMP") if key in os.environ})
-    return {"request": request, "command": [paths["pb9venv"], "-I", "-B", str(Path(__file__).parents[1] / "pb9_config_helper.py")],
+    return {"request": request, "command": [paths["pb9venv"], "-I", "-B", str(Path(__file__).parents[1] / "backend/pb9/pb9_config_helper.py")],
             "cwd": paths["pb9dir"], "env": env, "paths": paths, "cleanup": workspace.cleanup,
             "run":run, "validate_response":validate_response, "error_detail":error_detail}
 

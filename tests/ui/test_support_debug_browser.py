@@ -24,7 +24,7 @@ def test_universal_debug_menu_preview_download_and_restore(width, prefix, tmp_pa
     html = main_page(Request({'type':'http','root_path':prefix,'path':'/api/debug/main_page','headers':[]}), object()).body.decode()
     errors, posts = [], []
     attachments = []
-    from support_debug_crypto import encrypt_report
+    from backend.support.support_debug_crypto import encrypt_report
     encrypted_zip = encrypt_report(json.dumps(dict(report, format='pbgui-support-debug-v1')))
     with sync_browser() as driver:
         browser = driver.chromium.launch()

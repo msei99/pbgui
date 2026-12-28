@@ -8,12 +8,12 @@ import time
 import pytest
 
 from backend.vast import vast_calibration_watch as watching
-from vast_jobs import JobStore, write_json
-from secure_files import ensure_private_directory
+from backend.vast.vast_jobs import JobStore, write_json
+from backend.core.secure_files import ensure_private_directory
 from vast_direction_fixtures import direction_config
 from vast_integrity_fixtures import freeze_test_proof
 from backend.vast.vast_provider import VastError
-from vast_queue import CloudQueue
+from backend.vast.vast_queue import CloudQueue
 
 
 @pytest.fixture
@@ -41,7 +41,7 @@ def armed(tmp_path, monkeypatch):
         metadata=lambda: {'generation': 1}, secrets=lambda: {'api_key': 'fake'}))
     monkeypatch.setattr(watching, 'VastClient', lambda key: SimpleNamespace(
         offers=lambda **kwargs: [compatible_offer()]))
-    monkeypatch.setattr('vast_queue.preflight_local_metadata', lambda *args: None)
+    monkeypatch.setattr('backend.vast.vast_queue.preflight_local_metadata', lambda *args: None)
     return queue, watch
 
 
@@ -50,7 +50,7 @@ def test_unsupported_persisted_duration_cancels_without_offer_search(armed, monk
     queue, watch = armed
     watch.update(hours=25, budget=10)
     queue.update(calibration_watch=watch)
-    monkeypatch.setattr('vast_worker_capabilities.supports', lambda *args: False)
+    monkeypatch.setattr('backend.vast.vast_worker_capabilities.supports', lambda *args: False)
     def no_search(*args, **kwargs):
         """Any marketplace access would violate the early capability check."""
         pytest.fail('Unsupported watch must stop before offer search')
@@ -170,7 +170,7 @@ def test_confirmed_rental_consumes_watch_even_after_fast_cleanup(armed, monkeypa
     """A contract observed between polls must never trigger another paid rental."""
     queue, watch = armed
     identifier = 'b' * 32
-    from vast_jobs import write_json
+    from backend.vast.vast_jobs import write_json
     directory = queue.root / 'jobs' / identifier
     directory.mkdir(parents=True)
     write_json(directory / 'state.json', {'id': identifier, 'kind': 'worker',
@@ -186,7 +186,7 @@ def test_cancel_requests_cleanup_for_unconfirmed_worker(armed):
     """Revoking consent also stops an in-flight unconfirmed create."""
     queue, watch = armed
     identifier = 'b' * 32
-    from vast_jobs import write_json
+    from backend.vast.vast_jobs import write_json
     directory = queue.root / 'jobs' / identifier
     directory.mkdir(parents=True)
     write_json(directory / 'state.json', {'id': identifier, 'kind': 'worker',
@@ -254,7 +254,7 @@ def test_invalid_direction_stops_watch_before_search_or_metadata(armed, monkeypa
     config['optimize']['bounds'].update(short_total_wallet_exposure_limit=[0, 1], short_n_positions=[0, 1])
     write_json(queue.store.directory(watch['job_id']) / 'input/optimize.json', config)
     monkeypatch.setattr(watching, 'search_host_offers', lambda *args, **kwargs: pytest.fail('Invalid input searched offers'))
-    monkeypatch.setattr('vast_queue.preflight_local_metadata', lambda *args: pytest.fail('Invalid input prepared metadata'))
+    monkeypatch.setattr('backend.vast.vast_queue.preflight_local_metadata', lambda *args: pytest.fail('Invalid input prepared metadata'))
     assert watching.watch_step(queue) is None
     assert queue.read()['calibration_watch'] is None
     assert queue.store.read(watch['job_id'])['status'] == 'cancelled'

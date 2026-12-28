@@ -12,7 +12,7 @@ import pytest
 
 from backend.ai import ai_openrouter_chat as chat_transport
 from backend.ai import ai_setup
-from ai_chat import AIChatError, AIChatService
+from backend.ai.ai_chat import AIChatError, AIChatService
 from backend.ai.ai_jev import JEV_MODEL
 from backend.ai.ai_model_routing import CHAT_ADAPTER, DECISION_ADAPTER, is_decision_model, model_adapter
 from tests.test_ai_deepseek import HTTP, Response
@@ -109,9 +109,9 @@ def probe_responses(http):
 @pytest.fixture
 def service(tmp_path, monkeypatch):
     """Keep every capability, credential, history and log below the temporary root."""
-    from ai_capabilities import AICapabilityService
+    from backend.ai.ai_capabilities import AICapabilityService
     caps = AICapabilityService(tmp_path / 'capabilities')
-    monkeypatch.setattr('ai_chat.get_ai_capability_service', lambda: caps)
+    monkeypatch.setattr('backend.ai.ai_chat.get_ai_capability_service', lambda: caps)
     chat = AIChatService(tmp_path / 'ai')
     rows = chat_transport.models({'data': [catalog_row(), catalog_row('acme/text-only', architecture={
         'input_modalities': ['text'], 'output_modalities': ['text']}, supported_parameters=['max_tokens'])]}, today='2026-11-02')
@@ -437,7 +437,7 @@ def test_key_swap_during_a_turn_stops_before_the_next_tool(service, monkeypatch)
         result = await original(*args, **kwargs)
         service.credentials.delete_openrouter_tool_approvals(OWNER)
         return result
-    monkeypatch.setattr('ai_chat.openrouter_request', swapped)
+    monkeypatch.setattr('backend.ai.ai_chat.openrouter_request', swapped)
     async def scenario():
         cid = await service.create_conversation(OWNER, 'openrouter', MODEL)
         with pytest.raises(AIChatError, match='not validated'):
@@ -490,7 +490,7 @@ def test_key_swap_during_probe_never_saves_approval(service, monkeypatch):
     async def probe(*args, **kwargs):
         """Replace the owner's key while the synthetic request is in flight."""
         service.credentials.save_openrouter_key(OWNER, NEW_KEY)
-    monkeypatch.setattr('ai_chat.run_openrouter_tool_probe', probe)
+    monkeypatch.setattr('backend.ai.ai_chat.run_openrouter_tool_probe', probe)
     use_http(monkeypatch, service, HTTP())
     result = asyncio.run(service.validate_openrouter_tools(OWNER, MODEL))
     assert result['status'] == 'failed' and 'changed' in result['message']
@@ -512,7 +512,7 @@ def test_privacy_permission_is_explicit_scoped_persistent_and_revocable(service,
         assert 'training' in chosen['retention']
         assert next(row for row in rows if row['id'] == 'acme/text-only')['data_collection_allowed'] is False
         assert 'data_collection_allowed' not in rows[0]  # Jev is unchanged.
-        from ai_chat import AICredentialStore
+        from backend.ai.ai_chat import AICredentialStore
         restored = AICredentialStore(service.credentials.root)
         assert restored.load_openrouter_privacy(OWNER, KEY) == {MODEL: SLUG}
         assert restored.load_openrouter_privacy(OWNER, NEW_KEY) == {}
@@ -573,7 +573,7 @@ def test_privacy_permission_cannot_be_forged_in_request_body(service, monkeypatc
 def test_privacy_api_is_owner_bound_strict_and_no_store(monkeypatch):
     """The dedicated authenticated endpoint accepts an explicit boolean and no owner input."""
     import api.ai as api
-    from ai_chat import owner_key
+    from backend.ai.ai_chat import owner_key
     from pydantic import ValidationError
     save = AsyncMock(return_value={'model': MODEL, 'data_collection_allowed': True})
     monkeypatch.setattr(api, 'get_ai_chat_service', lambda: SimpleNamespace(set_openrouter_privacy=save))
@@ -989,7 +989,7 @@ def test_turn_deadline_uses_the_direct_api_limit(service, monkeypatch):
         captured['timeout'] = timeout
         awaitable.close()
         raise asyncio.TimeoutError
-    monkeypatch.setattr('ai_chat.asyncio.wait_for', expired)
+    monkeypatch.setattr('backend.ai.ai_chat.asyncio.wait_for', expired)
     with pytest.raises(AIChatError, match='OpenRouter agent capability turn timed out'):
         asyncio.run(service._go_chat_completion_agent(OWNER, 'c', 'u', MODEL, KEY, [], '', metadata()))
     assert captured['timeout'] == REQUEST_TIMEOUT

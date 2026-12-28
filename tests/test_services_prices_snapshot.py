@@ -13,7 +13,7 @@ from unittest.mock import Mock
 import pytest
 from fastapi import HTTPException
 
-from database_lock import acquire_database_lock, DatabaseBusyError
+from backend.database.database_lock import acquire_database_lock, DatabaseBusyError
 
 
 @pytest.fixture
@@ -43,7 +43,7 @@ def snapshot(tmp_path, monkeypatch):
             """Return two accounts on the same exchange."""
             return iter([SimpleNamespace(name=name, exchange='bybit') for name in ['a', 'b']])
 
-    monkeypatch.setitem(sys.modules, 'User', SimpleNamespace(Users=Users))
+    monkeypatch.setitem(sys.modules, 'backend.credentials.User', SimpleNamespace(Users=Users))
     path = tmp_path / 'data/pbgui.db'
     path.parent.mkdir()
     with closing(sqlite3.connect(path)) as conn:
@@ -129,7 +129,7 @@ def test_cache_reuses_reads_until_expiry(snapshot, monkeypatch):
     """Warm requests avoid both credential loading and SQLite until the TTL expires."""
     clock = SimpleNamespace(value=10.0)
     snapshot.namespace['time'] = SimpleNamespace(monotonic=lambda: clock.value)
-    users = sys.modules['User'].Users
+    users = sys.modules['backend.credentials.User'].Users
     load = Mock()
     monkeypatch.setattr(users, 'load', load)
     original = sqlite3.connect

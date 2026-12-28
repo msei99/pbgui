@@ -28,8 +28,8 @@ ROOT_DIR = Path(__file__).parent.parent.resolve()
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
-import Exchange as ExchangeModule
-from Exchange import Exchange, Exchanges, V7, Passphrase
+from backend.market import Exchange as ExchangeModule
+from backend.market.Exchange import Exchange, Exchanges, V7, Passphrase
 
 
 # ============================================================================
@@ -331,7 +331,7 @@ class TestExchangeConstructor:
     @pytest.mark.parametrize("exchange_id", ["bitunix", "weex"])
     def test_pb8_native_exchanges_use_read_only_bridge(self, exchange_id):
         """Bitunix and WEEX must not fall through to PBGui's local CCXT."""
-        from pb8_exchange_bridge import PB8ExchangeInstance
+        from backend.pb8.pb8_exchange_bridge import PB8ExchangeInstance
 
         user = MagicMock()
         ex = Exchange(exchange_id, user=user)

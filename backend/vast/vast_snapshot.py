@@ -8,7 +8,7 @@ import errno
 import os
 import time
 
-from file_lock import _thread_lock, _HELD_LOCKS
+from backend.core.file_lock import _thread_lock, _HELD_LOCKS
 from backend.vast.vast_provider import VastError
 
 SERVICE = 'VastSnapshot'

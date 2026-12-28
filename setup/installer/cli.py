@@ -24,7 +24,7 @@ from .core import (
     run_remote_master_install,
 )
 from .ssh import probe_ssh_host_key
-from passivbot_runtime import RUNTIME_PROFILES
+from backend.core.passivbot_runtime import RUNTIME_PROFILES
 
 
 def _ask(prompt: str, default: str = "") -> str:

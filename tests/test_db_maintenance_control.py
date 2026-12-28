@@ -6,9 +6,9 @@ from unittest.mock import Mock
 import psutil
 import pytest
 
-import db_maintenance as maintenance
-from database_lock import DatabaseBusyError
-from secure_files import atomic_write_private_text
+from backend.database import db_maintenance as maintenance
+from backend.database.database_lock import DatabaseBusyError
+from backend.core.secure_files import atomic_write_private_text
 
 
 @pytest.mark.parametrize("result", [

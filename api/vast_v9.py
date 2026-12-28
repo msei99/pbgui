@@ -7,9 +7,9 @@ from fastapi.routing import APIRoute
 
 from api.auth import SessionToken,require_auth
 from api import vast as shared
-from vast_jobs import JobStore,job_id
+from backend.vast.vast_jobs import JobStore,job_id
 from backend.vast.vast_provider import VastError
-from vast_worker_profiles import worker_profile
+from backend.vast.vast_worker_profiles import worker_profile
 
 SERVICE='Vast'
 router=APIRouter()
@@ -49,7 +49,7 @@ def jobs(response:Response,session:SessionToken=Depends(require_auth)):
     for key in ('jobs','workers'):
         result[key]=[row for row in result.get(key,[]) if row.get('runtime','pb8')=='pb9']
     if (result.get('worker') or {}).get('runtime','pb8')!='pb9':result['worker']=None
-    from vast_calibration import calibration_worker_available
+    from backend.vast.vast_calibration import calibration_worker_available
     return {**result,'profile':_profile(),
             'calibration_worker_available':calibration_worker_available(worker_profile('pb9').image)}
 

@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import time
 
-from file_lock import advisory_file_lock
+from backend.core.file_lock import advisory_file_lock
 from backend.vast.vast_credentials import VastCredentialStore
 from backend.vast.vast_hosts import offer_priority, search_host_offers
-from vast_jobs import job_id
+from backend.vast.vast_jobs import job_id
 from backend.vast.vast_provider import VastClient, VastError, gpu_name_matches, number, supports_cuda_worker
-from vast_queue import CloudQueue, blocked_machine_ids, offer_host_allowed
+from backend.vast.vast_queue import CloudQueue, blocked_machine_ids, offer_host_allowed
 
 SERVICE = 'VastPool'
 WATCH_INTERVAL_SECONDS = 30
@@ -101,8 +101,8 @@ def cancel_watch(queue: CloudQueue, watch_id: str, reason: str) -> bool:
 def _refresh_prepared_input(queue: CloudQueue, watch: dict, now: float) -> None:
     """Replace stale or failed input without ending an indefinite watch."""
     from api.optimize_v8 import _results_root
-    from pb8_config import get_pb8_template_config
-    from vast_calibration import canonical_calibration_config
+    from backend.pb8.pb8_config import get_pb8_template_config
+    from backend.vast.vast_calibration import canonical_calibration_config
     import hashlib
     import json
     from pathlib import Path
@@ -152,7 +152,7 @@ def watch_step(queue: CloudQueue) -> dict | None:
     watch = validated_watch(queue)
     if watch is None:
         return None
-    from vast_worker_capabilities import maximum_rental_hours
+    from backend.vast.vast_worker_capabilities import maximum_rental_hours
     job = queue.store.read(watch['job_id'])
     maximum = maximum_rental_hours(job.get('runtime', 'pb8'))
     if maximum is not None and watch['hours'] > maximum:
@@ -180,7 +180,7 @@ def watch_step(queue: CloudQueue) -> dict | None:
     if now < (number(watch.get('next_check_at')) or 0):
         return None
     if job.get('status') == 'ready':
-        from vast_queue import preflight_gpu_snapshots
+        from backend.vast.vast_queue import preflight_gpu_snapshots
         try:
             with advisory_file_lock(queue.root / '.queue-lock'):
                 preflight_gpu_snapshots(queue.store, [job], reject=True)
@@ -216,7 +216,7 @@ def watch_step(queue: CloudQueue) -> dict | None:
         _refresh_prepared_input(queue, watch, now)
         return None
     try:
-        from vast_queue import preflight_local_metadata
+        from backend.vast.vast_queue import preflight_local_metadata
         preflight_local_metadata(queue.store, [job])
     except VastError:
         _refresh_prepared_input(queue, watch, now)

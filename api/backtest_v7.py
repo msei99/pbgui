@@ -98,13 +98,13 @@ from api.pb7_ohlcv_tools import (
 )
 from backend.backtest.backtest_autostart import BacktestQueueWorker, claim_backtest_slot, publish_backtest_process, release_backtest_slot
 from backend.backtest.backtest_result_index import invalidate_result as invalidate_result_index, load_indexed_results
-from logging_helpers import human_log as _log
+from backend.core.logging_helpers import human_log as _log
 from backend.optimize.pareto_preset_generator import OPTIMIZE_PRESET_DIRECTIONS, build_optimize_preset
-from pb7_config import load_pb7_config, prepare_pb7_config_dict, save_pb7_config
+from backend.pb7.pb7_config import load_pb7_config, prepare_pb7_config_dict, save_pb7_config
 from pbgui_purefunc import PBGDIR, load_ini, load_ini_section, load_ini_snapshot, save_ini, save_ini_section, pb7dir, pb7venv
-from ini_settings import apply_metadata
-from file_lock import advisory_file_lock
-from secure_files import atomic_write_private_text
+from backend.core.ini_settings import apply_metadata
+from backend.core.file_lock import advisory_file_lock
+from backend.core.secure_files import atomic_write_private_text
 
 SERVICE = "BacktestQueueAPI"
 
@@ -518,7 +518,7 @@ def _load_archived_backtest_config(result_dir: Path, archive_dir: Path) -> tuple
     config_file = result_dir / "config.json"
     try:
         if version == "v9":
-            from passivbot_runtime import generation_from_schema
+            from backend.core.passivbot_runtime import generation_from_schema
             from backend.pb9.pb9_result_records import result_config_view
             for filename in ('pbgui.source.json', 'config.original.json', 'config.json'):
                 path = result_dir / filename
@@ -530,7 +530,7 @@ def _load_archived_backtest_config(result_dir: Path, archive_dir: Path) -> tuple
                     return config, version, {}
         if version == "v8":
             from api import backtest_v8
-            from pb8_config import load_pb8_config
+            from backend.pb8.pb8_config import load_pb8_config
 
             config = load_pb8_config(config_file)
             overrides = {
@@ -596,7 +596,7 @@ def _load_local_optimize_config(config_name: str, version: str) -> dict:
         from api.optimize_v9 import engine
         config=engine.native.load(config_file)
     elif version == "v8":
-        from pb8_config import load_pb8_config
+        from backend.pb8.pb8_config import load_pb8_config
 
         config = load_pb8_config(config_file)
     else:
@@ -1381,7 +1381,7 @@ class BacktestWorker:
             return
 
         cmd = [venv, "-u", str(PurePath(f"{pb7}/src/backtest.py")), str(PurePath(config_path))]
-        from logging_helpers import rotate_managed_log_before_open
+        from backend.core.logging_helpers import rotate_managed_log_before_open
 
         rotate_managed_log_before_open(log_path, "backtests")
         log_file = open(log_path, "w")
@@ -2518,7 +2518,7 @@ def _queue_archive_retest_schedule(schedule: dict, *, force: bool = False, cance
     errors = []
     for target in schedule.get("targets") or []:
         if cancel is not None and cancel.is_set():
-            from pb9_config import PB9ConfigError
+            from backend.pb9.pb9_config import PB9ConfigError
             raise PB9ConfigError('helper_cancelled')
         if any(run.get('schedule_id') == schedule.get('id') and run.get('schedule_target_id') == target.get('id')
                and run.get('schedule_cycle') == cycle for run in runs):
@@ -2595,13 +2595,13 @@ class ArchiveRetestWorker(BacktestQueueWorker):
 
     def __init__(self):
         super().__init__('archive-retest-worker')
-        from pb9_config import PB9CancelSignal
+        from backend.pb9.pb9_config import PB9CancelSignal
         self._cancel = PB9CancelSignal()
 
     def start(self):
         """Reset native helper cancellation only for a new controller lifetime."""
         if self._task is None or self._task.done():
-            from pb9_config import PB9CancelSignal
+            from backend.pb9.pb9_config import PB9CancelSignal
             self._cancel = PB9CancelSignal()
         super().start()
 
@@ -4938,7 +4938,7 @@ def get_archive_optimize_config(
         from api.optimize_v9 import engine
         return engine.native.load(config_file)
     if actual_version == "v8":
-        from pb8_config import load_pb8_config
+        from backend.pb8.pb8_config import load_pb8_config
 
         return load_pb8_config(config_file)
     return load_pb7_config(config_file, neutralize_added=True)
@@ -5007,7 +5007,7 @@ def import_archive_optimize_config(name: str, body: dict, session: SessionToken 
                 from api.optimize_v9 import engine
                 cfg=engine.native.load(snapshot_path)
             elif version == "v8":
-                from pb8_config import load_pb8_config
+                from backend.pb8.pb8_config import load_pb8_config
 
                 cfg = load_pb8_config(snapshot_path)
             else:

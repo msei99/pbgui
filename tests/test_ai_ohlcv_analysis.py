@@ -7,8 +7,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-import ai_capabilities
-from ai_capabilities import AICapabilityError, AICapabilityService
+from backend.ai import ai_capabilities
+from backend.ai.ai_capabilities import AICapabilityError, AICapabilityService
 from backend.ai.ai_ohlcv_analysis import candle_dataset
 
 

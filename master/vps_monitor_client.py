@@ -17,7 +17,7 @@ from master.async_logs import AsyncLogStreamer
 from master.async_pool import AsyncSSHPool
 from master.async_store import SystemMetrics
 from master.vps_monitor_state import validate_state_response
-from logging_helpers import human_log as _log
+from backend.core.logging_helpers import human_log as _log
 from master.vps_monitor_rpc import (
     MAX_FRAME_BYTES,
     MAX_RESPONSE_FRAME_BYTES,

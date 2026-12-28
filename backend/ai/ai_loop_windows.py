@@ -172,7 +172,7 @@ def filter_historical_candidates(record: dict, candidates: list[dict]) -> list[d
 
 def stored_plan(chat_root: Path, owner: str, conversation_id: str) -> dict | None:
     """Read the original request from its owned atomic conversation snapshot."""
-    from secure_files import read_regular_file_nofollow
+    from backend.core.secure_files import read_regular_file_nofollow
     if any(not isinstance(value, str) or not re.fullmatch(r'[0-9a-f]{32}', value)
            for value in (owner, conversation_id)):
         raise ValueError('Invalid owned conversation')

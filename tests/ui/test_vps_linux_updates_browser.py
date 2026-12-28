@@ -1162,7 +1162,7 @@ def test_completed_recap_removes_stale_overview_running_badge(manager):
 
 def test_runtime_deploy_bar_updates_from_imported_task_progress(manager):
     """The real deployment view renders backend-derived intermediate state automatically."""
-    import vps_manager_service as service
+    from backend.vps import vps_manager_service as service
 
     page = manager
     instance = object.__new__(service.VPSManagerService)

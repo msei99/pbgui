@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from backend.support import support_issue_ai as ai
-from ai_chat import AIChatError
+from backend.ai.ai_chat import AIChatError
 from api import support_debug as api
 from api.auth import require_auth
 
@@ -236,7 +236,7 @@ def test_native_codex_image_input_body(tmp_path, monkeypatch):
 @pytest.mark.parametrize('protocol', ['responses','chat','messages'])
 def test_opencode_native_image_blocks_and_no_tools(monkeypatch, protocol):
     """All three supported native protocols receive selected image bytes as multimodal content."""
-    from ai_chat import AIChatService
+    from backend.ai.ai_chat import AIChatService
     payloads = {
         'responses': {'status':'completed','output':[{'type':'message','content':[{'type':'output_text','text':json.dumps(DRAFT)}]}]},
         'chat': {'choices':[{'finish_reason':'stop','message':{'content':json.dumps(DRAFT)}}]},

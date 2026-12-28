@@ -7,11 +7,11 @@ from uuid import uuid4
 import pytest
 from fastapi import HTTPException
 
-from ai_capabilities import AICapabilityService
-from ai_job_followups import subscription
-import ai_pb9_backtests as variants
+from backend.ai.ai_capabilities import AICapabilityService
+from backend.ai.ai_job_followups import subscription
+from backend.ai import ai_pb9_backtests as variants
 from backend.ai import ai_strategy_metrics as metrics
-import ai_strategy_study as study
+from backend.ai import ai_strategy_study as study
 
 PARAM = 'bot.long.strategy.trailing_martingale.entry.'
 SOURCE = {'bot': {'long': {'strategy': {'trailing_martingale': {
@@ -36,7 +36,7 @@ def test_grouped_changes():
 def test_native_equivalence(monkeypatch):
     """Compare inherited policies while retaining a real changed strategy."""
     from api import backtest_v9 as bt
-    import pb9_config
+    from backend.pb9 import pb9_config
 
     def resolve(config, *args, **kwargs):
         """Expand one native default for the mock runtime."""
@@ -183,8 +183,8 @@ def test_review_and_resume(tmp_path, monkeypatch, outcome):
 
 def test_grid_migration(monkeypatch):
     """Only approximate active grid sides and preserve native risk handling."""
-    import pb8_config
-    import pb9_config
+    from backend.pb8 import pb8_config
+    from backend.pb9 import pb9_config
     from api import backtest_v9 as bt
     grid = dict(ema_span_0=10, ema_span_1=48,
                 entry=dict(initial_qty_pct=.2, grid_spacing_pct=.01, trailing_grid_ratio=-.25,
@@ -226,7 +226,7 @@ def test_grid_migration(monkeypatch):
 async def _exercise_monitor(monkeypatch, service, owner, chat, proposal, watch, outcome):
     """Use the actual background watcher with an isolated model and deterministic evidence."""
     from types import SimpleNamespace
-    import ai_job_followups as followups
+    from backend.ai import ai_job_followups as followups
     from jsonschema import validate
 
     calls, notifications = [], []

@@ -58,7 +58,7 @@ def test_pb9_credential_projection_uses_separate_verified_slot(tmp_path, monkeyp
     """PB9 receives its own projection only after static source verification."""
     import cluster_sync_command as sync
     import pbgui_purefunc
-    import passivbot_runtime
+    from backend.core import passivbot_runtime
     root = tmp_path / 'pbgui'
     source = root / 'data/passivbot_v9'
     source.mkdir(parents=True)

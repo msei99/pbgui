@@ -6,11 +6,11 @@ import asyncio
 import signal
 from pathlib import Path
 
-from credential_process_registry import ProcessCapabilityHeartbeat
-from logging_helpers import human_log as _log
+from backend.credentials.credential_process_registry import ProcessCapabilityHeartbeat
+from backend.core.logging_helpers import human_log as _log
 from master.vps_monitor_daemon import VPSMonitorRPCDaemon
 from pbgui_purefunc import PBGDIR, load_ini
-from secure_files import harden_sensitive_paths
+from backend.core.secure_files import harden_sensitive_paths
 
 
 SERVICE = "VPSMonitor"

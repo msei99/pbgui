@@ -28,9 +28,9 @@ import asyncssh
 
 from backend.services.MonitorConfig import MonitorConfig
 from pbgui_purefunc import IniSnapshot, PBGDIR, load_ini, load_ini_snapshot, save_ini, update_ini
-from logging_helpers import human_log as _log
-from pbcoindata_lifecycle import metadata_expected
-from ini_watcher import IniWatcher
+from backend.core.logging_helpers import human_log as _log
+from backend.services.pbcoindata_lifecycle import metadata_expected
+from backend.core.ini_watcher import IniWatcher
 from master.async_pool import AsyncSSHPool, ConnectionStatus, remote_path_join, remote_shell_path
 from master.async_store import VPSStore, SystemMetrics
 from master.upstream_releases import UpstreamReleaseCollector
@@ -885,7 +885,7 @@ def _validate_monitor_agent_payload(filename: str, payload: Any, *, now: float |
                 raise MonitorAgentPayloadError(f'invalid {field}')
         if 'pb9_target' in payload:
             try:
-                from pb9_versions import validate_selection
+                from backend.pb9.pb9_versions import validate_selection
                 validate_selection(payload['pb9_target'])
             except (TypeError, ValueError) as exc:
                 raise MonitorAgentPayloadError('invalid pb9_target') from exc
@@ -5029,8 +5029,8 @@ class VPSMonitor:
     async def check_hl_expiry(self) -> None:
         """Warn once daily for expiring HL keys that a live bot may still need."""
 
-        from api_key_state import get_user_state
-        from User import Users
+        from backend.credentials.api_key_state import get_user_state
+        from backend.credentials.User import Users
 
         warning_days_raw = load_ini("hl_expiry", "telegram_warning_days")
         warning_days = 7

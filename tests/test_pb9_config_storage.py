@@ -13,10 +13,10 @@ from types import SimpleNamespace
 
 import pytest
 
-import pb7_config
-from pb9_config import PB9ConfigError
+from backend.pb7 import pb7_config
+from backend.pb9.pb9_config import PB9ConfigError
 from backend.pb9 import pb9_config_storage as storage
-import secure_files
+from backend.core import secure_files
 
 
 def test_frozen_pb9_metadata_needs_no_installed_runtime(tmp_path, monkeypatch):

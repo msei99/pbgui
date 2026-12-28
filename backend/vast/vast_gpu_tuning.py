@@ -94,7 +94,7 @@ def _optimizer_warmup_minutes(config: dict) -> int:
     # PB8 configs always carry this native warmup setting.
     if 'warmup_ratio' not in config.get('live', {}):
         return 0
-    from pb8_config import _call_helper
+    from backend.pb8.pb8_config import _call_helper
     from backend.vast.vast_scenarios import scenario_plan
 
     contexts, _, errors = scenario_plan(config)
@@ -177,9 +177,9 @@ def _dispatch_limit(
 def rental_card_profile(offer: dict, state: dict | None = None,
                         profile_root: Path | None = None) -> dict:
     """Preview one card-wide profile, preliminary before rental and verified when possible."""
-    from vast_calibration import (CalibrationProfiles, COMPATIBLE_CALIBRATION_IMAGES,
+    from backend.vast.vast_calibration import (CalibrationProfiles, COMPATIBLE_CALIBRATION_IMAGES,
                                   SUPPORTED_PROFILE_PROTOCOLS, gpu_variant_identity)
-    from vast_jobs import IMAGE, REVISION
+    from backend.vast.vast_jobs import IMAGE, REVISION
 
     state = state if isinstance(state, dict) else {}
     hardware = state.get('hardware') if isinstance(state.get('hardware'), dict) else {}
@@ -200,8 +200,8 @@ def rental_card_profile(offer: dict, state: dict | None = None,
         match = (profiles.match(identity) if identity['runtime_verified']
                  else profiles.preliminary_match(offer))
         if runtime == 'pb9':
-            from vast_calibration import NATIVE_CALIBRATION_IMAGES, NATIVE_PROTOCOL_VERSION
-            from vast_worker_profiles import worker_profile
+            from backend.vast.vast_calibration import NATIVE_CALIBRATION_IMAGES, NATIVE_PROTOCOL_VERSION
+            from backend.vast.vast_worker_profiles import worker_profile
             native = worker_profile('pb9')
             if not (match and match.get('protocol') == NATIVE_PROTOCOL_VERSION
                     and match.get('worker_image') == native.image
@@ -223,7 +223,7 @@ def rental_card_profile(offer: dict, state: dict | None = None,
     bandwidth = _positive_number(offer.get('gpu_mem_bw_gbps'))
     tflops = _positive_number(offer.get('tflops'))
     if runtime == 'pb9':
-        from vast_pb9 import automatic_population
+        from backend.vast.vast_pb9 import automatic_population
         fallback_population = automatic_population(state, offer)
     else:
         fallback_population = _cuda_population(vram_gb, bandwidth, tflops)
@@ -273,9 +273,9 @@ def resolve_gpu_settings(
     rental_gpu_profile: dict | None = None,
 ) -> dict:
     """Fill only automatic GPU fields and return an auditable tuning record."""
-    from vast_worker_profiles import config_runtime
+    from backend.vast.vast_worker_profiles import config_runtime
     if config_runtime(config)=='pb9':
-        from vast_pb9 import resolve_gpu_settings as native_settings
+        from backend.vast.vast_pb9 import resolve_gpu_settings as native_settings
         return native_settings(config,state,offer,rental_gpu_profile)
     optimize = config.setdefault('optimize', {})
     gpu = optimize.setdefault('gpu', {})
@@ -295,9 +295,9 @@ def resolve_gpu_settings(
 
     calibrated_profile = None
     try:
-        from vast_calibration import (CalibrationProfiles, SUPPORTED_PROFILE_PROTOCOLS,
+        from backend.vast.vast_calibration import (CalibrationProfiles, SUPPORTED_PROFILE_PROTOCOLS,
                                       COMPATIBLE_CALIBRATION_IMAGES, gpu_variant_identity)
-        from vast_jobs import IMAGE, REVISION
+        from backend.vast.vast_jobs import IMAGE, REVISION
         runtime_identity = dict(hardware)
         runtime_metrics = state.get('runtime_metrics') or {}
         power_limit = _positive_number(runtime_metrics.get('gpu_power_limit_watts'))

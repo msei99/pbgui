@@ -17,9 +17,9 @@ from uuid import uuid4
 
 import psutil
 
-from file_lock import advisory_file_lock
-from process_identity import ProcessIdentity, signal_exact_process
-from secure_files import atomic_write_private_text
+from backend.core.file_lock import advisory_file_lock
+from backend.services.process_identity import ProcessIdentity, signal_exact_process
+from backend.core.secure_files import atomic_write_private_text
 
 try:
     import fcntl

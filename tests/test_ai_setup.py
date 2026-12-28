@@ -51,7 +51,7 @@ def test_setup_api_binds_the_authenticated_owner_and_returns_no_store(monkeypatc
     """The route derives ownership from the session, not the submitted model selection."""
     import json
     import api.ai as api
-    from ai_chat import owner_key
+    from backend.ai.ai_chat import owner_key
     probe=AsyncMock(return_value={'reply':'PBGui connection OK','tools_enabled':False})
     monkeypatch.setattr(ai_setup,'test_model',probe)
     service=object();monkeypatch.setattr(api,'get_ai_chat_service',lambda:service)

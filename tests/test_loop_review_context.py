@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from ai_capabilities import AICapabilityError, AICapabilityService
+from backend.ai.ai_capabilities import AICapabilityError, AICapabilityService
 from backend.loops.loop_review_context import project_loop_review_context
 from backend.loops.pb8_loop_research import VERSION
 from backend.loops.pb8_loop_store import LoopStore
@@ -131,7 +131,7 @@ def test_history_selectors_are_bounded_and_require_an_exact_loop(tmp_path, monke
 
 def test_providers_advertise_review_history_and_rules(tmp_path):
     """Every provider receives the generation-specific read schema and shared evidence rule."""
-    from ai_chat import _agent_rules
+    from backend.ai.ai_chat import _agent_rules
     service = AICapabilityService(tmp_path / 'ai')
     service._runtime_fingerprints = lambda: {'v8': {'installed': True}, 'v9': {'installed': True}}
     for tools, schema_key in ((service.responses_tools(), 'parameters'), (service.messages_tools(), 'input_schema')):

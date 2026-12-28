@@ -31,12 +31,12 @@ from fastapi.responses import HTMLResponse
 
 from api.auth import SessionToken, authenticate_websocket, require_auth, validate_token
 from api.override_paths import override_path as _checked_override_path
-from file_lock import advisory_file_lock
-from secure_files import atomic_write_private_text
+from backend.core.file_lock import advisory_file_lock
+from backend.core.secure_files import atomic_write_private_text
 from api.pb7_bridge import get_allowed_override_params, get_template_config
 from backend.market.cmc_pool import CmcPoolClient
-from credential_store import CredentialStore
-from logging_helpers import human_log as _log
+from backend.credentials.credential_store import CredentialStore
+from backend.core.logging_helpers import human_log as _log
 from master.cluster_state import (
     append_node_placeholder,
     append_operation,
@@ -50,7 +50,7 @@ from master.cluster_state import (
     rebuild_materialized_state,
 )
 from master.cluster_sync_worker import push_v7_activation
-from pb7_config import load_pb7_config, prepare_pb7_config_dict, save_pb7_config, strip_pbgui_param_status
+from backend.pb7.pb7_config import load_pb7_config, prepare_pb7_config_dict, save_pb7_config, strip_pbgui_param_status
 import pbgui_purefunc
 from pbgui_purefunc import PBGDIR
 
@@ -1916,7 +1916,7 @@ async def _save_instance_config_payload(
 
     # Set backtest.exchange from user→exchange mapping
     live_user = cfg.get("live", {}).get("user", "")
-    from User import Users
+    from backend.credentials.User import Users
     users = Users()
     exchange = users.find_exchange(live_user)
     if exchange:
@@ -2099,7 +2099,7 @@ async def copy_instance_config(
 @router.get("/users")
 def get_users(session: SessionToken = Depends(require_auth)):
     """List all v7-compatible users with their exchanges."""
-    from User import Users
+    from backend.credentials.User import Users
     users = Users()
     result = []
     for name in users.list_v7():

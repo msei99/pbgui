@@ -9,7 +9,7 @@ data.
 Install the application and test dependencies in a Python 3.12 environment:
 
 ```bash
-python -m pip install -r requirements-test.txt
+python -m pip install -r tests/requirements.txt
 ```
 
 UI and Vanilla JS regression checks use a locally installed native Chromium

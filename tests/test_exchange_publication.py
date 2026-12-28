@@ -6,12 +6,12 @@ from unittest.mock import Mock
 
 import pytest
 
-import User
-import api_key_state
+from backend.credentials import User
+from backend.credentials import api_key_state
 import cluster_sync_command as sync
 from api import api_keys
 from master import cluster_state
-from pb7_api_keys import PB7ApiKeysMergeWriter, PB7ApiKeysConflictError
+from backend.credentials.pb7_api_keys import PB7ApiKeysMergeWriter, PB7ApiKeysConflictError
 
 
 @pytest.fixture
@@ -291,7 +291,7 @@ def test_materializer_waits_for_save_publication(storage, monkeypatch):
 @pytest.mark.parametrize("failure", ["cas", "backup", "interrupted_backup"])
 def test_rejected_save_does_not_republish_old_pb7_over_newer_desired(storage, monkeypatch, failure):
     """Rejected local writes must leave an unapplied remote desired snapshot authoritative."""
-    import pb7_api_keys
+    from backend.credentials import pb7_api_keys
 
     gui, pb7, pb8, root = storage
     stale = User.Users()
@@ -349,7 +349,7 @@ def test_failed_first_save_does_not_block_missing_pb7_recovery(storage, monkeypa
 @pytest.mark.parametrize("failure", ["cas", "backup", "crash"])
 def test_rejected_save_preserves_previous_committed_publication(storage, monkeypatch, failure):
     """A second failed write preserves the first committed save's publication evidence."""
-    import pb7_api_keys
+    from backend.credentials import pb7_api_keys
 
     gui, _pb7, pb8, root = storage
     users = User.Users()
@@ -383,7 +383,7 @@ def test_rejected_save_preserves_previous_committed_publication(storage, monkeyp
 @pytest.mark.parametrize("first_save", [False, True])
 def test_atomic_postreplace_failure_retains_committed_intent(storage, monkeypatch, first_save):
     """An error after the actual atomic replacement retains hash-proven recovery."""
-    import pb7_api_keys
+    from backend.credentials import pb7_api_keys
 
     gui, pb7, pb8, root = storage
     if first_save:

@@ -10,7 +10,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from api import auth, pb9, v9_instances as api
-from pb9_config import PB9ConfigError
+from backend.pb9.pb9_config import PB9ConfigError
 
 
 @pytest.fixture
@@ -192,7 +192,7 @@ def test_duplicate_payload_and_remote_target_are_rejected(run_api):
 def test_router_import_allows_old_bridge_during_api_replacement(monkeypatch):
     """An old API can import the new router before its fresh replacement loads the bridge."""
     import importlib.util
-    import pb9_config
+    from backend.pb9 import pb9_config
     monkeypatch.delattr(pb9_config, 'get_pb9_editor_metadata')
     monkeypatch.delattr(pb9_config, 'validate_pb9_live_config')
     spec = importlib.util.spec_from_file_location('api._v9_restart_import_fixture', api.__file__)

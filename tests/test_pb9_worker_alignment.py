@@ -9,10 +9,10 @@ import pytest
 from jinja2 import Environment, StrictUndefined
 import yaml
 
-import passivbot_runtime
-import vast_pb9
+from backend.core import passivbot_runtime
+from backend.vast import vast_pb9
 from backend.vast.vast_provider import VastError
-from vast_worker_profiles import WorkerProfile
+from backend.vast.vast_worker_profiles import WorkerProfile
 
 COMMIT = 'a' * 40
 IMAGE = 'ghcr.io/msei99/pbgui-pb9-worker@sha256:' + 'b' * 64
@@ -51,7 +51,7 @@ def test_mismatch_is_rejected_before_native_plan_or_job_publication(admission, m
     """Preview and export cannot disagree or reach data preparation for an incompatible worker."""
     identity, config, _native, calls = admission
     identity[field] = value
-    import pb9_config
+    from backend.pb9 import pb9_config
     monkeypatch.setattr(pb9_config, 'get_pb9_optimize_cloud_plan', lambda *_a, **_kw: pytest.fail('cloud plan called'))
     errors = vast_pb9.validate(config)
     assert errors[0]['path'] == 'worker'
@@ -75,7 +75,7 @@ def test_matching_runtime_retains_normal_native_validation(admission):
 
 def test_matching_release_can_prepare_hype_with_official_worker(admission, monkeypatch):
     """The release pin must match the local source, exported plan and worker."""
-    import pb9_config
+    from backend.pb9 import pb9_config
     identity, config, native, _calls = admission
     identity['commit'] = passivbot_runtime.pb9_release_commit()
     profile = WorkerProfile('pb9', identity['commit'], IMAGE, 'v9.0.0')
@@ -149,7 +149,7 @@ def test_preview_endpoint_does_not_fetch_metadata_after_worker_rejection(admissi
 def test_final_native_plan_rechecks_source_against_a_racing_update(admission, monkeypatch):
     """The final native source proof stays mandatory even after a successful preview."""
     _identity, config, native, _calls = admission
-    import pb9_config
+    from backend.pb9 import pb9_config
     native.options = lambda: ()
     native.stop_flag = lambda: None
     monkeypatch.setattr(vast_pb9, '_launch_options', lambda _source: {'mode': 'fresh'})
@@ -163,7 +163,7 @@ def test_final_native_plan_rechecks_source_against_a_racing_update(admission, mo
 @pytest.mark.parametrize('value', ['', 'main', 'A' * 40, 'a' * 40 + '\nother', 'a' * 129])
 def test_release_pin_rejects_invalid_values(tmp_path, monkeypatch, value):
     """The public pin cannot become a branch name, shell fragment or unbounded input."""
-    monkeypatch.setattr(passivbot_runtime, '__file__', str(tmp_path / 'passivbot_runtime.py'))
+    monkeypatch.setattr(passivbot_runtime, '__file__', str(tmp_path / 'backend/core/passivbot_runtime.py'))
     (tmp_path / 'pb9_ref.txt').write_text(value)
     with pytest.raises(ValueError):
         passivbot_runtime.pb9_release_commit()
@@ -171,7 +171,7 @@ def test_release_pin_rejects_invalid_values(tmp_path, monkeypatch, value):
 
 def test_release_pin_rejects_symlinks_and_accepts_a_full_hash(tmp_path, monkeypatch):
     """Only a bounded regular source-controlled pin is accepted."""
-    monkeypatch.setattr(passivbot_runtime, '__file__', str(tmp_path / 'passivbot_runtime.py'))
+    monkeypatch.setattr(passivbot_runtime, '__file__', str(tmp_path / 'backend/core/passivbot_runtime.py'))
     other = tmp_path / 'other.txt'
     other.write_text('a' * 40)
     pin = tmp_path / 'pb9_ref.txt'
@@ -190,7 +190,7 @@ def test_matching_runtime_passes_preview_and_export_rechecks_final_source(admiss
     assert 'native_prepare' in calls
     native.options = lambda: ()
     native.stop_flag = lambda: None
-    import pb9_config
+    from backend.pb9 import pb9_config
     monkeypatch.setattr(pb9_config, 'get_pb9_optimize_cloud_plan', lambda *_a, **_kw: {
         'source': {'commit': 'd' * 40, 'config_schema': 'v9.0.0'}})
     with pytest.raises(VastError, match='Update PB9') as error:
@@ -269,10 +269,10 @@ def test_queue_rejects_source_before_creating_job_or_reading_credentials(admissi
 def test_published_worker_and_installers_share_the_same_reviewed_source():
     """The recorded public manifest binds the pin, native metadata and image layers."""
     import json
-    from vast_worker_profiles import worker_profile
-    from vast_jobs import SUPPORTED_RENTAL_IMAGE_REVISIONS
-    from vast_image_layers import IMAGE_LAYERS
-    from vast_calibration import calibration_worker_available
+    from backend.vast.vast_worker_profiles import worker_profile
+    from backend.vast.vast_jobs import SUPPORTED_RENTAL_IMAGE_REVISIONS
+    from backend.vast.vast_image_layers import IMAGE_LAYERS
+    from backend.vast.vast_calibration import calibration_worker_available
     root = Path(__file__).resolve().parents[1]
     receipt = json.loads((root/'setup/vast_gpu_benchmark/pb9_worker_release_6cbb043.json').read_text())
     contract = json.loads((root/'setup/vast_gpu_benchmark/pb9_worker_contract.json').read_text())

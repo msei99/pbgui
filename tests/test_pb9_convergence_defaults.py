@@ -69,8 +69,8 @@ def preferences_client(tmp_path, monkeypatch):
     """Use real authenticated route wrappers and locked temporary persistence only."""
     from api import vast, vast_v9
     from api.auth import require_auth
-    from vast_jobs import JobStore
-    from vast_queue import CloudQueue
+    from backend.vast.vast_jobs import JobStore
+    from backend.vast.vast_queue import CloudQueue
     queue = CloudQueue(JobStore(tmp_path / 'vast'))
     queue.update(gpu_preferences=vast.RentalPreferences(budget=5, hours=12).model_dump())
     monkeypatch.setattr(vast, 'CloudQueue', lambda: queue)
@@ -126,7 +126,7 @@ def test_actual_paid_rental_boundary_uses_reviewed_generation(preferences_client
     from api.vast import RentalPreferences
     from backend.vast.vast_credentials import VastCredentialStore
     from backend.vast.vast_provider import VastError
-    from vast_queue import check_job_rental_settings
+    from backend.vast.vast_queue import check_job_rental_settings
     _, queue = preferences_client
     row = queue.store.create_preparation('isolated', 20000000, 4, False, runtime=runtime)
     state = queue.read()

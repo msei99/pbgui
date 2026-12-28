@@ -12,8 +12,8 @@ import pytest
 from fastapi import HTTPException
 
 from api import backtest_v7, backtest_v8, backtest_v9, cluster as cluster_api
-from pb9_config import PB9ConfigError
-from pb9_config_helper import _HelperError, check_inline_config
+from backend.pb9.pb9_config import PB9ConfigError
+from backend.pb9.pb9_config_helper import _HelperError, check_inline_config
 from tests.test_api_pb9_files import library, endpoint, _post
 from tests.test_backtest_v9_api import native
 from tests.test_optimize_v9_api import native_optimizer

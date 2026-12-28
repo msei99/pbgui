@@ -14,14 +14,14 @@ from fastapi.testclient import TestClient
 import pbgui_purefunc
 from backend.core import sqlite_backup
 from api import dashboard, dashboards
-from database_lock import DatabaseBusyError, acquire_database_lock
+from backend.database.database_lock import DatabaseBusyError, acquire_database_lock
 from master_update_lock import MasterUpdateBusyError, acquire_master_update_lock
 
 
 @pytest.fixture(autouse=True)
 def isolated_runtime(monkeypatch, tmp_path):
     """Block real clients, process control and database access in every test."""
-    import Database as database_module
+    from backend.database import Database as database_module
 
     monkeypatch.setattr(database_module, "PBGDIR", tmp_path)
     monkeypatch.setattr(pbgui_purefunc, "PBGDIR", tmp_path)
@@ -66,7 +66,7 @@ def test_top_dashboard_accepts_saved_thousand_symbol_limit(client, monkeypatch, 
 @pytest.mark.parametrize("users,expected", [("alice", 1000.0), ("ALL", 1500.0)])
 def test_adg_balance_updates_do_not_accumulate_snapshots(monkeypatch, legacy, users, expected):
     """Real balance writes replace snapshots, including cleanup for a legacy schema."""
-    from Database import Database
+    from backend.database.Database import Database
 
     # Keep THIS_MONTH deterministic instead of depending on the wall-clock month.
     monkeypatch.setattr(dashboard, "_period_to_range", lambda _: (0, 0, "2026-09-01", "2026-09-03"))
@@ -236,7 +236,7 @@ def test_income_restore_rejects_invalid_sources_before_runtime(client, tmp_path,
 @pytest.mark.parametrize("results", [[], [("damaged page",)], [("ok",), ("damaged page",)]])
 def test_income_restore_rejects_integrity_findings(client, monkeypatch, tmp_path, results):
     """All integrity results must be clean, and the read-only validator must close."""
-    from Database import Database
+    from backend.database.Database import Database
 
     backup_dir = tmp_path / "data" / "backup" / "db"
     backup_dir.mkdir(parents=True)

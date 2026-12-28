@@ -97,7 +97,7 @@ def test_invalid_filter_age(age):
 def test_filter_api_projects_aster(monkeypatch, local_data, runtime):
     """Exercise the actual route handlers and the bounded PB9 worker with local fixtures."""
     from api import pb9, v7_instances, v8_instances, v9_market
-    from pb9_config import PB9CancelSignal
+    from backend.pb9.pb9_config import PB9CancelSignal
 
     monkeypatch.setattr(markets, 'filter_symbols', lambda *args: (local_data['approved'], local_data['ignored']))
     catalog = {'catalog': [

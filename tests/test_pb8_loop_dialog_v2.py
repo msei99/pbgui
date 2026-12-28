@@ -324,7 +324,7 @@ def test_recovery_resume_validates_actual_new_provider_payload_before_unpausing(
 
 def test_evicted_knowledge_id_never_overwrites_immutable_original(record):
     """Retrying an old ID after index eviction must preserve the original file bytes."""
-    from secure_files import atomic_write_private_text
+    from backend.core.secure_files import atomic_write_private_text
     from backend.loops.pb8_loop_store import digest
     store,row = record
     store.remember(row,'old-original',{'knowledge':'original'})

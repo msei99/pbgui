@@ -29,7 +29,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 # ── pb7_config import ─────────────────────────────────────────────────────────
-from pb7_config import (
+from backend.pb7.pb7_config import (
     load_pb7_config,
     prepare_pb7_config_dict,
     save_pb7_config,
@@ -169,7 +169,7 @@ class TestPb7ConfigRunV7Roundtrip:
         For known NEUTRAL_BOT_PARAMS: value must equal the neutral value.
         All neutralized params must be flagged in _pbgui_param_status['long'|'short'].
         """
-        from pb7_config import NEUTRAL_BOT_PARAMS
+        from backend.pb7.pb7_config import NEUTRAL_BOT_PARAMS
 
         violations = []
         for path in run_v7_configs:
@@ -372,7 +372,7 @@ class TestPb7ConfigRunV7Roundtrip:
         """load_pb7_config must work without importing ConfigV7."""
         # If we get here, pb7_config already loaded successfully without ConfigV7.
         # Verify ConfigV7 is NOT in the module graph of pb7_config.
-        import pb7_config
+        from backend.pb7 import pb7_config
         import inspect
         source = inspect.getsource(pb7_config)
         assert "ConfigV7" not in source, \

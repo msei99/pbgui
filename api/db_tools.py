@@ -27,7 +27,7 @@ from pydantic import BaseModel, Field
 
 from api.auth import SessionToken, require_auth
 from api.page_templates import render_page_urls, script_json
-from logging_helpers import human_log as _log
+from backend.core.logging_helpers import human_log as _log
 from master.async_pool import remote_path_join
 import pbgui_purefunc
 from pbgui_purefunc import PBGDIR
@@ -316,7 +316,7 @@ async def shutdown() -> None:
 
 def restart_block_reason() -> str:
     """Describe API-owned DB operations that must finish before restart."""
-    from database_lock import DatabaseBusyError, recovery_record
+    from backend.database.database_lock import DatabaseBusyError, recovery_record
 
     try:
         if recovery_record(Path(PBGDIR)):
@@ -1505,7 +1505,7 @@ async def run_sync_job_snapshot(job: dict[str, Any], operation: Any = None) -> d
     job_id = str(job.get("id") or "").strip()
     if not job_id:
         raise ValueError("Sync job ID is missing")
-    from database_lock import acquire_database_lock
+    from backend.database.database_lock import acquire_database_lock
 
     touches_local = job.get("source") == "local" or "local" in (job.get("targets") or [])
     # Keep incremental cutoffs, all table writes, and scan metadata on the same
@@ -1577,7 +1577,7 @@ def _recover_db_sync_task(task: dict[str, Any]) -> None:
         if task.get("status") == "running":
             if not force_fail_job(job_id, error="DB Sync worker interrupted") or not retry_failed_job(job_id):
                 return
-        from task_worker import start_pending_job
+        from backend.services.task_worker import start_pending_job
 
         try:
             started_ok, message = start_pending_job(job_id)
@@ -2296,7 +2296,7 @@ async def sync_user_rows_incremental(
 
 def _delete_online_rows(db_paths, users, cutoff_ms, operation, owner):
     """Delete bounded batches only while each row still matches its full backup."""
-    from db_maintenance import MaintenanceCancelled
+    from backend.database.db_maintenance import MaintenanceCancelled
 
     deleted = {}
     cancelled = False
@@ -2381,7 +2381,7 @@ def delete_user_rows(
             return _delete_online_rows(db_paths, users, cutoff_ms, operation, _maintenance)
     if Path(db_paths[MAIN_DB_NAME]).resolve() == _local_db_path(MAIN_DB_NAME).resolve():
         if _maintenance is None:
-            from db_maintenance import run
+            from backend.database.db_maintenance import run
 
             return run(Path(PBGDIR), {"id": uuid.uuid4().hex, "kind": "cleanup", "users": users,
                                       "cutoff_ms": cutoff_ms}, progress=operation)["deleted"]
@@ -2493,7 +2493,7 @@ def copy_user_rows(
     with ExitStack() as resources:
         if Path(target_paths[MAIN_DB_NAME]).resolve() == _local_db_path(MAIN_DB_NAME).resolve():
             if _maintenance is None:
-                from db_maintenance import run
+                from backend.database.db_maintenance import run
 
                 return run(Path(PBGDIR), {"id": uuid.uuid4().hex, "kind": "copy", "users": users,
                                           "mode": mode, "staged": source_paths}, progress=operation)["copied"]
@@ -2918,9 +2918,9 @@ async def _install_db_bundle(
 
 async def _maintain_target(target: str, request: dict, operation=None) -> dict:
     """Drain an owned local/remote worker on cancellation; retain uncertain remote outcomes."""
-    from database_lock import DatabaseBusyError
+    from backend.database.database_lock import DatabaseBusyError
     from master_update_lock import MasterUpdateBusyError
-    from db_maintenance import run
+    from backend.database.db_maintenance import run
 
     request = {**request, "id": uuid.uuid4().hex}
     already_uploaded = request.pop("_uploaded", False)
@@ -2940,8 +2940,8 @@ async def _maintain_target(target: str, request: dict, operation=None) -> dict:
         if target == "local":
             return await asyncio.to_thread(run, Path(PBGDIR), request, cancel=cancelled, progress=operation)
         from hashlib import sha256
-        from secure_files import atomic_write_private_text, ensure_private_directory, read_regular_file_nofollow
-        from db_maintenance import _owner_lock, _sync_directory
+        from backend.core.secure_files import atomic_write_private_text, ensure_private_directory, read_regular_file_nofollow
+        from backend.database.db_maintenance import _owner_lock, _sync_directory
 
         # A capability failure precedes all uploads, service changes and DB writes.
         key = sha256(target.encode()).hexdigest()
@@ -3029,7 +3029,7 @@ async def _maintain_target(target: str, request: dict, operation=None) -> dict:
                     script = "import sys\nfrom pathlib import Path\nfrom db_maintenance import clear_cancel\nclear_cancel(Path.cwd(), sys.argv[1])\nprint('{}')"
                     await _run_remote_python(target, script, [previous_cancel_id or request["id"]])
                 if marker is not None:
-                    from db_maintenance import _sync_directory
+                    from backend.database.db_maintenance import _sync_directory
 
                     marker.unlink(missing_ok=True)
                     _sync_directory(marker.parent)
@@ -3069,8 +3069,8 @@ async def recover_maintenance(payload: TargetRef, session: SessionToken = Depend
 
 async def _assert_maintenance_available(target: str, *, recovery=False, online_cleanup=False) -> None:
     """Return useful HTTP 409 before queueing; worker-side admission closes the race."""
-    from db_maintenance import probe
-    from database_lock import DatabaseBusyError
+    from backend.database.db_maintenance import probe
+    from backend.database.database_lock import DatabaseBusyError
     from master_update_lock import MasterUpdateBusyError
 
     try:

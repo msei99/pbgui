@@ -12,7 +12,7 @@ import sys
 import time
 from pathlib import Path
 
-from passivbot_runtime import generation_from_schema, read_source_string_literal
+from backend.core.passivbot_runtime import generation_from_schema, read_source_string_literal
 
 
 PB7_PIN_PATH = Path(__file__).with_name("pb7_ref.txt")

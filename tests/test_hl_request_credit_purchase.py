@@ -29,7 +29,7 @@ class FakeUsers:
 
 def _install_fakes(monkeypatch, response=None, failure=None):
     """Replace every credential, exchange, and persistence dependency."""
-    import User
+    from backend.credentials import User
 
     calls = []
     monkeypatch.setattr(User, "Users", FakeUsers)

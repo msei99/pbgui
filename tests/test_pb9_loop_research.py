@@ -36,7 +36,7 @@ def native_research(tmp_path, monkeypatch, native_config):
                               'metrics': [METRIC], 'reducers': ['min', 'mean', 'max']}}))
     monkeypatch.setattr(LoopRuntime, 'api', lambda self, *args: api)
     monkeypatch.setattr(LoopRuntime, 'prepare', lambda self, config: copy.deepcopy(config))
-    monkeypatch.setattr('vast_pb9.validate', lambda *args, **kwargs: [])
+    monkeypatch.setattr('backend.vast.vast_pb9.validate', lambda *args, **kwargs: [])
     class Backend(FakeBackend):
         """Preparation keeps provenance while execution remains entirely synthetic."""
         def initial(self, name, options, bundle=None):

@@ -7,8 +7,8 @@ from types import SimpleNamespace
 import pytest
 
 import PBRun as module
-import pb9_config
-from file_lock import advisory_file_lock
+from backend.pb9 import pb9_config
+from backend.core.file_lock import advisory_file_lock
 from tests.test_pbrun_v9 import runner
 
 

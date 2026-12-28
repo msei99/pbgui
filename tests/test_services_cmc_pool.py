@@ -14,8 +14,8 @@ from pydantic import ValidationError
 
 from api.auth import require_auth
 import api.services as services
-from cluster_credential_publisher import CredentialPublicationError
-from credential_store import CredentialStore
+from backend.cluster.cluster_credential_publisher import CredentialPublicationError
+from backend.credentials.credential_store import CredentialStore
 
 
 class _Publisher:

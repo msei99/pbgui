@@ -53,7 +53,7 @@ class NativeBacktestLoopAPI:
         return self.module()._queue()
 
     def add_to_queue(self, body, session=None):
-        from pb9_config import PB9CancelSignal
+        from backend.pb9.pb9_config import PB9CancelSignal
         module = self.module()
         config = body.get('config')
         if not isinstance(config, dict):
@@ -114,7 +114,7 @@ class NativeBacktestLoopAPI:
         module = self.module()
         record = module._read(module._job_path(identifier))
         authorize_native_job(Path(module.PBGDIR), record, loop_id)
-        from pb9_config import PB9CancelSignal
+        from backend.pb9.pb9_config import PB9CancelSignal
         return module._start(identifier, PB9CancelSignal(), loop_id=loop_id)
 
     @property

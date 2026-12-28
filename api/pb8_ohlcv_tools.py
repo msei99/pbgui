@@ -21,11 +21,11 @@ from typing import Any
 
 import psutil
 
-from file_lock import advisory_file_lock
-from logging_helpers import human_log as _log
+from backend.core.file_lock import advisory_file_lock
+from backend.core.logging_helpers import human_log as _log
 from master_update_lock import MasterUpdateBusyError, acquire_master_runtime_lock
 from pbgui_purefunc import PBGDIR, pb8_runtime_status
-from secure_files import atomic_write_private_text, ensure_private_directory_tree
+from backend.core.secure_files import atomic_write_private_text, ensure_private_directory_tree
 
 SERVICE = "PB8OhlcvAPI"
 

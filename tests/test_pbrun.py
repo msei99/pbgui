@@ -1340,8 +1340,8 @@ class TestDynamicIgnoreStartupGate:
 
     def test_main_owns_controller_only_in_five_second_maintenance(self, tmp_path, monkeypatch):
         """PBRun initializes before election and reconciles once per existing maintenance tick."""
-        import credential_process_registry
-        import pbcoindata_controller
+        from backend.credentials import credential_process_registry
+        from backend.services import pbcoindata_controller
         import signal
         calls = []
         clock = [0]

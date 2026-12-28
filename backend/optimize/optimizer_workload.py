@@ -9,7 +9,7 @@ import re
 import stat
 from threading import RLock
 
-from logging_helpers import human_log as _log
+from backend.core.logging_helpers import human_log as _log
 
 SERVICE = "OptimizerWorkload"
 _snapshot_cache_lock = RLock()

@@ -6,8 +6,8 @@ import subprocess
 
 import pytest
 
-import passivbot_runtime
-from passivbot_runtime import classify_passivbot_source
+from backend.core import passivbot_runtime
+from backend.core.passivbot_runtime import classify_passivbot_source
 
 
 @pytest.mark.parametrize("source", [

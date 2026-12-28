@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from backend.loops.pb8_loop_evidence import EvidenceStore
-from secure_files import read_regular_file_prefix_nofollow
+from backend.core.secure_files import read_regular_file_prefix_nofollow
 from tests.test_pb8_loop_optimizer import OWNER, FakeBackend, record
 
 
@@ -101,7 +101,7 @@ def test_bounded_prefix_reader_rejects_unsafe_sources(tmp_path, boundary):
 
 def test_bounded_prefix_reader_reads_only_requested_bytes(tmp_path, monkeypatch):
     """Limit actual descriptor reads, rather than slicing an already expanded body."""
-    import secure_files
+    from backend.core import secure_files
     path = tmp_path / 'large'
     path.write_bytes(b'x' * 1_000_000)
     original = secure_files.os.read

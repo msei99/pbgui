@@ -6,10 +6,10 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
-import Database as database_module
-import db_maintenance as maintenance
+from backend.database import Database as database_module
+from backend.database import db_maintenance as maintenance
 from api import db_tools
-from database_lock import DatabaseBusyError
+from backend.database.database_lock import DatabaseBusyError
 
 
 @pytest.mark.parametrize('states', [

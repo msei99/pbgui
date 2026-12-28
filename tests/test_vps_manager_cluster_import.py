@@ -9,8 +9,8 @@ from pathlib import Path
 
 import pytest
 
-import vps_manager_core
-import vps_manager_service
+from backend.vps import vps_manager_core
+from backend.vps import vps_manager_service
 from api import cluster
 from master.cluster_state import (
     append_operation as _append_operation,
@@ -21,7 +21,7 @@ from master.cluster_state import (
     rebuild_materialized_state,
     write_operation,
 )
-from vps_manager_service import VPSManagerService
+from backend.vps.vps_manager_service import VPSManagerService
 
 
 CLUSTER_ID = "pbgui-cluster-00000000-0000-4000-8000-000000000011"

@@ -6,8 +6,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from pb9_config import PB9ConfigError
-from pb9_config_helper import (
+from backend.pb9.pb9_config import PB9ConfigError
+from backend.pb9.pb9_config_helper import (
     INCOMPATIBLE_PB9_MESSAGE, _HelperError, check_inline_config, incompatible_pb9_layout,
 )
 
@@ -96,7 +96,7 @@ def test_api_errors_explain_development_config_rejection():
 @pytest.mark.parametrize('retired', [False, True])
 def test_converter_output_must_use_current_risk_layout(tmp_path, monkeypatch, retired):
     """Reject an outdated native converter without modifying the PB8 source bundle."""
-    import pb9_config_helper as helper
+    from backend.pb9 import pb9_config_helper as helper
     result_config = {'config_version': 'v9.0.0', 'bot': {
         'portfolio': {'risk': {'loss_realization': {'loss_gate': {'enabled': False}}}},
         'long': {'hsl': {}} if retired else {'risk': {'hsl': {'enabled': False}}}}}
@@ -118,7 +118,7 @@ def test_converter_output_must_use_current_risk_layout(tmp_path, monkeypatch, re
 
 def test_explicit_backtest_risk_review_precedes_distance_conversion(tmp_path, monkeypatch):
     """Only an opted-in copy reaches the installed risk and distance converters in order."""
-    import pb9_config_helper as helper
+    from backend.pb9 import pb9_config_helper as helper
     source = {'config': {'config_version': 'v9.0.0', 'bot': {
         'long': {'unstuck': {'close_fraction': 0}}}}, 'files': {}, 'review_backtest_risk': True}
     before = deepcopy(source)
@@ -158,7 +158,7 @@ def test_explicit_backtest_risk_review_precedes_distance_conversion(tmp_path, mo
 ])
 def test_ambiguous_pb9_risk_review_stops_before_conversion(tmp_path, monkeypatch, legacy):
     """Conflicting, unknown and embedded policies require a manual decision."""
-    import pb9_config_helper as helper
+    from backend.pb9 import pb9_config_helper as helper
     source = {'config': {'config_version': 'v9.0.0', **legacy}, 'files': {}, 'review_backtest_risk': True}
     before = deepcopy(source)
     module = SimpleNamespace(finalize_released_risk=lambda *args: pytest.fail('Unexpected conversion'))

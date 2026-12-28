@@ -20,10 +20,10 @@ from api.auth import SessionToken, authenticate_websocket, require_auth
 from api.page_templates import render_page_urls, script_json
 from api.vps import get_bot_log_matches
 from api import pb9_version_queries
-from file_lock import advisory_file_lock
-from secure_files import atomic_write_private_text, ensure_private_directory, read_regular_file_nofollow
-from logging_helpers import human_log as _log
-from vps_manager_service import UnknownHostKeyError, VPSManagerService
+from backend.core.file_lock import advisory_file_lock
+from backend.core.secure_files import atomic_write_private_text, ensure_private_directory, read_regular_file_nofollow
+from backend.core.logging_helpers import human_log as _log
+from backend.vps.vps_manager_service import UnknownHostKeyError, VPSManagerService
 
 DetailPayload = dict[str, object]
 
@@ -140,7 +140,7 @@ async def shutdown() -> None:
 
 def _configured_hl_wallets() -> dict[str, list[str]]:
     """Group saved Hyperliquid account names by validated public wallet address."""
-    from User import Users
+    from backend.credentials.User import Users
 
     wallets: dict[str, list[str]] = {}
     for user in Users():
@@ -420,7 +420,7 @@ def purchase_hl_request_credits(
     if not _hl_credit_purchase_lock.acquire(blocking=False):
         raise HTTPException(status_code=409, detail="A Hyperliquid credit purchase is already in progress")
     try:
-        from User import Users
+        from backend.credentials.User import Users
         import ccxt
 
         user = Users().find_user(name)
@@ -523,7 +523,7 @@ def get_hl_user_rate_limit_history(
     address = next((wallet for wallet, names in wallets.items() if user_name in names), None)
     if address is None:
         raise HTTPException(status_code=404, detail="Hyperliquid account not found")
-    from User import Users
+    from backend.credentials.User import Users
 
     user = Users().find_user(user_name)
     is_vault = bool(user.is_vault) if user is not None else None
@@ -756,7 +756,7 @@ class Pb9VersionRequest(BaseModel):
 @router.get('/pb9/versions')
 async def pb9_versions_catalog(session: SessionToken = Depends(require_auth)) -> dict:
     """Fetch official tags only while the authenticated version panel is open."""
-    from passivbot_runtime import release_commit
+    from backend.core.passivbot_runtime import release_commit
     try:
         return await pb9_version_queries.query('catalog', release_commit('pb9'))
     except HTTPException:
@@ -769,8 +769,8 @@ async def pb9_versions_catalog(session: SessionToken = Depends(require_auth)) ->
 @router.post('/pb9/versions/resolve')
 async def pb9_resolve_version(body: Pb9VersionRequest, session: SessionToken = Depends(require_auth)) -> dict:
     """Resolve a bounded official selection without installing or modifying a host."""
-    from pb9_versions import validate_selection
-    from passivbot_runtime import release_commit
+    from backend.pb9.pb9_versions import validate_selection
+    from backend.core.passivbot_runtime import release_commit
     try:
         selection = validate_selection(body.model_dump(), resolved=False)
         return await pb9_version_queries.query('resolve', release_commit('pb9'), selection)

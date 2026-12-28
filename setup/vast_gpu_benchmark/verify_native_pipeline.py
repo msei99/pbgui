@@ -8,7 +8,10 @@ def verify():
     import io
     import logging
     from optimization.progress import CohortDiagnostics
-    from vast_native_pipeline import NativePipelineReader, case_settings, validate_case, pipeline_plan
+    if __package__:
+        from backend.vast.vast_native_pipeline import NativePipelineReader, case_settings, validate_case, pipeline_plan
+    else:
+        from vast_native_pipeline import NativePipelineReader, case_settings, validate_case, pipeline_plan
     text = io.StringIO(); handler = logging.StreamHandler(text); logger = logging.getLogger()
     logger.setLevel(logging.INFO); logger.addHandler(handler)
     counts = {'completed': 0, 'screened': 0, 'prefilter_rejected': 0}

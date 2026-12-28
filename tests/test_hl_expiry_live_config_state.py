@@ -85,8 +85,8 @@ def _run_expiry_check(
     }
     state_module = types.ModuleType("api_key_state")
     state_module.get_user_state = lambda _name: dict(user_state)
-    monkeypatch.setitem(sys.modules, "User", user_module)
-    monkeypatch.setitem(sys.modules, "api_key_state", state_module)
+    monkeypatch.setitem(sys.modules, "backend.credentials.User", user_module)
+    monkeypatch.setitem(sys.modules, "backend.credentials.api_key_state", state_module)
     checks: list[str] = []
     api_keys_module = types.ModuleType("api.api_keys")
     api_keys_module._hl_credential_fingerprint = lambda _user: "current-fingerprint"

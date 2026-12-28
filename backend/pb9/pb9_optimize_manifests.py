@@ -1,9 +1,9 @@
 """Bounded, persistent, content-addressed PB9 user attachments, not candle caches."""
 from pathlib import Path
 
-from file_lock import advisory_file_lock
-from pb9_optimize_options import MAX_MANIFEST_BYTES, validate_options
-from secure_files import atomic_write_private_text, ensure_private_directory, read_regular_file_nofollow
+from backend.core.file_lock import advisory_file_lock
+from backend.pb9.pb9_optimize_options import MAX_MANIFEST_BYTES, validate_options
+from backend.core.secure_files import atomic_write_private_text, ensure_private_directory, read_regular_file_nofollow
 
 SERVICE = 'OptimizeV9'
 MAX_ARTIFACTS = 256

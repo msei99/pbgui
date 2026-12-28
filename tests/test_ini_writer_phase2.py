@@ -50,7 +50,7 @@ def test_pbdata_api_save_publishes_one_generation(tmp_path, monkeypatch) -> None
 
 def test_tradfi_and_logging_preserve_concurrent_keys(tmp_path, monkeypatch) -> None:
     """Logging writes retain keys published by concurrent INI transactions."""
-    import logging_helpers
+    from backend.core import logging_helpers
 
     path = tmp_path / "pbgui.ini"
     path.write_text("[main]\nkeep = yes\n", encoding="utf-8")

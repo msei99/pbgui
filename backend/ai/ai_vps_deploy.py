@@ -4,7 +4,7 @@ import json
 import re
 from pathlib import Path
 
-from secure_files import read_regular_file_nofollow
+from backend.core.secure_files import read_regular_file_nofollow
 
 SERVICE = "AIVpsDeploy"
 TOOL = {
@@ -67,7 +67,7 @@ def _host_report(root, host, meta):
 
 def query(root: Path, args: dict) -> dict:
     """Scan retained metadata and return one bounded page of host reports."""
-    from ai_capabilities import AICapabilityError
+    from backend.ai.ai_capabilities import AICapabilityError
 
     host, deploy, offset = args.get("hostname"), args.get("deploy_id"), args.get("offset", 0)
     if (set(args) - TOOL["schema"]["properties"].keys() or type(offset) is not int or offset < 0

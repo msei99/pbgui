@@ -6,7 +6,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from secure_files import atomic_write_private_text, ensure_private_directory
+from backend.core.secure_files import atomic_write_private_text, ensure_private_directory
 
 SERVICE = "VastGpuRegistrySetup"
 

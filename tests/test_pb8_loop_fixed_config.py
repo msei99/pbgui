@@ -138,7 +138,7 @@ def test_opencode_corrects_changed_fixed_values_in_the_same_dialog(record, provi
 
 def test_chatgpt_corrects_changed_fixed_values_before_commit(record, tmp_path, monkeypatch):
     """The real Codex stream reader sends contract feedback and commits only the correction."""
-    import ai_chat
+    from backend.ai import ai_chat
     from tests.test_pb8_loop_gpt_timeout import native_ai, stop_feeders
 
     store, row = record

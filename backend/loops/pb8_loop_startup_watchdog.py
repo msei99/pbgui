@@ -7,9 +7,9 @@ import re
 import time
 import uuid
 
-from logging_helpers import human_log as _log
+from backend.core.logging_helpers import human_log as _log
 from backend.loops.pb8_loop_store import digest, identifier
-from secure_files import read_regular_file_prefix_nofollow
+from backend.core.secure_files import read_regular_file_prefix_nofollow
 from backend.vast.vast_provider import VastError
 
 SERVICE = 'PB8Loop'
@@ -94,7 +94,7 @@ def observe(queue, native, worker):
     """Read fresh provider ownership and the existing runner's bounded log snapshot."""
     from backend.vast.vast_credentials import VastCredentialStore
     from backend.vast.vast_provider import VastClient
-    from vast_job_runner import owned_instance
+    from backend.vast.vast_job_runner import owned_instance
     client = VastClient(VastCredentialStore(queue.root).secrets()['api_key'])
     instance = owned_instance(client, queue.store.read(worker['id'], 'intent.json'),
                               fresh=True, expected_id=worker['instance_id'])

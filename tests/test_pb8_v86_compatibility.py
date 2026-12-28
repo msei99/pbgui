@@ -13,8 +13,8 @@ from types import ModuleType
 
 import pytest
 
-import pb8_config
-import pb8_config_helper
+from backend.pb8 import pb8_config
+from backend.pb8 import pb8_config_helper
 
 
 def test_editor_fallback_is_limited_to_native_hsl_migration_errors(monkeypatch, tmp_path):

@@ -5,7 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from ai_capabilities import AICapabilityError
+from backend.ai.ai_capabilities import AICapabilityError
 from backend.ai.ai_loop_request import claim_request
 from tests.test_ai_loop_tools import (OWNER, CHAT, REQUEST, approve, environment, native_runs)
 
@@ -314,7 +314,7 @@ def test_failed_claim_recovery_requires_unambiguous_unused_approval(native_runs,
             elif changed == 'owner':
                 # Write mismatched ownership into the original isolated file only.
                 import json
-                from secure_files import atomic_write_private_text
+                from backend.core.secure_files import atomic_write_private_text
                 path = service._owner_path(service.proposal_root, OWNER, proposal.id)
                 value = json.loads(path.read_text())
                 value['owner'] = 'c' * 32

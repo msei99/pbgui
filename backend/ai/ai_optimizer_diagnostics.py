@@ -9,8 +9,8 @@ import tempfile
 import threading
 import time
 
-from logging_helpers import human_log as _log
-from secure_files import read_regular_file_nofollow
+from backend.core.logging_helpers import human_log as _log
+from backend.core.secure_files import read_regular_file_nofollow
 from backend.vast.vast_provider import VastError
 
 SERVICE = 'AIChat'
@@ -202,7 +202,7 @@ def _settings(config):
 
 def _days(args):
     """Accept only bounded numeric recovery thresholds."""
-    from ai_capabilities import AICapabilityError
+    from backend.ai.ai_capabilities import AICapabilityError
     days = args.get('recovery_days', [14, 30, 45, 60, 90])
     if not isinstance(days, list) or not 1 <= len(days) <= 12 or any(
             type(day) is not int or not 1 <= day <= 3650 for day in days):
@@ -212,7 +212,7 @@ def _days(args):
 
 def _diagnose(config, args, *, paths=None, scan=None):
     """Keep the saved Pareto population separate from the full evaluation stream."""
-    from ai_capabilities import AICapabilityError, AICapabilityService
+    from backend.ai.ai_capabilities import AICapabilityError, AICapabilityService
     days = _days(args)
     settings = _settings(config)
     dd = settings['drawdown_limit']
@@ -272,7 +272,7 @@ def _diagnose(config, args, *, paths=None, scan=None):
 
 def saved_run(engine, result_path, args):
     """Resolve only the managed optimizer directory enumerated by PBGui."""
-    from ai_capabilities import AICapabilityError
+    from backend.ai.ai_capabilities import AICapabilityError
     root = engine._resolve_result_path(result_path)
     _, paths = engine._pareto_files_for_listing(root)
     binary = root / 'all_results.bin'
@@ -336,9 +336,9 @@ def _checked_report(raw, dd, days):
 
 def _live_scan(store, identifier, lease, dd, days):
     """Run fixed PBGui code on the verified existing worker. No model-provided code or paths."""
-    from vast_collect import owned_work
+    from backend.vast.vast_collect import owned_work
     from backend.vast.vast_credentials import VastCredentialStore
-    from vast_job_runner import owned_instance, validate_intent
+    from backend.vast.vast_job_runner import owned_instance, validate_intent
     from backend.vast.vast_provider import VastClient
     from backend.vast.vast_snapshot import work_boundary
     from backend.vast.vast_transfer import WorkerConnection
@@ -398,7 +398,7 @@ def _live_scan(store, identifier, lease, dd, days):
 
 def cloud_job(store, identifier, row, args):
     """Inspect reviewed cloud input and optionally aggregate its active exact records."""
-    from vast_jobs import job_id
+    from backend.vast.vast_jobs import job_id
     config = store.read(identifier, 'input/optimize.json')
     lease = job_id(row.get('lease_id') or identifier)
     result = _diagnose(config, args, scan=(lambda dd, days: _live_scan(store, identifier, lease, dd, days))

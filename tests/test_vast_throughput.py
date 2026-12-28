@@ -243,8 +243,8 @@ def test_history_is_bounded_across_many_snapshots():
 
 def test_observations_survive_store_reconstruction_without_duplicate_writes(tmp_path):
     """Repeated polls are read-only; new measurements preserve unrelated job state."""
-    from secure_files import ensure_private_directory
-    from vast_jobs import JobStore, write_json
+    from backend.core.secure_files import ensure_private_directory
+    from backend.vast.vast_jobs import JobStore, write_json
     from backend.vast.vast_throughput import observe_throughput
     store = JobStore(tmp_path)
     identifier = 'd' * 32
@@ -264,8 +264,8 @@ def test_observations_survive_store_reconstruction_without_duplicate_writes(tmp_
 
 def test_native_phase_and_counters_are_published_in_one_record(tmp_path, monkeypatch):
     """Lock-free readers never see the new phase paired with an older candidate count."""
-    from secure_files import ensure_private_directory
-    from vast_jobs import JobStore, write_json
+    from backend.core.secure_files import ensure_private_directory
+    from backend.vast.vast_jobs import JobStore, write_json
     from backend.vast.vast_throughput import observe_throughput
     store = JobStore(tmp_path)
     identifier = 'e' * 32
@@ -341,8 +341,8 @@ def _cohort(gen, attempts, seconds, minute):
 
 def test_finished_blocks_ignore_pending_time_and_partial_candidates(tmp_path):
     """Hold rates across overlapping tails, old runner writes and incomplete work."""
-    from secure_files import ensure_private_directory
-    from vast_jobs import JobStore, write_json
+    from backend.core.secure_files import ensure_private_directory
+    from backend.vast.vast_jobs import JobStore, write_json
     from backend.vast.vast_throughput import observe_throughput
     store = JobStore(tmp_path)
     identifier = 'a' * 32

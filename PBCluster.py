@@ -14,12 +14,12 @@ from pathlib import Path
 
 import psutil
 
-from file_lock import advisory_file_lock
-from logging_helpers import human_log as _log
-from credential_process_registry import ProcessCapabilityHeartbeat
+from backend.core.file_lock import advisory_file_lock
+from backend.core.logging_helpers import human_log as _log
+from backend.credentials.credential_process_registry import ProcessCapabilityHeartbeat
 from master.cluster_sync_worker import ClusterSyncWorker
 from pbgui_purefunc import PBGDIR
-from process_identity import (
+from backend.services.process_identity import (
     ProcessIdentity,
     clear_process_identity,
     identities_match,
@@ -28,7 +28,7 @@ from process_identity import (
     signal_exact_process,
     write_process_identity,
 )
-from secure_files import atomic_write_private_text
+from backend.core.secure_files import atomic_write_private_text
 
 SERVICE = "PBCluster"
 _RUNTIME_SERIAL_POLL_SECONDS = 1.0

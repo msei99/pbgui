@@ -67,7 +67,7 @@ def test_invalid_snapshot_is_not_saved_or_queued(tmp_path, boundary):
 
 def test_ai_proposal_rejects_bad_bounds_before_approval(environment, monkeypatch):
     """No approval card exists for an invalid assistant-generated GPU source."""
-    from ai_capabilities import AICapabilityError
+    from backend.ai.ai_capabilities import AICapabilityError
     from api import optimize_v8
     service, store, _, _ = environment
     config = gpu_config()

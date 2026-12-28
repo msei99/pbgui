@@ -8,8 +8,8 @@ import threading
 
 import pytest
 
-import backtest_result_discovery as discovery
-import backtest_result_metadata as metadata
+from backend.backtest import backtest_result_discovery as discovery
+from backend.backtest import backtest_result_metadata as metadata
 from concurrent.futures import Future
 
 
@@ -131,9 +131,10 @@ def test_child_start_failure_is_typed_and_does_not_consume_slots(tmp_path, monke
 
 def test_isolated_cache_page_reuses_fingerprints_and_rejects_stale_rows(tmp_path, monkeypatch):
     """A real child reads only the fixture cache and never accepts changed source files."""
-    reader = tmp_path / 'backtest_result_discovery.py'
+    reader = tmp_path / 'backend/backtest/backtest_result_discovery.py'
+    reader.parent.mkdir(parents=True)
     reader.write_text(Path(discovery.__file__).read_text())
-    (tmp_path / 'backtest_result_metadata.py').write_text(Path(metadata.__file__).read_text())
+    (reader.parent / 'backtest_result_metadata.py').write_text(Path(metadata.__file__).read_text())
     monkeypatch.setattr(discovery, '__file__', str(reader))
     root = tmp_path / 'results'
     result = root / 'config' / 'run'

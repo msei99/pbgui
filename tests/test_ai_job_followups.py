@@ -7,8 +7,8 @@ from uuid import uuid4
 
 import pytest
 
-import ai_job_followups as jobs
-from ai_chat import AIChatError, AIChatService
+from backend.ai import ai_job_followups as jobs
+from backend.ai.ai_chat import AIChatError, AIChatService
 from api import ai
 
 OWNER = 'a' * 32
@@ -26,7 +26,7 @@ def test_approval_waits_without_model(monkeypatch, rotation):
     """Do not start a model polling loop on baseline approval."""
     receipt = baseline()
     if rotation:
-        from ai_pb9_holdouts import KIND, _input_id
+        from backend.ai.ai_pb9_holdouts import KIND, _input_id
         receipt = dict(action='run_vast_optimizer', kind=KIND, version='v9', status='executed',
                        job_ids=[_input_id(KEY, i) for i in range(5)], proposal_id=KEY)
     chat = AsyncMock()

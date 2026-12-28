@@ -9,7 +9,7 @@ from datetime import date,timedelta
 
 import pytest
 
-import pb9_config
+from backend.pb9 import pb9_config
 from tests.test_pb9_config import runtime, validation_runtime, result_runtime
 
 

@@ -7,10 +7,10 @@ from pathlib import Path
 import psutil
 import pytest
 
-import logging_helpers
-import pbcoindata_guard as guard
-import pbcoindata_process as processes
-from process_identity import ProcessIdentity, write_process_identity
+from backend.core import logging_helpers
+from backend.services import pbcoindata_guard as guard
+from backend.services import pbcoindata_process as processes
+from backend.services.process_identity import ProcessIdentity, write_process_identity
 
 
 @pytest.fixture

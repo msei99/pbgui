@@ -11,7 +11,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from ai_chat import AIChatError
+from backend.ai.ai_chat import AIChatError
 from backend.support.support_debug import SECRET_KEY, git_revision, scrub, text
 from backend.support.support_issue_ai import INSTRUCTIONS, IssueDraftFields, IssueDraftRequest, provider_reply
 
@@ -126,7 +126,7 @@ class EvidenceWorkspace:
 
     def source(self, path):
         """Open an inventoried regular code file without following changed symlink components."""
-        from secure_files import read_regular_file_nofollow
+        from backend.core.secure_files import read_regular_file_nofollow
         if path not in self.files or self.files[path].stat().st_size>2_000_000:
             raise ValueError('Source is unavailable or exceeds the read limit')
         data=read_regular_file_nofollow(self.files[path],self.root)

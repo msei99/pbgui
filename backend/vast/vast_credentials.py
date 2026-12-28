@@ -6,8 +6,8 @@ import json
 import time
 from pathlib import Path
 
-from file_lock import advisory_file_lock
-from secure_files import atomic_write_private_text, ensure_private_directory, read_regular_file_nofollow
+from backend.core.file_lock import advisory_file_lock
+from backend.core.secure_files import atomic_write_private_text, ensure_private_directory, read_regular_file_nofollow
 from backend.vast.vast_provider import VastError
 
 SERVICE = "Vast"

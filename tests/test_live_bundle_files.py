@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-import live_bundle_files as bundles
+from backend.services import live_bundle_files as bundles
 
 
 @pytest.mark.parametrize('failure', ['placement', 'publication'])

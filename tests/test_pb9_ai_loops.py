@@ -210,7 +210,7 @@ def test_native_prepared_optimizer_still_rejects_changed_source(native_config, m
 ])
 def test_native_decision_repair_distinguishes_values_from_runtime(native_config, monkeypatch, code, correctable):
     """Claude can repair rejected PB9 values without retrying broken runtimes as bad proposals."""
-    from pb9_config import PB9ConfigError
+    from backend.pb9.pb9_config import PB9ConfigError
     from backend.loops.pb9_loop_policy import validate_change
     failure = PB9ConfigError(code)
     def reject(*_args):
@@ -228,7 +228,7 @@ def test_native_decision_repair_distinguishes_values_from_runtime(native_config,
 
 def test_native_decision_repair_includes_safe_field_constraint(native_config, monkeypatch):
     """The existing bounded Claude repair dialog receives actionable native field feedback."""
-    from pb9_config import PB9ConfigError
+    from backend.pb9.pb9_config import PB9ConfigError
     from backend.loops.pb9_loop_policy import validate_change
     failure = PB9ConfigError('native_config_rejected')
     failure.validation_issue = {'fields': ['bot.long.entry_cooldown.max_duration_minutes'],
@@ -351,7 +351,7 @@ def test_native_backtest_bridge_freezes_identity_without_saving_config(native_co
 
 def test_ai_metadata_uses_native_catalog(monkeypatch, tmp_path):
     """PB9 selection must never silently query PB8 metrics or templates."""
-    from ai_capabilities import AICapabilityService
+    from backend.ai.ai_capabilities import AICapabilityService
     caps = AICapabilityService(tmp_path / 'ai')
     api = SimpleNamespace(native=SimpleNamespace(metadata=lambda: {'template': {'config_version': 'v9.0.0'}, 'scoring': {'metrics': ['cagr_fraction_strategy_equity']}}))
     monkeypatch.setattr(caps, '_optimizer_api', lambda version: api if version == 'v9' else pytest.fail('wrong runtime'))
@@ -534,9 +534,9 @@ def test_queue_identity_binds_retry_to_exact_owner():
 @pytest.mark.parametrize('runtime', ['pb8', 'pb9'])
 def test_cloud_preparation_has_first_write_ownership_and_exact_replay(tmp_path, monkeypatch, runtime):
     """Cloud snapshots retain Loop ownership even if preparation crashes immediately."""
-    from vast_jobs import JobStore
+    from backend.vast.vast_jobs import JobStore
     from backend.vast.vast_provider import VastError
-    from vast_queue import CloudQueue
+    from backend.vast.vast_queue import CloudQueue
     store = JobStore(tmp_path / 'vast')
     identity = {'loop_id': 'a'*32, 'loop_owner': 'b'*32}
     kwargs = {'runtime': runtime, 'operation_id': 'c'*32, 'loop_identity': identity}

@@ -16,7 +16,7 @@ from backend.loops.pb8_loop_store import LoopStore
 def native_inputs(tmp_path, monkeypatch):
     """Keep native runtime/planning mocked; use real shards, mappings and window hashing."""
     from backend.market import market_data
-    import pb9_config
+    from backend.pb9 import pb9_config
     from backend.loops.loop_runtime import LoopRuntime
 
     market = tmp_path / 'market'
@@ -126,7 +126,7 @@ def test_changed_native_scenario_values_remain_noncomparable(native_inputs):
 @pytest.mark.parametrize('missing_mapping', [False, True])
 def test_native_hip3_fingerprint_uses_namespaced_mapping_and_retains_diagnostics(native_inputs, monkeypatch, missing_mapping):
     """Exercise real alias/shard/value admission, including the logged pre-queue failure."""
-    import logging_helpers
+    from backend.core import logging_helpers
     backend, plans, _rows, mapping, sources, _candle = native_inputs
     plan = copy.deepcopy(plans[0])
     plan['backtest'].update(exchanges=['hyperliquid'], suite_enabled=False, scenarios=[])

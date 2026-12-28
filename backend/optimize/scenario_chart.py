@@ -8,7 +8,7 @@ from collections import OrderedDict
 from threading import RLock
 from time import monotonic
 
-from logging_helpers import human_log as _log
+from backend.core.logging_helpers import human_log as _log
 
 SERVICE = 'ScenarioChart'
 # Compact daily summaries only; no minute arrays or open files are retained.

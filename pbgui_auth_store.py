@@ -14,8 +14,8 @@ from argon2 import PasswordHasher, Type, extract_parameters
 from argon2.exceptions import HashingError, InvalidHashError, VerificationError, VerifyMismatchError
 import toml
 
-from file_lock import advisory_directory_lock
-from secure_files import atomic_write_private_text, ensure_private_directory, read_regular_file_nofollow
+from backend.core.file_lock import advisory_directory_lock
+from backend.core.secure_files import atomic_write_private_text, ensure_private_directory, read_regular_file_nofollow
 
 SERVICE = "AuthStore"
 _HASHER = PasswordHasher(time_cost=3, memory_cost=65536, parallelism=4, type=Type.ID)

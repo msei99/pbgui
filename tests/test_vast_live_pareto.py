@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from vast_jobs import JobStore, write_json
+from backend.vast.vast_jobs import JobStore, write_json
 from backend.vast.vast_live_pareto import LIVE_LIMIT, _READER, eligible, sync
 from backend.vast.vast_provider import VastError
 
@@ -132,7 +132,7 @@ def test_reject_untrusted_frames_without_pruning(live, failure):
 
 def test_manual_eligibility_keeps_legacy_and_cleanup_limits(live, monkeypatch):
     """Past the archive quota only a live PB9 front is eligible and Stop still wins."""
-    import vast_collect
+    from backend.vast import vast_collect
     conn, _, _ = live
     row = conn.store.read(conn.identifier)
     monkeypatch.setattr(vast_collect, 'writer_state', lambda *a: ('compatible', {'id':conn.identifier, 'rental_state':'active'}))

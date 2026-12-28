@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-import pb8_exchange_helper
+from backend.pb8 import pb8_exchange_helper
 
 
 def test_weex_wallet_balance_excludes_unrealized_pnl() -> None:

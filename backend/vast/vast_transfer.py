@@ -26,11 +26,11 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from file_lock import advisory_file_lock
-from logging_helpers import human_log as _log
+from backend.core.file_lock import advisory_file_lock
+from backend.core.logging_helpers import human_log as _log
 from backend.vast.vast_snapshot import bounded_lock, snapshot_method, snapshot_import, check_work
-from secure_files import atomic_write_private_text, ensure_private_directory, read_regular_file_nofollow
-from vast_jobs import PROJECT, JobStore, digest, write_json, job_id
+from backend.core.secure_files import atomic_write_private_text, ensure_private_directory, read_regular_file_nofollow
+from backend.vast.vast_jobs import PROJECT, JobStore, digest, write_json, job_id
 from backend.vast.vast_provider import NoRedirect, VastClient, VastError, positive_id, vast_relay_endpoint
 from setup.vast_gpu_benchmark.cloud_worker import safe_path
 
@@ -468,7 +468,7 @@ class WorkerConnection:
                 raise VastError('Upload deadline reached; verified chunks retained')
             return seconds
         if self.store.read(self.identifier).get('runtime') == 'pb9':
-            from vast_pb9 import require_frozen_suite
+            from backend.vast.vast_pb9 import require_frozen_suite
             require_frozen_suite(self.store, self.identifier)
         config_root = execution_input(self.store, self.identifier)
         from backend.vast.vast_rsync import available as rsync_available
@@ -749,17 +749,17 @@ class WorkerConnection:
         stage_inception(self)
         state = self.store.read(self.identifier)
         if state.get('kind') == 'calibration':
-            from vast_calibration import (ANCHOR_POPULATIONS, PROTOCOL_VERSION,
+            from backend.vast.vast_calibration import (ANCHOR_POPULATIONS, PROTOCOL_VERSION,
                                           CONFIGURABLE_PROTOCOL_VERSION, configurable_calibration_plan)
             plan = state.get('calibration_plan') or {}
             if plan.get('protocol') in (6, 7) and state.get('runtime') == 'pb9':
-                from vast_native_pipeline import validate_plan
+                from backend.vast.vast_native_pipeline import validate_plan
                 try:
                     valid_plan = validate_plan(plan) == plan
                 except (ValueError, TypeError, KeyError):
                     valid_plan = False
                 if valid_plan and plan['protocol'] == 7:
-                    from vast_calibration import calibration_worker_available
+                    from backend.vast.vast_calibration import calibration_worker_available
                     intent = self.store.read(self.identifier, 'intent.json')
                     if not calibration_worker_available(intent.get('image'), protocol=7):
                         raise VastError('Wide PB9 calibration requires a verified protocol-7 worker', 409)
@@ -911,7 +911,7 @@ class WorkerConnection:
                 raise VastError('Result collection deadline reached; last verified snapshot retained')
             return seconds
         action = "final" if final else "partial"
-        from vast_worker_capabilities import supports
+        from backend.vast.vast_worker_capabilities import supports
         skip = set() if final else self._existing_pareto_names()
         if skip:
             image = self.store.read(self.identifier, 'intent.json').get('image', '')
@@ -1095,12 +1095,12 @@ def allocated_cpu_workers(quota, rented_quota) -> int:
 
 def execution_input(store: JobStore, identifier: str) -> Path:
     """Prepare a hardware-adjusted execution copy, preserving the source snapshot."""
-    from pb8_config import load_pb8_config, save_prepared_pb8_config
+    from backend.pb8.pb8_config import load_pb8_config, save_prepared_pb8_config
     from backend.vast.vast_gpu_tuning import resolve_gpu_settings
-    from vast_worker_profiles import config_runtime
+    from backend.vast.vast_worker_profiles import config_runtime
     native=store.read(identifier).get('runtime','pb8')=='pb9'
     if native:
-        from vast_pb9 import _adapter,save
+        from backend.vast.vast_pb9 import _adapter,save
         load_pb8_config=_adapter().load
         save_prepared_pb8_config=save
     directory = store.directory(identifier)

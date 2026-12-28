@@ -18,8 +18,8 @@ from unittest.mock import AsyncMock
 import pytest
 from fastapi import HTTPException
 
-import db_maintenance as maintenance
-from database_lock import DatabaseBusyError, acquire_database_lock, recovery_record
+from backend.database import db_maintenance as maintenance
+from backend.database.database_lock import DatabaseBusyError, acquire_database_lock, recovery_record
 from test_db_maintenance import Control, _bundle, _request, _values, tools
 
 
@@ -167,7 +167,7 @@ def test_remote_old_checkout_fails_before_upload_or_stop(tmp_path, tools, remote
 def test_failed_recovery_probe_does_not_clean_uncertain_sources(tmp_path, tools, remote, monkeypatch):
     """A failed retry must retain the previous receipt and its uploaded recovery sources."""
     from hashlib import sha256
-    from secure_files import atomic_write_private_text
+    from backend.core.secure_files import atomic_write_private_text
 
     path = tmp_path / "data" / "locks" / f"db-tools-remote-{sha256(b'mock-target').hexdigest()}.json"
     original = json.dumps({"target": "mock-target", "id": uuid.uuid4().hex,
@@ -188,7 +188,7 @@ def test_actual_remote_entrypoint_rolls_back_on_sigterm(tmp_path, tools):
     script = """
 import json, sys, time
 from pathlib import Path
-import db_maintenance as m
+from backend.database import db_maintenance as m
 class Control:
     def inspect(self): return 'none'
     def stop(self, marker): pass
@@ -234,7 +234,7 @@ except m.MaintenanceCancelled:
 
 def test_capability_check_rejects_missing_protocol(monkeypatch):
     """An older module fails before process inspection or filesystem operations."""
-    monkeypatch.setitem(sys.modules, "Database", ModuleType("Database"))
+    monkeypatch.setitem(sys.modules, "backend.database.Database", ModuleType("Database"))
     with pytest.raises(DatabaseBusyError, match="writer guards are missing"):
         maintenance.check_remote_capability()
 
@@ -243,12 +243,14 @@ def test_capability_check_rejects_old_running_api(tmp_path, monkeypatch):
     """Updated files alone do not prove a running API loaded the writer guards."""
     import psutil
 
-    for name in ("Database", "PBData"):
+    for name in ("backend.database.Database", "PBData"):
         module = ModuleType(name)
         module.DB_MAINTENANCE_PROTOCOL = maintenance.PROTOCOL
         monkeypatch.setitem(sys.modules, name, module)
     for name in ("Database.py", "database_lock.py", "db_maintenance.py"):
-        (tmp_path / name).write_text("temporary protocol fixture")
+        path = tmp_path / "backend/database" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("temporary protocol fixture")
     process = SimpleNamespace(pid=os.getpid() + 1, info={"uids": SimpleNamespace(real=os.getuid())},
                               cwd=lambda: str(tmp_path / "other-cwd"),
                               cmdline=lambda: ["python", str(tmp_path / "PBApiServer.py")], create_time=lambda: 0)

@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from ai_chat import AIChatError, AIChatService, CodexRuntime
+from backend.ai.ai_chat import AIChatError, AIChatService, CodexRuntime
 from backend.ai.ai_jev import JEV_MODEL
 from backend.ai.ai_chat_images import ChatImageStore
 from api.ai import TurnCreateRequest
@@ -193,7 +193,7 @@ def test_image_api_requires_retained_owner_reference(tmp_path, monkeypatch):
     """Authenticated previews cannot cross owners or fetch unreferenced image files."""
     from types import SimpleNamespace
     from fastapi import HTTPException
-    from ai_chat import owner_key
+    from backend.ai.ai_chat import owner_key
     import api.ai as api
 
     async def scenario():

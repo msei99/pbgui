@@ -25,10 +25,10 @@ from fastapi.responses import HTMLResponse
 
 from api.auth import SessionToken, require_auth
 from api.page_templates import render_page_urls, script_json
-from logging_helpers import human_log as _log
-from pb7_config import load_pb7_config
-from pb8_config import load_pb8_config
-from User import Users
+from backend.core.logging_helpers import human_log as _log
+from backend.pb7.pb7_config import load_pb7_config
+from backend.pb8.pb8_config import load_pb8_config
+from backend.credentials.User import Users
 
 SERVICE = "BalanceCalc"
 router = APIRouter()

@@ -10,7 +10,7 @@ import pytest
 from backend.loops.pb8_loop_controller import LoopController
 from backend.loops.pb8_loop_evidence import EvidenceStore
 from backend.loops.pb8_loop_store import digest
-from secure_files import atomic_write_private_text
+from backend.core.secure_files import atomic_write_private_text
 from tests.test_pb8_loop_optimizer import OWNER, record
 
 

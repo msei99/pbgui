@@ -10,7 +10,7 @@ import pytest
 from fastapi import HTTPException
 
 import PBRun
-import pb8_config
+from backend.pb8 import pb8_config
 from api import v8_instances
 from master.async_monitor import VPSMonitor
 from master.async_store import VPSStore

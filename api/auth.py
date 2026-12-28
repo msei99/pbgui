@@ -23,8 +23,8 @@ from starlette._utils import get_route_path
 from starlette.datastructures import MutableHeaders
 from starlette.websockets import WebSocketState
 
-from logging_helpers import human_log as _log
-from ini_settings import apply_metadata_for
+from backend.core.logging_helpers import human_log as _log
+from backend.core.ini_settings import apply_metadata_for
 from pbgui_purefunc import (
     PBGDIR,
     PBGUI_SERIAL,
@@ -35,7 +35,7 @@ from pbgui_purefunc import (
     pbgui_auth_secrets_path,
     save_ini_section,
 )
-from secure_files import atomic_write_private_text, ensure_private_directory
+from backend.core.secure_files import atomic_write_private_text, ensure_private_directory
 from pbgui_auth_store import auth_transaction, load_settings, password_settings, session_ids, verify_password, write_settings
 from argon2.exceptions import HashingError, InvalidHashError
 

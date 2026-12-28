@@ -168,9 +168,9 @@ def test_budget_edit_waits_for_confirmation_and_preserves_loop_deadline(bound, p
 
 def test_multi_day_loop_budget_change_preserves_the_loop_allowance(bound, monkeypatch):
     """A budget change on a multi-day v3 rental is not clipped to a 24-hour deadline."""
-    from vast_jobs import write_json
+    from backend.vast.vast_jobs import write_json
     store, queue, row, worker_id = bound
-    monkeypatch.setattr('vast_worker_capabilities.supports', lambda image, feature: feature == 'multi_day')
+    monkeypatch.setattr('backend.vast.vast_worker_capabilities.supports', lambda image, feature: feature == 'multi_day')
     intent = queue.store.read(worker_id, 'intent.json')
     intent.update(multi_day_guard=True, deadline=intent['accepted_at'] + 120 * 3600)
     intent['offer']['price_hour_usd'] = .01
@@ -237,7 +237,7 @@ def test_billing_endpoint_checks_owner_before_provider_access(bound, monkeypatch
         return dict(amount_usd=.1, reported_at=950, error=None, private='not public')
     monkeypatch.setattr(api, '_controller', SimpleNamespace(store=store))
     monkeypatch.setattr(api, '_owner', lambda session: row['owner'])
-    monkeypatch.setattr('vast_queue.CloudQueue', lambda: queue)
+    monkeypatch.setattr('backend.vast.vast_queue.CloudQueue', lambda: queue)
     monkeypatch.setattr('backend.vast.vast_billing.instance_charges', billing)
     response = asyncio.run(api.loop_rental_charges(row['id'], session=None))
     assert json.loads(response.body) == dict(worker_id=worker_id, billing=dict(amount_usd=.1, reported_at=950, error=None))
@@ -266,7 +266,7 @@ def test_rental_status_and_charges_do_not_hydrate_loop_history(bound, monkeypatc
     monkeypatch.setattr(store, 'read', read)
     monkeypatch.setattr(api, '_controller', SimpleNamespace(store=store))
     monkeypatch.setattr(api, '_owner', lambda session: row['owner'])
-    monkeypatch.setattr('vast_queue.CloudQueue', lambda: queue)
+    monkeypatch.setattr('backend.vast.vast_queue.CloudQueue', lambda: queue)
     monkeypatch.setattr('backend.vast.vast_billing.instance_charges', lambda *args: None)
     response = asyncio.run(api.loop_rental(row['id'], session=None))
     assert json.loads(response.body) == {'rental': expected}
@@ -281,7 +281,7 @@ def test_budget_endpoint_preserves_conflict_status(bound, monkeypatch):
     store, queue, row, worker_id = bound
     monkeypatch.setattr(api, '_controller', SimpleNamespace(store=store))
     monkeypatch.setattr(api, '_owner', lambda session: row['owner'])
-    monkeypatch.setattr('vast_queue.CloudQueue', lambda: queue)
+    monkeypatch.setattr('backend.vast.vast_queue.CloudQueue', lambda: queue)
     body = api.LoopRentalBudget(worker_id=worker_id, expected_deadline=7999, expected_budget_usd=2, budget_usd=3)
     with pytest.raises(HTTPException) as error:
         asyncio.run(api.loop_rental_budget(row['id'], body, session=None))

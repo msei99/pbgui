@@ -509,7 +509,7 @@ async def run_decision(ai, record, stage, evidence):
         try:
             await owned_thread(evidence_store.cleanup, latest, protected)
         except OSError as exc:
-            from logging_helpers import human_log as _log
+            from backend.core.logging_helpers import human_log as _log
             _log(SERVICE, 'Evidence retention deferred after a storage error', level='WARNING',
                  meta={'error_type': type(exc).__name__})
         return decision
@@ -536,7 +536,7 @@ async def provider_request(ai, record, metadata, content, output_tokens):
     if settings['provider'] == 'claude-code':
         from backend.loops.pb8_loop_claude import claude_dialog
         return await claude_dialog(ai, record, content, output_tokens, active)
-    from ai_chat import AIChatService, _OPENCODE_PROVIDERS
+    from backend.ai.ai_chat import AIChatService, _OPENCODE_PROVIDERS
     from backend.ai.ai_deepseek import DEEPSEEK_PROVIDER, MAX_CONTENT_CHARS, stream_limit
     chat = ai.service()
     protocol = metadata['protocol']
@@ -565,7 +565,7 @@ async def provider_request(ai, record, metadata, content, output_tokens):
             response = await asyncio.wait_for(context_manager.__aenter__(), first_timeout)
             if response.status != 200:
                 from backend.loops.pb8_loop_ai import AI_RETRY_HTTP_STATUSES, LoopAITransientError, _provider_retry_after
-                from ai_chat import AIChatError
+                from backend.ai.ai_chat import AIChatError
                 error_payload = await AIChatService._read_json_response(response, expected_status=response.status, max_bytes=2 * 1024 * 1024)
                 native_error = error_payload.get('error') if isinstance(error_payload, dict) else None
                 message = str(native_error.get('message') or '') if isinstance(native_error, dict) else ''
@@ -624,7 +624,7 @@ async def provider_request(ai, record, metadata, content, output_tokens):
 
 async def codex_dialog(ai, record, content, output_tokens, active):
     """Use Codex's progress-aware inactivity watchdog and the loop-only read tool."""
-    from ai_chat import CodexRuntime
+    from backend.ai.ai_chat import CodexRuntime
     from backend.loops.pb8_loop_controller import owned_thread
     settings, session, ledger = record['settings'], active['session'], active['ledger']
     existing = ai.service()._profile_runtime(record['owner'], settings['profile'])

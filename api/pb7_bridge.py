@@ -13,8 +13,8 @@ from typing import Any
 
 from backend.services import pbgui_help
 from pbgui_purefunc import pb7dir
-from pb7_config import PB7ConfigurationError
-from logging_helpers import human_log as _log
+from backend.pb7.pb7_config import PB7ConfigurationError
+from backend.core.logging_helpers import human_log as _log
 
 SERVICE = "PB7Bridge"
 

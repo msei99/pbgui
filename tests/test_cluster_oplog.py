@@ -11,7 +11,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
 from api import cluster
-from file_lock import advisory_file_lock
+from backend.core.file_lock import advisory_file_lock
 from master import cluster_checkpoint as checkpoints
 from master.cluster_state import append_operation, ensure_local_identity, load_operations
 

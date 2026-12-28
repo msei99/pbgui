@@ -7,14 +7,14 @@ import re
 import time
 from pathlib import Path
 
-from cluster_credentials import ClusterCredentialError, load_node_key_material, sign_operation, verify_operation
-from file_lock import advisory_file_lock
-from logging_helpers import human_log as _log
+from backend.cluster.cluster_credentials import ClusterCredentialError, load_node_key_material, sign_operation, verify_operation
+from backend.core.file_lock import advisory_file_lock
+from backend.core.logging_helpers import human_log as _log
 from master.cluster_state import (
     PB8_OPERATION_CAPABILITY, PB9_OPERATION_CAPABILITY,
     read_local_identity, read_materialized_state,
 )
-from secure_files import atomic_write_private_text, ensure_private_directory
+from backend.core.secure_files import atomic_write_private_text, ensure_private_directory
 
 SERVICE = "PBCluster"
 DOMAIN = "pbcluster-capabilities-v1"

@@ -9,7 +9,7 @@ import pytest
 from fastapi import HTTPException
 
 from api import v8_instances as v8, v9_instances as v9
-import pb8_config
+from backend.pb8 import pb8_config
 from master.cluster_state import ClusterStateError, append_operation, ensure_local_identity, load_operations, rebuild_materialized_state
 from test_cluster_state import _init_cluster, NODE_A, NODE_B, HASH_A, HASH_B
 from test_pbrun_pb8 import _write_pb8_instance, _runner, pbrun

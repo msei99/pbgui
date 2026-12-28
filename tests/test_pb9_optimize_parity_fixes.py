@@ -393,7 +393,7 @@ def optimize_migration(tmp_path, monkeypatch):
 def _migrate(name, body, owner="one"):
     """Run one Optimize migration operation in its request-owner envelope."""
     from api.v9_instances import _encode_payload
-    from pb9_config import PB9CancelSignal
+    from backend.pb9.pb9_config import PB9CancelSignal
     return optimize_v9._operation("opt9_" + name, PB9CancelSignal(), _encode_payload({"owner": owner}, json.dumps(body).encode()))
 
 

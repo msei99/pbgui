@@ -18,10 +18,10 @@ import re
 import time
 import hashlib
 import traceback
-from file_lock import advisory_file_lock
-from logging_helpers import human_log as _log
+from backend.core.file_lock import advisory_file_lock
+from backend.core.logging_helpers import human_log as _log
 from backend.pb9.pb9_result_records import InvalidPB9ResultRecord, result_config_view
-from secure_files import atomic_write_private_bytes
+from backend.core.secure_files import atomic_write_private_bytes
 
 SERVICE = "ParetoDataLoader"
 

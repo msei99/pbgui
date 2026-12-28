@@ -18,14 +18,14 @@ import json
 from urllib.parse import urlencode
 
 from backend.market.hyperliquid_aws import HYPERLIQUID_AWS_REGION
-from hyperliquid_best_1m import (
+from backend.market.hyperliquid_best_1m import (
     _tiingo_usage_key_id,
     get_tiingo_runtime_usage,
     read_tiingo_usage_snapshot,
     probe_tiingo_iex_1m,
     resolve_tradfi_symbol,
 )
-from credential_store import CredentialStore
+from backend.credentials.credential_store import CredentialStore
 from api.page_templates import render_page_urls, script_json
 from backend.market.market_data import (
     _canonical_enabled_coin,
@@ -71,11 +71,11 @@ from backend.market.market_data_tradfi import (
 from backend.market.market_data_sources import SOURCE_CODE_API, remove_days_from_index, update_source_index_for_day
 from pbgui_purefunc import coin_from_symbol_code
 from pbgui_purefunc import load_ini, update_ini
-from ini_settings import apply_metadata
-from tradfi_sync import auto_map_tradfi, fetch_tiingo_meta, fetch_xyz_spec
-from file_lock import advisory_file_lock
-from logging_helpers import human_log as _log
-from secure_files import atomic_write_private_text, ensure_private_directory
+from backend.core.ini_settings import apply_metadata
+from backend.market.tradfi_sync import auto_map_tradfi, fetch_tiingo_meta, fetch_xyz_spec
+from backend.core.file_lock import advisory_file_lock
+from backend.core.logging_helpers import human_log as _log
+from backend.core.secure_files import atomic_write_private_text, ensure_private_directory
 from backend.core.github_archive import list_github_archives
 from backend.market.market_data_integrity import (
     INITIAL_SCAN_VERSION,
@@ -593,7 +593,7 @@ def _settings_tiingo_identity() -> tuple[str, bool, str]:
 def _active_tiingo_credential(*, required: bool = True) -> tuple[dict[str, Any] | None, str]:
     """Resolve the newest active Tiingo profile directly from CredentialStore."""
 
-    from credential_rolling_bootstrap import bootstrap_local_legacy_credentials
+    from backend.credentials.credential_rolling_bootstrap import bootstrap_local_legacy_credentials
 
     bootstrap_local_legacy_credentials(PBGDIR)
     store = CredentialStore(PBGDIR / "data" / "credentials")
@@ -3046,7 +3046,7 @@ def _get_ohlcv_chart_split_dates(coin: str, layers: dict[str, dict[str, list[Any
     if not (coin_upper.startswith("XYZ:") or coin_upper.startswith("XYZ-")):
         return []
     try:
-        from hyperliquid_best_1m import _load_split_factors_from_cache
+        from backend.market.hyperliquid_best_1m import _load_split_factors_from_cache
     except Exception:
         return []
 

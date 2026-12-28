@@ -7,7 +7,7 @@ import math
 import time
 import uuid
 
-from logging_helpers import human_log as _log
+from backend.core.logging_helpers import human_log as _log
 from backend.loops.pb8_loop_store import completed_round_observations
 
 FINISHED = {'completed', 'complete', 'failed', 'error', 'cancelled', 'stopped', 'skipped'}

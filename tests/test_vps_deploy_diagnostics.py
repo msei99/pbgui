@@ -9,7 +9,7 @@ import subprocess
 import pytest
 import yaml
 
-import ai_capabilities
+from backend.ai import ai_capabilities
 from backend.ai.ai_vps_deploy import query
 
 SPEC = importlib.util.spec_from_file_location("ubuntu_retry", "setup/ubuntu_security_retry.py")

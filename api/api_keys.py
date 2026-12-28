@@ -29,7 +29,7 @@ from pydantic import BaseModel, Field
 
 from api.auth import SessionToken, require_auth
 from api.page_templates import render_page_urls, script_json
-from api_key_state import (
+from backend.credentials.api_key_state import (
     ApiKeyStateTransactionConflictError,
     RUNTIME_STATE_KEYS,
     begin_user_state_transaction,
@@ -41,13 +41,13 @@ from api_key_state import (
     strip_runtime_extra,
     update_user_state,
 )
-from cluster_credential_publisher import ClusterCredentialPublisher
-from credential_store import CredentialNotFoundError, CredentialStore, credential_mutation_lock
-from credential_reconciler import reconcile_pending_credentials
-from logging_helpers import human_log as _log
-from file_lock import advisory_file_lock
+from backend.cluster.cluster_credential_publisher import ClusterCredentialPublisher
+from backend.credentials.credential_store import CredentialNotFoundError, CredentialStore, credential_mutation_lock
+from backend.credentials.credential_reconciler import reconcile_pending_credentials
+from backend.core.logging_helpers import human_log as _log
+from backend.core.file_lock import advisory_file_lock
 from master.cluster_state import default_cluster_root, ensure_local_identity, read_local_identity, rebuild_materialized_state
-from pb7_api_keys import (
+from backend.credentials.pb7_api_keys import (
     PB7ApiKeysConflictError, PB7ApiKeysMergeWriter, configured_pb7_keys_path, project_active_tradfi_profiles,
 )
 import pbgui_purefunc
@@ -64,7 +64,7 @@ def _serialized_api_keys_write(func):
     """Hold the API-key transaction lock across load, validation, and save."""
     @wraps(func)
     def wrapped(*args, **kwargs):
-        from User import ApiKeysPersistenceUnavailableError, ApiKeysPublicationError
+        from backend.credentials.User import ApiKeysPersistenceUnavailableError, ApiKeysPublicationError
 
         lock_target = _Path(_PBGDIR) / "data" / "api-keys" / ".write"
         with advisory_file_lock(lock_target):
@@ -227,7 +227,7 @@ def _mask(value: Optional[str], show_chars: int = 4) -> Optional[str]:
 
 def _get_users():
     """Instantiate a fresh Users object to avoid stale state."""
-    from User import Users
+    from backend.credentials.User import Users
     return Users()
 
 
@@ -247,7 +247,7 @@ def _validate_user_name(value: str, field_name: str = "Username") -> str:
 def _credential_store() -> CredentialStore:
     """Return the local owner-only credential vault."""
 
-    from credential_rolling_bootstrap import bootstrap_local_legacy_credentials
+    from backend.credentials.credential_rolling_bootstrap import bootstrap_local_legacy_credentials
 
     bootstrap_local_legacy_credentials(_Path(_PBGDIR))
     return CredentialStore(_Path(_PBGDIR) / "data" / "credentials")
@@ -1079,7 +1079,7 @@ def list_exchanges(
     session: SessionToken = Depends(require_auth),
 ) -> dict[str, Any]:
     """List available exchanges and their capabilities."""
-    from Exchange import Exchanges, Passphrase, V7
+    from backend.market.Exchange import Exchanges, Passphrase, V7
     return {
         "exchanges": Exchanges.list(),
         "passphrase_exchanges": Passphrase.list(),
@@ -1185,7 +1185,7 @@ def restore_backup(
 ) -> dict:
     """Restore api-keys.json from a backup file. Creates a pre-restore snapshot first."""
     from datetime import datetime
-    from secure_files import ensure_private_directory, secure_private_file
+    from backend.core.secure_files import ensure_private_directory, secure_private_file
 
     # Security: prevent path traversal and unknown file patterns
     if "/" in filename or "\\" in filename or ".." in filename:
@@ -1285,7 +1285,7 @@ def diff_backups(
             raise HTTPException(status_code=400, detail="API-key file is not valid JSON") from exc
         if not isinstance(payload, dict):
             raise HTTPException(status_code=400, detail="API-key file must contain a JSON object")
-        from User import _redact_api_keys_payload
+        from backend.credentials.User import _redact_api_keys_payload
 
         text = _json_.dumps(_redact_api_keys_payload(payload), indent=4, ensure_ascii=False)
         return text.splitlines()
@@ -1330,8 +1330,8 @@ def create_user(
     """Create a new API key user."""
     if data.shared_private_key_preview is not None:
         raise HTTPException(status_code=400, detail="Shared private-key updates require an existing account")
-    from User import User
-    from Exchange import Exchanges, Passphrase
+    from backend.credentials.User import User
+    from backend.market.Exchange import Exchanges, Passphrase
 
     name = _validate_user_name(name)
 
@@ -1390,7 +1390,7 @@ def update_user(
 
 def _update_user_transaction(name: str, data: UserCreateUpdate) -> UserDetail:
     """Apply the shared locked transaction used by PUT and compatibility PATCH."""
-    from Exchange import Exchanges, Passphrase
+    from backend.market.Exchange import Exchanges, Passphrase
     global _hl_expiry_cache_ts, _bybit_expiry_cache_ts
 
     try:
@@ -1552,7 +1552,7 @@ def _update_user_transaction(name: str, data: UserCreateUpdate) -> UserDetail:
                 setattr(user, field, value)
             raise HTTPException(status_code=409, detail="API key data changed concurrently; reload before retrying") from recovery_exc
         if committed_after_error:
-            from User import ApiKeysPublicationError
+            from backend.credentials.User import ApiKeysPublicationError
 
             if isinstance(exc, ApiKeysPublicationError):
                 raise exc
@@ -1573,7 +1573,7 @@ def _update_user_transaction(name: str, data: UserCreateUpdate) -> UserDetail:
                 member.private_key = related_original_keys[member.name]
             for field, value in original_values.items():
                 setattr(user, field, value)
-            from User import ApiKeysPersistenceUnavailableError
+            from backend.credentials.User import ApiKeysPersistenceUnavailableError
 
             if isinstance(exc, ApiKeysPersistenceUnavailableError):
                 raise exc
@@ -1783,7 +1783,7 @@ def test_connection(
     this test only (not saved to disk), allowing users to verify new credentials
     before committing to Save.
     """
-    from Exchange import Exchange
+    from backend.market.Exchange import Exchange
     import copy
 
     _recover_user_update_or_409()

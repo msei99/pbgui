@@ -12,7 +12,7 @@ import pytest
 from backend.services import api_pid_handoff
 import api.services as services
 import PBApiServer
-from process_identity import ProcessIdentity
+from backend.services.process_identity import ProcessIdentity
 
 
 class _Lease:

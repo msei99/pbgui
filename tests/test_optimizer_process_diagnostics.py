@@ -6,7 +6,7 @@ from pathlib import Path
 import psutil
 import pytest
 
-from ai_capabilities import AICapabilityError, AICapabilityService
+from backend.ai.ai_capabilities import AICapabilityError, AICapabilityService
 from backend.ai.ai_support_tools import ChatSupportTools
 
 OWNER = 'a' * 32

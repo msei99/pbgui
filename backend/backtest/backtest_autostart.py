@@ -9,11 +9,11 @@ import time
 from pathlib import Path
 
 import psutil
-from linux_process_identity import (capture_identity_fields, identity_fields, process_record_matches, ProcessIdentityUncertain)
+from backend.services.linux_process_identity import (capture_identity_fields, identity_fields, process_record_matches, ProcessIdentityUncertain)
 
-from file_lock import advisory_file_lock
+from backend.core.file_lock import advisory_file_lock
 from pbgui_purefunc import PBGDIR
-from secure_files import atomic_write_private_text, ensure_private_directory
+from backend.core.secure_files import atomic_write_private_text, ensure_private_directory
 
 _PENDING_TTL_SECONDS = 180.0
 

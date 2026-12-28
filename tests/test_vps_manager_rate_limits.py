@@ -98,7 +98,7 @@ def test_history_endpoint_exposes_only_named_account(monkeypatch: pytest.MonkeyP
     now = int(time.time())
     vps_manager._append_hl_rate_limit_sample(WALLET, now, 7, 100)
     monkeypatch.setattr(vps_manager, "_configured_hl_wallets", lambda: {WALLET: ["hl_mani11"]})
-    import User
+    from backend.credentials import User
 
     account = SimpleNamespace(is_vault=False)
     monkeypatch.setattr(User, "Users", lambda: SimpleNamespace(find_user=lambda name: account))

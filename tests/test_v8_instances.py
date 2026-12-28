@@ -13,14 +13,14 @@ import pytest
 from starlette.datastructures import URL
 
 from api import v8_instances
-from secure_files import atomic_write_private_text
+from backend.core.secure_files import atomic_write_private_text
 
 
 @pytest.fixture(autouse=True)
 def isolated_local_runtime(tmp_path, monkeypatch):
     """Keep the whole CRUD test module away from local settings and real processes."""
     import PBRun
-    import pb8_config
+    from backend.pb8 import pb8_config
 
     monkeypatch.setattr(v8_instances, "PBGDIR", str(tmp_path))
     monkeypatch.setattr(pb8_config, "PBGDIR", str(tmp_path))
@@ -158,7 +158,7 @@ def test_available_users_are_filtered_by_pb8_live_exchange_capabilities(monkeypa
             "unsupported-user": "unsupported",
         }[name],
     )
-    import User
+    from backend.credentials import User
 
     monkeypatch.setattr(User, "Users", lambda: users)
     monkeypatch.setattr(

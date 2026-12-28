@@ -6,8 +6,8 @@ from types import SimpleNamespace
 
 import pytest
 
-import pbcoindata_guard as guard
-import pbcoindata_process as process
+from backend.services import pbcoindata_guard as guard
+from backend.services import pbcoindata_process as process
 
 
 @pytest.fixture
@@ -155,6 +155,6 @@ def test_unresolved_publication_exits_service_with_non_retryable_status(tmp_path
     monkeypatch.setattr(guard,'read_publications',lambda root:{'records':[{}],'files':{}})
     monkeypatch.setattr(guard,'publication_state',lambda *args:'unknown')
     monkeypatch.setattr(guard,'acquire_daemon',lambda root:guard._check_existing_publications(root))
-    monkeypatch.setattr('logging_helpers.human_log',lambda *args,**kwargs:None)
+    monkeypatch.setattr('backend.core.logging_helpers.human_log',lambda *args,**kwargs:None)
     with pytest.raises(SystemExit) as error:guard.acquire_service_daemon(tmp_path)
     assert error.value.code==78

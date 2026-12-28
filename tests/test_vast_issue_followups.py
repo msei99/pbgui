@@ -11,13 +11,13 @@ import msgpack
 from fastapi import HTTPException
 
 from api import vast
-import vast_job_runner as runner
+from backend.vast import vast_job_runner as runner
 from backend.vast import vast_market_cache
-from vast_jobs import IMAGE, REVISION, JobStore, write_json
+from backend.vast.vast_jobs import IMAGE, REVISION, JobStore, write_json
 from vast_direction_fixtures import complete_direction, direction_config
 from vast_integrity_fixtures import freeze_test_proof
 from backend.vast.vast_provider import VastError
-from vast_queue import CloudQueue, worker_step
+from backend.vast.vast_queue import CloudQueue, worker_step
 from backend.vast.vast_transfer import WorkerConnection
 
 
@@ -107,7 +107,7 @@ def test_insufficient_budget_does_not_dispatch_later_job(reserve_queue, monkeypa
 @pytest.mark.parametrize('payload_size', [512 * 1024, 512 * 1024 + 1, 1024 * 1024])
 def test_log_tail_has_transport_margin_and_bounded_local_copy(queue, tmp_path, monkeypatch, payload_size):
     """A bounded noisy transport does not fail at exactly 512 KiB of log output."""
-    import vast_jobs
+    from backend.vast import vast_jobs
     monkeypatch.setattr(vast_jobs, 'PROJECT', tmp_path)
     calls = []
 
@@ -137,7 +137,7 @@ def test_log_failure_is_separate_from_job_failure(queue):
 @pytest.mark.parametrize('runtime', ['pb8', 'pb9'])
 def test_native_completed_log_updates_only_pb9_controller_progress(queue, tmp_path, monkeypatch, runtime):
     """Native completed candidates unlock PB9 backups without changing legacy Exact units."""
-    import vast_jobs
+    from backend.vast import vast_jobs
     monkeypatch.setattr(vast_jobs, 'PROJECT', tmp_path)
     queue.store.update('b'*32, runtime=runtime)
     raw = (b'2026-11-25T22:15:00Z INFO GPU optimizer progress | gen=32 phase=generation | '
@@ -152,7 +152,7 @@ def test_native_completed_log_updates_only_pb9_controller_progress(queue, tmp_pa
 @pytest.mark.parametrize('catching_up', [False, True])
 def test_native_log_progress_drives_partial_collection_and_convergence(queue, tmp_path, monkeypatch, kind, catching_up):
     """An older worker reporting zero still reaches backups and stagnation checks for PB9."""
-    import vast_jobs
+    from backend.vast import vast_jobs
     monkeypatch.setattr(vast_jobs, 'PROJECT', tmp_path)
     identifier = 'a' * 32
     queue.store.update(identifier, runtime='pb9', kind=kind, uploaded=True, worker_ready=True, started_at=100,
@@ -274,7 +274,7 @@ def test_uploaded_unstarted_stop_skips_empty_collection(queue, monkeypatch):
 def test_native_gpu_front_stagnation_stops_without_cpu_validation(queue, tmp_path, monkeypatch):
     """Native feasible Pareto snapshots and completed counters suffice for stopping."""
     from backend.vast.vast_convergence import observe
-    import vast_jobs
+    from backend.vast import vast_jobs
     monkeypatch.setattr(vast_jobs, 'PROJECT', tmp_path)
     identifier = 'b'*32
     queue.store.update(identifier, runtime='pb9', status='running',
@@ -299,7 +299,7 @@ def test_native_gpu_front_stagnation_stops_without_cpu_validation(queue, tmp_pat
 def test_native_seed_phase_is_persisted_without_browser(queue, tmp_path, monkeypatch):
     """Owned log sync alone carries initialization into both stop and display state."""
     from backend.vast.vast_convergence import DEFAULTS, observe
-    import vast_jobs
+    from backend.vast import vast_jobs
     monkeypatch.setattr(vast_jobs, 'PROJECT', tmp_path)
     identifier = 'b' * 32
     queue.store.update(identifier, runtime='pb9',

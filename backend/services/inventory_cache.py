@@ -52,7 +52,7 @@ from backend.market.market_data_sources import (
     get_source_codes_for_day,
     get_source_index_path,
 )
-from logging_helpers import human_log as _log
+from backend.core.logging_helpers import human_log as _log
 
 SERVICE = "MarketData"
 

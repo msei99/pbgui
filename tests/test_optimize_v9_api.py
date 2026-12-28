@@ -13,7 +13,7 @@ import pytest
 from api import optimize_v9
 from api.optimize_engine import OptimizeEngine
 from backend.optimize.optimize_profile import OptimizeProfile
-from pb9_config import PB9CancelSignal
+from backend.pb9.pb9_config import PB9CancelSignal
 
 
 @pytest.fixture
@@ -110,7 +110,7 @@ def test_explicit_null_and_legacy_missing_statistics_remain_unavailable(native_o
 @pytest.mark.parametrize('fail', [False, True])
 def test_owned_optimizer_operation_releases_validation_scope(native_optimizer, monkeypatch, fail):
     """The real request owner enables reuse and always drops it on success/error."""
-    from pb9_config import _VALIDATION_SCOPE
+    from backend.pb9.pb9_config import _VALIDATION_SCOPE
     from backend.pb9.pb9_optimize_adapter import REQUEST_CANCEL
     engine, _, _ = native_optimizer
     cancel = PB9CancelSignal()
@@ -204,7 +204,7 @@ def test_shared_config_list_never_reads_private_transaction_directories(tmp_path
 def test_shared_optimizer_errors_name_the_owning_generation(tmp_path, monkeypatch, version):
     """Shared diagnostics identify PB9 while preserving names containing PB8."""
     from backend.optimize.optimize_profile import OptimizeProfile
-    from pb8_config import PB8ConfigurationError
+    from backend.pb8.pb8_config import PB8ConfigurationError
     engine = OptimizeEngine(OptimizeProfile(version)) if version == 'v8' else optimize_v9.NativeOptimizeEngine()
     engine.PBGDIR = tmp_path
     messages = []
@@ -225,7 +225,7 @@ def test_shared_optimizer_errors_name_the_owning_generation(tmp_path, monkeypatc
 
 def test_native_cli_options_survive_snapshot_and_result_resume(native_optimizer):
     """Freeze scenario selection in the queue and restore it from the result sidecar."""
-    from pb9_optimize_options import OPTIONS_FILENAME
+    from backend.pb9.pb9_optimize_options import OPTIONS_FILENAME
     engine, metadata, _ = native_optimizer
     metadata['native_cli_options'] = ['scenarios', 'filter_starting_configs', 'compress_starting_configs', 'preparation_manifest']
     source = copy.deepcopy(metadata['template'])
@@ -303,7 +303,7 @@ def test_native_save_and_queue_use_shared_gateway_and_exact_provenance(native_op
 @pytest.mark.parametrize('existing,changed_after_review', [(False, False), (True, False), (False, True), (True, True)])
 def test_reviewed_native_ai_save_uses_real_bundle_gateway(native_optimizer, tmp_path, monkeypatch, existing, changed_after_review):
     """Real AI approval creates/updates through native storage and rejects concurrent changes."""
-    from ai_capabilities import AICapabilityService, AICapabilityError
+    from backend.ai.ai_capabilities import AICapabilityService, AICapabilityError
     engine, metadata, _ = native_optimizer
     caps = AICapabilityService(tmp_path / 'ai-capabilities')
     monkeypatch.setattr(caps, '_optimizer_api', lambda version: engine if version == 'v9' else pytest.fail('legacy gateway'))
@@ -630,7 +630,7 @@ def test_result_listing_uses_config_name_for_queue_results_filter(native_optimiz
 
 def test_native_queue_workload_shares_counting_without_loading_pb8(native_optimizer, monkeypatch):
     """Native training plans count once and cache independently of legacy source loaders."""
-    import pb8_config
+    from backend.pb8 import pb8_config
     from backend.pb9 import pb9_optimize_adapter as adapter
     engine, metadata, runtime = native_optimizer
     root = engine._queue_dir()
@@ -691,7 +691,7 @@ def test_native_combined_cloud_save_queues_frozen_source_without_reloading(nativ
     from concurrent.futures import Future
     from types import SimpleNamespace
     from api import vast
-    from vast_jobs import JobStore, digest
+    from backend.vast.vast_jobs import JobStore, digest
     engine, metadata, _ = native_optimizer
     store = JobStore(tmp_path / 'vast')
     dispatched, validated = [], []
@@ -712,7 +712,7 @@ def test_native_combined_cloud_save_queues_frozen_source_without_reloading(nativ
     monkeypatch.setattr(vast, '_PREPARATION_EXECUTOR', SimpleNamespace(submit=submit))
     monkeypatch.setattr(vast, '_PREPARATION_TASKS', {})
     monkeypatch.setattr(vast, '_PREPARATION_STOPPING', stopping)
-    monkeypatch.setattr('vast_pb9.validate', validate)
+    monkeypatch.setattr('backend.vast.vast_pb9.validate', validate)
     original_load = engine.native.load
 
     def staging_load(path, **kwargs):

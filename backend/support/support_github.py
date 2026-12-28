@@ -14,10 +14,10 @@ from pathlib import Path
 import aiohttp
 from cryptography.fernet import Fernet, InvalidToken
 
-from file_lock import advisory_file_lock
-from logging_helpers import human_log as _log
-from secure_files import atomic_write_private_bytes, ensure_private_directory, read_regular_file_nofollow
-from support_debug_crypto import decoded_screenshots, encrypt_report
+from backend.core.file_lock import advisory_file_lock
+from backend.core.logging_helpers import human_log as _log
+from backend.core.secure_files import atomic_write_private_bytes, ensure_private_directory, read_regular_file_nofollow
+from backend.support.support_debug_crypto import decoded_screenshots, encrypt_report
 
 SERVICE = 'SupportDebug'
 TARGET = 'msei99/pbgui'

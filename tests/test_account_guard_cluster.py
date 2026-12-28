@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-import passivbot_account_guard as guard
+from backend.services import passivbot_account_guard as guard
 from master.cluster_state import append_operation, ensure_local_identity, rebuild_materialized_state
 
 

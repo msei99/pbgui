@@ -66,8 +66,8 @@ from master.async_monitor import VPSMonitor
 from master.async_store import VPSStore
 from master.vps_monitor_client import RemoteLogStreamerProxy
 from master.vps_monitor_daemon import VPSMonitorRPCDaemon
-from Exchange import Exchange
-from file_lock import advisory_file_lock
+from backend.market.Exchange import Exchange
+from backend.core.file_lock import advisory_file_lock
 
 
 class FakePool:

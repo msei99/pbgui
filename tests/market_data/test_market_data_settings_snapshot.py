@@ -13,9 +13,9 @@ from fastapi.testclient import TestClient
 import pytest
 
 import api.market_data as api
-import hyperliquid_best_1m as best
+from backend.market import hyperliquid_best_1m as best
 from backend.market import market_data as md
-from credential_store import CredentialStore
+from backend.credentials.credential_store import CredentialStore
 from backend.market.market_symbol_mapping import disambiguate_multiplier_market_coins
 
 
@@ -78,7 +78,7 @@ def forbidden(*args, **kwargs):
 def test_settings_cold_and_warm_are_local_readonly_and_fast(isolated, monkeypatch):
     """Authenticated fixture GETs perform no bootstrap, WAN or usage persistence."""
     from backend.market import cmc_runtime
-    import credential_rolling_bootstrap
+    from backend.credentials import credential_rolling_bootstrap
     from backend.market import hyperliquid_api
     import api.auth as auth
 
@@ -452,7 +452,7 @@ def test_usage_readonly_time_boundaries(isolated, monkeypatch, now, expected):
 
 def test_tiingo_catalog_and_generation_invalidation(isolated, monkeypatch):
     """Rotation, activation, deletion and recreation invalidate metadata-only cache."""
-    import credential_rolling_bootstrap
+    from backend.credentials import credential_rolling_bootstrap
 
     monkeypatch.setattr(credential_rolling_bootstrap, "bootstrap_local_legacy_credentials", forbidden)
     assert api._settings_tiingo_identity() == ("", False, "")

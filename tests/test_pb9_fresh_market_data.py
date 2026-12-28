@@ -110,7 +110,7 @@ def test_readiness_checks_reference_on_each_venue_without_changing_trading_coins
 
 def test_large_ccxt_metadata_remains_readable_and_oversized_files_stay_bounded(tmp_path):
     """A Binance-sized CCXT file exceeds 32 MiB but remains within the new bound."""
-    from pb9_backtest_runtime import _public_metadata
+    from backend.pb9.pb9_backtest_runtime import _public_metadata
     path = tmp_path / 'markets.json'
     content = {'HYPE/USDT:USDT': {'symbol': 'HYPE/USDT:USDT'}}
     with path.open('wb') as stream:
@@ -128,9 +128,9 @@ def test_large_ccxt_metadata_remains_readable_and_oversized_files_stay_bounded(t
 
 def test_missing_fresh_install_metadata_has_fixed_code_and_never_launches_helper(tmp_path, monkeypatch):
     """Fresh installs get an actionable missing-metadata result without secret text."""
-    import pb9_market
-    import pb9_config
-    import logging_helpers
+    from backend.pb9 import pb9_market
+    from backend.pb9 import pb9_config
+    from backend.core import logging_helpers
     logs = []
     monkeypatch.setattr(logging_helpers, 'human_log', lambda *args, **kwargs: logs.append((args, kwargs)))
     monkeypatch.setattr(pb9_config, '_config_operation', lambda *args, **kwargs: pytest.fail('helper launched'))
@@ -146,7 +146,7 @@ def test_missing_fresh_install_metadata_has_fixed_code_and_never_launches_helper
 def test_market_api_keeps_actionable_error_and_safe_diagnostic(monkeypatch, kind):
     """The market route logs only fixed stages/codes and exception type, never text."""
     from api import v9_market, pb9
-    from pb9_config import PB9ConfigError
+    from backend.pb9.pb9_config import PB9ConfigError
     logs = []
     monkeypatch.setattr(pb9, '_read_paths', lambda: {})
     monkeypatch.setattr(v9_market, '_log', lambda *args, **kwargs: logs.append((args, kwargs)))
@@ -172,9 +172,9 @@ def test_market_api_keeps_actionable_error_and_safe_diagnostic(monkeypatch, kind
 
 def test_native_resolver_import_failure_keeps_safe_stage_and_category(runtime, monkeypatch):
     """Exercise the real isolated helper and retain its diagnostic without native text."""
-    from pb9_market import get_market_identifiers
-    from pb9_config import PB9ConfigError
-    import logging_helpers
+    from backend.pb9.pb9_market import get_market_identifiers
+    from backend.pb9.pb9_config import PB9ConfigError
+    from backend.core import logging_helpers
     logs = []
     monkeypatch.setattr(logging_helpers, 'human_log', lambda *args, **kwargs: logs.append((args, kwargs)))
     directory = runtime.root / 'caches/bybit'

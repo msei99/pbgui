@@ -9,12 +9,12 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from ai_capabilities import AICapabilityError, AICapabilityService, restart_block_reason
+from backend.ai.ai_capabilities import AICapabilityError, AICapabilityService, restart_block_reason
 from api import vast
 from api.auth import require_auth
-from vast_jobs import JobStore, write_json
+from backend.vast.vast_jobs import JobStore, write_json
 from backend.vast.vast_provider import VastClient, VastError
-from vast_queue import CloudQueue
+from backend.vast.vast_queue import CloudQueue
 from backend.vast.vast_host_actions import execute, prepare, read_hosts
 
 OWNER, CHAT, JOB, LEASE = ('a' * 32, 'b' * 32, 'c' * 32, 'd' * 32)
@@ -37,7 +37,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(queue.store, 'launch_service', forbidden)
     monkeypatch.setattr(vast, '_rental_machine', forbidden)
     monkeypatch.setattr(vast, 'CloudQueue', lambda: queue)
-    import vast_queue
+    from backend.vast import vast_queue
     monkeypatch.setattr(vast_queue, 'CloudQueue', lambda: queue)
     return AICapabilityService(tmp_path / 'ai'), queue
 
@@ -356,7 +356,7 @@ def test_host_policy_read_storage_error_is_safe_and_not_success(env, monkeypatch
 def test_browser_queue_projection_omits_execution_receipts(env, monkeypatch):
     """Private recovery proofs do not inflate browser polling or queue-control payloads."""
     from fastapi import Response
-    import vast_calibration
+    from backend.vast import vast_calibration
     service, queue = env
     execute(queue, staged(service, queue))
     monkeypatch.setattr(queue.store, 'list_with_errors', lambda:([], []))
@@ -410,7 +410,7 @@ def test_queue_writers_preserve_revision_and_receipts(env, monkeypatch):
 
 def test_context_anchor_is_bounded_untrusted_and_survives_model_serialization(tmp_path):
     """Eight entities and the full control budget do not consume the separate anchor."""
-    from ai_chat import AIChatError, AIChatService
+    from backend.ai.ai_chat import AIChatError, AIChatService
     anchor = dict(job_id=JOB, lease_id=LEASE, machine_id=7, blocked=True, host_block_revision=2)
     context = {'current_cloud_job': anchor, 'entities': [{'kind':'optimizer_config', 'version':'v8', 'name':str(i)} for i in range(8)],
                'controls': [{'id':'control_'+str(i), 'role':'button', 'name':'A', 'label':'A', 'operations':['activate']} for i in range(2048)]}
@@ -439,7 +439,7 @@ def test_run_native_identity_is_owner_checked_and_read_off_event_loop(env, monke
     """Detailed Loop reads expose only matching native jobs, using the existing owner boundary."""
     import threading
     from unittest.mock import AsyncMock
-    import vast_jobs
+    from backend.vast import vast_jobs
     service, queue = env
     loop = 'e' * 32
     queue.store.update(JOB, loop_owner=OWNER, loop_id=loop)
@@ -468,7 +468,7 @@ def test_run_native_identity_is_owner_checked_and_read_off_event_loop(env, monke
 @pytest.mark.parametrize('tool', ['get_vast_preferences', 'get_vast_host_action_status'])
 def test_host_reads_bypass_codex_cache_in_same_turn(tmp_path, tool):
     """Two identical host-state reads can observe a later persisted decision."""
-    from ai_chat import AIChatService, CodexRuntime
+    from backend.ai.ai_chat import AIChatService, CodexRuntime
     calls = []
     async def dispatch(*args):
         """Return a changing revision without any real provider or runtime access."""

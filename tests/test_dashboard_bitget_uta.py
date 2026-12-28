@@ -158,7 +158,7 @@ def test_bitget_order_read_error_is_not_an_empty_live_snapshot(account):
 @pytest.mark.parametrize("stream", ["positions", "orders"])
 def test_bitget_rest_poll_updates_preserves_errors_and_clears_empty(account, monkeypatch, uta, stream):
     """Classic and UTA poll full snapshots, refresh credentials and never use WS."""
-    from Exchange import Exchange
+    from backend.market.Exchange import Exchange
 
     user, exchange, _db = account
     exchange.ensure_bitget_account_mode.return_value = uta

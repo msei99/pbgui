@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 import pytest
 
-from file_lock import advisory_directory_lock, advisory_file_lock
+from backend.core.file_lock import advisory_directory_lock, advisory_file_lock
 
 
 def _directory_lock_competitor(root, sender):

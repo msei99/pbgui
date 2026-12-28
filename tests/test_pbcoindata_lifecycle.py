@@ -15,9 +15,9 @@ import psutil
 import pytest
 
 import monitor_agent as agent
-import pbcoindata_lifecycle as lifecycle
-import pbcoindata_controller as legacy_controller
-import pbcoindata_process as legacy_process
+from backend.services import pbcoindata_lifecycle as lifecycle
+from backend.services import pbcoindata_controller as legacy_controller
+from backend.services import pbcoindata_process as legacy_process
 from test_pbcoindata_process import retained_zombie
 
 
@@ -65,7 +65,7 @@ def demand(consumer, processes=None):
 @pytest.mark.parametrize("enabled", [False, True])
 def test_default_consumer_loader_needs_no_native_pb7_pipeline(consumer, monkeypatch, enabled):
     """A lean PBGui environment can inspect demand without importing bot dependencies."""
-    import pb7_config
+    from backend.pb7 import pb7_config
 
     calls = []
 
@@ -108,7 +108,7 @@ def test_default_consumer_loader_keeps_invalid_metadata_unknown(consumer, raw):
 
 def test_consumer_metadata_projection_returns_only_demand_fields(tmp_path):
     """Unrelated bot settings and synthetic credentials never leave the reader."""
-    from pb7_config import load_pb7_consumer_metadata
+    from backend.pb7.pb7_config import load_pb7_consumer_metadata
 
     path = tmp_path / "config.json"
     payload = {
@@ -147,7 +147,7 @@ from types import SimpleNamespace
 sys.path.insert(0, sys.argv[1])
 for name in ('numpy', 'portalocker', 'dateutil'):
     sys.modules[name] = None
-import pbcoindata_lifecycle as lifecycle
+from backend.services import pbcoindata_lifecycle as lifecycle
 root = pathlib.Path(sys.argv[2])
 process = SimpleNamespace(
     cmdline=lambda: ['python', str(root / 'pb7/src/main.py'), str(root / 'data/run_v7/test-bot/config_run.json')],
@@ -171,7 +171,7 @@ print(json.dumps({'demand': snapshot.demand, 'complete': snapshot.complete, 'exc
 
 def test_absent_gui_metadata_matches_native_pb7_default(tmp_path, pb7_config_runtime):
     """Native normalization does not activate Dynamic Ignore when GUI metadata is absent."""
-    from pb7_config import load_pb7_config, load_pb7_consumer_metadata
+    from backend.pb7.pb7_config import load_pb7_config, load_pb7_consumer_metadata
 
     payload = pb7_config_runtime.call("template")
     payload.pop("pbgui", None)
@@ -381,7 +381,7 @@ def controller(tmp_path, monkeypatch):
     monkeypatch.setattr(agent, "_auto_heal_enabled", lambda: state.heal)
     monkeypatch.setattr(agent, "_service_status", lambda *a: dict(state.actual))
     monkeypatch.setattr(agent, "_owned_coindata_process", lambda pid: state.owned)
-    import pbcoindata_process
+    from backend.services import pbcoindata_process
     state.real_preflight = pbcoindata_process.unload_preflight
     monkeypatch.setattr(pbcoindata_process, "manager_state", lambda root: {"manager": "unknown", "reason": "synthetic unknown"})
     monkeypatch.setattr(pbcoindata_process, "transition_status", lambda root: {"basis": "synthetic verified operator transition"})
@@ -557,7 +557,7 @@ def test_daemon_wrapper_ini_errors_are_unknown_and_redacted(tmp_path, monkeypatc
 
 def test_real_daemon_corrupt_ini_waits_with_backoff_and_recovers(tmp_path, monkeypatch):
     """Run actual reload/role/wrapper paths through corrupt INI retries and repair."""
-    import credential_process_registry
+    from backend.credentials import credential_process_registry
 
     spec = importlib.util.spec_from_file_location("PBCoinData_corrupt_ini_test", Path(__file__).resolve().parents[1] / "PBCoinData.py")
     module = importlib.util.module_from_spec(spec)
@@ -628,7 +628,7 @@ def test_real_daemon_corrupt_ini_waits_with_backoff_and_recovers(tmp_path, monke
 
 def test_real_daemon_runtime_symlink_loop_waits_and_recovers(tmp_path, monkeypatch):
     """A broken runtime path reaches main's wait and can recover without restart."""
-    import credential_process_registry
+    from backend.credentials import credential_process_registry
 
     spec = importlib.util.spec_from_file_location("PBCoinData_runtime_path_test", Path(__file__).resolve().parents[1] / "PBCoinData.py")
     module = importlib.util.module_from_spec(spec)
@@ -698,7 +698,7 @@ def test_real_daemon_runtime_symlink_loop_waits_and_recovers(tmp_path, monkeypat
 @pytest.mark.parametrize("demand_state", ["IDLE", "ACTIVE", "UNKNOWN"])
 def test_real_daemon_cycle_preserves_non_master_idle(tmp_path, monkeypatch, role, demand_state):
     """Exercise main's cycle: non-masters idle only on proof, masters always work."""
-    import credential_process_registry
+    from backend.credentials import credential_process_registry
 
     spec = importlib.util.spec_from_file_location("PBCoinData_cycle_test", Path(__file__).resolve().parents[1] / "PBCoinData.py")
     module = importlib.util.module_from_spec(spec)
@@ -1170,13 +1170,15 @@ def test_manual_success_cannot_authorize_automatic_unknown_recovery(legacy, monk
 @pytest.fixture
 def guarded_idle(tmp_path, monkeypatch):
     """Use real temporary guard/journal/retry files with synthetic daemon identity checks."""
-    import pbcoindata_guard as guard
-    import pbcoindata_process as process
-    from process_identity import ProcessIdentity
+    from backend.services import pbcoindata_guard as guard
+    from backend.services import pbcoindata_process as process
+    from backend.services.process_identity import ProcessIdentity
     (tmp_path / 'pbgui.ini').write_text('[main]\nrole=slave\n[vps_monitor]\nauto_restart=true\n')
     (tmp_path / 'PBCoinData.py').write_text('# synthetic guarded service\n')
-    (tmp_path / 'pbcoindata_guard.py').write_text('# isolated guarded entry dependency\n')
-    (tmp_path / 'secure_files.py').write_text('# isolated stdlib file helper\n')
+    (tmp_path / 'backend/services/pbcoindata_guard.py').parent.mkdir(parents=True, exist_ok=True)
+    (tmp_path / 'backend/services/pbcoindata_guard.py').write_text('# isolated guarded entry dependency\n')
+    (tmp_path / 'backend/core/secure_files.py').parent.mkdir(parents=True, exist_ok=True)
+    (tmp_path / 'backend/core/secure_files.py').write_text('# isolated stdlib file helper\n')
     lease = guard.acquire_daemon(tmp_path)
     guard.publish(lease, 'ready')
     identity = ProcessIdentity(lease.identity['pid'], lease.identity['create_time'])
@@ -1258,7 +1260,7 @@ class TestUnloadPreflight:
 @pytest.mark.parametrize('manager', ['legacy', 'systemd'])
 def test_controller_preserves_running_idle_when_preflight_refuses(legacy, controller, monkeypatch, manager):
     """Both actual controller dispatch paths consult the same guard before stop."""
-    import pbcoindata_process as process
+    from backend.services import pbcoindata_process as process
     calls = []
     def refuse(root, decision, state, **kwargs):
         """Expose an unresolved launch without any action side effects."""
@@ -1281,7 +1283,7 @@ def test_controller_preserves_running_idle_when_preflight_refuses(legacy, contro
 @pytest.mark.parametrize('history', [[9990.0], [7000.0, 8000.0, 9000.0]])
 def test_systemd_idle_respects_own_restart_limits_without_pruning(controller, monkeypatch, history):
     """Known cooldown/rate limits veto unload until automatic reevaluation permits restart."""
-    import pbcoindata_process as process
+    from backend.services import pbcoindata_process as process
     wall = [10000.0]
     monkeypatch.setattr(agent.time, 'time', lambda: wall[0])
     monkeypatch.setattr(agent, '_SERVICE_RESTART_HISTORY', {'PBCoinData': history[:]})
@@ -1302,8 +1304,8 @@ def test_structural_start_permissions_veto_unload(guarded_idle, monkeypatch, fau
     """Current permissions and missing entry dependencies are observable structural vetoes."""
     state, process = guarded_idle, guarded_idle.process
     original = process.os.access
-    blocked = {'interpreter': str(process.sys.executable), 'script': str(state.root / 'PBCoinData.py'), 'helper': str(state.root / 'pbcoindata_guard.py')}.get(fault)
-    if fault == 'missing-helper': (state.root / 'pbcoindata_guard.py').unlink()
+    blocked = {'interpreter': str(process.sys.executable), 'script': str(state.root / 'PBCoinData.py'), 'helper': str(state.root / 'backend/services/pbcoindata_guard.py')}.get(fault)
+    if fault == 'missing-helper': (state.root / 'backend/services/pbcoindata_guard.py').unlink()
     monkeypatch.setattr(process.os, 'access', lambda path, mode: False if str(path) == blocked else original(path, mode))
     assert not process.unload_preflight(state.root, policy(), state.actual, manager='legacy', recovery={'recovery_ready': True})['allowed']
 
@@ -1322,7 +1324,7 @@ def test_default_without_transition_keeps_idle_resident(guarded_idle, monkeypatc
 
 def test_systemd_active_healing_does_not_require_idle_transition(controller, monkeypatch):
     """A stopped systemd unit retains existing ACTIVE healing without legacy attestation."""
-    import pbcoindata_process as process
+    from backend.services import pbcoindata_process as process
     controller.decision=policy('ACTIVE',True)
     controller.actual=status('stopped',None)
     calls=[]
@@ -1336,7 +1338,7 @@ def test_systemd_active_healing_does_not_require_idle_transition(controller, mon
 
 def test_systemd_idle_without_legacy_transition_uses_positive_unit_evidence(guarded_idle,systemd_owner,monkeypatch):
     """Confirmed systemd ownership replaces only the unrelated legacy transition attestation."""
-    import pbcoindata_manager as manager
+    from backend.services import pbcoindata_manager as manager
     state,process=guarded_idle,guarded_idle.process
     document=state.guard.read_journal(state.root);document['transition']=None
     state.guard.write_journal(state.root,document)
@@ -1350,7 +1352,7 @@ def test_systemd_idle_without_legacy_transition_uses_positive_unit_evidence(guar
 @pytest.fixture
 def systemd_owner(guarded_idle,monkeypatch):
     """Bind real temporary guard registration to fully synthetic current unit/proc evidence."""
-    import pbcoindata_manager as manager
+    from backend.services import pbcoindata_manager as manager
     import sys
     state=guarded_idle
     group='/user.slice/user@1000.service/app.slice/pbgui-pbcoindata.service'

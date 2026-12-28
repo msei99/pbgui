@@ -9,10 +9,10 @@ from fastapi.testclient import TestClient
 from api import vast
 from api.auth import require_auth
 from backend.vast.vast_hosts import host_history, host_preferences, set_host_preference, search_host_offers
-from vast_job_runner import guard_step
-from vast_jobs import JobStore, IMAGE, REVISION, write_json
+from backend.vast.vast_job_runner import guard_step
+from backend.vast.vast_jobs import JobStore, IMAGE, REVISION, write_json
 from backend.vast.vast_provider import VastClient, VastError
-from vast_queue import CloudQueue
+from backend.vast.vast_queue import CloudQueue
 
 
 @pytest.fixture

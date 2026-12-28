@@ -7,12 +7,12 @@ from types import SimpleNamespace
 import pytest
 import yaml
 
-import passivbot_runtime
-import pb9_config_helper as helper
-import pb9_upgrade_guard as guard
+from backend.core import passivbot_runtime
+from backend.pb9 import pb9_config_helper as helper
+from backend.pb9 import pb9_upgrade_guard as guard
 from master_update_lock import MasterUpdateBusyError, require_runtime_update_idle
-from vps_manager_core import _runtime_profile_after_update
-from vps_manager_service import VPSManagerService
+from backend.vps.vps_manager_core import _runtime_profile_after_update
+from backend.vps.vps_manager_service import VPSManagerService
 
 
 @pytest.mark.parametrize('product,commit', [
@@ -35,7 +35,7 @@ def test_update_status_uses_reviewed_pins_even_offline():
 
 def test_bad_pin_does_not_break_unrelated_overview_cards(monkeypatch):
     """Missing packaging metadata produces a local warning instead of losing the host overview."""
-    import vps_manager_service
+    from backend.vps import vps_manager_service
     service = object.__new__(VPSManagerService)
 
     def missing(_product):
@@ -241,7 +241,9 @@ def test_pb9_validation_precedes_runtime_invalidation():
     prepared = yaml.safe_load((root / "playbooks" / 'tasks/pb8_live_wheels_prepare.yml').read_text())
     assert any(task.get('name') == 'Validate active PB9 live configs and preserve disabled instances' for task in prepared)
     staged = next(task for task in prepared if task.get('name') == 'Stage isolated PB9 upgrade validator')
-    assert 'native_live_process.py' in staged['loop']
+    assert 'backend/services/native_live_process.py' in staged['loop']
+    assert 'item | basename' in staged['copy']['dest']
+    assert all((root / relative).is_file() for relative in staged['loop'])
     report = next(task for task in prepared if task.get('name') == 'Report preserved disabled PB9 instances')
     assert 'preserved_disabled_instances' in report['debug']['msg']
     for scope in ('master', 'vps'):

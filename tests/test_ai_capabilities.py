@@ -11,8 +11,8 @@ import time
 
 import pytest
 
-import ai_capabilities
-from ai_capabilities import AICapabilityError, AICapabilityService, restart_block_reason
+from backend.ai import ai_capabilities
+from backend.ai.ai_capabilities import AICapabilityError, AICapabilityService, restart_block_reason
 
 
 @pytest.mark.parametrize("existing", [False, True])
@@ -126,7 +126,7 @@ def test_candle_inventory_rejects_invalid_identifiers_before_read(tmp_path, monk
 def test_pb8_patch_migrates_legacy_source_without_writing_it(tmp_path, monkeypatch):
     """Proposal snapshots migrate legacy HSL and keep stable conflict digests."""
     from api import optimize_v8
-    import pb8_config
+    from backend.pb8 import pb8_config
 
     source = tmp_path / "config.json"
     original = '{"legacy_hsl": true}'
@@ -185,7 +185,7 @@ def test_registry_hides_jev_for_owner_without_openrouter(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Owner-scoped discovery must not advertise an unusable Jev proposal."""
-    import ai_chat
+    from backend.ai import ai_chat
 
     service = AICapabilityService(tmp_path / "capabilities")
     service._runtime_fingerprints = lambda: {
@@ -1735,7 +1735,7 @@ def test_pb8_json_patch_supports_open_bounded_config_edits() -> None:
 def test_pb8_json_patch_limits_the_complete_result(monkeypatch) -> None:
     """Individually valid patch values cannot build an oversized final config."""
 
-    monkeypatch.setattr("ai_capabilities._MAX_CONFIG_BYTES", 100)
+    monkeypatch.setattr("backend.ai.ai_capabilities._MAX_CONFIG_BYTES", 100)
 
     with pytest.raises(AICapabilityError, match="Patched config is too large"):
         AICapabilityService._require_bounded_config(
@@ -2461,7 +2461,7 @@ def test_python_analysis_is_cancelled_and_awaited_on_shutdown(tmp_path: Path) ->
 
 def test_jev_optimizer_tool_proposes_without_spending_until_approval(tmp_path: Path, monkeypatch) -> None:
     """A model may propose Jev; the owner must still approve exact cost and selection scope."""
-    import ai_chat
+    from backend.ai import ai_chat
 
     service = AICapabilityService(tmp_path / "capabilities")
     owner, conversation = "a" * 32, "b" * 32
@@ -2528,7 +2528,7 @@ def test_jev_optimizer_tool_proposes_without_spending_until_approval(tmp_path: P
 
 def test_native_pb8_error_retains_safe_reason(tmp_path, monkeypatch):
     """Native PB8 errors are actionable without leaking host paths or arguments."""
-    from pb8_config import PB8ConfigurationError
+    from backend.pb8.pb8_config import PB8ConfigurationError
     logged = []
     monkeypatch.setattr(ai_capabilities, "_log", lambda *args, **kwargs: logged.append(args[1]))
 

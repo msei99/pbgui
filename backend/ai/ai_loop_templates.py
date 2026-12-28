@@ -3,7 +3,7 @@ import json
 import re
 from pathlib import Path
 
-from logging_helpers import human_log as _log
+from backend.core.logging_helpers import human_log as _log
 
 SERVICE = 'AILoopTemplates'
 

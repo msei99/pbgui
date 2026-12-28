@@ -17,10 +17,10 @@ from fastapi.testclient import TestClient
 
 from api import vast
 from api.auth import require_auth
-from secure_files import ensure_private_directory
-from vast_jobs import JobStore, IMAGE, REVISION, write_json
+from backend.core.secure_files import ensure_private_directory
+from backend.vast.vast_jobs import JobStore, IMAGE, REVISION, write_json
 from backend.vast.vast_provider import VastError
-import vast_collect
+from backend.vast import vast_collect
 from backend.vast import vast_transfer
 
 
@@ -42,12 +42,12 @@ def collection(tmp_path, monkeypatch):
         for filename in ('ssh-key', 'known_hosts', 'ssh-attached.json'):
             (directory / filename).write_text('isolated fixture')
     write_json(ensure_private_directory(store.directory(identifier) / 'input') / 'manifest.json', {})
-    monkeypatch.setattr('vast_jobs.JobStore', lambda: store)
+    monkeypatch.setattr('backend.vast.vast_jobs.JobStore', lambda: store)
     monkeypatch.setattr(vast, 'JobStore', lambda: store)
     owner = Mock(return_value=dict(id=123, actual_status='running', public_ipaddr='8.8.8.8',
         ports={'22/tcp': [{'HostPort': '2222'}]}))
-    monkeypatch.setattr('vast_job_runner.owned_instance', owner)
-    monkeypatch.setattr('vast_job_runner.validate_intent', lambda intent, _key: intent)
+    monkeypatch.setattr('backend.vast.vast_job_runner.owned_instance', owner)
+    monkeypatch.setattr('backend.vast.vast_job_runner.validate_intent', lambda intent, _key: intent)
     monkeypatch.setattr('backend.vast.vast_deadline.effective_intent', lambda _store, _key, intent: intent)
     provider = Mock()
     monkeypatch.setattr('backend.vast.vast_provider.VastClient', provider)
@@ -272,7 +272,7 @@ def test_local_publication_state_wait_preserves_results(collection, monkeypatch,
     import asyncio
     from concurrent.futures import ThreadPoolExecutor
     from contextlib import contextmanager
-    from file_lock import advisory_file_lock
+    from backend.core.file_lock import advisory_file_lock
     c = collection
     assert c.http.post(c.url).status_code == 200
     source = ensure_private_directory(c.store.directory(c.identifier) / 'final-results/optimize_results/run/pareto')
@@ -376,7 +376,7 @@ def test_actual_writer_identity_and_capability(collection, monkeypatch, shared, 
     key = c.lease if shared else c.identifier
     c.store.update(key, supervisor_run={'pid': os.getpid(), 'created_at': 123,
                                       'snapshot_transaction': capability})
-    script = str(Path(vast_collect.__file__).with_name('vast_job_runner.py'))
+    script = str(Path(vast_collect.__file__).resolve().parents[2] / 'vast_job_runner.py')
     monkeypatch.setattr(psutil, 'Process', lambda _pid: SimpleNamespace(
         create_time=lambda: 123 if identity else 124,
         cmdline=lambda: ['python', script, 'run', key]))
@@ -395,8 +395,8 @@ def test_actual_writer_identity_and_capability(collection, monkeypatch, shared, 
 
 def test_purge_cannot_mark_or_delete_history_while_snapshot_owned(collection, monkeypatch):
     """Deletion takes every lock before writing tombstones or removing history."""
-    from file_lock import advisory_file_lock
-    from vast_queue import CloudQueue
+    from backend.core.file_lock import advisory_file_lock
+    from backend.vast.vast_queue import CloudQueue
     c = collection
     c.store.update(c.identifier, status='completed', final_collected=True)
     c.store.update(c.lease, kind='worker', active_job=None, rental_state='deletion_verified')
@@ -440,8 +440,8 @@ def test_admission_rechecks_replaced_lease_and_new_collection_phase(collection, 
 
 def test_entire_stop_path_never_reenters_unbounded_finalize_wait(collection):
     """An expired Stop yields to another finalizer instead of blocking in fallback."""
-    from file_lock import advisory_file_lock
-    from vast_job_runner import stop_and_collect
+    from backend.core.file_lock import advisory_file_lock
+    from backend.vast.vast_job_runner import stop_and_collect
     c = collection
     c.store.update(c.identifier, final_collected=True, stop_rpc_at=time.time() - 1000,
                    final_collection_at=time.time() - 1000)
@@ -470,7 +470,7 @@ def test_manual_publication_cannot_regress_concurrent_finalizer(collection, monk
     """The waiting automatic publisher sees a complete partial transaction, then wins."""
     from concurrent.futures import ThreadPoolExecutor
     from backend.vast.vast_snapshot import snapshot
-    from vast_job_runner import finalize_collected_results
+    from backend.vast.vast_job_runner import finalize_collected_results
     c = collection
     entered, release, waiting = threading.Event(), threading.Event(), threading.Event()
     original = vast_transfer.WorkerConnection.collect

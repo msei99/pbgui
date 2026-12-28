@@ -7,7 +7,7 @@ from urllib.parse import quote
 
 from fastapi import HTTPException, Request
 
-from logging_helpers import human_log as _log
+from backend.core.logging_helpers import human_log as _log
 
 SERVICE = "Auth"
 

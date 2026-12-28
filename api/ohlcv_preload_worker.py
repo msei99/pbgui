@@ -12,8 +12,8 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from file_lock import advisory_file_lock
-from logging_helpers import rotate_managed_log_before_open
+from backend.core.file_lock import advisory_file_lock
+from backend.core.logging_helpers import rotate_managed_log_before_open
 
 
 def _read_state(path: Path) -> dict:

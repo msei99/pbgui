@@ -10,7 +10,7 @@ import signal
 import psutil
 import pytest
 
-import process_identity as lifecycle
+from backend.services import process_identity as lifecycle
 
 
 class _Process:

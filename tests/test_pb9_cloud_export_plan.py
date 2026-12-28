@@ -5,7 +5,7 @@ from types import ModuleType, SimpleNamespace
 
 import pytest
 
-from pb9_config_helper import _cloud_export_plan
+from backend.pb9.pb9_config_helper import _cloud_export_plan
 
 
 @pytest.fixture
@@ -115,7 +115,7 @@ def test_base_export_does_not_require_suite_rebinding_api(native_contract, monke
 @pytest.mark.parametrize('scenario_reference', [False, True])
 def test_unresolved_source_rejected_before_rebinding(native_contract, scenario_reference):
     """An external selector cannot reach the native refresh or warmup functions."""
-    from pb9_config_helper import _HelperError
+    from backend.pb9.pb9_config_helper import _HelperError
     source = {'_source_epoch': 1, '_bound_epoch': 1,
               'bot': {side: {'universe': {'approved_coins': ['BTC']}} for side in ('long', 'short')},
               'backtest': {'suite_enabled': scenario_reference, 'exchanges': ['bybit'], 'scenarios': []}}

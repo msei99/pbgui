@@ -10,8 +10,8 @@ import time
 
 import pytest
 
-import logging_helpers
-from file_lock import advisory_file_lock
+from backend.core import logging_helpers
+from backend.core.file_lock import advisory_file_lock
 
 
 TIER_3_SERVICES = {

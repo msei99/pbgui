@@ -13,7 +13,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from secure_files import atomic_write_private_text, ensure_private_directory, secure_private_file
+from backend.core.secure_files import atomic_write_private_text, ensure_private_directory, secure_private_file
 from backend.vast.vast_exchanges import CCXT_EXCHANGES, SUPPORTED_EXCHANGES, quote_currency
 SERVICE = "VastGpuBenchmark"
 PB8_REVISION = "ee2b7d49fd53ef790a66a28e2c85f2a6c8faebe8"
@@ -211,7 +211,7 @@ def select_shards(config: dict, market_root: Path, mapping_root: Path, *, warmup
 
 def vast_benchmark_main() -> None:
     """Prepare a new bundle locally; never connect to Vast or start an optimizer."""
-    from pb8_config import load_pb8_config, save_pb8_config, shutdown_pb8_migration_helper
+    from backend.pb8.pb8_config import load_pb8_config, save_pb8_config, shutdown_pb8_migration_helper
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", default="gpu_test")

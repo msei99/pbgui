@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from api import vast
 from api.auth import require_auth
 from backend.vast.vast_convergence import DEFAULTS, advance, observe_points, update_config
-from vast_jobs import JobStore, write_json
+from backend.vast.vast_jobs import JobStore, write_json
 from backend.vast.vast_provider import VastError
 
 
@@ -90,7 +90,7 @@ def test_settings_edit_serializes_with_inflight_observation(editable_job, monkey
 
     monkeypatch.setattr('backend.vast.vast_convergence.advance', blocked_advance)
     if route == 'archive':
-        from vast_jobs import write_json
+        from backend.vast.vast_jobs import write_json
         front = store.directory(identifier) / 'partial-results/optimize_results/run/pareto'
         front.mkdir(parents=True)
         write_json(front / 'point.json', {'metrics': {

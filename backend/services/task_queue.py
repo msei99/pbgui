@@ -10,9 +10,9 @@ from typing import Any
 from uuid import uuid4
 
 from backend.market.market_data import get_market_data_root_dir
-from file_lock import advisory_file_lock
-from secure_files import read_regular_file_nofollow
-from logging_helpers import human_log as _log
+from backend.core.file_lock import advisory_file_lock
+from backend.core.secure_files import read_regular_file_nofollow
+from backend.core.logging_helpers import human_log as _log
 
 SERVICE = "TaskQueue"
 

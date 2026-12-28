@@ -3,7 +3,7 @@ import asyncio
 
 import pytest
 
-from ai_chat import AIChatError, CodexRuntime, _safe_codex_turn_error
+from backend.ai.ai_chat import AIChatError, CodexRuntime, _safe_codex_turn_error
 
 
 @pytest.mark.parametrize('error,expected', [

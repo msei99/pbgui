@@ -446,7 +446,7 @@ def test_pb9_results_cannot_follow_external_symlinks(layout, tmp_path):
 
 def test_gpu_measurements_independent_cleanup(layout):
     """Storage checks the job again and never removes results or revives erased data."""
-    from vast_jobs import write_json
+    from backend.vast.vast_jobs import write_json
     from backend.vast.vast_performance import PerformanceHistory
     root=layout.data/'vast'
     history=PerformanceHistory(root)

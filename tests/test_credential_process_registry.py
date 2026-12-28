@@ -10,7 +10,7 @@ from pathlib import Path
 import psutil
 import pytest
 
-import credential_process_registry as registry
+from backend.credentials import credential_process_registry as registry
 
 
 def test_pbdata_is_a_managed_runtime_serial_reporter() -> None:

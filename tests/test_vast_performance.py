@@ -10,9 +10,9 @@ import numpy as np
 import pytest
 
 from backend.vast import vast_performance as performance
-from pb8_config import save_prepared_pb8_config
-from secure_files import ensure_private_directory
-from vast_jobs import IMAGE, REVISION, JobStore, write_json
+from backend.pb8.pb8_config import save_prepared_pb8_config
+from backend.core.secure_files import ensure_private_directory
+from backend.vast.vast_jobs import IMAGE, REVISION, JobStore, write_json
 
 
 @pytest.fixture
@@ -21,7 +21,7 @@ def bundle(tmp_path, monkeypatch):
     store = JobStore(tmp_path / 'vast')
     configs = {}
     monkeypatch.setattr(performance, 'load_config', lambda path: copy.deepcopy(configs[str(path)]))
-    monkeypatch.setattr("pb8_config.load_pb8_config", performance.load_config)
+    monkeypatch.setattr("backend.pb8.pb8_config.load_pb8_config", performance.load_config)
 
     def create(character='a', workers=4, seed=7, candles=10):
         """Build a frozen test job and same-dataset-independent rental metadata."""
@@ -60,8 +60,8 @@ def counters(stamp, proxy, exact):
 
 def _native_bundle(bundle, monkeypatch, *, selector=None):
     """Build a checksum-verified historical PB9 snapshot that no current helper may load."""
-    import pb9_config
-    import vast_pb9
+    from backend.pb9 import pb9_config
+    from backend.vast import vast_pb9
     store, create = bundle
     row = create()
     row = store.update(row['id'], runtime='pb9')

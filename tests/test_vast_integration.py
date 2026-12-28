@@ -21,8 +21,8 @@ from backend.vast.vast_provider import NoRedirect, VastClient, VastError, number
 def client(tmp_path, monkeypatch):
     """Build an authenticated isolated app without PBGui startup or real HTTP."""
     store = VastCredentialStore(tmp_path / "vast")
-    from vast_queue import CloudQueue
-    from vast_jobs import JobStore
+    from backend.vast.vast_queue import CloudQueue
+    from backend.vast.vast_jobs import JobStore
     monkeypatch.setattr(vast, 'CloudQueue', lambda: CloudQueue(JobStore(store.root)))
     monkeypatch.setattr(vast, "VastCredentialStore", lambda *args: store)
     app = FastAPI()
@@ -50,8 +50,8 @@ def test_partial_preferences_preserve_other_groups_and_validate(client):
 
 def test_calibration_status_and_acceptance_are_local_and_explicit(client):
     """Profile discovery is read-only and incomplete evidence cannot be accepted."""
-    from secure_files import ensure_private_directory
-    from vast_jobs import write_json
+    from backend.core.secure_files import ensure_private_directory
+    from backend.vast.vast_jobs import write_json
 
     http, store, _ = client
     offer = {'id': 11, 'machine_id': 22, 'gpu_name': 'RTX 3090', 'vram_gb': 24,
@@ -98,7 +98,7 @@ def test_waiting_calibration_requires_paid_consent_and_new_pinned_worker(client,
                'hours': 1, 'budget': 5}
     assert http.post('/api/vast/calibration/watch', json=request).status_code == 422
     request['accept_rental_and_cleanup'] = True
-    import vast_calibration
+    from backend.vast import vast_calibration
     monkeypatch.setattr(vast_calibration, 'CALIBRATION_WORKER_DIGEST', None)
     response = http.post('/api/vast/calibration/watch', json=request)
     assert response.status_code == 409
@@ -107,7 +107,7 @@ def test_waiting_calibration_requires_paid_consent_and_new_pinned_worker(client,
 
 def test_calibration_start_requires_pinned_runner_before_provider_access(client, monkeypatch):
     """A heartbeat-only worker must never create another paid calibration rental."""
-    import vast_calibration
+    from backend.vast import vast_calibration
     http, _, _ = client
     monkeypatch.setattr(vast_calibration, 'CALIBRATION_WORKER_DIGEST', None)
     response = http.post('/api/vast/calibration/start', json={
@@ -394,7 +394,7 @@ def test_preview_compatibility_filters_are_explicit(client, monkeypatch):
 
 def test_unsaved_config_validation_is_pinned_and_read_only(client, monkeypatch):
     """Editor validation works without account credentials or a GPU."""
-    from vast_jobs import IMAGE, REVISION
+    from backend.vast.vast_jobs import IMAGE, REVISION
     http, store, _ = client
     def forbidden(*args, **kwargs):
         """Pure validation must never create a queue or call Vast."""
@@ -418,9 +418,9 @@ def test_unsaved_config_validation_is_pinned_and_read_only(client, monkeypatch):
 
 def test_cloud_delete_and_log_metadata(client, monkeypatch, tmp_path):
     """The API permanently deletes entries and their local optimizer logs."""
-    from secure_files import ensure_private_directory
-    from vast_jobs import JobStore, write_json
-    from vast_queue import CloudQueue
+    from backend.core.secure_files import ensure_private_directory
+    from backend.vast.vast_jobs import JobStore, write_json
+    from backend.vast.vast_queue import CloudQueue
     http, _, _ = client
     queue = CloudQueue(JobStore(tmp_path / 'queue'))
     monkeypatch.setattr(vast, 'CloudQueue', lambda: queue)
@@ -447,8 +447,8 @@ def test_cloud_delete_and_log_metadata(client, monkeypatch, tmp_path):
 
 def test_existing_vast_job_displays_recomputed_estimate_without_requeue(client, monkeypatch):
     """A frozen input updates the queue estimate without changing persisted job state."""
-    from secure_files import ensure_private_directory
-    from vast_jobs import JobStore, write_json
+    from backend.core.secure_files import ensure_private_directory
+    from backend.vast.vast_jobs import JobStore, write_json
 
     http, store, _ = client
     identifier = 'e' * 32
@@ -475,8 +475,8 @@ def test_existing_vast_job_displays_recomputed_estimate_without_requeue(client, 
 def test_native_waiting_history_uses_its_closed_owner_and_can_be_batch_deleted(client):
     """The UI and purge endpoint agree despite a different currently active rental."""
     from fastapi import Response
-    from vast_jobs import write_json
-    from secure_files import ensure_private_directory
+    from backend.vast.vast_jobs import write_json
+    from backend.core.secure_files import ensure_private_directory
     http, credentials, _ = client
     old, current, waiting, finished, running = ('a'*32, 'b'*32, 'c'*32, 'd'*32, 'e'*32)
     rows = [
@@ -504,8 +504,8 @@ def test_native_waiting_history_uses_its_closed_owner_and_can_be_batch_deleted(c
 
 def test_start_uses_persisted_rental_settings(client, monkeypatch, tmp_path):
     """The row Start request uses server-side limits, not unsaved browser fields."""
-    from vast_jobs import JobStore
-    from vast_queue import CloudQueue
+    from backend.vast.vast_jobs import JobStore
+    from backend.vast.vast_queue import CloudQueue
     http, credentials, _ = client
     credentials.save(api_key='mock-key')
     queue = CloudQueue(JobStore(tmp_path / 'queue'))
@@ -543,9 +543,9 @@ def test_start_uses_persisted_rental_settings(client, monkeypatch, tmp_path):
 def test_requeue_is_idempotent_under_concurrent_requests(tmp_path, monkeypatch):
     """Repeated requests prepare one replacement and retain original artifacts."""
     from concurrent.futures import ThreadPoolExecutor
-    from vast_jobs import JobStore, write_json
-    from vast_queue import CloudQueue
-    from secure_files import ensure_private_directory
+    from backend.vast.vast_jobs import JobStore, write_json
+    from backend.vast.vast_queue import CloudQueue
+    from backend.core.secure_files import ensure_private_directory
     store = JobStore(tmp_path / 'jobs-root')
     identifier = 'a' * 32
     directory = ensure_private_directory(store.root / 'jobs' / identifier)
@@ -571,9 +571,9 @@ def test_requeue_is_idempotent_under_concurrent_requests(tmp_path, monkeypatch):
 @pytest.mark.parametrize('auto_rent,expected_resumed', [(True, True), (False, False)])
 def test_requeue_resumes_only_authorized_auto_pool(tmp_path, monkeypatch, auto_rent, expected_resumed):
     """Explicit retry resumes paid scheduling only under the saved automatic authorization."""
-    from vast_jobs import JobStore, write_json
-    from vast_queue import CloudQueue
-    from secure_files import ensure_private_directory
+    from backend.vast.vast_jobs import JobStore, write_json
+    from backend.vast.vast_queue import CloudQueue
+    from backend.core.secure_files import ensure_private_directory
     store = JobStore(tmp_path / 'jobs-root')
     identifier = 'a' * 32
     directory = ensure_private_directory(store.root / 'jobs' / identifier)
@@ -593,7 +593,7 @@ def test_requeue_resumes_only_authorized_auto_pool(tmp_path, monkeypatch, auto_r
 
     launches = []
     monkeypatch.setattr(vast, '_prepare_job', prepare)
-    monkeypatch.setattr('vast_pool.launch_pool', lambda value: launches.append(value))
+    monkeypatch.setattr('backend.vast.vast_pool.launch_pool', lambda value: launches.append(value))
     assert vast.requeue_job(identifier, object())['id'] == 'b' * 32
     assert queue.read()['paused'] is not expected_resumed
     assert bool(launches) is expected_resumed
@@ -604,9 +604,9 @@ def test_requeue_resumes_only_authorized_auto_pool(tmp_path, monkeypatch, auto_r
 ])
 def test_requeue_list_has_one_visible_entry(tmp_path, monkeypatch, status, visible):
     """Polling during replacement preparation must never expose duplicate entries."""
-    from vast_jobs import JobStore, write_json
-    from vast_queue import CloudQueue
-    from secure_files import ensure_private_directory
+    from backend.vast.vast_jobs import JobStore, write_json
+    from backend.vast.vast_queue import CloudQueue
+    from backend.core.secure_files import ensure_private_directory
     from fastapi import Response
     store = JobStore(tmp_path / 'queue')
     for key, fields in [('a', {'status':'cancelled'}), ('b', {'status':status, 'requeue_from':'a'*32})]:
@@ -619,9 +619,9 @@ def test_requeue_list_has_one_visible_entry(tmp_path, monkeypatch, status, visib
 
 def test_cancelled_requeue_does_not_hide_running_predecessor(tmp_path, monkeypatch):
     """A cancelled retry must not disconnect an active job from its GPU card."""
-    from vast_jobs import JobStore, write_json
-    from vast_queue import CloudQueue
-    from secure_files import ensure_private_directory
+    from backend.vast.vast_jobs import JobStore, write_json
+    from backend.vast.vast_queue import CloudQueue
+    from backend.core.secure_files import ensure_private_directory
     from fastapi import Response
     store = JobStore(tmp_path / 'queue')
     states = [
@@ -643,9 +643,9 @@ def test_cancelled_requeue_does_not_hide_running_predecessor(tmp_path, monkeypat
 
 def test_deleted_marker_does_not_hide_worker_owned_optimizer(tmp_path, monkeypatch):
     """Worker ownership keeps a running optimizer visible after stale deletion state."""
-    from vast_jobs import JobStore, write_json
-    from vast_queue import CloudQueue
-    from secure_files import ensure_private_directory
+    from backend.vast.vast_jobs import JobStore, write_json
+    from backend.vast.vast_queue import CloudQueue
+    from backend.core.secure_files import ensure_private_directory
     from fastapi import Response
 
     store = JobStore(tmp_path / 'queue')
@@ -670,8 +670,8 @@ def test_deleted_marker_does_not_hide_worker_owned_optimizer(tmp_path, monkeypat
 
 def test_rental_details_use_saved_offer_and_exclude_credentials(tmp_path):
     """Historical jobs expose only their rental's public offer fields."""
-    from vast_jobs import JobStore, write_json
-    from secure_files import ensure_private_directory
+    from backend.vast.vast_jobs import JobStore, write_json
+    from backend.core.secure_files import ensure_private_directory
     store = JobStore(tmp_path/'jobs-root')
     lease = 'a'*32
     directory = ensure_private_directory(store.root/'jobs'/lease)
@@ -702,9 +702,9 @@ def test_cost_estimate_stops_at_terminal_state():
 def test_rental_controls_survive_polling_after_optimizer_finishes(tmp_path, monkeypatch, status):
     """Expose durable termination flags independently of the stale worker status."""
     from fastapi import Response
-    from vast_jobs import JobStore, write_json
-    from vast_queue import CloudQueue
-    from secure_files import ensure_private_directory
+    from backend.vast.vast_jobs import JobStore, write_json
+    from backend.vast.vast_queue import CloudQueue
+    from backend.core.secure_files import ensure_private_directory
     store = JobStore(tmp_path / 'queue')
     identifier = 'b' * 32
     directory = ensure_private_directory(store.root / 'jobs' / identifier)
@@ -726,9 +726,9 @@ def test_rental_controls_survive_polling_after_optimizer_finishes(tmp_path, monk
 def test_stop_request_survives_job_polling(tmp_path, monkeypatch):
     """Expose the persisted stop request while the supervisor still reports running."""
     from fastapi import Response
-    from vast_jobs import JobStore, write_json
-    from vast_queue import CloudQueue
-    from secure_files import ensure_private_directory
+    from backend.vast.vast_jobs import JobStore, write_json
+    from backend.vast.vast_queue import CloudQueue
+    from backend.core.secure_files import ensure_private_directory
     store = JobStore(tmp_path / 'queue')
     identifier = 'a' * 32
     directory = ensure_private_directory(store.root / 'jobs' / identifier)
@@ -745,9 +745,9 @@ def test_provider_log_fetch_time_is_file_snapshot_time(tmp_path, monkeypatch):
     """API polling must not make an older downloaded log appear freshly retrieved."""
     import os
     from fastapi import Response
-    from vast_jobs import JobStore, write_json
-    from vast_queue import CloudQueue
-    from secure_files import ensure_private_directory
+    from backend.vast.vast_jobs import JobStore, write_json
+    from backend.vast.vast_queue import CloudQueue
+    from backend.core.secure_files import ensure_private_directory
     store = JobStore(tmp_path / 'queue')
     identifier = 'a' * 32
     directory = ensure_private_directory(store.root / 'jobs' / identifier)
@@ -817,9 +817,9 @@ def test_exact_offer_search_uses_contract_id(monkeypatch):
 @pytest.mark.parametrize('deleted', [False, True])
 def test_requeue_after_interrupted_attempt_shows_latest_only(tmp_path, monkeypatch, deleted):
     """An old failed sibling must not override the newest replacement in polling."""
-    from vast_jobs import JobStore, write_json
-    from vast_queue import CloudQueue
-    from secure_files import ensure_private_directory
+    from backend.vast.vast_jobs import JobStore, write_json
+    from backend.vast.vast_queue import CloudQueue
+    from backend.core.secure_files import ensure_private_directory
     from fastapi import Response
     store = JobStore(tmp_path / 'queue')
     states = [
@@ -854,9 +854,9 @@ def test_deadline_route_requires_explicit_valid_request(client, monkeypatch):
 @pytest.mark.parametrize('modern', [False, True])
 def test_jobs_statistics_use_existing_local_log_without_remote_access(client, monkeypatch, tmp_path, modern):
     """Existing rentals gain measured throughput through the authenticated job snapshot."""
-    from secure_files import ensure_private_directory
-    from vast_jobs import JobStore, write_json
-    from vast_queue import CloudQueue
+    from backend.core.secure_files import ensure_private_directory
+    from backend.vast.vast_jobs import JobStore, write_json
+    from backend.vast.vast_queue import CloudQueue
     http, _, _ = client
     queue = CloudQueue(JobStore(tmp_path / 'queue'))
     monkeypatch.setattr(vast, 'CloudQueue', lambda: queue)
@@ -927,8 +927,8 @@ def test_performance_collector_lifecycle_is_owned_and_idempotent(monkeypatch, tm
     """API shutdown always stops and joins its collector without touching rentals."""
     import asyncio
     from backend.vast import vast_performance
-    from vast_jobs import JobStore, write_json
-    from vast_queue import CloudQueue
+    from backend.vast.vast_jobs import JobStore, write_json
+    from backend.vast.vast_queue import CloudQueue
     stopped = []
     async def inline_to_thread(function, *args, **kwargs):
         """Keep this isolated lifecycle test independent of a process thread pool."""
@@ -984,9 +984,9 @@ def test_performance_collector_lifecycle_is_owned_and_idempotent(monkeypatch, tm
 
 def test_jobs_poll_does_not_reparse_unchanged_terminal_logs(client, monkeypatch, tmp_path):
     """Finished jobs without throughput parse their log once and skip moot control reads (#392)."""
-    from secure_files import ensure_private_directory
-    from vast_jobs import JobStore, write_json
-    from vast_queue import CloudQueue
+    from backend.core.secure_files import ensure_private_directory
+    from backend.vast.vast_jobs import JobStore, write_json
+    from backend.vast.vast_queue import CloudQueue
     from backend.vast import vast_throughput
     http, _, _ = client
     queue = CloudQueue(JobStore(tmp_path / 'queue'))
@@ -1025,9 +1025,9 @@ def test_jobs_poll_does_not_reparse_unchanged_terminal_logs(client, monkeypatch,
 
 def test_failed_offline_successor_keeps_own_diagnostic(tmp_path, monkeypatch):
     """Show the most recent GPU failure instead of the superseded slow upload."""
-    from vast_jobs import JobStore, write_json
-    from vast_queue import CloudQueue
-    from secure_files import ensure_private_directory
+    from backend.vast.vast_jobs import JobStore, write_json
+    from backend.vast.vast_queue import CloudQueue
+    from backend.core.secure_files import ensure_private_directory
     from fastapi import Response
     store = JobStore(tmp_path/'queue')
     for row in [dict(id='a'*32, status='cancelled', created_at=1),

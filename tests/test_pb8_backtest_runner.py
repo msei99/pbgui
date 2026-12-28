@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
-import pb8_backtest_runner
+from backend.pb8 import pb8_backtest_runner
 
 
 def test_runner_persists_pb8_cli_exit_status(tmp_path, monkeypatch) -> None:
@@ -55,7 +55,7 @@ def test_runner_persists_pb8_cli_exit_status(tmp_path, monkeypatch) -> None:
         "released": True,
     }
     assert ready.read_text(encoding="utf-8") == f"{os.getpid()}\n"
-    from linux_process_identity import capture_identity_fields
+    from backend.services.linux_process_identity import capture_identity_fields
     assert json.loads(ownership.read_text(encoding="utf-8")) == {"pid": os.getpid(), "create_time": 123.0, **capture_identity_fields(os.getpid())}
 
 
@@ -105,7 +105,7 @@ def test_runner_logs_exception_and_persists_error(tmp_path, monkeypatch, capsys)
 def test_pb9_runner_retries_preparation_and_publishes_only_verified_success(tmp_path, monkeypatch, conflicts):
     """The real runner retains one job/PID and publishes the final outcome after bounded retries."""
     from backend.pb9 import pb9_backtest_retry
-    import pb9_backtest_runtime
+    from backend.pb9 import pb9_backtest_runtime
 
     class SourceChanged(RuntimeError):
         """Native preparation conflict, isolated from installed bot modules."""
@@ -148,7 +148,7 @@ def test_pb9_runner_retries_preparation_and_publishes_only_verified_success(tmp_
 @pytest.mark.parametrize('runtime', ['v8', 'v9'])
 def test_loop_ready_after_lease_before_import(tmp_path, monkeypatch, runtime):
     """Allow concurrent imports only with published identity and a held runtime lease."""
-    import pb9_backtest_runtime
+    from backend.pb9 import pb9_backtest_runtime
     ready, state, pid = [tmp_path / name for name in ('ready', 'state', 'pid')]
     events = []
     def acquire(root):
@@ -186,7 +186,7 @@ def test_loop_output_visible_before_native_exit(tmp_path, monkeypatch):
         assert not state.exists()
         return 0
     monkeypatch.setattr(pb8_backtest_runner, '_log', capture)
-    monkeypatch.setattr('logging_helpers.human_log', capture)
+    monkeypatch.setattr('backend.core.logging_helpers.human_log', capture)
     monkeypatch.setattr(pb8_backtest_runner, 'importlib', SimpleNamespace(import_module=lambda _: SimpleNamespace(main=native)))
     monkeypatch.setattr(pb8_backtest_runner, 'acquire_master_runtime_lock', lambda _: SimpleNamespace(release=lambda: None))
     args = ['backtest', str(state), str(tmp_path/'pid'), str(tmp_path/'ready'), '/cli', '/bot', '/config', '--loop-ready']

@@ -10,7 +10,7 @@ from typing import Any
 import aiohttp
 
 from backend.ai.ai_jev import OpenRouterDecisionError
-from logging_helpers import human_log as _log
+from backend.core.logging_helpers import human_log as _log
 
 SERVICE = "AIOpenRouter"
 OPENROUTER_API = "https://openrouter.ai/api"

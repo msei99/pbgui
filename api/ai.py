@@ -10,13 +10,13 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
-from ai_chat import AIChatError, get_ai_chat_service, owner_key
-from ai_capabilities import AICapabilityError, get_ai_capability_service
+from backend.ai.ai_chat import AIChatError, get_ai_chat_service, owner_key
+from backend.ai.ai_capabilities import AICapabilityError, get_ai_capability_service
 from api.auth import SessionToken, require_auth
-from logging_helpers import human_log as _log
+from backend.core.logging_helpers import human_log as _log
 from backend.ai.ai_setup import ModelTestRequest
 from backend.ai.ai_chat_images import ChatImage
-from ai_claude_code import ClaudeCodeError
+from backend.ai.ai_claude_code import ClaudeCodeError
 
 
 SERVICE = "AIChat"
@@ -517,7 +517,7 @@ class WinnerRunRequest(BaseModel):
 async def migration_run(conversation_id: str, body: WinnerRunRequest,
                         session: SessionToken = Depends(require_auth)):
     """Save a disabled migration winner, never activate or replace an instance."""
-    from ai_strategy_study import create_winner_run
+    from backend.ai.ai_strategy_study import create_winner_run
 
     if not body.confirmed:
         raise HTTPException(422, "Explicit confirmation required")
@@ -811,7 +811,7 @@ async def approve_proposal(
             return _json(result)  # Research-derived changes never restore action permissions.
         if result.get("status") == "executed" or (result.get('action') == 'vast_host_block' and result.get('status') == 'failed'):
             chat_service = get_ai_chat_service()
-            from ai_job_followups import subscription
+            from backend.ai.ai_job_followups import subscription
             watch = subscription(proposal_id, result)
             if watch:
                 try:

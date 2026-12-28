@@ -2,7 +2,7 @@
 
 import re
 
-from pb7_config import PB7ConfigurationError
+from backend.pb7.pb7_config import PB7ConfigurationError
 from backend.optimize.strategy_explorer_types import BotParams
 
 SERVICE = "StrategyExplorer"

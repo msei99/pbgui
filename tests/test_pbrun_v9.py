@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from PBRun import RunV8, RunV9, PBRun
-import passivbot_account_guard as guard
+from backend.services import passivbot_account_guard as guard
 
 
 @pytest.fixture

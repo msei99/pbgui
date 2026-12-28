@@ -10,8 +10,8 @@ from unittest.mock import Mock
 
 import pytest
 
-import db_maintenance as maintenance
-from database_lock import DatabaseBusyError, acquire_database_lock, recovery_record
+from backend.database import db_maintenance as maintenance
+from backend.database.database_lock import DatabaseBusyError, acquire_database_lock, recovery_record
 from test_db_maintenance import tools, _request
 
 

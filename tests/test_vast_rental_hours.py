@@ -8,7 +8,7 @@ from api.vast import RentalPreferences
 @pytest.mark.parametrize('hours', [120, 720, 8760])
 def test_single_job_authorization_accepts_long_finite_windows(hours):
     """Paid job approvals preserve long hours instead of reintroducing an API-only cap."""
-    import vast_queue
+    from backend.vast import vast_queue
     convergence = {'fixture': True}
     value = dict(id='a' * 32, job_id='b' * 32, hours=hours, budget=10,
                  convergence=convergence, settings={}, credential_generation=0)
@@ -21,7 +21,7 @@ def test_single_job_authorization_accepts_long_finite_windows(hours):
 def test_single_job_authorization_rejects_unsafe_hours(hours):
     """Removing the ceiling keeps finite numeric consent and the minimum duration."""
     from backend.vast.vast_provider import VastError
-    from vast_queue import validated_job_authorization
+    from backend.vast.vast_queue import validated_job_authorization
     value = dict(id='a' * 32, job_id='b' * 32, hours=hours, budget=10,
                  convergence={}, settings={}, credential_generation=0)
     with pytest.raises(VastError):
@@ -32,7 +32,7 @@ def test_single_job_authorization_rejects_unsafe_hours(hours):
 def test_maximum_deadline_requires_verified_image_capability(monkeypatch, feature_supported):
     """Old images retain their ceiling; verified new images use the budget boundary."""
     from backend.vast.vast_deadline import maximum_deadline
-    monkeypatch.setattr('vast_worker_capabilities.supports', lambda *args: feature_supported)
+    monkeypatch.setattr('backend.vast.vast_worker_capabilities.supports', lambda *args: feature_supported)
     intent = dict(accepted_at=1000, deadline=2000, budget_usd=10, bundle_bytes=0,
                   image='candidate', multi_day_guard=True, offer=dict(download_gb_usd=0, upload_gb_usd=0, price_hour_usd=.01))
     deadline = maximum_deadline(intent)
@@ -42,10 +42,10 @@ def test_maximum_deadline_requires_verified_image_capability(monkeypatch, featur
 @pytest.mark.parametrize('feature_supported', [False, True])
 def test_persisted_multi_day_intent_requires_verified_image(monkeypatch, feature_supported):
     """A source-only worker update must not authorize long rentals on the old image."""
-    from vast_jobs import IMAGE, REVISION
-    from vast_job_runner import validate_intent
+    from backend.vast.vast_jobs import IMAGE, REVISION
+    from backend.vast.vast_job_runner import validate_intent
     from backend.vast.vast_provider import VastError
-    monkeypatch.setattr('vast_worker_capabilities.supports', lambda *args: feature_supported)
+    monkeypatch.setattr('backend.vast.vast_worker_capabilities.supports', lambda *args: feature_supported)
     identifier = 'a' * 32
     intent = dict(id=identifier, image=IMAGE, pb8_revision=REVISION, multi_day_guard=True,
                   label='pbgui-vast-' + identifier, accepted_at=1000,
@@ -64,8 +64,8 @@ def test_candidate_worker_protocol_offline(tmp_path):
     import json
     import shutil
     source = Path(__file__).resolve().parents[1] / 'setup/vast_gpu_benchmark'
-    from vast_worker_profiles import PB9
-    from vast_worker_capabilities import supports
+    from backend.vast.vast_worker_profiles import PB9
+    from backend.vast.vast_worker_capabilities import supports
     receipt = json.loads((source / 'pb9_worker_release_6cbb043.json').read_text())
     assert receipt['published'] and receipt['anonymous_manifest_verified']
     assert PB9.image.endswith('@' + receipt['digest']) and supports(PB9.image, 'multi_day')
@@ -109,14 +109,14 @@ def test_offers_query_rejects_non_finite_rental_duration(value):
 
 def test_multi_day_windows_are_accepted(monkeypatch):
     """Finite multi-day windows require a verified published image."""
-    monkeypatch.setattr('vast_worker_capabilities.supports', lambda *args: True)
+    monkeypatch.setattr('backend.vast.vast_worker_capabilities.supports', lambda *args: True)
     assert RentalPreferences(hours=120).hours == 120
     assert RentalPreferences(hours=720).hours == 720
 
 
 def test_very_long_windows_are_accepted(monkeypatch):
     """A finite year-long window is not rejected by an arbitrary duration cap."""
-    monkeypatch.setattr('vast_worker_capabilities.supports', lambda *args: True)
+    monkeypatch.setattr('backend.vast.vast_worker_capabilities.supports', lambda *args: True)
     assert RentalPreferences(hours=8760).hours == 8760
 
 
@@ -138,8 +138,8 @@ def test_rental_preferences_reject_too_short_window():
 def test_api_duration_rejected_before_any_provider_action(monkeypatch, model, supported):
     """Every rental or watch request checks the active image before side effects."""
     from api import vast
-    from vast_jobs import IMAGE
-    from vast_worker_capabilities import PUBLISHED_WORKER_CAPABILITIES
+    from backend.vast.vast_jobs import IMAGE
+    from backend.vast.vast_worker_capabilities import PUBLISHED_WORKER_CAPABILITIES
     monkeypatch.setitem(PUBLISHED_WORKER_CAPABILITIES, IMAGE,
                         frozenset({'multi_day'}) if supported else frozenset())
     payload = dict(hours=120, budget=30)
@@ -159,12 +159,12 @@ def test_stored_long_preferences_remain_readable_but_require_correction(tmp_path
     """Former long settings can be displayed and fixed, but never reauthorized."""
     from api import vast
     from fastapi import Response
-    from vast_jobs import JobStore
-    from vast_queue import CloudQueue
+    from backend.vast.vast_jobs import JobStore
+    from backend.vast.vast_queue import CloudQueue
     queue = CloudQueue(JobStore(tmp_path / 'vast'))
     queue.update(gpu_preferences=dict(hours=120))
     monkeypatch.setattr(vast, 'CloudQueue', lambda: queue)
-    monkeypatch.setattr('vast_worker_capabilities.supports', lambda *args: False)
+    monkeypatch.setattr('backend.vast.vast_worker_capabilities.supports', lambda *args: False)
     assert vast.gpu_preferences(Response(), object())['hours'] == 120
     assert RentalPreferences.from_queue(queue.read(), display_only=True).hours == 120
     with pytest.raises(ValueError):
@@ -179,7 +179,7 @@ def test_settings_expose_image_duration_capability(monkeypatch, supported, maxim
     from api import vast
     from fastapi import Response
     from types import SimpleNamespace
-    monkeypatch.setattr('vast_worker_capabilities.supports', lambda *args: supported)
+    monkeypatch.setattr('backend.vast.vast_worker_capabilities.supports', lambda *args: supported)
     monkeypatch.setattr(vast, 'VastCredentialStore', lambda: SimpleNamespace(metadata=lambda: {}))
     assert vast.settings(Response(), object())['maximum_rental_hours'] == maximum
 
@@ -190,8 +190,8 @@ def test_native_routes_use_their_own_worker_for_settings_and_saved_hours(tmp_pat
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
     from api import vast, vast_v9
-    from vast_jobs import JobStore
-    from vast_queue import CloudQueue
+    from backend.vast.vast_jobs import JobStore
+    from backend.vast.vast_queue import CloudQueue
     queue = CloudQueue(JobStore(tmp_path / 'vast'))
     monkeypatch.setattr(vast, 'CloudQueue', lambda: queue)
     monkeypatch.setattr(vast, 'VastCredentialStore', lambda: SimpleNamespace(metadata=lambda: {}))
@@ -214,7 +214,7 @@ def test_native_routes_use_their_own_worker_for_settings_and_saved_hours(tmp_pat
         assert client.get('/pb9/gpu-preferences').json()['hours'] == 40
         assert vast.RentalPreferences.from_queue(queue.read()).hours == 6
         authorizations = []
-        monkeypatch.setattr('vast_pool.authorize_pool', lambda queue, values, **kw: authorizations.append((values['hours'], kw['runtime'])))
+        monkeypatch.setattr('backend.vast.vast_pool.authorize_pool', lambda queue, values, **kw: authorizations.append((values['hours'], kw['runtime'])))
         assert client.patch('/pb9/gpu-preferences', json={'auto_rent': True}).status_code == 200
         assert authorizations == [(40, 'pb9')]
 
@@ -223,7 +223,7 @@ def test_pb9_models_and_unknown_digest(monkeypatch):
     """The native request types must follow a verified digest, never a mutable name."""
     from dataclasses import replace
     from api import vast_v9
-    import vast_worker_profiles as profiles
+    from backend.vast import vast_worker_profiles as profiles
     for model in vast_v9._NATIVE_WINDOWS.values():
         payload = dict(hours=120, budget=30)
         if model is vast_v9.NativeCalibrationWatch:

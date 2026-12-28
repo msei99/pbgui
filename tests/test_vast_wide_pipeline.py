@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from vast_native_pipeline import (
+from backend.vast.vast_native_pipeline import (
     NativePipelineReader, WIDE_PROTOCOL, case_settings, failed_case,
     pipeline_decision, pipeline_plan, validate_case, validate_plan, workload_fingerprint,
 )
@@ -134,8 +134,8 @@ def test_wide_reader_requires_two_whole_warm_cohorts(tmp_path):
 
 def test_wide_plan_is_rejected_before_renting_on_old_worker(monkeypatch):
     """Published protocol-six workers must never receive an unsupported paid test."""
-    import vast_calibration as calibration
-    from vast_worker_profiles import worker_profile
+    from backend.vast import vast_calibration as calibration
+    from backend.vast.vast_worker_profiles import worker_profile
     image = worker_profile('pb9').image
     monkeypatch.setattr(calibration, 'WIDE_PIPELINE_CALIBRATION_IMAGES', frozenset())
     assert not calibration.calibration_worker_available(image, protocol=7)
@@ -168,8 +168,8 @@ def test_custom_wide_ladder_is_bounded_before_renting():
 
 def test_verified_new_worker_selects_wide_protocol_for_shared_controls(monkeypatch):
     """Capability determines new plans; an explicit legacy plan stays legacy."""
-    import vast_calibration as calibration
-    from vast_worker_profiles import worker_profile
+    from backend.vast import vast_calibration as calibration
+    from backend.vast.vast_worker_profiles import worker_profile
     image = worker_profile('pb9').image
     monkeypatch.setattr(calibration, 'WIDE_PIPELINE_CALIBRATION_IMAGES', frozenset({image}))
     plan = calibration.configurable_calibration_plan(128, 128, 8192, .1, 300, 3600, protocol=5)
@@ -183,7 +183,7 @@ def test_verified_new_worker_selects_wide_protocol_for_shared_controls(monkeypat
 def test_worker_records_only_resource_failures_and_keeps_process_ownership(tmp_path, monkeypatch, failure):
     """The production controller continues only classified failed wide cases."""
     from setup.vast_gpu_benchmark import cloud_worker as worker
-    import vast_native_pipeline as pipeline
+    from backend.vast import vast_native_pipeline as pipeline
     monkeypatch.setattr(worker, 'ROOT', tmp_path)
     monkeypatch.setattr(worker, 'GUARD_ROOT', tmp_path)
     monkeypatch.setattr(worker, 'seed_calibration_case_caches', lambda *_: None)
@@ -271,8 +271,8 @@ def test_worker_records_only_resource_failures_and_keeps_process_ownership(tmp_p
 
 def test_unpublished_matrix_cannot_create_a_calibration_snapshot(monkeypatch):
     """Reject before copying input, creating a job or reaching any provider action."""
-    import vast_calibration as calibration
-    from vast_jobs import JobStore
+    from backend.vast import vast_calibration as calibration
+    from backend.vast.vast_jobs import JobStore
     from backend.vast.vast_provider import VastError
     monkeypatch.setattr(calibration, 'WIDE_PIPELINE_CALIBRATION_IMAGES', frozenset())
     store = object.__new__(JobStore)
@@ -284,7 +284,7 @@ def test_unpublished_matrix_cannot_create_a_calibration_snapshot(monkeypatch):
 
 def test_profile_catalog_rejects_unverified_or_mixed_wide_evidence(monkeypatch):
     """The profile store binds the matrix protocol and immutable worker capability."""
-    import vast_calibration as calibration
+    from backend.vast import vast_calibration as calibration
     plan, cases, decision = _complete()
     chosen = decision['recommended_case']
     image = 'ghcr.io/example/pb9@sha256:' + 'c' * 64
@@ -322,8 +322,8 @@ def test_wide_oom_classifier_requires_accelerator_exception(tmp_path, text, expe
 
 def test_wide_image_capability_alone_supports_creation_and_legacy_requests(monkeypatch):
     """Register one verified capability without maintaining duplicate image pin lists."""
-    import vast_calibration as calibration
-    from vast_worker_profiles import worker_profile
+    from backend.vast import vast_calibration as calibration
+    from backend.vast.vast_worker_profiles import worker_profile
     image = worker_profile('pb9').image
     monkeypatch.setattr(calibration, 'PIPELINE_CALIBRATION_IMAGES', frozenset())
     monkeypatch.setattr(calibration, 'WIDE_PIPELINE_CALIBRATION_IMAGES', frozenset({image}))
@@ -335,8 +335,8 @@ def test_wide_image_capability_alone_supports_creation_and_legacy_requests(monke
 @pytest.mark.parametrize("timeout,maximum,step", [(600, 8192, 128), (3600, 16384, 256)])
 def test_shared_legacy_controls_fall_back_without_invalid_promotion(monkeypatch, timeout, maximum, step):
     """A new dual-protocol image must keep accepting previously valid controls."""
-    import vast_calibration as calibration
-    from vast_worker_profiles import worker_profile
+    from backend.vast import vast_calibration as calibration
+    from backend.vast.vast_worker_profiles import worker_profile
     image = worker_profile('pb9').image
     monkeypatch.setattr(calibration, 'WIDE_PIPELINE_CALIBRATION_IMAGES', frozenset({image}))
     plan = calibration.configurable_calibration_plan(128, step, maximum, .1, 300, timeout, protocol=5)
@@ -351,10 +351,10 @@ def test_real_transfer_start_preserves_verified_native_matrix(monkeypatch, proto
     """Exercise the actual SSH Start boundary, not only plan or job admission."""
     import json
     from types import SimpleNamespace
-    import vast_calibration as calibration
+    from backend.vast import vast_calibration as calibration
     from backend.vast.vast_provider import VastError
     from backend.vast.vast_transfer import WorkerConnection
-    from vast_worker_profiles import worker_profile
+    from backend.vast.vast_worker_profiles import worker_profile
     image = worker_profile('pb9').image
     monkeypatch.setattr(calibration, 'WIDE_PIPELINE_CALIBRATION_IMAGES', frozenset({image}) if verified else frozenset())
     monkeypatch.setattr('backend.vast.vast_market_cache.stage_public_markets', lambda *_: None)

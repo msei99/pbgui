@@ -5,7 +5,7 @@ import copy
 import re
 import time
 
-from logging_helpers import human_log as _log
+from backend.core.logging_helpers import human_log as _log
 
 from backend.ai.ai_deepseek import request
 
@@ -56,7 +56,7 @@ def projection(state):
 
 async def prepare(service, owner, conversation, history, metadata, key):
     """Fall back to intact history after optional summarization errors, never cancellation."""
-    from ai_chat import AIChatError
+    from backend.ai.ai_chat import AIChatError
     from backend.ai.ai_deepseek import input_reserve
     previous = copy.deepcopy(conversation.deepseek_state)
     try:
@@ -95,7 +95,7 @@ def _project(history, state):
 
 async def _prepare(service, owner, conversation, history, metadata, key):
     """Condense older turns with the selected model; commit memory only on success."""
-    from ai_chat import AIChatError
+    from backend.ai.ai_chat import AIChatError
     state = conversation.deepseek_state
     covered = set(state.get('covered_ids', [])) if state.get('summary') else set()
     active = [item for item in history if item.get('context_id') not in covered]

@@ -347,7 +347,7 @@ class OpenCodeDialog:
                 body['messages'][0]['content'] += reader
             else:
                 body['instructions' if protocol == 'responses' else 'system'] += reader
-        from ai_chat import AIChatService
+        from backend.ai.ai_chat import AIChatService
         variant = AIChatService._selected_reasoning_variant(self.metadata, self.settings.get('effort',''))
         AIChatService._apply_reasoning_variant(body, protocol, self.settings['model'], variant)
         if self.profile.get('streaming') is True:

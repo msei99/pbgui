@@ -5,7 +5,7 @@ import pytest
 from fastapi import HTTPException
 
 from api import pb9, v9_market
-from pb9_config import PB9CancelSignal, PB9ConfigError, _checked_response
+from backend.pb9.pb9_config import PB9CancelSignal, PB9ConfigError, _checked_response
 
 
 @pytest.fixture

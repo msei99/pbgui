@@ -10,7 +10,7 @@ import struct
 import sys
 from time import monotonic
 
-from logging_helpers import human_log as _log
+from backend.core.logging_helpers import human_log as _log
 
 SERVICE = 'QueueFileEvents'
 _EVENT = struct.Struct('iIII')

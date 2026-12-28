@@ -6,10 +6,10 @@ import pytest
 from test_vast_approved_queue import approved_queue
 from test_vast_pool import add_row
 from vast_integrity_fixtures import freeze_test_proof
-from vast_jobs import write_json, digest
+from backend.vast.vast_jobs import write_json, digest
 from backend.vast.vast_offline import observation, handle_outage, rental_policy, remaining, resume_pending, prepare_restart
 from backend.vast.vast_provider import VastError
-from vast_queue import blocked_machine_ids, worker_step
+from backend.vast.vast_queue import blocked_machine_ids, worker_step
 from backend.vast.vast_single_job import execution_status, resume_authorized
 
 
@@ -100,7 +100,7 @@ def test_restart_after_verified_absence_only(outage, job_price):
     resume_pending(queue)
     assert not calls and blocked_machine_ids(queue.read()) == [88]
     assert not blocked_machine_ids(queue.read(), permanent_only=True)
-    from vast_job_runner import guard_step
+    from backend.vast.vast_job_runner import guard_step
     from types import SimpleNamespace
     requested = []
     now = worker['provider_checked_at']
@@ -140,8 +140,8 @@ def test_no_budget_reset(outage, amount):
 @pytest.mark.parametrize('with_seeds', [False, True])
 def test_native_restart_seeds_only_local_partial(outage, monkeypatch, with_seeds):
     """PB9 successor carries the saved front without changing the frozen original."""
-    from vast_worker_profiles import worker_profile
-    from vast_ohlcv_integrity import seal_manifest
+    from backend.vast.vast_worker_profiles import worker_profile
+    from backend.vast.vast_ohlcv_integrity import seal_manifest
     queue, worker, _ = outage
     store, active = queue.store,worker['active_job']
     source=store.update(active,status='cancelled',runtime='pb9',pareto_count=int(with_seeds))
@@ -161,7 +161,7 @@ def test_native_restart_seeds_only_local_partial(outage, monkeypatch, with_seeds
     intent.update(runtime='pb9',image=profile.image,pb8_revision=profile.revision,manifest_sha256=digest(base/'input/manifest.json'))
     write_json(base/'intent.json',intent)
     if not with_seeds:
-        from vast_ohlcv_integrity import require_manifest_proof
+        from backend.vast.vast_ohlcv_integrity import require_manifest_proof
         monkeypatch.setattr('backend.vast.vast_offline._write_input_archive',
                             lambda *a, **kw: pytest.fail('Repacked unchanged input'))
         child = prepare_restart(store, source, worker['id'])

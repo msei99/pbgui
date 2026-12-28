@@ -33,7 +33,7 @@
 
     - name: Check separate PB9 installation paths
       script:
-        cmd: "../passivbot_install_paths.py {{ passivbot_product }} {{ pbgdir | quote }} {{ pb8dir | quote }} {{ pb8venv | quote }}"
+        cmd: "../backend/core/passivbot_install_paths.py {{ passivbot_product }} {{ pbgdir | quote }} {{ pb8dir | quote }} {{ pb8venv | quote }}"
         executable: "{{ pbgui_python }}"
       changed_when: false
       when: passivbot_product == 'pb9'
@@ -468,7 +468,7 @@
 
     - name: Restart managed {{ passivbot_label }} live bots after successful update
       script:
-        cmd: "../pb8_live_stop.py {{ pbgdir | quote }} {{ pb8dir | quote }} {{ (pb8venv ~ '/bin/python') | quote }} --runtime {{ passivbot_product }}"
+        cmd: "../backend/pb8/pb8_live_stop.py {{ pbgdir | quote }} {{ pb8dir | quote }} {{ (pb8venv ~ '/bin/python') | quote }} --runtime {{ passivbot_product }}"
         executable: "{{ pbgui_python | default(ansible_playbook_python) }}"
       register: pb8_live_restart
       changed_when: "'stopped_processes=0' not in pb8_live_restart.stdout"

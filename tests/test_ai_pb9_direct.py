@@ -8,9 +8,9 @@ import pytest
 from fastapi import HTTPException
 
 from api import backtest_v9 as bt
-from ai_chat import AIChatService
-import ai_job_followups as jobs
-import ai_pb9_direct as direct
+from backend.ai.ai_chat import AIChatService
+from backend.ai import ai_job_followups as jobs
+from backend.ai import ai_pb9_direct as direct
 
 OWNER = "a" * 32
 
@@ -77,13 +77,13 @@ def test_direct_turn_single_final_reply(prompt, native, tmp_path, monkeypatch):
             text = history[-1]['content']
             calls.append(text)
             if 'direct local test command' in text:
-                from ai_capabilities import AICapabilityError
+                from backend.ai.ai_capabilities import AICapabilityError
                 with pytest.raises(AICapabilityError):
                     await service._dispatch_page_capability(OWNER, chat.id, 'propose_vast_optimizer_run', {})
                 await service._capture_ui_action(OWNER, chat.id, {'ui_action': copy.deepcopy(action)})
                 return 'Unwanted draft message'
             assert '2723904.61' in text and 'bybit' in text and 'hyperliquid' in text and 'error' in text
-            from ai_capabilities import AICapabilityError
+            from backend.ai.ai_capabilities import AICapabilityError
             with pytest.raises(AICapabilityError):
                 await service._dispatch_page_capability(OWNER, chat.id, 'prepare_pb9_backtest_drafts', {})
             assert action['payload']['drafts'][0]['resource'] in text

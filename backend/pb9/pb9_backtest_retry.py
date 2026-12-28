@@ -6,7 +6,7 @@ from copy import deepcopy
 from functools import wraps
 import sys
 
-from logging_helpers import human_log as _log
+from backend.core.logging_helpers import human_log as _log
 
 SERVICE = 'BacktestsV9'
 RETRY_DELAYS = (1, 2, 4)

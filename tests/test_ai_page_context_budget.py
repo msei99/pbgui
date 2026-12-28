@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from ai_chat import AIChatError, AIChatService
+from backend.ai.ai_chat import AIChatError, AIChatService
 
 
 @pytest.mark.parametrize('control_count,accepted', [(150, True), (300, False)])

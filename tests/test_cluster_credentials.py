@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 from cryptography.hazmat.primitives.asymmetric import ed25519, x25519
 
-from cluster_credentials import (
+from backend.cluster.cluster_credentials import (
     EnvelopeValidationError,
     NotRecipientError,
     SecretContext,

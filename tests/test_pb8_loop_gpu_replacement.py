@@ -15,9 +15,9 @@ from backend.loops.pb8_loop_controller import LoopController
 from backend.loops.pb8_loop_gpu_replacement import (GPUReplacement, attempts_used, chain_spending,
     open_replacement, review, validate_rental_authorization)
 from backend.loops.pb8_loop_store import LoopStore, optimizer_execution_evidence
-from vast_jobs import IMAGE, REVISION, JobStore
+from backend.vast.vast_jobs import IMAGE, REVISION, JobStore
 from backend.vast.vast_provider import VastError
-from vast_queue import CloudQueue
+from backend.vast.vast_queue import CloudQueue
 from tests.test_pb8_loop_optimizer import OWNER, config, settings, valid_gpu_config
 from tests.test_pb9_ai_loops import native_config
 
@@ -171,7 +171,7 @@ def test_preserved_retry_and_successful_same_round_recovery(environment, monkeyp
         intent = queue.store.read(WORKER, 'intent.json')
         profile = {'population_size': 128, 'batch_size': 64, 'max_dispatch_candidate_bars': 1000000}
         intent.update(rental_gpu_profile=profile, rental_job_gpu_profiles={NATIVE: profile})
-        from vast_jobs import write_json
+        from backend.vast.vast_jobs import write_json
         write_json(queue.store.directory(WORKER) / 'intent.json', intent)
         environment = loops, queue, original, backend
     service, row, _ = advance_to_capacity(environment)
@@ -192,7 +192,7 @@ def test_preserved_retry_and_successful_same_round_recovery(environment, monkeyp
         """A native successor must not fall back to the shared PB8 image selection."""
         selected.append(runtime)
         return offer
-    monkeypatch.setattr('vast_pool.select_offer', select)
+    monkeypatch.setattr('backend.vast.vast_pool.select_offer', select)
     rentals = []
     def rent(scoped, chosen, hours, budget, idle_seconds, **kwargs):
         """Publish a single ambiguous provider reservation without renting anything."""
@@ -279,7 +279,7 @@ def test_limits_provider_error_and_deadline_remain_recoverable(environment, monk
     row = loops.update(OWNER, row['id'], lambda current: (current['settings'].update(max_runs=4), open_replacement(current).update(retry_at=0)))
     row = service.step(row)
     row = service.step(row)
-    monkeypatch.setattr('vast_pool.select_offer', lambda *_, **kwargs: (_ for _ in ()).throw(VastError('No eligible offer; waiting', 409)))
+    monkeypatch.setattr('backend.vast.vast_pool.select_offer', lambda *_, **kwargs: (_ for _ in ()).throw(VastError('No eligible offer; waiting', 409)))
     row = service.step(row)
     assert row['status'] == 'replacing_gpu' and 'No eligible offer' in row['reason']
     assert open_replacement(row)['error']['step'] == 'rent'
@@ -291,7 +291,7 @@ def test_unknown_costs_reserve_complete_original_budget(environment):
     """Unknown price evidence cannot create a fictitious free replacement allowance."""
     _, queue, _, _ = environment
     intent = queue.store.read(WORKER, 'intent.json')
-    from vast_jobs import write_json
+    from backend.vast.vast_jobs import write_json
     intent['offer'].pop('price_hour_usd')
     write_json(queue.store.directory(WORKER) / 'intent.json', intent)
     assert chain_spending(queue, [WORKER]) == 3
@@ -554,8 +554,8 @@ def replacement_dispatch(environment, monkeypatch):
         intent=dict(image=IMAGE, pb8_revision=REVISION,
             offer={'download_gb_usd': 0, 'upload_gb_usd': .01}, transfer_reserve_usd=.2))
     row = service.change(row, lambda current, op: (op.update(step='done'), current.update(status='running')))
-    monkeypatch.setattr('vast_queue.preflight_gpu_snapshots', lambda store, jobs, **_: jobs)
-    monkeypatch.setattr('vast_queue.worker_compatible_jobs', lambda store, jobs, **_: jobs)
+    monkeypatch.setattr('backend.vast.vast_queue.preflight_gpu_snapshots', lambda store, jobs, **_: jobs)
+    monkeypatch.setattr('backend.vast.vast_queue.worker_compatible_jobs', lambda store, jobs, **_: jobs)
     monkeypatch.setattr(LoopBackend, 'fingerprint', lambda *_: row['fingerprint'])
     return loops, queue, row, backend, worker_id, native_id
 
@@ -566,11 +566,11 @@ def test_replacement_dispatch_discards_controls_changed_during_fingerprint(repla
     """A stale preflight must not claim an optimizer after newer controls or binding changes."""
     from backend.loops.pb8_loop_backend import LoopBackend
     from backend.loops.pb8_loop_storage import LoopStorageError
-    from vast_queue import worker_step
+    from backend.vast.vast_queue import worker_step
     loops, queue, row, backend, worker_id, native_id = replacement_dispatch
     controller = LoopController(loops.root.parent.parent, store=loops, backend=backend)
     clock = [time.time()]
-    monkeypatch.setattr('vast_queue.time.time', lambda: clock[0])
+    monkeypatch.setattr('backend.vast.vast_queue.time.time', lambda: clock[0])
     if action == 'lease_deadline':
         queue.store.update(worker_id, deadline=clock[0] + 300)
 
@@ -621,10 +621,10 @@ def test_replacement_dispatch_discards_controls_changed_during_fingerprint(repla
 def test_replacement_fingerprint_releases_loop_and_queue_for_concurrent_controls(replacement_dispatch, monkeypatch, action):
     """A real competing thread uses Loop-then-Queue order without waiting for the scan."""
     import threading
-    from file_lock import advisory_file_lock
+    from backend.core.file_lock import advisory_file_lock
     from backend.loops.pb8_loop_backend import LoopBackend
     from backend.loops.pb8_loop_storage import LoopStorageError
-    from vast_queue import worker_step
+    from backend.vast.vast_queue import worker_step
     loops, queue, row, backend, worker_id, native_id = replacement_dispatch
     controller = LoopController(loops.root.parent.parent, store=loops, backend=backend)
     finished, errors, threads = threading.Event(), [], []
@@ -666,10 +666,10 @@ def test_replacement_fingerprint_releases_loop_and_queue_for_concurrent_controls
 @pytest.mark.parametrize('change', ['deadline', 'lease_stop', 'native_stop', 'native_changed'])
 def test_replacement_dispatch_rechecks_final_native_commit_boundary(replacement_dispatch, monkeypatch, change):
     """Even the final compatibility pass cannot consume the remaining deadline or hide Stop."""
-    from vast_queue import worker_step
+    from backend.vast.vast_queue import worker_step
     loops, queue, row, _, worker_id, native_id = replacement_dispatch
     clock, calls = [time.time()], []
-    monkeypatch.setattr('vast_queue.time.time', lambda: clock[0])
+    monkeypatch.setattr('backend.vast.vast_queue.time.time', lambda: clock[0])
 
     def compatible(store, jobs, **_):
         """Apply independent controls or time passage just before the native claim."""
@@ -683,7 +683,7 @@ def test_replacement_dispatch_rechecks_final_native_commit_boundary(replacement_
                 store.update(native_id, error='New native observation')
         return jobs
 
-    monkeypatch.setattr('vast_queue.worker_compatible_jobs', compatible)
+    monkeypatch.setattr('backend.vast.vast_queue.worker_compatible_jobs', compatible)
     assert worker_step(queue, worker_id) is None
     assert len(calls) == 2
     native = queue.store.read(native_id)
@@ -693,9 +693,9 @@ def test_replacement_dispatch_rechecks_final_native_commit_boundary(replacement_
 
 def test_successor_and_worker_are_exclusive_without_full_budget_fallback(environment, monkeypatch):
     """Parallel jobs cannot steal the reserved lease or run its preserved input elsewhere."""
-    from vast_queue import worker_step
+    from backend.vast.vast_queue import worker_step
     from backend.loops.pb8_loop_backend import LoopBackend
-    from vast_jobs import write_json
+    from backend.vast.vast_jobs import write_json
     service, row, _ = reserved_successor(environment)
     loops, queue, _, _ = environment
     operation = open_replacement(row)
@@ -712,8 +712,8 @@ def test_successor_and_worker_are_exclusive_without_full_budget_fallback(environ
     queue.store.publish(dict(id=other_job, kind='optimizer', status='ready', rental_state='none',
         loop_id=row['id'], loop_owner=OWNER, workers=1, created_at=0))
     row = service.change(row, lambda current, op: (op.update(step='done'), current.update(status='running')))
-    monkeypatch.setattr('vast_queue.preflight_gpu_snapshots', lambda store, jobs, **_: jobs)
-    monkeypatch.setattr('vast_queue.worker_compatible_jobs', lambda store, jobs, **_: jobs)
+    monkeypatch.setattr('backend.vast.vast_queue.preflight_gpu_snapshots', lambda store, jobs, **_: jobs)
+    monkeypatch.setattr('backend.vast.vast_queue.worker_compatible_jobs', lambda store, jobs, **_: jobs)
     monkeypatch.setattr(LoopBackend, 'fingerprint', lambda *_: row['fingerprint'])
     assert worker_step(queue, other_worker) == other_job
     assert queue.store.read(retry)['status'] == 'ready'
@@ -739,7 +739,7 @@ def test_stop_reserved_or_ambiguous_successor_waits_for_confirmed_cleanup(enviro
     if published:
         queue.store.publish(dict(id=worker_id, kind='worker', status='provisioning', rental_state='creation_pending',
             loop_id=row['id'], loop_owner=OWNER), intent={})
-        from vast_jobs import write_json
+        from backend.vast.vast_jobs import write_json
         write_json(queue.store.directory(worker_id) / 'attempt.json', {'attempted_at': time.time()})
     class Cleanup(FakeBackend):
         """Use real replacement lease settlement, with a simulated native Stop/Poll."""
@@ -748,7 +748,7 @@ def test_stop_reserved_or_ambiguous_successor_waits_for_confirmed_cleanup(enviro
             """A native cancellation alone does not prove provider absence."""
             return {'status': 'cancelled', 'started': True}
     backend = Cleanup()
-    monkeypatch.setattr('vast_jobs.JobStore', lambda: queue.store)
+    monkeypatch.setattr('backend.vast.vast_jobs.JobStore', lambda: queue.store)
     controller = LoopController(queue.root.parent.parent, store=loops, backend=backend)
     row = controller.action(OWNER, row['id'], 'stop')
     asyncio.run(controller._tick(row))
@@ -772,7 +772,7 @@ def test_authenticated_api_review_ownership_authorization_and_replay(environment
     loops, queue, row, backend = environment
     controller = LoopController(queue.root.parent.parent, store=loops, backend=backend)
     monkeypatch.setattr(api, '_controller', controller)
-    monkeypatch.setattr('vast_queue.CloudQueue', lambda: queue)
+    monkeypatch.setattr('backend.vast.vast_queue.CloudQueue', lambda: queue)
     monkeypatch.setattr(api, '_owner', lambda session: session.user_id)
     app = FastAPI()
     app.include_router(api.router, prefix='/loops')
@@ -799,11 +799,11 @@ def test_authenticated_api_review_ownership_authorization_and_replay(environment
 @pytest.mark.parametrize('interrupted', [False, True])
 def test_native_approval_replay_and_api_restart_recover_same_intent(environment, tmp_path, monkeypatch, interrupted):
     """Only explicit owned approval can publish intent; recovery acknowledges the committed operation."""
-    from ai_capabilities import AICapabilityService, AICapabilityError
+    from backend.ai.ai_capabilities import AICapabilityService, AICapabilityError
     from api import loop_optimizer_v8 as api
     loops, queue, row, backend = environment
     monkeypatch.setattr(api, '_controller', LoopController(queue.root.parent.parent, store=loops, backend=backend))
-    monkeypatch.setattr('vast_queue.CloudQueue', lambda: queue)
+    monkeypatch.setattr('backend.vast.vast_queue.CloudQueue', lambda: queue)
     service = AICapabilityService(tmp_path / 'ai')
     async def scenario():
         """Persist a real proposal and its approved execution under isolated credentials-free stores."""
@@ -1021,7 +1021,7 @@ def test_replacement_settlement_keeps_all_financial_and_authority_guards(environ
     """Cost settlement is not a bypass for unknown obligations, stale consent or new spending."""
     from backend.loops.pb8_loop_rental_budget import require_rental_allowance
     from backend.loops.pb8_loop_evidence import LoopAIPause
-    from vast_jobs import write_json
+    from backend.vast.vast_jobs import write_json
     service, row, intent = authorized_lease(environment)
     loops, queue, _, _ = environment
     row = loops.update(OWNER, row['id'], lambda current: current['settings'].update(max_total_rental_budget_usd=3))
@@ -1075,7 +1075,7 @@ def test_replacement_wait_retains_actionable_known_reason(environment, monkeypat
 @pytest.mark.parametrize('timing', ['before_reservation', 'after_reservation', 'during_fingerprint'])
 def test_paid_create_rechecks_confirmed_transfer_costs_and_retains_reservation(environment, monkeypatch, timing):
     """A fresh guard cannot spend a reservation made before increased chain transfer obligations."""
-    from vast_job_runner import guard_step
+    from backend.vast.vast_job_runner import guard_step
     from backend.loops.pb8_loop_backend import LoopBackend
     loops, queue, _, backend = environment
     original = queue.store.read(WORKER, 'intent.json')
@@ -1126,7 +1126,7 @@ def test_paid_create_rechecks_confirmed_transfer_costs_and_retains_reservation(e
 
 def test_ambiguous_replacement_create_is_never_repeated_and_needs_fresh_absence(environment, monkeypatch):
     """A timeout, restart and DELETE acknowledgement never prove that paid capacity is gone."""
-    from vast_job_runner import guard_step
+    from backend.vast.vast_job_runner import guard_step
     from backend.loops.pb8_loop_backend import LoopBackend
     service, row, intent = authorized_lease(environment)
     loops, queue, _, _ = environment
@@ -1174,13 +1174,13 @@ def test_ambiguous_replacement_create_is_never_repeated_and_needs_fresh_absence(
 def test_slow_input_verification_cannot_consume_ambiguous_create_wait(environment, monkeypatch):
     """Start the propagation grace at the paid effect, even after slow local verification."""
     from backend.loops.pb8_loop_backend import LoopBackend
-    from vast_job_runner import guard_step
+    from backend.vast.vast_job_runner import guard_step
     _, row, intent = authorized_lease(environment)
     _, queue, _, _ = environment
     worker_id = intent['id']
     started_at = time.time()
     clock, calls = [started_at], []
-    monkeypatch.setattr('vast_job_runner.time.time', lambda: clock[0])
+    monkeypatch.setattr('backend.vast.vast_job_runner.time.time', lambda: clock[0])
 
     def fingerprint(*_):
         """Represent a large local data scan without sleeping or reading runtime data."""
@@ -1222,7 +1222,7 @@ def test_slow_input_verification_cannot_consume_ambiguous_create_wait(environmen
 @pytest.mark.parametrize('during_fingerprint', [False, True])
 def test_reserved_create_rechecks_capacity_and_host_then_recovers_same_identity(environment, monkeypatch, restriction, during_fingerprint):
     """A late restriction blocks the sole paid Create without consuming its durable identity."""
-    from vast_job_runner import guard_step
+    from backend.vast.vast_job_runner import guard_step
     from backend.loops.pb8_loop_backend import LoopBackend
     loops, queue, initial, _ = environment
     loops.update(OWNER, initial['id'], lambda row: row['settings']['vast'].update(max_rentals=2))
@@ -1427,7 +1427,7 @@ def test_parallel_monitor_retains_real_completion_and_errors_without_quota_stop(
 @pytest.mark.parametrize('action', ['pause', 'stop', 'deadline', 'storage', 'data'])
 def test_reserved_guard_cannot_create_after_new_control_or_changed_data(environment, monkeypatch, action):
     """Recheck the exact archived authorization immediately before the provider request."""
-    from vast_job_runner import guard_step
+    from backend.vast.vast_job_runner import guard_step
     from backend.loops.pb8_loop_backend import LoopBackend
     from backend.loops.pb8_loop_storage import LoopStorageError
     service, row, intent = authorized_lease(environment)
@@ -1456,10 +1456,10 @@ def test_reserved_guard_cannot_create_after_new_control_or_changed_data(environm
 def test_replacement_create_releases_transaction_locks_for_controls(environment, monkeypatch, boundary, action):
     """Input scans and in-flight provider calls allow independent controls to commit."""
     import threading
-    from file_lock import advisory_file_lock
+    from backend.core.file_lock import advisory_file_lock
     from backend.loops.pb8_loop_backend import LoopBackend
     from backend.loops.pb8_loop_storage import LoopStorageError
-    from vast_job_runner import guard_step
+    from backend.vast.vast_job_runner import guard_step
     _, row, intent = authorized_lease(environment)
     loops, queue, _, backend = environment
     worker_id = intent['id']
@@ -1531,7 +1531,7 @@ def test_replacement_create_releases_transaction_locks_for_controls(environment,
 def test_replacement_create_rejects_input_changed_during_unlocked_scan(environment, monkeypatch, changed):
     """A scan receipt cannot authorize a different archived dataset or successor input."""
     from backend.loops.pb8_loop_backend import LoopBackend
-    from vast_job_runner import guard_step
+    from backend.vast.vast_job_runner import guard_step
     _, row, intent = authorized_lease(environment)
     loops, queue, _, _ = environment
 
@@ -1564,7 +1564,7 @@ def test_storage_failure_at_rent_reservation_prevents_any_paid_effect(environmen
     from backend.loops.pb8_loop_storage import LoopStorageError
     service, row, _ = reserved_successor(environment)
     loops, queue, _, _ = environment
-    monkeypatch.setattr('vast_pool.select_offer', lambda *_, **kwargs: {'id': 999, 'machine_id': 202})
+    monkeypatch.setattr('backend.vast.vast_pool.select_offer', lambda *_, **kwargs: {'id': 999, 'machine_id': 202})
     monkeypatch.setattr(CloudQueue, 'start', lambda *_args, **_kwargs: pytest.fail('Reservation was not durable'))
     write = loops.write
     def fail_reservation(current):
@@ -1676,10 +1676,10 @@ const options={base:'/mounted/api/optimize-v8/loops',loop_id:'a'.repeat(32),work
 
 def test_stop_collection_has_shared_deadline_and_retains_available_artifacts(environment, monkeypatch):
     """Persist Stop/wait/collection bounds so process restarts cannot extend collection indefinitely."""
-    from vast_job_runner import stop_and_collect
+    from backend.vast.vast_job_runner import stop_and_collect
     _, queue, _, _ = environment
     clock = [1000.0]
-    monkeypatch.setattr('vast_job_runner.time.time', lambda: clock[0])
+    monkeypatch.setattr('backend.vast.vast_job_runner.time.time', lambda: clock[0])
     operations, collections = [], []
     artifact = queue.store.directory(NATIVE) / 'partial.tar.gz'
     artifact.write_bytes(b'previous verified snapshot')
@@ -1718,8 +1718,8 @@ def test_stop_publishes_last_verified_results_without_hiding_execution_failure(e
     import msgpack
     was_partial = outcome == 'partial'
     from pathlib import Path
-    from vast_job_runner import stop_and_collect
-    from vast_jobs import write_json
+    from backend.vast.vast_job_runner import stop_and_collect
+    from backend.vast.vast_jobs import write_json
     _, queue, _, _ = environment
     directory = queue.store.directory(NATIVE)
     results_root = directory / 'published/optimize_results'
@@ -1728,14 +1728,14 @@ def test_stop_publishes_last_verified_results_without_hiding_execution_failure(e
     (directory / 'input').mkdir()
     write_json(directory / 'input/manifest.json', {})
     clock, collections = [1000.0], []
-    monkeypatch.setattr('vast_job_runner.time.time', lambda: clock[0])
+    monkeypatch.setattr('backend.vast.vast_job_runner.time.time', lambda: clock[0])
     if publication_timeout:
         from backend.vast.vast_transfer import import_results
         def expired_publication(*args, **kwargs):
             """The existing collection deadline also applies to local result publication."""
             clock[0] += 181
             return import_results(*args, **kwargs)
-        monkeypatch.setattr('vast_job_runner.import_results', expired_publication)
+        monkeypatch.setattr('backend.vast.vast_job_runner.import_results', expired_publication)
     class Connection:
         """Publish isolated verified artifacts without contacting any worker."""
         def operation(self, action, timeout):
@@ -1789,18 +1789,18 @@ def test_stop_publishes_last_verified_results_without_hiding_execution_failure(e
     assert len(collections) == (2 if was_partial and not publication_timeout else 1)
     assert len(list(results_root.glob('fixture_vast_*'))) == (0 if publication_timeout else 1)
     if publication_timeout and outcome != 'partial':
-        from vast_job_runner import finalize_collected_results
+        from backend.vast.vast_job_runner import finalize_collected_results
         # A repeated API/supervisor retry failure must retain the Stop-origin
         # execution evidence too; only an ordinary import uses generic failed.
         def retry_error(*args, **kwargs):
             """Retry has a fresh allowance but its local storage may still fail."""
             raise VastError('Isolated local publication error')
-        monkeypatch.setattr('vast_job_runner.import_results', retry_error)
+        monkeypatch.setattr('backend.vast.vast_job_runner.import_results', retry_error)
         with pytest.raises(VastError):
             finalize_collected_results(queue.store, NATIVE)
         retry_failed = queue.store.read(NATIVE)
         assert retry_failed['status'] == outcome and retry_failed['stop_finalization_pending']
-        monkeypatch.setattr('vast_job_runner.import_results', import_results)
+        monkeypatch.setattr('backend.vast.vast_job_runner.import_results', import_results)
         for _ in range(2):
             recovered = finalize_collected_results(queue.store, NATIVE)
             assert recovered['status'] == outcome
@@ -1874,7 +1874,7 @@ def test_owned_process_group_escalates_and_reaps_uncooperative_child():
 @pytest.mark.parametrize('profile_kind', ['none', 'rental', 'job', 'both'])
 def test_real_queue_and_job_start_use_bound_remaining_authorization_without_global_auto_rent(environment, monkeypatch, reconstruct, profile_kind):
     """The complete local start path accepts only its reserved worker and reduced limits beside another rental."""
-    from vast_jobs import write_json
+    from backend.vast.vast_jobs import write_json
     loops, queue, initial, _ = environment
     loops.update(OWNER, initial['id'], lambda current: current['settings']['vast'].update(max_rentals=2))
     preferences = queue.read()['gpu_preferences']
@@ -1895,20 +1895,20 @@ def test_real_queue_and_job_start_use_bound_remaining_authorization_without_glob
         import shutil
         shutil.rmtree(queue.store.directory(worker_id))
         row = service.change(row, lambda current, op: op.update(reservation=None))
-        monkeypatch.setattr('vast_pool.select_offer', lambda *_, **kwargs: intent['offer'])
+        monkeypatch.setattr('backend.vast.vast_pool.select_offer', lambda *_, **kwargs: intent['offer'])
     intent.update(bundle_bytes=0, job_count=1)
     if reconstruct:
         write_json(queue.store.directory(worker_id) / 'intent.json', intent)
         queue.store.update(worker_id, rental_state='none', status='ready')
     queue.store.publish(dict(id='9' * 32, kind='worker', status='running', rental_state='active',
         loop_id='8' * 32, loop_owner=OWNER, budget_usd=1))
-    monkeypatch.setattr('vast_queue.preflight_gpu_snapshots', lambda store, jobs, **_: jobs)
-    monkeypatch.setattr('vast_queue.worker_compatible_jobs', lambda store, jobs, **_: jobs)
-    monkeypatch.setattr('vast_queue.preflight_local_metadata', lambda *_: None)
-    monkeypatch.setattr('vast_jobs.services_available', lambda: True)
+    monkeypatch.setattr('backend.vast.vast_queue.preflight_gpu_snapshots', lambda store, jobs, **_: jobs)
+    monkeypatch.setattr('backend.vast.vast_queue.worker_compatible_jobs', lambda store, jobs, **_: jobs)
+    monkeypatch.setattr('backend.vast.vast_queue.preflight_local_metadata', lambda *_: None)
+    monkeypatch.setattr('backend.vast.vast_jobs.services_available', lambda: True)
     monkeypatch.setattr('backend.vast.vast_image.require_public_image', lambda *_: None)
-    monkeypatch.setattr('vast_jobs.VastCredentialStore', lambda *_: SimpleNamespace(secrets=lambda: {'api_key':'fixture', 'generation':1}))
-    monkeypatch.setattr('vast_jobs.VastClient', lambda *_: SimpleNamespace(account=lambda: {'balance_usd':100}))
+    monkeypatch.setattr('backend.vast.vast_jobs.VastCredentialStore', lambda *_: SimpleNamespace(secrets=lambda: {'api_key':'fixture', 'generation':1}))
+    monkeypatch.setattr('backend.vast.vast_jobs.VastClient', lambda *_: SimpleNamespace(account=lambda: {'balance_usd':100}))
     start = CloudQueue.start
     def checked_start(scoped, *args, **kwargs):
         """A valid profile cannot be substituted for either frozen authorization field."""
@@ -1936,7 +1936,7 @@ def test_real_queue_and_job_start_use_bound_remaining_authorization_without_glob
 
 def test_replacement_review_rejects_changed_manual_gpu_profiles(environment):
     """Changing the selected rental profile invalidates a previously reviewed digest."""
-    from vast_jobs import write_json
+    from backend.vast.vast_jobs import write_json
     loops, queue, row, backend = environment
     data = review(queue, row, WORKER)
     intent = queue.store.read(WORKER, 'intent.json')

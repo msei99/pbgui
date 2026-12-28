@@ -9,7 +9,7 @@ import threading
 import json
 import tempfile
 
-from secure_files import atomic_write_private_bytes
+from backend.core.secure_files import atomic_write_private_bytes
 
 SERVICE = 'PB8LoopSelection'
 PROJECTION_VERSION = 2

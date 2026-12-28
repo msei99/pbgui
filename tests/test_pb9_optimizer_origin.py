@@ -43,7 +43,7 @@ def origin_case(preset_result, monkeypatch):
     editor['pbgui'] = {'execution': 'vast', 'optimize_runtime': {'convergence_config': convergence},
                        'scenario_template': plan['provenance']}
     identifier, fingerprint = 'a' * 32, 'b' * 64
-    from vast_jobs import JobStore
+    from backend.vast.vast_jobs import JobStore
     def read(store, job, filename='state.json'):
         """Assert the exact result-bound job, independent of any current saved config."""
         assert job == identifier and filename == 'intent.json'
@@ -75,7 +75,7 @@ def origin_case(preset_result, monkeypatch):
 @pytest.mark.parametrize('missing', ['job', 'snapshot'])
 def test_pareto_backtest_outlives_vast_job(origin_case, monkeypatch, missing):
     """A missing job cannot block candidate drafts or weaken later Refine checks."""
-    from vast_jobs import JobStore
+    from backend.vast.vast_jobs import JobStore
     source, _, engine, directory, candidate_id = origin_case
     path = directory / 'pareto' / (candidate_id + '.json')
     before = path.read_bytes()
@@ -108,7 +108,7 @@ def test_pareto_backtest_outlives_vast_job(origin_case, monkeypatch, missing):
 @pytest.mark.parametrize('legacy', [False, True])
 def test_cloud_candidate_survives_backtest_publication_and_refine(origin_case, monkeypatch, legacy):
     """An actual native record without pbgui must not become Local after any handoff."""
-    from pb9_backtest_runtime import publish_result_source
+    from backend.pb9.pb9_backtest_runtime import publish_result_source
     source, editor, engine, directory, candidate_id = origin_case
     before = {str(p): p.read_bytes() for p in directory.rglob('*') if p.is_file()}
     candidate = (copy.deepcopy(source) if legacy else
@@ -157,7 +157,7 @@ def test_cloud_candidate_survives_backtest_publication_and_refine(origin_case, m
 def test_cloud_hash_formats_restore_the_same_verified_preferences(
         origin_case, monkeypatch, marker_prefix, intent_prefix):
     """Actual cloud hash notation and legacy bare hashes bind the same exact job."""
-    from vast_jobs import JobStore
+    from backend.vast.vast_jobs import JobStore
     source, editor, engine, directory, candidate_id = origin_case
     marker = directory / '.pbgui_vast.json'
     provenance = json.loads(marker.read_text())
@@ -199,7 +199,7 @@ def test_cloud_hash_formats_restore_the_same_verified_preferences(
 def test_cloud_hash_notation_never_bypasses_identity_checks(
         origin_case, monkeypatch, location, fingerprint):
     """Malformed and genuinely different digests reject reuse before reading settings."""
-    from vast_jobs import JobStore
+    from backend.vast.vast_jobs import JobStore
     source, _, engine, directory, _ = origin_case
     marker = directory / '.pbgui_vast.json'
     if location == 'marker':

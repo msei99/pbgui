@@ -5,8 +5,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-import pb8_optimize_runner as runner
-import pb9_backtest_runtime as runtime
+from backend.pb8 import pb8_optimize_runner as runner
+from backend.pb9 import pb9_backtest_runtime as runtime
 
 
 def test_native_runs_reuse_the_same_bot_cache(tmp_path,monkeypatch):
@@ -43,7 +43,7 @@ def test_native_runs_reuse_the_same_bot_cache(tmp_path,monkeypatch):
 
 def test_native_polish_argv_preserves_fraction_and_legacy_contract():
     """Only the native option spelling differs; stored fractions must not be divided again."""
-    from pb8_optimize_runner import _optimizer_argv
+    from backend.pb8.pb8_optimize_runner import _optimizer_argv
     options={'polish_percentage':0.2,'polish_bounds_mode':'override-tunable'}
     native=_optimizer_argv('optimize.py','input.json',options,runtime='v9')
     legacy=_optimizer_argv('optimize.py','input.json',options)

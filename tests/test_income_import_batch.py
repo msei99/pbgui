@@ -8,7 +8,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
-import Database as database_module
+from backend.database import Database as database_module
 
 
 @pytest.mark.parametrize('invalid', [False, True])

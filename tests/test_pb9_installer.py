@@ -14,13 +14,13 @@ import yaml
 from jinja2 import Environment, StrictUndefined
 
 import pb8_wheels as wheels
-import pb8_live_stop
-from passivbot_install_paths import validate_install_paths
-from pb9_backtest_runtime import require_runtime_available
+from backend.pb8 import pb8_live_stop
+from backend.core.passivbot_install_paths import validate_install_paths
+from backend.pb9.pb9_backtest_runtime import require_runtime_available
 from setup.installer import core
 from test_master_installer_maintenance import _existing_master, _init_checkout
-from vps_manager_service import _pb8_remote_action_status
-import vps_manager_service as service_mod
+from backend.vps.vps_manager_service import _pb8_remote_action_status
+from backend.vps import vps_manager_service as service_mod
 import pb7_guard
 
 

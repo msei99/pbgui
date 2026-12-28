@@ -16,7 +16,7 @@ import urllib.request
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from secure_files import atomic_write_private_text, secure_private_file
+from backend.core.secure_files import atomic_write_private_text, secure_private_file
 
 SERVICE = "VastGpuCleanup"
 WORK_ROOT = ROOT / ".local-work/vast-gpu-test"

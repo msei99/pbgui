@@ -10,8 +10,8 @@ import re
 import stat
 
 from fastapi import HTTPException
-from file_lock import advisory_file_lock
-from secure_files import ensure_private_directory
+from backend.core.file_lock import advisory_file_lock
+from backend.core.secure_files import ensure_private_directory
 
 SERVICE = 'ArchiveRetest'
 KIND = 'pb9_archive_retest_v1'
@@ -63,7 +63,7 @@ def _validate_run(run):
             or not re.fullmatch(r'[0-9a-f]{32}', str(run.get('id', '')))
             or run.get('backtest_version') != 'v9'):
         raise RuntimeError('Invalid native archive retest record')
-    from passivbot_runtime import generation_from_schema
+    from backend.core.passivbot_runtime import generation_from_schema
     schema=run.get('native_schema')
     if not isinstance(schema,str) or generation_from_schema(schema)!='pb9' or not isinstance(run.get('native_commit'),str):
         raise RuntimeError('Invalid native archive runtime evidence')
@@ -135,7 +135,7 @@ def _recover_runs_locked():
                 continue
             recovered.append(run); seen.add(run['id'])
         except (HTTPException, OSError, ValueError, RuntimeError):
-            from logging_helpers import human_log
+            from backend.core.logging_helpers import human_log
             human_log(SERVICE, 'Ignoring invalid native retest recovery metadata', level='WARNING')
             continue
     if recovered:

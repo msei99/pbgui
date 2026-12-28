@@ -21,8 +21,8 @@ from master_update_lock import (
     release_pb8_update_writer,
 )
 from setup.installer import core
-import vps_manager_core as vps_core
-import vps_manager_service as vps_service
+from backend.vps import vps_manager_core as vps_core
+from backend.vps import vps_manager_service as vps_service
 
 
 def test_fresh_master_wheel_install_uses_offline_binaries_and_receipt(

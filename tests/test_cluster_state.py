@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from cluster_credentials import ensure_node_key_material, sign_operation
+from backend.cluster.cluster_credentials import ensure_node_key_material, sign_operation
 from master import cluster_state as cluster_state_module
 from master.cluster_state import (
     ClusterStateError,

@@ -10,8 +10,8 @@ from fastapi import FastAPI
 from starlette.responses import StreamingResponse
 
 from api.read_stream_lifecycle import ReadStreamMiddleware, ReadStreamOwner
-from credential_migration import CredentialMigrationCoordinator
-from secure_files import harden_sensitive_paths
+from backend.credentials.credential_migration import CredentialMigrationCoordinator
+from backend.core.secure_files import harden_sensitive_paths
 
 
 def test_hardening_preserves_managed_scan_cache_for_private_blobs(tmp_path, monkeypatch):
@@ -146,7 +146,7 @@ def test_stream_shutdown_does_not_cancel_writes_or_regular_requests(method, cont
 
 def test_ai_retention_does_not_delay_readiness_and_shutdown_joins_it(tmp_path, monkeypatch):
     """Mandatory recovery completes first; optional retention has explicit ownership."""
-    from ai_capabilities import AICapabilityService
+    from backend.ai.ai_capabilities import AICapabilityService
     service = AICapabilityService(tmp_path / 'capabilities')
     order = []
     entered, release = threading.Event(), threading.Event()

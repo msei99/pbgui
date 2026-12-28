@@ -57,7 +57,7 @@ settings = json.loads(Path(sys.argv[2]).read_text())
 sys.path.insert(0, sys.argv[1])
 import pbgui_purefunc
 pbgui_purefunc.PBGDIR = settings["root"]
-import logging_helpers
+from backend.core import logging_helpers
 logging_helpers.LOG_ROOT = Path(settings["root"]) / "logs"
 from api import auth, pb9
 from fastapi import FastAPI

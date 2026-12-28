@@ -16,6 +16,8 @@ Run the master installer on a trusted Linux computer. Choose a local installatio
 bash <(curl -fsSL https://raw.githubusercontent.com/msei99/pbgui/refs/heads/main/setup/master_installer.sh)
 ```
 
+From an existing checkout, run `./install.sh` to open the same installer.
+
 Open the local URL printed by the installer, usually `http://127.0.0.1:8088/`. Save the generated login password. For a terminal-only setup, append `--cli` to the command.
 
 [Requirements and setup](docs/installation.md) · [First login](docs/help/19_welcome.md) · [Updating an existing installation](docs/installation.md#updates)

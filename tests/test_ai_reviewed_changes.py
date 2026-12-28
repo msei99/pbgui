@@ -8,10 +8,10 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from ai_capabilities import AICapabilityError, AICapabilityService
+from backend.ai.ai_capabilities import AICapabilityError, AICapabilityService
 from backend.ai.ai_reviewed_changes import ACTION, ReviewedConfigChanges
-from file_lock import advisory_file_lock
-from secure_files import atomic_write_private_text
+from backend.core.file_lock import advisory_file_lock
+from backend.core.secure_files import atomic_write_private_text
 
 OWNER, CID = 'a' * 32, 'b' * 32
 CONFIG = {'bot': {'long': {'n_positions': 3}, 'short': {'n_positions': 0}},
@@ -21,9 +21,9 @@ CONFIG = {'bot': {'long': {'n_positions': 3}, 'short': {'n_positions': 0}},
 @pytest.fixture
 def env(tmp_path, monkeypatch):
     """Use only temporary configs, real file locks and mocked offline runtime validation."""
-    import ai_capabilities
-    import pb8_config
-    import pb7_config
+    from backend.ai import ai_capabilities
+    from backend.pb8 import pb8_config
+    from backend.pb7 import pb7_config
     from api import optimize_v8, backtest_v8
     monkeypatch.setattr(ai_capabilities, 'PBGDIR', str(tmp_path))
     caps = AICapabilityService(tmp_path / 'ai')

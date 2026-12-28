@@ -12,7 +12,7 @@ from fastapi import HTTPException
 from fastapi.routing import APIRoute
 
 import PBApiServer
-import credential_process_registry
+from backend.credentials import credential_process_registry
 from api.auth import require_auth
 
 
@@ -312,7 +312,7 @@ def isolated_monitor_lifespan(monkeypatch, tmp_path):
     import api.v7_instances
     import api.v8_instances
     import api.vps
-    import pbcoindata_process
+    from backend.services import pbcoindata_process
 
     home = tmp_path / "home"
     monkeypatch.setattr(Path, "home", classmethod(lambda _cls: home))

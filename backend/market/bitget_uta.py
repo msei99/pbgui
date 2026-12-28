@@ -12,7 +12,7 @@ import re
 import time
 
 from ccxt.base.errors import NetworkError, RateLimitExceeded
-from logging_helpers import human_log as _log
+from backend.core.logging_helpers import human_log as _log
 
 SERVICE = "BitgetUTA"
 MODE_TTL_SECONDS = 300

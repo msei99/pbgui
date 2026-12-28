@@ -6,7 +6,7 @@ from unittest.mock import Mock
 import pytest
 from ccxt.base.errors import AuthenticationError, RequestTimeout, RateLimitExceeded
 
-from Exchange import Exchange
+from backend.market.Exchange import Exchange
 
 
 @pytest.fixture(params=[True, False], ids=["unified", "classic"])
@@ -19,7 +19,7 @@ def history_client(request, monkeypatch):
     method = (exchange.instance.privateGetV5AccountTransactionLog if request.param
               else exchange.instance.privateGetV5AccountContractTransactionLog)
     delay = Mock()
-    monkeypatch.setattr("Exchange.sleep", delay)
+    monkeypatch.setattr("backend.market.Exchange.sleep", delay)
     return exchange, method, delay
 
 

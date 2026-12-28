@@ -10,7 +10,7 @@ import sys
 
 import pytest
 
-from passivbot_runtime import RUNTIME_PROFILES
+from backend.core.passivbot_runtime import RUNTIME_PROFILES
 from setup.installer import cli, core
 
 

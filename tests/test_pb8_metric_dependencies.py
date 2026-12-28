@@ -103,7 +103,7 @@ def test_separate_loop_coin_patches_use_canonical_nested_policy():
 
 def test_cloud_preparation_rejects_dependency_before_export(tmp_path, monkeypatch):
     """The common cloud boundary stops bad manual or AI jobs before input export."""
-    from vast_jobs import JobStore
+    from backend.vast.vast_jobs import JobStore
     from backend.vast.vast_provider import VastError
     value = valid_gpu_config()
     value['optimize']['scoring'] = [{'metric': 'drawdown_worst_ema_strategy_eq'}]
@@ -139,7 +139,7 @@ def test_every_loop_provider_rejects_bad_variant_before_accepting_decision(provi
 
 def test_native_oracle_revision_and_alias_contract_are_pinned():
     """An updated worker requires deliberate review of conditional metric rules."""
-    from vast_config_validation import PROFILE_REVISION, _METRIC_CONTRACT
+    from backend.vast.vast_config_validation import PROFILE_REVISION, _METRIC_CONTRACT
     proof = json.loads((Path(__file__).parent / 'fixtures/pb8_worker_oracle_alignment.json').read_text())
     assert GOLD['reference_commit'] == PROFILE_REVISION == proof['verified_revision']
     assert GOLD['original_reference_commit'] == proof['original_revision']

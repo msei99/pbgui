@@ -16,7 +16,7 @@ from types import SimpleNamespace
 import pytest
 
 from api import cluster, dashboard, live, v7_instances
-import pb7_config
+from backend.pb7 import pb7_config
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -526,7 +526,7 @@ def test_dashboard_exchange_cache_replaces_rotated_credentials(monkeypatch):
 
     class FakeExchange:
         def __init__(self, exchange, user):
-            from Exchange import credential_fingerprint
+            from backend.market.Exchange import credential_fingerprint
             self.exchange = exchange
             self.credential_fingerprint = credential_fingerprint(user)
 
@@ -537,7 +537,7 @@ def test_dashboard_exchange_cache_replaces_rotated_credentials(monkeypatch):
             closed.append(self.credential_fingerprint)
 
     user = SimpleNamespace(name="alice", exchange="weex", key="old", secret="secret", passphrase="pass")
-    monkeypatch.setattr("Exchange.Exchange", FakeExchange)
+    monkeypatch.setattr("backend.market.Exchange.Exchange", FakeExchange)
     monkeypatch.setattr(dashboard, "_exchange_cache", {})
     monkeypatch.setattr(dashboard, "_exchange_cache_last_used", {})
     first = dashboard._get_exchange(user)
@@ -945,7 +945,7 @@ def test_apply_pb8_panic_symbol_writes_referenced_override_file():
 def test_pb8_dashboard_forced_mode_preserves_exact_collision_identity(monkeypatch):
     """PB8 dashboard actions must not collapse multiplier markets to a short alias."""
     monkeypatch.setattr(
-        "pb8_config.get_pb8_market_identifiers",
+        "backend.pb8.pb8_config.get_pb8_market_identifiers",
         lambda exchanges, identifiers=None: {
             "catalog": [
                 {
@@ -982,7 +982,7 @@ def test_pb8_dashboard_forced_mode_preserves_exact_collision_identity(monkeypatc
 def test_pb8_dashboard_forced_mode_reuses_existing_exact_identifier(monkeypatch):
     """Dashboard actions update an existing exact key instead of adding a canonical alias."""
     monkeypatch.setattr(
-        "pb8_config.get_pb8_market_identifiers",
+        "backend.pb8.pb8_config.get_pb8_market_identifiers",
         lambda exchanges, identifiers=None: {
             "catalog": [{
                 "config_id": "1000ABCUSDT",
@@ -1019,7 +1019,7 @@ def test_pb8_dashboard_forced_mode_reuses_existing_exact_identifier(monkeypatch)
 def test_pb8_dashboard_forced_mode_creates_safe_filename_for_exact_identifier(monkeypatch):
     """A new exact PB8 key receives a local safe filename independent of market syntax."""
     monkeypatch.setattr(
-        "pb8_config.get_pb8_market_identifiers",
+        "backend.pb8.pb8_config.get_pb8_market_identifiers",
         lambda exchanges, identifiers=None: {
             "catalog": [{
                 "config_id": "1000ABC/USDT:USDT",

@@ -12,9 +12,9 @@ from api.auth import require_auth
 from api.vast import RentalPreferences
 from backend.optimize.optimize_convergence import DEFAULTS
 from backend.vast.vast_credentials import VastCredentialStore
-from vast_jobs import JobStore, write_json
+from backend.vast.vast_jobs import JobStore, write_json
 from backend.vast.vast_provider import VastError
-from vast_queue import CloudQueue, single_job_worker_id
+from backend.vast.vast_queue import CloudQueue, single_job_worker_id
 from backend.vast import vast_single_job as single
 
 
@@ -22,7 +22,7 @@ from backend.vast import vast_single_job as single
 def manual(tmp_path, monkeypatch):
     """Keep frozen jobs, review records and all provider effects in temporary storage."""
     from test_vast_pool import add_row
-    import vast_pool
+    from backend.vast import vast_pool
     queue = CloudQueue(JobStore(tmp_path / 'vast'))
     target, other = add_row(queue, 10), add_row(queue, 11)
     for identifier in (target, other):
@@ -61,7 +61,7 @@ def manual(tmp_path, monkeypatch):
 
 def replacement_source(manual, monkeypatch):
     """Create a paid, scoped input still waiting for its first optimizer start."""
-    import vast_pool
+    from backend.vast import vast_pool
     queue, target, other, calls, account = manual
     review = single.preview(queue, target, 'user')
     worker = single.start(queue, target, 'user', review['review_id'], review['payload_digest'])
@@ -77,7 +77,7 @@ def replacement_source(manual, monkeypatch):
 def test_replacement_missing_input_finishes_predecessor_cleanup(manual, monkeypatch):
     """A deleted input blocks its own replacement without wedging rental cleanup."""
     import shutil
-    from vast_queue import worker_step
+    from backend.vast.vast_queue import worker_step
     queue, target, other, parent, calls = replacement_source(manual, monkeypatch)
     queue.worker_action(parent, 'replace')
     queue.store.update(parent, rental_state='deletion_verified')
@@ -95,7 +95,7 @@ def test_replacement_missing_input_finishes_predecessor_cleanup(manual, monkeypa
 @pytest.mark.parametrize('cancel', [None, 'pause', 'end', 'settings', 'started'])
 def test_single_job_replacement_uses_frozen_start_after_cleanup(manual, monkeypatch, cancel):
     """Replacement needs no second Start and cannot bypass controls or duplicate paid work."""
-    from vast_pool import pool_step
+    from backend.vast.vast_pool import pool_step
     queue, target, other, parent, calls = replacement_source(manual, monkeypatch)
     before = queue.read()
     frozen = (queue.store.directory(target) / 'input/optimize.json').read_bytes()
@@ -155,7 +155,7 @@ def test_single_replacement_handles_cleanup_and_cancellation(manual, monkeypatch
                 """End the predecessor between the offer lookup and final rent gate."""
                 queue.worker_action(parent, 'end')
                 return {'id':42}
-            monkeypatch.setattr('vast_pool.select_offer', offer)
+            monkeypatch.setattr('backend.vast.vast_pool.select_offer', offer)
     result = single.resume_replacements(queue)
     if failure == 'slow_cleanup':
         assert result and len(calls) == 2
@@ -268,7 +268,7 @@ def test_changed_manual_review_cannot_rent(manual, changed):
 
 def test_failed_unpaid_manual_start_restores_input_authorization(manual, monkeypatch):
     """An unavailable offer leaves the original frozen job reusable and rents nothing."""
-    import vast_pool
+    from backend.vast import vast_pool
     queue, target, other, calls, account = manual
     queue.store.update(target, rental_authorization_id='a' * 32)
     review = single.preview(queue, target, 'owner')
@@ -337,7 +337,7 @@ def test_manual_start_routes_require_concrete_cost_confirmation(manual, monkeypa
 
 def test_replacement_keeps_reviewed_rental_overrides(manual, monkeypatch):
     """A replacement before optimizer startup must not restore the larger shared limits."""
-    from vast_pool import pool_step
+    from backend.vast.vast_pool import pool_step
     queue, target, _, parent, calls = replacement_source(manual, monkeypatch)
     before = queue.read()
     scope = queue.store.read(parent)['job_authorization']

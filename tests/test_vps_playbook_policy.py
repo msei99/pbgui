@@ -9,8 +9,8 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 
 import api.vps_manager as api
-import vps_manager_core as core
-import vps_manager_service as service
+from backend.vps import vps_manager_core as core
+from backend.vps import vps_manager_service as service
 
 
 @pytest.mark.parametrize("cmd,command,values", [
@@ -107,7 +107,7 @@ def test_playbook_catalogue():
     assert set(service.VPS_DEPLOY_ACTIONS) <= core.VPS_RUNNER_COMMANDS
     assert core.MASTER_COMMANDS.isdisjoint(core.VPS_COMMANDS)
     for command in core.MASTER_COMMANDS | core.VPS_RUNNER_COMMANDS:
-        assert (Path(core.__file__).parent / "playbooks" / f"{command}.yml").is_file()
+        assert (core.PBGDIR / "playbooks" / f"{command}.yml").is_file()
 
 
 @pytest.mark.parametrize("master", [True, False])

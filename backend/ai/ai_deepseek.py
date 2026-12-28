@@ -81,7 +81,7 @@ def models(payload):
 
 def _error(message):
     """Retain the shared sanitized error contract without an import cycle."""
-    from ai_chat import AIChatError
+    from backend.ai.ai_chat import AIChatError
     return AIChatError(message)
 
 
@@ -133,7 +133,7 @@ def input_reserve(body, image_reserve=1024, *, estimate_catalog=False):
     if estimate_catalog and projection.get('tools'):
         # Large, fixed English schemas and agent instructions exceed 128k bytes.
         # Keep the conservative byte bound for all conversation and tool data.
-        from ai_token_budget import estimate_input_tokens
+        from backend.ai.ai_token_budget import estimate_input_tokens
         catalog = {'tools': projection['tools']}
         messages = projection.get('messages') or []
         if messages and messages[0].get('role') == 'system':
@@ -152,7 +152,7 @@ def input_reserve(body, image_reserve=1024, *, estimate_catalog=False):
 
 async def _read_json(response):
     """Read a bounded JSON body, without exposing upstream error messages."""
-    from ai_chat import AIChatService
+    from backend.ai.ai_chat import AIChatService
     payload = await AIChatService._read_json_response(response, expected_status=200, max_bytes=_MAX_BYTES)
     if not isinstance(payload, dict) or payload.get('error'):
         raise _error('DeepSeek API returned an error or invalid response')
@@ -171,7 +171,7 @@ async def _read_stream(reader, on_text=None, on_reasoning=None, *, max_bytes=Non
 
 async def request(session, api_key, body, *, on_text=None, on_reasoning=None):
     """Send only to DeepSeek, refuse redirects and bound streaming/network failures."""
-    from ai_chat import AIChatError, AIChatService
+    from backend.ai.ai_chat import AIChatError, AIChatService
     payload = copy.deepcopy(body)
     payload['stream'] = True
     payload['stream_options'] = {'include_usage': True}

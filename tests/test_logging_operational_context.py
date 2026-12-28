@@ -10,9 +10,9 @@ import pytest
 from starlette.requests import Request
 from starlette.responses import Response
 
-import Database as database_mod
+from backend.database import Database as database_mod
 import PBApiServer
-import logging_helpers
+from backend.core import logging_helpers
 
 
 def _request(path: str, request_id: str) -> Request:

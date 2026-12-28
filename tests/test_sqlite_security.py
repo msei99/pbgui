@@ -205,7 +205,7 @@ def test_oversized_schema_literal_rejected_without_integrity(tmp_path, monkeypat
 @pytest.mark.parametrize("trades", [False, True])
 def test_actual_database_ddl_and_custom_ordinary_indexes(tmp_path, trades):
     """Production DDL, ALTER-added side, ANALYZE, and custom indexes remain valid."""
-    tree = ast.parse(Path("Database.py").read_text())
+    tree = ast.parse(Path("backend/database/Database.py").read_text())
     method = "create_trades_tables" if trades else "create_tables"
     function = next(node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef) and node.name == method)
     statements = ast.literal_eval(function.body[0].value)

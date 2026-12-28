@@ -239,7 +239,7 @@ def test_native_manifest_rejected_before_any_file_is_written(cluster, problem):
 def test_shared_process_reference_guard_normalizes_config_paths(tmp_path, monkeypatch, shape):
     """Cleanup cannot miss a config merely because argv uses cwd or a link."""
     from types import SimpleNamespace
-    import native_live_process as guard
+    from backend.services import native_live_process as guard
     config = tmp_path / 'instance/config.json'
     config.parent.mkdir(); config.write_text('{}')
     link = tmp_path / 'linked'

@@ -31,7 +31,7 @@ def warmup(monkeypatch):
         seen.extend(payload['configs'])
         return {'minutes': values * len(payload['configs']) if len(values) == 1 else values}
 
-    monkeypatch.setattr('pb8_config._call_helper', helper)
+    monkeypatch.setattr('backend.pb8.pb8_config._call_helper', helper)
     return values, seen
 
 
@@ -103,7 +103,7 @@ def test_export_keeps_only_requested_days_and_warmup(config, warmup, tmp_path):
 
 def test_native_helper_combines_optimizer_and_preload_warmup(monkeypatch):
     """Delegate to native rules, including the uncapped zero-cap configuration."""
-    from pb8_config_helper import _optimizer_warmup
+    from backend.pb8.pb8_config_helper import _optimizer_warmup
 
     seen = []
     optimizer = ModuleType('optimization.warmup')

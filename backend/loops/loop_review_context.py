@@ -5,7 +5,7 @@ import math
 import json
 import re
 
-from logging_helpers import _redact_text
+from backend.core.logging_helpers import _redact_text
 
 SERVICE = 'AILoop'
 

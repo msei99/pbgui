@@ -10,12 +10,12 @@ import pytest
 
 from api import v7_instances
 import monitor_agent
-import vps_manager_core
-import vps_manager_service
-from credential_store import CredentialStore
+from backend.vps import vps_manager_core
+from backend.vps import vps_manager_service
+from backend.credentials.credential_store import CredentialStore
 from master.cluster_state import ensure_local_identity
-from vps_manager_core import VPS
-from vps_manager_service import CREDENTIAL_CAPABILITY_FIELDS, VPSManagerService
+from backend.vps.vps_manager_core import VPS
+from backend.vps.vps_manager_service import CREDENTIAL_CAPABILITY_FIELDS, VPSManagerService
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -25,7 +25,7 @@ LEGACY_FIELD = "coinmarketcap_api_key"
 def test_vps_manager_production_paths_do_not_handle_raw_cmc_keys() -> None:
     """Frontend, service, API, and VPS automation must not transport raw CMC keys."""
     paths = [
-        ROOT / "vps_manager_service.py",
+        ROOT / "backend/vps/vps_manager_service.py",
         ROOT / "api" / "vps_manager.py",
         ROOT / "api" / "v7_instances.py",
         ROOT / "master" / "async_monitor.py",
@@ -47,7 +47,7 @@ def test_vps_manager_production_paths_do_not_handle_raw_cmc_keys() -> None:
         assert "section: coinmarketcap" not in source, path
         assert "option: api_key" not in source, path
 
-    core_source = (ROOT / "vps_manager_core.py").read_text(encoding="utf-8")
+    core_source = (ROOT / "backend/vps/vps_manager_core.py").read_text(encoding="utf-8")
     assert core_source.count(LEGACY_FIELD) == 1
     assert f'    "{LEGACY_FIELD}",' in core_source
     assert not (ROOT / "playbooks" / "vps-update-coindata.yml").exists()
@@ -319,8 +319,8 @@ def test_monitor_recovery_metadata_requires_exact_agent(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, state: str, enabled: bool, ready: bool,
 ) -> None:
     """Fallback recovery needs a verified local agent and enabled automatic healing."""
-    import pbcoindata_controller
-    import pbcoindata_process
+    from backend.services import pbcoindata_controller
+    from backend.services import pbcoindata_process
 
     monkeypatch.setattr(monitor_agent, "PBGDIR", tmp_path)
     monkeypatch.setattr(pbcoindata_controller, "controller_metadata", lambda _root: {

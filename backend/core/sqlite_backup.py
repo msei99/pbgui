@@ -18,7 +18,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from backend.dashboard import balance_snapshots
-from secure_files import PRIVATE_DIR_MODE, PRIVATE_FILE_MODE
+from backend.core.secure_files import PRIVATE_DIR_MODE, PRIVATE_FILE_MODE
 
 SERVICE = "SQLiteBackup"
 # Ordered (name, declared type, NOT NULL, primary-key position) from Database.py.

@@ -16,9 +16,9 @@ from types import SimpleNamespace
 import pytest
 from starlette.websockets import WebSocketDisconnect
 
-import pb8_config
+from backend.pb8 import pb8_config
 from api import api_keys, auth, v7_instances, v8_instances as v8
-from file_lock import advisory_file_lock
+from backend.core.file_lock import advisory_file_lock
 
 
 @pytest.fixture

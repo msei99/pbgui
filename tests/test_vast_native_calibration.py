@@ -4,9 +4,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from vast_calibration import (calibration_decision, calibration_plan_for_runtime,
+from backend.vast.vast_calibration import (calibration_decision, calibration_plan_for_runtime,
                               configurable_calibration_plan, finalize_calibration_result)
-from vast_native_calibration import native_calibration_progress, validate_native_case
+from backend.vast.vast_native_calibration import native_calibration_progress, validate_native_case
 
 
 def cohort(generation, attempts=4096, seconds=300, *, status='complete', rejected=0, rows=None):
@@ -66,7 +66,7 @@ def test_native_case_revalidates_rate_and_scope(tmp_path, change):
 
 def test_native_plan_and_worker_share_scaling_decision():
     """PB9 uses a complete matrix while PB8 retains its reviewed linear plan."""
-    from vast_native_pipeline import pipeline_decision, validate_plan
+    from backend.vast.vast_native_pipeline import pipeline_decision, validate_plan
     legacy = configurable_calibration_plan(4096, 512, 8192, .1)
     plan = calibration_plan_for_runtime(legacy, 'pb9')
     assert plan['protocol'] == 6 and legacy['protocol'] == 4
@@ -88,7 +88,7 @@ def test_native_small_populations_do_not_relax_pb8_limits():
 
 def test_native_profiles_bind_cpu_preparation_allocation():
     """Whole-cohort throughput is not portable across different preparation counts."""
-    from vast_calibration import calibration_workload_fingerprint
+    from backend.vast.vast_calibration import calibration_workload_fingerprint
     def config(version, cpus):
         """Build only the resource fields needed to establish this boundary."""
         return {'config_version': version, 'optimize': {'n_cpus': cpus}}
@@ -116,10 +116,10 @@ def test_native_override_and_fallback_use_native_sizes(tmp_path):
 
 def test_finalize_native_evidence_preserves_scope_and_identity(tmp_path, monkeypatch):
     """Valid native cohorts import through the real store without claiming a work cap."""
-    import vast_calibration
-    import vast_pb9
-    from vast_jobs import JobStore, write_json
-    from vast_worker_profiles import worker_profile
+    from backend.vast import vast_calibration
+    from backend.vast import vast_pb9
+    from backend.vast.vast_jobs import JobStore, write_json
+    from backend.vast.vast_worker_profiles import worker_profile
     store = JobStore(tmp_path/'vast')
     row = store.create_preparation('native', 512, 4, False, runtime='pb9')
     identifier = row['id']
@@ -158,7 +158,7 @@ def test_finalize_native_evidence_preserves_scope_and_identity(tmp_path, monkeyp
 
 def test_profiles_do_not_cross_runtime_boundaries(tmp_path):
     """Accepting or listing native measurements preserves PB8 rows, but never selects them."""
-    from vast_calibration import CalibrationProfiles
+    from backend.vast.vast_calibration import CalibrationProfiles
     shipped = tmp_path/'shipped.json'
     shipped.write_text(json.dumps({'schema': 1, 'profiles': []}))
     profiles = CalibrationProfiles(tmp_path, shipped)
@@ -232,10 +232,10 @@ def test_native_worker_controller_measures_and_stops_fresh_processes(tmp_path, m
 ])
 def test_native_profile_application_preserves_explicit_settings(tmp_path, monkeypatch, population, batch, mode, applied):
     """Only an accepted exact-workload profile supplies native Auto widths."""
-    import vast_calibration as calibration
-    from vast_calibration import CalibrationProfiles, calibration_workload_fingerprint, gpu_variant_identity
-    from vast_pb9 import resolve_gpu_settings
-    from vast_worker_profiles import worker_profile
+    from backend.vast import vast_calibration as calibration
+    from backend.vast.vast_calibration import CalibrationProfiles, calibration_workload_fingerprint, gpu_variant_identity
+    from backend.vast.vast_pb9 import resolve_gpu_settings
+    from backend.vast.vast_worker_profiles import worker_profile
     profile = worker_profile('pb9')
     config = {'config_version': 'v9.0.0', 'optimize': {'population_size': population,
               'gpu': {'batch_size': batch, 'tuning_mode': mode, 'max_dispatch_candidate_bars': 777}}}
@@ -272,18 +272,18 @@ def test_native_profile_application_preserves_explicit_settings(tmp_path, monkey
 
 def test_persisted_native_plan_is_checked_before_credentials(tmp_path, monkeypatch):
     """Even a published worker cannot rent with damaged persisted calibration limits."""
-    import vast_calibration
-    import vast_jobs
-    from vast_jobs import JobStore, write_json
+    from backend.vast import vast_calibration
+    from backend.vast import vast_jobs
+    from backend.vast.vast_jobs import JobStore, write_json
     from backend.vast.vast_provider import VastError
-    from vast_worker_profiles import worker_profile
+    from backend.vast.vast_worker_profiles import worker_profile
     profile = worker_profile('pb9')
     monkeypatch.setattr(vast_calibration, 'PIPELINE_CALIBRATION_IMAGES', {profile.image})
     monkeypatch.setattr(vast_jobs, 'services_available', lambda: True)
     monkeypatch.setattr(vast_jobs, 'VastCredentialStore', lambda: pytest.fail('Credentials consulted'))
     store = JobStore(tmp_path/'vast')
     row = store.create_preparation('native', 512, 4, False, runtime='pb9')
-    from vast_native_pipeline import pipeline_plan
+    from backend.vast.vast_native_pipeline import pipeline_plan
     plan = pipeline_plan()
     plan['sample_seconds'] = 1
     store.update(row['id'], kind='calibration', status='ready', calibration_plan=plan)
@@ -296,7 +296,7 @@ def test_persisted_native_plan_is_checked_before_credentials(tmp_path, monkeypat
 
 def test_incremental_native_reader_retains_warmup_and_completed_time(tmp_path):
     """Large logs, partial writes and repeated polls cannot erase or double-count work."""
-    from vast_native_calibration import NativeCohortReader
+    from backend.vast.vast_native_calibration import NativeCohortReader
     log = tmp_path/'optimizer.log'
     reader = NativeCohortReader(4096)
     log.write_text(cohort(1))
@@ -318,8 +318,8 @@ def test_incremental_native_reader_retains_warmup_and_completed_time(tmp_path):
 
 def test_native_worker_only_advertises_native_protocol(monkeypatch):
     """A new native image never advertises compatibility with PB8 dispatch evidence."""
-    import vast_calibration as calibration
-    from vast_worker_profiles import worker_profile
+    from backend.vast import vast_calibration as calibration
+    from backend.vast.vast_worker_profiles import worker_profile
     image = worker_profile('pb9').image
     monkeypatch.setattr(calibration, 'NATIVE_CALIBRATION_IMAGES', {image})
     monkeypatch.setattr(calibration, 'PIPELINE_CALIBRATION_IMAGES', set())

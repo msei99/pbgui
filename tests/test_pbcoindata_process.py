@@ -17,9 +17,9 @@ from types import SimpleNamespace
 import psutil
 import pytest
 
-import pbcoindata_process as subject
-from pbcoindata_controller import controller_metadata
-from process_identity import ProcessIdentity, identity_path, write_process_identity
+from backend.services import pbcoindata_process as subject
+from backend.services.pbcoindata_controller import controller_metadata
+from backend.services.process_identity import ProcessIdentity, identity_path, write_process_identity
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -27,7 +27,7 @@ ROOT = Path(__file__).resolve().parents[1]
 @pytest.fixture
 def offline_manager(tmp_path, monkeypatch):
     """Provide complete synthetic procfs/runtime evidence, never inspecting host processes."""
-    import pbcoindata_manager as manager
+    from backend.services import pbcoindata_manager as manager
     state = SimpleNamespace(root=tmp_path, query="bus-error", process="python", denied=False, nested=False)
     units = tmp_path / "units"
     units.mkdir()
@@ -227,7 +227,7 @@ def test_unit_artifacts_prevent_parallel_legacy(offline_manager, artifact):
 
 def test_load_paths_include_environment_compiled_and_runtime_sources(tmp_path, monkeypatch):
     """Resolve overrides and all runtime priorities in addition to compiled paths."""
-    import pbcoindata_manager as manager
+    from backend.services import pbcoindata_manager as manager
     env = {"XDG_CONFIG_HOME": str(tmp_path / "config"), "XDG_CONFIG_DIRS": str(tmp_path / "config2"),
            "XDG_DATA_HOME": str(tmp_path / "data"), "XDG_DATA_DIRS": str(tmp_path / "data2"),
            "XDG_RUNTIME_DIR": str(tmp_path / "run"), "SYSTEMD_UNIT_PATH": str(tmp_path / "override") + ":"}
@@ -449,7 +449,7 @@ def test_denied_identity_never_stops_starts_or_cleans_files(owned, monkeypatch):
 @pytest.mark.parametrize("result,expected", [("not-found", "legacy"), ("loaded", "systemd"), ("", "unknown"), ("timeout", "unknown"), ("missing-command", "unknown")])
 def test_manager_requires_positive_unit_absence(tmp_path, monkeypatch, result, expected):
     """Missing command, bus errors and timeouts cannot authorize a legacy start."""
-    import pbcoindata_manager as manager
+    from backend.services import pbcoindata_manager as manager
     monkeypatch.setattr(manager, "_unit_paths", lambda *a: ([tmp_path], set()))
     monkeypatch.setattr(manager, "_offline_manager_absent", lambda *a: (_ for _ in ()).throw(ValueError("synthetic unknown")))
     def run(*args, **kwargs):
@@ -514,7 +514,7 @@ def test_os_leases_are_exclusive_and_cloexec(tmp_path, kind):
 def test_controller_crash_releases_authority_and_metadata_is_not_a_lease(tmp_path):
     """Only a held live exact PBRun lease proves recovery; stale JSON cannot."""
     script = tmp_path / "PBRun.py"
-    script.write_text(f"import sys\nsys.path.insert(0, {str(ROOT)!r})\nfrom pbcoindata_process import FileLease\nlease = FileLease('.', 'controller', 'pbrun')\nprint('ready', flush=True)\nsys.stdin.readline()\n")
+    script.write_text(f"import sys\nsys.path.insert(0, {str(ROOT)!r})\nfrom backend.services.pbcoindata_process import FileLease\nlease = FileLease('.', 'controller', 'pbrun')\nprint('ready', flush=True)\nsys.stdin.readline()\n")
     child = subprocess.Popen([sys.executable, str(script)], cwd=tmp_path, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
     try:
         assert child.stdout.readline().strip() == "ready"
@@ -531,7 +531,7 @@ def test_controller_crash_releases_authority_and_metadata_is_not_a_lease(tmp_pat
 
 def test_concurrent_starts_stop_and_reaping_use_only_synthetic_daemon(tmp_path, monkeypatch):
     """Two requests create one temporary daemon; TERM cleans files and reaps the child."""
-    import pbcoindata_manager as manager
+    from backend.services import pbcoindata_manager as manager
 
     children, identities = [], {}
     real_popen = subprocess.Popen
@@ -554,7 +554,7 @@ def test_concurrent_starts_stop_and_reaping_use_only_synthetic_daemon(tmp_path, 
         return "/isolated-test.scope"
 
     script = tmp_path / "PBCoinData.py"
-    script.write_text(f"import sys, signal, threading\nsys.path.insert(0, {str(ROOT)!r})\nfrom pbcoindata_process import register_current, clear_owned_files\nfrom pbcoindata_guard import acquire_daemon\nlease = acquire_daemon('.')\nstop = threading.Event()\nsignal.signal(signal.SIGTERM, lambda *args: stop.set())\nidentity = register_current('.')\ntry:\n stop.wait(30)\nfinally:\n clear_owned_files('.', identity)\n lease.release()\n")
+    script.write_text(f"import sys, signal, threading\nsys.path.insert(0, {str(ROOT)!r})\nfrom backend.services.pbcoindata_process import register_current, clear_owned_files\nfrom backend.services.pbcoindata_guard import acquire_daemon\nlease = acquire_daemon('.')\nstop = threading.Event()\nsignal.signal(signal.SIGTERM, lambda *args: stop.set())\nidentity = register_current('.')\ntry:\n stop.wait(30)\nfinally:\n clear_owned_files('.', identity)\n lease.release()\n")
     monkeypatch.setattr(subject, "manager_state", lambda root: {"manager": "legacy", "reason": "synthetic legacy"})
     monkeypatch.setattr(subject.subprocess, "Popen", spawn)
     monkeypatch.setattr(manager, "_target_groups", target_groups)
@@ -608,7 +608,7 @@ def test_start_timeout_cleans_only_verified_child(tmp_path, monkeypatch):
 @pytest.mark.parametrize("signum", [signal.SIGTERM, signal.SIGINT])
 def test_daemon_partial_initialization_and_signals_retain_lifetime_guard(tmp_path, monkeypatch, failure, signum):
     """The real main cleans resources even if initialization fails, without real signals."""
-    import credential_process_registry
+    from backend.credentials import credential_process_registry
     spec = importlib.util.spec_from_file_location("coindata_daemon_cleanup", ROOT / "PBCoinData.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -658,7 +658,7 @@ def test_daemon_partial_initialization_and_signals_retain_lifetime_guard(tmp_pat
         assert "watcher-stop" in calls
     if failure not in {"construct"}:
         assert "heartbeat-close" in calls
-    import pbcoindata_guard as guard
+    from backend.services import pbcoindata_guard as guard
     with pytest.raises(BlockingIOError):
         subject.FileLease(tmp_path, "singleton", "test")
     # This unit test calls main inside pytest; real process-lifetime release is
@@ -778,7 +778,7 @@ def manual_view(offline_manager, monkeypatch):
 
 def _publish_conflicting_reference(root, pid):
     """Model a known checkout/alias reference without globally classifying host services."""
-    import pbcoindata_guard as guard
+    from backend.services import pbcoindata_guard as guard
     path = guard.registration_path(root)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps({**guard.scope(root), "pid": pid, "create_time": 123.0, "phase": "starting"}))
@@ -980,7 +980,7 @@ class TestManualAuthorization:
 
     def test_symlinked_checkout_cannot_hide_remote_mount(self, tmp_path):
         """Resolve the checkout before selecting its longest matching mount."""
-        import pbcoindata_manager as manager
+        from backend.services import pbcoindata_manager as manager
         target = tmp_path / 'remote'
         target.mkdir()
         alias = tmp_path / 'alias'
@@ -1444,14 +1444,14 @@ def test_manual_proof_cannot_cross_uid_or_namespace(manual_view, monkeypatch):
 ])
 def test_manual_scan_uses_only_actual_python_script_operand(arguments, expected):
     """Alias matching must not confuse script payload arguments with the Python script."""
-    import pbcoindata_manager as manager
+    from backend.services import pbcoindata_manager as manager
     assert manager._python_script_argument(['python', *arguments], {'python'}) == expected
 
 
 @pytest.mark.parametrize('arguments', [[], ['--'], ['--', '-'], ['-'], ['-i'], ['-m', 'PBCoinData'], ['-c', 'pass'], ['--unknown', 'alias.py'], ['-X', 'dev']])
 def test_unverifiable_python_invocation_blocks_manual_start(arguments):
     """A missing script operand is diagnosed rather than treated as daemon absence."""
-    import pbcoindata_manager as manager
+    from backend.services import pbcoindata_manager as manager
     with pytest.raises(ValueError, match='Python'):
         manager._python_script_argument(['python', *arguments], {'python'})
 
@@ -1618,8 +1618,10 @@ def test_nonroot_manual_restart_finishes_running(restart_modules, foreign_servic
     services, starter = restart_modules
     state = foreign_services
     state.foreign_mode = launcher
-    (state.root / 'pbcoindata_guard.py').write_text('# synthetic entry helper\n')
-    (state.root / 'secure_files.py').write_text('# synthetic file helper\n')
+    (state.root / 'backend/services/pbcoindata_guard.py').parent.mkdir(parents=True, exist_ok=True)
+    (state.root / 'backend/services/pbcoindata_guard.py').write_text('# synthetic entry helper\n')
+    (state.root / 'backend/core/secure_files.py').parent.mkdir(parents=True, exist_ok=True)
+    (state.root / 'backend/core/secure_files.py').write_text('# synthetic file helper\n')
     state.manager = 'legacy'
     state.process_state = {'status': 'running', 'pid': 900, 'identity': ProcessIdentity(900, 123)}
     spawned = []
@@ -1714,7 +1716,7 @@ def test_installed_psutil_session_title_preserves_manual_start(foreign_services,
 
 def test_namespace_metadata_does_not_require_namespace_open(manual_view, monkeypatch):
     """Masked foreign symlink stats cannot authorize; manual proof never needs PID-1 namespace opens."""
-    import pbcoindata_manager as manager
+    from backend.services import pbcoindata_manager as manager
     monkeypatch.setattr(Path, 'stat', lambda *a, **k: SimpleNamespace(st_dev=2, st_ino=manager.PID_NS_INIT_INO))
     with pytest.raises(PermissionError):
         manager._namespace_metadata(1, 'pid', time.monotonic() + 5)
@@ -1724,7 +1726,7 @@ def test_namespace_metadata_does_not_require_namespace_open(manual_view, monkeyp
 
 def test_mount_descriptor_filesystem_type_is_kernel_observed(tmp_path):
     """Exercise the native fstatfs ABI on only our descriptor and an isolated ordinary file."""
-    import pbcoindata_manager as manager
+    from backend.services import pbcoindata_manager as manager
     with open('/proc/self/mountinfo', 'rb') as proc:
         manager._procfs_fd(proc.fileno())
     fake = tmp_path / 'fake-mountinfo'
@@ -1763,7 +1765,7 @@ class TestGuardProtocol:
 
     def test_stdlib_creation_time_matches_psutil(self):
         """Early registration uses exactly the process lifetime later verified by psutil."""
-        import pbcoindata_guard as guard
+        from backend.services import pbcoindata_guard as guard
         assert abs(guard.creation_time() - psutil.Process().create_time()) < 0.01
 
     def test_early_entry_library_import_and_import_failure(self, tmp_path):
@@ -1777,7 +1779,7 @@ sys.path.insert(0, {str(ROOT)!r})
 class Hook(importlib.abc.MetaPathFinder):
  def find_spec(self, fullname, path=None, target=None):
   if fullname == 'psutil':
-   from pbcoindata_guard import FileLease
+   from backend.services.pbcoindata_guard import FileLease
    try:
     FileLease('.', 'singleton', 'probe')
    except BlockingIOError:
@@ -1793,14 +1795,14 @@ import psutil
         assert result.returncode != 0 and 'guard-before-psutil' in result.stdout
         lease = subject.FileLease(tmp_path, 'singleton', 'after-exit')
         lease.release()
-        library = subprocess.run([sys.executable, '-c', f"import sys;sys.path.insert(0,{str(ROOT)!r});import PBCoinData;from pbcoindata_guard import FileLease;FileLease('.', 'singleton', 'library-probe').release()"], cwd=tmp_path, capture_output=True, text=True, timeout=20)
+        library = subprocess.run([sys.executable, '-c', f"import sys;sys.path.insert(0,{str(ROOT)!r});import PBCoinData;from backend.services.pbcoindata_guard import FileLease;FileLease('.', 'singleton', 'library-probe').release()"], cwd=tmp_path, capture_output=True, text=True, timeout=20)
         assert library.returncode == 0, library.stderr
 
     def test_guard_survives_main_return_and_fork_child_closes_copy(self, tmp_path):
         """Only OS exit frees a parent guard; a fork child cannot retain or unlock it."""
         program = f'''import sys, os, time
 sys.path.insert(0,{str(ROOT)!r})
-from pbcoindata_guard import acquire_daemon, _LIFETIME_GUARDS
+from backend.services.pbcoindata_guard import acquire_daemon, _LIFETIME_GUARDS
 acquire_daemon('.')
 child = os.fork()
 if child == 0:
@@ -1829,7 +1831,7 @@ os._exit(0)
     def test_old_new_lease_same_inode_and_concurrent_direct_start(self, tmp_path):
         """The former FileLease algorithm and the new early guard mutually exclude."""
         import fcntl
-        from pbcoindata_guard import acquire_daemon, _LIFETIME_GUARDS
+        from backend.services.pbcoindata_guard import acquire_daemon, _LIFETIME_GUARDS
         old = subject.FileLease(tmp_path, 'singleton', 'old-daemon')
         inode = os.fstat(old.fd).st_ino
         try:
@@ -1841,14 +1843,14 @@ os._exit(0)
             assert os.fstat(guard.fd).st_ino == inode
             assert not os.get_inheritable(guard.fd)
             with pytest.raises(BlockingIOError): subject.FileLease(tmp_path, 'singleton', 'old-probe')
-            result = subprocess.run([sys.executable, '-c', f"import sys;sys.path.insert(0,{str(ROOT)!r});from pbcoindata_guard import acquire_daemon;acquire_daemon('.');raise AssertionError('second initialization')"], cwd=tmp_path, capture_output=True, timeout=10)
+            result = subprocess.run([sys.executable, '-c', f"import sys;sys.path.insert(0,{str(ROOT)!r});from backend.services.pbcoindata_guard import acquire_daemon;acquire_daemon('.');raise AssertionError('second initialization')"], cwd=tmp_path, capture_output=True, timeout=10)
             assert result.returncode != 0 and b'BlockingIOError' in result.stderr
         finally:
             guard.release(); _LIFETIME_GUARDS.remove(guard)
 
     def test_transition_is_separate_and_pending_clear_preserves_it(self, tmp_path, monkeypatch):
         """Neither ready nor v1 data certifies migration; launch resolution retains evidence."""
-        import pbcoindata_guard as guard
+        from backend.services import pbcoindata_guard as guard
         (tmp_path / 'PBCoinData.py').write_text('# synthetic\n')
         lease = guard.acquire_daemon(tmp_path)
         try:
@@ -1873,9 +1875,9 @@ os._exit(0)
         """A launched child passes only its own reservation and publishes matching readiness."""
         script = f'''import sys, signal, threading
 sys.path.insert(0,{str(ROOT)!r})
-from pbcoindata_guard import acquire_daemon
+from backend.services.pbcoindata_guard import acquire_daemon
 lease = acquire_daemon('.')
-from pbcoindata_process import register_current, clear_owned_files
+from backend.services.pbcoindata_process import register_current, clear_owned_files
 stop = threading.Event()
 signal.signal(signal.SIGTERM, lambda *a: stop.set())
 identity = register_current('.')
@@ -1893,7 +1895,7 @@ finally: clear_owned_files('.',identity)
             with pytest.raises(subject.ProcessStateError): subject.transition_status(tmp_path)
             # The offline runner hides the outer cgroup namespace. Ownership
             # parsing has its own regressions; supply only that environment proof.
-            import pbcoindata_manager as manager
+            from backend.services import pbcoindata_manager as manager
             monkeypatch.setattr(manager,'_target_groups',lambda *a:'/isolated-test.scope')
             subject.stop(tmp_path)
             assert subject.snapshot(tmp_path)['status'] == 'stopped'
@@ -1910,13 +1912,13 @@ finally: clear_owned_files('.',identity)
 @pytest.mark.parametrize('parent', [None, {}, {'pid': True, 'create_time': 123}, {'pid': 23, 'create_time': float('nan')}, {'pid': 23, 'create_time': '123'}, {'pid': 23, 'create_time': -1}])
 def test_corrupt_or_missing_parent_cannot_authorize_early_launch(tmp_path, parent):
     """Malformed JSON identities cannot exploit floating-point comparisons at the early entry."""
-    import pbcoindata_guard as guard
+    from backend.services import pbcoindata_guard as guard
     launch = {'version': 2, 'token': 'd'*32, 'pid': None, 'create_time': None, 'parent': parent}
     path = guard.journal_path(tmp_path)
     path.parent.mkdir(parents=True)
     path.write_text(json.dumps({'version': 2, 'transition': None, 'pending_launch': launch}))
     before = path.read_bytes()
-    result = subprocess.run([sys.executable, '-c', f"import sys;sys.path.insert(0,{str(ROOT)!r});from pbcoindata_guard import acquire_daemon;acquire_daemon('.')"], cwd=tmp_path, capture_output=True, timeout=10)
+    result = subprocess.run([sys.executable, '-c', f"import sys;sys.path.insert(0,{str(ROOT)!r});from backend.services.pbcoindata_guard import acquire_daemon;acquire_daemon('.')"], cwd=tmp_path, capture_output=True, timeout=10)
     assert result.returncode != 0 and path.read_bytes() == before
 
 
@@ -1934,7 +1936,7 @@ def test_missing_transition_limits_idle_not_manual_authorization(manual_view, mo
 def test_operator_transition_is_explicit_local_and_scope_bound(tmp_path, monkeypatch, basis):
     """Only the dedicated operator command records an attested completed transition."""
     import starter
-    import pbcoindata_guard as guard
+    from backend.services import pbcoindata_guard as guard
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(sys, 'argv', ['starter.py', '--confirm-coindata-guard-transition', '--transition-basis', basis, 'PBCoinData'])
     monkeypatch.setattr(subject.subprocess, 'Popen', lambda *a, **k: pytest.fail('Confirmation must not start anything'))
@@ -1963,7 +1965,7 @@ class TestRetiredPublication:
     @pytest.mark.parametrize('history', ['reused', 'previous-boot', 'numeric-only'])
     def test_recycled_foreign_pid_allows_safe_new_start(self, tmp_path, monkeypatch, entry, history):
         """A private sleep child models PID reuse; only temporary publications are changed."""
-        import pbcoindata_guard as guard
+        from backend.services import pbcoindata_guard as guard
         child = subprocess.Popen(['/bin/sleep', '30'], cwd=tmp_path)
         held = None
         try:
@@ -1984,13 +1986,13 @@ class TestRetiredPublication:
                 held = guard.acquire_daemon(tmp_path)
                 assert held.fd is not None
             else:
-                (tmp_path / 'PBCoinData.py').write_text(f"import sys,signal,threading\nsys.path.insert(0,{str(ROOT)!r})\nfrom pbcoindata_guard import acquire_daemon\nguard=acquire_daemon('.')\nfrom pbcoindata_process import register_current,clear_owned_files\nevent=threading.Event()\nsignal.signal(signal.SIGTERM,lambda *a:event.set())\nidentity=register_current('.')\ntry:event.wait(20)\nfinally:clear_owned_files('.',identity)\n")
+                (tmp_path / 'PBCoinData.py').write_text(f"import sys,signal,threading\nsys.path.insert(0,{str(ROOT)!r})\nfrom backend.services.pbcoindata_guard import acquire_daemon\nguard=acquire_daemon('.')\nfrom backend.services.pbcoindata_process import register_current,clear_owned_files\nevent=threading.Event()\nsignal.signal(signal.SIGTERM,lambda *a:event.set())\nidentity=register_current('.')\ntry:event.wait(20)\nfinally:clear_owned_files('.',identity)\n")
                 monkeypatch.setattr(subject, 'manager_state', lambda root: {'manager': 'legacy'})
                 subject.start(tmp_path)
                 assert subject.snapshot(tmp_path)['status'] == 'running'
                 # This test owns the real child but models initial-namespace visibility;
                 # the execution sandbox intentionally hides the outer cgroup namespace.
-                import pbcoindata_manager as manager
+                from backend.services import pbcoindata_manager as manager
                 monkeypatch.setattr(manager, '_target_groups', lambda *a: '/isolated-test.scope')
                 subject.stop(tmp_path)
             assert child.poll() is None
@@ -2021,7 +2023,7 @@ def test_active_start_without_transition_preserves_existing_healing(tmp_path, mo
 @pytest.mark.parametrize('fault', ['same-lifetime', 'denied', 'nan', 'uid', 'namespace', 'checkout', 'contradiction', 'malformed'])
 def test_uncertain_historical_publications_remain_blocking(tmp_path, monkeypatch, fault):
     """Only confirmed retired lifetimes are recoverable; no metadata or foreign process is changed."""
-    import pbcoindata_guard as guard
+    from backend.services import pbcoindata_guard as guard
     child = subprocess.Popen(['/bin/sleep', '30'], cwd=tmp_path)
     held_before = list(guard._LIFETIME_GUARDS)
     try:
@@ -2058,7 +2060,7 @@ def test_uncertain_historical_publications_remain_blocking(tmp_path, monkeypatch
 
 def test_boot_retirement_cannot_release_pending_launch(tmp_path):
     """Even a valid old-boot publication cannot turn a pid-less launch fence into absence."""
-    import pbcoindata_guard as guard
+    from backend.services import pbcoindata_guard as guard
     child = subprocess.Popen(['/bin/sleep', '30'], cwd=tmp_path)
     held_before = list(guard._LIFETIME_GUARDS)
     try:
@@ -2082,7 +2084,7 @@ def test_boot_retirement_cannot_release_pending_launch(tmp_path):
 @pytest.mark.parametrize('fault', ['alias', 'hardlink', 'unreadable'])
 def test_numeric_only_does_not_hide_checkout_alias_or_denial(tmp_path, monkeypatch, fault):
     """A free guard and a noncanonical argv0 are never enough to exclude a referenced daemon."""
-    import pbcoindata_guard as guard
+    from backend.services import pbcoindata_guard as guard
     script = tmp_path/'PBCoinData.py';script.write_text('import time\ntime.sleep(30)\n')
     alias = tmp_path/'other.py'
     if fault == 'hardlink': os.link(script, alias)
@@ -2108,7 +2110,7 @@ def test_numeric_only_does_not_hide_checkout_alias_or_denial(tmp_path, monkeypat
 
 def test_new_publication_is_preserved_when_registration_check_races(tmp_path, monkeypatch):
     """A changed reference is never deleted on the basis of an earlier retired observation."""
-    import pbcoindata_guard as guard
+    from backend.services import pbcoindata_guard as guard
     path = subject.pid_path(tmp_path);path.parent.mkdir(parents=True)
     original = guard._check_existing_publications
     def changed(root):
@@ -2165,7 +2167,7 @@ def test_post_exit_cleanup_cannot_unlink_a_new_direct_publication(tmp_path, monk
 
 def test_boot_and_namespace_conflict_cannot_be_retired(tmp_path):
     """A local bind mount does not certify an old boot's namespace was this controller's domain."""
-    import pbcoindata_guard as guard
+    from backend.services import pbcoindata_guard as guard
     child=subprocess.Popen(['/bin/sleep','30'],cwd=tmp_path)
     try:
         record={**guard.runtime_scope(),'kind':'registration','pid':child.pid,'create_time':1.0}
@@ -2246,7 +2248,7 @@ def test_normal_parent_service_does_not_own_guarded_legacy_child(parent_cgroup_t
  ('1:name=systemd:/a.service\n2:cpu,cpuacct:/b.service\n',None)])
 def test_cgroup_hierarchies_are_structural(text,expected):
     """Controller lists, hierarchy ambiguity and canonical path boundaries are explicit."""
-    import pbcoindata_manager as manager
+    from backend.services import pbcoindata_manager as manager
     if expected is None:
         with pytest.raises(ValueError):manager.cgroup_membership(text)
     else:assert manager.cgroup_membership(text)==expected
@@ -2294,10 +2296,10 @@ def test_manual_assignment_is_rechecked_before_escalation(parent_cgroup_target,m
 @pytest.mark.parametrize('remaining',[5.0,0.25])
 def test_unit_queries_use_validated_argv_and_remaining_budget(parent_cgroup_target,monkeypatch,remaining):
     """One unit query cannot exceed three seconds or the shared remaining budget."""
-    import pbcoindata_manager as manager
+    from backend.services import pbcoindata_manager as manager
     # Use the production reader rather than this fixture's ownership double.
     from importlib.util import module_from_spec,spec_from_file_location
-    spec=spec_from_file_location('isolated_cgroup_reader',ROOT/'pbcoindata_manager.py')
+    spec=spec_from_file_location('isolated_cgroup_reader',ROOT/'backend/services/pbcoindata_manager.py')
     reader=module_from_spec(spec)
     monkeypatch.setitem(sys.modules,spec.name,reader)
     spec.loader.exec_module(reader)
@@ -2320,7 +2322,7 @@ def test_unit_queries_use_validated_argv_and_remaining_budget(parent_cgroup_targ
 def test_unit_query_time_cannot_overrun_shared_budget(parent_cgroup_target,monkeypatch):
     """A completed command after the deadline provides no usable evidence."""
     from importlib.util import module_from_spec,spec_from_file_location
-    spec=spec_from_file_location('isolated_late_cgroup_reader',ROOT/'pbcoindata_manager.py')
+    spec=spec_from_file_location('isolated_late_cgroup_reader',ROOT/'backend/services/pbcoindata_manager.py')
     reader=module_from_spec(spec)
     monkeypatch.setitem(sys.modules,spec.name,reader)
     spec.loader.exec_module(reader)
@@ -2335,7 +2337,7 @@ def test_unit_query_time_cannot_overrun_shared_budget(parent_cgroup_target,monke
 
 def test_automatic_escalation_rejects_changed_valid_assignment(owned,monkeypatch):
     """A second positive but different unit assignment never authorizes KILL."""
-    import pbcoindata_manager as manager
+    from backend.services import pbcoindata_manager as manager
     assignments=iter([('/scope-a',()),('/scope-b',())])
     monkeypatch.setattr(manager,'_manual_target',lambda *a,**k:next(assignments))
     monkeypatch.setattr(subject,'_wait_exit',lambda *a:False)
@@ -2521,8 +2523,8 @@ def exit_transition(owned, monkeypatch):
     monkeypatch.setattr(subject, 'reap_children', lambda: None)
     monkeypatch.setattr(subject, 'snapshot', lambda root: subject.inspect_pid(root, 23, ProcessIdentity(23, state.created)))
     monkeypatch.setattr(subject, 'clear_owned_files', lambda root, identity: state.cleaned.append(identity))
-    monkeypatch.setattr('pbcoindata_manager._manual_target', lambda *a, **k: state.assignment)
-    monkeypatch.setattr('pbcoindata_manager.manual_process_evidence', lambda *a: state.assignment)
+    monkeypatch.setattr('backend.services.pbcoindata_manager._manual_target', lambda *a, **k: state.assignment)
+    monkeypatch.setattr('backend.services.pbcoindata_manager.manual_process_evidence', lambda *a: state.assignment)
     monkeypatch.setattr(subject, '_start_path_ready', lambda *a, **k: True)
     return state
 
@@ -2626,14 +2628,15 @@ def test_inspection_terminal_status_rechecks_fresh_lifetime(exit_transition, mon
 def retained_zombie(tmp_path, monkeypatch, request):
     """Keep a real guarded zombie under another verified parent until fixture cleanup."""
     import select
-    import pbcoindata_guard as guard
-    for name in ('pbcoindata_guard.py','secure_files.py'):
+    from backend.services import pbcoindata_guard as guard
+    for name in ('backend/services/pbcoindata_guard.py','backend/core/secure_files.py'):
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path/name).write_bytes((ROOT/name).read_bytes())
     script = f'''import sys,os,signal,threading
 sys.path.insert(0,{str(ROOT)!r})
-from pbcoindata_guard import acquire_daemon
+from backend.services.pbcoindata_guard import acquire_daemon
 lease=acquire_daemon('.')
-from pbcoindata_process import register_current,clear_owned_files
+from backend.services.pbcoindata_process import register_current,clear_owned_files
 identity=register_current('.')
 if 'PBGUI_COINDATA_LAUNCH_TOKEN' not in os.environ:
  clear_owned_files('.',identity)
@@ -2655,7 +2658,7 @@ finally:clear_owned_files('.',identity)
     (tmp_path/'PBCoinData.py').write_text(script)
     parent_script = f'''import os,sys,json
 sys.path.insert(0,{str(ROOT)!r})
-from pbcoindata_guard import FileLease
+from backend.services.pbcoindata_guard import FileLease
 lease=FileLease('.','controller','pbrun')
 child=os.fork()
 if child==0:
@@ -2692,8 +2695,8 @@ finally:
         assert record['phase']=='ready' and record['pid']==expected.pid
         assert abs(record['create_time']-expected.create_time)<0.01
         monkeypatch.setattr(subject,'manager_state',lambda *a:{'manager':'legacy','reason':'isolated unit absence'})
-        monkeypatch.setattr('pbcoindata_manager.manual_process_evidence',lambda *a:'isolated-manager-proof')
-        monkeypatch.setattr('pbcoindata_manager._manual_target',lambda *a,**k:'isolated-target-proof')
+        monkeypatch.setattr('backend.services.pbcoindata_manager.manual_process_evidence',lambda *a:'isolated-manager-proof')
+        monkeypatch.setattr('backend.services.pbcoindata_manager._manual_target',lambda *a,**k:'isolated-target-proof')
         yield SimpleNamespace(root=tmp_path,parent=parent,identity=expected,record=record)
     except Exception as exc:
         pytest.fail(f'Controlled zombie setup failed: {type(exc).__name__}: {exc}', pytrace=False)
@@ -2712,7 +2715,7 @@ finally:
 
 def test_retained_ready_zombie_uses_shared_classification(retained_zombie):
     """Actual snapshot and the stdlib early reader agree while another parent retains Z."""
-    import pbcoindata_guard as guard
+    from backend.services import pbcoindata_guard as guard
     state=retained_zombie
     before=guard.read_publications(state.root)['files']
     assert subject.snapshot(state.root)['status']=='stopped'
@@ -2737,7 +2740,7 @@ def test_retained_zombie_allows_guarded_replacement(retained_zombie,monkeypatch,
         signals.append((identity,signum));return original(identity,signum)
     monkeypatch.setattr(subject,'signal_exact_process',send)
     if entry=='early':
-        program=f"import sys,os;sys.path.insert(0,{str(ROOT)!r});from pbcoindata_guard import acquire_daemon;acquire_daemon('.');assert 'psutil' not in sys.modules;os._exit(0)"
+        program=f"import sys,os;sys.path.insert(0,{str(ROOT)!r});from backend.services.pbcoindata_guard import acquire_daemon;acquire_daemon('.');assert 'psutil' not in sys.modules;os._exit(0)"
         done=subprocess.run([sys.executable,'-c',program],cwd=state.root,capture_output=True,text=True,timeout=8)
         assert done.returncode==0,done.stderr
     elif entry=='manual':
@@ -2755,7 +2758,7 @@ def test_retained_zombie_allows_guarded_replacement(retained_zombie,monkeypatch,
 @pytest.mark.parametrize('blocker',['singleton','pending','corrupt','contradiction'])
 def test_retired_zombie_preserves_start_fences(retained_zombie,monkeypatch,blocker):
     """A retired registration cannot release another lease or repair a launch journal."""
-    import pbcoindata_guard as guard
+    from backend.services import pbcoindata_guard as guard
     state=retained_zombie;lease=None
     if blocker=='singleton':lease=guard.FileLease(state.root,'singleton','other-owner')
     if blocker=='pending':subject._write_launch(state.root,{'version':1,'token':'a'*32,'pid':None,'create_time':None})
@@ -2785,7 +2788,7 @@ def test_retired_zombie_preserves_start_fences(retained_zombie,monkeypatch,block
 @pytest.mark.parametrize('retained_zombie',[True],indirect=True)
 def test_zombie_leader_live_thread_keeps_singleton(retained_zombie,monkeypatch):
     """A native Z group leader can still have a live thread retaining the lifetime lease."""
-    import pbcoindata_guard as guard
+    from backend.services import pbcoindata_guard as guard
     state=retained_zombie
     assert psutil.Process(state.identity.pid).num_threads()>1
     before=guard.read_publications(state.root)['files']
@@ -2800,7 +2803,7 @@ def test_zombie_leader_live_thread_keeps_singleton(retained_zombie,monkeypatch):
 @pytest.fixture
 def publication_procfs(tmp_path,monkeypatch):
     """Supply narrow synthetic procfs observations to both original readers."""
-    import pbcoindata_guard as guard
+    from backend.services import pbcoindata_guard as guard
     state=SimpleNamespace(mode='Z',ticks='23',comm='coin (worker) name',fault=None,reads=0,state_pair=None)
     context=guard.runtime_scope()
     record={**guard.scope(tmp_path),**context,'pid':42,'create_time':100.23,'kind':'registration','phase':'ready'}
@@ -2848,7 +2851,7 @@ def publication_procfs(tmp_path,monkeypatch):
 ])
 def test_publication_state_transitions_preserve_lifetime(publication_procfs,reader,first,fresh,expected):
     """Scheduler changes preserve identity; only two terminal samples prove retirement."""
-    import pbcoindata_guard as guard
+    from backend.services import pbcoindata_guard as guard
     state=publication_procfs
     state.state_pair=(first,fresh)
     # The stdlib reader first samples creation_time; the adapter uses psutil instead.
@@ -2862,7 +2865,7 @@ def test_publication_state_transitions_preserve_lifetime(publication_procfs,read
 @pytest.mark.parametrize('field',[0,2])
 def test_publication_identity_fields_must_match_exactly(publication_procfs,monkeypatch,reader,field):
     """Neither near-equal birth times nor changed ticks may certify one stable lifetime."""
-    import pbcoindata_guard as guard
+    from backend.services import pbcoindata_guard as guard
     state=publication_procfs
     original=guard.process_observation
     calls=[]
@@ -2882,7 +2885,7 @@ def test_publication_identity_fields_must_match_exactly(publication_procfs,monke
 @pytest.mark.parametrize('comm',['coin','coin worker','coin (inner)) worker'])
 def test_terminal_stat_parsing_uses_last_parenthesis(publication_procfs,mode,comm):
     """Both terminal modes share validated stat parsing, including complex comm values."""
-    import pbcoindata_guard as guard
+    from backend.services import pbcoindata_guard as guard
     state=publication_procfs;state.mode=mode;state.comm=comm
     assert guard.process_observation(42)==(100.23,mode,23)
     assert guard.publication_state(state.root,state.record)=='retired'
@@ -2901,14 +2904,14 @@ def test_terminal_stat_errors_remain_unknown(publication_procfs,monkeypatch,mode
     if fault=='clock-rate':monkeypatch.setattr(subject.guard_protocol.os,'sysconf',lambda *a:0)
     # The adapter independently still sees this PID/lifetime, including when stat is missing.
     assert subject._publication_state(state.root,state.record)=='unknown'
-    import pbcoindata_guard as guard
+    from backend.services import pbcoindata_guard as guard
     assert guard.publication_state(state.root,state.record)=='unknown'
 
 
 @pytest.mark.parametrize('fault',['no-identity','no-context','namespace','boot','reuse','live','empty-argv','flip-state','flip-time','context-change'])
 def test_terminal_retirement_requires_bound_stable_evidence(publication_procfs,monkeypatch,fault):
     """Terminal relaxation is limited to matching boot/namespace/lifetime evidence."""
-    import pbcoindata_guard as guard
+    from backend.services import pbcoindata_guard as guard
     state=publication_procfs
     if fault=='no-identity':state.record.pop('create_time')
     if fault=='no-context':state.record.pop('boot_id')
@@ -2933,7 +2936,7 @@ def test_terminal_retirement_requires_bound_stable_evidence(publication_procfs,m
 @pytest.mark.parametrize('kernel',['absent','present','denied'])
 def test_missing_stat_requires_kernel_confirmed_exit(publication_procfs,monkeypatch,kernel):
     """Only an ESRCH kernel result confirms that repeated missing stat means PID exit."""
-    import pbcoindata_guard as guard
+    from backend.services import pbcoindata_guard as guard
     state=publication_procfs;state.fault='missing'
     def probe(pid,signum):
         """No actual signal is sent by this synthetic existence probe."""

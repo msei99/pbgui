@@ -8,7 +8,7 @@ import stat
 
 import pytest
 
-import secure_files
+from backend.core import secure_files
 
 
 pytestmark = pytest.mark.skipif(os.name != "posix", reason="Private descriptor creation requires POSIX")

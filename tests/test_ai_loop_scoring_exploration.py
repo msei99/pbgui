@@ -10,7 +10,7 @@ from backend.loops.pb8_loop_exploration import exploration_policy, validate_expl
 from tests.test_ai_loop_objectives import reviewed_run, RUBRIC
 from tests.test_ai_loop_windows import request
 from tests.test_pb8_loop_optimizer import record
-from vast_config_validation import METRICS, REDUCERS
+from backend.vast.vast_config_validation import METRICS, REDUCERS
 
 
 def search_run(tmp_path, scores=None):

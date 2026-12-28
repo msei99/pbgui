@@ -13,7 +13,7 @@ _ROOT = Path(__file__).resolve().parent.parent.parent
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-from hyperliquid_best_1m import (
+from backend.market.hyperliquid_best_1m import (
     apply_split_adjustment_to_bars,
     compute_cumulative_split_adjustment,
     _save_split_factors_to_cache,
@@ -129,8 +129,8 @@ class TestSplitFactorCache:
 
     def test_save_and_load(self, tmp_path, monkeypatch):
         """Round-trip: save → load returns same data."""
-        monkeypatch.setattr("hyperliquid_best_1m._SPLIT_FACTORS_PATH", tmp_path / "split_factors.json")
-        monkeypatch.setattr("hyperliquid_best_1m._SPLIT_FILE_LOADED", False)
+        monkeypatch.setattr("backend.market.hyperliquid_best_1m._SPLIT_FACTORS_PATH", tmp_path / "split_factors.json")
+        monkeypatch.setattr("backend.market.hyperliquid_best_1m._SPLIT_FILE_LOADED", False)
         _SPLIT_FACTOR_MEM.clear()
 
         splits = [(date(2020, 8, 31), 4.0), (date(2014, 6, 9), 7.0)]
@@ -138,7 +138,7 @@ class TestSplitFactorCache:
 
         # Clear mem cache to force disk read
         _SPLIT_FACTOR_MEM.clear()
-        monkeypatch.setattr("hyperliquid_best_1m._SPLIT_FILE_LOADED", False)
+        monkeypatch.setattr("backend.market.hyperliquid_best_1m._SPLIT_FILE_LOADED", False)
         loaded = _load_split_factors_from_cache("AAPL")
 
         assert loaded is not None
@@ -148,8 +148,8 @@ class TestSplitFactorCache:
 
     def test_mem_cache_hit(self, tmp_path, monkeypatch):
         """Second load comes from memory."""
-        monkeypatch.setattr("hyperliquid_best_1m._SPLIT_FACTORS_PATH", tmp_path / "split_factors.json")
-        monkeypatch.setattr("hyperliquid_best_1m._SPLIT_FILE_LOADED", False)
+        monkeypatch.setattr("backend.market.hyperliquid_best_1m._SPLIT_FACTORS_PATH", tmp_path / "split_factors.json")
+        monkeypatch.setattr("backend.market.hyperliquid_best_1m._SPLIT_FILE_LOADED", False)
         _SPLIT_FACTOR_MEM.clear()
 
         splits = [(date(2023, 1, 1), 2.0)]
@@ -160,7 +160,7 @@ class TestSplitFactorCache:
 
     def test_missing_cache_returns_none(self, tmp_path, monkeypatch):
         """Non-existent ticker → None."""
-        monkeypatch.setattr("hyperliquid_best_1m._SPLIT_FACTORS_PATH", tmp_path / "split_factors.json")
-        monkeypatch.setattr("hyperliquid_best_1m._SPLIT_FILE_LOADED", False)
+        monkeypatch.setattr("backend.market.hyperliquid_best_1m._SPLIT_FACTORS_PATH", tmp_path / "split_factors.json")
+        monkeypatch.setattr("backend.market.hyperliquid_best_1m._SPLIT_FILE_LOADED", False)
         _SPLIT_FACTOR_MEM.clear()
         assert _load_split_factors_from_cache("NONEXIST") is None

@@ -7,9 +7,9 @@ import json
 from pathlib import Path
 
 import pytest
-from ai_token_budget import estimate_jev_input_tokens, JEV_CONTEXT_TOKENS
+from backend.ai.ai_token_budget import estimate_jev_input_tokens, JEV_CONTEXT_TOKENS
 
-from ai_chat import AICredentialStore, AIChatService, AIChatError, owner_key
+from backend.ai.ai_chat import AICredentialStore, AIChatService, AIChatError, owner_key
 from backend.ai.ai_jev import JEV_MODEL, OpenRouterDecisionError, check_jev_budget, _noul_answers, _user_options, decide_backtest_candidates, decide_backtest_results, decide_general_choice, decide_user_jev_request, parse_structured_jev_request
 from backend.ai.ai_openrouter import OpenRouterJevTransport
 

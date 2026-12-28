@@ -12,9 +12,9 @@ from pathlib import Path
 import pytest
 
 import PBApiServer
-import credential_migration
-from cluster_credential_publisher import ClusterCredentialPublisher
-from cluster_credentials import (
+from backend.credentials import credential_migration
+from backend.cluster.cluster_credential_publisher import ClusterCredentialPublisher
+from backend.cluster.cluster_credentials import (
     SecretContext,
     canonical_json_bytes,
     ensure_node_key_material,
@@ -23,13 +23,13 @@ from cluster_credentials import (
     sign_operation,
 )
 from cluster_sync_command import _append_credential_migration_acks, _materialize_credentials
-from credential_migration import (
+from backend.credentials.credential_migration import (
     CredentialMigrationBlocked,
     CredentialMigrationCoordinator,
     credential_migration_restart_block_reason,
     persist_credential_migration_error,
 )
-from credential_store import CredentialStore
+from backend.credentials.credential_store import CredentialStore
 from master.cluster_state import (
     append_operation,
     create_join_authorization,
@@ -603,7 +603,7 @@ def test_freeze_and_inventory_acks_are_separate(monkeypatch: pytest.MonkeyPatch,
     assert inventory_ack["process_readiness"] == []
 
     monkeypatch.setattr(
-        "credential_process_registry.process_barrier_readiness",
+        "backend.credentials.credential_process_registry.process_barrier_readiness",
         lambda _root: {
             "ready": True,
             "services": [{
@@ -1095,7 +1095,7 @@ def test_local_master_accepts_already_published_matching_cmc_without_republishin
     migration = rebuild_materialized_state(cluster_root, write=False)["desired_state"]["credential_migration"]
     operation_count = len(load_operations(cluster_root))
     monkeypatch.setattr(
-        "credential_reconciler.reconcile_pending_credentials",
+        "backend.credentials.credential_reconciler.reconcile_pending_credentials",
         lambda *_args, **_kwargs: pytest.fail("published credential must not be reconciled again"),
     )
 
@@ -1282,7 +1282,7 @@ def test_local_master_and_vps_tradfi_conflict_blocks_cleanup(
         "WRITER_FREEZE",
         {"freeze_generation": 1, "frozen": True, "migration_operation_id": "cross-origin"},
     )
-    monkeypatch.setattr("credential_reconciler.pb7dir", lambda: str(pb7_root))
+    monkeypatch.setattr("backend.credentials.credential_reconciler.pb7dir", lambda: str(pb7_root))
     coordinator = CredentialMigrationCoordinator(tmp_path, pb7_root=pb7_root, credential_store=store)
     sources = coordinator._inventory_sources()
     migration = rebuild_materialized_state(cluster_root, write=False)["desired_state"]["credential_migration"]
@@ -1649,7 +1649,7 @@ def test_remote_candidates_relay_import_accept_and_cleanup_without_plaintext(
     _json(vps_pb7 / "api-keys.json", {"tradfi": {"provider": "tiingo", "api_key": "remote-tradfi-secret"}})
     _write_ini(vps_root, f"[main]\nrole = vps\npb7dir = {vps_pb7}\n[coinmarketcap]\napi_key = remote-cmc-secret")
     _write_ini(master_root, f"[main]\nrole = master\npb7dir = {master_pb7}")
-    monkeypatch.setattr("credential_reconciler.pb7dir", lambda: str(master_pb7))
+    monkeypatch.setattr("backend.credentials.credential_reconciler.pb7dir", lambda: str(master_pb7))
     monkeypatch.setattr("cluster_sync_command.pb7dir", lambda: str(master_pb7))
 
     freeze = append_operation(

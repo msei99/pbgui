@@ -32,21 +32,21 @@ from pydantic import BaseModel, ConfigDict, Field
 from api.auth import require_auth, SessionToken
 from api.page_templates import render_page_urls, script_json
 from api.vps import get_monitor
-from cluster_credential_publisher import ClusterCredentialPublisher, CredentialPublicationError
+from backend.cluster.cluster_credential_publisher import ClusterCredentialPublisher, CredentialPublicationError
 from backend.market.cmc_leases import CmcLeaseAuthority
 from backend.market.cmc_pool import CmcPoolClient
 from backend.market.cmc_runtime import build_cmc_pool_client, read_cmc_cluster_snapshot
-from credential_store import CredentialNotFoundError, CredentialStore, credential_mutation_lock
-from credential_reconciler import reconcile_pending_credentials
+from backend.credentials.credential_store import CredentialNotFoundError, CredentialStore, credential_mutation_lock
+from backend.credentials.credential_reconciler import reconcile_pending_credentials
 from master.cluster_state import credential_lifecycle_status, default_cluster_root, read_local_identity, rebuild_materialized_state
 from master_update_lock import MasterUpdateBusyError, acquire_master_update_lock
 from pbgui_purefunc import PBGDIR, load_ini, load_ini_snapshot, save_ini, save_ini_section, update_ini
-from ini_settings import APPLY_GROUPS, apply_metadata, apply_metadata_for
-from logging_helpers import human_log as _log
-from operation_store import DurableOperationStore
+from backend.core.ini_settings import APPLY_GROUPS, apply_metadata, apply_metadata_for
+from backend.core.logging_helpers import human_log as _log
+from backend.core.operation_store import DurableOperationStore
 from backend.services.api_pid_handoff import ApiPidOwnershipError
-from process_identity import ExactProcessSignalError, ProcessIdentity, process_identity
-from pbcoindata_process import ProcessStateError
+from backend.services.process_identity import ExactProcessSignalError, ProcessIdentity, process_identity
+from backend.services.pbcoindata_process import ProcessStateError
 from backend.services.service_lifecycle_lock import ServiceLifecycleBusyError, acquire_service_lifecycle_lock
 
 SERVICE = "Services"
@@ -378,10 +378,10 @@ def _service_status(
 ) -> dict[str, Any]:
     """Return service status using systemd when available, otherwise legacy PID checks."""
     if name == "pbcoindata":
-        from pbcoindata_process import manager_state, snapshot
+        from backend.services.pbcoindata_process import manager_state, snapshot
         finding = manager_state(Path(PBGDIR))
         if finding["manager"] == "systemd":
-            from pbcoindata_process import systemd_observation
+            from backend.services.pbcoindata_process import systemd_observation
             status = systemd_observation(Path(PBGDIR))
             return {k: v for k, v in status.items() if not k.startswith("_")} | _systemd_enable_status(name)
         state = snapshot(Path(PBGDIR))
@@ -443,7 +443,7 @@ def _service_identities(
         return ()
 
     if name == "pbcoindata":
-        from pbcoindata_process import snapshot
+        from backend.services.pbcoindata_process import snapshot
         state = snapshot(Path(PBGDIR))
         identity = state.get("identity")
         return ((identity.pid, identity.create_time),) if state["status"] == "running" and identity else ()
@@ -472,7 +472,7 @@ def _wait_for_service_transition(
 ) -> dict[str, Any]:
     """Wait for a bounded service status and process-identity transition."""
     if name == "pbcoindata":
-        from pbcoindata_process import wait_systemd_transition
+        from backend.services.pbcoindata_process import wait_systemd_transition
         if _service_status(name).get("manager") == "systemd":
             old = ProcessIdentity(*previous_identities[0]) if previous_identities else None
             state = wait_systemd_transition(Path(PBGDIR), running=running, previous_identity=old)
@@ -545,7 +545,7 @@ def _service_action(name: str, action: str) -> dict[str, Any]:
                 return result
 
         if name == "pbcoindata" and action in {"start", "stop", "restart", "enable", "disable"}:
-            from pbcoindata_process import manual_action, restart_phase, restart_preflight, start, stop, systemd_action
+            from backend.services.pbcoindata_process import manual_action, restart_phase, restart_preflight, start, stop, systemd_action
             # The route comes from the current action's authorization, never
             # from coercing an UNKNOWN manager to legacy or systemd.
             if action == "restart":
@@ -568,7 +568,7 @@ def _service_action(name: str, action: str) -> dict[str, Any]:
 
         manager_finding = None
         if name == "pbcoindata":
-            from pbcoindata_process import manager_state
+            from backend.services.pbcoindata_process import manager_state
             manager_finding = manager_state(Path(PBGDIR))
             if manager_finding["manager"] == "unknown":
                 raise ProcessStateError(manager_finding["reason"])
@@ -850,14 +850,14 @@ def _pbcoindata_required() -> bool | None:
 
 def _pbcoindata_lifecycle() -> dict[str, Any]:
     """Use the same role, consumers and credential policy as the local agent."""
-    from pbcoindata_lifecycle import lifecycle_decision
+    from backend.services.pbcoindata_lifecycle import lifecycle_decision
 
     try:
         readiness = _cmc_pool_payload().get("ready")
     except Exception as exc:
         _log(SERVICE, f"CMC readiness unavailable: {type(exc).__name__}", level="WARNING")
         readiness = None
-    from pbcoindata_controller import controller_metadata
+    from backend.services.pbcoindata_controller import controller_metadata
     decision = lifecycle_decision(Path(PBGDIR), readiness)
     decision.update(controller_metadata(Path(PBGDIR)))
     return decision
@@ -1028,7 +1028,7 @@ def _stop_legacy_services(logs: list[str]) -> None:
             obj = _get_service(service)
             if obj.is_running():
                 if service == "pbcoindata":
-                    from pbcoindata_process import manual_action, stop
+                    from backend.services.pbcoindata_process import manual_action, stop
                     with manual_action(Path(PBGDIR), "stop", legacy_target=True) as authorization:
                         stop(Path(PBGDIR), authorization=authorization)
                 else:
@@ -1043,7 +1043,7 @@ def _stop_legacy_services(logs: list[str]) -> None:
 def _schedule_api_systemd_handoff(logs: list[str], *, start_vps_monitor: bool = False) -> str:
     """Restart the API through systemd after the HTTP response is sent."""
     import threading
-    from logging_helpers import rotate_managed_log_before_open
+    from backend.core.logging_helpers import rotate_managed_log_before_open
 
     unit = _systemd_unit_for_service("api-server")
     if not unit:
@@ -3028,8 +3028,8 @@ def _read_ini_float(section: str, key: str, default: float, snapshot=None) -> fl
 
 @router.get("/settings/pbdata")
 def get_pbdata_settings(session: SessionToken = Depends(require_auth)) -> Dict[str, Any]:
-    from Exchange import MAX_PRIVATE_WS_GLOBAL
-    from User import Users
+    from backend.market.Exchange import MAX_PRIVATE_WS_GLOBAL
+    from backend.credentials.User import Users
     import ast as _ast
 
     try:
@@ -3185,12 +3185,12 @@ def _build_prices_snapshot(summary: Dict[str, Any]) -> Dict[str, Any]:
     """Return latest price per (symbol, exchange) from the prices DB table, filtered to active symbols."""
     import sqlite3 as _sqlite3
     from contextlib import closing
-    from database_lock import acquire_database_lock, DatabaseBusyError
+    from backend.database.database_lock import acquire_database_lock, DatabaseBusyError
     try:
         # Build user→exchange map from api-keys
         user_exchange: Dict[str, str] = {}
         try:
-            from User import Users as _Users
+            from backend.credentials.User import Users as _Users
             _u = _Users()
             _u.load()
             for _usr in _u:

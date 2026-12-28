@@ -28,7 +28,8 @@ def installation(tmp_path, monkeypatch):
     """Use temporary auth, token and executable paths, with no service dependencies."""
     root = tmp_path / "pbgui"
     root.mkdir()
-    for file in ("pbgui.sh", "pbgui_auth_store.py", "secure_files.py", "file_lock.py"):
+    for file in ("pbgui.sh", "pbgui_auth_store.py", "backend/core/secure_files.py", "backend/core/file_lock.py"):
+        (root / file).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(Path(store.__file__).parent / file, root / file)
     (tmp_path / "venv_pbgui").symlink_to(sys.prefix, target_is_directory=True)
     path = root / "data/auth/secrets.toml"

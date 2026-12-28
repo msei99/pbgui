@@ -17,10 +17,10 @@ import os
 import traceback
 from PBCoinData import CoinData
 import pbgui_purefunc
-from logging_helpers import human_log as _log, get_rotate_settings, rotate_logfile_if_oversize
+from backend.core.logging_helpers import human_log as _log, get_rotate_settings, rotate_logfile_if_oversize
 from master_update_lock import MasterUpdateBusyError, acquire_master_runtime_lock
-from passivbot_account_guard import AccountConflictError, account_start_lock
-from file_lock import advisory_file_lock
+from backend.services.passivbot_account_guard import AccountConflictError, account_start_lock
+from backend.core.file_lock import advisory_file_lock
 
 SERVICE = "PBRun"
 from master.cluster_state import (
@@ -333,8 +333,8 @@ def _wait_for_cluster_boot_sync(pbgdir: Path, *, timeout: int = 20) -> dict:
 
 def _credential_context(runner, runtime: str):
     """Read verified account intent under the same lock as credential projection."""
-    from credential_runtime import CredentialRuntimeJournal, CredentialRuntimeSourceChanged, _name
-    from pb7_api_keys import PB7ApiKeysMergeWriter
+    from backend.credentials.credential_runtime import CredentialRuntimeJournal, CredentialRuntimeSourceChanged, _name
+    from backend.credentials.pb7_api_keys import PB7ApiKeysMergeWriter
 
     root = getattr(runner, 'pbgdir', None)
     runtime_dir = getattr(runner, f'{runtime}dir', None)
@@ -1929,7 +1929,7 @@ class RunV9(RunV8):
 
         from backend.pb9.pb9_runtime import inspect_pb9_runtime
 
-        from pb9_backtest_runtime import require_runtime_available
+        from backend.pb9.pb9_backtest_runtime import require_runtime_available
         try:
             require_runtime_available(self.pbgdir)
         except RuntimeError as exc:
@@ -1985,7 +1985,7 @@ class RunV9(RunV8):
     def _config_ready(self) -> bool:
         """Validate the loaded live config natively inside the selected PB9 environment."""
 
-        from pb9_config import PB9ConfigError, validate_pb9_live_config
+        from backend.pb9.pb9_config import PB9ConfigError, validate_pb9_live_config
 
         if not isinstance(self._live_config, dict):
             return False
@@ -2766,7 +2766,7 @@ def main():
     """
     Start and monitor configured V7, V8 and V9 passivbot instances.
     """
-    from credential_process_registry import ProcessCapabilityHeartbeat
+    from backend.credentials.credential_process_registry import ProcessCapabilityHeartbeat
 
     run = PBRun()
     if run.is_running():
@@ -2793,7 +2793,7 @@ def main():
             run.watch_v8()
         if getattr(run, "pb9_ready", False):
             run.watch_v9()
-        from pbcoindata_controller import LegacyController
+        from backend.services.pbcoindata_controller import LegacyController
         coindata_controller = LegacyController(run.pbgdir)
         maintenance_count = 0
         next_maintenance = 0.0

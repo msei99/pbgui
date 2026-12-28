@@ -105,7 +105,7 @@ def _price_update_worker(
     os.chdir(root)
     PBCoinData._log = lambda *_args, **_kwargs: None
 
-    import Exchange as exchange_module
+    from backend.market import Exchange as exchange_module
 
     class FakeExchange:
         """Return a price for only the row owned by this process."""

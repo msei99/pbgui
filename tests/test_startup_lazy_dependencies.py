@@ -30,7 +30,7 @@ class BlockHeavy(importlib.abc.MetaPathFinder):
             raise AssertionError('Unused heavy dependency imported at startup: ' + fullname)
 blocker = BlockHeavy()
 sys.meta_path.insert(0, blocker)
-import Exchange
+from backend.market import Exchange
 from backend.optimize.ParetoDataLoader import ParetoDataLoader
 assert 'pandas' not in sys.modules
 assert 'ccxt.pro' not in sys.modules
@@ -47,7 +47,7 @@ assert Exchange.ccxt_pro is importlib.import_module('ccxt.pro')
 
 def test_websocket_import_keeps_loop_responsive_and_joins_on_cancellation(monkeypatch):
     """Cancelling first-use initialization cannot leave its import thread behind."""
-    import Exchange
+    from backend.market import Exchange
 
     async def scenario():
         entered, release, finished = threading.Event(), threading.Event(), threading.Event()

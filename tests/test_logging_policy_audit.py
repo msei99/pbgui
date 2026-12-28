@@ -15,7 +15,7 @@ DOCUMENTED_SCRIPT_DIRS = {
     "tools": "Developer audit and comparison tools intentionally report to stdout.",
 }
 PRINT_ALLOWLIST = {
-    "pb9_versions.py": "Standalone version-selection CLI returns validated version metadata as JSON to the installer.",
+    "backend/pb9/pb9_versions.py": "Standalone version-selection CLI returns validated version metadata as JSON to the installer.",
     "setup/vast_gpu_benchmark/verify_native_pipeline.py": "Explicit offline worker-verification CLI prints a fixed non-secret completion message; synthetic diagnostics stay in its owned temporary directory.",
     "setup/vast_gpu_benchmark/verify_native_preparation.py": "Explicit image-verification CLI prints a fixed completion message after synthetic replay and source/Rust checks, without runtime credentials.",
     "setup/vast_gpu_benchmark/verify_pb8_current.py": "Offline worker-verification CLI emits only source fingerprints and synthetic verification results as JSON from its explicit main entry point.",
@@ -23,7 +23,7 @@ PRINT_ALLOWLIST = {
     "pb_wheel_status.py": "Runtime wheel-status CLI prints its non-secret receipt result for the invoking playbook.",
     "tools/code_impact.py": "Offline developer CLI emits the reviewed AST impact inventory as JSON on stdout.",
     "scripts/stress_inventory_cache_init.py": "Temporary-database concurrency stress CLI reports isolated trial results without production data.",
-    "support_debug_crypto.py": "The operator-only decryption CLI prints a fixed completion message, never report contents or key material.",
+    "backend/support/support_debug_crypto.py": "The operator-only decryption CLI prints a fixed completion message, never report contents or key material.",
     "setup/vast_gpu_benchmark/verify_fresh_population.py": "Offline worker-verification CLI emits its non-secret validation result as JSON.",
     "setup/vast_gpu_benchmark/verify_native_launch.py": "Offline native CPU smoke CLI emits only synthetic verification results as JSON.",
     "setup/vast_gpu_benchmark/verify_native_calibration.py": "Offline image probe reports only its fixed non-secret validation result; it does not run CUDA or a provider.",
@@ -38,10 +38,10 @@ PRINT_ALLOWLIST = {
     "setup/vast_gpu_benchmark/store_pull_key.py": "Credential storage CLI reports completion without secrets.",
     "pb7_guard.py": "PB7 guard is a human-facing install/update safety CLI.",
     "starter.py": "Starter is the human-facing service-control CLI.",
-    "reprocess_tradfi_splits.py": "Maintenance CLI prints progress and its final report.",
+    "backend/market/reprocess_tradfi_splits.py": "Maintenance CLI prints progress and its final report.",
     "setup/installer/cli.py": "Installer CLI output is its user interface.",
     "setup/installer/web.py": "Installer subprocess output is forwarded to its transcript.",
-    "task_worker.py": "Worker stdout is a machine-readable parent-process protocol.",
+    "backend/services/task_worker.py": "Worker stdout is a machine-readable parent-process protocol.",
     "scripts/audit_hip3_missing_minutes.py": "Read-only data coverage audit CLI.",
     "scripts/bench_aws_l2book.py": "Download benchmark CLI.",
     "scripts/compare_candle_sizes.py": "Storage comparison CLI.",
@@ -74,19 +74,19 @@ PRINT_ALLOWLIST = {
 }
 APPEND_ALLOWLIST = {
     "setup/vast_gpu_benchmark/verify_native_pipeline.py": "Synthetic native diagnostics fixture appends only to native.log inside its owned TemporaryDirectory; never a production log sink.",
-    "vast_job_runner.py": "Advisory per-role process lock, not a log sink.",
+    "backend/vast/vast_job_runner.py": "Advisory per-role process lock, not a log sink.",
     "setup/vast_gpu_benchmark/cloud_worker.py": "Worker lock and dedicated optimizer subprocess transcript.",
     "setup/vast_gpu_benchmark/rental.py": "Advisory rental ownership lock, not a log sink.",
     "setup/vast_gpu_benchmark/cleanup.py": "Advisory cleanup ownership lock, not a log sink.",
     "PBApiServer.py": "Managed API console transcript.",
-    "file_lock.py": "Advisory lock file, not a log sink.",
-    "logging_helpers.py": "Central logging fallback and lock implementation.",
-    "hyperliquid_best_1m.py": "Pipeline advisory lock file, not a log sink.",
+    "backend/core/file_lock.py": "Advisory lock file, not a log sink.",
+    "backend/core/logging_helpers.py": "Central logging fallback and lock implementation.",
+    "backend/market/hyperliquid_best_1m.py": "Pipeline advisory lock file, not a log sink.",
     "backend/market/market_data_sources.py": "Pipeline advisory lock file, not a log sink.",
     "backend/services/task_worker_ownership.py": "Resident worker lifetime lock file, not a log sink.",
     "PBRun.py": "Dedicated bot stderr transcript.",
-    "vps_manager_core.py": "User-visible VPS task transcripts.",
-    "task_worker.py": "Dedicated worker protocol/task transcript.",
+    "backend/vps/vps_manager_core.py": "User-visible VPS task transcripts.",
+    "backend/services/task_worker.py": "Dedicated worker protocol/task transcript.",
     "api/optimize_v7.py": "Dedicated optimization job transcript.",
     "api/ohlcv_preload_worker.py": "Detached child owns one canonical managed preload descriptor.",
 }
@@ -94,9 +94,9 @@ LOGGING_CALL_ALLOWLIST = {
     "PBApiServer.py": "Bridges third-party logger records into human_log.",
 }
 HUMAN_LOG_SERVICE_MODULES = {
-    "Database.py", "Exchange.py", "backend/optimize/ParetoDataLoader.py", "vps_manager_core.py",
+    "backend/database/Database.py", "backend/market/Exchange.py", "backend/optimize/ParetoDataLoader.py", "backend/vps/vps_manager_core.py",
     "PBRun.py", "PBCoinData.py", "PBData.py", "backend/market/market_data.py", "backend/market/binance_best_1m.py",
-    "backend/market/hyperliquid_aws.py", "tradfi_sync.py", "api/live.py",
+    "backend/market/hyperliquid_aws.py", "backend/market/tradfi_sync.py", "api/live.py",
 }
 TIER_3_SERVICES = {
     "SupportDebug",
@@ -205,8 +205,8 @@ def test_alternative_loggers_and_direct_appenders_do_not_return():
 def test_pbgui_transcript_writers_use_canonical_log_root():
     """Known PBGui-owned transcript writers must not target legacy state directories."""
     forbidden = {
-        "task_worker.py": ("data/market_data/_tasks/logs",),
-        "vps_manager_core.py": ("data/vpsmanager/hosts/{host}/*.log", "data/vpsmanager/*.log"),
+        "backend/services/task_worker.py": ("data/market_data/_tasks/logs",),
+        "backend/vps/vps_manager_core.py": ("data/vpsmanager/hosts/{host}/*.log", "data/vpsmanager/*.log"),
         "api/pb7_ohlcv_tools.py": ('"ohlcv_preload" / "logs"',),
     }
     violations = []
@@ -218,7 +218,7 @@ def test_pbgui_transcript_writers_use_canonical_log_root():
 
 def test_external_pb7_log_paths_remain_external():
     """PB7 native bot logs remain outside PBGui's managed transcript scopes."""
-    import logging_helpers
+    from backend.core import logging_helpers
 
     assert logging_helpers.resolve_managed_log_scope(ROOT.parent / "pb7" / "logs" / "bot.log") is None
     source = (ROOT / "master" / "async_logs.py").read_text(encoding="utf-8")
@@ -274,7 +274,7 @@ def test_human_log_modules_use_service_constants_at_call_sites():
 
 def test_tier_ownership_contract_remains_explicit():
     """Tier-3 services stay grouped while daemon and pipeline logs stay dedicated."""
-    import logging_helpers
+    from backend.core import logging_helpers
 
     assert set(logging_helpers.LOG_GROUPS) == TIER_3_SERVICES
     assert set(logging_helpers.LOG_GROUPS.values()) == {"PBGui"}

@@ -4,7 +4,7 @@ from contextlib import contextmanager
 import threading
 import time
 
-from logging_helpers import human_log
+from backend.core.logging_helpers import human_log
 
 SERVICE = "MarketData"
 

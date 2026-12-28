@@ -7,7 +7,7 @@ import sys
 
 import pytest
 
-import pb9_config
+from backend.pb9 import pb9_config
 from tests.test_pb9_config import runtime, validation_runtime
 
 
@@ -119,7 +119,7 @@ def test_metadata_module_must_belong_to_selected_source(metadata_runtime, tmp_pa
 @pytest.mark.parametrize("operation", [None, [], {}, 9])
 def test_non_string_operation_has_fixed_protocol_rejection(operation):
     """Malformed operation values fail before imports or filesystem reads."""
-    from pb9_config_helper import _HelperError, handle
+    from backend.pb9.pb9_config_helper import _HelperError, handle
 
     with pytest.raises(_HelperError, match="^invalid_request$"):
         handle({"operation": operation})

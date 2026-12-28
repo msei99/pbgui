@@ -12,7 +12,7 @@ import pytest
 
 import PBCluster as pbcluster_module
 from PBCluster import PBCluster
-from cluster_credentials import ensure_node_key_material, sign_operation
+from backend.cluster.cluster_credentials import ensure_node_key_material, sign_operation
 from cluster_sync_command import run_command
 from master.cluster_state import (
     append_operation as _append_operation,

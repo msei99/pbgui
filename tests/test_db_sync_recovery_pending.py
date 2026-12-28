@@ -5,7 +5,7 @@ from unittest.mock import Mock
 from backend.services import task_queue
 import pytest
 from api import db_tools
-import task_worker
+from backend.services import task_worker
 
 
 @pytest.mark.parametrize('state', ['pending', 'running'])

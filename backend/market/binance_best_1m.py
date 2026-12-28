@@ -43,7 +43,7 @@ import requests
 
 from backend.market.candle_public_clients import public_candle_client
 
-from logging_helpers import human_log as _human_log
+from backend.core.logging_helpers import human_log as _human_log
 from backend.market.market_data import (
     append_exchange_download_log,
     get_exchange_raw_root_dir,

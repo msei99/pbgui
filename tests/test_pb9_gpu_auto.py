@@ -3,13 +3,13 @@ from copy import deepcopy
 
 import pytest
 
-from vast_pb9 import automatic_population, resolve_gpu_settings
+from backend.vast.vast_pb9 import automatic_population, resolve_gpu_settings
 
 
 @pytest.fixture
 def no_profiles(monkeypatch):
     """Offline tests never consult the user's accepted calibration profiles."""
-    import vast_calibration
+    from backend.vast import vast_calibration
     class Profiles:
         """Empty isolated calibration catalog."""
         def __init__(self, *args, **kwargs):
@@ -79,7 +79,7 @@ def test_native_auto_aliases_do_not_pin_width(no_profiles,population,batch):
 
 def test_unmeasured_max_leaves_all_three_native_auto_axes_unpinned(monkeypatch):
     """Max must size wide work supply independently of retained survivor count."""
-    import vast_native_pipeline
+    from backend.vast import vast_native_pipeline
     monkeypatch.setattr(vast_native_pipeline, 'matching_profile', lambda *_args: None)
     config = {'config_version': 'v9.0.0', 'optimize': {'population_size': None,
         'gpu': {'tuning_mode': 'max', 'batch_size': None, 'search_cohort_size': None}}}

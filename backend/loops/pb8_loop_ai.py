@@ -12,7 +12,7 @@ from email.utils import parsedate_to_datetime
 import aiohttp
 
 from backend.loops.pb8_loop_store import bounded_json, digest
-from logging_helpers import human_log as _log
+from backend.core.logging_helpers import human_log as _log
 from backend.loops.pb8_loop_evidence import LoopAIPause
 from backend.loops.pb8_loop_ai_policy import ModelProfiles
 
@@ -160,7 +160,7 @@ def _provider_retry_after(value):
 
 def _transient_ai_error(exc):
     """Classify typed transport errors and PBGui's sanitized provider messages."""
-    from ai_chat import AIChatError
+    from backend.ai.ai_chat import AIChatError
     if isinstance(exc, LoopAITransientError):
         return exc
     if isinstance(exc, TimeoutError):
@@ -365,7 +365,7 @@ class LoopAI:
 
     def service(self):
         if self.chat is None:
-            from ai_chat import get_ai_chat_service
+            from backend.ai.ai_chat import get_ai_chat_service
             return get_ai_chat_service()
         return self.chat
 
@@ -380,8 +380,8 @@ class LoopAI:
         if metadata.get('decision'):
             raise ValueError('The selected model cannot generate optimizer configurations')
         if settings['provider'] == 'claude-code':
-            from ai_claude_code import ClaudeCodeError
-            from ai_chat import AIChatError
+            from backend.ai.ai_claude_code import ClaudeCodeError
+            from backend.ai.ai_chat import AIChatError
             try:
                 metadata.update(await chat.claude.model_context(owner, settings['model']))
             except ClaudeCodeError as exc:
@@ -433,7 +433,7 @@ class LoopAI:
                 if isinstance(exc, OSError):
                     raise LoopAIPause('evidence_storage', 'The decision state could not be safely stored',
                                       error_type=type(exc).__name__) from exc
-                from ai_chat import AIChatError
+                from backend.ai.ai_chat import AIChatError
                 if isinstance(exc, AIChatError):
                     if 'exceeds the model context limit' in str(exc) or 'exceeds the runtime input limit' in str(exc):
                         raise LoopAIPause('context_budget', 'Runtime rejected the measured model context') from exc

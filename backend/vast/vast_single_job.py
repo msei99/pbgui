@@ -6,14 +6,14 @@ import json
 import time
 from uuid import uuid4
 
-from file_lock import advisory_file_lock
-from logging_helpers import human_log as _log
+from backend.core.file_lock import advisory_file_lock
+from backend.core.logging_helpers import human_log as _log
 from backend.optimize.optimize_convergence import DEFAULTS, validate_config
-from secure_files import ensure_private_directory, read_regular_file_nofollow
+from backend.core.secure_files import ensure_private_directory, read_regular_file_nofollow
 from backend.vast.vast_credentials import VastCredentialStore
-from vast_jobs import config_name, job_id, write_json
+from backend.vast.vast_jobs import config_name, job_id, write_json
 from backend.vast.vast_provider import VastError
-from vast_queue import queue_pause_generation, single_job_worker_id
+from backend.vast.vast_queue import queue_pause_generation, single_job_worker_id
 
 SERVICE = 'Vast'
 REVIEW_TTL = 15 * 60
@@ -38,8 +38,8 @@ def _waiting_worker(scope: dict, phase: str) -> dict:
 
 def submit_authorized(queue, scope: dict) -> dict:
     """Durably accept one paid-job approval and arrange its bounded automatic start."""
-    from vast_queue import validated_job_authorization, check_job_rental_settings
-    from vast_pool import launch_pool
+    from backend.vast.vast_queue import validated_job_authorization, check_job_rental_settings
+    from backend.vast.vast_pool import launch_pool
     scope = validated_job_authorization(scope)
     with advisory_file_lock(queue.root / ('.authorized-start-' + scope['id'])):
         with advisory_file_lock(queue.root / '.queue-lock'):
@@ -67,8 +67,8 @@ def submit_authorized(queue, scope: dict) -> dict:
 
 def dispatch_authorized(queue, scope: dict) -> dict:
     """Try one exact approval; capacity/offer waits remain durable and unpaid."""
-    from vast_queue import check_job_rental_settings, validated_job_authorization
-    from vast_pool import (select_offer, rental_limit, rental_reservations,
+    from backend.vast.vast_queue import check_job_rental_settings, validated_job_authorization
+    from backend.vast.vast_pool import (select_offer, rental_limit, rental_reservations,
                            RentalCapacityUnavailable, RentalOfferUnavailable)
     scope = validated_job_authorization(scope)
     store = queue.store
@@ -155,7 +155,7 @@ def dispatch_authorized(queue, scope: dict) -> dict:
 
 def resume_authorized(queue) -> dict | None:
     """Use the existing persistent scheduler without enabling global Auto rent."""
-    from vast_queue import validated_job_authorization
+    from backend.vast.vast_queue import validated_job_authorization
     for row in pending_authorized(queue):
         try:
             scope = validated_job_authorization(row['approved_start'])
@@ -306,7 +306,7 @@ def _snapshot(queue, identifier: str, *, replacement_lease: str | None = None,
     if parent:
         scope = store.read(job_id(parent)).get('job_authorization') or {}
         if 'rental_defaults' in scope:
-            from vast_queue import check_job_rental_settings
+            from backend.vast.vast_queue import check_job_rental_settings
             if scope.get('job_id') != identifier:
                 raise VastError('Replacement limits belong to another optimizer', 409)
             check_job_rental_settings(queue, scope)
@@ -332,7 +332,7 @@ def _public(review: dict) -> dict:
 
 def prepare_replacement(queue, worker: dict) -> dict:
     """Freeze one replacement start at the explicit Replace action, before stopping."""
-    from vast_queue import check_job_rental_settings, validated_job_authorization
+    from backend.vast.vast_queue import check_job_rental_settings, validated_job_authorization
     scope = validated_job_authorization(worker['job_authorization'])
     from backend.vast.vast_deadline import effective_intent
     if effective_intent(queue.store, worker['id'], queue.store.read(worker['id'], 'intent.json')).get('job_authorization') != scope:
@@ -430,7 +430,7 @@ def preview(queue, identifier: str, user_id: str, *, replacement_lease: str | No
 def start(queue, identifier: str, user_id: str, review_id: str, payload_digest: str,
           *, replacement_parent: str | None = None) -> dict:
     """Bind the selected frozen input to one durable rental identity after confirmation."""
-    from vast_pool import select_offer
+    from backend.vast.vast_pool import select_offer
     identifier, review_id, owner = job_id(identifier), job_id(review_id), _owner(user_id)
     store = queue.store
     with advisory_file_lock(queue.root / ('.manual-job-' + identifier)):

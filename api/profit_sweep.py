@@ -19,7 +19,7 @@ from pydantic import BaseModel, Field, StrictStr
 
 from api.auth import SessionToken, require_auth
 from api.page_templates import render_page_urls
-from logging_helpers import human_log as _log
+from backend.core.logging_helpers import human_log as _log
 from pbgui_purefunc import PBGDIR, PBGUI_SERIAL, PBGUI_VERSION
 from backend.dashboard.profit_sweep import ProfitSweepStore, calculate_sweep, default_policy, round_transfer_amount
 from backend.dashboard.profit_sweep_exchanges import OVERVIEW_TARGET_CACHE, collect_readonly_snapshot, readonly_capability
@@ -38,7 +38,7 @@ from backend.dashboard.profit_sweep_transfers import (
     verify_browser_signature,
 )
 from backend.market.hyperliquid_account_mode import snapshot_mode, UnsupportedAccountMode
-from User import Users
+from backend.credentials.User import Users
 
 
 SERVICE = "ProfitSweep"

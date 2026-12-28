@@ -78,8 +78,8 @@ def test_pinned_direction_gold(case):
 
 def test_gold_source_matches_the_current_cloud_revision():
     """Changing the worker pin requires deliberate review of this direction contract."""
-    from vast_jobs import IMAGE, REVISION
-    from vast_config_validation import PROFILE_IMAGE, PROFILE_REVISION
+    from backend.vast.vast_jobs import IMAGE, REVISION
+    from backend.vast.vast_config_validation import PROFILE_IMAGE, PROFILE_REVISION
     proof = json.loads((Path(__file__).parent / 'fixtures/pb8_worker_oracle_alignment.json').read_text())
     assert CONTRACT['reference_commit'] == REVISION == PROFILE_REVISION == proof['verified_revision']
     assert CONTRACT['original_reference_commit'] == proof['original_revision']
@@ -121,7 +121,7 @@ def test_scenario_parent_overrides_shadow_descendants(parent):
     assert values['short_n_positions'] == edges['short_n_positions'].low == edges['short_n_positions'].high == 1
     config['live']['approved_coins']['short'] = ['BTC']
     config['backtest'].update(suite_enabled=True, scenarios=[{'label': 'parent', 'overrides': {parent: override}}])
-    from vast_config_validation import validate_cloud_config
+    from backend.vast.vast_config_validation import validate_cloud_config
     assert validate_cloud_config(config) == []
 
 

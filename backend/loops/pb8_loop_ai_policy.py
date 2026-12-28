@@ -7,8 +7,8 @@ from pathlib import Path
 import time
 import uuid
 
-from file_lock import advisory_file_lock
-from secure_files import atomic_write_private_text, ensure_private_directory, read_regular_file_nofollow
+from backend.core.file_lock import advisory_file_lock
+from backend.core.secure_files import atomic_write_private_text, ensure_private_directory, read_regular_file_nofollow
 from backend.loops.pb8_loop_evidence import EvidenceSession, LoopAIPause, MIN_CONTEXT, encode, sha, tokens
 
 SERVICE = 'PB8LoopAIPolicy'
@@ -57,7 +57,7 @@ class ModelProfiles:
                 if value.get('identity') == identity:
                     cached = value
             except (ValueError, OSError) as exc:
-                from logging_helpers import human_log as _log
+                from backend.core.logging_helpers import human_log as _log
                 _log(SERVICE, 'Ignoring unavailable optional model runtime cache', level='WARNING',
                      meta={'error_type': type(exc).__name__})
         if type(context) is not int or context <= 0:
@@ -134,7 +134,7 @@ class ModelProfiles:
         except (ValueError, OSError) as exc:
             # Telemetry is already available in this decision. Optional caching
             # must not invalidate its result or become another startup gate.
-            from logging_helpers import human_log as _log
+            from backend.core.logging_helpers import human_log as _log
             _log(SERVICE, 'Model context cache write deferred', level='WARNING',
                  meta={'error_type': type(exc).__name__})
 

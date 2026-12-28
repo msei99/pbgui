@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from ai_chat import AIChatError, AIChatService
+from backend.ai.ai_chat import AIChatError, AIChatService
 from backend.ai.ai_research import ResearchService
 from backend.ai import ai_research_opencode as adapter
 
@@ -170,7 +170,7 @@ def test_disconnect_cancels_clients_and_revokes_both_providers(monkeypatch):
 
 def test_post_does_not_follow_redirects_or_log_provider_body(monkeypatch):
     """An upstream redirect cannot forward credentials to another destination."""
-    monkeypatch.setattr("logging_helpers.human_log", lambda *args, **kwargs: None)
+    monkeypatch.setattr("backend.core.logging_helpers.human_log", lambda *args, **kwargs: None)
 
     class Response:
         """Return a redirect before any response-body read."""
@@ -277,7 +277,7 @@ def test_http_error_identifies_service_without_echoing_body(monkeypatch, search,
             return Response()
 
     logs = []
-    monkeypatch.setattr('logging_helpers.human_log', lambda *args, **kwargs: logs.append(str(args)))
+    monkeypatch.setattr('backend.core.logging_helpers.human_log', lambda *args, **kwargs: logs.append(str(args)))
     async def run():
         session = Session()
         with pytest.raises(AIChatError) as caught:

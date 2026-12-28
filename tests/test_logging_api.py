@@ -12,7 +12,7 @@ from starlette.requests import Request
 
 from api.auth import require_auth
 import api.logging as logging_api
-import logging_helpers
+from backend.core import logging_helpers
 
 
 @pytest.fixture

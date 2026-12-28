@@ -14,10 +14,10 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-import vast_ohlcv_integrity as integrity
+from backend.vast import vast_ohlcv_integrity as integrity
 from backend.vast.vast_history import integrity_requirements
 from backend.vast.vast_inception import CACHE_FILES
-from vast_jobs import JobStore, REVISION, digest, write_json
+from backend.vast.vast_jobs import JobStore, REVISION, digest, write_json
 from backend.vast.vast_provider import VastError
 from backend.vast.vast_scenarios import scenario_plan
 from vast_direction_fixtures import direction_config
@@ -257,8 +257,8 @@ def preparation(tmp_path, monkeypatch):
     settings.read_dict({'main': {'pb9dir': str(pb9_cache.parent), 'pb9venv': sys.executable}})
     monkeypatch.setattr(vast_inception, 'load_ini_snapshot', lambda: settings)
     monkeypatch.setattr(vast_market_cache, 'MARKET_ROOT', mapping_root)
-    monkeypatch.setattr('pb8_config._call_helper', lambda *a, **kw: {'minutes': [0] * len(kw['configs'])})
-    monkeypatch.setattr('pb8_config.save_prepared_pb8_config', lambda config, path: write_json(path, config))
+    monkeypatch.setattr('backend.pb8.pb8_config._call_helper', lambda *a, **kw: {'minutes': [0] * len(kw['configs'])})
+    monkeypatch.setattr('backend.pb8.pb8_config.save_prepared_pb8_config', lambda config, path: write_json(path, config))
     root = tmp_path / 'raw'
     paths = [candles(root / 'bybit/1m/BTC_USDT:USDT/2026-01-01.npz', START + np.arange(1440) * MINUTE),
              candles(root / 'bybit/1m/BTC_USDT:USDT/2026-01-02.npz', [START + 1440 * MINUTE])]
@@ -297,8 +297,8 @@ def test_preparation_metadata_order_before_integrity_copy_archive(preparation, m
 def test_native_preparation_archives_and_verifies_cli_artifacts(preparation, monkeypatch):
     """Native options and seeds use the existing immutable archive and file proof."""
     import tarfile
-    import vast_pb9
-    from vast_worker_profiles import worker_profile
+    from backend.vast import vast_pb9
+    from backend.vast.vast_worker_profiles import worker_profile
     p = preparation
     export_config = copy.deepcopy(p.config)
     p.config['config_version'] = 'v9.0.0'
@@ -387,8 +387,8 @@ def test_file_change_never_archives_unchecked_bytes(preparation, monkeypatch, ph
 @pytest.mark.parametrize('fault', ['proof_missing', 'proof_changed', 'requirements', 'metadata', 'config', 'archive', 'loose_file'])
 def test_invalid_proof_blocks_callers(preparation, monkeypatch, fault):
     """Direct starts, clone, queue, dispatch and calibration reject changed evidence."""
-    from vast_queue import preflight_gpu_snapshots, worker_compatible_jobs, CloudQueue
-    from vast_calibration import configurable_calibration_plan
+    from backend.vast.vast_queue import preflight_gpu_snapshots, worker_compatible_jobs, CloudQueue
+    from backend.vast.vast_calibration import configurable_calibration_plan
     p = preparation
     row = p.run()
     folder = p.store.directory(row['id'])
@@ -411,11 +411,11 @@ def test_invalid_proof_blocks_callers(preparation, monkeypatch, fault):
     with pytest.raises(VastError):
         integrity.require_manifest_proof(p.store, row['id'])
     assert preflight_gpu_snapshots(p.store, [row]) == []
-    from vast_jobs import SUPPORTED_RENTAL_IMAGE_REVISIONS, IMAGE
+    from backend.vast.vast_jobs import SUPPORTED_RENTAL_IMAGE_REVISIONS, IMAGE
     old_image = next(image for image in SUPPORTED_RENTAL_IMAGE_REVISIONS if image != IMAGE)
     assert worker_compatible_jobs(p.store, [row], image=old_image, revision=SUPPORTED_RENTAL_IMAGE_REVISIONS[old_image]) == []
     p.store.update(row['id'], status='ready')
-    monkeypatch.setattr('vast_jobs.services_available', lambda: True)
+    monkeypatch.setattr('backend.vast.vast_jobs.services_available', lambda: True)
     with pytest.raises(VastError):
         p.store.start(row['id'], dict(id=1, price_hour_usd=.1, cuda_max_good=13, compute_cap=860, disk_gb=40, cpu_cores=8), 1, 1)
     with pytest.raises(VastError):
@@ -432,7 +432,7 @@ def test_original_warmup_dates_and_required_tolerance(monkeypatch, warmup):
     """Use unchanged original prepare_hlcvs date arithmetic, not a local PB8 checkout."""
     config = direction_config()
     config['backtest'].update(start_date='2026-01-01', end_date='2026-01-03', exchanges=['bybit'], gap_tolerance_ohlcvs_minutes=31)
-    monkeypatch.setattr('pb8_config._call_helper', lambda *a, **kw: {'minutes': [warmup] * len(kw['configs'])})
+    monkeypatch.setattr('backend.pb8.pb8_config._call_helper', lambda *a, **kw: {'minutes': [warmup] * len(kw['configs'])})
     request = integrity_requirements(config, scenario_plan(config)[0])[0]
     env = namespace()
     captured = []
@@ -464,7 +464,7 @@ def test_original_scenario_dataset_windows(monkeypatch):
         dict(label='single', start_date='2026-01-05', end_date='2026-01-06', exchanges=['bybit'])])
     contexts, _, errors = scenario_plan(config)
     assert not errors
-    monkeypatch.setattr('pb8_config._call_helper', lambda *a, **kw: {'minutes': [31] * len(kw['configs'])})
+    monkeypatch.setattr('backend.pb8.pb8_config._call_helper', lambda *a, **kw: {'minutes': [31] * len(kw['configs'])})
     env = namespace()
     env['require_config_value'] = lambda c, path: c['backtest'][path.split('.')[1]]
     env['DatasetWindow'] = lambda start, end, labels: SimpleNamespace(start_date=start, end_date=end, scenario_labels=labels)
@@ -520,7 +520,7 @@ def test_expired_frozen_metadata_is_rejected_by_direct_start(preparation, monkey
     monkeypatch.setattr(integrity.time, 'time', lambda: 2**40)
     with pytest.raises(VastError, match='expired'):
         integrity.require_manifest_proof(p.store, row['id'])
-    monkeypatch.setattr('vast_jobs.services_available', lambda: True)
+    monkeypatch.setattr('backend.vast.vast_jobs.services_available', lambda: True)
     with pytest.raises(VastError, match='expired'):
         p.store.start(row['id'], dict(id=1, price_hour_usd=.1, cuda_max_good=13, compute_cap=860, disk_gb=40, cpu_cores=8), 1, 1)
     assert p.store.read(row['id'])['rental_state'] == 'none'
@@ -671,7 +671,7 @@ def test_forced_source_outside_scenario_venues_is_checked(tmp_path):
 
 def test_pinned_default_hydration_is_distinct_from_validator_defaults(tmp_path, monkeypatch):
     """Keep historical template hydration independent of the current worker revision."""
-    from pb8_config import load_pb8_editor_config
+    from backend.pb8.pb8_config import load_pb8_editor_config
     fixture = json.loads((Path(__file__).parent / 'fixtures/pb8_october_template.json').read_text())
     assert fixture['origin']['revision'] == 'b9d6692ea41266ecb4ab81d40bb5e5baef29b50a'
     assert fixture['origin']['callable'] == 'config.schema.get_template_config'
@@ -684,7 +684,7 @@ def test_pinned_default_hydration_is_distinct_from_validator_defaults(tmp_path, 
     hydrated['backtest']['gap_tolerance_ohlcvs_minutes'] = fixture['config']['backtest']['gap_tolerance_ohlcvs_minutes']
     loaded = load_pb8_editor_config(authored, loader=lambda path: hydrated, report_changes=True)
     assert loaded['param_status']['config_changes']['backtest.gap_tolerance_ohlcvs_minutes']['added'] is True
-    monkeypatch.setattr('pb8_config._call_helper', lambda *a, **kw: {'minutes': [0] * len(kw['configs'])})
+    monkeypatch.setattr('backend.pb8.pb8_config._call_helper', lambda *a, **kw: {'minutes': [0] * len(kw['configs'])})
     assert integrity_requirements(loaded['config'], scenario_plan(loaded['config'])[0])[0]['tolerance'] == 120
     hydrated['backtest']['gap_tolerance_ohlcvs_minutes'] = 31
     assert integrity_requirements(hydrated, scenario_plan(hydrated)[0])[0]['tolerance'] == 31

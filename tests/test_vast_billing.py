@@ -2,8 +2,8 @@
 import json
 from types import SimpleNamespace
 
-from vast_jobs import JobStore, write_json
-from secure_files import ensure_private_directory
+from backend.vast.vast_jobs import JobStore, write_json
+from backend.core.secure_files import ensure_private_directory
 from backend.vast.vast_provider import VastError
 from backend.vast.vast_billing import instance_charges
 

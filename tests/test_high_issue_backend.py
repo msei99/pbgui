@@ -9,7 +9,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-import pb8_config
+from backend.pb8 import pb8_config
 from api import backtest_v8, optimize_v8
 from api.auth import require_auth
 

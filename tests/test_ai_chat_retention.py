@@ -6,7 +6,7 @@ import asyncio
 import time
 from pathlib import Path
 
-from ai_chat import AIChatService, Conversation, owner_key
+from backend.ai.ai_chat import AIChatService, Conversation, owner_key
 from backend.ai.ai_jev import JEV_MODEL
 
 

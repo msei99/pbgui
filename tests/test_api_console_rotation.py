@@ -7,7 +7,7 @@ import threading
 import time
 
 import PBApiServer
-import logging_helpers
+from backend.core import logging_helpers
 
 
 def test_api_console_rotates_before_open(tmp_path, monkeypatch):

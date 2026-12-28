@@ -4,10 +4,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from file_lock import advisory_file_lock
+from backend.core.file_lock import advisory_file_lock
 from backend.loops.pb8_loop_evidence import LoopAIPause
 from backend.loops.pb8_loop_rental_budget import require_rental_allowance
-from vast_jobs import JobStore
+from backend.vast.vast_jobs import JobStore
 
 OWNER, LOOP = 'a' * 32, 'b' * 32
 
@@ -139,7 +139,7 @@ def test_cloud_start_blocks_second_paid_start_before_provider(allowance, monkeyp
     """The real queue entry point enforces the cap before creating another worker."""
     import time
     from api.vast import RentalPreferences
-    from vast_queue import CloudQueue
+    from backend.vast.vast_queue import CloudQueue
     queue, record = allowance
     queue = CloudQueue(queue.store)
     preferences = RentalPreferences(budget=2).model_dump()
@@ -148,7 +148,7 @@ def test_cloud_start_blocks_second_paid_start_before_provider(allowance, monkeyp
     record.update(status='running', deadline=time.time() + 3600)
     record['settings']['vast'] = preferences
     monkeypatch.setattr('backend.loops.loop_runtime.store_for_job', lambda *args: SimpleNamespace(read=lambda *args: record))
-    monkeypatch.setattr('vast_queue.preflight_gpu_snapshots', lambda *args, **kwargs: [])
+    monkeypatch.setattr('backend.vast.vast_queue.preflight_gpu_snapshots', lambda *args, **kwargs: [])
     monkeypatch.setattr(queue.store, 'start', lambda *args: pytest.fail('No second paid start'))
     with pytest.raises(LoopAIPause) as error:
         queue.start({'id': 123, 'machine_id': 456, 'num_gpus': 1,

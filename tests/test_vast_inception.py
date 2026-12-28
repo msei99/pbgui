@@ -394,7 +394,7 @@ def test_reader_waits_for_first_publisher_transaction(tmp_path, monkeypatch):
 @pytest.mark.parametrize('resolve_missing', [True, False])
 def test_mixed_queue_preflight_keeps_runtime_ownership(tmp_path, monkeypatch, resolve_missing):
     """Rental preflight cannot silently consult PB8 metadata for a PB9 job."""
-    import vast_queue
+    from backend.vast import vast_queue
     markets = {'bybit': {'SOL': 'SOL/USDT:USDT'}}
     monkeypatch.setattr(inception, 'required_markets', lambda *a: markets)
     monkeypatch.setattr('backend.vast.vast_market_cache._load_local_markets', lambda *a: {

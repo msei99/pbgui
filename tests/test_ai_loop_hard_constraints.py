@@ -205,7 +205,7 @@ def test_existing_unsafe_run_cannot_start_or_resume(tmp_path, native_config, sta
 
 def test_definition_preview_binds_original_request(tmp_path, monkeypatch, native_config):
     """The approval discloses a derived typed ceiling without inheriting assistant targets."""
-    from ai_capabilities import AICapabilityService
+    from backend.ai.ai_capabilities import AICapabilityService
     from backend.ai.ai_loop_tools import AILoopTools
     caps = AICapabilityService(tmp_path / 'ai')
     tools = AILoopTools(caps, runtime='v9')

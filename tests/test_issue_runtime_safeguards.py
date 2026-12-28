@@ -10,7 +10,7 @@ from unittest.mock import Mock
 import pytest
 from fastapi import HTTPException
 
-import Exchange as exchange_module
+from backend.market import Exchange as exchange_module
 from api import api_keys, db_tools, v8_instances, vps
 
 

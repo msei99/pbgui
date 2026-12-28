@@ -806,7 +806,7 @@ def test_pbrun_controller_shutdown_does_not_stop_managed_bots(
         def __exit__(self, *_args):
             return None
 
-    import credential_process_registry
+    from backend.credentials import credential_process_registry
 
     monkeypatch.setattr(pbrun, "PBRun", FakeRun)
     monkeypatch.setattr(pbrun.threading, "Event", AlreadyStoppedEvent)

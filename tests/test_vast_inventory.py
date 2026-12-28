@@ -11,12 +11,12 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-import vast_jobs
-from vast_jobs import IMAGE, REVISION, IncompleteJobStore, JobStore, write_json
+from backend.vast import vast_jobs
+from backend.vast.vast_jobs import IMAGE, REVISION, IncompleteJobStore, JobStore, write_json
 from vast_integrity_fixtures import freeze_test_proof
 from vast_direction_fixtures import direction_config
 from backend.vast.vast_provider import VastError
-from vast_queue import CloudQueue, worker_step
+from backend.vast.vast_queue import CloudQueue, worker_step
 
 
 @pytest.fixture
@@ -291,7 +291,7 @@ def test_incomplete_claim_scan_never_assigns_a_job(inventory):
 @pytest.mark.parametrize('foreign_corruption', [False, True])
 def test_existing_running_claim_is_recovered_before_cleanup(inventory, boundary, foreign_corruption):
     """A lost worker pointer cannot bypass collection of an already bound job."""
-    from vast_job_runner import guard_step
+    from backend.vast.vast_job_runner import guard_step
     queue, worker, healthy, bad = inventory
     if not foreign_corruption:
         queue.store.directory(bad).rmdir()
@@ -338,7 +338,7 @@ def test_existing_running_claim_is_recovered_before_cleanup(inventory, boundary,
 
 def test_true_deadline_still_deletes_with_recovered_uncollected_job(inventory):
     """Result collection never extends the authorized rental beyond its real deadline."""
-    from vast_job_runner import guard_step
+    from backend.vast.vast_job_runner import guard_step
     queue, worker, healthy, _ = inventory
     queue.store.update(healthy, status='running', lease_id=worker, uploaded=True, final_collected=False)
     intent = {'id': worker, 'label': 'pbgui-vast-' + worker, 'deadline': 2000}
@@ -378,7 +378,7 @@ def test_incomplete_inventory_never_moves_or_deletes_history(inventory, operatio
 
 def test_verified_worker_completes_healthy_jobs_without_deleting_history(inventory):
     """Guard finalization finishes known jobs while retaining unresolved evidence."""
-    from vast_job_runner import finalize_verified_rental
+    from backend.vast.vast_job_runner import finalize_verified_rental
     queue, worker, healthy, _ = inventory
     queue.store.update(worker, rental_state='deletion_verified')
     queue.store.update(healthy, status='running', lease_id=worker)
@@ -392,7 +392,7 @@ def test_verified_worker_completes_healthy_jobs_without_deleting_history(invento
 
 def test_pool_and_gpu_preview_refuse_partial_capacity(inventory):
     """Indirect strict consumers must not interpret missing jobs as free slots."""
-    from vast_pool import rental_needed
+    from backend.vast.vast_pool import rental_needed
     from backend.vast.vast_gpu_recommendation import queued_gpu_previews
     queue, *_ = inventory
     queue.update(pool_enabled=True, paused=False, gpu_preferences={'auto_rent': True},
@@ -423,7 +423,7 @@ def test_restart_activity_remains_unknown(inventory, monkeypatch):
     """The existing restart error path never presents partial inventory as idle."""
     import PBApiServer
     queue, *_ = inventory
-    monkeypatch.setattr('vast_queue.CloudQueue', lambda: queue)
+    monkeypatch.setattr('backend.vast.vast_queue.CloudQueue', lambda: queue)
     assert PBApiServer._vast_restart_activity() == {
         'state': 'unknown', 'active_rentals': None, 'queued_jobs': None}
 
@@ -434,7 +434,7 @@ def test_loop_capacity_and_idempotency_require_complete_inventory(inventory, mon
     from backend.loops.pb8_loop_backend import LoopBackend
     queue, *_ = inventory
     backend = LoopBackend(queue.root.parent, None)
-    monkeypatch.setattr('vast_queue.CloudQueue', lambda: queue)
+    monkeypatch.setattr('backend.vast.vast_queue.CloudQueue', lambda: queue)
     record = {'settings': {'execution': 'vast', 'vast': {'max_rentals': 2}, 'parallel': 2}}
     with pytest.raises(IncompleteJobStore):
         backend.capacity(record)
@@ -512,7 +512,7 @@ def test_jobs_api_projects_healthy_records_and_clears_warning(inventory, monkeyp
     monkeypatch.setattr(vast, 'CloudQueue', lambda: queue)
     monkeypatch.setattr(vast, 'CLOUD_LOG_ROOT', queue.root / 'logs')
     monkeypatch.setattr(vast, 'services_available', lambda: False)
-    monkeypatch.setattr('vast_calibration.calibration_worker_available', lambda _: False)
+    monkeypatch.setattr('backend.vast.vast_calibration.calibration_worker_available', lambda _: False)
     app = FastAPI()
     app.include_router(vast.router, prefix='/api/vast')
     app.dependency_overrides[vast.require_auth] = lambda: SimpleNamespace()

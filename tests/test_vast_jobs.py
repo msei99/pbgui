@@ -11,9 +11,9 @@ from pathlib import Path
 import msgpack
 import pytest
 
-from secure_files import ensure_private_directory
-from vast_jobs import JobStore, IMAGE, REVISION, native_job_config, write_json, digest, _write_input_archive
-from vast_job_runner import guard_step, run_loop, validate_intent
+from backend.core.secure_files import ensure_private_directory
+from backend.vast.vast_jobs import JobStore, IMAGE, REVISION, native_job_config, write_json, digest, _write_input_archive
+from backend.vast.vast_job_runner import guard_step, run_loop, validate_intent
 from backend.vast.vast_provider import VastError
 from backend.vast.vast_transfer import extract_results, import_results, fetch_host_key_result
 from setup.vast_gpu_benchmark.cloud_worker import safe_path
@@ -35,8 +35,8 @@ def test_finalization_retry_after_publication_and_lock_release(job, monkeypatch,
     """Technical failures preserve raw/published results, release Finalize and retry reentrantly."""
     import threading
     from concurrent.futures import ThreadPoolExecutor
-    from file_lock import advisory_file_lock
-    import vast_job_runner as runner
+    from backend.core.file_lock import advisory_file_lock
+    from backend.vast import vast_job_runner as runner
     from backend.vast import vast_convergence
     store, identifier, _ = job
     final = final_result_fixture(store, identifier)
@@ -95,7 +95,7 @@ def test_finalization_waiter_reads_completed_state_before_expired_budget(job, mo
     import threading
     from contextlib import contextmanager
     from concurrent.futures import ThreadPoolExecutor
-    import vast_job_runner as runner
+    from backend.vast import vast_job_runner as runner
     store, identifier, intent = job
     final_result_fixture(store, identifier)
     entered, release, waiting = threading.Event(), threading.Event(), threading.Event()
@@ -157,7 +157,7 @@ def test_startup_repair_waits_for_concurrent_finalization(job, monkeypatch):
     import threading
     from contextlib import contextmanager
     from concurrent.futures import ThreadPoolExecutor
-    import vast_job_runner as runner
+    from backend.vast import vast_job_runner as runner
     store, identifier, _ = job
     final = final_result_fixture(store, identifier)
     binary = final / 'optimize_results/run/all_results.bin'
@@ -200,7 +200,7 @@ def test_startup_repair_waits_for_concurrent_finalization(job, monkeypatch):
 
 def _process_finalizer(root, identifier, connection):
     """Finalize in a separate process; exchange only bounded test synchronization messages."""
-    import vast_job_runner as runner
+    from backend.vast import vast_job_runner as runner
     runner._log = lambda *args, **kwargs: None
     original = runner.import_results
 
@@ -224,7 +224,7 @@ def test_finalization_process_serialization(job, monkeypatch):
     import threading
     from contextlib import contextmanager
     from concurrent.futures import ThreadPoolExecutor
-    import vast_job_runner as runner
+    from backend.vast import vast_job_runner as runner
     store, identifier, _ = job
     final_result_fixture(store, identifier)
     ctx = multiprocessing.get_context('spawn')
@@ -269,7 +269,7 @@ def test_finalization_process_serialization(job, monkeypatch):
     ('error', 'Raw results saved locally; result import needs retry')])
 def test_incomplete_published_outcomes_are_refinalized(job, monkeypatch, field, value):
     """A path or terminal status cannot bypass missing or contradictory completion evidence."""
-    import vast_job_runner as runner
+    from backend.vast import vast_job_runner as runner
     store, identifier, _ = job
     final_result_fixture(store, identifier)
     runner.finalize_collected_results(store, identifier)
@@ -290,7 +290,7 @@ def test_incomplete_published_outcomes_are_refinalized(job, monkeypatch, field, 
 def test_final_waiting_convergence_rejects_invalid_count(job, monkeypatch, checked):
     """Waiting cannot hide a contradictory or non-integer final evaluation counter."""
     from backend.vast import vast_convergence
-    import vast_job_runner as runner
+    from backend.vast import vast_job_runner as runner
     store, identifier, _ = job
     final_result_fixture(store, identifier)
     store.update(identifier, convergence_config=dict(vast_convergence.DEFAULTS, convergence_enabled=True))
@@ -318,7 +318,7 @@ def test_final_waiting_convergence_rejects_invalid_count(job, monkeypatch, check
 def test_valid_final_waiting_convergence_skips_expired_import(job, monkeypatch, unavailable):
     """A matching count or genuinely unavailable assessment remains a complete outcome."""
     from backend.vast import vast_convergence
-    import vast_job_runner as runner
+    from backend.vast import vast_job_runner as runner
     store, identifier, _ = job
     final = final_result_fixture(store, identifier)
     if unavailable:
@@ -343,7 +343,7 @@ def test_valid_final_waiting_convergence_skips_expired_import(job, monkeypatch, 
 @pytest.mark.parametrize('after_collection', [False, True])
 def test_stop_collection_error_preserves_concurrent_recover(job, monkeypatch, after_collection):
     """A failure between collection and finalization cannot overwrite a completed API retry."""
-    import vast_job_runner as runner
+    from backend.vast import vast_job_runner as runner
     store, identifier, intent = job
     monkeypatch.setattr(runner.time, 'time', lambda: 1100)
     store.update(identifier, stop_rpc_at=1000, stop_rpc_confirmed=True, final_collection_at=1100)
@@ -376,7 +376,7 @@ def test_stop_collection_error_preserves_concurrent_recover(job, monkeypatch, af
 @pytest.mark.parametrize('case', ['no_results', 'results', 'publication_error'])
 def test_stop_execution_failure_survives_unreadable_diagnostic_log(job, monkeypatch, log_failure, case):
     """Optional log I/O cannot hide exit code 1 or block local publication recovery."""
-    import vast_job_runner as runner
+    from backend.vast import vast_job_runner as runner
     store, identifier, intent = job
     final = final_result_fixture(store, identifier)
     write_json(final / 'finished.json', dict(exit_code=1, cancelled=False, finished_at=1099, wall_seconds=12))
@@ -453,7 +453,7 @@ def test_stop_execution_failure_survives_unreadable_diagnostic_log(job, monkeypa
 @pytest.mark.parametrize('terminal', ['completed', 'failed', 'cancelled'])
 def test_stop_without_final_data_preserves_terminal_state(job, monkeypatch, terminal):
     """The no-final-data fallback rechecks State and preserves all terminal statuses."""
-    import vast_job_runner as runner
+    from backend.vast import vast_job_runner as runner
     store, identifier, intent = job
     store.update(identifier, stop_rpc_at=1000, stop_rpc_confirmed=True, final_collection_at=1100)
     monkeypatch.setattr(runner.time, 'time', lambda: 1100)
@@ -477,7 +477,7 @@ def test_stop_without_final_data_preserves_terminal_state(job, monkeypatch, term
 
 def test_stop_marker_failure_keeps_successful_finalization(job, monkeypatch):
     """A marker write error does not turn successful result publication into a failed job."""
-    import vast_job_runner as runner
+    from backend.vast import vast_job_runner as runner
     store, identifier, intent = job
     final_result_fixture(store, identifier)
     store.update(identifier, stop_rpc_at=1000, stop_rpc_confirmed=True, final_collection_at=1100)
@@ -498,7 +498,7 @@ def test_stop_marker_failure_keeps_successful_finalization(job, monkeypatch):
 
 def test_runner_catch_does_not_overwrite_successful_retry(job, monkeypatch):
     """The runner's delayed exception handler logs, cleans up without a lease, and returns."""
-    import vast_job_runner as runner
+    from backend.vast import vast_job_runner as runner
     store, identifier, _ = job
     final_result_fixture(store, identifier)
     original = runner.finalize_collected_results
@@ -518,7 +518,7 @@ def test_runner_catch_does_not_overwrite_successful_retry(job, monkeypatch):
 def test_startup_repair_rechecks_after_finalization_lock(job, monkeypatch, changed):
     """A stale startup inventory never repairs evidence changed by a concurrent finalizer."""
     from contextlib import contextmanager
-    import vast_job_runner as runner
+    from backend.vast import vast_job_runner as runner
     store, identifier, _ = job
     final = final_result_fixture(store, identifier)
     binary = final / 'optimize_results/run/all_results.bin'
@@ -546,9 +546,9 @@ def test_startup_repair_rechecks_after_finalization_lock(job, monkeypatch, chang
 
 def test_verified_worker_dispatch_releases_state_lock(job, monkeypatch):
     """Worker dispatch may acquire Queue/State only after the rental helper releases State."""
-    import file_lock
-    import vast_queue
-    import vast_job_runner as runner
+    from backend.core import file_lock
+    from backend.vast import vast_queue
+    from backend.vast import vast_job_runner as runner
     store, identifier, _ = job
     store.update(identifier, kind='worker', rental_state='deletion_verified')
     calls = []
@@ -637,7 +637,7 @@ def test_clone_prepared_reuses_verified_immutable_archive(tmp_path, monkeypatch)
                      "stage": "complete", "files_completed": 7, "files_total": 7,
                      "bytes_completed": 1234, "bytes_total": 1234,
                  })
-    monkeypatch.setattr("pb8_config.load_pb8_config", lambda _path: {
+    monkeypatch.setattr("backend.pb8.pb8_config.load_pb8_config", lambda _path: {
         "backtest": {"offline": True},
         "optimize": {"iters": 20_000, "n_cpus": 4},
     })
@@ -704,11 +704,11 @@ def test_create_calibration_reuses_frozen_input_without_mutating_source(tmp_path
             'protocol': 1, 'populations': [1024, 2048, 4096, 8192],
             'sample_seconds': 300, 'allow_32768': False,
         })
-    from vast_calibration import configurable_calibration_plan
+    from backend.vast.vast_calibration import configurable_calibration_plan
     freeze_test_proof(store, source['id'])
     if referenced_snapshot:
         store.update(source['id'], status='failed')
-        monkeypatch.setattr('pb8_config.load_pb8_config', lambda _path: {
+        monkeypatch.setattr('backend.pb8.pb8_config.load_pb8_config', lambda _path: {
             'backtest': {'offline': True}, 'optimize': {'iters': 20_000, 'n_cpus': 8},
         })
         source = store.clone_prepared(source['id'], 'retry', 'f' * 64,
@@ -744,7 +744,7 @@ def test_clone_prepared_rejects_changed_config_without_creating_job(tmp_path, mo
     })
     store.update(source["id"], status="failed", use_adg=False,
                  input_progress={"stage": "complete"})
-    monkeypatch.setattr("pb8_config.load_pb8_config", lambda _path: {
+    monkeypatch.setattr("backend.pb8.pb8_config.load_pb8_config", lambda _path: {
         "optimize": {"iters": 20_000, "n_cpus": 4},
     })
     before = {path.name for path in (store.root / "jobs").iterdir()}
@@ -758,7 +758,7 @@ def test_clone_prepared_rejects_changed_config_without_creating_job(tmp_path, mo
 def test_final_snapshot_checked_without_rewriting_stop_reason(job, monkeypatch, reason, improved):
     """Final import uses its count, preserves stop history, and is retry-idempotent."""
     from backend.vast.vast_convergence import DEFAULTS, advance
-    import vast_job_runner as runner
+    from backend.vast import vast_job_runner as runner
     store, identifier, _ = job
     config = {**DEFAULTS, 'convergence_enabled': True}
     history = advance({}, [[1, 1]], 512, config)
@@ -791,7 +791,7 @@ def test_final_snapshot_checked_without_rewriting_stop_reason(job, monkeypatch, 
 def test_invalid_final_convergence_keeps_results_and_reports_unavailable(job, monkeypatch):
     """A damaged quality snapshot cannot turn a successful import into a stop."""
     from backend.vast.vast_convergence import DEFAULTS
-    import vast_job_runner as runner
+    from backend.vast import vast_job_runner as runner
     store, identifier, _ = job
     final = store.directory(identifier) / 'final-results'
     front = final / 'optimize_results/run/pareto'
@@ -811,7 +811,7 @@ def test_invalid_final_convergence_keeps_results_and_reports_unavailable(job, mo
 
 def test_requested_stop_with_empty_result_binary_is_cancelled(job, monkeypatch):
     """A stop before the first exact result is not misreported as an import failure."""
-    import vast_job_runner as runner
+    from backend.vast import vast_job_runner as runner
     store, identifier, _ = job
     final = store.directory(identifier) / 'final-results'
     result = final / 'optimize_results/run'
@@ -834,7 +834,7 @@ def test_requested_stop_with_empty_result_binary_is_cancelled(job, monkeypatch):
 
 def test_startup_recovery_repairs_legacy_empty_result_failure(job):
     """Startup migration repairs a previously persisted false import failure."""
-    import vast_job_runner as runner
+    from backend.vast import vast_job_runner as runner
     store, identifier, _ = job
     final = store.directory(identifier) / 'final-results'
     result = final / 'optimize_results/run'
@@ -884,7 +884,7 @@ def test_create_preparation_publishes_pending_job_before_snapshot_work(tmp_path)
 def test_single_job_account_change_is_rejected_before_account_or_rental_access(job, monkeypatch):
     """A credential change after preflight cannot charge a different account."""
     from types import SimpleNamespace
-    import vast_jobs
+    from backend.vast import vast_jobs
     store, identifier, intent = job
     intent.pop('accepted_at')  # This test models an unpaid reservation.
     store.update(identifier, kind='worker', status='ready', rental_state='none', workers=4)
@@ -905,8 +905,8 @@ def test_single_job_account_change_is_rejected_before_account_or_rental_access(j
 def test_single_job_current_account_consent_is_independent_of_stale_pool_consent(job, monkeypatch, scoped):
     """A single-job review owns its account; ordinary pool rentals retain their own gate."""
     from types import SimpleNamespace
-    from vast_queue import CloudQueue
-    import vast_jobs
+    from backend.vast.vast_queue import CloudQueue
+    from backend.vast import vast_jobs
     store, identifier, intent = job
     intent.pop('accepted_at')  # Existing paid acceptance instead retains its own intent.
     store.update(identifier, kind='worker', status='ready', rental_state='none', workers=4)
@@ -935,7 +935,7 @@ def test_single_job_current_account_consent_is_independent_of_stale_pool_consent
 def test_single_job_rechecks_child_after_account_preflight(job, monkeypatch, change):
     """A stop or changed owner during slow account checks cannot commit a rental."""
     from types import SimpleNamespace
-    import vast_jobs
+    from backend.vast import vast_jobs
     store, identifier, intent = job
     child_id = store.create_preparation('manual_child', 512, 4, False)['id']
     authorization_id = 'b' * 32
@@ -980,14 +980,14 @@ def test_single_job_rechecks_child_after_account_preflight(job, monkeypatch, cha
 def test_multi_day_start_requires_published_capability_and_keeps_budget(job, monkeypatch, supported):
     """Long rental approval reaches durable start only on a verified capable image."""
     from types import SimpleNamespace
-    import vast_jobs
+    from backend.vast import vast_jobs
     store, identifier, intent = job
     store.update(identifier, kind='worker', status='ready', rental_state='none', workers=4)
     intent.pop('accepted_at')
     intent.update(bundle_bytes=100)
     write_json(store.directory(identifier) / 'intent.json', intent)
     monkeypatch.setattr(vast_jobs, 'services_available', lambda: True)
-    monkeypatch.setattr('vast_worker_capabilities.supports', lambda *args: supported)
+    monkeypatch.setattr('backend.vast.vast_worker_capabilities.supports', lambda *args: supported)
     monkeypatch.setattr('backend.vast.vast_image.require_public_image', lambda image: None)
     monkeypatch.setattr(vast_jobs, 'VastCredentialStore', lambda root: SimpleNamespace(
         secrets=lambda: {'generation': 1, 'api_key': 'isolated-placeholder'}))
@@ -1176,7 +1176,7 @@ def test_host_identity_is_bound_to_rental(monkeypatch, matching):
 def test_slow_image_loading_does_not_consume_worker_setup_timeout(job, monkeypatch):
     """Setup receives its own timer after running, without changing the paid deadline."""
     from types import SimpleNamespace
-    import vast_job_runner as runner
+    from backend.vast import vast_job_runner as runner
     from backend.vast import vast_provisioning_log
     store, identifier, intent = job
     intent['deadline'] = 5000
@@ -1208,7 +1208,7 @@ def test_slow_image_loading_does_not_consume_worker_setup_timeout(job, monkeypat
 
 def test_worker_setup_timeout_still_applies_after_running(job, monkeypatch):
     """A stalled SSH/upload setup remains bounded once the container is running."""
-    import vast_job_runner as runner
+    from backend.vast import vast_job_runner as runner
     store, identifier, _ = job
     store.update(identifier, setup_started_at=1000)
     monkeypatch.setattr(runner.time, 'time', lambda: 1901)
@@ -1337,7 +1337,7 @@ def test_worker_snapshot_round_trip(job, monkeypatch):
 
 def test_resume_existing_supervisor_does_not_launch_duplicate(job, monkeypatch):
     """An active systemd unit is reused on recovery requests."""
-    import vast_jobs
+    from backend.vast import vast_jobs
     from types import SimpleNamespace
     store, identifier, _ = job
     calls = []
@@ -1562,10 +1562,10 @@ def test_pareto_only_live_snapshot_is_published(job):
 @pytest.mark.parametrize('final', [False, True])
 def test_symlinked_data_root_supports_automatic_publication(job, tmp_path, final):
     """Automatic Snapshot/import/observe and Finalize accept a linked data/vast root."""
-    from file_lock import advisory_file_lock
+    from backend.core.file_lock import advisory_file_lock
     from backend.vast.vast_snapshot import snapshot
     from backend.vast.vast_convergence import observe
-    from vast_job_runner import finalize_collected_results
+    from backend.vast.vast_job_runner import finalize_collected_results
     store, identifier, _ = job
     alias = tmp_path / 'data'
     alias.symlink_to(store.root.parent, target_is_directory=True)
@@ -1589,7 +1589,7 @@ def test_archive_conflict_after_interrupted_collect_is_retryable(job, monkeypatc
     import subprocess
     import sys
     from types import SimpleNamespace
-    import vast_job_runner as runner
+    from backend.vast import vast_job_runner as runner
     from backend.vast.vast_transfer import WorkerConnection
     from backend.vast.vast_snapshot import work_boundary
     store, identifier, _ = job
@@ -1653,7 +1653,7 @@ def test_archive_conflict_after_interrupted_collect_is_retryable(job, monkeypatc
 @pytest.mark.parametrize('exit_code,expected', [(0, 'completed'), (-2, 'completed'), (1, 'cancelled')])
 def test_convergence_completion_keeps_final_results_and_reason(job, monkeypatch, exit_code, expected):
     """Only a successful graceful stop is labeled as convergence completion."""
-    import vast_job_runner as runner
+    from backend.vast import vast_job_runner as runner
     store, identifier, _ = job
     finished = store.directory(identifier) / 'final-results'
     finished.mkdir()
@@ -1671,7 +1671,7 @@ def test_convergence_completion_keeps_final_results_and_reason(job, monkeypatch,
 def test_optimizer_start_time_reads_worker_record(value, valid):
     """Elapsed uses the actual optimizer start, not rental or reconnection time."""
     from types import SimpleNamespace
-    from vast_job_runner import optimizer_started_at
+    from backend.vast.vast_job_runner import optimizer_started_at
     calls = []
     def command(cmd, **kwargs):
         """Return an isolated bounded start record."""
@@ -1711,7 +1711,7 @@ def test_native_import_retains_distributed_validation_windows(job):
 @pytest.mark.parametrize('owner_state', ['alive', 'dead', 'reused', 'unknown'])
 def test_interrupted_preparation_recovery(job, monkeypatch, owner_state):
     """Only exited owners or reused PIDs unlock retry; live preparation stays intact."""
-    import vast_jobs
+    from backend.vast import vast_jobs
     store, identifier, _ = job
     store.update(identifier, status='preparing', preparation_owner={'pid': 123, 'created_at': 10})
 
@@ -1855,7 +1855,7 @@ def test_ambiguous_creation_absence_recovers_without_manual_cleanup(job):
 @pytest.mark.parametrize('specific', [False, True])
 def test_failed_optimizer_exit_is_not_result_import_failure(tmp_path, monkeypatch, specific):
     """An upstream execution failure needs no nonexistent-result import retry."""
-    import vast_job_runner as runner
+    from backend.vast import vast_job_runner as runner
     store = JobStore(tmp_path / 'vast')
     state = store.create_preparation('failure', 20_000, 4, False)
     identifier = state['id']
@@ -1875,7 +1875,7 @@ def test_failed_optimizer_exit_is_not_result_import_failure(tmp_path, monkeypatc
 
 def test_failed_optimizer_preserves_importable_partial_results(tmp_path, monkeypatch):
     """A nonzero exit does not discard collected evaluations that can still import."""
-    import vast_job_runner as runner
+    from backend.vast import vast_job_runner as runner
     from backend.vast import vast_convergence
     store = JobStore(tmp_path / 'vast')
     identifier = store.create_preparation('partial_failure', 20_000, 4, False)['id']
@@ -1892,7 +1892,7 @@ def test_failed_optimizer_preserves_importable_partial_results(tmp_path, monkeyp
 
 def test_gpu_constraint_safety_failure_explains_completion_boundary(tmp_path):
     """Surface the native safety cause without exposing arbitrary optimizer-log content."""
-    import vast_job_runner as runner
+    from backend.vast import vast_job_runner as runner
     store = JobStore(tmp_path / 'vast')
     identifier = store.create_preparation('completion_failure', 20_000, 4, False)['id']
     final = ensure_private_directory(store.directory(identifier) / 'final-results')
@@ -1913,7 +1913,7 @@ def test_guard_defers_destroy_while_collection_outstanding(job, monkeypatch):
     store.update(identifier, status='collecting', rental_state='active', instance_id=123,
                  uploaded=True, final_collection_at=1999.0, provider_seen_at=1990.0)
     client = Provider([{'id': 123, 'label': intent['label']}])
-    monkeypatch.setattr('vast_job_runner.owned_instance',
+    monkeypatch.setattr('backend.vast.vast_job_runner.owned_instance',
                         lambda _client, _intent, *, fresh=False, expected_id=None: {'id': 123, 'label': intent['label']})
     assert not guard_step(store, identifier, client, intent, '', now=2001)
     assert client.calls == []
@@ -1922,13 +1922,13 @@ def test_guard_defers_destroy_while_collection_outstanding(job, monkeypatch):
 
 def test_guard_destroys_after_collection_grace_timeout(job, monkeypatch):
     """A hung collection cannot leak the rental beyond its bounded allowance."""
-    from vast_job_runner import COLLECT_TEARDOWN_GRACE_SECONDS
+    from backend.vast.vast_job_runner import COLLECT_TEARDOWN_GRACE_SECONDS
     store, identifier, intent = job
     store.update(identifier, status='collecting', rental_state='active', instance_id=123,
                  uploaded=True, final_collection_at=2001.0 - COLLECT_TEARDOWN_GRACE_SECONDS - 10,
                  provider_seen_at=1990.0, destroy_requested_at=2001.0)
     client = Provider([{'id': 123, 'label': intent['label']}])
-    monkeypatch.setattr('vast_job_runner.owned_instance',
+    monkeypatch.setattr('backend.vast.vast_job_runner.owned_instance',
                         lambda _client, _intent, *, fresh=False, expected_id=None: {'id': 123, 'label': intent['label']})
     assert not guard_step(store, identifier, client, intent, '', now=2001)
     assert store.read(identifier)['rental_state'] == 'destroy_pending'
@@ -1969,7 +1969,7 @@ def test_guard_defers_worker_destroy_while_bound_job_collecting(job, monkeypatch
     intent = _publish_worker_with_job(store, worker_id, job_id, job_status='collecting',
                                       final_collection_at=1999.0)
     client = Provider([{'id': 123, 'label': intent['label']}])
-    monkeypatch.setattr('vast_job_runner.owned_instance',
+    monkeypatch.setattr('backend.vast.vast_job_runner.owned_instance',
                         lambda _client, _intent, *, fresh=False, expected_id=None: {'id': 123, 'label': intent['label']})
     assert not guard_step(store, worker_id, client, intent, '', now=2001)
     assert client.calls == []
@@ -1984,7 +1984,7 @@ def test_guard_destroys_worker_after_bound_job_collected(job, monkeypatch):
                                       final_collected=True)
     store.update(worker_id, destroy_requested_at=2001.0)
     client = Provider([{'id': 123, 'label': intent['label']}])
-    monkeypatch.setattr('vast_job_runner.owned_instance',
+    monkeypatch.setattr('backend.vast.vast_job_runner.owned_instance',
                         lambda _client, _intent, *, fresh=False, expected_id=None: {'id': 123, 'label': intent['label']})
     assert not guard_step(store, worker_id, client, intent, '', now=2001)
     assert store.read(worker_id)['rental_state'] == 'destroy_pending'
@@ -1993,14 +1993,14 @@ def test_guard_destroys_worker_after_bound_job_collected(job, monkeypatch):
 
 def test_guard_destroys_worker_after_bound_collection_grace_timeout(job, monkeypatch):
     """A hung bound collection cannot leak the lease beyond its bounded allowance."""
-    from vast_job_runner import COLLECT_TEARDOWN_GRACE_SECONDS
+    from backend.vast.vast_job_runner import COLLECT_TEARDOWN_GRACE_SECONDS
     store, _, _ = job
     worker_id, job_id = 'b' * 32, 'c' * 32
     intent = _publish_worker_with_job(store, worker_id, job_id, job_status='collecting',
                                       final_collection_at=2001.0 - COLLECT_TEARDOWN_GRACE_SECONDS - 10)
     store.update(worker_id, destroy_requested_at=2001.0)
     client = Provider([{'id': 123, 'label': intent['label']}])
-    monkeypatch.setattr('vast_job_runner.owned_instance',
+    monkeypatch.setattr('backend.vast.vast_job_runner.owned_instance',
                         lambda _client, _intent, *, fresh=False, expected_id=None: {'id': 123, 'label': intent['label']})
     assert not guard_step(store, worker_id, client, intent, '', now=2001)
     assert store.read(worker_id)['rental_state'] == 'destroy_pending'
@@ -2014,7 +2014,7 @@ def test_guard_defers_worker_destroy_for_cancelled_job_without_collection(job, m
     intent = _publish_worker_with_job(store, worker_id, job_id, job_status='cancelled',
                                       final_collection_at=1999.0, stop_rpc_at=1999.0)
     client = Provider([{'id': 123, 'label': intent['label']}])
-    monkeypatch.setattr('vast_job_runner.owned_instance',
+    monkeypatch.setattr('backend.vast.vast_job_runner.owned_instance',
                         lambda _client, _intent, *, fresh=False, expected_id=None: {'id': 123, 'label': intent['label']})
     assert not guard_step(store, worker_id, client, intent, '', now=2001)
     assert client.calls == []
@@ -2024,7 +2024,7 @@ def test_guard_defers_worker_destroy_for_cancelled_job_without_collection(job, m
 @pytest.mark.parametrize('bound_worker', [False, True])
 def test_collection_without_stop_anchor_has_persisted_teardown_limit(job, monkeypatch, bound_worker):
     """Normal collecting state cannot postpone teardown forever after supervisor failure."""
-    from vast_job_runner import COLLECT_TEARDOWN_GRACE_SECONDS
+    from backend.vast.vast_job_runner import COLLECT_TEARDOWN_GRACE_SECONDS
     store, identifier, intent = job
     collected_id = identifier
     if bound_worker:
@@ -2033,7 +2033,7 @@ def test_collection_without_stop_anchor_has_persisted_teardown_limit(job, monkey
     else:
         store.update(identifier, status='collecting', rental_state='active', instance_id=123)
     client = Provider([{'id': 123, 'label': intent['label']}])
-    monkeypatch.setattr('vast_job_runner.owned_instance',
+    monkeypatch.setattr('backend.vast.vast_job_runner.owned_instance',
                         lambda *args, **kwargs: {'id': 123, 'label': intent['label']})
     assert not guard_step(store, identifier, client, intent, '', now=2001)
     assert store.read(collected_id)['collection_teardown_started_at'] == 2001
@@ -2052,7 +2052,7 @@ def test_collection_without_stop_anchor_has_persisted_teardown_limit(job, monkey
                                           ('rental_deadline', 'rental_deadline')])
 def test_stop_rpc_preserves_automatic_cause_through_final_collection(job, monkeypatch, runtime, reason, expected):
     """A detector's Stop must retain its cause without relabeling an explicit manual Stop."""
-    import vast_job_runner as runner
+    from backend.vast import vast_job_runner as runner
     store, identifier, intent = job
     monkeypatch.setattr(runner.time, 'time', lambda: 1000.0)
     monkeypatch.setattr(runner, 'import_results', lambda *args, **kwargs: {'result_path': 'mock-results'})
@@ -2082,7 +2082,7 @@ def test_stop_rpc_preserves_automatic_cause_through_final_collection(job, monkey
 
 def test_failed_stop_rpc_is_retried_before_any_result_publication(job, monkeypatch):
     """A lost Stop never frees a live GPU; retry intent and confirmation survive restart."""
-    import vast_job_runner as runner
+    from backend.vast import vast_job_runner as runner
     store, identifier, intent = job
     clock = [1000.0]
     monkeypatch.setattr(runner.time, 'time', lambda: clock[0])
@@ -2123,7 +2123,7 @@ def test_failed_stop_rpc_is_retried_before_any_result_publication(job, monkeypat
 @pytest.mark.parametrize('failure', [VastError('Invalid worker identity', 422), RuntimeError('programming failure')])
 def test_permanent_stop_failure_is_not_silently_retried(job, failure, monkeypatch):
     """Only transient transport/provider failures retain the automatic Stop retry."""
-    import vast_job_runner as runner
+    from backend.vast import vast_job_runner as runner
     monkeypatch.setattr(runner.time, 'time', lambda: 1000)
     store, identifier, intent = job
     class Connection:
@@ -2139,7 +2139,7 @@ def test_permanent_stop_failure_is_not_silently_retried(job, failure, monkeypatc
 
 def test_stop_retry_window_expires_across_restart_without_releasing_gpu(job, monkeypatch):
     """An unreachable Stop becomes explicit uncertainty, never a reusable terminal job."""
-    import vast_job_runner as runner
+    from backend.vast import vast_job_runner as runner
     store, identifier, intent = job
     clock = [1000.0]
     monkeypatch.setattr(runner.time, 'time', lambda: clock[0])
@@ -2187,7 +2187,7 @@ def test_stop_retry_window_expires_across_restart_without_releasing_gpu(job, mon
 
 def test_acknowledged_stop_does_not_free_gpu_without_process_exit(job, monkeypatch):
     """An RPC acknowledgement is insufficient to publish partial results as finished."""
-    import vast_job_runner as runner
+    from backend.vast import vast_job_runner as runner
     store, identifier, intent = job
     clock = [1000.0]
     monkeypatch.setattr(runner.time, 'time', lambda: clock[0])
@@ -2219,7 +2219,7 @@ def test_acknowledged_stop_does_not_free_gpu_without_process_exit(job, monkeypat
 
 def test_stop_window_starts_before_any_network_operation(job, monkeypatch):
     """SSH bootstrap failure and supervisor restart cannot renew the user Stop window."""
-    import vast_job_runner as runner
+    from backend.vast import vast_job_runner as runner
     store, identifier, intent = job
     clock = [1000.0]
     monkeypatch.setattr(runner.time, 'time', lambda: clock[0])
@@ -2233,7 +2233,7 @@ def test_stop_window_starts_before_any_network_operation(job, monkeypatch):
 
 def test_acknowledged_legacy_uncertainty_gets_process_pending_state(job):
     """Persisted 3661 states distinguish acknowledged delivery after upgrading."""
-    import vast_job_runner as runner
+    from backend.vast import vast_job_runner as runner
     store, identifier, intent = job
     store.update(identifier, stop_rpc_confirmed=True, stop_unconfirmed=True,
                  status='collecting', stop_rpc_at=1000)
@@ -2244,7 +2244,7 @@ def test_acknowledged_legacy_uncertainty_gets_process_pending_state(job):
 
 def test_partial_stop_transfer_resumes_only_within_original_window(job, monkeypatch):
     """Restart retries may use remaining partial-transfer time, never a new allowance."""
-    import vast_job_runner as runner
+    from backend.vast import vast_job_runner as runner
     store, identifier, intent = job
     clock, windows = [1000.0], []
     monkeypatch.setattr(runner.time, 'time', lambda: clock[0])
@@ -2267,7 +2267,7 @@ def test_partial_stop_transfer_resumes_only_within_original_window(job, monkeypa
 
 def test_pb9_suite_error_uses_native_diagnostic(tmp_path):
     """Report the failed PB9 list without exposing arbitrary worker log text."""
-    from vast_job_runner import _optimizer_execution_outcome
+    from backend.vast.vast_job_runner import _optimizer_execution_outcome
     store = JobStore(tmp_path/'vast')
     row = store.create_preparation('native', 512, 4, False, runtime='pb9')
     final = ensure_private_directory(store.directory(row['id'])/'final-results')
@@ -2281,7 +2281,7 @@ def test_pb9_suite_error_uses_native_diagnostic(tmp_path):
 def test_incompatible_gpu_never_creates_rental(job, monkeypatch, cap):
     """Reject incompatible offers at admission and before any unsent provider request."""
     store, identifier, intent = job
-    monkeypatch.setattr("vast_jobs.services_available", lambda: True)
+    monkeypatch.setattr("backend.vast.vast_jobs.services_available", lambda: True)
     offer = intent["offer"]
     offer.update(price_hour_usd=.1, compute_cap=cap)
     if cap is None:

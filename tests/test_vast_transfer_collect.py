@@ -21,7 +21,7 @@ from backend.vast.vast_provider import VastError
 @pytest.mark.parametrize('valid', [False, True])
 def test_calibration_start_transfers_only_valid_supported_plans(monkeypatch, protocol, valid):
     """Exercise real start dispatch for fixed and configurable calibration plans."""
-    from vast_calibration import configurable_calibration_plan
+    from backend.vast.vast_calibration import configurable_calibration_plan
     plan = configurable_calibration_plan(4096, 4096, 8192, .10, 300, 600,
                                          protocol=5 if protocol == 5 else 4)
     if protocol == 3:
@@ -137,10 +137,10 @@ def test_manual_snapshot_volume_preserves_final_transfer_reserve(tmp_path, monke
 @pytest.mark.parametrize('interruption', ['deadline', 'shutdown'])
 def test_manual_transfer_state_wait_obeys_budget_and_shutdown(tmp_path, monkeypatch, phase, interruption):
     """Neither transport metadata write may strand a manual owner on .state-lock."""
-    from file_lock import advisory_file_lock
-    from vast_jobs import JobStore, write_json
+    from backend.core.file_lock import advisory_file_lock
+    from backend.vast.vast_jobs import JobStore, write_json
     from backend.vast.vast_snapshot import work_boundary
-    import vast_collect
+    from backend.vast import vast_collect
     identifier = 'a' * 32
     directory = tmp_path / 'cloud/jobs' / identifier
     directory.mkdir(parents=True)
@@ -258,7 +258,7 @@ def test_partial_snapshot_skips_existing_pareto_files(tmp_path, monkeypatch):
 def test_native_final_snapshot_roundtrips_launch_and_session_metadata(tmp_path, monkeypatch):
     """The actual worker archive passes the shared importer with native provenance intact."""
     from setup.vast_gpu_benchmark import cloud_worker
-    from pb9_optimize_options import OPTIONS_FILENAME
+    from backend.pb9.pb9_optimize_options import OPTIONS_FILENAME
     monkeypatch.setattr(cloud_worker, 'ROOT', tmp_path)
     monkeypatch.setenv('PBGUI_WORKER_RUNTIME', 'pb9')
     folder = tmp_path/'input'; folder.mkdir()
@@ -282,7 +282,7 @@ def test_native_final_snapshot_roundtrips_launch_and_session_metadata(tmp_path, 
 def test_partial_collect_sends_skip_request_and_merges(tmp_path, monkeypatch):
     """Partial collection skips already-verified Pareto files and merges the delta."""
     from backend.vast.vast_snapshot import work_boundary
-    monkeypatch.setattr('vast_worker_capabilities.supports', lambda image, feature: True)
+    monkeypatch.setattr('backend.vast.vast_worker_capabilities.supports', lambda image, feature: True)
     identifier = 'a' * 32
     state = {'downloaded_bytes': 0}
     connection = object.__new__(vast_transfer.WorkerConnection)

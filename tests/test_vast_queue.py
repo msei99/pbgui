@@ -6,10 +6,10 @@ from pathlib import Path
 
 import pytest
 
-from secure_files import ensure_private_directory
-from vast_jobs import JobStore, write_json, IMAGE, REVISION
-from vast_queue import CloudQueue, worker_step
-from vast_job_runner import rental_payload
+from backend.core.secure_files import ensure_private_directory
+from backend.vast.vast_jobs import JobStore, write_json, IMAGE, REVISION
+from backend.vast.vast_queue import CloudQueue, worker_step
+from backend.vast.vast_job_runner import rental_payload
 from setup.vast_gpu_benchmark import cloud_worker
 from vast_direction_fixtures import direction_config
 from vast_integrity_fixtures import freeze_test_proof
@@ -57,7 +57,7 @@ def test_single_optimizer_approval_never_claims_other_jobs_and_replays_once(queu
     """An approved normal cloud run owns one worker, frozen stop policy and cleanup."""
     from api.vast import RentalPreferences
     from backend.vast.vast_credentials import VastCredentialStore
-    from vast_queue import single_job_worker_id
+    from backend.vast.vast_queue import single_job_worker_id
     queue, previous_worker = queue
     store = queue.store
     store.update(previous_worker, rental_state='deletion_verified', status='completed')
@@ -73,7 +73,7 @@ def test_single_optimizer_approval_never_claims_other_jobs_and_replays_once(queu
              'queue_pause_generation': 0}
     calls = []
     monkeypatch.setattr(VastCredentialStore, 'metadata', lambda self: {'generation': 1})
-    monkeypatch.setattr('vast_queue.preflight_local_metadata', lambda *args, **kwargs: None)
+    monkeypatch.setattr('backend.vast.vast_queue.preflight_local_metadata', lambda *args, **kwargs: None)
 
     def start(identifier, offer, hours, budget):
         """Stand in for paid rental creation while retaining real durable state."""
@@ -182,7 +182,7 @@ def test_new_pause_during_single_job_preflight_cancels_rental(queue, monkeypatch
              'convergence': dict(DEFAULTS), 'settings': settings, 'credential_generation': 1,
              'queue_pause_generation': 0}
     monkeypatch.setattr(VastCredentialStore, 'metadata', lambda self: {'generation': 1})
-    monkeypatch.setattr('vast_queue.preflight_local_metadata', lambda *args, **kwargs: queue.action('pause'))
+    monkeypatch.setattr('backend.vast.vast_queue.preflight_local_metadata', lambda *args, **kwargs: queue.action('pause'))
     monkeypatch.setattr(queue.store, 'start', lambda *args: pytest.fail('New pause must prevent renting'))
     with pytest.raises(VastError, match='paused or ended after review'):
         queue.start({'id': 123, 'machine_id': 456}, 1, 1, 0, job_authorization=scope)
@@ -194,7 +194,7 @@ def test_unpaid_single_job_reservation_cannot_reclaim_reassigned_input(queue, mo
     from backend.optimize.optimize_convergence import DEFAULTS
     from backend.vast.vast_credentials import VastCredentialStore
     from backend.vast.vast_provider import VastError
-    from vast_queue import single_job_worker_id
+    from backend.vast.vast_queue import single_job_worker_id
     queue, previous_worker = queue
     queue.store.update(previous_worker, rental_state='deletion_verified', status='completed')
     settings = RentalPreferences().model_dump()
@@ -251,8 +251,8 @@ def test_rental_end_and_recover_both_orders(queue, tmp_path, monkeypatch, order)
     import msgpack
     from contextlib import contextmanager
     from concurrent.futures import ThreadPoolExecutor
-    import vast_job_runner as runner
-    import vast_queue
+    from backend.vast import vast_job_runner as runner
+    from backend.vast import vast_queue
     queue, worker = queue
     store, identifier = queue.store, 'b'*32
     store.update(worker, rental_state='deletion_verified')
@@ -314,7 +314,7 @@ def test_rental_end_and_recover_both_orders(queue, tmp_path, monkeypatch, order)
 
 def test_reserved_rental_profile_can_change_only_before_first_job(queue):
     """The shared manual rental stores one editable profile until queue start."""
-    from vast_jobs import VastError
+    from backend.vast.vast_jobs import VastError
     queue, worker = queue
     queue.store.update(worker, awaiting_queue_start=True)
     selected = {'population_size': 6656, 'batch_size': 6656,
@@ -332,7 +332,7 @@ def test_reserved_rental_profile_can_change_only_before_first_job(queue):
 
 def test_reserved_rental_job_profiles_are_bounded_and_target_waiting_jobs(queue):
     """Manual rental choices persist per job and reject unknown or stale IDs."""
-    from vast_jobs import VastError
+    from backend.vast.vast_jobs import VastError
     queue, worker = queue
     queue.store.update(worker, awaiting_queue_start=True)
     first = 'b' * 32
@@ -561,7 +561,7 @@ def test_config_queue_honors_cloud_target_without_local_cuda(tmp_path, monkeypat
     from contextlib import nullcontext
     from types import SimpleNamespace
     from api import optimize_v8
-    import vast_jobs
+    from backend.vast import vast_jobs
     config = {'pbgui':{'execution':'vast'},'optimize':{'iters':512,'n_cpus':4}}
     path = tmp_path/'config.json'; path.write_text(json.dumps(config))
     monkeypatch.setattr(optimize_v8,'_config_lock',nullcontext)
@@ -583,12 +583,12 @@ def test_config_queue_honors_cloud_target_without_local_cuda(tmp_path, monkeypat
 
 def test_private_image_blocks_before_any_provider_call(queue, monkeypatch):
     """Image publication failures never cause a paid instance request."""
-    import vast_jobs
+    from backend.vast import vast_jobs
     from backend.vast import vast_image
     from backend.vast.vast_provider import VastError
     queue, worker = queue
     queue.store.update(worker,rental_state='deletion_verified')
-    monkeypatch.setattr('vast_queue.preflight_local_metadata', lambda *args: None)
+    monkeypatch.setattr('backend.vast.vast_queue.preflight_local_metadata', lambda *args: None)
     monkeypatch.setattr(vast_jobs,'services_available',lambda:True)
     def unavailable(*args):
         """Simulate an inaccessible public manifest."""
@@ -617,11 +617,11 @@ def test_recover_claim_after_controller_crash(queue):
 def test_repeated_start_reuses_authorization_and_reserves_remaining_budget(queue, monkeypatch):
     """One queue start creates one pair of supervisors and keeps spare transfer budget."""
     from types import SimpleNamespace
-    import vast_jobs
+    from backend.vast import vast_jobs
     from backend.vast import vast_image
     queue, previous = queue
     queue.store.update(previous, rental_state='deletion_verified')
-    monkeypatch.setattr('vast_queue.preflight_local_metadata', lambda *args: None)
+    monkeypatch.setattr('backend.vast.vast_queue.preflight_local_metadata', lambda *args: None)
     monkeypatch.setattr(vast_jobs, 'services_available', lambda: True)
     monkeypatch.setattr(vast_image, 'require_public_image', lambda image: None)
     monkeypatch.setattr(vast_jobs, 'VastCredentialStore', lambda root: SimpleNamespace(secrets=lambda:{'api_key':'fake','generation':1}))
@@ -814,7 +814,7 @@ def test_purge_keeps_queue_readable_and_unlocked_during_snapshot_cleanup(queue, 
             raise OSError('Simulated cleanup failure')
         original_rmtree(directory)
 
-    monkeypatch.setattr('vast_queue.shutil.rmtree', slow_cleanup)
+    monkeypatch.setattr('backend.vast.vast_queue.shutil.rmtree', slow_cleanup)
     with ThreadPoolExecutor(max_workers=2) as executor:
         deletion = executor.submit(queue.purge_job_histories, ['b' * 32, 'c' * 32])
         try:
@@ -828,7 +828,7 @@ def test_purge_keeps_queue_readable_and_unlocked_during_snapshot_cleanup(queue, 
         if cleanup_fails:
             with pytest.raises(VastError, match='could not be removed completely'):
                 deletion.result(timeout=5)
-            monkeypatch.setattr('vast_queue.shutil.rmtree', original_rmtree)
+            monkeypatch.setattr('backend.vast.vast_queue.shutil.rmtree', original_rmtree)
             assert queue.recover_staged_deletions() == (2, [])
             assert not list((queue.root / 'jobs').glob('.*.delete-*'))
         else:
@@ -854,7 +854,7 @@ def test_remove_claimed_job_is_rejected(queue):
 def test_waiting_job_with_ended_lease_can_only_be_purged_after_verified_release(queue, change):
     """Closed old leases cannot strand queue history or weaken active-rental protection."""
     from backend.vast.vast_provider import VastError
-    from vast_queue import can_remove_job
+    from backend.vast.vast_queue import can_remove_job
     queue, worker = queue
     identifier = 'b' * 32
     queue.store.update(worker, status='completed', rental_state='deletion_verified', active_job=None)
@@ -908,8 +908,8 @@ def test_native_dispatch_uses_candidate_defaults_and_preserves_explicit_job_sett
     queue.store.update(worker, runtime='pb9')
     for identifier in ['b' * 32, 'c' * 32]:
         queue.store.update(identifier, runtime='pb9')
-    monkeypatch.setattr('vast_queue.preflight_gpu_snapshots', lambda store, candidates: candidates)
-    monkeypatch.setattr('vast_queue.worker_compatible_jobs', lambda store, candidates, **kwargs: candidates)
+    monkeypatch.setattr('backend.vast.vast_queue.preflight_gpu_snapshots', lambda store, candidates: candidates)
+    monkeypatch.setattr('backend.vast.vast_queue.worker_compatible_jobs', lambda store, candidates, **kwargs: candidates)
     queue.update(gpu_preferences={**DEFAULTS, 'convergence_enabled': True})
     if explicit is not None:
         write_json(queue.store.directory('b' * 32) / 'intent.json', {
@@ -990,8 +990,8 @@ def test_manual_rental_can_end_and_cannot_outlive_deadline(queue, stop, now):
 def test_missing_local_metadata_blocks_rental_before_worker_creation(preparation, tmp_path, monkeypatch, expired_bundle):
     """Genuinely admitted input still cannot rent with missing or expired metadata."""
     from backend.vast import vast_market_cache
-    import vast_queue
-    from vast_ohlcv_integrity import require_manifest_proof
+    from backend.vast import vast_queue
+    from backend.vast.vast_ohlcv_integrity import require_manifest_proof
     from backend.vast.vast_provider import VastError
 
     p = preparation
@@ -1111,7 +1111,7 @@ def test_deleted_worker_keeps_collected_results_recoverable(queue):
 
 def test_guard_closes_missing_shared_rental_without_worker_controller(queue):
     """The guard alone releases a lost shared lease and finishes its claimed job."""
-    from vast_job_runner import guard_step
+    from backend.vast.vast_job_runner import guard_step
     queue, worker = queue
     claimed = worker_step(queue, worker, now=100)
     queue.store.update(worker, instance_id=123)
@@ -1140,14 +1140,14 @@ def test_guard_closes_missing_shared_rental_without_worker_controller(queue):
 def test_second_manual_rental_preserves_running_worker_and_waits_for_start(queue, monkeypatch):
     """Another selected GPU can be rented without pausing or claiming running work."""
     from types import SimpleNamespace
-    import vast_jobs
+    from backend.vast import vast_jobs
     from backend.vast import vast_image
 
     queue, original = queue
     queue.store.update(original, offer_id=10, active_job='b' * 32)
     queue.store.update('b' * 32, status='running', lease_id=original)
     from contextlib import contextmanager
-    import vast_queue
+    from backend.vast import vast_queue
     real_lock = vast_queue.advisory_file_lock
     queue_lock_held = [False]
     preflight_calls = []

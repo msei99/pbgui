@@ -5,7 +5,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 import threading
 
-import Database as database_module
+from backend.database import Database as database_module
 
 
 def test_order_fetch_failure_aborts_before_database_mutation(monkeypatch, tmp_path) -> None:

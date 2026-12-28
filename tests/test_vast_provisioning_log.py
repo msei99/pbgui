@@ -7,7 +7,7 @@ from backend.vast import vast_provisioning_log as logs
 
 def test_manifest_weighted_progress_preserves_rolling_tail():
     """Large completed layers outweigh tiny ones; rolling logs preserve completion."""
-    from vast_image_layers import IMAGE_LAYERS
+    from backend.vast.vast_image_layers import IMAGE_LAYERS
     image, sizes = next(iter(IMAGE_LAYERS.items()))
     large = max(sizes, key=sizes.get)
     small = min(sizes, key=sizes.get)
@@ -26,7 +26,7 @@ def test_manifest_weighted_progress_preserves_rolling_tail():
 
 def test_manifest_complete_download_is_not_ready():
     """All compressed bytes can be available while layers still need extraction."""
-    from vast_image_layers import IMAGE_LAYERS
+    from backend.vast.vast_image_layers import IMAGE_LAYERS
     image, sizes = next(iter(IMAGE_LAYERS.items()))
     text = '\n'.join(f'{key}: Download complete' for key in sizes)
     progress = logs.image_layer_progress(text, image=image)

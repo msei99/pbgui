@@ -14,11 +14,11 @@ from pathlib import Path
 
 import pytest
 
-import Database as database_mod
+from backend.database import Database as database_mod
 from PBData import PBData
 from api import db_tools
 from master import async_pool as async_pool_mod
-import task_worker
+from backend.services import task_worker
 from test_sqlite_security import QUOTED_SCHEMA_CHANGES
 
 

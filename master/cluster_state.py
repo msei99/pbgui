@@ -22,7 +22,7 @@ from pathlib import Path
 from backend.core.verified_file_cache import FileDigestCache, VerificationCache, file_set_identity
 from typing import Any, Callable, Iterable
 
-from cluster_credentials import (
+from backend.cluster.cluster_credentials import (
     activate_prepared_node_key_rotation,
     ClusterCredentialError,
     ensure_node_key_material,
@@ -30,7 +30,7 @@ from cluster_credentials import (
     sign_operation,
     verify_operation,
 )
-from file_lock import advisory_file_lock
+from backend.core.file_lock import advisory_file_lock
 
 SERVICE = "ClusterState"
 

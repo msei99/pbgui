@@ -26,7 +26,7 @@ class FakeUsers:
 
 def test_vps_agent_samples_only_running_wallet_once(monkeypatch):
     """Two local bots sharing a wallet generate one Hyperliquid info request."""
-    import User
+    from backend.credentials import User
 
     snapshot = {"generated_at": monitor_agent.time.time(),
                 "v7": [{"name": "bot_a", "user": "hl_one", "running": True}],
@@ -68,7 +68,7 @@ def test_vps_agent_samples_only_running_wallet_once(monkeypatch):
 @pytest.mark.parametrize("runtime", ["8", "9"])
 def test_vps_agent_uses_pb8_projection_without_pb7(monkeypatch, tmp_path, runtime):
     """A PB8-only VPS resolves running wallets from its projected API keys."""
-    import User
+    from backend.credentials import User
 
     class Pb8OnlyUsers:
         """Model an empty PB7 account file and a populated PB8 projection."""

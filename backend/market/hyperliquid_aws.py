@@ -11,7 +11,7 @@ from threading import Lock
 
 from backend.market.hyperliquid_api import resolve_hyperliquid_coin_name
 from backend.market.market_data import normalize_market_data_coin_dir
-from logging_helpers import human_log as _log
+from backend.core.logging_helpers import human_log as _log
 
 SERVICE = "HyperliquidAWS"
 

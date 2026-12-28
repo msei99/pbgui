@@ -917,7 +917,7 @@ def test_live_unsubscribe_awaits_watcher_cleanup() -> None:
 def test_live_watcher_without_ws_client_uses_db_polling(monkeypatch) -> None:
     """Unsupported private WebSockets must retain live updates through DB polling."""
     from api import live
-    from Exchange import Exchange
+    from backend.market.Exchange import Exchange
 
     async def scenario() -> None:
         polled = []
@@ -937,7 +937,7 @@ def test_live_watcher_without_ws_client_uses_db_polling(monkeypatch) -> None:
 def test_live_status_reports_value_free_resource_counts(monkeypatch) -> None:
     """The authenticated diagnostic reports counts without user or credential values."""
     from api import live
-    from Exchange import Exchange
+    from backend.market.Exchange import Exchange
     from api.auth import SessionToken
 
     async def scenario() -> None:
@@ -1159,7 +1159,7 @@ def test_api_watchdog_reaps_only_ended_coindata_children(monkeypatch, tmp_path, 
     """Existing API maintenance reaps an externally ended synthetic child before early exits."""
     import os
     import signal
-    import pbcoindata_process
+    from backend.services import pbcoindata_process
     from backend.services import task_queue
     from backend.services import task_worker_ownership
 
@@ -1208,7 +1208,7 @@ def test_lifespan_startup_failure_still_runs_all_shutdown_hooks(monkeypatch, tmp
     import api.vps
     import master.async_logs
     import master.async_monitor
-    import pbcoindata_process
+    from backend.services import pbcoindata_process
 
     calls: list[str] = []
     monkeypatch.setattr(pbcoindata_process, "reap_children", lambda: calls.append("coindata-reap"))

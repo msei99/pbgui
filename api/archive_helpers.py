@@ -20,8 +20,8 @@ from pathlib import Path
 from typing import Any, Callable, Iterator
 from urllib.parse import quote
 
-from file_lock import advisory_file_lock
-from secure_files import read_regular_file_nofollow
+from backend.core.file_lock import advisory_file_lock
+from backend.core.secure_files import read_regular_file_nofollow
 from backend.pb9.pb9_result_records import result_config_view
 
 

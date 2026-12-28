@@ -6,10 +6,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from vast_jobs import write_json
+from backend.vast.vast_jobs import write_json
 from backend.vast.vast_deadline import effective_intent
 from backend.vast.vast_provider import VastError
-from vast_queue import CloudQueue, worker_step
+from backend.vast.vast_queue import CloudQueue, worker_step
 from backend.vast.vast_single_job import dispatch_authorized, submit_authorized
 from backend.vast.vast_job_handover import advance
 from test_vast_approved_queue import approved_queue, approval
@@ -102,8 +102,8 @@ def test_dispatch_prefers_completed_gpu_even_with_an_unused_rental_slot(handover
 def test_handover_claim_during_offer_search_prevents_a_duplicate_rental(handover, monkeypatch):
     """The final native start rechecks reservations after a slower fresh-offer lookup."""
     from backend.vast.vast_job_handover import reserve
-    from vast_queue import single_job_worker_id
-    from file_lock import advisory_file_lock
+    from backend.vast.vast_queue import single_job_worker_id
+    from backend.core.file_lock import advisory_file_lock
     queue, identifier, source, target, original, calls, _ = handover
     queue.store.update(source['job_id'], status='running', final_collected=False)
 
@@ -115,7 +115,7 @@ def test_handover_claim_during_offer_search_prevents_a_duplicate_rental(handover
             assert reserve(queue, queue.store.read(identifier), now=time.time())
         return original['offer']
 
-    monkeypatch.setattr('vast_pool.select_offer', lookup)
+    monkeypatch.setattr('backend.vast.vast_pool.select_offer', lookup)
     result = dispatch_authorized(queue, target)
     assert result['id'] == identifier and result['execution_phase'] == 'waiting_handover'
     assert queue.store.read(target['job_id'])['start_dispatch'] == 'waiting_handover'
@@ -126,9 +126,9 @@ def test_handover_claim_during_offer_search_prevents_a_duplicate_rental(handover
 def test_atomic_store_admission_rejects_an_already_reserved_successor(handover):
     """Even bypassing the queue's capacity hint cannot rent twice for one approved job."""
     from backend.vast.vast_job_handover import reserve
-    from vast_pool import RentalCapacityUnavailable
-    from vast_queue import single_job_worker_id
-    from file_lock import advisory_file_lock
+    from backend.vast.vast_pool import RentalCapacityUnavailable
+    from backend.vast.vast_queue import single_job_worker_id
+    from backend.core.file_lock import advisory_file_lock
     queue, identifier, _, target, original, _, _ = handover
     queue.store.update(identifier, active_job=None)
     with advisory_file_lock(queue.root/'.queue-lock'):
@@ -152,7 +152,7 @@ def test_native_successor_keeps_native_worker_and_own_convergence_policy(handove
     from api.vast import NativeRentalPreferences
     from backend.optimize.optimize_convergence import cloud_preferences
     from vast_integrity_fixtures import freeze_test_proof
-    from vast_worker_profiles import worker_profile
+    from backend.vast.vast_worker_profiles import worker_profile
     queue, identifier, source, target, original, calls, renewals = handover
     profile = worker_profile('pb9').require_published()
     config = json.loads((Path(__file__).parent/'fixtures/pb9_optimize_metadata.json').read_text())['template']
@@ -177,8 +177,8 @@ def test_native_successor_keeps_native_worker_and_own_convergence_policy(handove
         assert all(row.get('runtime') == 'pb9' for row in rows)
         return rows
 
-    monkeypatch.setattr('vast_queue.worker_compatible_jobs', native_compatible)
-    monkeypatch.setattr('vast_queue.preflight_gpu_snapshots', lambda store, rows, **kwargs: rows)
+    monkeypatch.setattr('backend.vast.vast_queue.worker_compatible_jobs', native_compatible)
+    monkeypatch.setattr('backend.vast.vast_queue.preflight_gpu_snapshots', lambda store, rows, **kwargs: rows)
     worker_step(queue, identifier)
     assert len(renewals) == 1
     assert renewals[0]['deadline'] - renewals[0]['accepted_at'] == hours * 3600
@@ -190,7 +190,7 @@ def test_native_successor_keeps_native_worker_and_own_convergence_policy(handove
 
 def test_pending_handover_reserves_full_successor_credit_before_remote_confirmation(handover, monkeypatch):
     """Concurrent new rentals must see a larger successor budget before its guard renews."""
-    from vast_pool import rental_reservations
+    from backend.vast.vast_pool import rental_reservations
     queue, identifier, _, target, _, _, _ = handover
     target['budget'] = 8
     target['settings'] = dict(target['settings'], budget=8)
@@ -308,7 +308,7 @@ def test_controls_during_remote_confirmation_prevent_successor_dispatch(handover
 def test_two_workers_cannot_claim_same_queued_approval(handover):
     """Queue reservation serializes competing idle workers before any remote effect."""
     from backend.vast.vast_job_handover import reserve
-    from file_lock import advisory_file_lock
+    from backend.core.file_lock import advisory_file_lock
     queue, identifier, _, target, original, _, _ = handover
     other = 'f'*32
     worker = queue.store.read(identifier)
@@ -334,7 +334,7 @@ def test_two_workers_cannot_claim_same_queued_approval(handover):
 def test_write_ahead_reservation_survives_missing_target_record_update(handover, monkeypatch):
     """The worker reservation alone excludes a fresh paid start after interruption."""
     from backend.vast.vast_job_handover import reserve
-    from file_lock import advisory_file_lock
+    from backend.core.file_lock import advisory_file_lock
     queue, identifier, _, target, _, calls, renewals = handover
     queue.store.update(identifier, active_job=None)
     with advisory_file_lock(queue.root/'.queue-lock'):

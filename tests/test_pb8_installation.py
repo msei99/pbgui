@@ -11,10 +11,10 @@ from types import SimpleNamespace
 import pytest
 
 from setup.installer import core
-import pb8_live_stop
-import vps_manager_core as core_mod
-import vps_manager_service as service_mod
-from vps_manager_service import VPSManagerService
+from backend.pb8 import pb8_live_stop
+from backend.vps import vps_manager_core as core_mod
+from backend.vps import vps_manager_service as service_mod
+from backend.vps.vps_manager_service import VPSManagerService
 
 
 @pytest.mark.parametrize(
@@ -151,7 +151,7 @@ def test_pb8_full_updates_request_platform_gated_gpu_dependencies(playbook: str)
     source = Path("playbooks", playbook).read_text(encoding="utf-8")
 
     source += Path("playbooks", 'tasks/pb8_live_wheels_prepare.yml').read_text(encoding='utf-8')
-    assert 'cmd: "../pb8_gpu_install.py ' in source
+    assert 'cmd: "../backend/pb8/pb8_gpu_install.py ' in source
     assert "['full', 'full,gpu-mps', 'full,gpu-cuda']" in source
     assert "pb8_gpu_dependencies.stdout | trim" in source
 
@@ -979,7 +979,7 @@ def test_vps_setup_runs_pb8_inside_the_same_ansible_run() -> None:
     """PB8 setup is a second play in vps-setup, not a Python follow-up job."""
     setup_source = Path("playbooks", "vps-setup.yml").read_text(encoding="utf-8")
     pb8_source = pb8_playbook_source("vps-update-pb8.yml")
-    core_source = Path("vps_manager_core.py").read_text(encoding="utf-8")
+    core_source = Path("backend/vps/vps_manager_core.py").read_text(encoding="utf-8")
     setup_method = core_source.split("    def setup_vps(self, vps: VPS", 1)[1].split(
         "    def update_vps(self, vps: VPS", 1
     )[0]

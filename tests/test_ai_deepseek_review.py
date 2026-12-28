@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from backend.ai import ai_deepseek
-from ai_chat import AIChatError, AIChatService
+from backend.ai.ai_chat import AIChatError, AIChatService
 from backend.loops.pb8_loop_dialog import IncompleteResponse, read_sse, response_parts
 from tests.test_ai_deepseek import OWNER, KEY, HTTP, Response, sse, service, catalog_payload, record
 
@@ -145,7 +145,7 @@ def test_deepseek_tool_turn_timeout_is_not_the_opencode_limit(service, monkeypat
     async def wait(coro,timeout):
         deadlines.append(timeout)
         return await coro
-    monkeypatch.setattr('ai_chat.asyncio.wait_for',wait)
+    monkeypatch.setattr('backend.ai.ai_chat.asyncio.wait_for',wait)
     monkeypatch.setattr(service,'_go_chat_completion_agent_inner',AsyncMock(return_value='OK'))
     assert asyncio.run(service._go_chat_completion_agent(OWNER,'b'*32,'https://api.deepseek.com/v1','deepseek-flash',KEY,[],'',metadata={'provider':'deepseek'}))=='OK'
     assert deadlines==[900]

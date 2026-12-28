@@ -6,7 +6,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from ai_capabilities import AICapabilityError, AICapabilityService
+from backend.ai.ai_capabilities import AICapabilityError, AICapabilityService
 
 OWNER = 'a' * 32
 
@@ -28,7 +28,7 @@ def config_payload():
 @pytest.mark.parametrize('kind', ['run', 'backtest'])
 def test_config_read_uses_exact_managed_source_and_redacts(tmp_path, monkeypatch, version, kind):
     """Both generations and config kinds return actual approved coins through dispatch."""
-    import ai_capabilities
+    from backend.ai import ai_capabilities
     from api import v7_instances, v8_instances, backtest_v7, backtest_v8
     monkeypatch.setattr(ai_capabilities, 'PBGDIR', str(tmp_path))
     root = tmp_path / 'data' / f"{'run' if kind == 'run' else 'bt'}_{version}" / 'chosen'
@@ -58,7 +58,7 @@ def test_config_read_uses_exact_managed_source_and_redacts(tmp_path, monkeypatch
 
 def test_config_discovery_pages_without_opening_secret_files(tmp_path, monkeypatch):
     """Lists enumerate only managed config bundles and support retrieving later names."""
-    import ai_capabilities
+    from backend.ai import ai_capabilities
     monkeypatch.setattr(ai_capabilities, 'PBGDIR', str(tmp_path))
     root = tmp_path / 'data/run_v8'
     for name in ('Alpha', 'Beta', 'Gamma'):
@@ -79,7 +79,7 @@ def test_config_discovery_pages_without_opening_secret_files(tmp_path, monkeypat
 @pytest.mark.parametrize('name', ['../outside', '/tmp/outside', 'bad/name', 'bad\\name', '..', 'bad\x00name'])
 def test_config_read_rejects_paths(tmp_path, monkeypatch, name):
     """Untrusted page/entity names cannot become filesystem paths."""
-    import ai_capabilities
+    from backend.ai import ai_capabilities
     monkeypatch.setattr(ai_capabilities, 'PBGDIR', str(tmp_path))
     service = AICapabilityService(tmp_path / 'capabilities')
     with pytest.raises(AICapabilityError):
@@ -89,7 +89,7 @@ def test_config_read_rejects_paths(tmp_path, monkeypatch, name):
 @pytest.mark.parametrize('link_kind', ['root', 'directory', 'file'])
 def test_config_read_rejects_symlinks_before_loading(tmp_path, monkeypatch, link_kind):
     """No canonical config loader is invoked through a symlink to other data."""
-    import ai_capabilities
+    from backend.ai import ai_capabilities
     from api import v7_instances
     monkeypatch.setattr(ai_capabilities, 'PBGDIR', str(tmp_path))
     getter = Mock(side_effect=AssertionError('Must not read'))

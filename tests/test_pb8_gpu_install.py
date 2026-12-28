@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-import pb8_gpu_install as installer
+from backend.pb8 import pb8_gpu_install as installer
 
 
 @pytest.mark.parametrize(

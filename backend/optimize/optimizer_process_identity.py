@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import math
 import psutil
-from linux_process_identity import identity_fields, process_record_matches, ProcessIdentityUncertain
+from backend.services.linux_process_identity import identity_fields, process_record_matches, ProcessIdentityUncertain
 
 
 def inspect_optimizer_process(record, markers, python_flags=(), *, process_api=psutil):

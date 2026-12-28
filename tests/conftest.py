@@ -27,7 +27,7 @@ _OPT_IN_MARKERS = {
 def isolate_test_logs(tmp_path, monkeypatch):
     """Redirect central application logs away from the production runtime tree."""
 
-    import logging_helpers
+    from backend.core import logging_helpers
 
     monkeypatch.setattr(logging_helpers, "LOG_ROOT", tmp_path / "logs")
 
@@ -291,7 +291,7 @@ def pb7_config_runtime(tmp_path, monkeypatch):
     from types import SimpleNamespace
     from tests.pb7_config_fixture import PB7ConfigRuntime
     import api.pb7_bridge as bridge
-    import pb7_config
+    from backend.pb7 import pb7_config
 
     runtime = PB7ConfigRuntime(tmp_path / "pb7_config_runtime")
     monkeypatch.setattr(pb7_config, "_get_pb7_config_api", lambda: (runtime.load, runtime.strip))

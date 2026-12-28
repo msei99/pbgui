@@ -14,10 +14,10 @@ from unittest.mock import MagicMock
 
 import pytest
 
-import credential_rolling_bootstrap as rolling
-from credential_rolling_bootstrap import bootstrap_local_legacy_credentials
-from credential_store import CredentialStore
-from secure_files import read_regular_file_nofollow
+from backend.credentials import credential_rolling_bootstrap as rolling
+from backend.credentials.credential_rolling_bootstrap import bootstrap_local_legacy_credentials
+from backend.credentials.credential_store import CredentialStore
+from backend.core.secure_files import read_regular_file_nofollow
 
 
 ROLLING_NODES = ("main-api", "local-pbcluster", "vps", "second-master")
@@ -405,7 +405,7 @@ def test_bootstrap_serializes_equality_and_commit_with_api_mutation(
     assert entered_lookup.wait(timeout=5)
 
     def api_mutation() -> None:
-        from credential_store import credential_mutation_lock
+        from backend.credentials.credential_store import credential_mutation_lock
 
         with credential_mutation_lock(tmp_path / "data" / "credentials"):
             api_entered.set()

@@ -158,8 +158,8 @@ def test_rental_override_with_custom_evidence_keeps_selected_sizes():
 @pytest.mark.parametrize('custom_evidence', [False, True])
 def test_exact_local_calibration_profile_precedes_hardware_default(monkeypatch, legacy_image, custom_evidence):
     """An exact current local profile supplies automatic coordinated sizing."""
-    from vast_jobs import IMAGE, REVISION
-    import vast_calibration
+    from backend.vast.vast_jobs import IMAGE, REVISION
+    from backend.vast import vast_calibration
 
     class Profiles:
         """Return one already identity-checked local profile."""
@@ -354,8 +354,8 @@ def test_rental_gpu_override_rejects_invalid_population(population):
 def test_rental_card_preview_uses_preliminary_measured_profile(monkeypatch, tmp_path):
     """The selected offer exposes measured sizing without reading another queue root."""
     from backend.vast.vast_gpu_tuning import rental_card_profile
-    from vast_jobs import IMAGE, REVISION
-    import vast_calibration
+    from backend.vast.vast_jobs import IMAGE, REVISION
+    from backend.vast import vast_calibration
 
     class Profiles:
         """Return one version-compatible same-variant calibration profile."""

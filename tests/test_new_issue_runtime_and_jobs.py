@@ -7,8 +7,8 @@ import pytest
 from fastapi import HTTPException
 
 from api import backtest_v8, jobs, pb7_bridge, strategy_explorer_v8
-from pb7_config import PB7ConfigurationError
-import pb8_strategy_explorer as explorer
+from backend.pb7.pb7_config import PB7ConfigurationError
+from backend.pb8 import pb8_strategy_explorer as explorer
 from backend.services import task_queue
 
 

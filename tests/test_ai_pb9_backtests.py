@@ -5,8 +5,8 @@ import copy
 import pytest
 from fastapi import HTTPException
 
-from ai_capabilities import AICapabilityService
-from ai_pb9_backtests import _variant
+from backend.ai.ai_capabilities import AICapabilityService
+from backend.ai.ai_pb9_backtests import _variant
 
 QTY = 'bot.global.strategy.ema_anchor.base_qty_fraction'
 TWE = 'bot.global.risk.total_wallet_exposure_limit_ratio'
@@ -89,7 +89,7 @@ def test_pb9_variant_approval(tmp_path, monkeypatch):
 def test_training_baseline(tmp_path, monkeypatch):
     """Exercise review, idempotent local queueing and conversation-scoped suite reporting."""
     import json
-    from ai_capabilities import AICapabilityError
+    from backend.ai.ai_capabilities import AICapabilityError
     from api import backtest_v9 as bt
     service = AICapabilityService(tmp_path / 'review')
     owner, chat = 'a' * 32, 'b' * 32
@@ -129,7 +129,7 @@ def test_training_baseline(tmp_path, monkeypatch):
             with pytest.raises(AICapabilityError):
                 await service.dispatch(owner, 'd'*32, tool, query)
             assert (await service.dispatch(owner, chat, tool, query))['status'] == 'queued'
-            import ai_job_followups as followups
+            from backend.ai import ai_job_followups as followups
             watch = followups.subscription(proposal.id, result)
             assert followups.completion(owner, proposal.id, watch) is None
             bt._job_path(job, '.state.json').write_text('{"returncode":0}')
@@ -163,7 +163,7 @@ def test_training_baseline(tmp_path, monkeypatch):
                                     {'start_date': '2025-02-30'}, {'overrides': {}}])
 def test_reject_ambiguous_calendar(change):
     """Never train on a holdout, invalid date or modified policy."""
-    from ai_pb9_backtests import _training_windows
+    from backend.ai.ai_pb9_backtests import _training_windows
     row = dict(label='train_01', start_date='2025-02-01', end_date='2025-03-01')
     row.update(change)
     config = {'backtest': {'suite_enabled': True, 'scenarios': [row]},
@@ -178,7 +178,7 @@ def test_reject_ambiguous_calendar(change):
                                                 ('configured', 1), ('configured_and_holdout_and_full_timerange', 3)])
 def test_pb9_pareto_review_and_local_queue(tmp_path, monkeypatch, mode, per_candidate):
     """The exact selected PB9 snapshots must survive approval, edits and retries."""
-    from ai_capabilities import AICapabilityError
+    from backend.ai.ai_capabilities import AICapabilityError
     from api import backtest_v9 as bt
     from api.optimize_v9 import engine
     service = AICapabilityService(tmp_path / 'review')
@@ -359,7 +359,7 @@ def test_pb9_continuous_exchange_batch(exchange_batch, origin, tmp_path):
 ])
 def test_pb9_invalid_exchange_batch(exchange_batch, change):
     """Reject malformed, unavailable or oversized batches before offering approval."""
-    from ai_capabilities import AICapabilityError
+    from backend.ai.ai_capabilities import AICapabilityError
     service, sources, validated, queued = exchange_batch
     args = {'version': 'v9', 'resources': [service._virtual_uri('backtest', 'v9', key) for key in sources],
             'exchanges': ['bybit', 'hyperliquid'], **change}
@@ -371,7 +371,7 @@ def test_pb9_invalid_exchange_batch(exchange_batch, change):
 @pytest.mark.parametrize('failure', ['suite', 'mismatch', 'last_job', 'duplicate', 'oversized_pareto'])
 def test_exchange_batch_rejects_whole_request(exchange_batch, monkeypatch, failure):
     """An invalid source or final exchange cannot leave a partial review or queued work."""
-    from ai_capabilities import AICapabilityError
+    from backend.ai.ai_capabilities import AICapabilityError
     from api import backtest_v9 as bt
 
     service, sources, validated, queued = exchange_batch
@@ -429,9 +429,9 @@ def test_unstuck_requires_real_changed_boolean(invalid):
 def test_unsaved_pb9_drafts_from_separate_results(tmp_path, monkeypatch):
     """One chat action prepares two native owner-only drafts, preserving both sources."""
     import json
-    from ai_chat import AIChatService, owner_key
+    from backend.ai.ai_chat import AIChatService, owner_key
     from api import backtest_v9 as bt
-    import ai_pb9_backtests
+    from backend.ai import ai_pb9_backtests
 
     resources = [RESOURCE, RESOURCE.replace('c'*32, 'd'*32)]
     sources = {}

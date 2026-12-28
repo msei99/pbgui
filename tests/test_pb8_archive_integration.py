@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from fastapi import HTTPException
 
-import pb8_config
+from backend.pb8 import pb8_config
 from api import archive_helpers, backtest_v7, backtest_v8, optimize_v8
 
 

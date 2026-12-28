@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from pbgui_purefunc import PBGDIR
 from backend.support.support_diagnosis import EvidenceRead, EvidenceWorkspace
 from backend.support.support_debug import Collector, collect, scrub
-from logging_helpers import _redact_text
+from backend.core.logging_helpers import _redact_text
 from backend.support.support_github import GitHubSupportError, get_support_github_service, safe_status, publish_owned
 
 
@@ -52,7 +52,7 @@ class ChatSupportTools:
 
     async def evidence(self, owner, conversation_id, args):
         """Return small source slices or a diagnostic catalog and requested record slice."""
-        from ai_capabilities import AICapabilityError
+        from backend.ai.ai_capabilities import AICapabilityError
         try:
             request = SupportEvidence.model_validate(args)
         except ValidationError as exc:
@@ -75,7 +75,7 @@ class ChatSupportTools:
 
     def optimizer_evidence(self, owner, version, filename):
         """Read one local queue entry and the real verifier without reconciling or writing state."""
-        from ai_capabilities import AICapabilityError
+        from backend.ai.ai_capabilities import AICapabilityError
         from fastapi import HTTPException
         if version == 'v9':
             from api.optimize_v9 import engine
@@ -133,7 +133,7 @@ class ChatSupportTools:
 
     async def status(self, owner, conversation_id, args):
         """Expose connection metadata or an owner-bound receipt, never credentials."""
-        from ai_capabilities import AICapabilityError
+        from backend.ai.ai_capabilities import AICapabilityError
         try:
             request=SupportStatus.model_validate(args)
             service=get_support_github_service()
@@ -148,7 +148,7 @@ class ChatSupportTools:
 
     async def propose(self, owner, conversation_id, args):
         """Prepare immutable local bytes and a normal chat approval, with no GitHub writes."""
-        from ai_capabilities import AICapabilityError
+        from backend.ai.ai_capabilities import AICapabilityError
         self.capabilities.require_action_context(owner,conversation_id)
         try:
             request=IssueProposal.model_validate(args)
@@ -198,10 +198,10 @@ class ChatSupportTools:
 
     async def execute(self, proposal):
         """Only the trusted approval dispatcher can publish the stored exact review."""
-        from ai_capabilities import AICapabilityError
+        from backend.ai.ai_capabilities import AICapabilityError
         identifier=(proposal.config or {}).get('review_id','')
         try:
-            from ai_chat import get_ai_chat_service
+            from backend.ai.ai_chat import get_ai_chat_service
             result=await publish_owned(get_ai_chat_service(),proposal.owner,identifier)
         except GitHubSupportError as exc:
             raise AICapabilityError(f'{exc} Receipt: {identifier}. Check get_github_support_status; resume this receipt instead of creating a new issue.') from exc

@@ -9,11 +9,11 @@ import stat
 
 import pytest
 
-from cluster_credential_publisher import (
+from backend.cluster.cluster_credential_publisher import (
     ClusterCredentialPublisher,
     CredentialPublicationError,
 )
-from cluster_credentials import (
+from backend.cluster.cluster_credentials import (
     deserialize_sealed_secret,
     ensure_node_key_material,
     load_node_encryption_private_keys,
@@ -22,7 +22,7 @@ from cluster_credentials import (
     sign_operation,
     validate_sealed_secret,
 )
-from credential_store import CredentialStore
+from backend.credentials.credential_store import CredentialStore
 from master.cluster_state import (
     ClusterPaths,
     append_operation,

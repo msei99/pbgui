@@ -14,9 +14,9 @@ import time
 import uuid
 
 from fastapi import HTTPException
-from file_lock import advisory_file_lock
-from pb9_config import migrate_pb8_config_to_pb9
-from pb9_config_helper import (_HelperError, check_migration_input, incompatible_pb9_layout,
+from backend.core.file_lock import advisory_file_lock
+from backend.pb9.pb9_config import migrate_pb8_config_to_pb9
+from backend.pb9.pb9_config_helper import (_HelperError, check_migration_input, incompatible_pb9_layout,
                                migration_file_references)
 
 SERVICE = 'PB9Config'  # Shared Tier-3 config log owner.
@@ -218,7 +218,7 @@ def preview(body, owner, paths, cancel, target='backtest'):
     if preferences:
         proposal['config']['pbgui'] = preferences
     if cancel.is_set():
-        from pb9_config import PB9ConfigError
+        from backend.pb9.pb9_config import PB9ConfigError
         raise PB9ConfigError('helper_cancelled')
     reference = None
     if target == 'optimize':

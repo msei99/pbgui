@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 from fastapi import HTTPException
 
-from ai_capabilities import AICapabilityError, AICapabilityService
+from backend.ai.ai_capabilities import AICapabilityError, AICapabilityService
 
 
 @pytest.fixture
@@ -180,7 +180,7 @@ def test_native_curve_tools_are_advertised_for_all_providers(tmp_path):
 def test_native_executed_config_read_is_historical_and_redacted(native_curve, monkeypatch, envelope):
     """Read the exact PB9 snapshot through dispatch, without migration or legacy fallback."""
     from api import backtest_v7, backtest_v8
-    import pb9_config
+    from backend.pb9 import pb9_config
     service, directory = native_curve
     config = json.loads((directory / 'config.json').read_text())
     config['bot']['global'] = {'strategy': {'ema_anchor': {'offset_base': .0564, 'base_qty_fraction': .1747}},

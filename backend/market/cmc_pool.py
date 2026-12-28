@@ -13,10 +13,10 @@ import time
 from typing import Any, Callable, Mapping
 import uuid
 
-from credential_store import CredentialStore
-from file_lock import advisory_file_lock
+from backend.credentials.credential_store import CredentialStore
+from backend.core.file_lock import advisory_file_lock
 from master.cluster_state import local_cmc_credential_readiness, read_local_identity
-from secure_files import (
+from backend.core.secure_files import (
     atomic_write_private_text,
     ensure_private_directory,
     ensure_private_directory_tree,

@@ -10,6 +10,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from backend.vast import vast_config_validation
 from fastapi import HTTPException
 
 from api.loop_optimizer_v8 import LoopStart, LoopGoals
@@ -720,9 +721,9 @@ def test_model_context_limit_prevents_request(record):
 
 def test_vast_workers_cannot_claim_unrelated_loop_jobs(tmp_path):
     """Ordinary and individual loop pools have disjoint pending-job sets."""
-    from vast_jobs import JobStore, write_json
-    from vast_queue import CloudQueue
-    from secure_files import ensure_private_directory
+    from backend.vast.vast_jobs import JobStore, write_json
+    from backend.vast.vast_queue import CloudQueue
+    from backend.core.secure_files import ensure_private_directory
     queue = CloudQueue(JobStore(tmp_path / 'vast'))
     for key, loop in [('a' * 32, None), ('b' * 32, '1' * 32), ('c' * 32, '2' * 32)]:
         directory = ensure_private_directory(queue.root / 'jobs' / key)
@@ -733,10 +734,10 @@ def test_vast_workers_cannot_claim_unrelated_loop_jobs(tmp_path):
 
 def test_three_vast_slots_use_frozen_budget_and_reject_fourth(tmp_path, monkeypatch):
     """One GPU per owned rental, with all starting leases consuming shared slots."""
-    import vast_queue
+    from backend.vast import vast_queue
     from api.vast import RentalPreferences
-    from vast_jobs import JobStore, digest, write_json
-    from secure_files import ensure_private_directory
+    from backend.vast.vast_jobs import JobStore, digest, write_json
+    from backend.core.secure_files import ensure_private_directory
     from backend.vast.vast_provider import VastError
     from vast_direction_fixtures import direction_config
     from vast_integrity_fixtures import freeze_test_proof
@@ -978,7 +979,7 @@ def test_loop_output_uses_model_allowance_and_context(record, metadata, expected
 
 def _loop_chat_for_payloads(payloads):
     """Feed native protocol replies through isolated HTTP contexts with no credentials."""
-    from ai_chat import AIChatService
+    from backend.ai.ai_chat import AIChatService
     class Response:
         """Simulate the HTTP context only."""
         status = 200
@@ -1182,7 +1183,7 @@ def test_failed_attempt_consumes_run_limit(record, tmp_path):
 def test_manual_backtest_restart_cannot_bypass_loop_limits(tmp_path, monkeypatch):
     """Reject before stopping/resetting an owned validation job's execution evidence."""
     from api import backtest_v8 as bt
-    from file_lock import advisory_file_lock
+    from backend.core.file_lock import advisory_file_lock
     path = tmp_path / 'job.json'; path.write_text(json.dumps({'loop_id':'a'*32}))
     monkeypatch.setattr(bt, '_queue_file', lambda name:path)
     monkeypatch.setattr(bt, '_queue_lock', lambda:advisory_file_lock(tmp_path / '.queue'))
@@ -1231,7 +1232,7 @@ def test_config_direction_uses_bounds_and_fixed_overrides():
 def test_initial_use_config_does_not_rewrite_direction_settings(tmp_path, monkeypatch, direction, execution):
     """Use config retains the user's risk defaults and search bounds verbatim."""
     from api import optimize_v8 as opt
-    import pb8_config
+    from backend.pb8 import pb8_config
     initial = valid_gpu_config() if execution == 'vast' else config()
     initial['config_version'] = 'v8.6.0'
     for side in ('long', 'short'):
@@ -1258,7 +1259,7 @@ def test_initial_use_config_does_not_rewrite_direction_settings(tmp_path, monkey
 @pytest.mark.parametrize('protocol,wire_key', [('chat','reasoning_effort'), ('responses','reasoning')])
 def test_shared_reasoning_reaches_native_loop_request(record, protocol, wire_key):
     """The inherited assistant effort must reach each native provider wire format."""
-    from ai_chat import AIChatService
+    from backend.ai.ai_chat import AIChatService
     store, row = record
     row['settings'].update(provider='opencode-go', effort='high', service_tier='')
     sent = {}
@@ -1310,7 +1311,7 @@ def test_ai_usage_is_not_a_separate_loop_stop_limit(record):
 def test_vast_loop_duration_inherits_and_obeys_saved_rental_limit(tmp_path, monkeypatch, requested, expected):
     """Vast start uses current preferences and rejects oversized requests before creation."""
     import api.loop_optimizer_v8 as api_loop
-    import vast_queue
+    from backend.vast import vast_queue
     from backend.vast import vast_credentials
     created = []
     class Queue:
@@ -1439,7 +1440,7 @@ def test_pending_per_run_stop_survives_controller_restart(record,tmp_path):
 def test_native_proxy_limit_reads_actual_log_counter(record,tmp_path,monkeypatch,execution,modern):
     """GPU limits use logged proxy evaluations, never estimated generation populations."""
     from api import optimize_v8 as opt
-    import vast_jobs
+    from backend.vast import vast_jobs
     store,row=record
     row['settings'].update(execution=execution,run_limit_mode='proxy',run_proxy=50)
     filename='b'*32
@@ -1487,7 +1488,7 @@ def test_loop_options_project_first_config_without_starting_runtime(tmp_path,mon
     """Inherited previews work for the default selection even if the PB8 runtime is unavailable."""
     import api.loop_optimizer_v8 as api_loop
     from api import optimize_v8 as opt
-    import vast_queue
+    from backend.vast import vast_queue
     from backend.vast import vast_credentials
     loaded=[]
     source=config(); source['optimize']['iters']=1234
@@ -1766,7 +1767,7 @@ def test_saved_results_use_optional_jev_once_before_adjustment(record,tmp_path):
 def test_jev_projection_preserves_goal_evidence_within_context(record, monkeypatch):
     """Large optimizer metric catalogs cannot prevent a goal-specific JEV consultation."""
     from backend.ai import ai_jev
-    from ai_token_budget import estimate_jev_input_tokens, JEV_CONTEXT_TOKENS
+    from backend.ai.ai_token_budget import estimate_jev_input_tokens, JEV_CONTEXT_TOKENS
     store, row = record
     row = store.update(OWNER, row['id'], lambda current: current.update(
         rubric=RULE, settings={**current['settings'], 'jev_budget_usd': .05, 'jev_max_cost_usd': .01}))
@@ -2055,7 +2056,7 @@ def test_cloud_loop_rejects_exact_only_metrics_before_queue(record, group):
 
 
 @pytest.mark.parametrize('group', ['scoring', 'limits'])
-@pytest.mark.parametrize('metric', __import__('vast_config_validation')._METRIC_CONTRACT['exact_only_metrics'])
+@pytest.mark.parametrize('metric', vast_config_validation._METRIC_CONTRACT['exact_only_metrics'])
 def test_every_exact_only_cloud_metric_is_blocked_without_changing_cpu_goals(metric, group):
     """The complete pinned exclusion list is enforced, without rewriting CPU metrics."""
     from backend.loops.pb8_loop_store import validate_cloud_loop_metrics
@@ -2072,7 +2073,7 @@ def test_every_exact_only_cloud_metric_is_blocked_without_changing_cpu_goals(met
 def test_cloud_loop_rejects_worst_reducer_before_job_preparation(group, field):
     """Invalid AI reducers fail early without silently changing a user's limit."""
     from backend.loops.pb8_loop_store import validate_cloud_loop_metrics
-    from vast_config_validation import REDUCERS
+    from backend.vast.vast_config_validation import REDUCERS
     proposed = {'optimize': {group: [{'metric': 'drawdown_worst_strategy_eq', field: 'worst'}]}}
     original = copy.deepcopy(proposed)
     with pytest.raises(ValueError, match='Unsupported optimizer reducer'):
@@ -2097,7 +2098,7 @@ def test_cloud_loop_rejects_conflicting_reducer_aliases(group, alias):
 
 def test_cloud_metric_policy_reaches_ai_with_custom_instruction_snapshot(record):
     """Every provider sees immutable eligibility even when a run uses custom instructions."""
-    from vast_config_validation import METRICS, REDUCERS, _METRIC_CONTRACT
+    from backend.vast.vast_config_validation import METRICS, REDUCERS, _METRIC_CONTRACT
     store, row = record
     row['settings']['execution'] = 'vast'
     row['ai_instructions'] = {'id': 'custom', 'name': 'Custom', 'text': 'Return JSON.'}
@@ -2415,7 +2416,7 @@ def test_loop_overview_options_do_not_load_or_validate_legacy_sources(tmp_path, 
     """Queue/results refreshes cannot surface selected-config migration errors."""
     import api.loop_optimizer_v8 as api_loop
     from api import optimize_v8 as opt
-    import vast_queue
+    from backend.vast import vast_queue
     from backend.vast import vast_credentials
 
     def forbidden(*args, **kwargs):
@@ -2788,7 +2789,7 @@ def test_validation_updates_before_slow_sibling_is_prepared(record, tmp_path):
 def test_loop_editor_gpu_probe_is_separate_and_source_bound(tmp_path, monkeypatch):
     """Draft defaults skip GPU work and the probe checks only the authorized snapshot."""
     from api import loop_optimizer_v8 as api_loop, optimize_v8 as opt
-    import vast_queue
+    from backend.vast import vast_queue
     from backend.vast import vast_credentials
     calls = []
     session = SimpleNamespace(user_id='fixture-user')

@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 from pydantic import ValidationError
 
-from ai_chat import AIChatError, CodexRuntime
+from backend.ai.ai_chat import AIChatError, CodexRuntime
 from backend.ai.ai_research import ResearchService, RESEARCH_INSTRUCTIONS
 from api.ai import ResearchPreviewRequest, ResearchApprovalRequest
 
@@ -95,7 +95,7 @@ def test_job_uses_disposable_runtime_and_no_capability_handler(tmp_path, monkeyp
             return 'Evidence https://example.test/source'
         async def close(self):
             self.closed = True
-    monkeypatch.setattr('ai_chat.CodexRuntime', FakeRuntime)
+    monkeypatch.setattr('backend.ai.ai_chat.CodexRuntime', FakeRuntime)
     async def run():
         research = service(tmp_path)
         item = await preview(research)
@@ -160,7 +160,7 @@ def test_shutdown_waits_for_runtime_cleanup(tmp_path, monkeypatch):
             await asyncio.Event().wait()
         async def close(self):
             closed.append(True)
-    monkeypatch.setattr('ai_chat.CodexRuntime', SlowRuntime)
+    monkeypatch.setattr('backend.ai.ai_chat.CodexRuntime', SlowRuntime)
     async def run():
         research = service(tmp_path)
         item = await preview(research)
@@ -199,7 +199,7 @@ def test_unexpected_tools_and_rerouting_interrupt_after_searches(tmp_path, event
 
 def test_chat_proposals_bind_selection_persist_separately_and_revoke(tmp_path):
     """Research cards survive reload without entering model history or retaining approval."""
-    from ai_chat import AIChatService, Conversation
+    from backend.ai.ai_chat import AIChatService, Conversation
 
     async def run():
         chat = AIChatService(tmp_path / 'chat')
@@ -245,9 +245,9 @@ def test_chat_proposals_bind_selection_persist_separately_and_revoke(tmp_path):
 
 def test_research_capability_only_prepares_preview(tmp_path, monkeypatch):
     """The ordinary model receives an approval receipt, never a web answer or start tool."""
-    from ai_capabilities import AICapabilityService
+    from backend.ai.ai_capabilities import AICapabilityService
     research = SimpleNamespace(propose=AsyncMock(return_value={'id': 'f' * 32, 'answer': 'untrusted'}))
-    monkeypatch.setattr('ai_chat.get_ai_chat_service', lambda: SimpleNamespace(research=research))
+    monkeypatch.setattr('backend.ai.ai_chat.get_ai_chat_service', lambda: SimpleNamespace(research=research))
     capability = AICapabilityService.__new__(AICapabilityService)
     result = asyncio.run(capability._propose_web_research(OWNER, 'c' * 32, {'prompt': 'Public BTC research'}))
     research.propose.assert_awaited_once_with(OWNER, 'c' * 32, 'Public BTC research')
@@ -259,7 +259,7 @@ def test_research_capability_only_prepares_preview(tmp_path, monkeypatch):
 @pytest.mark.parametrize('tools_enabled', [False, True])
 def test_opencode_instructions_use_research_instead_of_python_fallback(tools_enabled):
     """Connected model instructions route web requests to the approved research workflow."""
-    from ai_chat import _go_instructions
+    from backend.ai.ai_chat import _go_instructions
     instructions = _go_instructions('space-bunny-free', tools_enabled=tools_enabled)
     assert 'call propose_web_research' in instructions
     assert 'no supported isolated web-search adapter' not in instructions
@@ -269,7 +269,7 @@ def test_opencode_instructions_use_research_instead_of_python_fallback(tools_ena
 
 def test_all_python_tool_descriptions_distinguish_offline_analysis(tmp_path):
     """Every Python entry point documents that requested web research is not its purpose."""
-    from ai_capabilities import AICapabilityService
+    from backend.ai.ai_capabilities import AICapabilityService
     service = AICapabilityService(tmp_path / 'capabilities')
     specs = {item['name']: item for item in service._tool_specs()}
     for name in ('propose_python_analysis', 'propose_optimizer_run_python_analysis', 'propose_workspace_python_analysis'):
@@ -279,7 +279,7 @@ def test_all_python_tool_descriptions_distinguish_offline_analysis(tmp_path):
 
 def test_inline_preview_never_reenters_busy_model_reader(tmp_path):
     """A model tool callback can create its preview without nested model/list RPC deadlock."""
-    from ai_chat import AIChatService, Conversation
+    from backend.ai.ai_chat import AIChatService, Conversation
 
     async def run():
         chat = AIChatService(tmp_path / 'chat')
@@ -340,7 +340,7 @@ def test_cancel_wins_during_approval_validation(tmp_path, monkeypatch):
 
 def test_durable_cards_restore_without_replay_and_preserve_selection(tmp_path, monkeypatch):
     """Persisted previews are owned, supersedable and tied to current chat settings."""
-    from ai_chat import AIChatService, Conversation
+    from backend.ai.ai_chat import AIChatService, Conversation
     async def run():
         chat = AIChatService(tmp_path / 'chat')
         chat.loaded_owners.add(OWNER)
@@ -371,7 +371,7 @@ def test_durable_cards_restore_without_replay_and_preserve_selection(tmp_path, m
 
 def test_cache_capacity_does_not_discard_saved_results(tmp_path, monkeypatch):
     """Cache eviction reloads persisted cards while keeping memory bounded."""
-    from ai_chat import AIChatService, Conversation
+    from backend.ai.ai_chat import AIChatService, Conversation
     async def run():
         monkeypatch.setattr('backend.ai.ai_research.MAX_RECORDS', 2)
         chat = AIChatService(tmp_path / 'chat')
@@ -395,7 +395,7 @@ def test_cache_capacity_does_not_discard_saved_results(tmp_path, monkeypatch):
 
 def test_disconnect_revokes_evicted_preview(tmp_path):
     """Reconnect cannot revive a preview revoked while outside the in-memory cache."""
-    from ai_chat import AIChatService, Conversation
+    from backend.ai.ai_chat import AIChatService, Conversation
     async def run():
         chat = AIChatService(tmp_path / 'chat')
         chat.loaded_owners.add(OWNER)

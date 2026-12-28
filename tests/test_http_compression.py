@@ -26,7 +26,7 @@ from starlette.datastructures import Headers
 from api import auth
 from api.http_compression import ConditionalStaticFiles, HTTPCompressionMiddleware
 from api.read_stream_lifecycle import ReadStreamMiddleware, ReadStreamOwner
-from logging_helpers import logging_context
+from backend.core.logging_helpers import logging_context
 
 ROOT = Path(__file__).resolve().parents[1]
 ORIGIN = "http://testserver"

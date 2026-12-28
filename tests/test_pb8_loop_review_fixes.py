@@ -18,7 +18,7 @@ from tests.test_pb8_loop_optimizer import OWNER, RULE, FakeBackend, record
 @pytest.fixture(autouse=True)
 def forbid_real_service(monkeypatch):
     """Fail immediately if a regression test attempts to reach a real account."""
-    monkeypatch.setattr('ai_chat.get_ai_chat_service', lambda: pytest.fail('Real provider access is forbidden'))
+    monkeypatch.setattr('backend.ai.ai_chat.get_ai_chat_service', lambda: pytest.fail('Real provider access is forbidden'))
 
 
 @pytest.mark.parametrize('entrypoint', ['decision', 'archive'])
@@ -178,7 +178,7 @@ def test_runtime_cache_is_optional_and_does_not_require_acceptance(record):
 @pytest.mark.parametrize('reported', [475000, 128000, None])
 def test_context_is_learned_from_normal_decision_without_probe(record, tmp_path, monkeypatch, reported):
     """Real chat/reader code learns context from the decision, with no test turn."""
-    import ai_chat
+    from backend.ai import ai_chat
     from backend.loops.pb8_loop_ai import LoopAI as ProductionAI
     runtime_class = ai_chat.CodexRuntime
     store, row = record
@@ -404,7 +404,7 @@ def test_native_sources_are_skipped_from_cached_index(record, monkeypatch):
 
 def test_terminal_retention_expires_snapshots_but_keeps_interrupted_proof(record):
     """Fourteen-day expiry is safe even when the ended loop has no new decisions."""
-    from secure_files import atomic_write_private_text
+    from backend.core.secure_files import atomic_write_private_text
     store, row = record
     evidence = EvidenceStore(store)
     snapshots = [evidence.create(row, {}, {'stage': 'select'}, []) for _ in range(2)]

@@ -5,9 +5,9 @@ import os
 from pathlib import Path
 import stat
 
-from pb9_config import PB9ConfigError
+from backend.pb9.pb9_config import PB9ConfigError
 from backend.pb9.pb9_config_storage import PB9FileContext, _config_name, _root_directory
-from secure_files import private_directory_at
+from backend.core.secure_files import private_directory_at
 
 
 SERVICE = "PB9Config"

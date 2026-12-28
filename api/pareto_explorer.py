@@ -25,7 +25,7 @@ import numpy as np
 from api.auth import SessionToken, require_auth
 from backend.optimize.ParetoDataLoader import ParetoDataLoader
 from backend.optimize.pareto_preset_generator import OPTIMIZE_PRESET_DIRECTIONS, build_optimize_preset
-from logging_helpers import human_log as _log
+from backend.core.logging_helpers import human_log as _log
 from pbgui_purefunc import PBGUI_SERIAL, PBGUI_VERSION, load_ini, pb7dir, pb8_runtime_status, save_ini_section
 
 SERVICE = "ParetoExplorer"

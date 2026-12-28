@@ -50,7 +50,7 @@ from api.http_compression import ConditionalStaticFiles, HTTPCompressionMiddlewa
 from api.read_stream_lifecycle import ReadStreamMiddleware, ReadStreamOwner
 from api.restart_status_reader import RestartStatusReader, RestartStatusUnavailable
 
-from secure_files import harden_sensitive_paths
+from backend.core.secure_files import harden_sensitive_paths
 from backend.services.api_pid_handoff import (
     ApiPidOwnershipError,
     ApiReplacementStartupError,
@@ -62,7 +62,7 @@ from backend.services.api_pid_handoff import (
     spawn_api_replacement,
     wait_for_api_replacement_ack,
 )
-from process_identity import ExactProcessSignalError, exact_process_alive, signal_exact_process, wait_for_exact_process_exit
+from backend.services.process_identity import ExactProcessSignalError, exact_process_alive, signal_exact_process, wait_for_exact_process_exit
 
 from api.auth import (
     BrowserOriginMiddleware,
@@ -81,8 +81,8 @@ from api.ai import router as ai_router
 from api.pb9 import (router as pb9_router, startup as pb9_startup,
                      shutdown as pb9_shutdown, restart_block_reason as pb9_restart_block_reason)
 from api.support_debug import router as support_debug_router
-from ai_chat import restore_job_monitor, shutdown as ai_chat_shutdown
-from ai_capabilities import (
+from backend.ai.ai_chat import restore_job_monitor, shutdown as ai_chat_shutdown
+from backend.ai.ai_capabilities import (
     restart_block_reason as ai_restart_block_reason,
     startup as ai_capabilities_startup,
     prepare_startup as ai_capabilities_prepare_startup,
@@ -148,7 +148,7 @@ from api.strategy_explorer_v8 import (
     shutdown as strategy_explorer_v8_shutdown,
     startup as strategy_explorer_v8_startup,
 )
-from logging_helpers import (
+from backend.core.logging_helpers import (
     canonical_log_lock_target,
     get_rotate_settings,
     human_log as _log,
@@ -156,18 +156,18 @@ from logging_helpers import (
     rotate_logfile_if_oversize,
     set_service_min_level,
 )
-from file_lock import advisory_file_lock
+from backend.core.file_lock import advisory_file_lock
 from master_update_lock import MasterUpdateBusyError, acquire_master_restart_lock
 from backend.services.service_lifecycle_lock import ServiceLifecycleBusyError, acquire_service_lifecycle_lock
 from backend.services.startup_migrations import run_startup_migrations
-from credential_migration import (
+from backend.credentials.credential_migration import (
     credential_migration_restart_block_reason,
     persist_credential_migration_error,
     run_credential_migration,
 )
-from credential_rolling_bootstrap import bootstrap_local_legacy_credentials
-from credential_reconciler import reconcile_pending_credentials
-from pb7_config import PB7ConfigurationError
+from backend.credentials.credential_rolling_bootstrap import bootstrap_local_legacy_credentials
+from backend.credentials.credential_reconciler import reconcile_pending_credentials
+from backend.pb7.pb7_config import PB7ConfigurationError
 from pbgui_purefunc import PBGDIR, load_ini, save_ini, PBGUI_SERIAL, PBGUI_VERSION
 
 SERVICE = "PBApiServer"
@@ -235,7 +235,7 @@ def _vast_supervisor_restart_state() -> list[dict]:
 def _runtime_service_restart_state() -> dict:
     """Return active managed daemons whose startup serial is no longer current."""
 
-    from credential_process_registry import process_barrier_readiness, running_relevant_processes
+    from backend.credentials.credential_process_registry import process_barrier_readiness, running_relevant_processes
 
     current_serial = str(_read_serial())
     try:
@@ -304,7 +304,7 @@ def _runtime_service_restart_state() -> dict:
 def _vast_restart_activity() -> dict:
     """Read local cloud state for restart context without contacting Vast.ai."""
     try:
-        from vast_queue import CloudQueue
+        from backend.vast.vast_queue import CloudQueue
 
         rows = CloudQueue().store.list()
         active_rentals = sum(row.get("kind") == "worker"
@@ -908,7 +908,7 @@ async def _worker_watchdog_loop() -> None:
     """
     from backend.services.task_queue import list_jobs
     from backend.services.task_worker_ownership import ensure_task_worker_started, get_task_worker_status
-    from pbcoindata_process import reap_children
+    from backend.services.pbcoindata_process import reap_children
     _log(SERVICE, "[watchdog] task-worker watchdog started", level="INFO")
     while True:
         try:
@@ -952,7 +952,7 @@ def _startup_step(label, function, *args, **kwargs):
 @asynccontextmanager
 async def _lifespan(app: FastAPI):
     """FastAPI lifespan: startup and graceful shutdown of VPS monitoring."""
-    from credential_process_registry import ProcessCapabilityHeartbeat
+    from backend.credentials.credential_process_registry import ProcessCapabilityHeartbeat
 
     global _vps_monitor, _vps_monitor_in_process, _api_shutdown_started
     _api_shutdown_started = False
@@ -1120,7 +1120,7 @@ async def _lifespan(app: FastAPI):
             await asyncio.gather(*lifecycle_tasks, return_exceptions=True)
 
         try:
-            from pbcoindata_process import reap_children
+            from backend.services.pbcoindata_process import reap_children
             reap_children()
         except Exception as exc:
             _log(SERVICE, f"[lifespan] PBCoinData child reaping failed: {type(exc).__name__}", level="ERROR", meta={"traceback": traceback.format_exc()})
@@ -2307,7 +2307,7 @@ class PBApiServer:
     def save_pid(self):
         """Write current process PID to pidfile. Called from the daemon process."""
         self.my_pid = os.getpid()
-        from secure_files import atomic_write_private_text
+        from backend.core.secure_files import atomic_write_private_text
 
         atomic_write_private_text(self.pidfile, f"{self.my_pid}\n")
 

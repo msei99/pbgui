@@ -15,8 +15,8 @@ import msgpack
 import pytest
 from fastapi import HTTPException
 
-from ai_capabilities import AICapabilityService
-from ai_chat import AIChatService
+from backend.ai.ai_capabilities import AICapabilityService
+from backend.ai.ai_chat import AIChatService
 from api import backtest_v8, optimize_v8
 from backend.optimize.ParetoDataLoader import ParetoDataLoader
 

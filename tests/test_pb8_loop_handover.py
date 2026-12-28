@@ -10,11 +10,11 @@ import pytest
 
 from backend.loops.pb8_loop_handover import advance, begin
 from backend.loops.pb8_loop_store import LoopStore
-from secure_files import ensure_private_directory
-from vast_jobs import JobStore, write_json, IMAGE, REVISION
+from backend.core.secure_files import ensure_private_directory
+from backend.vast.vast_jobs import JobStore, write_json, IMAGE, REVISION
 from vast_integrity_fixtures import freeze_test_proof
 from backend.vast.vast_provider import VastError
-from vast_queue import CloudQueue, worker_step
+from backend.vast.vast_queue import CloudQueue, worker_step
 from vast_direction_fixtures import direction_config
 
 OWNER = 'f' * 32
@@ -39,7 +39,7 @@ def environment(tmp_path, monkeypatch):
     write_json(directory / 'intent.json', {'image': IMAGE, 'pb8_revision': REVISION,
         'budget_usd': 2, 'hours': 12, 'transfer_reserve_usd': .3,
         'offer': {'download_gb_usd': 0, 'upload_gb_usd': 0}})
-    monkeypatch.setattr('vast_queue.PROJECT', tmp_path)
+    monkeypatch.setattr('backend.vast.vast_queue.PROJECT', tmp_path)
     return loops, queue, source, target
 
 
@@ -70,7 +70,7 @@ def test_native_handover_preserves_online_local_reference(environment, worker_ru
 
 def test_unreadable_job_blocks_handover_without_changing_rental(environment):
     """Missing unfinished-job evidence cannot authorize ownership transfer."""
-    from vast_jobs import IncompleteJobStore
+    from backend.vast.vast_jobs import IncompleteJobStore
     loops, queue, source, target = environment
     begin(loops, queue, OWNER, source['id'], target['id'])
     target = collected(loops, source, target)
@@ -239,7 +239,7 @@ def test_source_cleanup_retains_reserved_worker_and_target_never_rents(environme
     """Production cleanup/rental helpers honor the durable handover reservation."""
     from backend.loops.pb8_loop_backend import LoopBackend
     loops, queue, source, target = environment
-    monkeypatch.setattr('vast_queue.CloudQueue', lambda: queue)
+    monkeypatch.setattr('backend.vast.vast_queue.CloudQueue', lambda: queue)
     begin(loops, queue, OWNER, source['id'], target['id'])
     backend = LoopBackend(queue.root.parent, loops)
     backend.cleanup(loops.read(OWNER, source['id']))
@@ -247,7 +247,7 @@ def test_source_cleanup_retains_reserved_worker_and_target_never_rents(environme
     def unexpected(*args, **kwargs):
         """Any rental attempt would violate this operation's authorization."""
         pytest.fail('handover must not rent a GPU')
-    monkeypatch.setattr('vast_queue.CloudQueue', unexpected)
+    monkeypatch.setattr('backend.vast.vast_queue.CloudQueue', unexpected)
     backend._rent(loops.read(OWNER, target['id']))
 
 
@@ -257,7 +257,7 @@ def test_controller_cancels_unlaunched_source_jobs_without_destroying_gpu(enviro
     from backend.loops.pb8_loop_backend import LoopBackend
     from backend.loops.pb8_loop_controller import LoopController
     loops, queue, source, target = environment
-    monkeypatch.setattr('vast_queue.CloudQueue', lambda: queue)
+    monkeypatch.setattr('backend.vast.vast_queue.CloudQueue', lambda: queue)
     loops.update(OWNER, source['id'], lambda r: r.update(jobs=[{
         'operation': 'b' * 32, 'status': 'planned', 'backend': None}]))
     begin(loops, queue, OWNER, source['id'], target['id'])
@@ -290,7 +290,7 @@ def test_handover_route_starts_only_after_reservation_and_preflight(environment,
     monkeypatch.setattr(api, '_controller', SimpleNamespace(store=loops, ai=SimpleNamespace(preflight=preflight)))
     monkeypatch.setattr(api, '_loop_action_owned', start)
     monkeypatch.setattr(api, 'projection', lambda row: {k: row[k] for k in ('id', 'status', 'rental_handover')})
-    monkeypatch.setattr('vast_queue.CloudQueue', lambda: queue)
+    monkeypatch.setattr('backend.vast.vast_queue.CloudQueue', lambda: queue)
     body = api.LoopHandover(target_loop_id=target['id'], worker_id=WORKER,
                             source_generation=source['control_generation'], authorization=True)
     response = asyncio.run(api._handover_owned(OWNER, source['id'], body))
@@ -331,7 +331,7 @@ def test_native_start_compares_persisted_rental_snapshot(environment, monkeypatc
     loops.update(OWNER, target['id'], lambda r: r.update(settings=settings,
                   rental_handover={'worker_id': WORKER, 'status': 'collecting'}))
     current = dict(frozen, budget=3) if changed else frozen
-    monkeypatch.setattr('vast_queue.CloudQueue', lambda: SimpleNamespace(root=queue.root, read=lambda: {'gpu_preferences': current}))
+    monkeypatch.setattr('backend.vast.vast_queue.CloudQueue', lambda: SimpleNamespace(root=queue.root, read=lambda: {'gpu_preferences': current}))
     monkeypatch.setattr('backend.vast.vast_credentials.VastCredentialStore', lambda root: SimpleNamespace(metadata=lambda: {'configured': True}))
     calls = []
     async def preflight(owner, settings):

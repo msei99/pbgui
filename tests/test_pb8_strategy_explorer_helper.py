@@ -12,7 +12,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-import pb8_strategy_explorer_helper as helper
+from backend.pb8 import pb8_strategy_explorer_helper as helper
 
 
 def _modules() -> dict:

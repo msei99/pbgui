@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from backend.ai import ai_bot_log_tools as logs
-from ai_capabilities import AICapabilityError, AICapabilityService
+from backend.ai.ai_capabilities import AICapabilityError, AICapabilityService
 
 
 @pytest.fixture

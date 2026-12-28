@@ -13,7 +13,7 @@ import pytest
 
 
 
-from ai_chat import (
+from backend.ai.ai_chat import (
     AICredentialStore,
     AIChatError,
     AIChatService,
@@ -66,7 +66,7 @@ def test_go_model_projection_preserves_explicit_loop_tool_metadata(tmp_path, mon
 def test_codex_context_telemetry_is_bounded_and_thread_scoped(tmp_path):
     """Only valid last-request usage reaches the matching browser conversation."""
     from types import SimpleNamespace
-    from ai_chat import CodexRuntime, Conversation
+    from backend.ai.ai_chat import CodexRuntime, Conversation
 
     async def scenario():
         """Read synthetic provider notifications without spawning a runtime."""
@@ -144,9 +144,9 @@ def test_owner_key_is_stable_and_opaque() -> None:
 @pytest.fixture
 def isolated_claude_service(tmp_path, monkeypatch):
     """Keep all history and capability state in private synthetic test directories."""
-    import ai_capabilities
+    from backend.ai import ai_capabilities
     caps = ai_capabilities.AICapabilityService(tmp_path / 'capabilities')
-    monkeypatch.setattr('ai_chat.get_ai_capability_service', lambda: caps)
+    monkeypatch.setattr('backend.ai.ai_chat.get_ai_capability_service', lambda: caps)
     service = AIChatService(tmp_path / 'ai')
     return service
 
@@ -154,7 +154,7 @@ def isolated_claude_service(tmp_path, monkeypatch):
 def test_claude_missing_runtime_never_uses_legacy_credentials(isolated_claude_service, monkeypatch):
     """Missing native dependencies never fall back to legacy API keys or providers."""
     from unittest.mock import AsyncMock
-    from ai_claude_code import ClaudeRuntime
+    from backend.ai.ai_claude_code import ClaudeRuntime
     service=isolated_claude_service
     owner='a'*32
     legacy=service.credentials.root/(owner+'.claude-code.json')
@@ -181,7 +181,7 @@ def test_claude_missing_runtime_never_uses_legacy_credentials(isolated_claude_se
 def test_disconnected_claude_turns_are_rejected_before_mutation(isolated_claude_service,monkeypatch,internal):
     """Disconnected subscriptions cannot mutate an existing conversation or proposals."""
     from unittest.mock import AsyncMock
-    from ai_chat import Conversation
+    from backend.ai.ai_chat import Conversation
     service=isolated_claude_service
     owner='a'*32
     conversation=Conversation('b'*32,owner,'claude-code','claude-historical')
@@ -206,7 +206,7 @@ def test_disconnected_claude_turns_are_rejected_before_mutation(isolated_claude_
 
 def test_claude_historical_conversation_reloads_without_fallback(isolated_claude_service, monkeypatch):
     """Durable historical identity and transcript remain readable without a runtime."""
-    from ai_chat import Conversation
+    from backend.ai.ai_chat import Conversation
     service = isolated_claude_service
     owner = 'a'*32
     conversation = Conversation('c'*32, owner, 'claude-code', 'claude-historical')
@@ -1320,7 +1320,7 @@ def test_chatgpt_rebuilds_tools_when_openrouter_connection_changes(
         monkeypatch.setattr(
             service.credentials, "openrouter_configured", lambda selected: connected
         )
-        monkeypatch.setattr("ai_chat._agent_rules", lambda: rules)
+        monkeypatch.setattr("backend.ai.ai_chat._agent_rules", lambda: rules)
         monkeypatch.setattr(service, "_codex_runtime", lambda selected: FakeRuntime())
         monkeypatch.setattr(service, "_ensure_reaper", lambda: None)
         monkeypatch.setattr(service, "_close_idle_codex_runtimes", lambda: asyncio.sleep(0))
@@ -2322,7 +2322,7 @@ def test_model_effort_validation_requires_exact_advertised_variant() -> None:
 
 def test_codex_thread_disables_local_and_remote_tools(tmp_path: Path, monkeypatch) -> None:
     """ChatGPT MVP threads must disable tool families before contacting a model."""
-    from ai_chat import CodexRuntime
+    from backend.ai.ai_chat import CodexRuntime
 
     async def scenario() -> None:
         runtime = CodexRuntime("a" * 32, tmp_path / "codex")
@@ -2361,7 +2361,7 @@ def test_codex_thread_disables_local_and_remote_tools(tmp_path: Path, monkeypatc
 
 def test_codex_thread_advertises_only_pbgui_dynamic_tools(tmp_path: Path, monkeypatch) -> None:
     """Productive Codex threads should receive the PBGui namespace and no environment tools."""
-    from ai_chat import CodexRuntime
+    from backend.ai.ai_chat import CodexRuntime
 
     async def scenario() -> None:
         runtime = CodexRuntime("a" * 32, tmp_path / "codex")
@@ -2386,7 +2386,7 @@ def test_codex_thread_advertises_only_pbgui_dynamic_tools(tmp_path: Path, monkey
 
 def test_codex_models_preserve_dynamic_reasoning_variants(tmp_path: Path, monkeypatch) -> None:
     """Codex model choices and custom names should pass through in server order."""
-    from ai_chat import CodexRuntime
+    from backend.ai.ai_chat import CodexRuntime
 
     async def scenario() -> None:
         runtime = CodexRuntime("a" * 32, tmp_path / "codex")
@@ -2451,7 +2451,7 @@ def test_chatgpt_speed_requires_advertised_tier() -> None:
 
 def test_codex_turn_sends_exact_selected_effort(tmp_path: Path, monkeypatch) -> None:
     """Codex turn/start should receive the exact model-advertised effort string."""
-    from ai_chat import CodexRuntime
+    from backend.ai.ai_chat import CodexRuntime
 
     async def scenario() -> None:
         runtime = CodexRuntime("a" * 32, tmp_path / "codex")
@@ -2489,7 +2489,7 @@ def test_codex_turn_sends_exact_selected_effort(tmp_path: Path, monkeypatch) -> 
 
 def test_codex_turn_timeout_returns_safe_ai_error(tmp_path: Path, monkeypatch) -> None:
     """The whole-turn deadline should not escape as an unexpected raw TimeoutError."""
-    from ai_chat import CodexRuntime
+    from backend.ai.ai_chat import CodexRuntime
 
     async def scenario() -> None:
         runtime = CodexRuntime("a" * 32, tmp_path / "codex")
@@ -2502,8 +2502,8 @@ def test_codex_turn_timeout_returns_safe_ai_error(tmp_path: Path, monkeypatch) -
 
         monkeypatch.setattr(runtime, "request", fake_request)
         monkeypatch.setattr(runtime, "_interrupt_turn_and_wait", fake_interrupt)
-        monkeypatch.setattr("ai_chat._CHAT_TIMEOUT_SECONDS", 0.001)
-        monkeypatch.setattr("ai_chat._CODEX_HIGH_EFFORT_TIMEOUT_SECONDS", 0.001)
+        monkeypatch.setattr("backend.ai.ai_chat._CHAT_TIMEOUT_SECONDS", 0.001)
+        monkeypatch.setattr("backend.ai.ai_chat._CODEX_HIGH_EFFORT_TIMEOUT_SECONDS", 0.001)
 
         with pytest.raises(AIChatError, match="ChatGPT response timed out"):
             await runtime.chat("thread-1", "Hello", "gpt-test", "high")
@@ -2513,8 +2513,8 @@ def test_codex_turn_timeout_returns_safe_ai_error(tmp_path: Path, monkeypatch) -
 
 def test_codex_tool_error_reason_is_visible_without_stopping_turn(tmp_path):
     """A rejected request remains observable and a corrected retry can succeed."""
-    from ai_chat import CodexRuntime
-    from ai_capabilities import AICapabilityError
+    from backend.ai.ai_chat import CodexRuntime
+    from backend.ai.ai_capabilities import AICapabilityError
 
     class FakeCapabilities:
         """Return a validation failure followed by a successful preview."""
@@ -2555,7 +2555,7 @@ def test_codex_tool_error_reason_is_visible_without_stopping_turn(tmp_path):
 
 def test_codex_tool_updates_activity_after_local_result(tmp_path: Path) -> None:
     """The UI must stop claiming that a completed documentation search is still running."""
-    from ai_chat import CodexRuntime
+    from backend.ai.ai_chat import CodexRuntime
 
     class FakeCapabilities:
         """Return one bounded documentation search result."""
@@ -2597,7 +2597,7 @@ def test_codex_tool_budget_caches_repeats_and_stops_only_stalled_analysis(
     tmp_path: Path, monkeypatch
 ) -> None:
     """Codex should cache repeats while allowing unique calls beyond the soft budget."""
-    from ai_chat import CodexRuntime
+    from backend.ai.ai_chat import CodexRuntime
 
     class FakeCapabilities:
         """Count only capability calls that pass the Codex turn budget."""
@@ -2626,8 +2626,8 @@ def test_codex_tool_budget_caches_repeats_and_stops_only_stalled_analysis(
             "arguments": {"version": "v8", "resource": "run-1"},
         }
 
-        monkeypatch.setattr("ai_chat._CODEX_TOOL_SOFT_LIMIT", 2)
-        monkeypatch.setattr("ai_chat._CODEX_STALL_CALLS", 3)
+        monkeypatch.setattr("backend.ai.ai_chat._CODEX_TOOL_SOFT_LIMIT", 2)
+        monkeypatch.setattr("backend.ai.ai_chat._CODEX_STALL_CALLS", 3)
         first = await service._handle_codex_tool("a" * 32, runtime, base)
         cached = await service._handle_codex_tool("a" * 32, runtime, base)
         compact_cached = await service._handle_codex_tool("a" * 32, runtime, base)
@@ -2656,7 +2656,7 @@ def test_codex_tool_budget_caches_repeats_and_stops_only_stalled_analysis(
 
 def test_codex_tool_hard_limit_stops_unique_endless_calls(tmp_path: Path, monkeypatch) -> None:
     """Even continuously unique calls must stop at the high end-loop safety limit."""
-    from ai_chat import CodexRuntime
+    from backend.ai.ai_chat import CodexRuntime
 
     class FakeCapabilities:
         """Return a distinct result for each accepted call."""
@@ -2669,7 +2669,7 @@ def test_codex_tool_hard_limit_stops_unique_endless_calls(tmp_path: Path, monkey
             return {"value": arguments["value"]}
 
     async def scenario() -> None:
-        monkeypatch.setattr("ai_chat._CODEX_TOOL_HARD_LIMIT", 3)
+        monkeypatch.setattr("backend.ai.ai_chat._CODEX_TOOL_HARD_LIMIT", 3)
         service = AIChatService(tmp_path / "ai")
         service.capabilities = FakeCapabilities()
         runtime = CodexRuntime("a" * 32, tmp_path / "codex")
@@ -2707,7 +2707,7 @@ def test_codex_soft_limit_detects_distinct_calls_with_identical_results(
     tmp_path: Path, monkeypatch
 ) -> None:
     """Different tool arguments must still count as stalled when result content never changes."""
-    from ai_chat import CodexRuntime
+    from backend.ai.ai_chat import CodexRuntime
 
     class FakeCapabilities:
         """Return the same bounded result for every distinct request."""
@@ -2717,8 +2717,8 @@ def test_codex_soft_limit_detects_distinct_calls_with_identical_results(
             return {"matches": [], "returned": 0}
 
     async def scenario() -> None:
-        monkeypatch.setattr("ai_chat._CODEX_TOOL_SOFT_LIMIT", 2)
-        monkeypatch.setattr("ai_chat._CODEX_STALL_CALLS", 2)
+        monkeypatch.setattr("backend.ai.ai_chat._CODEX_TOOL_SOFT_LIMIT", 2)
+        monkeypatch.setattr("backend.ai.ai_chat._CODEX_STALL_CALLS", 2)
         service = AIChatService(tmp_path / "ai")
         service.capabilities = FakeCapabilities()
         runtime = CodexRuntime("a" * 32, tmp_path / "codex")
@@ -2753,7 +2753,7 @@ def test_codex_soft_limit_detects_distinct_calls_with_identical_results(
 
 def test_codex_parameterless_request_omits_params(tmp_path: Path, monkeypatch) -> None:
     """JSON-RPC methods such as account/logout must not receive an empty params object."""
-    from ai_chat import CodexRuntime
+    from backend.ai.ai_chat import CodexRuntime
 
     async def scenario() -> None:
         runtime = CodexRuntime("a" * 32, tmp_path / "codex")
@@ -2773,7 +2773,7 @@ def test_codex_parameterless_request_omits_params(tmp_path: Path, monkeypatch) -
 
 def test_codex_browser_login_uses_official_chatgpt_flow(tmp_path: Path, monkeypatch) -> None:
     """Browser login should request the regular ChatGPT OAuth flow, not device auth."""
-    from ai_chat import CodexRuntime
+    from backend.ai.ai_chat import CodexRuntime
 
     async def scenario() -> None:
         runtime = CodexRuntime("a" * 32, tmp_path / "codex")
@@ -2857,7 +2857,7 @@ def test_status_does_not_start_codex_without_existing_auth(tmp_path: Path, monke
     """Opening the page must not allocate a Codex process before login is requested."""
     async def scenario() -> None:
         service = AIChatService(tmp_path / "ai")
-        monkeypatch.setattr("ai_chat.CodexRuntime.available", lambda: True)
+        monkeypatch.setattr("backend.ai.ai_chat.CodexRuntime.available", lambda: True)
 
         def fail_runtime(owner):
             raise AssertionError("status started Codex without an auth file")
@@ -2942,7 +2942,7 @@ def test_health_refresh_and_disconnect_share_one_credential_boundary(
 @pytest.mark.parametrize('provider',['chatgpt'])
 def test_clarification_blocks_review_tools_for_all_provider_paths(tmp_path, monkeypatch, provider):
     """Neither provider path can create or replay a review before an answer arrives."""
-    from ai_chat import CodexRuntime
+    from backend.ai.ai_chat import CodexRuntime
 
     async def scenario():
         """Keep reads available and allow proposals again after the question clears."""
@@ -2982,7 +2982,7 @@ def test_clarification_blocks_review_tools_for_all_provider_paths(tmp_path, monk
 
 def test_new_clarification_revokes_existing_review(tmp_path, monkeypatch):
     """A late clarification removes the conflicting pending approval instead of coexisting."""
-    import ai_capabilities
+    from backend.ai import ai_capabilities
 
     async def scenario():
         """Use an actual isolated proposal store with no native writes."""
@@ -3045,7 +3045,7 @@ def test_page_action_waits_for_browser_and_returns_new_section(tmp_path, paretos
 
 def test_page_action_timeout_retains_unconfirmed_action(tmp_path, monkeypatch):
     """No browser acknowledgement must never be reported as successful execution."""
-    monkeypatch.setattr('ai_chat._BROWSER_ACTION_WAIT_SECONDS', 0)
+    monkeypatch.setattr('backend.ai.ai_chat._BROWSER_ACTION_WAIT_SECONDS', 0)
     async def scenario():
         """Leave the queued action available for a later browser reconnection."""
         owner = 'a' * 32
@@ -3101,7 +3101,7 @@ def test_compare_action_finishes_once(tmp_path, monkeypatch, outcome):
         result = {'selected': 1, 'ui_action': {'type': 'backtest.compare_results',
                   'target': {'page_key': 'v9_backtest'}, 'payload': {'mode': 'add'}}}
         if outcome is None:
-            monkeypatch.setattr('ai_chat._BROWSER_ACTION_WAIT_SECONDS', 0)
+            monkeypatch.setattr('backend.ai.ai_chat._BROWSER_ACTION_WAIT_SECONDS', 0)
         task = asyncio.create_task(service._capture_ui_action(owner, conversation.id, result, wait_for_browser=True))
         if outcome:
             while not conversation.ui_actions and not task.done():

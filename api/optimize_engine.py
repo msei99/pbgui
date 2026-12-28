@@ -26,7 +26,7 @@ from pathlib import Path, PurePath
 from shutil import copy2, rmtree, which
 from typing import Callable, Optional
 import psutil
-from linux_process_identity import (capture_identity_fields, identity_fields, process_record_matches, ProcessIdentityUncertain)
+from backend.services.linux_process_identity import (capture_identity_fields, identity_fields, process_record_matches, ProcessIdentityUncertain)
 import httpx
 import msgpack
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
@@ -34,20 +34,20 @@ from fastapi.responses import HTMLResponse, Response
 from api.auth import SessionToken, authenticate_websocket, require_auth
 from api.page_templates import render_page_urls, script_json
 from api.pb8_ohlcv_tools import PB8OhlcvUnavailableError, build_pb8_ohlcv_preflight, get_pb8_ohlcv_start_date_job, get_pb8_ohlcv_preload_job, safe_start_date_error, shutdown_pb8_ohlcv_start_date_jobs, start_pb8_ohlcv_start_date_job, start_pb8_ohlcv_preload_job, stop_pb8_ohlcv_start_date_job, stop_pb8_ohlcv_preload_job
-from file_lock import advisory_file_lock
+from backend.core.file_lock import advisory_file_lock
 from backend.optimize.optimizer_workload import estimate_snapshot
-from logging_helpers import append_managed_transcript_line, human_log as _log, rotate_managed_log_before_open
+from backend.core.logging_helpers import append_managed_transcript_line, human_log as _log, rotate_managed_log_before_open
 from master_update_lock import MasterUpdateBusyError, acquire_master_runtime_lock
 from backend.optimize.optimize_autostart import claim_autostart, publish_autostart_process, release_autostart
 from api.v8_migration_context import apply_legacy_churn_gate, extract_legacy_churn_gate, postprocess_v7_migration, sanitize_optimize_migration_source
-from pb8_config import PB8ConfigurationError, cache_prepared_pb8_config, get_pb8_optimize_metadata, get_pb8_exchange_metadata, interrupt_pb8_migration_helper, load_pb8_config, load_pb8_editor_config, preview_pb8_hsl_migration, migrate_pb7_config, prepare_pb8_migration_helper_startup, prepare_pb8_config, shutdown_pb8_migration_helper, start_pb8_migration_helper, validate_pb8_override_bundle, validate_pb8_optimizer_overrides, validate_pb8_optimize_preflight
+from backend.pb8.pb8_config import PB8ConfigurationError, cache_prepared_pb8_config, get_pb8_optimize_metadata, get_pb8_exchange_metadata, interrupt_pb8_migration_helper, load_pb8_config, load_pb8_editor_config, preview_pb8_hsl_migration, migrate_pb7_config, prepare_pb8_migration_helper_startup, prepare_pb8_config, shutdown_pb8_migration_helper, start_pb8_migration_helper, validate_pb8_override_bundle, validate_pb8_optimizer_overrides, validate_pb8_optimize_preflight
 from pbgui_purefunc import PBGDIR, PBGUI_SERIAL, PBGUI_VERSION, load_ini_section, pb7dir, pb8_runtime_status, save_ini_section
 from backend.optimize.scenario_templates import ScenarioTemplateError, generate_scenario_template, list_scenario_templates
-from secure_files import atomic_write_private_text, ensure_private_directory, ensure_private_directory_tree, read_regular_file_nofollow
+from backend.core.secure_files import atomic_write_private_text, ensure_private_directory, ensure_private_directory_tree, read_regular_file_nofollow
 from backend.optimize.scenario_windows import VALIDATION_PLAN_FILENAME, build_validation_plan, validation_holdouts
 from backend.optimize.sweep_cycles import SWEEP_METRIC_NAMES, SWEEP_PLAN_FILENAME, build_sweep_plan, evaluate_sweep_cycles, validate_sweep_plan
 from backend.optimize.optimize_convergence import convergence_complete, runner_complete, validate_config as validate_convergence_config
-from pb8_local_convergence import STATE_FILENAME as CONVERGENCE_STATE_FILENAME, compatible_history as compatible_convergence_history, read_state as read_convergence_state
+from backend.pb8.pb8_local_convergence import STATE_FILENAME as CONVERGENCE_STATE_FILENAME, compatible_history as compatible_convergence_history, read_state as read_convergence_state
 SERVICE = 'OptimizeV8'
 _CONFIG_FILENAME = 'optimize.json'
 _CONFIG_SECTIONS = ('backtest', 'bot', 'live', 'optimize', 'coin_overrides', 'pbgui')
@@ -3836,7 +3836,7 @@ class OptimizeEngine:
                 self._validate_queue_config(prepared)
                 cloud = (prepared.get('pbgui') or {}).get('execution') == 'vast'
                 if cloud:
-                    from vast_jobs import digest
+                    from backend.vast.vast_jobs import digest
                     source_hash = digest(self._config_file(name))
                 else:
                     self._validate_optimizer_overrides(prepared, base_config_path=str(self._config_file(name)))
@@ -3860,7 +3860,7 @@ class OptimizeEngine:
 
     def _prepare_cloud_queue(self, name: str, config: dict, source_hash: str) -> dict:
         """Retain the existing PB8 cloud preparation; native profiles can share async export."""
-        from vast_jobs import JobStore
+        from backend.vast.vast_jobs import JobStore
         opt = config.get('optimize') or {}
         workers = (opt.get('gpu') or {}).get('exact_workers') or opt.get('n_cpus') or 4
         return JobStore().prepare(name, config, source_hash, self.Path(self.PBGDIR) / 'data/ohlcv',

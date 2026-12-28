@@ -1,8 +1,8 @@
 """Offline image upgrades preserve old rental ownership and strict image pins."""
 from pathlib import Path
 import pytest
-from vast_jobs import IMAGE, REVISION, SUPPORTED_RENTAL_IMAGES, SUPPORTED_RENTAL_IMAGE_REVISIONS
-from vast_job_runner import validate_intent, rental_payload, guard_step
+from backend.vast.vast_jobs import IMAGE, REVISION, SUPPORTED_RENTAL_IMAGES, SUPPORTED_RENTAL_IMAGE_REVISIONS
+from backend.vast.vast_job_runner import validate_intent, rental_payload, guard_step
 from backend.vast.vast_provider import VastError
 from tests.test_vast_jobs import job, Provider
 
@@ -28,14 +28,14 @@ def test_published_worker_build_uses_pinned_official_pb8():
 
 def test_creation_and_validation_use_same_image():
     """The config preflight must accept the image selected for new rentals."""
-    from vast_config_validation import PROFILE_IMAGE, PROFILE_REVISION
+    from backend.vast.vast_config_validation import PROFILE_IMAGE, PROFILE_REVISION
     assert IMAGE == PROFILE_IMAGE
     assert REVISION == PROFILE_REVISION
 
 
 def test_current_image_has_offline_layer_sizes():
     """The active immutable image keeps byte-weighted pull progress available."""
-    from vast_image_layers import IMAGE_LAYERS
+    from backend.vast.vast_image_layers import IMAGE_LAYERS
     assert IMAGE in IMAGE_LAYERS
     import json
     receipt = json.loads((Path(__file__).resolve().parents[1] / 'setup/vast_gpu_benchmark/worker_release_15d6404.json').read_text())
@@ -57,7 +57,7 @@ def test_cpu_hsl_overlay_preserves_verified_gpu_base_and_dependency_lock():
     assert hashlib.sha256((root / 'hsl_cpu_Cargo.lock').read_bytes()).hexdigest() == receipt['cargo_lock_sha256']
     assert hashlib.sha256((root / 'hsl_cpu_rolling.patch').read_bytes()).hexdigest() == receipt['patch_sha256']
     old_image = 'ghcr.io/msei99/pbgui-pb8-worker@' + receipt['base_digest']
-    from vast_calibration import COMPATIBLE_CALIBRATION_IMAGES
+    from backend.vast.vast_calibration import COMPATIBLE_CALIBRATION_IMAGES
     assert old_image in SUPPORTED_RENTAL_IMAGE_REVISIONS
     assert old_image in COMPATIBLE_CALIBRATION_IMAGES
 
@@ -70,7 +70,7 @@ def test_ema_span_alias_candidate_rebuilds_rust_on_a_known_worker_image():
     candidate = json.loads((root / 'worker_candidate_ema_span_alias.json').read_text())
     recipe = (root / 'Dockerfile.ema-span-alias').read_text()
     assert SUPPORTED_RENTAL_IMAGE_REVISIONS[candidate['base_image']] == candidate['base_revision']
-    from vast_calibration import COMPATIBLE_CALIBRATION_IMAGES
+    from backend.vast.vast_calibration import COMPATIBLE_CALIBRATION_IMAGES
     assert candidate['base_image'] in COMPATIBLE_CALIBRATION_IMAGES
     assert recipe.count('FROM ' + candidate['base_image']) == 2
     assert '--locked' in recipe
@@ -83,7 +83,7 @@ def test_ema_span_alias_candidate_rebuilds_rust_on_a_known_worker_image():
 
 def test_new_calibration_pin_keeps_previous_worker_image_known():
     """Calibration selects the new image while recognizing old image records."""
-    from vast_calibration import CALIBRATION_WORKER_DIGEST, COMPATIBLE_CALIBRATION_IMAGES, calibration_worker_available
+    from backend.vast.vast_calibration import CALIBRATION_WORKER_DIGEST, COMPATIBLE_CALIBRATION_IMAGES, calibration_worker_available
     old_image = "ghcr.io/msei99/pbgui-pb8-worker@sha256:d715bf7596215f9664ab3c439b463f7cc265753775a226f23e308db38ed0676d"
     assert IMAGE.endswith(CALIBRATION_WORKER_DIGEST)
     assert calibration_worker_available(IMAGE)
@@ -105,7 +105,7 @@ def test_old_worker_images_keep_their_original_pb8_revision(digest):
 
 def test_previous_upstream_worker_keeps_its_revision_and_calibration_evidence():
     """A schema upgrade must retain ownership of the preceding immutable image."""
-    from vast_calibration import COMPATIBLE_CALIBRATION_IMAGES
+    from backend.vast.vast_calibration import COMPATIBLE_CALIBRATION_IMAGES
     old = 'ghcr.io/msei99/pbgui-pb8-worker@sha256:3fadf2220b4b19ee58aff6df95fa62a5e27e30d5a8058015e326ad4c229f55e0'
     assert SUPPORTED_RENTAL_IMAGE_REVISIONS[old] == '7b639e1180fa6bfe02e110429d4f931933c73089'
     assert old in COMPATIBLE_CALIBRATION_IMAGES
@@ -186,7 +186,7 @@ def test_suite_metric_hotfix_is_retired_after_upstream_merge():
 
 def test_unpatched_v86_worker_retains_ownership_and_calibration_evidence():
     """Introducing a backport does not orphan existing official worker rentals."""
-    from vast_calibration import COMPATIBLE_CALIBRATION_IMAGES
+    from backend.vast.vast_calibration import COMPATIBLE_CALIBRATION_IMAGES
     image = 'ghcr.io/msei99/pbgui-pb8-worker@sha256:32d7ee7a00330e01e4a2b8856275289eb8ee4b067542b09cfdce5e81c3b3691c'
     assert SUPPORTED_RENTAL_IMAGE_REVISIONS[image] == '061e472e3d400cb3a740583d52f9d46e02eaf781'
     assert image in COMPATIBLE_CALIBRATION_IMAGES
@@ -194,7 +194,7 @@ def test_unpatched_v86_worker_retains_ownership_and_calibration_evidence():
 
 def test_previous_suite_metric_worker_keeps_original_revision():
     """The latest upgrade preserves recovery for the preceding patched image."""
-    from vast_calibration import COMPATIBLE_CALIBRATION_IMAGES
+    from backend.vast.vast_calibration import COMPATIBLE_CALIBRATION_IMAGES
     image = 'ghcr.io/msei99/pbgui-pb8-worker@sha256:792a11f40098a3fffe9365c46e38f60c7bddaa35179c9bc608d130b5e1449dbe'
     assert SUPPORTED_RENTAL_IMAGE_REVISIONS[image] == '061e472e3d400cb3a740583d52f9d46e02eaf781'
     assert image in COMPATIBLE_CALIBRATION_IMAGES
@@ -202,7 +202,7 @@ def test_previous_suite_metric_worker_keeps_original_revision():
 
 def test_hsl_cache_worker_retains_previous_upstream_image():
     """The performance wrapper must preserve previous rental and calibration identities."""
-    from vast_calibration import COMPATIBLE_CALIBRATION_IMAGES
+    from backend.vast.vast_calibration import COMPATIBLE_CALIBRATION_IMAGES
     previous = "ghcr.io/msei99/pbgui-pb8-worker@sha256:dc83342c2d4b9d643164bc064a14fa944fdc8f0d0834b25de8379343736365ae"
     assert SUPPORTED_RENTAL_IMAGE_REVISIONS[previous] == 'b9d6692ea41266ecb4ab81d40bb5e5baef29b50a'
     assert previous in COMPATIBLE_CALIBRATION_IMAGES

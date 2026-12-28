@@ -20,9 +20,9 @@ from pydantic import BaseModel, Field
 
 from api.auth import require_auth, SessionToken
 from api.page_templates import render_page_urls, script_json
-import logging_helpers
-from ini_settings import apply_metadata
-from logging_helpers import (
+from backend.core import logging_helpers
+from backend.core.ini_settings import apply_metadata
+from backend.core.logging_helpers import (
     human_log as _log,
     purge_log_to_rotated,
     get_rotation_settings_bulk,

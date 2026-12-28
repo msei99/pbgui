@@ -22,8 +22,8 @@ from backend.services.task_queue import (
 )
 from api.auth import require_auth, SessionToken, get_token_from_request
 from api.page_templates import render_page_urls
-from logging_helpers import human_log as _log
-from task_worker import start_pending_job
+from backend.core.logging_helpers import human_log as _log
+from backend.services.task_worker import start_pending_job
 
 SERVICE = "TaskQueue"
 

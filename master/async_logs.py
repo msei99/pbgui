@@ -22,10 +22,10 @@ from datetime import datetime
 from pathlib import Path, PurePosixPath
 from typing import Optional
 
-from file_lock import advisory_file_lock
-from secure_files import private_directory_at
+from backend.core.file_lock import advisory_file_lock
+from backend.core.secure_files import private_directory_at
 from master.async_pool import AsyncSSHPool, remote_path_join, remote_shell_path
-from logging_helpers import canonical_log_lock_target, human_log as _log
+from backend.core.logging_helpers import canonical_log_lock_target, human_log as _log
 from pbgui_purefunc import pb7dir, pb8dir
 
 SERVICE = "VPSMonitor"

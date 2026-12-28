@@ -44,8 +44,8 @@ from api.live_bundle_store import (
     validate_name,
     validate_target as _validate_target,
 )
-from file_lock import advisory_file_lock
-from live_bundle_files import (
+from backend.core.file_lock import advisory_file_lock
+from backend.services.live_bundle_files import (
     BundleFileError as _BundleError,
     MAX_PB9_CONFIG_FILE_BYTES as _MAX_CONFIG_FILE_BYTES,
     MAX_PB9_SIDECAR_BYTES as _MAX_SIDECAR_BYTES,
@@ -55,8 +55,8 @@ from live_bundle_files import (
     read_pb9_bundle as _read_bundle,
 )
 from master_update_lock import MasterUpdateBusyError, pb9_update_active, require_runtime_update_idle, safe_pb9_mode_change
-from logging_helpers import human_log as _log
-from pb9_config import (
+from backend.core.logging_helpers import human_log as _log
+from backend.pb9.pb9_config import (
     MAX_DOCUMENT_BYTES,
     PB9CancelSignal,
     PB9ConfigError,
@@ -65,7 +65,7 @@ from pb9_config import (
 from backend.pb9.pb9_runtime import inspect_pb9_runtime
 import pbgui_purefunc
 from pbgui_purefunc import PBGDIR
-from secure_files import atomic_write_private_text, ensure_private_directory_tree
+from backend.core.secure_files import atomic_write_private_text, ensure_private_directory_tree
 
 
 SERVICE = "V9Instances"
@@ -127,13 +127,13 @@ router = APIRouter(route_class=_NoStoreRoute)
 
 def get_pb9_editor_metadata(*args, **kwargs):
     """Load the new bridge only on use, allowing an older API to prepare its replacement."""
-    from pb9_config import get_pb9_editor_metadata as inspect
+    from backend.pb9.pb9_config import get_pb9_editor_metadata as inspect
     return inspect(*args, **kwargs)
 
 
 def validate_pb9_live_config(*args, **kwargs):
     """Resolve native validation in the replacement process, never at router import."""
-    from pb9_config import validate_pb9_live_config as validate
+    from backend.pb9.pb9_config import validate_pb9_live_config as validate
     return validate(*args, **kwargs)
 
 
@@ -347,7 +347,7 @@ def _native_http_error(exc: PB9ConfigError) -> HTTPException:
     from api import pb9 as pb9_api
 
     code = exc.error_codes[0]
-    from pb9_ohlcv_probe import PROBE_ERROR_MESSAGES
+    from backend.pb9.pb9_ohlcv_probe import PROBE_ERROR_MESSAGES
     if code in PROBE_ERROR_MESSAGES:
         return pb9_api._error(422, code, PROBE_ERROR_MESSAGES[code])
     if code in pb9_api._VALIDATION_ERRORS:
@@ -388,7 +388,7 @@ def _local_capability(cancel_event) -> dict[str, Any]:
 
 def _available_users() -> list[dict[str, str]]:
     """Return configured exchange users without exposing credential values."""
-    from User import Users
+    from backend.credentials.User import Users
 
     users = Users()
     return [{"name": name, "exchange": users.find_exchange(name) or ""} for name in users.list()]
@@ -440,7 +440,7 @@ def _runner(name: str, paths: dict[str, str] | None = None, master: str | None =
 
 def _config_referenced(config_path: str) -> bool:
     """Return whether any process names this exact config file in its arguments."""
-    from native_live_process import config_is_referenced
+    from backend.services.native_live_process import config_is_referenced
     return config_is_referenced(config_path)
 
 
@@ -501,7 +501,7 @@ def _assert_stopped(name: str, target: Path) -> None:
 def _account_guard():
     """Return the shared account start lock and conflict check, failing closed."""
     try:
-        from passivbot_account_guard import account_start_lock, check_account_conflict
+        from backend.services.passivbot_account_guard import account_start_lock, check_account_conflict
     except Exception as exc:
         _log(SERVICE, f"Passivbot account guard is unavailable: {type(exc).__name__}", level="ERROR")
         raise HTTPException(
@@ -732,7 +732,7 @@ def _instance_row(directory: Path, master: str, paths: dict[str, str], exchanges
     load_error = ""
     try:
         native, sidecar = _read_bundle(directory)
-        from pb9_config_helper import incompatible_pb9_layout, INCOMPATIBLE_PB9_MESSAGE
+        from backend.pb9.pb9_config_helper import incompatible_pb9_layout, INCOMPATIBLE_PB9_MESSAGE
         if incompatible_pb9_layout(native):
             load_error = INCOMPATIBLE_PB9_MESSAGE
     except _BundleError as exc:
@@ -1187,7 +1187,7 @@ def _op_load(args, body, cancel_event) -> dict[str, Any]:
     name = _validate_name(args["name"])
     with _read_lock():
         _directory, native, sidecar = _load_instance(name)
-    from pb9_config_helper import incompatible_pb9_layout
+    from backend.pb9.pb9_config_helper import incompatible_pb9_layout
     if incompatible_pb9_layout(native):
         raise PB9ConfigError('incompatible_pb9_config')
     return {"name": name, "config": {**native, "pbgui": sidecar}, "param_status": {}, "override_configs": {}}

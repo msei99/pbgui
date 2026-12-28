@@ -119,7 +119,7 @@ def test_matching_measured_profiles_retains_power_limit_evidence(tmp_path):
 def test_queued_gpu_previews_are_computed_per_waiting_job(tmp_path, monkeypatch):
     """Two prepared jobs receive independent Auto settings for one selected offer."""
     from types import SimpleNamespace
-    import pb8_config
+    from backend.pb8 import pb8_config
     from backend.vast import vast_gpu_tuning
 
     identifiers = ('a' * 32, 'b' * 32)

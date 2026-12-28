@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from ai_capabilities import AICapabilityError
-from ai_chat import AIChatService
+from backend.ai.ai_capabilities import AICapabilityError
+from backend.ai.ai_chat import AIChatService
 
 
 @pytest.mark.parametrize('protocol', ['chat', 'responses', 'messages'])
@@ -135,7 +135,7 @@ def test_invalid_arguments_never_dispatch(tmp_path, arguments, provider, monkeyp
 ])
 def test_chat_reasoning_failures_never_dispatch_partial_tools(tmp_path, monkeypatch, finish, reasoning, expected):
     """Honor catalog budgets and refuse truncated calls before any capability executes."""
-    from ai_chat import AIChatError
+    from backend.ai.ai_chat import AIChatError
     from unittest.mock import AsyncMock
 
     class Response:

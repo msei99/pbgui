@@ -27,7 +27,7 @@ from fastapi.responses import HTMLResponse
 from api.auth import SessionToken, authenticate_websocket, require_auth
 from backend.services.MonitorConfig import MonitorConfig
 from pbgui_purefunc import load_ini, save_ini
-from logging_helpers import human_log as _log
+from backend.core.logging_helpers import human_log as _log
 from master.async_monitor import VPSMonitor
 from master.async_logs import (
     AsyncLogStreamer, LocalLogSub, MAX_REMOTE_LOG_LINES, resolve_bot_log_path,

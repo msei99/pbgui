@@ -14,7 +14,7 @@ import pytest
 
 from api import auth
 from api import pb9
-from pb9_config import PB9ConfigError
+from backend.pb9.pb9_config import PB9ConfigError
 
 
 @pytest.fixture

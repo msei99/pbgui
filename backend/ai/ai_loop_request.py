@@ -3,9 +3,9 @@ from pathlib import Path
 import json
 import uuid
 
-from file_lock import advisory_file_lock
+from backend.core.file_lock import advisory_file_lock
 from backend.loops.pb8_loop_store import digest, identifier
-from secure_files import atomic_write_private_text, ensure_private_directory, read_regular_file_nofollow
+from backend.core.secure_files import atomic_write_private_text, ensure_private_directory, read_regular_file_nofollow
 
 SERVICE = 'AILoopRequest'
 

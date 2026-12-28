@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock
 import aiohttp
 import pytest
 
-from ai_chat import AIChatError, AIChatService
+from backend.ai.ai_chat import AIChatError, AIChatService
 from backend.loops import pb8_loop_ai
 from backend.loops.pb8_loop_ai import LoopAI, LoopAIRequestFailed, LoopAIRetryScheduled, LoopAITransientError
 from backend.loops.pb8_loop_controller import LoopController

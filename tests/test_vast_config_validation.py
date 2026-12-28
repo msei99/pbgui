@@ -2,9 +2,10 @@
 import copy
 
 import pytest
+from backend.vast import vast_config_validation
 
-from vast_config_validation import validate_cloud_config
-from vast_jobs import JobStore
+from backend.vast.vast_config_validation import validate_cloud_config
+from backend.vast.vast_jobs import JobStore
 from backend.vast.vast_provider import VastError
 from vast_direction_fixtures import complete_direction
 
@@ -152,7 +153,7 @@ def test_multicoin_worker_boundary(config, count):
     assert any(error['path'] == 'live.approved_coins' for error in errors) == (count > 64)
 
 
-@pytest.mark.parametrize('metric', sorted(__import__('vast_config_validation').METRICS))
+@pytest.mark.parametrize('metric', sorted(vast_config_validation.METRICS))
 @pytest.mark.parametrize('group', ['scoring', 'limits'])
 def test_full_gpu_contract_is_allowed_for_scoring_and_limits(config, metric, group):
     """Every GPU name works when its required side HSL controllers are enabled."""
@@ -162,7 +163,7 @@ def test_full_gpu_contract_is_allowed_for_scoring_and_limits(config, metric, gro
     assert validate_cloud_config(config) == []
 
 
-@pytest.mark.parametrize('metric', __import__('vast_config_validation')._METRIC_CONTRACT['exact_only_metrics'])
+@pytest.mark.parametrize('metric', vast_config_validation._METRIC_CONTRACT['exact_only_metrics'])
 @pytest.mark.parametrize('group', ['scoring', 'limits'])
 def test_exact_only_metrics_remain_rejected(config, metric, group):
     """Expanding GPU options must not allow CPU-only objectives or constraints."""
@@ -175,7 +176,7 @@ def test_exact_only_metrics_remain_rejected(config, metric, group):
 @pytest.mark.parametrize('sides', [('long',), ('short',), ('long', 'short')])
 def test_gpu_hsl_survives_cloud_export(config, strategy, sides):
     """Pinned GPU HSL remains enabled with all risk settings unchanged in job copies."""
-    from vast_jobs import native_job_config
+    from backend.vast.vast_jobs import native_job_config
     config['live']['strategy_kind'] = strategy
     for side in sides:
         config['live']['approved_coins'][side] = ['BTC']
@@ -199,7 +200,7 @@ def test_invalid_hsl_panic_order_is_rejected(config):
 
 def test_saved_local_cpu_preference_does_not_restrict_vast_workers(config):
     """A large saved local preference never becomes the cloud worker seed."""
-    from vast_jobs import native_job_config
+    from backend.vast.vast_jobs import native_job_config
     config['pbgui'] = {'execution': 'vast', 'local_n_cpus': 128}
     config['optimize'].update(backend='gpu', n_cpus=None)
     config['optimize']['gpu'] = {'exact_workers': None}

@@ -7,10 +7,10 @@ import time
 import uuid
 from pathlib import Path
 
-from file_lock import advisory_file_lock
-from logging_helpers import human_log as _log
-from secure_files import atomic_write_private_bytes, ensure_private_directory, read_regular_file_nofollow
-from vast_jobs import digest, job_id, write_json, _write_input_archive
+from backend.core.file_lock import advisory_file_lock
+from backend.core.logging_helpers import human_log as _log
+from backend.core.secure_files import atomic_write_private_bytes, ensure_private_directory, read_regular_file_nofollow
+from backend.vast.vast_jobs import digest, job_id, write_json, _write_input_archive
 from backend.vast.vast_provider import VastError, number
 
 SERVICE = 'VastRunner'
@@ -18,7 +18,7 @@ SERVICE = 'VastRunner'
 
 def rental_policy(state, *, managed):
     """Freeze opt-in at acceptance. No implicit upgrade of older or Loop leases."""
-    from vast_queue import queue_pause_generation
+    from backend.vast.vast_queue import queue_pause_generation
     settings = state.get('gpu_preferences') or {}
     action = settings.get('offline_action', 'wait')
     minutes = settings.get('offline_minutes', 15)
@@ -48,7 +48,7 @@ def observation(state, status, now):
 
 def handle_outage(store, worker, now):
     """Commit local stop and cleanup only for the frozen job still held by this lease."""
-    from vast_queue import CloudQueue
+    from backend.vast.vast_queue import CloudQueue
     policy = worker.get('offline_policy') or {}
     since = worker.get('offline_since')
     minutes = policy.get('minutes')
@@ -109,7 +109,7 @@ def _request_cleanup(queue, worker, state, since, now, replace, reason):
 
 def handle_slow_upload(connection, count, total, rate, elapsed):
     """Recheck ownership and consent while the sending process is still under our control."""
-    from vast_queue import CloudQueue
+    from backend.vast.vast_queue import CloudQueue
     store = connection.store
     lease, active = connection.lease_id, connection.identifier
     if lease == active:
@@ -152,7 +152,7 @@ def handle_slow_upload(connection, count, total, rate, elapsed):
 
 def consent(state, policy):
     """Require the original unrevoked automatic rental approval."""
-    from vast_queue import queue_pause_generation
+    from backend.vast.vast_queue import queue_pause_generation
     return (policy.get('action') == 'replace' and policy.get('pool_id')
             and state.get('pool_enabled') is True and not state.get('paused')
             and (state.get('pool_authorization') or {}).get('id') == policy['pool_id']
@@ -202,7 +202,7 @@ def _seeds(directory, count):
 
 def prepare_restart(store, source, lease):
     """Build an idempotent isolated successor from immutable local inputs."""
-    from vast_ohlcv_integrity import require_manifest_proof
+    from backend.vast.vast_ohlcv_integrity import require_manifest_proof
     parent = source['id']
     manifest = require_manifest_proof(store, parent)
     intent = store.read(parent, 'intent.json')
@@ -268,7 +268,7 @@ def _reuse_archive(parent, directory, intent, manifest):
 
 def _prepare_seeded_archive(directory, original, manifest, seeds):
     """Only a changed Pareto front needs a newly sealed launch package."""
-    from vast_ohlcv_integrity import seal_manifest
+    from backend.vast.vast_ohlcv_integrity import seal_manifest
     folder = directory / 'input'
     files, extra, markets = [], [], []
     for entry in manifest['files']:
@@ -333,7 +333,7 @@ def _restart(queue, lease, active):
     """Recover through the normal single-job scheduler, never directly create a rental."""
     from backend.vast.vast_billing import instance_charges
     from backend.vast.vast_single_job import _snapshot
-    from vast_queue import check_job_rental_settings
+    from backend.vast.vast_queue import check_job_rental_settings
     store = queue.store
     worker = store.read(lease)
     source = store.read(active)
@@ -366,7 +366,7 @@ def _restart(queue, lease, active):
         # must also respect any stricter per-job hourly price on the failed lease.
         previous = source.get('approved_start') or {}
         if 'max_price' in previous.get('rental_defaults', {}):
-            from vast_queue import validated_job_authorization
+            from backend.vast.vast_queue import validated_job_authorization
             validated_job_authorization(previous)
             scope['rental_defaults'] = {'max_price': settings['max_price']}
             scope['settings'] = {**settings, 'max_price': min(settings['max_price'], previous['settings']['max_price'])}

@@ -11,8 +11,8 @@ from fastapi.testclient import TestClient
 from api import pb7_bridge, strategy_explorer as api, strategy_explorer_calc as calc
 from api.auth import SessionToken, require_auth
 from api.strategy_explorer_errors import StrategyExplorerConfigurationError, safe_failure_reason
-import logging_helpers
-import pb7_config
+from backend.core import logging_helpers
+from backend.pb7 import pb7_config
 
 ROUTES = [
     ("GET", "/session"), ("GET", "/markets"), ("POST", "/markets"),

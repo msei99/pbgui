@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from ai_chat import AIChatError, CodexRuntime
+from backend.ai.ai_chat import AIChatError, CodexRuntime
 from backend.ai.ai_research import ResearchService
 from backend.ai.ai_research_summary import SUMMARY_APPROVAL, SUMMARY_INSTRUCTIONS, summarize_research
 
@@ -104,7 +104,7 @@ def test_codex_summary_disables_web_and_all_action_tools(tmp_path):
 def test_summary_rejects_provider_tool_calls(monkeypatch, protocol):
     """A malicious evidence/tool response cannot acquire execution permissions."""
     import json
-    from ai_chat import AIChatService
+    from backend.ai.ai_chat import AIChatService
     item = record()
     chat = SimpleNamespace(_validate_provider_model=AsyncMock(return_value={'protocol': protocol}),
         credentials=SimpleNamespace(load_go_key=lambda *_: 'test-key'),
@@ -131,7 +131,7 @@ def test_codex_summary_cancellation_closes_runtime(tmp_path, monkeypatch):
     runtime = SimpleNamespace(start_thread=AsyncMock(return_value='summary'),
                               chat=AsyncMock(side_effect=asyncio.CancelledError()), close=AsyncMock())
     factory = Mock(return_value=runtime)
-    monkeypatch.setattr('ai_chat.CodexRuntime', factory)
+    monkeypatch.setattr('backend.ai.ai_chat.CodexRuntime', factory)
     chat = SimpleNamespace(_profile_runtime=lambda *_: SimpleNamespace(root=tmp_path))
     with pytest.raises(asyncio.CancelledError):
         asyncio.run(summarize_research(chat, item))

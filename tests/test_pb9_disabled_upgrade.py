@@ -5,10 +5,10 @@ from pathlib import Path
 import psutil
 import pytest
 
-import native_live_process
+from backend.services import native_live_process
 import pb8_wheels
-import pb9_upgrade_guard as guard
-from pb9_config_helper import incompatible_pb9_layout
+from backend.pb9 import pb9_upgrade_guard as guard
+from backend.pb9.pb9_config_helper import incompatible_pb9_layout
 
 
 @pytest.fixture

@@ -11,11 +11,11 @@ import uuid
 import threading
 import codecs
 
-from ai_token_budget import _proxy_encoding
-from file_lock import advisory_file_lock
-from secure_files import (atomic_write_private_text, ensure_private_directory, read_regular_file_nofollow,
+from backend.ai.ai_token_budget import _proxy_encoding
+from backend.core.file_lock import advisory_file_lock
+from backend.core.secure_files import (atomic_write_private_text, ensure_private_directory, read_regular_file_nofollow,
                           read_regular_file_prefix_nofollow)
-from logging_helpers import human_log as _log
+from backend.core.logging_helpers import human_log as _log
 from backend.loops.pb8_loop_selection import PROJECTION_VERSION as SELECTION_PROJECTION_VERSION
 
 SERVICE = 'PB8LoopEvidence'

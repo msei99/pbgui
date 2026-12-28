@@ -75,7 +75,7 @@ def test_extra_dex_context_loaded_from_local_mapping(monkeypatch, tmp_path):
 @pytest.mark.parametrize("coin", ["PARA-TOTAL2", "para:TOTAL2", "MKTS-FOOUSD", "FLX-GOLD", "newdex:TSLA"])
 def test_non_xyz_hip3_coins_are_not_stock_perps(monkeypatch, coin):
     """The XYZ TradFi routing remains separate from other HIP-3 DEXes."""
-    import hyperliquid_best_1m as best
+    from backend.market import hyperliquid_best_1m as best
 
     monkeypatch.setattr(best, "_load_tradfi_symbol_map_cached", lambda: [{"xyz_coin": "TSLA"}, {"xyz_coin": "TOTAL2"}])
     assert best._is_stock_perp_coin(coin) is False

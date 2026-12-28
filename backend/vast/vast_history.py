@@ -2,7 +2,7 @@
 
 from datetime import datetime, timedelta, timezone
 
-from config_dates import parse_config_date
+from backend.core.config_dates import parse_config_date
 
 SERVICE = 'VastHistory'
 
@@ -18,7 +18,7 @@ def freeze_relative_dates(config):
 
 def history_window(config, contexts, *, warmup_minutes=None):
     """Match the suite preload envelope, including base dates and native warmup."""
-    from pb8_config import _call_helper, PB8ConfigurationError
+    from backend.pb8.pb8_config import _call_helper, PB8ConfigurationError
 
     configs = [config, *(context['config'] for context in contexts)]
     starts, ends = [], []
@@ -56,7 +56,7 @@ def integrity_requirements(config, contexts, *, warmup_minutes=None):
     Keep the daily export envelope above unchanged. Dataset windows, unlike
     export days, exclude base dates when active scenarios supply their own.
     """
-    from pb8_config import _call_helper, PB8ConfigurationError
+    from backend.pb8.pb8_config import _call_helper, PB8ConfigurationError
     from backend.vast.vast_scenarios import scenario_plan
 
     configs = [config, *(context['config'] for context in contexts)]

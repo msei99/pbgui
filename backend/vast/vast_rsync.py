@@ -14,8 +14,8 @@ import subprocess
 import tempfile
 import time
 
-from logging_helpers import human_log
-from vast_jobs import digest, job_id
+from backend.core.logging_helpers import human_log
+from backend.vast.vast_jobs import digest, job_id
 from backend.vast.vast_provider import VastError, vast_relay_endpoint
 from setup.vast_gpu_benchmark.cloud_worker import safe_path
 

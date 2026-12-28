@@ -4,6 +4,8 @@ PBGui-Updates und Versionswechsel stoppen bei geänderten, vorgemerkten oder neu
 
 Aktualisiere zuerst den steuernden Master. Falls alte Cluster-Sync-Dateien bereits dessen Update blockieren, verwende den neuesten Webinstaller. Wähle danach auf jedem VPS **Update PBGui**. Der aktualisierte Installer und der Master erkennen die beiden alten Dateien im PBGui-Hauptverzeichnis schon vor dem Download. Manuelle Git-Ausnahmen sind dafür nicht nötig. PBCluster prüft nach der Synchronisierung, ob eine identische Kopie vorliegt.
 
+Updates und Versionswechsel lassen erkannte Streamlit-Dateien im PBGui-Hauptverzeichnis unverändert liegen. Dazu gehören originale `start_streamlit.sh`-Skripte des alten Installers sowie `nohup.out` und `streamlit.log`, wenn sie mit der Streamlit-Startmeldung beginnen. Eigene Skripte, andere Logs, nicht versionierte Backup-Ordner und Testdateien müssen weiterhin geprüft werden.
+
 Die Übersicht passt Spalten zunächst an den Inhalt an. Scrolle innerhalb der Tabelle horizontal bis zu PB9 GitHub und Reset view. Zeige mit der Maus auf einen gekürzten Custom-Commit, um den vollständigen Hash zu sehen. Ein Doppelklick auf den rechten Spaltenrand passt die Breite erneut an und speichert sie im Browser. Pos1 am markierten Trenner stellt die Standardbreite wieder her.
 
 Bei HTTP 404 beim Herunterladen eines Ubuntu-Sicherheitspakets während des Upgrades versucht PBGui es einmal über archive.ubuntu.com mit temporären Paketlisten. Die Signaturprüfung bleibt aktiv und die Systemquellen bleiben unverändert. Die abschließende Ansible-Zusammenfassung zeigt, ob der zweite Versuch erfolgreich war.

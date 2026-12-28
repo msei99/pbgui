@@ -12,7 +12,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from logging_helpers import human_log as _log
+from backend.core.logging_helpers import human_log as _log
 from master.async_logs import AsyncLogStreamer
 from master.async_monitor import VPSMonitor
 from master.async_store import SystemMetrics

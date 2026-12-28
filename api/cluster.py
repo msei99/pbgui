@@ -31,12 +31,12 @@ from pydantic import BaseModel, ConfigDict, Field
 from api.auth import SessionToken, require_auth
 from api.vps import get_monitor, get_monitor_state_snapshot
 import pbgui_purefunc
-from cluster_credential_publisher import ClusterCredentialPublisher, CredentialPublicationError
-from cluster_credentials import ensure_node_key_material
+from backend.cluster.cluster_credential_publisher import ClusterCredentialPublisher, CredentialPublicationError
+from backend.cluster.cluster_credentials import ensure_node_key_material
 from cluster_sync_command import _materialize_credentials, _materialize_v7_configs
-from credential_store import CredentialStore, credential_mutation_lock
-from file_lock import advisory_file_lock
-from logging_helpers import human_log as _log
+from backend.credentials.credential_store import CredentialStore, credential_mutation_lock
+from backend.core.file_lock import advisory_file_lock
+from backend.core.logging_helpers import human_log as _log
 from master.async_pool import known_hosts_files, remote_shell_path
 from master.cluster_state import (
     validate_cluster_ssh_target,
@@ -86,10 +86,10 @@ from master.cluster_checkpoint import (
     set_retention_policy,
     verify_checkpoint_commit_proof,
 )
-from pb7_config import load_pb7_config
-from pb8_config import load_pb8_config
+from backend.pb7.pb7_config import load_pb7_config
+from backend.pb8.pb8_config import load_pb8_config
 from pbgui_purefunc import PBGDIR
-from operation_store import DurableOperationStore
+from backend.core.operation_store import DurableOperationStore
 
 SERVICE = "Cluster"
 
@@ -1095,7 +1095,7 @@ def _credential_status(snapshot: dict[str, Any]) -> dict[str, Any]:
     except Exception:
         local_node_id = ""
     if local_node_id in active_node_ids:
-        from credential_process_registry import process_barrier_readiness
+        from backend.credentials.credential_process_registry import process_barrier_readiness
 
         local_processes = process_barrier_readiness(Path(PBGDIR))
         outdated_services = list(local_processes["waiting_services"])
@@ -2417,7 +2417,7 @@ def _write_cluster_blob(base_dir: Path, blob_hash: str, raw: bytes, *, secret: b
         raise HTTPException(status_code=409, detail="Remote blob hash mismatch")
     path = _cluster_blob_path(base_dir, text)
     if secret:
-        from secure_files import atomic_write_private_bytes, ensure_private_directory_tree
+        from backend.core.secure_files import atomic_write_private_bytes, ensure_private_directory_tree
 
         ensure_private_directory_tree(Path(base_dir), path.parent)
         atomic_write_private_bytes(path, raw)
@@ -6117,7 +6117,7 @@ async def resolve_cluster_migration_conflict(
 ) -> dict[str, Any]:
     """Record an authenticated candidate/existing migration conflict decision."""
 
-    from credential_migration import resolve_migration_conflict
+    from backend.credentials.credential_migration import resolve_migration_conflict
 
     payload = await _optional_json_payload(request)
     operation_id = str(payload.get("operation_id") or payload.get("request_id") or uuid.uuid4().hex)

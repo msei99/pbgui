@@ -305,7 +305,7 @@ def test_index_rebuilds_only_new_or_changed_results(tmp_path: Path, monkeypatch)
 @pytest.mark.parametrize('version', ['v7', 'v8'])
 def test_result_resources_match_managed_ai_identity_on_every_read(tmp_path, monkeypatch, version):
     """Cold, warm and fallback summaries identify exact results without disclosing paths."""
-    from ai_capabilities import AICapabilityService
+    from backend.ai.ai_capabilities import AICapabilityService
     monkeypatch.setattr(backtest_result_index, 'PBGDIR', str(tmp_path))
     analysis = _result(tmp_path, 'same-display-name', 1.4)
     expected = AICapabilityService._virtual_uri('backtest', version, str(analysis.parent))

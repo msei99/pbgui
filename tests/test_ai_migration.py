@@ -9,10 +9,10 @@ import pytest
 from fastapi import HTTPException
 
 from backend.ai import ai_migration as migration
-import ai_strategy_study as study
+from backend.ai import ai_strategy_study as study
 from backend.ai.ai_strategy_metrics import InvalidResult
-from ai_capabilities import AICapabilityService
-from ai_job_followups import subscription
+from backend.ai.ai_capabilities import AICapabilityService
+from backend.ai.ai_job_followups import subscription
 from api import backtest_v7 as v7, backtest_v8 as v8, backtest_v9 as v9, v8_instances, v9_instances
 
 
@@ -696,7 +696,7 @@ def test_pb8_reference_parameters(policy, active):
 
 def test_migration_report_anchor():
     """Keep comparisons at their report even with hidden activity and later mentions."""
-    from ai_chat import AIChatService
+    from backend.ai.ai_chat import AIChatService
     key = 'f'*32
     name = 'demo_AI_' + key[:12] + '_01'
     messages = [dict(role='user', content='Use propose_ai_migration once with request_id fixture'),

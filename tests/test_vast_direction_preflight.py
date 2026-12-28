@@ -6,11 +6,11 @@ from pathlib import Path
 import pytest
 from starlette.responses import Response
 
-import vast_queue
-from secure_files import ensure_private_directory
-from vast_jobs import JobStore, IMAGE, REVISION, SUPPORTED_RENTAL_IMAGE_REVISIONS, digest, native_job_config, write_json
+from backend.vast import vast_queue
+from backend.core.secure_files import ensure_private_directory
+from backend.vast.vast_jobs import JobStore, IMAGE, REVISION, SUPPORTED_RENTAL_IMAGE_REVISIONS, digest, native_job_config, write_json
 from backend.vast.vast_provider import VastError
-from vast_queue import CloudQueue, preflight_gpu_snapshots, worker_step
+from backend.vast.vast_queue import CloudQueue, preflight_gpu_snapshots, worker_step
 from vast_direction_fixtures import direction_config
 from vast_integrity_fixtures import freeze_test_proof
 
@@ -117,7 +117,7 @@ def test_legacy_online_archives_are_rebuilt_on_requeue(queue, monkeypatch, offli
     config['backtest']['offline'] = offline
     source = prepared(queue.store, config)
     queue.store.update(source['id'], status='failed')
-    monkeypatch.setattr('pb8_config.load_pb8_config', lambda path: copy.deepcopy(config))
+    monkeypatch.setattr('backend.pb8.pb8_config.load_pb8_config', lambda path: copy.deepcopy(config))
     assert queue.store.clone_prepared(source['id'], 'synthetic', 'synthetic-source', queue.root / 'results', 512, 4, False) is None
     assert len(queue.store.list()) == 1
 
@@ -231,7 +231,7 @@ def test_calibration_start_checks_before_metadata(queue):
 
 def test_create_calibration_checks_source_before_linking(queue):
     """An invalid saved job never creates a calibration input copy."""
-    from vast_calibration import configurable_calibration_plan
+    from backend.vast.vast_calibration import configurable_calibration_plan
     source = prepared(queue.store, unstable_config())
     before = {row['id'] for row in queue.store.list()}
     with pytest.raises(VastError, match='Short must stay on or off'):
@@ -243,7 +243,7 @@ def test_requeue_clone_is_filtered_before_rental(queue, monkeypatch):
     """clone_prepared stays unchanged; its ready result is checked at start."""
     source = prepared(queue.store, unstable_config())
     queue.store.update(source['id'], status='failed')
-    monkeypatch.setattr('pb8_config.load_pb8_config', lambda path: {'backtest': {'offline': True}, 'optimize': {'iters': 512, 'n_cpus': 4}})
+    monkeypatch.setattr('backend.pb8.pb8_config.load_pb8_config', lambda path: {'backtest': {'offline': True}, 'optimize': {'iters': 512, 'n_cpus': 4}})
     clone = queue.store.clone_prepared(source['id'], 'synthetic', 'synthetic-source', queue.root / 'results', 512, 4, False)
     assert clone and clone['status'] == 'ready'
     with pytest.raises(VastError):
@@ -275,7 +275,7 @@ def test_unsupported_current_features_are_blocked_in_saved_inputs(queue, key, va
 @pytest.mark.parametrize('preset', ['canonical', 'small', 'medium', 'large'])
 def test_generated_calibrations_keep_disabled_short_valid(preset):
     """Generated inputs, rather than templates, receive the direction contract."""
-    from vast_calibration import canonical_calibration_config, preset_calibration_config
+    from backend.vast.vast_calibration import canonical_calibration_config, preset_calibration_config
     from backend.vast.vast_direction_validation import validate_gpu_directions
     template = direction_config()
     template['optimize']['gpu'] = {}

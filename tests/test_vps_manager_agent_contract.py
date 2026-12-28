@@ -10,8 +10,8 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-import vps_manager_service as service_mod
-from vps_manager_service import (
+from backend.vps import vps_manager_service as service_mod
+from backend.vps.vps_manager_service import (
     MONITOR_AGENT_REQUIRED_FILES,
     VPSManagerService,
     _normalize_monitor_agent,
@@ -164,8 +164,8 @@ def test_reboot_requirement_older_than_current_boot_is_cleared() -> None:
 def test_vps_manager_contains_no_direct_package_probe() -> None:
     """Package status must never execute a local or remote simulation probe."""
 
-    core_source = (ROOT / "vps_manager_core.py").read_text(encoding="utf-8")
-    service_source = (ROOT / "vps_manager_service.py").read_text(encoding="utf-8")
+    core_source = (ROOT / "backend/vps/vps_manager_core.py").read_text(encoding="utf-8")
+    service_source = (ROOT / "backend/vps/vps_manager_service.py").read_text(encoding="utf-8")
     combined = core_source + service_source
 
     assert "fetch_package_status" not in combined

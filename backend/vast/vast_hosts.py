@@ -1,9 +1,9 @@
 """Local GPU machine history and explicit rental preferences."""
 from __future__ import annotations
 
-from file_lock import advisory_file_lock
-from secure_files import ensure_private_directory
-from vast_jobs import job_id, write_json
+from backend.core.file_lock import advisory_file_lock
+from backend.core.secure_files import ensure_private_directory
+from backend.vast.vast_jobs import job_id, write_json
 from backend.vast.vast_provider import VastError, positive_id
 
 SERVICE = 'VastRunner'

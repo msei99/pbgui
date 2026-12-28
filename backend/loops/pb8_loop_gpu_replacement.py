@@ -7,8 +7,8 @@ import time
 import uuid
 from contextlib import nullcontext
 
-from file_lock import advisory_file_lock
-from logging_helpers import human_log as _log
+from backend.core.file_lock import advisory_file_lock
+from backend.core.logging_helpers import human_log as _log
 from backend.loops.pb8_loop_store import digest, identifier
 from backend.vast.vast_provider import VastError
 
@@ -83,7 +83,7 @@ def chain_spending(queue, chain):
 def remaining_limits(queue, record, operation):
     """Intersect the original chain authorization with stricter current shared limits."""
     from api.vast import rental_preferences_for
-    from vast_worker_profiles import config_runtime
+    from backend.vast.vast_worker_profiles import config_runtime
     frozen = operation['limits']
     current = rental_preferences_for(config_runtime(record.get('initial_config') or {})).from_queue(queue.read()).model_dump()
     limits = copy.deepcopy(frozen['vast'])
@@ -156,7 +156,7 @@ def review(queue, record, worker_id):
         raise VastError('Replacement requires exactly one interrupted optimizer on the selected rental', 409)
     intent = queue.store.read(worker_id, 'intent.json')
     from backend.vast.vast_gpu_tuning import _validated_rental_gpu_profile
-    from vast_worker_profiles import config_runtime
+    from backend.vast.vast_worker_profiles import config_runtime
     runtime = config_runtime(record['initial_config'])
     try:
         profiles = {'rental_gpu_profile': _validated_rental_gpu_profile(intent.get('rental_gpu_profile'), runtime=runtime),
@@ -549,7 +549,7 @@ class GPUReplacement:
                 op.update(step='rent')
             return self.change(record, prepared)
         if operation['step'] == 'rent':
-            from vast_worker_profiles import config_runtime
+            from backend.vast.vast_worker_profiles import config_runtime
             runtime = config_runtime(successor['config'])
             if runtime != config_runtime(record['initial_config']):
                 raise VastError('Replacement input belongs to another optimizer runtime', 409)
@@ -563,8 +563,8 @@ class GPUReplacement:
                 if operation.get('automatic_startup'):
                     return self.startup_halt(record, 'Remaining rental budget or time cannot cover replacement capacity; previous rental ended')
                 return self.note(record, 'Remaining rental budget or time cannot cover replacement capacity', retry_at=time.time() + 30)
-            from vast_queue import CloudQueue, blocked_machine_ids
-            from vast_pool import select_offer
+            from backend.vast.vast_queue import CloudQueue, blocked_machine_ids
+            from backend.vast.vast_pool import select_offer
             class ScopedQueue(CloudQueue):
                 """Only the reserved successor may enter this rental authorization."""
                 def waiting(self, loop_id=None):
@@ -646,10 +646,10 @@ def validate_rental_authorization(queue, record, authorization, *, offer=None):
            for key, value in profiles.items()):
         raise VastError('Replacement GPU profiles differ from the preserved optimizer input', 409)
     limits, deadline = remaining_limits(queue, record, operation)
-    from vast_queue import blocked_machine_ids, offer_host_allowed
-    from vast_pool import MAX_RENTALS
+    from backend.vast.vast_queue import blocked_machine_ids, offer_host_allowed
+    from backend.vast.vast_pool import MAX_RENTALS
     from api.vast import rental_preferences_for
-    from vast_worker_profiles import config_runtime
+    from backend.vast.vast_worker_profiles import config_runtime
     others = [worker for worker in queue.store.list() if worker['id'] != operation['worker_id']
               and worker.get('rental_state', 'none') not in {'none', 'deletion_verified'}]
     if len(others) >= min(MAX_RENTALS, limits['max_rentals']):

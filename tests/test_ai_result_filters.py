@@ -4,8 +4,8 @@ import json
 
 import pytest
 
-from ai_capabilities import AICapabilityError, AICapabilityService
-from ai_chat import AIChatError, AIChatService
+from backend.ai.ai_capabilities import AICapabilityError, AICapabilityService
+from backend.ai.ai_chat import AIChatError, AIChatService
 from backend.ai.ai_result_filters import validate_filter_patch, validate_filter_receipt
 
 

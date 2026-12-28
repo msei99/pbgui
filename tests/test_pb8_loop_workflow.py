@@ -146,7 +146,7 @@ def queue(client,name='Named'):
 @pytest.mark.parametrize('source_kind', ['definition', 'run'])
 def test_save_old_snapshot_migrates_before_queue_and_preserves_history(workflow, monkeypatch, source_kind):
     """Raw digest checks precede automatic migration; saved/queued copies use the new schema."""
-    import pb8_config
+    from backend.pb8 import pb8_config
     from backend.loops.pb8_loop_backend import migrate_loop_bundle
     client, controller, source, session, _ = workflow
     source['config']['config_version'] = 'v8.4.0'
@@ -356,7 +356,7 @@ def test_native_optimizer_log_target_checks_real_job_ownership(workflow,monkeypa
     """Log handoff resolves a real native identity, not the model's operation or job name."""
     from api import optimize_v8
     from backend.loops.pb8_loop_backend import LoopBackend
-    import vast_jobs
+    from backend.vast import vast_jobs
     client,controller,_,session,_=workflow
     save(client);loop_id=queue(client).json()['id'];operation='1'*32
     native_id='2'*32 if execution=='vast' else '22222222-2222-2222-2222-222222222222'
@@ -412,7 +412,7 @@ def test_waiting_vast_run_rechecks_current_rental_limits(workflow,monkeypatch,tm
     client,controller,source,_,preflights=workflow
     source['config']=valid_gpu_config()
     from api.vast import RentalPreferences
-    import vast_queue
+    from backend.vast import vast_queue
     from backend.vast import vast_credentials
     rental=RentalPreferences(hours=14,max_rentals=3).model_dump()
     monkeypatch.setattr(vast_queue,'CloudQueue',lambda:SimpleNamespace(root=tmp_path,read=lambda:{'gpu_preferences':rental}))
@@ -452,8 +452,8 @@ def test_import_uses_executed_snapshot_and_overrides(workflow,monkeypatch,tmp_pa
         monkeypatch.setattr(opt,'_list_results',lambda:[{'path':source_id,'name':provenance,'result':'result','modified':1}])
         monkeypatch.setattr(controller.backend,'_result_origin',lambda source:(provenance,None),raising=False)
     else:
-        import vast_jobs
-        import pb8_config
+        from backend.vast import vast_jobs
+        from backend.pb8 import pb8_config
         directory=tmp_path/'cloud';(directory/'input').mkdir(parents=True)
         (directory/'input/optimize.json').write_text('{}')
         monkeypatch.setattr(vast_jobs,'JobStore',lambda:SimpleNamespace(read=lambda value:{'kind':'optimizer','config_name':provenance},directory=lambda value:directory))
@@ -513,7 +513,7 @@ def test_definition_options_do_not_require_original_config(workflow,monkeypatch,
     definition=save(client).json()
     from api import optimize_v8
     from fastapi import HTTPException
-    import vast_queue
+    from backend.vast import vast_queue
     from backend.vast import vast_credentials
     monkeypatch.setattr(optimize_v8,'list_configs',lambda *args,**kwargs:{'configs':[]})
     def unavailable(*args,**kwargs):
@@ -542,7 +542,7 @@ def test_gpu_snapshot_preflight_uses_captured_overrides_and_cleans_temp(tmp_path
     """GPU preflight validates the saved bundle rather than deleted/changed source files."""
     from backend.loops.pb8_loop_backend import LoopBackend
     from api import optimize_v8
-    import pb8_config
+    from backend.pb8 import pb8_config
     from backend.optimize import scenario_windows
     from pathlib import Path
     snapshot=bundle();snapshot['config']=valid_gpu_config()
@@ -721,7 +721,7 @@ def test_user_evaluation_log_target_is_native_and_owner_scoped(workflow,monkeypa
          'observer_only':True,'report_done':True,'backend':{'id':native_id,'execution':execution}}
     controller.store.update(OWNER,loop_id,lambda row:row.update(observer_jobs=[job]))
     controller.backend.native_target=LoopBackend(tmp_path,controller.store).native_target
-    import vast_jobs
+    from backend.vast import vast_jobs
     from backend.vast.vast_provider import VastError
     from api import optimize_v8
     def forbidden(*args,**kwargs):

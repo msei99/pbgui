@@ -10,15 +10,15 @@ from unittest.mock import Mock
 
 import pytest
 
-from database_lock import DatabaseBusyError, acquire_database_lock
-from secure_files import atomic_write_private_text
+from backend.database.database_lock import DatabaseBusyError, acquire_database_lock
+from backend.core.secure_files import atomic_write_private_text
 
 
 @pytest.fixture
 def guarded_classes(tmp_path):
     """Compile real guarded Database and PBData entrypoints with an isolated root."""
     root = Path(__file__).resolve().parents[1]
-    tree = ast.parse((root / "Database.py").read_text())
+    tree = ast.parse((root / "backend/database/Database.py").read_text())
     body = [node for node in tree.body if isinstance(node, (ast.ClassDef, ast.FunctionDef))
             and node.name in {"Database", "_guard_database_writes"}]
     namespace = {"Path": Path, "PBGDIR": tmp_path, "wraps": wraps, "threading": threading,

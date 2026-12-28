@@ -23,16 +23,16 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validat
 from api.auth import SessionToken, require_auth
 from api.page_templates import render_page_urls
 from backend.optimize.optimizer_workload import estimate_coin_candles, estimate_snapshot
-from logging_helpers import human_log as _log
+from backend.core.logging_helpers import human_log as _log
 from backend.vast.vast_credentials import VastCredentialStore
 from backend.vast.vast_provider import REFERRAL_URL, VastClient, VastError, gpu_name_matches, positive_id, supports_cuda_worker
-from vast_jobs import JobStore, config_name, digest, services_available, job_id, _warn_unreadable
-from vast_config_validation import MAX_ITERATIONS
-from vast_queue import CloudQueue, can_remove_job, blocked_machine_ids, offer_host_allowed
+from backend.vast.vast_jobs import JobStore, config_name, digest, services_available, job_id, _warn_unreadable
+from backend.vast.vast_config_validation import MAX_ITERATIONS
+from backend.vast.vast_queue import CloudQueue, can_remove_job, blocked_machine_ids, offer_host_allowed
 from backend.vast.vast_hosts import host_history, set_host_preference, search_host_offers, offer_priority
-from file_lock import advisory_file_lock
-from secure_files import ensure_private_directory
-from vast_worker_capabilities import maximum_rental_hours
+from backend.core.file_lock import advisory_file_lock
+from backend.core.secure_files import ensure_private_directory
+from backend.vast.vast_worker_capabilities import maximum_rental_hours
 
 SERVICE = "Vast"
 router = APIRouter()
@@ -48,7 +48,7 @@ _PERFORMANCE_COLLECTOR = None
 def startup() -> None:
     """Start the bounded local input-preparation owner for this API lifespan."""
     global _PREPARATION_EXECUTOR, _PREPARATION_STOPPING, _PERFORMANCE_COLLECTOR, _DELETION_EXECUTOR
-    from vast_collect import startup as collect_startup
+    from backend.vast.vast_collect import startup as collect_startup
     collect_startup()
     with _PREPARATION_LOCK:
         _PREPARATION_STOPPING = False
@@ -67,7 +67,7 @@ def startup() -> None:
                 raise
             _PERFORMANCE_COLLECTOR = collector
     queue = CloudQueue()
-    from vast_job_runner import recover_cancelled_empty_results
+    from backend.vast.vast_job_runner import recover_cancelled_empty_results
     recover_cancelled_empty_results(queue.store)
     _reconcile_pool_consent(queue)
     from backend.vast.vast_single_job import pending_authorized
@@ -75,7 +75,7 @@ def startup() -> None:
             or any((worker.get('single_job_replacement') or {}).get('status') == 'pending'
                    for worker in queue.workers(active_only=False))):
         try:
-            from vast_pool import launch_pool
+            from backend.vast.vast_pool import launch_pool
             launch_pool(queue)
         except VastError as exc:
             queue.update(pool_error=str(exc), paused=True)
@@ -141,7 +141,7 @@ async def shutdown() -> None:
         executor, _PREPARATION_EXECUTOR = _PREPARATION_EXECUTOR, None
         deletion_executor, _DELETION_EXECUTOR = _DELETION_EXECUTOR, None
         collector, _PERFORMANCE_COLLECTOR = _PERFORMANCE_COLLECTOR, None
-    from vast_collect import shutdown as collect_shutdown
+    from backend.vast.vast_collect import shutdown as collect_shutdown
     pending = [collect_shutdown()]
     if collector is not None:
         collector.stop()
@@ -168,7 +168,7 @@ def _run_preparation(store: JobStore, identifier: str, name: str, config: dict, 
             return
         root = Path(__file__).resolve().parents[1]
         from api.optimize_v8 import _results_root
-        from vast_worker_profiles import config_runtime
+        from backend.vast.vast_worker_profiles import config_runtime
         if config_runtime(config)=='pb9':
             from api.optimize_v9 import engine
             _results_root=engine._results_root
@@ -258,8 +258,8 @@ class ValidateConfigRequest(BaseModel):
 @router.post("/validate-config")
 def validate_config(body: ValidateConfigRequest, response: Response, session: SessionToken = Depends(require_auth)) -> dict:
     """Expose the same pinned-profile checks used before job preparation."""
-    from vast_jobs import IMAGE, REVISION
-    from vast_config_validation import METRICS, validate_cloud_config
+    from backend.vast.vast_jobs import IMAGE, REVISION
+    from backend.vast.vast_config_validation import METRICS, validate_cloud_config
     response.headers['Cache-Control'] = 'no-store'
     warnings = []
     errors = validate_cloud_config(body.config, image=IMAGE, revision=REVISION, warnings=warnings)
@@ -548,7 +548,7 @@ def _apply_gpu_preferences(queue: CloudQueue, values: dict, *, runtime='pb8') ->
             values = {**values, **{key: previous.get(key, default) for key, default in DEFAULTS.items()}}
         was_automatic = previous.get('auto_rent') is True
         if values.get('auto_rent'):
-            from vast_pool import authorize_pool
+            from backend.vast.vast_pool import authorize_pool
             authorize_pool(queue, values, resume=not was_automatic, **({'runtime': 'pb9'} if runtime == 'pb9' else {}))
         elif was_automatic or state.get('pool_enabled') or state.get('pool_authorization'):
             queue.update(pool_enabled=False, paused=True, pool_authorization=None, pool_error=None)
@@ -696,11 +696,11 @@ def calibration_status(body: CalibrationOfferRequest, response: Response,
 def _calibration_status(body: CalibrationOfferRequest, response: Response,
                        session=None, *, runtime='pb8') -> dict:
     """Describe preliminary profile coverage and eligible immutable inputs."""
-    from vast_calibration import (CalibrationProfiles, calibration_worker_available,
+    from backend.vast.vast_calibration import (CalibrationProfiles, calibration_worker_available,
                                   gpu_variant_identity, NATIVE_CALIBRATION_UNAVAILABLE)
-    from vast_jobs import IMAGE
+    from backend.vast.vast_jobs import IMAGE
     if runtime=='pb9':
-        from vast_worker_profiles import worker_profile
+        from backend.vast.vast_worker_profiles import worker_profile
         IMAGE=worker_profile('pb9').image
     from backend.vast.vast_gpu_tuning import rental_card_profile
     from backend.vast.vast_gpu_recommendation import queued_gpu_previews
@@ -710,7 +710,7 @@ def _calibration_status(body: CalibrationOfferRequest, response: Response,
     store = queue.store
     profile = CalibrationProfiles(store.root, runtime=runtime).preliminary_match(offer)
     if runtime=='pb9' and profile and profile.get('worker_image')!=IMAGE:profile=None
-    from vast_calibration import WORKLOAD_VERSION
+    from backend.vast.vast_calibration import WORKLOAD_VERSION
     return {
         'identity': gpu_variant_identity(offer), 'match': profile,
         'rental_profile': rental_card_profile(offer, {'runtime': runtime}, profile_root=store.root),
@@ -740,14 +740,14 @@ def _start_calibration(body: CalibrationStartRequest,
     """Rent the exact selected offer for one isolated adaptive calibration."""
     if not body.accept_rental_and_cleanup:
         raise HTTPException(status_code=422, detail='Confirm the paid calibration rental and cleanup first')
-    from vast_calibration import (ANCHOR_POPULATIONS, PROTOCOL_VERSION, WORKLOAD_VERSION,
+    from backend.vast.vast_calibration import (ANCHOR_POPULATIONS, PROTOCOL_VERSION, WORKLOAD_VERSION,
                                   calibration_worker_available, canonical_calibration_config)
-    from vast_jobs import IMAGE
+    from backend.vast.vast_jobs import IMAGE
     if runtime=='pb9':
-        from vast_worker_profiles import worker_profile
+        from backend.vast.vast_worker_profiles import worker_profile
         IMAGE=worker_profile('pb9').image
     if not calibration_worker_available(IMAGE):
-        from vast_calibration import NATIVE_CALIBRATION_UNAVAILABLE
+        from backend.vast.vast_calibration import NATIVE_CALIBRATION_UNAVAILABLE
         raise HTTPException(status_code=409, detail=NATIVE_CALIBRATION_UNAVAILABLE if runtime == 'pb9'
                             else 'The pinned Vast worker does not include the GPU calibration runner')
     if body.hours < .75:
@@ -763,9 +763,9 @@ def _start_calibration(body: CalibrationStartRequest,
         _resolve_calibration_offer(queue, offer_request, body.hours, body.budget)
         if queue_state.get('pool_enabled') and not queue_state.get('paused'):
             queue.update(paused=True)
-        from pb8_config import get_pb8_template_config
+        from backend.pb8.pb8_config import get_pb8_template_config
         if runtime=='pb9':
-            from vast_pb9 import calibration_template as get_pb8_template_config
+            from backend.vast.vast_pb9 import calibration_template as get_pb8_template_config
         canonical = canonical_calibration_config(get_pb8_template_config())
         canonical_hash = hashlib.sha256(
             json.dumps(canonical, sort_keys=True, separators=(',', ':')).encode()
@@ -774,7 +774,7 @@ def _start_calibration(body: CalibrationStartRequest,
                 'sample_seconds': 300, 'population_step': 4096,
                 'min_scale_gain': .10, 'max_population': 131072,
                 'vram_reserve_ratio': .15}
-        from vast_calibration import calibration_plan_for_runtime
+        from backend.vast.vast_calibration import calibration_plan_for_runtime
         plan = calibration_plan_for_runtime(plan, runtime)
         with _PREPARATION_LOCK:
             if _PREPARATION_STOPPING:
@@ -810,14 +810,14 @@ def _start_configurable_calibration(body: ConfigurableCalibrationRequest,
     """Start an explicit preset test or reuse an existing frozen queue snapshot."""
     if not body.accept_rental_and_cleanup:
         raise HTTPException(status_code=422, detail='Confirm the paid GPU test and cleanup first')
-    from vast_calibration import (CONFIGURABLE_WORKLOAD_VERSION, calibration_worker_available,
+    from backend.vast.vast_calibration import (CONFIGURABLE_WORKLOAD_VERSION, calibration_worker_available,
                                   configurable_calibration_plan, preset_calibration_config)
-    from vast_jobs import IMAGE
+    from backend.vast.vast_jobs import IMAGE
     if runtime=='pb9':
-        from vast_worker_profiles import worker_profile
+        from backend.vast.vast_worker_profiles import worker_profile
         IMAGE=worker_profile('pb9').image
     if not calibration_worker_available(IMAGE, protocol=6 if runtime == 'pb9' else 4):
-        from vast_calibration import NATIVE_CALIBRATION_UNAVAILABLE
+        from backend.vast.vast_calibration import NATIVE_CALIBRATION_UNAVAILABLE
         raise HTTPException(
             status_code=409,
             detail=NATIVE_CALIBRATION_UNAVAILABLE if runtime == 'pb9'
@@ -828,7 +828,7 @@ def _start_configurable_calibration(body: ConfigurableCalibrationRequest,
             body.start_population, body.population_step, body.max_population,
             body.min_scale_gain, 300, body.case_timeout_seconds, protocol=5 if runtime == 'pb9' else 4,
         )
-        from vast_calibration import calibration_plan_for_runtime
+        from backend.vast.vast_calibration import calibration_plan_for_runtime
         plan = calibration_plan_for_runtime(plan, runtime)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -848,9 +848,9 @@ def _start_configurable_calibration(body: ConfigurableCalibrationRequest,
             source = queue.store.read(body.source_job_id)
             if source.get('status') != 'ready' or source.get('kind') == 'calibration':
                 raise VastError('Choose one prepared, inactive optimizer queue item', 409)
-            from pb8_config import load_pb8_config
+            from backend.pb8.pb8_config import load_pb8_config
             if runtime=='pb9':
-                from vast_pb9 import _adapter
+                from backend.vast.vast_pb9 import _adapter
                 load_pb8_config=_adapter().load
             source_path = queue.store.directory(body.source_job_id) / 'input/optimize.json'
             if not source_path.is_file() or source_path.is_symlink():
@@ -874,9 +874,9 @@ def _start_configurable_calibration(body: ConfigurableCalibrationRequest,
                                    error='GPU test rental did not start; original queue item is unchanged')
                 raise
             return {'job': calibration, 'worker': worker}
-        from pb8_config import get_pb8_template_config
+        from backend.pb8.pb8_config import get_pb8_template_config
         if runtime=='pb9':
-            from vast_pb9 import calibration_template as get_pb8_template_config
+            from backend.vast.vast_pb9 import calibration_template as get_pb8_template_config
         config = preset_calibration_config(get_pb8_template_config(), body.preset)
         config_hash = hashlib.sha256(
             json.dumps(config, sort_keys=True, separators=(',', ':')).encode()
@@ -921,15 +921,15 @@ def _start_calibration_watch(body: CalibrationWatchRequest,
     """Persist one future rental consent; preparation never rents by itself."""
     if not body.accept_rental_and_cleanup:
         raise HTTPException(status_code=422, detail='Confirm the future paid rental and cleanup first')
-    from vast_calibration import (ANCHOR_POPULATIONS, PROTOCOL_VERSION, WORKLOAD_VERSION,
+    from backend.vast.vast_calibration import (ANCHOR_POPULATIONS, PROTOCOL_VERSION, WORKLOAD_VERSION,
                                   calibration_worker_available, canonical_calibration_config)
-    from vast_jobs import IMAGE
+    from backend.vast.vast_jobs import IMAGE
     if runtime=='pb9':
-        from vast_worker_profiles import worker_profile
+        from backend.vast.vast_worker_profiles import worker_profile
         IMAGE=worker_profile('pb9').image
-    from vast_pool import launch_pool
+    from backend.vast.vast_pool import launch_pool
     if not calibration_worker_available(IMAGE):
-        from vast_calibration import NATIVE_CALIBRATION_UNAVAILABLE
+        from backend.vast.vast_calibration import NATIVE_CALIBRATION_UNAVAILABLE
         raise HTTPException(status_code=409, detail=NATIVE_CALIBRATION_UNAVAILABLE if runtime == 'pb9'
                             else 'The pinned Vast worker does not include the GPU calibration runner')
     if not services_available():
@@ -944,9 +944,9 @@ def _start_calibration_watch(body: CalibrationWatchRequest,
     credentials = VastCredentialStore(queue.root).metadata()
     if not credentials['configured']:
         raise HTTPException(status_code=409, detail='Save a Vast API key first')
-    from pb8_config import get_pb8_template_config
+    from backend.pb8.pb8_config import get_pb8_template_config
     if runtime=='pb9':
-        from vast_pb9 import calibration_template as get_pb8_template_config
+        from backend.vast.vast_pb9 import calibration_template as get_pb8_template_config
     canonical = canonical_calibration_config(get_pb8_template_config())
     canonical_hash = hashlib.sha256(
         json.dumps(canonical, sort_keys=True, separators=(',', ':')).encode()
@@ -955,7 +955,7 @@ def _start_calibration_watch(body: CalibrationWatchRequest,
             'sample_seconds': 300, 'population_step': 4096,
             'min_scale_gain': .10, 'max_population': 131072,
             'vram_reserve_ratio': .15}
-    from vast_calibration import calibration_plan_for_runtime
+    from backend.vast.vast_calibration import calibration_plan_for_runtime
     plan = calibration_plan_for_runtime(plan, runtime)
     try:
         with _PREPARATION_LOCK:
@@ -1019,7 +1019,7 @@ def cancel_calibration_watch(body: CalibrationWatchCancelRequest,
 def accept_calibration(body: CalibrationAcceptRequest, response: Response,
                        session: SessionToken = Depends(require_auth)) -> dict:
     """Promote completed evidence to a local override without changing references."""
-    from vast_calibration import CalibrationProfiles
+    from backend.vast.vast_calibration import CalibrationProfiles
     response.headers['Cache-Control'] = 'no-store'
     try:
         store = CloudQueue().store
@@ -1027,7 +1027,7 @@ def accept_calibration(body: CalibrationAcceptRequest, response: Response,
         candidate = row.get('calibration_profile_candidate')
         if row.get('kind') != 'calibration' or row.get('status') != 'completed' or not isinstance(candidate, dict):
             raise VastError('Calibration has no completed profile to accept', 409)
-        from vast_calibration import finalize_calibration_result
+        from backend.vast.vast_calibration import finalize_calibration_result
         candidate = finalize_calibration_result(store, body.job_id)
         accepted = CalibrationProfiles(store.root).accept(candidate)
         store.update(body.job_id, calibration_profile_candidate=candidate,
@@ -1112,7 +1112,7 @@ def _rental_machine(queue, identifier: str) -> int:
     intent = queue.store.read(rental_id, 'intent.json')
     machine = (intent.get('offer') or {}).get('machine_id') or state.get('host_machine_id')
     if machine is None:
-        from vast_job_runner import owned_instance, validate_intent
+        from backend.vast.vast_job_runner import owned_instance, validate_intent
         intent = validate_intent(intent, rental_id)
         client = VastClient(VastCredentialStore(queue.root).secrets()['api_key'])
         instance = owned_instance(client, intent, fresh=True)
@@ -1307,7 +1307,7 @@ def _jobs(response: Response, session: SessionToken, *, runtime: str | None = No
         if worker:
             provider_log = CLOUD_LOG_ROOT / ('vast_' + job_id(worker['id']) + '_provider.log')
             worker = dict(worker, has_provider_log=provider_log.is_file() and not provider_log.is_symlink())
-        from vast_collect import availability
+        from backend.vast.vast_collect import availability
         collect_owners = {}
         rows = []
         rentals = {}
@@ -1414,8 +1414,8 @@ def _jobs(response: Response, session: SessionToken, *, runtime: str | None = No
                 _observe_log_throughput(queue.store, row, log)
             rows.append(row)
         _prune_throughput_log_seen({row.get('id') for row in stored})
-        from vast_calibration import calibration_worker_available
-        from vast_jobs import IMAGE
+        from backend.vast.vast_calibration import calibration_worker_available
+        from backend.vast.vast_jobs import IMAGE
         if unreadable:
             _warn_unreadable(len(unreadable))
         return {"jobs": rows[:100],
@@ -1489,10 +1489,10 @@ def _queue_preparation_job(body: PrepareJobRequest, *, runtime="pb8") -> dict:
     """Return promptly after durable queue creation; never rent before preparation succeeds."""
     global _PREPARATION_EXECUTOR
     from api.optimize_v8 import _config_file, _config_lock
-    from pb8_config import load_pb8_config
+    from backend.pb8.pb8_config import load_pb8_config
     if runtime == 'pb9':
         from api.optimize_v9 import engine
-        from vast_worker_profiles import worker_profile
+        from backend.vast.vast_worker_profiles import worker_profile
         try:worker_profile('pb9').require_published()
         except VastError as exc:raise _error(exc) from None
         _config_file,_config_lock,load_pb8_config=engine._config_file,engine._config_lock,engine.native.load
@@ -1520,14 +1520,14 @@ def _queue_preparation_snapshot(body: PrepareJobRequest, config: dict, source_sh
     """Queue an owned frozen source without rereading a later same-name saved config."""
     global _PREPARATION_EXECUTOR
     from copy import deepcopy
-    from vast_worker_profiles import config_runtime
+    from backend.vast.vast_worker_profiles import config_runtime
     try:
         name = config_name(body.config_name)
         config = deepcopy(config)
         if runtime not in {'pb8', 'pb9'} or config_runtime(config) != runtime:
             raise VastError('Cloud input runtime does not match the selected queue', 422)
         if runtime == 'pb9':
-            from vast_pb9 import validate
+            from backend.vast.vast_pb9 import validate
             issues = validate(config, body.iterations, body.workers, use_adg=body.use_adg)
             if issues:
                 raise VastError('; '.join(item['message'] for item in issues), issues[0].get('status', 422))
@@ -1557,7 +1557,7 @@ def _queue_preparation_snapshot(body: PrepareJobRequest, config: dict, source_sh
 def _prepare_job(body: PrepareJobRequest, *, requeue_from: str | None = None, runtime: str = "pb8") -> dict:
     """Prepare a snapshot with an internal replacement relationship for queue display."""
     from api.optimize_v8 import _config_file, _config_lock, _results_root
-    from pb8_config import load_pb8_config
+    from backend.pb8.pb8_config import load_pb8_config
     if runtime=='pb9':
         from api.optimize_v9 import engine
         _config_file,_config_lock,_results_root,load_pb8_config=(engine._config_file,engine._config_lock,engine._results_root,engine.native.load)
@@ -1675,7 +1675,7 @@ def _start_queue(body:StartJobRequest,session=None,*,runtime='pb8')->dict:
             except ValueError:
                 raise VastError('Save valid GPU requirements and rental limits in Settings', 422) from None
             if saved.auto_rent:
-                from vast_pool import authorize_pool
+                from backend.vast.vast_pool import authorize_pool
                 return authorize_pool(queue,saved.model_dump(),**({'runtime':'pb9'} if runtime=='pb9' else {}))
         current = queue.worker()
         if current and current['rental_state'] not in ('none', 'deletion_verified') and not body.rent_only:
@@ -1949,7 +1949,7 @@ def queue_action(action: str, body: EndRentalAck | None = None, session: Session
 @router.post("/jobs/{identifier}/collect")
 def collect_job(identifier: str, session: SessionToken = Depends(require_auth)) -> dict:
     """Publish Pareto without requesting Stop, cleanup or lifecycle finalization."""
-    from vast_collect import collect_results
+    from backend.vast.vast_collect import collect_results
     try:
         return collect_results(JobStore(), identifier)
     except HTTPException:
@@ -1978,7 +1978,7 @@ def recover_job(identifier: str, session: SessionToken = Depends(require_auth)) 
         store = JobStore()
         state = store.read(identifier)
         if state.get("final_collected"):
-            from vast_job_runner import finalize_collected_results
+            from backend.vast.vast_job_runner import finalize_collected_results
             return finalize_collected_results(store, identifier)
         if state.get("lease_id"):
             return CloudQueue(store).action("recover")

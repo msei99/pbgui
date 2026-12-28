@@ -6,7 +6,7 @@ SERVICE = 'AILoopObjectives'
 
 def validate_objective(value, config=None):
     """Accept a measurable CPU goal, including metrics unavailable to GPU proxies."""
-    from vast_config_validation import _METRIC_CONTRACT
+    from backend.vast.vast_config_validation import _METRIC_CONTRACT
     metrics = set(_METRIC_CONTRACT['supported_metrics']) | set(_METRIC_CONTRACT['exact_only_metrics'])
     from backend.loops.loop_runtime import native
     if native(config):
@@ -24,7 +24,7 @@ def validate_objective(value, config=None):
 
 def scoring_objectives(config):
     """Validate every effective proxy metric/basis against the full GPU contract."""
-    from vast_config_validation import METRICS, REDUCERS
+    from backend.vast.vast_config_validation import METRICS, REDUCERS
     from backend.loops.loop_runtime import native
     if native(config):
         from backend.loops.pb9_loop_policy import metric_catalog

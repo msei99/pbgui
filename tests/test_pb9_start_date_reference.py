@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from api.pb8_ohlcv_runtime_helper import _build_start_date_options
-from pb9_ohlcv_probe import _source_btc_bounds, constrain_btc_start_dates
+from backend.pb9.pb9_ohlcv_probe import _source_btc_bounds, constrain_btc_start_dates
 
 
 def stamp(value):
@@ -24,7 +24,7 @@ def date_string(value):
 @pytest.fixture
 def reader(tmp_path, monkeypatch):
     """Provide observable offline managers and isolated catalog/source bounds."""
-    import pb9_ohlcv_probe as probe
+    from backend.pb9 import pb9_ohlcv_probe as probe
 
     local = {}
     calls, closed = [], []

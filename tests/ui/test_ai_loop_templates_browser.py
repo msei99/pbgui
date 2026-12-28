@@ -75,7 +75,7 @@ def test_loop_template_sidebar_window_and_send(width, prefix, runtime):
                 assert raw == prefix + path
                 date_requests.append(route.request.post_data_json)
                 if runtime == 'v9':
-                    from pb9_config_helper import check_inline_config
+                    from backend.pb9.pb9_config_helper import check_inline_config
                     native_request = copy.deepcopy(date_requests[-1]['config'])
                     native_request.pop('pbgui', None)
                     # The real pre-import guard must accept the posted native tree.

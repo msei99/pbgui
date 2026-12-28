@@ -10,7 +10,7 @@ import pytest
 
 import PBData as pbdata_module
 from PBData import PBData, PBDataConfigError, PBDataRuntimeConfig, _bounded_shutdown_step
-from ini_watcher import IniWatcher
+from backend.core.ini_watcher import IniWatcher
 from pbgui_purefunc import load_ini_snapshot
 
 

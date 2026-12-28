@@ -7,9 +7,9 @@ from pathlib import Path
 import stat
 import subprocess
 
-from credential_runtime import CredentialRuntimeJournal
-from file_lock import advisory_file_lock
-from secure_files import read_regular_file_nofollow
+from backend.credentials.credential_runtime import CredentialRuntimeJournal
+from backend.core.file_lock import advisory_file_lock
+from backend.core.secure_files import read_regular_file_nofollow
 
 SERVICE = "PBCluster"
 _KEY = "api-keys.json"

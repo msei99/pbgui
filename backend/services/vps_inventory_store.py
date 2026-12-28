@@ -9,8 +9,8 @@ import shutil
 from pathlib import Path
 from typing import Any, Callable
 
-from file_lock import advisory_file_lock
-from secure_files import atomic_write_private_text, ensure_private_directory, ensure_private_directory_tree
+from backend.core.file_lock import advisory_file_lock
+from backend.core.secure_files import atomic_write_private_text, ensure_private_directory, ensure_private_directory_tree
 
 
 PERMANENT_INVENTORY_DENY_FIELDS = frozenset({"coinmarketcap_api_key"})
@@ -23,7 +23,7 @@ def _reject_denied_fields(payload: Any, *, pbgdir: Path | None = None) -> None:
         denied = sorted(PERMANENT_INVENTORY_DENY_FIELDS.intersection(payload))
         if denied:
             if pbgdir is not None:
-                from credential_store import legacy_credential_writes_frozen
+                from backend.credentials.credential_store import legacy_credential_writes_frozen
 
                 if legacy_credential_writes_frozen(pbgdir):
                     raise ValueError(

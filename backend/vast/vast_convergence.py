@@ -3,10 +3,10 @@
 import json
 import math
 
-from file_lock import advisory_file_lock
+from backend.core.file_lock import advisory_file_lock
 from backend.vast.vast_provider import VastError
 
-from logging_helpers import human_log as _log
+from backend.core.logging_helpers import human_log as _log
 
 SERVICE = "VastRunner"
 from backend.optimize.optimize_convergence import DEFAULTS, advance, hypervolume, validate_config

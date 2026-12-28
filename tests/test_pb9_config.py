@@ -14,7 +14,7 @@ import venv
 
 import pytest
 
-import pb9_config
+from backend.pb9 import pb9_config
 
 
 @pytest.fixture
@@ -59,7 +59,7 @@ def runtime(tmp_path):
 
 def test_optimizer_validation_scope_is_bounded_isolated_and_source_bound(runtime, monkeypatch):
     """Reuse only identical successful checks; every request still inspects its runtime."""
-    import pb9_backtest_runtime
+    from backend.pb9 import pb9_backtest_runtime
     identity = {'commit': 'a' * 40}
     calls = []
     def source(_path):
@@ -113,7 +113,7 @@ def test_optimizer_validation_scope_is_bounded_isolated_and_source_bound(runtime
 
 def test_optimizer_validation_scope_never_caches_failures_or_unverified_sources(runtime, monkeypatch):
     """A failed native check or a dirty checkout always reaches native validation again."""
-    import pb9_backtest_runtime
+    from backend.pb9 import pb9_backtest_runtime
     calls = []
     def unverified(_path):
         """Dirty/unverifiable source keeps ordinary validation but disables reuse."""
@@ -155,7 +155,7 @@ def test_template_is_loaded_in_own_process_and_preserves_authored_shape(runtime)
 
 def test_market_catalog_reuses_pb8_algorithm_in_selected_native_process(runtime):
     """Native coin names and imported exact IDs survive the isolated shared resolver."""
-    from pb9_market import get_market_identifiers
+    from backend.pb9.pb9_market import get_market_identifiers
     (runtime.root/'src/simulation_data.py').write_text(
         'from contextlib import contextmanager\n'
         '@contextmanager\ndef simulation_data_policy(config):\n'
@@ -212,7 +212,7 @@ async def reject_cross_exchange_market_identifier_collisions(*args,**kwargs): pa
 ])
 def test_market_selection_rejected_before_helper_launch(monkeypatch,exchanges,identifiers):
     """Untrusted selections never inspect a runtime or create a helper process."""
-    from pb9_market import get_market_identifiers
+    from backend.pb9.pb9_market import get_market_identifiers
     monkeypatch.setattr(pb9_config,'_config_operation',lambda *args,**kwargs:pytest.fail('helper launched'))
     with pytest.raises((ValueError,TypeError)):
         get_market_identifiers({},exchanges,identifiers,None)
@@ -664,7 +664,7 @@ def test_validation_rejects_python_tuples_before_json_can_coerce_them(validation
 ])
 def test_native_validation_failures_never_return_or_log_raw_error_text(validation_runtime, exception, code):
     """Native rejection data remains private; only the fixed diagnostic crosses back."""
-    import logging_helpers
+    from backend.core import logging_helpers
 
     secret = "fixture-private-native-error"
     validation_runtime.loader.write_text(
@@ -730,7 +730,7 @@ def test_validation_issue_protocol_rejects_untrusted_hints(issue):
 
 def test_validation_issue_ignores_authored_unknown_paths():
     """Only installed schema paths can be named, even if a rejection quotes an authored key."""
-    from pb9_config_helper import _validation_issue
+    from backend.pb9.pb9_config_helper import _validation_issue
     prototype = {'bot': {'long': {'risk': {'max_positions': 1}}}}
     issue = _validation_issue(ValueError('bot.long.private_unknown must be finite: private-value'), prototype)
     assert issue == {'fields': ['bot.long'], 'rule': 'finite'}
@@ -938,7 +938,7 @@ def test_document_limit_is_distinct_from_helper_envelope_budget(validation_runti
 
 def test_shared_file_loader_reaches_isolated_native_validator(validation_runtime, tmp_path):
     """Read a real fixture file through the shared entry point and fake native helper."""
-    from pb7_config import load_pb7_config
+    from backend.pb7.pb7_config import load_pb7_config
     from backend.pb9.pb9_config_storage import PB9FileContext
 
     root = tmp_path / "library"
@@ -957,7 +957,7 @@ def test_shared_file_loader_reaches_isolated_native_validator(validation_runtime
 
 def test_shared_save_and_load_roundtrip_uses_native_snapshot(validation_runtime, tmp_path):
     """Create and reload a private sparse source through the shared entry points."""
-    from pb7_config import load_pb7_config, save_pb7_config
+    from backend.pb7.pb7_config import load_pb7_config, save_pb7_config
     from backend.pb9.pb9_config_storage import PB9FileContext
 
     root = tmp_path / "private-library"
@@ -983,7 +983,7 @@ def test_shared_save_and_load_roundtrip_uses_native_snapshot(validation_runtime,
 
 def test_shared_save_rejects_internal_metadata_before_creation(validation_runtime, tmp_path):
     """GUI runtime hints cannot be persisted as native source or trigger publication."""
-    from pb7_config import save_pb7_config
+    from backend.pb7.pb7_config import save_pb7_config
     from backend.pb9.pb9_config_storage import PB9FileContext
 
     root = tmp_path / "never-created-library"
@@ -997,7 +997,7 @@ def test_shared_save_rejects_internal_metadata_before_creation(validation_runtim
 
 def test_revision_update_roundtrip_uses_isolated_native_validation(validation_runtime, tmp_path):
     """Read, edit and replace one native-validated source with a stale-write guard."""
-    from pb7_config import load_pb7_config, save_pb7_config
+    from backend.pb7.pb7_config import load_pb7_config, save_pb7_config
     from backend.pb9.pb9_config_storage import PB9FileContext
 
     root = tmp_path / "revision-library"
@@ -1313,7 +1313,7 @@ def test_backtest_validation_accepts_inline_coin_overrides(validation_runtime):
 
 def test_migration_include_graph_validation_is_bounded(monkeypatch):
     """Shared include subgraphs are visited once rather than exponentially expanded."""
-    import pb9_config_helper as helper
+    from backend.pb9 import pb9_config_helper as helper
     files={f'file{index}.json':{'coin_overrides':{str(child):{'override_config_path':f'file{child}.json'}
                   for child in range(index+1,30)}} for index in range(30)}
     bundle={'config':{'config_version':'v8.6.0','coin_overrides':{'BTC':{'override_config_path':'file0.json'}}},'files':files}

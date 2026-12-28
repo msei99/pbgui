@@ -23,7 +23,7 @@ from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 
 from api.auth import SessionToken, require_auth
-from logging_helpers import human_log as _log
+from backend.core.logging_helpers import human_log as _log
 from pbgui_purefunc import PBGDIR
 
 SERVICE = "Dashboard"
@@ -639,7 +639,7 @@ def _dashboard_coin_key(symbol: str) -> str:
 
 def _pb8_dashboard_coin_key(symbol: str, exchange: str, existing_identifiers: list[str] | None = None) -> str:
     """Resolve one dashboard symbol to PB8's exact single-exchange config ID."""
-    from pb8_config import (
+    from backend.pb8.pb8_config import (
         PB8ConfigurationError,
         PB8MarketDataUnavailableError,
         PB8MarketRequestError,
@@ -869,7 +869,7 @@ def _run_v7_dir() -> Path:
 
 def _load_dashboard_instance_config(config_path: Path) -> dict:
     """Load an instance config through the PB7 config pipeline."""
-    from pb7_config import load_pb7_config
+    from backend.pb7.pb7_config import load_pb7_config
     return load_pb7_config(config_path, neutralize_added=False)
 
 
@@ -893,7 +893,7 @@ def _find_instance_config_for_user(
         if str(cfg.get("live", {}).get("user", "")).strip() == user:
             matches.append(("v7", config_path.parent.name, config_path, cfg, {}))
     from api.v8_instances import _override_payloads_by_filename
-    from pb8_config import load_pb8_config
+    from backend.pb8.pb8_config import load_pb8_config
 
     v8_root = Path(PBGDIR) / "data" / "run_v8"
     if v8_root.is_dir() and not v8_root.is_symlink():
@@ -966,7 +966,7 @@ async def _save_dashboard_panic_config(
 
     from api.cluster import sync_and_materialize_v7_instance
     from api.v7_instances import _ensure_target_runtime_compatible, _record_cluster_config_upsert
-    from pb7_config import save_pb7_config
+    from backend.pb7.pb7_config import save_pb7_config
 
     await _ensure_target_runtime_compatible(name, cfg)
     _backup_dashboard_instance_config(config_path.parent, name, cfg)
@@ -1001,7 +1001,7 @@ def _prune_exchange_cache(now: float, keep_key: str | None = None) -> None:
 
 def _get_exchange(user_obj):
     """Return a cached, connected Exchange instance for the given user object."""
-    from Exchange import Exchange, credential_fingerprint
+    from backend.market.Exchange import Exchange, credential_fingerprint
     prefix = f"{user_obj.name}:{user_obj.exchange}:"
     key = prefix + credential_fingerprint(user_obj)
     now = _time.time()
@@ -1282,7 +1282,7 @@ def _ohlcv_poll_loop():
 
     Skips keys that have an active ccxt.pro watchOHLCV stream (Phase 2).
     """
-    from logging_helpers import human_log as _log
+    from backend.core.logging_helpers import human_log as _log
     _log("Dashboard", "OHLCV poller thread started")
     while not _ohlcv_poller_stop.wait(_OHLCV_POLL_INTERVAL):
         now = _time.time()
@@ -1472,8 +1472,8 @@ def _get_stream_task_lock() -> _asyncio.Lock:
 
 async def _watch_ohlcv_stream(user_name: str, symbol: str, tf: str):
     """Async task: watches OHLCV via ccxt.pro and pushes to candle subscribers."""
-    from Exchange import Exchange
-    from logging_helpers import human_log as _log
+    from backend.market.Exchange import Exchange
+    from backend.core.logging_helpers import human_log as _log
     key = (user_name, symbol, tf)
     user_obj = _get_users().find_user(user_name)
     if not user_obj:
@@ -1560,8 +1560,8 @@ async def _poll_bitget_chart(user_name: str, *, orders: bool) -> None:
 
 async def _watch_positions_stream(user_name: str):
     """Watch positions via private WS, or full REST snapshots for Bitget."""
-    from Exchange import Exchange
-    from logging_helpers import human_log as _log
+    from backend.market.Exchange import Exchange
+    from backend.core.logging_helpers import human_log as _log
     user_obj = _get_users().find_user(user_name)
     if not user_obj:
         return
@@ -1617,8 +1617,8 @@ async def _watch_positions_stream(user_name: str):
 
 async def _watch_orders_stream(user_name: str):
     """Watch orders via private WS, or full REST snapshots for Bitget."""
-    from Exchange import Exchange
-    from logging_helpers import human_log as _log
+    from backend.market.Exchange import Exchange
+    from backend.core.logging_helpers import human_log as _log
     user_obj = _get_users().find_user(user_name)
     if not user_obj:
         return
@@ -1678,7 +1678,7 @@ async def register_chart_client(user_name: str, symbol: str, tf: str, side: str,
     Starts ccxt.pro streams if not already running for this key.
     Falls back to polling if ccxt.pro is unavailable.
     """
-    from logging_helpers import human_log as _log
+    from backend.core.logging_helpers import human_log as _log
     candle_key = (user_name, symbol, tf)
     normalized_side = str(side or "long").lower()
     pos_key = (user_name, symbol, normalized_side)
@@ -1859,12 +1859,12 @@ async def shutdown() -> None:
 # --------------------------------------------------------------------------- helpers
 
 def _get_db():
-    from Database import Database
+    from backend.database.Database import Database
     return Database()
 
 
 def _get_users():
-    from User import Users
+    from backend.credentials.User import Users
     u = Users()
     u.load()
     return u
@@ -2710,7 +2710,7 @@ def restore_income_backup(
 ):
     """Restore a validated snapshot atomically without stopping live DB writers."""
     from pbgui_purefunc import PBGDIR
-    from database_lock import DatabaseBusyError, acquire_database_lock
+    from backend.database.database_lock import DatabaseBusyError, acquire_database_lock
     from master_update_lock import MasterUpdateBusyError, acquire_master_runtime_lock
     from backend.core.sqlite_backup import InvalidBackupError, RestoreBusyError, restore_sqlite_backup
 

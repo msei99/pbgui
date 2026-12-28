@@ -26,7 +26,7 @@ from typing import Optional
 import asyncssh
 
 from pbgui_purefunc import PBGDIR
-from logging_helpers import human_log as _log
+from backend.core.logging_helpers import human_log as _log
 from backend.services.vps_inventory_store import patch_versioned_inventory_json
 
 SERVICE = "SSH"
