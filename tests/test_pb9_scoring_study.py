@@ -4,9 +4,9 @@ import json
 
 import pytest
 
-from pb9_scoring_study import (CAGR, ULCER, CRITERIA, build, canonical, enabled,
+from backend.pb9.pb9_scoring_study import (CAGR, ULCER, CRITERIA, build, canonical, enabled,
     frozen, preview, progress, seal, validate_criteria, validate_experiment, validate_job)
-from pb8_loop_research import experiment_plan, resolve_variant, trial_records, validate_assessment
+from backend.loops.pb8_loop_research import experiment_plan, resolve_variant, trial_records, validate_assessment
 from tests.test_pb9_ai_loops import native_config
 from tests.test_pb9_loop_research import native_research
 from tests.test_pb8_loop_optimizer import settings
@@ -209,7 +209,7 @@ def test_claude_schema_accepts_study_slot_and_only_scoring_patch(study):
     """The real SDK schema must admit the study contract without relaxing legacy research."""
     from jsonschema import Draft202012Validator
     from types import SimpleNamespace
-    from pb8_loop_claude import _decision_schema
+    from backend.loops.pb8_loop_claude import _decision_schema
     row, _ = study
     slot = progress(row)['available_slots'][0]
     active = {'session': SimpleNamespace(snapshot={'phase': 'bootstrap', 'data': {'evidence': {}}})}
@@ -241,7 +241,7 @@ def test_native_controller_persists_plan_without_bootstrapping_old_results(nativ
 
 def test_interpretation_keeps_common_cpu_priorities(study):
     """The model cannot reinterpret the study into an incomparable CPU ruler."""
-    from pb9_scoring_study import validate_rubric
+    from backend.pb9.pb9_scoring_study import validate_rubric
     row, _ = study
     rubric = [{'goal':'gain', 'metrics':[c['metric']], 'direction':c['direction'], 'target':None} for c in CRITERIA]
     validate_rubric(row, rubric)
@@ -256,7 +256,7 @@ def test_authenticated_preview_is_source_bound_and_read_only(study, tmp_path, mo
     from types import SimpleNamespace
     from fastapi import HTTPException
     from api.loop_optimizer_engine import LoopOptimizerEngine, LoopDefinitionSave
-    from pb8_loop_store import digest
+    from backend.loops.pb8_loop_store import digest
     row, metadata = study
     engine = LoopOptimizerEngine(tmp_path, runtime='v9')
     session = SimpleNamespace(user_id='isolated-owner')
@@ -301,14 +301,14 @@ def test_real_controller_completes_scoring_program_with_validated_decisions(nati
     """Run baseline, coverage, combination and confirmations through the actual controller."""
     import asyncio
     from unittest.mock import AsyncMock
-    from pb8_loop_ai_v2 import validate_decision
-    from pb8_loop_store import evaluate
-    from pb8_loop_observer import ObserverJobs
+    from backend.loops.pb8_loop_ai_v2 import validate_decision
+    from backend.loops.pb8_loop_store import evaluate
+    from backend.loops.pb8_loop_observer import ObserverJobs
     env = native_research
     metrics = [c['metric'] for c in CRITERIA]
     env.controller.profile.api().native.metadata = lambda: {'scoring': {
         'metrics':metrics, 'default_goals':{CAGR:'max'}, 'reducers':['mean','min','max']}}
-    monkeypatch.setattr('pb9_loop_policy.metric_catalog', lambda: (set(metrics), {'mean','min','max'}))
+    monkeypatch.setattr('backend.loops.pb9_loop_policy.metric_catalog', lambda: (set(metrics), {'mean','min','max'}))
     monkeypatch.setattr(ObserverJobs, 'plan', lambda self, row: row)
     rubric = [{'goal':'gain','metrics':[c['metric']],'direction':c['direction'],'target':None} for c in CRITERIA]
     backend = env.controller.backend

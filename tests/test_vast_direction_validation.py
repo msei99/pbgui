@@ -5,11 +5,11 @@ from pathlib import Path
 
 import pytest
 
-from vast_direction_validation import (
+from backend.vast.vast_direction_validation import (
     DirectionBound, gpu_sides, materialize_direction, scenario_direction, validate_gpu_directions,
 )
 from vast_direction_fixtures import direction_config
-from vast_scenarios import flatten_overrides
+from backend.vast.vast_scenarios import flatten_overrides
 
 CONTRACT = json.loads((Path(__file__).parent / 'fixtures/vast_direction_contract.json').read_text())
 

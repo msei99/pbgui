@@ -6,10 +6,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from pb8_loop_controller import LoopController
-from pb8_loop_evidence import EvidenceStore
-from pb8_loop_ai_v2 import run_decision
-from pb8_loop_observer import ObserverJobs
+from backend.loops.pb8_loop_controller import LoopController
+from backend.loops.pb8_loop_evidence import EvidenceStore
+from backend.loops.pb8_loop_ai_v2 import run_decision
+from backend.loops.pb8_loop_observer import ObserverJobs
 from tests.test_ai_loop_windows import run_record
 
 
@@ -40,7 +40,7 @@ def test_prior_loop_holdout_cannot_block_new_template_run(tmp_path, monkeypatch)
 @pytest.mark.parametrize('research_version', [None, 1])
 def test_real_model_snapshot_excludes_background_reports(tmp_path, monkeypatch, stage, research_version):
     """Inspect actual frozen model input/history before any provider can be called."""
-    monkeypatch.setattr('ai_loop_manual.installed_manual', lambda: {
+    monkeypatch.setattr('backend.ai.ai_loop_manual.installed_manual', lambda: {
         'source': 'offline_test_fixture', 'digest': 'test-manual',
         'index': [{'path': 'docs/optimizing.md', 'sha256': 'fixture-hash',
                    'evidence_path': '/data/passivbot_manual/documents/0/text'}],
@@ -76,7 +76,7 @@ def test_real_model_snapshot_excludes_background_reports(tmp_path, monkeypatch, 
     assert marker not in payload and '987654321' not in payload
     assert 'observer_jobs' not in payload
     if stage == 'evaluate' and research_version == 1:
-        from pb8_loop_evaluation_evidence import PROJECTION_VERSION
+        from backend.loops.pb8_loop_evaluation_evidence import PROJECTION_VERSION
         assert captured['required']['evaluation_projection_version'] == PROJECTION_VERSION
     assert captured['required']['passivbot_manual']['index'][0]['path'] == 'docs/optimizing.md'
     assert 'documents' not in captured['required']['passivbot_manual']

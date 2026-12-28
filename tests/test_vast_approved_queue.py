@@ -6,20 +6,20 @@ from types import SimpleNamespace
 import pytest
 
 from api.vast import RentalPreferences
-from optimize_convergence import DEFAULTS
-from vast_credentials import VastCredentialStore
+from backend.optimize.optimize_convergence import DEFAULTS
+from backend.vast.vast_credentials import VastCredentialStore
 from vast_jobs import JobStore
-from vast_provider import VastError
+from backend.vast.vast_provider import VastError
 from vast_queue import CloudQueue, single_job_worker_id
 import vast_pool as pool
-import vast_single_job as single
+from backend.vast import vast_single_job as single
 from test_vast_pool import add_row
 
 
 @pytest.fixture
 def approved_queue(tmp_path, monkeypatch):
     """Use real durable queue/start admission and replace every paid/process boundary."""
-    import vast_image
+    from backend.vast import vast_image
     import vast_jobs
     queue = CloudQueue(JobStore(tmp_path / 'vast'))
     settings = RentalPreferences(max_rentals=2, auto_rent=False, gpu_name='RTX 3060',

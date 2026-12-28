@@ -939,7 +939,7 @@ def test_document_limit_is_distinct_from_helper_envelope_budget(validation_runti
 def test_shared_file_loader_reaches_isolated_native_validator(validation_runtime, tmp_path):
     """Read a real fixture file through the shared entry point and fake native helper."""
     from pb7_config import load_pb7_config
-    from pb9_config_storage import PB9FileContext
+    from backend.pb9.pb9_config_storage import PB9FileContext
 
     root = tmp_path / "library"
     root.mkdir()
@@ -958,7 +958,7 @@ def test_shared_file_loader_reaches_isolated_native_validator(validation_runtime
 def test_shared_save_and_load_roundtrip_uses_native_snapshot(validation_runtime, tmp_path):
     """Create and reload a private sparse source through the shared entry points."""
     from pb7_config import load_pb7_config, save_pb7_config
-    from pb9_config_storage import PB9FileContext
+    from backend.pb9.pb9_config_storage import PB9FileContext
 
     root = tmp_path / "private-library"
     root.mkdir(mode=0o700)
@@ -984,7 +984,7 @@ def test_shared_save_and_load_roundtrip_uses_native_snapshot(validation_runtime,
 def test_shared_save_rejects_internal_metadata_before_creation(validation_runtime, tmp_path):
     """GUI runtime hints cannot be persisted as native source or trigger publication."""
     from pb7_config import save_pb7_config
-    from pb9_config_storage import PB9FileContext
+    from backend.pb9.pb9_config_storage import PB9FileContext
 
     root = tmp_path / "never-created-library"
     context = PB9FileContext(root, validation_runtime.root, validation_runtime.python)
@@ -998,7 +998,7 @@ def test_shared_save_rejects_internal_metadata_before_creation(validation_runtim
 def test_revision_update_roundtrip_uses_isolated_native_validation(validation_runtime, tmp_path):
     """Read, edit and replace one native-validated source with a stale-write guard."""
     from pb7_config import load_pb7_config, save_pb7_config
-    from pb9_config_storage import PB9FileContext
+    from backend.pb9.pb9_config_storage import PB9FileContext
 
     root = tmp_path / "revision-library"
     root.mkdir(mode=0o700)

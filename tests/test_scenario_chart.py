@@ -2,7 +2,7 @@
 import numpy as np
 import pytest
 
-import scenario_chart
+from backend.optimize import scenario_chart
 
 
 def test_daily_chart_ohlcv_and_gaps(tmp_path, monkeypatch):

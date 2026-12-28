@@ -574,13 +574,13 @@
     });
     filenames = Array.from(new Set(filenames));
     var native = result.version === 'v9';
-    var pareto = native && result.kind === 'pareto';
-    if (native && !pareto && !/^pbgui:\/\/backtest\/v9\/[a-f0-9]{32}$/.test(result.source_resource || '')) return false;
-    if (filenames.length < (native && !pareto ? 1 : 2) || filenames.length > 1000) return false;
+    var batch = native && ['pareto', 'result_rerun'].includes(result.kind);
+    if (native && !batch && !/^pbgui:\/\/backtest\/v9\/[a-f0-9]{32}$/.test(result.source_resource || '')) return false;
+    if (filenames.length < (native && !batch ? 1 : 2) || filenames.length > 1000) return false;
     var request = {
       version: native ? 'v9' : 'v8',
-      kind: pareto ? 'pareto' : undefined,
-      source_resource: native && !pareto ? result.source_resource : undefined,
+      kind: batch ? result.kind : undefined,
+      source_resource: native && !batch ? result.source_resource : undefined,
       proposal_id: String(result.proposal_id || ''),
       filenames: filenames,
       created_at: Date.now()
@@ -835,6 +835,7 @@
     'flex-shrink:0;cursor:pointer;text-decoration:none;border-right:1px solid #1e2736;',
     'margin-right:0.25rem;height:100%;}',
 
+    '#nav-logo img{flex:none;}#nav-logo span{width:69px;margin-left:7px;font:600 10px/1.25 system-ui,sans-serif;color:#63b3ed;overflow-wrap:anywhere;}',
     '.nav-group{position:relative;height:100%;display:flex;align-items:center;}',
 
     'button.nav-group-btn{display:flex;align-items:center;gap:0.3rem;padding:0.3rem 0.7rem;',
@@ -887,7 +888,7 @@
     'font-size:var(--fs-xs);font-weight:800;letter-spacing:.05em;white-space:nowrap;}',
     '#pbgui-auth-mode-pill.visible{display:inline-flex;}',
     '@media(max-width:920px){#pbgui-master-pill{display:none!important;}}',
-    '@media(max-width:760px){#nav-logo{width:42px;padding-right:5px;overflow:hidden;}button.nav-group-btn{width:32px;padding:.3rem .2rem;font-size:0;justify-content:center;}button.nav-group-btn[data-group="system"]::before{content:"S";}button.nav-group-btn[data-group="information"]::before{content:"I";}button.nav-group-btn[data-group="pbv7"]::before{content:"7";}button.nav-group-btn[data-group="pbv8"]::before{content:"8";}button.nav-group-btn::before{font-size:12px;font-weight:700;}#nav-right{padding-right:0;gap:2px;}#nav-right .nav-divider{display:none!important;}#pbgui-restart-btn,#pbgui-notify-btn,#pbgui-alert-btn,#pbgui-ai-btn,#pbgui-guide-btn,#pbgui-about-btn{width:26px;min-width:26px;padding:0;justify-content:center;font-size:0;}#pbgui-restart-btn .nav-restart-dot,#pbgui-alert-badge{display:none;}#pbgui-restart-btn::after{content:"R";}#pbgui-notify-btn::after{content:"N";}#pbgui-alert-btn::after{content:"A";}#pbgui-ai-btn::after{content:"AI";}#pbgui-guide-btn::after{content:"G";}#pbgui-about-btn::after{content:"i";}#pbgui-restart-btn::after,#pbgui-notify-btn::after,#pbgui-alert-btn::after,#pbgui-ai-btn::after,#pbgui-guide-btn::after,#pbgui-about-btn::after{font-size:12px;font-weight:700;}.nav-dropdown{position:fixed;top:53px;left:8px;right:8px;min-width:0;}}',
+    '@media(max-width:760px){#nav-logo{padding:0 3px;}#nav-logo span{display:none;}button.nav-group-btn{width:32px;padding:.3rem .2rem;font-size:0;justify-content:center;}button.nav-group-btn[data-group="system"]::before{content:"S";}button.nav-group-btn[data-group="information"]::before{content:"I";}button.nav-group-btn[data-group="pbv7"]::before{content:"7";}button.nav-group-btn[data-group="pbv8"]::before{content:"8";}button.nav-group-btn::before{font-size:12px;font-weight:700;}#nav-right{padding-right:0;gap:2px;}#nav-right .nav-divider{display:none!important;}#pbgui-restart-btn,#pbgui-notify-btn,#pbgui-alert-btn,#pbgui-ai-btn,#pbgui-guide-btn,#pbgui-about-btn{width:26px;min-width:26px;padding:0;justify-content:center;font-size:0;}#pbgui-restart-btn .nav-restart-dot,#pbgui-alert-badge{display:none;}#pbgui-restart-btn::after{content:"R";}#pbgui-notify-btn::after{content:"N";}#pbgui-alert-btn::after{content:"A";}#pbgui-ai-btn::after{content:"AI";}#pbgui-guide-btn::after{content:"G";}#pbgui-about-btn::after{content:"i";}#pbgui-restart-btn::after,#pbgui-notify-btn::after,#pbgui-alert-btn::after,#pbgui-ai-btn::after,#pbgui-guide-btn::after,#pbgui-about-btn::after{font-size:12px;font-weight:700;}.nav-dropdown{position:fixed;top:53px;left:8px;right:8px;min-width:0;}}',
     '.nav-action-btn{display:flex;align-items:center;gap:0.35rem;padding:0.3rem 0.75rem;',
     'border-radius:6px;background:transparent;border:1px solid transparent;',
     'color:#64748b;font-size:var(--fs-sm);font-weight:500;cursor:pointer;',
@@ -1082,6 +1083,8 @@
     document.head.appendChild(s);
   }
 
+  var LOGO_PATH = '/app/pbgui.svg?v=1';
+
   function buildNav() {
     var nav = document.getElementById('topnav');
     if (!nav) return;
@@ -1105,16 +1108,10 @@
 
     var html = '';
 
-    /* logo */
-    html += '<a id="nav-logo" href="#" title="PBGui">'
-          + '<svg width="112" height="36" viewBox="0 0 112 36" xmlns="http://www.w3.org/2000/svg">'
-          + '<rect x="1" y="1" width="34" height="34" rx="7" fill="#1a2744" stroke="#3182ce" stroke-width="1.5"/>'
-          + '<rect x="7" y="21" width="5" height="9" rx="1.5" fill="#63b3ed"/>'
-          + '<rect x="14.5" y="15" width="5" height="15" rx="1.5" fill="#4299e1"/>'
-          + '<rect x="22" y="9" width="5" height="21" rx="1.5" fill="#3182ce"/>'
-          + '<text x="42" y="15" font-family="\'Segoe UI\',system-ui,sans-serif" font-size="13" font-weight="700" fill="#e2e8f0" letter-spacing="0.3">PBGui</text>'
-          + '<text x="42" y="28" font-family="\'Segoe UI\',system-ui,sans-serif" font-size="7.5" font-weight="400" fill="#4299e1" letter-spacing="1.2">' + esc(c.subtitle) + '</text>'
-          + '</svg></a>';
+    /* The wordmark is part of the icon. Keep the current page label beside it. */
+    html += '<a id="nav-logo" href="#" title="PBGui" aria-label="PBGui Welcome">'
+          + '<img width="36" height="36" alt="" src="' + escAttr(_appPath(LOGO_PATH)) + '">'
+          + '<span>' + esc(c.subtitle) + '</span></a>';
 
     /* groups */
     navGroups.forEach(function (group) {
@@ -1841,12 +1838,7 @@
       +     '<button class="pbgui-ovl-close" id="pbgui-about-close">&#x2715;</button>'
       +   '</div>'
       +   '<div id="pbgui-about-body">'
-      +     '<svg width="72" height="72" viewBox="0 0 36 36" xmlns="http://www.w3.org/2000/svg" style="margin-bottom:1.1rem">'
-      +       '<rect x="1" y="1" width="34" height="34" rx="7" fill="#1a2744" stroke="#3182ce" stroke-width="1.5"/>'
-      +       '<rect x="7" y="21" width="5" height="9" rx="1.5" fill="#63b3ed"/>'
-      +       '<rect x="14.5" y="15" width="5" height="15" rx="1.5" fill="#4299e1"/>'
-      +       '<rect x="22" y="9" width="5" height="21" rx="1.5" fill="#3182ce"/>'
-      +     '</svg>'
+      +     '<img width="72" height="72" alt="PBGui" style="margin-bottom:1.1rem" src="' + escAttr(_appPath(LOGO_PATH)) + '">'
       +     '<div id="pbgui-about-ver">PBGui ' + ver + '</div>'
       +     (serial ? '<div id="pbgui-about-serial">API Serial ' + serial + '</div>' : '')
       +     '<div id="pbgui-about-tag">Passivbot GUI &mdash; by msei99</div>'
@@ -1972,7 +1964,7 @@
     'system_services':    '/api/services/main_page',
     'system_db_tools':    '/api/db-tools/main_page',
     'system_storage':     '/api/storage/main_page',
-    'help':               '/app/help.html?v=1800',
+    'help':               '/app/help.html?v=1805',
     'v7_run':             '/api/v7/main_page',
     'v7_backtest':        '/api/backtest-v7/main_page',
     'v7_optimize':        '/api/optimize-v7/main_page',
@@ -2306,7 +2298,7 @@
         ['PBGuiAIUsage', '/app/js/ai_usage.js?v=3'],
         ['PBGuiJevTransferPreview', '/app/js/jev_transfer_preview.js?v=2'],
         ['PBGuiAIModelSearch', '/app/js/ai_model_search.js?v=15'],
-        ['PBGuiAI', '/app/js/ai_drawer.js?v=125']
+        ['PBGuiAI', '/app/js/ai_drawer.js?v=129']
       ];
       function ready(name) {
         if (name === 'PBGuiAI') return typeof window.PBGuiAI.open === 'function' &&
@@ -2958,6 +2950,11 @@
      ════════════════════════════════════ */
   function init() {
     injectCSS();
+    const icon = document.createElement('link');
+    icon.rel = 'icon';
+    icon.type = 'image/svg+xml';
+    icon.href = _appPath(LOGO_PATH);
+    document.head.appendChild(icon);
     const columns = document.createElement('script');
     columns.src = _appPath('/app/js/table_columns.js?v=3');
     document.head.appendChild(columns);

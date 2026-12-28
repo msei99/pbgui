@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from api import vast
 from api.auth import require_auth
 from vast_jobs import IMAGE, REVISION, JobStore, write_json
-from vast_provider import VastClient, VastError
+from backend.vast.vast_provider import VastClient, VastError
 from vast_queue import CloudQueue, blocked_machine_ids
 
 

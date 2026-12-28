@@ -244,8 +244,10 @@ def test_information_menu_opens_new_help_page_with_real_navigation(prefix, schem
                       <script>window.PBGUI_NAV_CONFIG={{current:'welcome',authenticated:true,apiBase:'{prefix}/api'}};</script>
                       <script src="{prefix}/app/pbgui_nav.js?v=test"></script>''')
                 elif path == prefix + '/app/help.html':
-                    assert parse_qs(url.query).get('v') == ['1800']
+                    assert parse_qs(url.query).get('v') == ['1805']
                     route.fulfill(body=html, content_type='text/html')
+                elif path == prefix + '/app/pbgui.svg':
+                    route.fulfill(body=(ROOT / 'frontend/pbgui.svg').read_bytes(), content_type='image/svg+xml')
                 elif path.startswith(prefix + '/app/'):
                     asset = ROOT / 'frontend' / path.removeprefix(prefix + '/app/')
                     if asset.is_file():
@@ -273,6 +275,14 @@ def test_information_menu_opens_new_help_page_with_real_navigation(prefix, schem
             assert page.locator('#pbgui-shared-help-ovl.visible').count() == 0
             main = page.locator('#main-content').bounding_box()
             assert main['x'] == 240 and main['width'] == 960
+            logo = page.locator('#nav-logo img')
+            assert logo.get_attribute('src') == prefix + '/app/pbgui.svg?v=1'
+            page.wait_for_function("document.querySelector('#nav-logo img').naturalWidth === 36")
+            for width in (759, 761, 1200):
+                page.set_viewport_size({'width': width, 'height': 800})
+                assert logo.bounding_box()['width'] == logo.bounding_box()['height'] == 36
+                assert page.locator('#nav-logo span').is_visible() == (width > 760)
+                assert page.locator('#nav-logo').evaluate('(e) => e.scrollWidth <= e.clientWidth')
             assert page.evaluate('API_BASE') == prefix + '/api'
             assert page.evaluate('WS_BASE') == ws_base
             page.locator('#pbgui-notify-btn').click()

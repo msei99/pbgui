@@ -34,7 +34,7 @@ from api.override_paths import override_path as _checked_override_path
 from file_lock import advisory_file_lock
 from secure_files import atomic_write_private_text
 from api.pb7_bridge import get_allowed_override_params, get_template_config
-from cmc_pool import CmcPoolClient
+from backend.market.cmc_pool import CmcPoolClient
 from credential_store import CredentialStore
 from logging_helpers import human_log as _log
 from master.cluster_state import (

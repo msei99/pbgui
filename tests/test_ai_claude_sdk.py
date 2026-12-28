@@ -28,7 +28,7 @@ def test_installed_sdk_routes_native_mcp_tool_without_real_account(tmp_path, mon
                      'required': ['result'], 'additionalProperties': False}
     if output_kind.startswith('loop'):
         from types import SimpleNamespace
-        from pb8_loop_claude import _decision_schema
+        from backend.loops.pb8_loop_claude import _decision_schema
         from tests.test_pb8_loop_optimizer import RULE
         stage = ('interpret' if output_kind == 'loop' else 'evaluate' if output_kind.startswith('loop_evaluate')
                  else output_kind.removeprefix('loop_'))

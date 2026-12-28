@@ -2712,7 +2712,7 @@ def restore_income_backup(
     from pbgui_purefunc import PBGDIR
     from database_lock import DatabaseBusyError, acquire_database_lock
     from master_update_lock import MasterUpdateBusyError, acquire_master_runtime_lock
-    from sqlite_backup import InvalidBackupError, RestoreBusyError, restore_sqlite_backup
+    from backend.core.sqlite_backup import InvalidBackupError, RestoreBusyError, restore_sqlite_backup
 
     try:
         # Only the API-owned restore reserves restart admission. Independent
@@ -3245,7 +3245,7 @@ class LiveCompareRequest(BaseModel):
 @router.post("/compare-live")
 def compare_live(request: LiveCompareRequest, session: SessionToken = Depends(require_auth)):
     """Read daily realized balances for the Backtest Compare chart."""
-    from dashboard_live_compare import live_daily
+    from backend.dashboard.dashboard_live_compare import live_daily
 
     try:
         return live_daily(request.user, request.start, request.end, maximum=3660)

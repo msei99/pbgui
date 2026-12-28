@@ -7,8 +7,8 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 
 from ai_chat import AIChatError, AIChatService
-from ai_research import ResearchService
-import ai_research_opencode as adapter
+from backend.ai.ai_research import ResearchService
+from backend.ai import ai_research_opencode as adapter
 
 OWNER = 'a' * 32
 

@@ -6,7 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
 
-import task_queue
+from backend.services import task_queue
 
 
 def test_enqueue_unique_job_is_atomic_across_threads(monkeypatch, tmp_path: Path) -> None:

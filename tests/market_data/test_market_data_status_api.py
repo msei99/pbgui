@@ -121,7 +121,7 @@ def test_save_market_data_settings_queues_refresh_flag(monkeypatch, tmp_path) ->
     saved_ini: list[tuple[str, str, str]] = []
 
     monkeypatch.setattr(market_data_api, "PBGDIR", tmp_path)
-    monkeypatch.setattr("market_data.get_market_data_config_path", lambda: tmp_path / "config.json")
+    monkeypatch.setattr("backend.market.market_data.get_market_data_config_path", lambda: tmp_path / "config.json")
     monkeypatch.setattr(market_data_api, "_settings_coin_snapshot", lambda _: market_data_api.MarketDataCoinSnapshot(["BTC"], True))
     monkeypatch.setattr(market_data_api, "get_effective_enabled_coins", lambda *args, **kwargs: (["BTC"], [], True))
     monkeypatch.setattr(market_data_api, "set_enabled_coins", lambda *_args, **_kwargs: None)
@@ -216,8 +216,8 @@ def test_bitget_best_1m_queue_keeps_hyundai_mapping_coin(monkeypatch, tmp_path) 
         return SimpleNamespace(pid=12345)
 
     monkeypatch.setattr(market_data_api, "_get_best_1m_available_coins", lambda exchange: ["BTC", "HYUNDAI"])
-    monkeypatch.setattr("task_queue.enqueue_running_job", fake_enqueue_running_job)
-    monkeypatch.setattr("market_data.append_exchange_download_log", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr("backend.services.task_queue.enqueue_running_job", fake_enqueue_running_job)
+    monkeypatch.setattr("backend.market.market_data.append_exchange_download_log", lambda *_args, **_kwargs: None)
     monkeypatch.setattr("subprocess.Popen", fake_popen)
 
     result = market_data_api.queue_best_1m_job(
@@ -364,8 +364,8 @@ def test_copy_data_dry_run_queue_uses_dry_run_job_type(monkeypatch) -> None:
         popen_calls.append(cmd)
         return SimpleNamespace(pid=12345)
 
-    monkeypatch.setattr("task_queue.enqueue_running_job", fake_enqueue_running_job)
-    monkeypatch.setattr("market_data.append_exchange_download_log", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr("backend.services.task_queue.enqueue_running_job", fake_enqueue_running_job)
+    monkeypatch.setattr("backend.market.market_data.append_exchange_download_log", lambda *_args, **_kwargs: None)
     monkeypatch.setattr("subprocess.Popen", fake_popen)
 
     result = market_data_api.queue_copy_data_dry_run_job(
@@ -407,8 +407,8 @@ def test_copy_data_queue_uses_fresh_one_shot_worker(monkeypatch, tmp_path) -> No
         popen_calls.append(cmd)
         return SimpleNamespace(pid=12345)
 
-    monkeypatch.setattr("task_queue.enqueue_running_job", fake_enqueue_running_job)
-    monkeypatch.setattr("market_data.append_exchange_download_log", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr("backend.services.task_queue.enqueue_running_job", fake_enqueue_running_job)
+    monkeypatch.setattr("backend.market.market_data.append_exchange_download_log", lambda *_args, **_kwargs: None)
     monkeypatch.setattr("subprocess.Popen", fake_popen)
     monkeypatch.setattr(market_data_api, "_copy_data_dispatch_lock_file", lambda: tmp_path / "copy-dispatch")
     monkeypatch.setattr(market_data_api, "_copy_data_payload_has_active_job", lambda *_args, **_kwargs: False)
@@ -532,7 +532,7 @@ def test_copy_data_manual_queue_rejects_overlapping_destination(monkeypatch, tmp
     """Regular Copy Data requests share the scheduled destination overlap guard."""
 
     enqueued: list[dict] = []
-    monkeypatch.setattr("task_queue.enqueue_running_job", lambda **kwargs: enqueued.append(kwargs))
+    monkeypatch.setattr("backend.services.task_queue.enqueue_running_job", lambda **kwargs: enqueued.append(kwargs))
     monkeypatch.setattr(market_data_api, "_copy_data_dispatch_lock_file", lambda: tmp_path / "copy-dispatch")
     monkeypatch.setattr(market_data_api, "_copy_data_payload_has_active_job", lambda *_args, **_kwargs: True)
 
@@ -711,8 +711,8 @@ def test_bitget_best_1m_queue_uses_fresh_one_shot_worker(monkeypatch) -> None:
         popen_calls.append(cmd)
         return SimpleNamespace(pid=12345)
 
-    monkeypatch.setattr("task_queue.enqueue_running_job", fake_enqueue_running_job)
-    monkeypatch.setattr("market_data.append_exchange_download_log", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr("backend.services.task_queue.enqueue_running_job", fake_enqueue_running_job)
+    monkeypatch.setattr("backend.market.market_data.append_exchange_download_log", lambda *_args, **_kwargs: None)
     monkeypatch.setattr("subprocess.Popen", fake_popen)
     monkeypatch.setattr(market_data_api, "_get_best_1m_available_coins", lambda _exchange: ["BTC"])
 
@@ -741,9 +741,9 @@ def test_okx_best_1m_queue_enqueues_selected_range(monkeypatch, tmp_path) -> Non
         enqueued.append(kwargs)
         return SimpleNamespace(job_id="okx-1", path=str(tmp_path / "okx-1.json"))
 
-    monkeypatch.setattr("task_queue.enqueue_job", fake_enqueue_job)
-    monkeypatch.setattr("task_worker_ownership.ensure_task_worker_started", lambda: None)
-    monkeypatch.setattr("market_data.append_exchange_download_log", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr("backend.services.task_queue.enqueue_job", fake_enqueue_job)
+    monkeypatch.setattr("backend.services.task_worker_ownership.ensure_task_worker_started", lambda: None)
+    monkeypatch.setattr("backend.market.market_data.append_exchange_download_log", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(
         "subprocess.Popen",
         lambda *_args, **_kwargs: (_ for _ in ()).throw(AssertionError("resident worker should be reused")),
@@ -792,8 +792,8 @@ def test_bitget_distributed_queue_uses_selected_vps_hosts(monkeypatch) -> None:
         popen_calls.append(cmd)
         return SimpleNamespace(pid=12345)
 
-    monkeypatch.setattr("task_queue.enqueue_running_job", fake_enqueue_running_job)
-    monkeypatch.setattr("market_data.append_exchange_download_log", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr("backend.services.task_queue.enqueue_running_job", fake_enqueue_running_job)
+    monkeypatch.setattr("backend.market.market_data.append_exchange_download_log", lambda *_args, **_kwargs: None)
     monkeypatch.setattr("subprocess.Popen", fake_popen)
     monkeypatch.setattr(market_data_api, "_get_best_1m_available_coins", lambda _exchange: ["BTC"])
     monkeypatch.setattr(
@@ -857,8 +857,8 @@ def test_bitget_distributed_queue_accepts_master_downloader(monkeypatch) -> None
         enqueued.append(kwargs)
         return SimpleNamespace(job_id="bitget-dist-master", path=str(repo_root / "data" / "ohlcv" / "_tasks" / "running" / "bitget-dist-master.json"))
 
-    monkeypatch.setattr("task_queue.enqueue_running_job", fake_enqueue_running_job)
-    monkeypatch.setattr("market_data.append_exchange_download_log", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr("backend.services.task_queue.enqueue_running_job", fake_enqueue_running_job)
+    monkeypatch.setattr("backend.market.market_data.append_exchange_download_log", lambda *_args, **_kwargs: None)
     monkeypatch.setattr("subprocess.Popen", lambda *_args, **_kwargs: SimpleNamespace(pid=12345))
     monkeypatch.setattr(market_data_api, "_get_best_1m_available_coins", lambda _exchange: ["BTC"])
     monkeypatch.setattr(

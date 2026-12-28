@@ -9,8 +9,8 @@ from types import SimpleNamespace
 
 import pytest
 
-import vast_market_cache as cache
-from vast_provider import VastError
+from backend.vast import vast_market_cache as cache
+from backend.vast.vast_provider import VastError
 
 
 def test_stage_fresh_metadata(tmp_path, monkeypatch):

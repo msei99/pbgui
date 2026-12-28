@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from ai_chat import AIChatError
-from ai_deepseek_context import observe, prepare, projection, restore
+from backend.ai.ai_deepseek_context import observe, prepare, projection, restore
 from tests.test_ai_deepseek import OWNER, KEY, HTTP, Response, sse, service, catalog_payload
 
 
@@ -98,7 +98,7 @@ def test_context_compaction_is_private_persistent_and_rewindable(service, monkey
 @pytest.mark.parametrize('failure',['cancel','empty','length','tool'])
 def test_failed_compaction_never_replaces_original_memory(service, monkeypatch, failure):
     """Cancellation, truncation and unsolicited tool calls cannot commit a new summary."""
-    import ai_deepseek
+    from backend.ai import ai_deepseek
     service.credentials.save_deepseek_key(OWNER,KEY)
     async def run():
         """Call the private summary stage without allowing any real provider request."""
@@ -109,7 +109,7 @@ def test_failed_compaction_never_replaces_original_memory(service, monkeypatch, 
         payload={'choices':[{'finish_reason':'length' if failure=='length' else 'stop','message':{'content':'' if failure=='empty' else 'summary'}}]}
         if failure=='tool':payload['choices'][0]['message']['tool_calls']=[{'function':{'name':'delete_user'}}]
         call=AsyncMock(side_effect=asyncio.CancelledError() if failure=='cancel' else None,return_value=payload)
-        monkeypatch.setattr('ai_deepseek_context.request',call)
+        monkeypatch.setattr('backend.ai.ai_deepseek_context.request',call)
         monkeypatch.setattr(service,'_http_session',AsyncMock(return_value=None))
         if failure=='cancel':
             with pytest.raises(asyncio.CancelledError):
@@ -127,7 +127,7 @@ def test_failed_compaction_never_replaces_original_memory(service, monkeypatch, 
 
 def test_deepseek_research_approval_model_pin_and_key_isolation(service, monkeypatch):
     """Only a trusted approval starts bounded public search; Exa never sees the API key."""
-    import ai_research_opencode as adapter
+    from backend.ai import ai_research_opencode as adapter
     from tests.test_ai_research_opencode import model_response, search_response
     service.credentials.save_deepseek_key(OWNER,KEY)
     calls=[]
@@ -167,7 +167,7 @@ def test_deepseek_research_approval_model_pin_and_key_isolation(service, monkeyp
 
 def test_disconnect_awaits_running_deepseek_research(service, monkeypatch):
     """Disconnect cancels owned model/search work before deleting the credential."""
-    import ai_research_opencode as adapter
+    from backend.ai import ai_research_opencode as adapter
     service.credentials.save_deepseek_key(OWNER,KEY)
     async def run():
         """Hold a simulated request and observe deterministic cancellation cleanup."""
@@ -193,7 +193,7 @@ def test_disconnect_awaits_running_deepseek_research(service, monkeypatch):
 
 def test_deepseek_final_research_analysis_is_tool_free(service, monkeypatch):
     """Optional Jev synthesis stays on the selected DeepSeek model and public evidence only."""
-    from ai_research_summary import summarize_research, SUMMARY_INSTRUCTIONS
+    from backend.ai.ai_research_summary import summarize_research, SUMMARY_INSTRUCTIONS
     service.credentials.save_deepseek_key(OWNER,KEY)
     record={'owner':OWNER,'provider':'deepseek','model':'deepseek-flash','profile':'default','effort':'max',
             'prompt':'Public question','answer':'Public report','jev_answer':'Public classification','id':'f'*32}
@@ -202,7 +202,7 @@ def test_deepseek_final_research_analysis_is_tool_free(service, monkeypatch):
         assert isolated['provider']=='deepseek' and isolated['model']=='deepseek-flash'
         assert content=={'stage':'answer','approved_prompt':'Public question','untrusted_research':'Public report','untrusted_jev':'Public classification'}
         return 'Final public table'
-    monkeypatch.setattr('ai_research_opencode._model_text',model)
+    monkeypatch.setattr('backend.ai.ai_research_opencode._model_text',model)
     assert asyncio.run(summarize_research(service,record))=='Final public table'
 
 

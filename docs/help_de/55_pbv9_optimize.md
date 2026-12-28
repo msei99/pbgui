@@ -434,6 +434,8 @@ PB9-Backtest-Queue ein. **Open Queue** öffnet dieselbe PB9-Queue im aktuellen B
 Autostart-Anzeige gehören zu PB9. Beim Einreihen bleiben die aktuelle
 Optimize-Ansicht und die Auswahl erhalten.
 
+Jeder Holdout verwendet die im Fenster gespeicherten Börsen. Fehlt diese Angabe, übernimmt er die Börsen des Kandidaten. Zwei Fenster mit gleichem Zeitraum und unterschiedlichen Börsen ergeben getrennte Tests. Der Test über den gesamten Zeitraum behält seine eigene Börsenauswahl.
+
 Gespeicherte Pareto-Dateien enthalten neben der Config auch Auswertungsdaten.
 PBGui verwendet den Ergebnisleser der installierten PB9-Version, um vor dem
 Öffnen oder Einreihen eine gültige Config zu entnehmen. Laufzeitfelder wie

@@ -4,10 +4,10 @@ import json
 import msgpack
 import pytest
 
-from pb8_loop_backend import LoopBackend
-from pb8_loop_candidates import result_records, supplemental_candidates
-from pb8_loop_evidence import required_content
-from pb8_loop_reports import report_contexts
+from backend.loops.pb8_loop_backend import LoopBackend
+from backend.loops.pb8_loop_candidates import result_records, supplemental_candidates
+from backend.loops.pb8_loop_evidence import required_content
+from backend.loops.pb8_loop_reports import report_contexts
 from tests.test_pb8_loop_optimizer import config, record
 
 
@@ -137,7 +137,7 @@ def test_ambiguous_suite_reports_never_get_positional_window_names(tmp_path, bad
 def test_reverse_file_order_keeps_exact_window_identity_in_ai_payload(record, tmp_path, monkeypatch):
     """Newest-first reports retain labels through both mandatory AI projections."""
     from api import backtest_v8 as bt
-    from pb8_loop_ai import compact_evaluation_content
+    from backend.loops.pb8_loop_ai import compact_evaluation_content
     store, row = record
     scenarios = [{'label': f'train_0{i}', 'start_date': f'2020-0{i}-01',
                   'end_date': f'2020-0{i}-20'} for i in range(1, 4)]

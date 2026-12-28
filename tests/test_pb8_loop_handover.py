@@ -8,12 +8,12 @@ from pathlib import Path
 
 import pytest
 
-from pb8_loop_handover import advance, begin
-from pb8_loop_store import LoopStore
+from backend.loops.pb8_loop_handover import advance, begin
+from backend.loops.pb8_loop_store import LoopStore
 from secure_files import ensure_private_directory
 from vast_jobs import JobStore, write_json, IMAGE, REVISION
 from vast_integrity_fixtures import freeze_test_proof
-from vast_provider import VastError
+from backend.vast.vast_provider import VastError
 from vast_queue import CloudQueue, worker_step
 from vast_direction_fixtures import direction_config
 
@@ -237,7 +237,7 @@ def test_stopping_replacement_cancels_reserved_rental(environment):
 
 def test_source_cleanup_retains_reserved_worker_and_target_never_rents(environment, monkeypatch):
     """Production cleanup/rental helpers honor the durable handover reservation."""
-    from pb8_loop_backend import LoopBackend
+    from backend.loops.pb8_loop_backend import LoopBackend
     loops, queue, source, target = environment
     monkeypatch.setattr('vast_queue.CloudQueue', lambda: queue)
     begin(loops, queue, OWNER, source['id'], target['id'])
@@ -254,8 +254,8 @@ def test_source_cleanup_retains_reserved_worker_and_target_never_rents(environme
 def test_controller_cancels_unlaunched_source_jobs_without_destroying_gpu(environment, monkeypatch):
     """Planned source jobs cannot keep a handover waiting forever after Stop."""
     import asyncio
-    from pb8_loop_backend import LoopBackend
-    from pb8_loop_controller import LoopController
+    from backend.loops.pb8_loop_backend import LoopBackend
+    from backend.loops.pb8_loop_controller import LoopController
     loops, queue, source, target = environment
     monkeypatch.setattr('vast_queue.CloudQueue', lambda: queue)
     loops.update(OWNER, source['id'], lambda r: r.update(jobs=[{
@@ -332,7 +332,7 @@ def test_native_start_compares_persisted_rental_snapshot(environment, monkeypatc
                   rental_handover={'worker_id': WORKER, 'status': 'collecting'}))
     current = dict(frozen, budget=3) if changed else frozen
     monkeypatch.setattr('vast_queue.CloudQueue', lambda: SimpleNamespace(root=queue.root, read=lambda: {'gpu_preferences': current}))
-    monkeypatch.setattr('vast_credentials.VastCredentialStore', lambda root: SimpleNamespace(metadata=lambda: {'configured': True}))
+    monkeypatch.setattr('backend.vast.vast_credentials.VastCredentialStore', lambda root: SimpleNamespace(metadata=lambda: {'configured': True}))
     calls = []
     async def preflight(owner, settings):
         """Record validated start without invoking a real provider."""

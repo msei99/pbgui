@@ -8,8 +8,8 @@ import threading
 import pytest
 
 from setup.vast_gpu_benchmark import proxy_budget_worker as worker
-from vast_provider import VastError
-from vast_transfer import WorkerConnection
+from backend.vast.vast_provider import VastError
+from backend.vast.vast_transfer import WorkerConnection
 
 
 @pytest.mark.parametrize('limit', [None, True, 0, -1, 1.5, '100000'])
@@ -123,7 +123,7 @@ def test_symlink_log_fails_closed(tmp_path):
 @pytest.fixture
 def connection(tmp_path, monkeypatch):
     """Bind a fake owned cloud job to a fake Loop, without runtime reads."""
-    import pb8_loop_store
+    from backend.loops import pb8_loop_store
     state = dict(loop_id='a' * 32, loop_owner='b' * 32, loop_operation='operation')
     record = dict(settings={'run_limit_mode': 'proxy', 'run_proxy': 100000}, jobs=[
         dict(operation='operation', kind='optimizer', backend={'id': 'c' * 32, 'execution': 'vast'},
@@ -143,7 +143,7 @@ def test_budget_is_user_owned_not_ai_or_worker_config(connection):
 
 def test_native_completed_budget_reads_pb9_loop_namespace(connection, monkeypatch):
     """PB9's native candidate limit must not look for a PB8 proxy Loop record."""
-    import pb8_loop_store
+    from backend.loops import pb8_loop_store
     conn, state, record = connection
     state.update(runtime='pb9', loop_runtime='v9')
     record['settings'] = {'run_limit_mode': 'iters', 'run_iters': 16384}

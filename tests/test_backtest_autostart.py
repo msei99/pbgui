@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-import backtest_autostart as arbitration
+from backend.backtest import backtest_autostart as arbitration
 
 
 @pytest.mark.parametrize('version', ['pb8', 'pb9'])

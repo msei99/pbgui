@@ -19,9 +19,9 @@ from api import vast
 from api.auth import require_auth
 from secure_files import ensure_private_directory
 from vast_jobs import JobStore, IMAGE, REVISION, write_json
-from vast_provider import VastError
+from backend.vast.vast_provider import VastError
 import vast_collect
-import vast_transfer
+from backend.vast import vast_transfer
 
 
 @pytest.fixture
@@ -48,10 +48,10 @@ def collection(tmp_path, monkeypatch):
         ports={'22/tcp': [{'HostPort': '2222'}]}))
     monkeypatch.setattr('vast_job_runner.owned_instance', owner)
     monkeypatch.setattr('vast_job_runner.validate_intent', lambda intent, _key: intent)
-    monkeypatch.setattr('vast_deadline.effective_intent', lambda _store, _key, intent: intent)
+    monkeypatch.setattr('backend.vast.vast_deadline.effective_intent', lambda _store, _key, intent: intent)
     provider = Mock()
-    monkeypatch.setattr('vast_provider.VastClient', provider)
-    monkeypatch.setattr('vast_credentials.VastCredentialStore', lambda _root: SimpleNamespace(secrets=lambda: {'api_key': 'test'}))
+    monkeypatch.setattr('backend.vast.vast_provider.VastClient', provider)
+    monkeypatch.setattr('backend.vast.vast_credentials.VastCredentialStore', lambda _root: SimpleNamespace(secrets=lambda: {'api_key': 'test'}))
     monkeypatch.setattr(vast_collect, 'writer_state', lambda _store, state, cache=None: ('compatible', store.read(state.get('lease_id') or state['id'])))
     monkeypatch.setattr(vast_transfer.WorkerConnection, 'bootstrap', Mock(side_effect=AssertionError('No bootstrap')))
     monkeypatch.setattr(vast_transfer.WorkerConnection, 'operation', Mock(side_effect=AssertionError('No Stop')))
@@ -148,7 +148,7 @@ def test_collect_auth_and_invalid_identifier(collection):
 
 def test_manual_stop_during_download_does_not_fail_job(collection, monkeypatch):
     """Control changes cancel only this request and preserve execution status."""
-    from vast_snapshot import check_work
+    from backend.vast.vast_snapshot import check_work
     c = collection
     def download(*_args, **_kwargs):
         """Inject a lease Stop after admission, then exercise the real check."""
@@ -245,7 +245,7 @@ def test_shutdown_cancels_and_joins_manual_request(collection, monkeypatch):
     """API shutdown waits for request ownership to leave, without stopping a job."""
     import asyncio
     from concurrent.futures import ThreadPoolExecutor
-    from vast_snapshot import check_work
+    from backend.vast.vast_snapshot import check_work
     c = collection
     entered = threading.Event()
     def download(*_args, **_kwargs):
@@ -401,7 +401,7 @@ def test_purge_cannot_mark_or_delete_history_while_snapshot_owned(collection, mo
     c.store.update(c.identifier, status='completed', final_collected=True)
     c.store.update(c.lease, kind='worker', active_job=None, rental_state='deletion_verified')
     deleted = Mock()
-    monkeypatch.setattr('vast_performance.PerformanceHistory.delete_runs', deleted)
+    monkeypatch.setattr('backend.vast.vast_performance.PerformanceHistory.delete_runs', deleted)
     entered, release = threading.Event(), threading.Event()
     def collect_owner():
         """Hold only the job's Snapshot, as a live collector does."""
@@ -469,7 +469,7 @@ def test_entire_stop_path_never_reenters_unbounded_finalize_wait(collection):
 def test_manual_publication_cannot_regress_concurrent_finalizer(collection, monkeypatch):
     """The waiting automatic publisher sees a complete partial transaction, then wins."""
     from concurrent.futures import ThreadPoolExecutor
-    from vast_snapshot import snapshot
+    from backend.vast.vast_snapshot import snapshot
     from vast_job_runner import finalize_collected_results
     c = collection
     entered, release, waiting = threading.Event(), threading.Event(), threading.Event()

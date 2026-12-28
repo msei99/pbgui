@@ -18,7 +18,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 FORMAT = 'pbgui-encrypted-support-v1'
 MAX_REPORT_BYTES = 12 * 1024 * 1024
 MAX_ATTACHMENT_BYTES = 24 * 1024 * 1024
-PUBLIC_KEY_PATH = Path(__file__).resolve().parent / 'support/debug_public_key.pem'
+PUBLIC_KEY_PATH = Path(__file__).resolve().parent / 'resources/support/debug_public_key.pem'
 
 
 def decoded_screenshots(report):

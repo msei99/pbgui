@@ -10,7 +10,7 @@ from pathlib import Path
 
 JEV_CONTEXT_TOKENS = 32_000
 _PROXY_HASH = '223921b76ee99bde995b7ff738513eef100fb51d18c93597a113bcffe865b2a7'
-# cl100k_base pattern from OpenAI tiktoken 0.12.0; MIT license in vendor/ai_tokenizer.
+# cl100k_base pattern from OpenAI tiktoken 0.12.0; MIT license in ai/tokenizer.
 _PATTERN = r"""'(?i:[sdmt]|ll|ve|re)|[^\r\n\p{L}\p{N}]?+\p{L}++|\p{N}{1,3}+| ?[^\s\p{L}\p{N}]++[\r\n]*+|\s++$|\s*[\r\n]|\s+(?!\S)|\s"""
 
 
@@ -18,7 +18,7 @@ _PATTERN = r"""'(?i:[sdmt]|ll|ve|re)|[^\r\n\p{L}\p{N}]?+\p{L}++|\p{N}{1,3}+| ?[^
 def _proxy_encoding():
     """Load a hash-pinned local vocabulary without tiktoken's download/cache path."""
     import tiktoken
-    path = Path(__file__).parent / 'vendor' / 'ai_tokenizer' / 'cl100k_base.tiktoken'
+    path = Path(__file__).parent / 'ai' / 'tokenizer' / 'cl100k_base.tiktoken'
     data = path.read_bytes()
     if hashlib.sha256(data).hexdigest() != _PROXY_HASH:
         raise ValueError('Token vocabulary integrity check failed')

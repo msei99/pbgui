@@ -179,7 +179,7 @@ def _is_below(path: Path, root: Path) -> bool:
 
 def _pbgui_market_data_root() -> Path:
     """Return PBGui's approved absolute OHLCV source root."""
-    from market_data import get_market_data_root_dir
+    from backend.market.market_data import get_market_data_root_dir
 
     return Path(get_market_data_root_dir()).expanduser().resolve(strict=False)
 

@@ -8,14 +8,14 @@ from types import SimpleNamespace
 
 import pytest
 
-from pb8_loop_report_worker import LoopReportWorker, LoopReportUnavailable, LoopSnapshotMissing, build_report
+from backend.loops.pb8_loop_report_worker import LoopReportWorker, LoopReportUnavailable, LoopSnapshotMissing, build_report
 from tests.test_pb8_loop_optimizer import OWNER, record
 
 
 def test_native_training_gain_reads_owned_batches_without_changing_training(record, monkeypatch):
     """Factors are display-only; reject foreign/nontraining jobs before touching artifacts."""
-    from pb8_loop_report_worker import build_training_gains
-    from pb9_loop_backtest import NativeBacktestLoopAPI
+    from backend.loops.pb8_loop_report_worker import build_training_gains
+    from backend.loops.pb9_loop_backtest import NativeBacktestLoopAPI
     store, row = record
     jobs = [{'operation': str(index) * 32, 'kind': 'validation', 'status': 'complete',
              'name': 'fixture_' + str(index)} for index in range(1, 6)]
@@ -83,7 +83,7 @@ def test_training_gain_api_uses_owned_reader_and_reports_busy(monkeypatch):
 def test_spawned_reports_match_owned_projection_and_join_children(record):
     """Real spawned readers use only the temporary owned archive and close deterministically."""
     from api import loop_optimizer_v8 as api
-    from pb8_loop_storage import LoopArchive, LoopStorageError
+    from backend.loops.pb8_loop_storage import LoopArchive, LoopStorageError
     store, row = record
     expected = api.projection(store.read(OWNER, row['id']))
     worker = LoopReportWorker()
@@ -127,7 +127,7 @@ def test_spawned_reports_match_owned_projection_and_join_children(record):
 
 def test_broken_pool_is_retired_once_and_replaced(monkeypatch):
     """A worker failure cannot permanently poison future automatic report retries."""
-    import pb8_loop_report_worker as module
+    from backend.loops import pb8_loop_report_worker as module
     pools = []
 
     class Pool:

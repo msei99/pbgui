@@ -12,7 +12,7 @@ import pytest
 from fastapi import HTTPException
 
 from ai_capabilities import AICapabilityError, AICapabilityService
-from ai_loop_tools import AILoopTools
+from backend.ai.ai_loop_tools import AILoopTools
 from pb9_config import PB9ConfigError
 
 

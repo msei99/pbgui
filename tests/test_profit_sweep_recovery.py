@@ -14,8 +14,8 @@ import pytest
 from starlette.requests import Request
 
 import api.profit_sweep as api
-from profit_sweep import ProfitSweepStore
-import profit_sweep_transfers as transfers
+from backend.dashboard.profit_sweep import ProfitSweepStore
+from backend.dashboard import profit_sweep_transfers as transfers
 from test_profit_sweep_api import (
     isolated_api, _create_live_policy, _normal_snapshot, _bybit_snapshot,
     _vault_snapshot, _user,

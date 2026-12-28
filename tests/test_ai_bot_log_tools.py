@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-import ai_bot_log_tools as logs
+from backend.ai import ai_bot_log_tools as logs
 from ai_capabilities import AICapabilityError, AICapabilityService
 
 

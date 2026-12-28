@@ -8,9 +8,9 @@ Under **Columns**, **Power Limit** compares the configured wattage with the NVID
 
 **Avg/min** uses finished candidates and their combined block time. **Last/min** covers the latest completed block. **Batch** is the latest replay size. Hover over a history bar or focus it to inspect a block.
 
-New PB9 rentals use official Passivbot `ec674b995` with upstream CUDA tuning and pymoo 0.6.2. Select **Recommended** in PB9 Versions to match this worker.
+New PB9 rentals use official Passivbot `6cbb0431` with upstream CUDA tuning and pymoo 0.6.2. Select **Recommended** in PB9 Versions to match this worker.
 
-You can also prepare jobs locally with `282b0a2d8` (PR #2561). The worker still uses its official coin-age data. Bybit results for DYDX, SHIB1000 and VET may differ from local runs when a minimum coin age applies.
+This version includes the Bybit coin-age correction for DYDX, SHIB1000 and VET (#2561). Replace the earlier local patch with **Recommended** before preparing new jobs.
 
 The current PB9 cloud worker can adjust automatic CUDA batches in **max** mode after one full warm replay of at least three seconds when the optimizer can expand its cohorts. Growth doubles below 4,096 and adds up to 2,048 thereafter. If 8,192 fails to improve on 6,144 by at least 3%, PB9 can try 7,168 after cooldown. Manual batches and existing rentals keep their respective settings.
 

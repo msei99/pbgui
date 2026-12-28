@@ -7,7 +7,7 @@ import urllib.parse
 
 import pytest
 
-import vast_provider as provider
+from backend.vast import vast_provider as provider
 
 
 def test_endpoint_pacing_spans_clients_and_instance_ids(monkeypatch):
@@ -20,7 +20,7 @@ def test_endpoint_pacing_spans_clients_and_instance_ids(monkeypatch):
     clock = SimpleNamespace(time=lambda: now[0], sleep=sleep)
     monkeypatch.setattr(provider, 'time', clock)
     # The cancellable wait shares the same simulated clock as coordination.
-    import vast_snapshot
+    from backend.vast import vast_snapshot
     monkeypatch.setattr(vast_snapshot, 'time', clock)
     monkeypatch.setattr(provider.VastClient, '_request',
                         lambda self, *args: calls.append(now[0]) or {'success': True})

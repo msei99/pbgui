@@ -3,7 +3,7 @@
 import pytest
 
 from api import pareto_explorer as explorer
-from ParetoDataLoader import ConfigMetrics, ParetoDataLoader
+from backend.optimize.ParetoDataLoader import ConfigMetrics, ParetoDataLoader
 
 
 @pytest.fixture
@@ -156,7 +156,7 @@ def test_native_non_suite_saved_reductions_populate_all_views(native_loader, par
 def test_native_reduction_reader_keeps_missing_and_ambiguous_values_unavailable(raw, saved, expected):
     """JSON and raw msgpack share finite-value and explicit-null semantics."""
     import msgpack
-    from ParetoDataLoader import _native_metric_value
+    from backend.optimize.ParetoDataLoader import _native_metric_value
 
     if raw:
         saved = msgpack.unpackb(msgpack.packb(saved), raw=True)

@@ -45,7 +45,7 @@ def test_overview_summary_reads_live_workers_without_loading_queues(monkeypatch)
     from types import SimpleNamespace
     import api
     from api.optimize_v9 import engine as pb9_engine
-    import task_worker_ownership
+    from backend.services import task_worker_ownership
 
     active = SimpleNamespace(_task=SimpleNamespace(done=lambda: False))
     stopped = SimpleNamespace(_task=None)

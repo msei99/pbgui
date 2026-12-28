@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-import sqlite_backup as backup
+from backend.core import sqlite_backup as backup
 from test_sqlite_backup_restore import _main_schema
 
 

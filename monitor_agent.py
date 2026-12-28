@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any
 from urllib.request import Request, urlopen
 
-from cmc_pool import CmcPoolClient
+from backend.market.cmc_pool import CmcPoolClient
 from credential_store import CredentialStore
 from logging_helpers import human_log as _log
 from master.cluster_state import (
@@ -31,7 +31,7 @@ from master.cluster_state import (
 )
 import pbgui_purefunc
 from pbcoindata_lifecycle import IDLE, lifecycle_decision
-from service_lifecycle_lock import acquire_service_lifecycle_lock, ServiceLifecycleBusyError
+from backend.services.service_lifecycle_lock import acquire_service_lifecycle_lock, ServiceLifecycleBusyError
 
 
 SERVICE = "PBMonitorAgent"

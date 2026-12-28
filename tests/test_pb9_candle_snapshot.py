@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
-import pb9_candle_snapshot as snap
+from backend.pb9 import pb9_candle_snapshot as snap
 
 pytestmark = pytest.mark.skipif(os.name != 'posix', reason='Linux directory leases')
 COIN = Path('binance/1m/BTC_USDT:USDT')
@@ -135,7 +135,7 @@ def test_abrupt_process_exit(candles):
     with snap.snapshot(candles, [COIN], RuntimeError) as first:
         (candles / 'ohlcv' / COIN / DAY).write_bytes(b'new')
         code = (
-            'from pathlib import Path; import os, sys; from pb9_candle_snapshot import snapshot; '
+            'from pathlib import Path; import os, sys; from backend.pb9.pb9_candle_snapshot import snapshot; '
             'ctx = snapshot(Path(sys.argv[1]), [Path(sys.argv[2])], RuntimeError); '
             'print(ctx.__enter__(), flush=True); os._exit(0)'
         )
@@ -150,7 +150,7 @@ def test_abrupt_process_exit(candles):
 
 def test_backtest_cancellation(candles, monkeypatch):
     """Cancel preparation without committing temporary paths or leaking a reader."""
-    from pb9_backtest_retry import run_backtest
+    from backend.pb9.pb9_backtest_retry import run_backtest
     monkeypatch.setattr(snap, 'DATA', candles)
     monkeypatch.setattr(snap, '_directories', lambda *args: {COIN})
     monkeypatch.setattr(snap, 'human_log', lambda *args, **kwargs: None)

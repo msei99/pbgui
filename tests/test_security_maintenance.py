@@ -13,9 +13,9 @@ from api import backtest_v7, dashboard, v7_instances
 import ai_analysis_sandbox
 from logging_helpers import _redact_text
 from setup.installer import core, ssh
-import support_debug
-import vast_rsync
-import vast_transfer
+from backend.support import support_debug
+from backend.vast import vast_rsync
+from backend.vast import vast_transfer
 
 ROOT = Path(__file__).resolve().parents[1]
 

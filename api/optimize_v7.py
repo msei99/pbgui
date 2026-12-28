@@ -52,7 +52,7 @@ from api.pb7_ohlcv_tools import (
     stop_ohlcv_preload_job,
 )
 from logging_helpers import human_log as _log
-from optimize_autostart import claim_autostart, publish_autostart_process, release_autostart
+from backend.optimize.optimize_autostart import claim_autostart, publish_autostart_process, release_autostart
 from pb7_config import load_pb7_config, prepare_pb7_config_dict, save_pb7_config
 from pbgui_purefunc import PBGDIR, load_ini_section, pb7_suite_preflight_errors, pb7dir, pb7venv, save_ini_section
 
@@ -321,7 +321,7 @@ def _load_editor_payload_from_queue_data(data: dict, *, filename: str | None = N
 
 
 def _get_pbgui_market_data_path() -> str:
-    from market_data import get_market_data_root_dir
+    from backend.market.market_data import get_market_data_root_dir
     return str(get_market_data_root_dir())
 
 

@@ -67,22 +67,22 @@ from logging_helpers import human_log as _log
 from pbgui_purefunc import PBGDIR
 
 
-from pb8_loop_controller import LoopController, owned_thread
+from backend.loops.pb8_loop_controller import LoopController, owned_thread
 
 
-from pb8_loop_report_worker import LoopReportWorker, LoopReportUnavailable, LoopSnapshotMissing
+from backend.loops.pb8_loop_report_worker import LoopReportWorker, LoopReportUnavailable, LoopSnapshotMissing
 
 
-from pb8_loop_backend import migrate_loop_bundle
+from backend.loops.pb8_loop_backend import migrate_loop_bundle
 
 
-from vast_provider import VastError
+from backend.vast.vast_provider import VastError
 
 
-from pb8_loop_store import TERMINAL, LoopDeletionConflict, config_defaults, config_changes, digest, run_deletable, completed_round_observations
+from backend.loops.pb8_loop_store import TERMINAL, LoopDeletionConflict, config_defaults, config_changes, digest, run_deletable, completed_round_observations
 
 
-from pb8_loop_evidence import LoopAIPause
+from backend.loops.pb8_loop_evidence import LoopAIPause
 
 
 SERVICE = 'PB8Loop'
@@ -367,7 +367,7 @@ class LoopOptimizerEngine:
 
     def __init__(self, root=PBGDIR, runtime="v8"):
         """Bind one runtime before publishing any routes or starting controllers."""
-        from loop_runtime import LoopRuntime
+        from backend.loops.loop_runtime import LoopRuntime
         self.profile = LoopRuntime(runtime)
         self.PBGDIR = Path(root)
         self.AIChatError = AIChatError
@@ -520,7 +520,7 @@ class LoopOptimizerEngine:
                         continue
                 row = store.read(owner, path.stem, fields=self._OVERVIEW_FIELDS,
                                  settings_fields={'config_name', 'loop_name', 'execution', 'auto_startup_replacement', 'startup_replacement_limit'})
-                from pb8_loop_startup_watchdog import projection as startup_projection
+                from backend.loops.pb8_loop_startup_watchdog import projection as startup_projection
                 value = {name: value for name, value in row.items() if name not in {'owner', '_view_revision', 'startup_watchdog'}} | {
                     'startup_watchdog': startup_projection(row),
                     'view_revision': row['_view_revision'], 'summary_only': True,
@@ -724,7 +724,7 @@ class LoopOptimizerEngine:
 
     def _observer_reports(self, row):
         """Expose user-only metrics/deltas without mixing them into decision history."""
-        from pb8_loop_observer import comparison_deltas, complete_observer_report, observer_display_selections
+        from backend.loops.pb8_loop_observer import comparison_deltas, complete_observer_report, observer_display_selections
         jobs = list(row.get('observer_jobs', []))
         selections = {item['round']: item for item in observer_display_selections(row)}
         for number, selection in selections.items():
@@ -788,10 +788,10 @@ class LoopOptimizerEngine:
     def projection(self, row):
         """Keep polling lightweight and avoid exposing internal paths or config copies."""
         best = row.get('best')
-        from pb8_loop_observer import observer_selections, observer_summaries
-        from pb9_loop_rebaseline import eligible as rebaseline_eligible
-        from pb8_loop_startup_watchdog import projection as startup_projection
-        from pb9_scoring_study import progress as study_progress
+        from backend.loops.pb8_loop_observer import observer_selections, observer_summaries
+        from backend.loops.pb9_loop_rebaseline import eligible as rebaseline_eligible
+        from backend.loops.pb8_loop_startup_watchdog import projection as startup_projection
+        from backend.pb9.pb9_scoring_study import progress as study_progress
         return {key: row.get(key) for key in ('id', 'status', 'phase', 'round', 'created_at', 'started_at', 'updated_at', 'reason',
                 'last_error', 'failure', 'termination_details', 'fingerprint_check', 'holdout_retryable', 'stop_reason', 'continuation', 'interpretation', 'rubric', 'history', 'bootstrap', 'ai_calls', 'ai_tokens_reserved',
                 'ai_usd_reserved', 'jev_usd_reserved', 'validation_count', 'holdout_used', 'deadline', 'rental_handover',
@@ -873,7 +873,7 @@ class LoopOptimizerEngine:
         opt = self.profile.api()
         from api.vast import rental_preferences_for
         from vast_queue import CloudQueue
-        from vast_credentials import VastCredentialStore
+        from backend.vast.vast_credentials import VastCredentialStore
         if probe_only and (list_only or skip_gpu or not source_kind):
             raise self.HTTPException(422, 'GPU checks require a loop source')
         configs = [] if probe_only else [row['name'] for row in opt.list_configs(
@@ -952,7 +952,7 @@ class LoopOptimizerEngine:
             if body.execution == 'vast':
                 from api.vast import rental_preferences_for
                 from vast_queue import CloudQueue
-                from vast_credentials import VastCredentialStore
+                from backend.vast.vast_credentials import VastCredentialStore
                 if not VastCredentialStore(CloudQueue().root).metadata()['configured']:
                     raise ValueError('Connect Vast.ai before starting a cloud loop')
                 settings['vast'] = rental_preferences_for('pb9' if self.profile.native else 'pb8').from_queue(CloudQueue().read()).model_dump()
@@ -1049,7 +1049,7 @@ class LoopOptimizerEngine:
             return None
         if not self.profile.native:
             raise ValueError('Scoring comparison is supported for PB9 only')
-        from pb9_scoring_study import preview
+        from backend.pb9.pb9_scoring_study import preview
         return preview(settings, bundle['config'], bundle.get('override_configs') or {}, self.profile.api().native.metadata())
 
     async def study_preview(self, body: LoopDefinitionSave, session: SessionToken = Depends(require_auth)):
@@ -1112,7 +1112,7 @@ class LoopOptimizerEngine:
                     raise ValueError('Confirmation inputs and limits are fixed; prepare a newly reviewed follow-up')
                 prepared = await self.asyncio.to_thread(self._controller.backend.initial, config_name, validated, bundle)
                 if validated.get('research_mode') == 'scoring_study':
-                    from pb9_scoring_study import build
+                    from backend.pb9.pb9_scoring_study import build
                     native_meta = await self.owned_thread(self.profile.api().native.metadata)
                     prepared_study = build(validated, prepared[0], prepared[1], native_meta)
             row = await self.owned_thread(self._controller.store.save_definition, owner, name, validated, bundle, source, body.revision)
@@ -1124,7 +1124,7 @@ class LoopOptimizerEngine:
                     config, overrides, fingerprint, holdouts, comparison = prepared
                     current.update(initial_config=config, initial_overrides=overrides, fingerprint=fingerprint, holdouts=holdouts, comparison=comparison)
                     if prepared_study:
-                        from pb9_scoring_study import CRITERIA
+                        from backend.pb9.pb9_scoring_study import CRITERIA
                         current['scoring_study'] = self.copy.deepcopy(prepared_study)
                         current['optimizer_assessment'] = {'criteria': self.copy.deepcopy(CRITERIA), 'groups': [], 'recommendations': []}
                     else:
@@ -1170,7 +1170,7 @@ class LoopOptimizerEngine:
 
     async def save_loop_instructions(self, body: LoopInstructionSave, session: SessionToken = Depends(require_auth)):
         """Append and activate a private immutable instruction version."""
-        from pb8_loop_store import LoopInstructionConflict
+        from backend.loops.pb8_loop_store import LoopInstructionConflict
         try:
             version = await self.asyncio.to_thread(self._controller.store.save_instructions, self._owner(session), body.name, body.text, body.revision)
             return self.JSONResponse(version, status_code=201, headers={'Cache-Control': 'no-store'})
@@ -1182,7 +1182,7 @@ class LoopOptimizerEngine:
 
     async def activate_loop_instructions(self, body: LoopInstructionActivate, session: SessionToken = Depends(require_auth)):
         """Change the future-run default without mutating queued or running snapshots."""
-        from pb8_loop_store import LoopInstructionConflict
+        from backend.loops.pb8_loop_store import LoopInstructionConflict
         try:
             version = await self.asyncio.to_thread(self._controller.store.activate_instructions, self._owner(session), body.version_id, body.revision)
             return self.JSONResponse(version, headers={'Cache-Control': 'no-store'})
@@ -1194,7 +1194,7 @@ class LoopOptimizerEngine:
 
     async def delete_loop_instructions(self, version_id: str, body: LoopInstructionDelete, session: SessionToken = Depends(require_auth)):
         """Remove a personal version without changing historical run snapshots."""
-        from pb8_loop_store import LoopInstructionConflict
+        from backend.loops.pb8_loop_store import LoopInstructionConflict
         try:
             result = await self.asyncio.to_thread(self._controller.store.delete_instructions, self._owner(session), version_id, body.revision)
             return self.JSONResponse(result, headers={'Cache-Control': 'no-store'})
@@ -1214,14 +1214,14 @@ class LoopOptimizerEngine:
 
     def _replacement_projection(self, row):
         """Expose the current operation without its configs or internal reservations."""
-        from pb8_loop_gpu_replacement import open_replacement
+        from backend.loops.pb8_loop_gpu_replacement import open_replacement
         operation = open_replacement(row)
         return {key: operation.get(key) for key in ('id', 'step', 'old_worker_id', 'worker_id', 'predecessor',
             'successor', 'reason', 'error', 'artifacts_incomplete', 'excluded_machine_ids')} if operation else None
 
     async def loop_gpu_review(self, loop_id: str, body: LoopGPUReview, session: SessionToken = Depends(require_auth)):
         """Prepare an authenticated, read-only review of one Loop infrastructure change."""
-        from pb8_loop_gpu_replacement import review
+        from backend.loops.pb8_loop_gpu_replacement import review
         from vast_queue import CloudQueue
         import uuid
         try:
@@ -1247,7 +1247,7 @@ class LoopOptimizerEngine:
 
     async def _replace_loop_gpu_owned(self, owner, loop_id, body):
         """Share native authorization with the durable AI proposal executor."""
-        from pb8_loop_gpu_replacement import GPUReplacement
+        from backend.loops.pb8_loop_gpu_replacement import GPUReplacement
         from vast_queue import CloudQueue
         if not body.authorization:
             raise self.HTTPException(422, 'Explicit GPU replacement authorization is required')
@@ -1258,7 +1258,7 @@ class LoopOptimizerEngine:
 
     async def loop_rental(self, loop_id: str, session: SessionToken = Depends(require_auth)):
         """Read public rental controls only for the authenticated owner's run."""
-        from pb8_loop_rental_controls import rental_snapshot
+        from backend.loops.pb8_loop_rental_controls import rental_snapshot
         from vast_queue import CloudQueue
         try:
             row = await self.asyncio.to_thread(self._controller.store.read, self._owner(session), loop_id, fields=self._RENTAL_FIELDS)
@@ -1272,7 +1272,7 @@ class LoopOptimizerEngine:
 
     async def extend_loop_rental(self, loop_id: str, body: LoopRentalExtension, session: SessionToken = Depends(require_auth)):
         """Extend this run on its current rental without increasing its budget."""
-        from pb8_loop_rental_controls import extend_rental
+        from backend.loops.pb8_loop_rental_controls import extend_rental
         from vast_queue import CloudQueue
         try:
             await self.asyncio.to_thread(extend_rental, self._controller.store, CloudQueue(), self._owner(session), loop_id,
@@ -1286,7 +1286,7 @@ class LoopOptimizerEngine:
 
     async def loop_rental_budget(self, loop_id: str, body: LoopRentalBudget, session: SessionToken = Depends(require_auth)):
         """Submit an explicit budget change to this owner's current rental guard."""
-        from pb8_loop_rental_controls import change_budget
+        from backend.loops.pb8_loop_rental_controls import change_budget
         from vast_queue import CloudQueue
         try:
             result = await self.asyncio.to_thread(change_budget, self._controller.store, CloudQueue(), self._owner(session), loop_id,
@@ -1300,8 +1300,8 @@ class LoopOptimizerEngine:
 
     async def loop_rental_charges(self, loop_id: str, session: SessionToken = Depends(require_auth)):
         """Read cached provider costs independently of the Loop progress poll."""
-        from pb8_loop_rental_controls import public_billing, rental_snapshot
-        from vast_billing import instance_charges
+        from backend.loops.pb8_loop_rental_controls import public_billing, rental_snapshot
+        from backend.vast.vast_billing import instance_charges
         from vast_queue import CloudQueue
         try:
             queue = CloudQueue()
@@ -1320,7 +1320,7 @@ class LoopOptimizerEngine:
 
     async def loop_run_instructions(self, loop_id: str, session: SessionToken = Depends(require_auth)):
         """Show the exact instruction snapshot used by a run, or label legacy fallback."""
-        from pb8_loop_ai import instructions_for_run
+        from backend.loops.pb8_loop_ai import instructions_for_run
         try:
             row = await self.asyncio.to_thread(self._controller.store.read, self._owner(session), loop_id)
             return self.JSONResponse(instructions_for_run(row), headers={'Cache-Control': 'no-store'})
@@ -1501,7 +1501,7 @@ class LoopOptimizerEngine:
         """Export measured optimizer recommendations from the authenticated owner's run."""
         try:
             row = await self.asyncio.to_thread(self._controller.store.read, self._owner(session), loop_id)
-            from pb8_loop_research import recommendation_configs
+            from backend.loops.pb8_loop_research import recommendation_configs
             return self.JSONResponse(recommendation_configs(row), headers={'Cache-Control': 'no-store'})
         except Exception as exc:
             raise self._error(exc) from exc
@@ -1543,8 +1543,8 @@ class LoopOptimizerEngine:
 
     def _deep_search_bundle(self, row, operation):
         """Export a selected bot with its original search domain and training-only windows."""
-        from optimize_convergence import runtime_defaults
-        from scenario_windows import build_validation_plan
+        from backend.optimize.optimize_convergence import runtime_defaults
+        from backend.optimize.scenario_windows import build_validation_plan
         from vast_config_validation import MAX_ITERATIONS
         report = next((job for job in row.get('observer_jobs', []) if job['operation'] == operation), None)
         if (not report or report.get('kind') not in {'observer_holdout', 'observer_full_range'}
@@ -1627,7 +1627,7 @@ class LoopOptimizerEngine:
         try:
             if not body.authorization:
                 raise ValueError('Authorize replacing this Loop on its existing GPU')
-            from pb8_loop_handover import begin
+            from backend.loops.pb8_loop_handover import begin
             from vast_queue import CloudQueue
             # Verify provider/model readiness before any stop or GPU reservation.
             target = await self.asyncio.to_thread(self._controller.store.read, owner, body.target_loop_id)
@@ -1694,7 +1694,7 @@ class LoopOptimizerEngine:
             stage = 'provider_metadata'
             metadata = await self._controller.ai.preflight(owner, settings, check_budget=False)
             profile = metadata['loop_profile']
-            from pb8_loop_archive import archive_budget
+            from backend.loops.pb8_loop_archive import archive_budget
             staged = {**row, 'settings': settings, 'ai_model_profile': profile}
             provisional = not bool(row['rubric'])
             if provisional:
@@ -1704,7 +1704,7 @@ class LoopOptimizerEngine:
                 staged['rubric'] = [{'metrics': ['reserved_goal_metric_' + str(i) for i in range(24)], 'direction': 'max'}]
             stage = 'archive_budget'
             native = await self.asyncio.to_thread(archive_budget, staged, row['initial_config'])
-            from pb8_loop_archive import select_sources
+            from backend.loops.pb8_loop_archive import select_sources
             if settings.get('historical_advice', True) and row['phase'] in {'interpret', 'bootstrap'}:
                 stage = 'historical_discovery'
                 # Initial source compatibility still needs the complete verified run.
@@ -1723,7 +1723,7 @@ class LoopOptimizerEngine:
             cost = metadata.get('cost') or {}
             reserve = min(metadata.get('output_limit') or 32768, profile.get('output_tokens', 32768))
             # Uncached per-call upper envelope; real complete payloads are reserved before each send.
-            from pb8_loop_ai_policy import paid_cost
+            from backend.loops.pb8_loop_ai_policy import paid_cost
             one_call = paid_cost(metadata, profile['context'], reserve) if paid else None
             maximum_decisions = 2 + 2 * settings['max_runs']
             preview = {'provisional': provisional or profile.get('context_pending', False),
@@ -1776,7 +1776,7 @@ class LoopOptimizerEngine:
                     raw.update(body.ai_settings)
                 settings = self.LoopStart.model_validate(raw).model_dump(exclude={'authorization'})
                 if body.ai_settings and body.ai_settings.get('ai_budget_confirmed'):
-                    from pb8_loop_ai_policy import budget_identity
+                    from backend.loops.pb8_loop_ai_policy import budget_identity
                     quote = await self._controller.ai.preflight(owner, settings, check_budget=False)
                     settings['ai_budget_model'] = budget_identity(settings, quote)
                 else:
@@ -1784,7 +1784,7 @@ class LoopOptimizerEngine:
                 if settings['execution'] == 'vast':
                     from api.vast import rental_preferences_for
                     from vast_queue import CloudQueue
-                    from vast_credentials import VastCredentialStore
+                    from backend.vast.vast_credentials import VastCredentialStore
                     queue = CloudQueue()
                     if not VastCredentialStore(queue.root).metadata()['configured']:
                         raise ValueError('Connect Vast.ai before starting a cloud loop')
@@ -1802,10 +1802,10 @@ class LoopOptimizerEngine:
                 bundle = {'config': waiting['initial_config'], 'override_configs': waiting['initial_overrides']}
                 config, overrides, fingerprint, holdouts, comparison = await self.asyncio.to_thread(self._controller.backend.initial, settings['config_name'], settings, bundle)
                 if (waiting.get('scoring_study') or {}).get('kind')=='confirmations':
-                    from pb9_scoring_confirmation import retained_digest
-                    from pb9_scoring_study import frozen
-                    from pb8_loop_store import apply_run_limit
-                    from pb8_loop_fingerprint import comparable
+                    from backend.pb9.pb9_scoring_confirmation import retained_digest
+                    from backend.pb9.pb9_scoring_study import frozen
+                    from backend.loops.pb8_loop_store import apply_run_limit
+                    from backend.loops.pb8_loop_fingerprint import comparable
                     retained_digest(waiting)
                     if (not comparable(fingerprint,waiting['fingerprint'])
                             or frozen(apply_run_limit(settings,config),overrides)!=waiting['scoring_study']['frozen_digest']
@@ -1828,7 +1828,7 @@ class LoopOptimizerEngine:
                 waiting = await self.asyncio.to_thread(self._controller.store.read, owner, loop_id)
                 if waiting['status'] != 'paused':
                     raise ValueError('Only a paused loop can be resumed')
-                from pb8_loop_gpu_replacement import open_replacement
+                from backend.loops.pb8_loop_gpu_replacement import open_replacement
                 if open_replacement(waiting):
                     if body.ai_settings or body.selection:
                         raise ValueError('Resume GPU replacement with its unchanged Loop settings')
@@ -1850,14 +1850,14 @@ class LoopOptimizerEngine:
                 validated = self.LoopStart.model_validate(raw).model_dump(exclude={'authorization'})
                 validated['ai_budget_model'] = waiting['settings'].get('ai_budget_model')
                 if adjustments.get('ai_budget_confirmed'):
-                    from pb8_loop_ai_policy import budget_identity
+                    from backend.loops.pb8_loop_ai_policy import budget_identity
                     quote = await self._controller.ai.preflight(owner, validated, check_budget=False)
                     validated['ai_budget_model'] = budget_identity(validated, quote)
                 metadata = await self._controller.ai.preflight(owner, validated)
                 if waiting.get('ai_snapshot_id'):
-                    from pb8_loop_evidence import EvidenceStore
+                    from backend.loops.pb8_loop_evidence import EvidenceStore
                     snap = await self.asyncio.to_thread(EvidenceStore(self._controller.store).load, owner, waiting['ai_snapshot_id'])
-                    from pb8_loop_ai_v2 import validate_snapshot_budget
+                    from backend.loops.pb8_loop_ai_v2 import validate_snapshot_budget
                     validate_snapshot_budget({**waiting, 'settings': validated}, snap, metadata)
                     for evidence_id, binding in snap['history'].items():
                         if binding.get('required'):
@@ -1915,7 +1915,7 @@ class LoopOptimizerEngine:
             raise ValueError('Scoring confirmations are available for PB9 only')
         if not set(body.selection) <= {'provider','model','profile','effort','service_tier'}:
             raise ValueError('Invalid shared AI selection')
-        from pb9_scoring_confirmation import prepare
+        from backend.pb9.pb9_scoring_confirmation import prepare
         return await self.owned_thread(prepare,self._controller,owner or self._owner(session),loop_id,body)
 
     async def confirmation_preview(self, loop_id: str, body: LoopConfirm, session: SessionToken = Depends(require_auth)):
@@ -1933,7 +1933,7 @@ class LoopOptimizerEngine:
                 raise ValueError('Review and authorize a confirmation preview first')
             prepared=await self._confirmation_prepared(loop_id,body,session)
             await self._controller.ai.preflight(self._owner(session),prepared['settings'])
-            from pb9_scoring_confirmation import create
+            from backend.pb9.pb9_scoring_confirmation import create
             child=await self.owned_thread(create,self._controller,self._owner(session),prepared,body.preview_digest)
             return self.JSONResponse(self.projection(child),status_code=201,headers={'Cache-Control':'no-store'})
         except Exception as exc:
@@ -1962,7 +1962,7 @@ class LoopOptimizerEngine:
         settings.update(jev_max_cost_usd=preferences['jev_max_cost_usd'],
                         jev_budget_usd=preferences['jev_max_cost_usd']*settings['max_runs'])
         await self._controller.ai.preflight(owner,settings)
-        from pb9_loop_rebaseline import prepare
+        from backend.loops.pb9_loop_rebaseline import prepare
         return await self.owned_thread(prepare,self._controller,owner,loop_id,settings,body.round)
 
     async def rebaseline_preview(self, loop_id: str, body: LoopRebaseline, session: SessionToken = Depends(require_auth)):
@@ -1979,7 +1979,7 @@ class LoopOptimizerEngine:
             if not body.authorization or not body.preview_digest:
                 raise ValueError('Review and authorize a re-baseline preview first')
             prepared = await self._rebaseline_prepared(loop_id,body,session)
-            from pb9_loop_rebaseline import create
+            from backend.loops.pb9_loop_rebaseline import create
             child = await self.owned_thread(create,self._controller,self._owner(session),prepared,body.preview_digest)
             return self.JSONResponse(self.projection(child),status_code=201,headers={'Cache-Control':'no-store'})
         except Exception as exc:
@@ -2030,7 +2030,7 @@ class LoopOptimizerEngine:
             candidate['source'] = {'run': row['id'], 'round': body.round, 'kind': 'exact_comparison'}
             optimizer = next((job for job in row['jobs'] if job['operation'] == candidate.get('optimizer_job')), None)
             config = self.copy.deepcopy(optimizer['config'] if optimizer else row['initial_config'])
-            from pb8_loop_config_contract import copy_worker_settings, worker_reference
+            from backend.loops.pb8_loop_config_contract import copy_worker_settings, worker_reference
             config = copy_worker_settings(worker_reference(row), config)
             config['bot'] = self.copy.deepcopy(candidate['config']['bot'])
             config['live'] = self.copy.deepcopy(candidate['config']['live'])

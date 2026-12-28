@@ -14,7 +14,7 @@ import pandas as pd
 from pbgui_purefunc import PBGDIR, pb7dir
 from pb7_config import prepare_pb7_config_dict
 from api.strategy_explorer_errors import StrategyExplorerConfigurationError, is_configuration_rejection
-from strategy_explorer_types import BotParams, Order, Position, Side
+from backend.optimize.strategy_explorer_types import BotParams, Order, Position, Side
 
 import api.strategy_explorer_core as strategy_explorer_core
 from api.strategy_explorer_core import (

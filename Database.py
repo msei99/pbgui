@@ -16,7 +16,7 @@ from uuid import uuid4
 from database_lock import DatabaseBusyError, acquire_database_lock
 from master_update_lock import acquire_master_runtime_lock
 from secure_files import ensure_private_directory
-from sqlite_backup import backup_sqlite_database, restore_sqlite_backup
+from backend.core.sqlite_backup import backup_sqlite_database, restore_sqlite_backup
 
 DB_MAINTENANCE_PROTOCOL = 1
 

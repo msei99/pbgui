@@ -15,7 +15,7 @@ from typing import NamedTuple
 from file_lock import advisory_file_lock
 from secure_files import ensure_private_directory, read_regular_file_nofollow
 from vast_jobs import JobStore, IMAGE, PROJECT, REVISION, TERMINAL, IncompleteJobStore, job_id, write_json
-from vast_provider import VastError, positive_id, gpu_name_matches, number
+from backend.vast.vast_provider import VastError, positive_id, gpu_name_matches, number
 
 SERVICE = "VastRunner"
 JOB_RENTAL_LIMITS = ('hours', 'budget', 'max_price')
@@ -41,7 +41,7 @@ def single_job_worker_id(authorization_id: str) -> str:
 
 def validated_job_authorization(value: dict) -> dict:
     """Fail closed on malformed persisted single-optimizer rental consent."""
-    from optimize_convergence import validate_config
+    from backend.optimize.optimize_convergence import validate_config
     required = {'id', 'job_id', 'hours', 'budget', 'convergence', 'settings', 'credential_generation'}
     current = required | {'queue_pause_generation'}
     if not isinstance(value, dict) or set(value) not in (required, current, current | {'rental_defaults'}):
@@ -78,8 +78,8 @@ def queue_pause_generation(state: dict) -> int:
 def check_job_rental_settings(queue, scope: dict) -> None:
     """Revalidate the exact account and limits at the native rental boundary."""
     from api.vast import rental_preferences_for
-    from optimize_convergence import cloud_preferences
-    from vast_credentials import VastCredentialStore
+    from backend.optimize.optimize_convergence import cloud_preferences
+    from backend.vast.vast_credentials import VastCredentialStore
     state = queue.read()
     try:
         row = queue.store.read(job_id(scope['job_id']))
@@ -96,7 +96,7 @@ def check_job_rental_settings(queue, scope: dict) -> None:
             raise VastError('Vast rental settings changed after approval', 409)
         settings = job_rental_settings(runtime, settings, {key: scope['settings'][key] for key in defaults})
     if row.get('offline_parent'):
-        from vast_offline import check_successor
+        from backend.vast.vast_offline import check_successor
         check_successor(queue, row, scope)
     elif scope['hours'] != settings['hours'] or scope['budget'] != settings['budget']:
         raise VastError('Single-job rental limits changed after approval', 409)
@@ -126,8 +126,8 @@ def worker_compatible_jobs(store: JobStore, jobs: list[dict], *, image: str = IM
             from vast_worker_profiles import config_runtime,worker_profile
             native=config_runtime(snapshot)=='pb9'
             profile=worker_profile('pb9')
-            from vast_worker_profiles import PB9_PREVIOUS, PB9_PRIOR_GROWTH, PB9_LAST_GROWTH
-            for legacy in (PB9_PREVIOUS, PB9_PRIOR_GROWTH, PB9_LAST_GROWTH):
+            from vast_worker_profiles import PB9_ARCHIVED_RENTALS
+            for legacy in PB9_ARCHIVED_RENTALS:
                 if image == legacy.image:
                     profile = legacy
                     break
@@ -170,7 +170,7 @@ def preflight_gpu_snapshots(store: JobStore, jobs: list[dict], *, reject: bool =
     rehydration: using the installed loader here could change the pinned input.
     Callers hold the queue lock when persisting scheduling decisions.
     """
-    from vast_direction_validation import validate_gpu_directions
+    from backend.vast.vast_direction_validation import validate_gpu_directions
     from logging_helpers import human_log
 
     accepted = []
@@ -279,8 +279,8 @@ def can_remove_job(row: dict, worker: dict | None) -> bool:
 
 def preflight_local_metadata(store: JobStore, jobs: list[dict], resolve_missing: bool = True) -> None:
     """Validate all exported markets, resolving missing inception data locally when requested."""
-    from vast_inception import ensure_local_inception, load_local_inception, required_markets
-    from vast_market_cache import _load_local_markets, prepare_local_markets
+    from backend.vast.vast_inception import ensure_local_inception, load_local_inception, required_markets
+    from backend.vast.vast_market_cache import _load_local_markets, prepare_local_markets
 
     requirements = []
     for row in jobs:
@@ -316,7 +316,7 @@ def preflight_local_metadata(store: JobStore, jobs: list[dict], resolve_missing:
 
 def validated_rental_job_profiles(profiles: dict | None, allowed_ids: set[str], *, runtime='pb8') -> dict:
     """Bound and validate job-specific manual GPU overrides against the frozen waiting queue."""
-    from vast_gpu_tuning import _validated_rental_gpu_profile
+    from backend.vast.vast_gpu_tuning import _validated_rental_gpu_profile
     if profiles is None:
         return {}
     if not isinstance(profiles, dict) or len(profiles) > 100:
@@ -390,7 +390,7 @@ class CloudQueue:
         ensure_private_directory(self.root)
         with advisory_file_lock(self.root / '.queue-lock'):
             state = self.read()
-            from vast_host_actions import host_state
+            from backend.vast.vast_host_actions import host_state
             revision = host_state(state)['host_block_revision']
             machines = set(blocked_machine_ids(state, permanent_only=True))
             if blocked:
@@ -454,7 +454,7 @@ class CloudQueue:
                 raise VastError('Single-job rental limits differ from approval', 409)
             identifier = single_job_worker_id(scope['id'])
             with advisory_file_lock(self.root / '.queue-lock'):
-                from vast_job_handover import reserved_worker
+                from backend.vast.vast_job_handover import reserved_worker
                 reused = reserved_worker(self, scope)
                 if reused:
                     return dict(reused, execution_phase=('provisioning'
@@ -488,7 +488,7 @@ class CloudQueue:
         if rental_gpu_profile is not None:
             if not manual and replacement_authorization is None:
                 raise VastError('Rental GPU overrides require a manual rental', 422)
-            from vast_gpu_tuning import _validated_rental_gpu_profile
+            from backend.vast.vast_gpu_tuning import _validated_rental_gpu_profile
             try:
                 rental_gpu_profile = _validated_rental_gpu_profile(rental_gpu_profile, runtime=selected_runtime)
             except ValueError:
@@ -529,11 +529,11 @@ class CloudQueue:
         with advisory_file_lock(self.root / '.queue-lock'):
             watch_record = self.read().get('calibration_watch')
             if watch_record is not None:
-                from vast_calibration_watch import offer_matches, validated_watch
+                from backend.vast.vast_calibration_watch import offer_matches, validated_watch
                 watch = validated_watch(self)
                 if calibration_watch_id != watch['id'] or calibration_id != watch['job_id']:
                     raise VastError('Waiting performance-test authorization changed; cancel it before another rental', 409)
-                from vast_credentials import VastCredentialStore
+                from backend.vast.vast_credentials import VastCredentialStore
                 if VastCredentialStore(self.root).metadata()['generation'] != watch['credential_generation']:
                     raise VastError('Vast credentials changed; authorize the waiting test again', 409)
                 if self.workers() or not offer_matches(watch, offer, blocked_machine_ids(self.read())):
@@ -543,7 +543,7 @@ class CloudQueue:
             current = self.worker()
             if scope:
                 check_job_rental_settings(self, scope)
-                from vast_job_handover import reserved_worker
+                from backend.vast.vast_job_handover import reserved_worker
                 reused = reserved_worker(self, scope)
                 if reused:
                     return dict(reused, execution_phase=('provisioning'
@@ -563,14 +563,14 @@ class CloudQueue:
                 return current
             active_workers = self.workers()
             if loop_id is not None:
-                from pb8_loop_store import LoopStore, identifier, ACTIVE
+                from backend.loops.pb8_loop_store import LoopStore, identifier, ACTIVE
                 from api.vast import rental_preferences_for
-                from loop_runtime import store_for_job
+                from backend.loops.loop_runtime import store_for_job
                 loop = store_for_job(PROJECT, {'loop_runtime': 'v9' if selected_runtime == 'pb9' else 'v8'}).read(identifier(loop_owner), identifier(loop_id))
                 frozen = loop['settings'].get('vast') or {}
                 current_limits = rental_preferences_for(selected_runtime).from_queue(self.read()).model_dump()
                 if replacement_authorization is not None:
-                    from pb8_loop_gpu_replacement import validate_rental_authorization
+                    from backend.loops.pb8_loop_gpu_replacement import validate_rental_authorization
                     operation, derived = validate_rental_authorization(self, loop, replacement_authorization, offer=offer)
                     if (hours != replacement_authorization['hours'] or budget != replacement_authorization['budget']
                             or idle_seconds != frozen.get('idle_seconds') or frozen != loop_limits
@@ -584,7 +584,7 @@ class CloudQueue:
                         or not offer.get('num_gpus') == 1
                         or not gpu_name_matches(offer.get('gpu_name', ''), frozen.get('gpu_name', ''))):
                     raise VastError('Loop rental authorization or resource limits changed', 409)
-                from pb8_loop_rental_budget import require_rental_allowance
+                from backend.loops.pb8_loop_rental_budget import require_rental_allowance
                 require_rental_allowance(self, loop, budget, replacement_authorization=replacement_authorization)
             if manual and any(row.get('awaiting_queue_start') for row in active_workers):
                 raise VastError('Start or end the reserved GPU rental before renting another', 409)
@@ -634,7 +634,7 @@ class CloudQueue:
                         or reserved_intent.get('rental_job_gpu_profiles', {}) != job_profiles):
                     raise VastError('Replacement worker reservation belongs to another operation', 409)
                 return self.store.start(identifier, offer, hours, budget)
-            from vast_offline import rental_policy
+            from backend.vast.vast_offline import rental_policy
             policy = {} if loop_id or calibration_id else rental_policy(
                 self.read(), managed=bool(pool_authorization_id or scope))
             self.store.publish({'id': identifier, 'kind': 'worker', 'offline_policy': policy, **({'runtime':'pb9'} if selected_runtime=='pb9' else {}), 'status': 'ready',
@@ -670,7 +670,7 @@ class CloudQueue:
     def set_rental_gpu_profile(self, identifier: str, profile: dict | None,
                                job_profiles: dict | None = None) -> dict:
         """Update a reserved manual rental before it claims any queue job."""
-        from vast_gpu_tuning import _validated_rental_gpu_profile
+        from backend.vast.vast_gpu_tuning import _validated_rental_gpu_profile
         identifier = job_id(identifier)
         try:
             profile = _validated_rental_gpu_profile(profile, runtime=self.store.read(identifier).get('runtime', 'pb8'))
@@ -748,7 +748,7 @@ class CloudQueue:
                 row = by_id[job_identifier]
                 if not can_remove_job(row, self.worker_for(row.get('lease_id'))):
                     raise VastError('Stop every retry attempt and finish collection/cleanup before deleting its history', 409)
-            from vast_snapshot import deletion_snapshots
+            from backend.vast.vast_snapshot import deletion_snapshots
             with deletion_snapshots(self.store, lineage):
                 deleted_at = time.time()
                 for job_identifier in lineage:
@@ -802,7 +802,7 @@ class CloudQueue:
                           and row.get('deleted_at') and row['id'] not in protected]
             retained = sum(row.get('kind') != 'worker' and bool(row.get('deleted_at'))
                            and row['id'] in protected for row in rows)
-            from vast_snapshot import deletion_snapshots
+            from backend.vast.vast_snapshot import deletion_snapshots
             with deletion_snapshots(self.store, candidates):
                 for identifier in candidates:
                     try:
@@ -888,7 +888,7 @@ class CloudQueue:
             if action == 'resume' and self.read().get('calibration_watch'):
                 raise VastError('Cancel the waiting performance test before resuming ordinary GPU rentals', 409)
             if action == 'end' and self.read().get('calibration_watch'):
-                from vast_calibration_watch import cancel_watch
+                from backend.vast.vast_calibration_watch import cancel_watch
                 cancel_watch(self, self.read()['calibration_watch']['id'], 'Waiting test cancelled with GPU queue')
             if action in {'pause', 'resume'}:
                 self.update(paused=action == 'pause', start_worker_id=None,
@@ -948,7 +948,7 @@ class CloudQueue:
                 preferences = state.get('gpu_preferences') or {}
                 single = bool(worker.get('job_authorization')) and not worker.get('loop_id')
                 if replacing and single:
-                    from vast_single_job import prepare_replacement
+                    from backend.vast.vast_single_job import prepare_replacement
                     self.store.update(identifier, single_job_replacement=prepare_replacement(self, worker))
                 elif replacing and not (state.get('pool_enabled') and preferences.get('auto_rent')):
                     raise VastError('Enable Auto rent & start before replacing a GPU automatically', 409)
@@ -981,7 +981,7 @@ def worker_step(queue: CloudQueue, identifier: str, *, now: float | None = None)
     if not isinstance(pending, _ReplacementDispatch):
         worker = queue.store.read(identifier)
         if (worker.get('job_handover') or {}).get('status') in {'reserved', 'renewing'}:
-            from vast_job_handover import advance
+            from backend.vast.vast_job_handover import advance
             advance(queue, identifier)
             return None
         if (worker.get('rental_state') == 'deletion_verified'
@@ -989,9 +989,9 @@ def worker_step(queue: CloudQueue, identifier: str, *, now: float | None = None)
             from vast_pool import launch_pool
             launch_pool(queue)
         return pending
-    from pb8_loop_backend import LoopBackend
-    from pb8_loop_store import LoopStore
-    from loop_runtime import store_for_job
+    from backend.loops.pb8_loop_backend import LoopBackend
+    from backend.loops.pb8_loop_store import LoopStore
+    from backend.loops.loop_runtime import store_for_job
     loops = store_for_job(PROJECT, {'loop_runtime': pending.record.get('runtime', 'v9' if str(pending.record.get('initial_config', {}).get('config_version', '')).startswith('v9.') else 'v8')})
     # Data scans must allow Pause/Stop, storage pauses and the independent
     # provider guard to progress. They do not authorize a subsequent claim.
@@ -1090,7 +1090,7 @@ def _worker_step_locked(queue: CloudQueue, identifier: str, *, now: float | None
             worker = store.read(identifier)
         if worker.get('provider_status') == 'offline' and not control['stop'] and not control['cleanup']:
             return None  # Never assign new work to a disconnected host.
-        from vast_job_handover import reserve
+        from backend.vast.vast_job_handover import reserve
         if reserve(queue, worker, now=now):
             return None
         if control['stop'] or control['cleanup'] or now >= worker['deadline'] - 240:
@@ -1116,13 +1116,13 @@ def _worker_step_locked(queue: CloudQueue, identifier: str, *, now: float | None
         else:
             preferred = state.get('start_worker_id')
             if worker.get('loop_id'):
-                from pb8_loop_store import LoopStore, ACTIVE
+                from backend.loops.pb8_loop_store import LoopStore, ACTIVE
                 try:
-                    from loop_runtime import store_for_job
+                    from backend.loops.loop_runtime import store_for_job
                     loop = store_for_job(PROJECT, worker).read(worker['loop_owner'], worker['loop_id'])
                     allowed = loop['status'] in ACTIVE and now < loop['deadline'] - 60
                     # Validation and AI decisions are part of the same rental workflow.
-                    from pb8_loop_gpu_replacement import open_replacement
+                    from backend.loops.pb8_loop_gpu_replacement import open_replacement
                     allowed = allowed and not open_replacement(loop)
                     retain_loop_worker = ((allowed and loop['status'] == 'running')
                         or loop['status'] in {'paused', 'replacing_gpu'} and bool(open_replacement(loop)))
@@ -1146,7 +1146,7 @@ def _worker_step_locked(queue: CloudQueue, identifier: str, *, now: float | None
                 scope = worker.get('job_authorization')
                 if scope is not None:
                     scope = validated_job_authorization(scope)
-                    from vast_deadline import effective_intent
+                    from backend.vast.vast_deadline import effective_intent
                     if effective_intent(store, identifier, store.read(identifier, 'intent.json')).get('job_authorization') != scope:
                         raise VastError('Single-job rental authorization changed', 409)
                     paused = (queue_pause_generation(worker) != queue_pause_generation(state)
@@ -1157,7 +1157,7 @@ def _worker_step_locked(queue: CloudQueue, identifier: str, *, now: float | None
                     candidates = ([] if state.get('paused') or worker.get('deadline_request')
                                   or (preferred and preferred != identifier) else queue.waiting())
         if candidates:
-            from vast_deadline import effective_intent
+            from backend.vast.vast_deadline import effective_intent
             intent = effective_intent(store, identifier, store.read(identifier, 'intent.json'))
             from vast_jobs import SUPPORTED_RENTAL_IMAGE_REVISIONS
             if (intent.get('image') not in SUPPORTED_RENTAL_IMAGE_REVISIONS
@@ -1174,7 +1174,7 @@ def _worker_step_locked(queue: CloudQueue, identifier: str, *, now: float | None
                     preserved = next(job for job in loop['jobs'] if (job.get('backend') or {}).get('id') == candidate['id'])
                     if verified is None:
                         return _ReplacementDispatch(loop, preserved, candidate)
-                    from pb8_loop_store import digest
+                    from backend.loops.pb8_loop_store import digest
                     operation = (loop.get('gpu_replacements') or {}).get(preserved.get('gpu_replacement_successor'))
                     inputs = [preserved.get(key) for key in ('config', 'overrides', 'optimizer_start', 'optimizer_archive')]
                     checked = [verified.job.get(key) for key in ('config', 'overrides', 'optimizer_start', 'optimizer_archive')]
@@ -1196,7 +1196,7 @@ def _worker_step_locked(queue: CloudQueue, identifier: str, *, now: float | None
                             + 3 * intent['offer']['upload_gb_usd'])
                 used = worker.get('transfer_reserved_used', 0)
                 if used + expected > intent['transfer_reserve_usd'] + 1e-9:
-                    from vast_deadline import request_transfer_reserve
+                    from backend.vast.vast_deadline import request_transfer_reserve
                     target = max(.05, used + expected)
                     previous = worker.get('auto_reserve_target')
                     if worker.get('deadline_protocol') in (2, 3) and not (worker.get('deadline_error') and previous == target):
@@ -1215,7 +1215,7 @@ def _worker_step_locked(queue: CloudQueue, identifier: str, *, now: float | None
                     else:
                         store.update(candidate['id'], error='Waiting: insufficient transfer reserve. Adjust Transfer reserve/Budget in the rental card; this worker cannot confirm an automatic adjustment.')
                     continue
-                from optimize_convergence import cloud_preferences, validate_config
+                from backend.optimize.optimize_convergence import cloud_preferences, validate_config
                 intent_path = store.directory(candidate['id']) / 'intent.json'
                 try:
                     intent_path.lstat()
@@ -1306,11 +1306,11 @@ def worker_loop(store: JobStore, identifier: str) -> None:
                 queue.update(paused=True)
         else:
             if worker.get('instance_id') and time.time() - last_idle_observation >= 15:
-                from vast_credentials import VastCredentialStore
+                from backend.vast.vast_credentials import VastCredentialStore
                 from vast_job_runner import owned_instance
-                from vast_provider import VastClient
-                from vast_runtime_metrics import observe_optimizer, sample_metrics
-                from vast_transfer import WorkerConnection
+                from backend.vast.vast_provider import VastClient
+                from backend.vast.vast_runtime_metrics import observe_optimizer, sample_metrics
+                from backend.vast.vast_transfer import WorkerConnection
                 try:
                     intent = store.read(identifier, 'intent.json')
                     client = VastClient(VastCredentialStore(store.root).secrets()['api_key'])
@@ -1328,9 +1328,9 @@ def worker_loop(store: JobStore, identifier: str) -> None:
                               meta={'traceback': traceback.format_exc()})
                 last_idle_observation = time.time()
             if worker.get('instance_id') and worker.get('awaiting_queue_start'):
-                from vast_credentials import VastCredentialStore
-                from vast_provider import VastClient
-                from vast_provisioning_log import collect_provisioning_log
+                from backend.vast.vast_credentials import VastCredentialStore
+                from backend.vast.vast_provider import VastClient
+                from backend.vast.vast_provisioning_log import collect_provisioning_log
                 from logging_helpers import human_log
                 try:
                     client = VastClient(VastCredentialStore(store.root).secrets()['api_key'])

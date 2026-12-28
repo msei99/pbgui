@@ -37,7 +37,7 @@ def _config_date(config: dict[str, Any], key: str) -> datetime.date:
 
 def _storage_coin_dir(exchange: str, coin: str) -> str:
     """Resolve a normalized coin name to its canonical PBGui OHLCV directory."""
-    from market_data import get_exchange_raw_root_dir, normalize_market_data_coin_dir
+    from backend.market.market_data import get_exchange_raw_root_dir, normalize_market_data_coin_dir
     from PBCoinData import get_symbol_for_coin
 
     exchange_name = str(exchange or "").strip().lower()

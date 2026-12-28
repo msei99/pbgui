@@ -11,7 +11,7 @@ from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 from typing import Optional
 
-from task_queue import (
+from backend.services.task_queue import (
     get_job_by_id,
     normalize_task_state,
     list_jobs,
@@ -88,7 +88,7 @@ def get_jobs(
     jobs = list_jobs(states=state_list, limit=limit, job_types=job_types)
     
     # Include worker status
-    from task_worker_ownership import get_task_worker_status
+    from backend.services.task_worker_ownership import get_task_worker_status
 
     worker_status = get_task_worker_status()
     
@@ -204,7 +204,7 @@ def bulk_delete_jobs(request: dict, session: SessionToken = Depends(require_auth
             "exchange": "hyperliquid"  // optional: exchange filter (jobs without exchange field are also deleted)
         }
     """
-    from task_queue import delete_jobs_by_ids, list_jobs
+    from backend.services.task_queue import delete_jobs_by_ids, list_jobs
     
     job_ids = request.get("job_ids", [])
     state = request.get("state")

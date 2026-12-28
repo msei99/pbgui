@@ -190,7 +190,7 @@ def test_pb8_wheel_commit_is_controller_selected_and_target_confirmed():
     source = by_name['Fetch selected PB8 source on the controller']
     assert source['delegate_to'] == 'localhost'
     for path in ('vps-update-pb8.yml', 'master-update-pb8.yml'):
-        content = Path(path).read_text()
+        content = Path("playbooks", path).read_text()
         assert '"{{ pb8_wheel_commit.stdout }}"' in content
 
 

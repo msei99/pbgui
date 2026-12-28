@@ -20,7 +20,7 @@ import psutil
 from linux_process_identity import capture_identity_fields
 
 from logging_helpers import human_log as _log
-from optimize_convergence import advance, validate_config
+from backend.optimize.optimize_convergence import advance, validate_config
 from secure_files import atomic_write_private_text
 
 SERVICE = 'OptimizeV8'

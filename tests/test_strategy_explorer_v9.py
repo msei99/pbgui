@@ -257,7 +257,7 @@ def test_catalog_for_inherited_venues_uses_local_mapping(monkeypatch, tmp_path, 
     """Resolve an 'all' universe without a declared venue, network access or real runtime files."""
     from api import editor_market_data, v9_instances
     import pb9_backtest_runtime
-    import pb9_runtime
+    from backend.pb9 import pb9_runtime
 
     config["backtest"] = {}
     config["bot"]["global"]["universe"] = {"approved_coins": "all", "ignored_coins": ["bybit::ETHUSDT"]}

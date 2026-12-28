@@ -8,9 +8,9 @@ from types import SimpleNamespace
 import pytest
 
 from ai_capabilities import AICapabilityError, AICapabilityService
-from loop_review_context import project_loop_review_context
-from pb8_loop_research import VERSION
-from pb8_loop_store import LoopStore
+from backend.loops.loop_review_context import project_loop_review_context
+from backend.loops.pb8_loop_research import VERSION
+from backend.loops.pb8_loop_store import LoopStore
 from tests.test_loop_ai_diagnostics import paused_record, OWNER, OTHER
 
 

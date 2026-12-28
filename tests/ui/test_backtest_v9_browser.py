@@ -310,15 +310,21 @@ def test_additional_json_errors_block_save_and_future_bot_field_is_visible(backt
 
 
 def test_source_only_bot_override_can_return_to_inheritance(backtest):
-    """Discovery never invents an inherited default from the user's own override."""
+    """Removing a source-only override in Raw JSON restores inheritance on save."""
     page=backtest.page
     backtest.config['bot']['long']['future_policy']={'threshold':0.25}
     page.reload()
     expect(page.locator('#cfg-name')).to_have_value('fixture')
     page.locator('#bt9-field-section-advanced > .expander-header').click()
     field=page.locator('[data-meta-path="bot.long.future_policy"]')
-    field.locator('.meta-explicit').uncheck()
-    expect(field.locator('[data-config-path]')).to_have_value('')
+    expect(field).to_be_visible()
+    assert field.locator('.meta-explicit').count() == 0
+    page.locator('#exp-raw > .expander-header').click()
+    raw=page.locator('#cfg-raw-json')
+    config=json.loads(raw.input_value())
+    del config['bot']['long']['future_policy']
+    raw.fill(json.dumps(config))
+    expect(field).to_have_count(0)
     page.locator('#sidebar-editor button[onclick="saveAndQueue()"]' ).click()
     page.wait_for_function('currentPanel === "queue"')
     assert 'future_policy' not in backtest.saved[-1]['config']['bot']['long']
@@ -665,10 +671,11 @@ def test_native_registry_maps_and_compact_override_controls(backtest, entry):
     page.locator('#exp-suite-agg > .expander-header').click()
     reducer = page.locator('#suite-agg-default')
     expect(reducer).to_have_value('mean')
-    for toggle in page.locator('#bt9-native-fields .meta-explicit').all():
-        if toggle.is_visible():
-            box = toggle.bounding_box()
-            assert box['width'] == box['height'] == 14
+    assert page.locator('#bt9-native-fields .meta-explicit').count() == 1
+    page.locator('#bt9-field-section-advanced > .expander-header').click()
+    cap = page.locator('[data-meta-path="bot.portfolio.risk.loss_realization.loss_gate.max_realized_drawdown_fraction"]')
+    box = cap.locator('.meta-explicit').bounding_box()
+    assert box['width'] == box['height'] == 14
     reducer.select_option('max')
     boolean = page.locator('[data-config-path="backtest.compress_cache"]').bounding_box()
     assert boolean['width'] == boolean['height'] == 16
@@ -2187,3 +2194,23 @@ def test_backtest_editor_opens_native_strategy_explorer(backtest):
     assert requests[0]['config']['config_version'] == 'v9.0.0'
     assert requests[0]['config']['bot']['long'] == {'enabled':True}
     assert not backtest.saved and not backtest.errors and not backtest.unexpected
+
+
+def test_single_ai_selection_without_chart_and_failed_compare_preserves_search(backtest):
+    """An empty selection can accept one AI add. A missing row cannot reset search."""
+    page, calls, _, newer = _comparison_fixture(backtest, linked=False)
+    page.wait_for_function('!_resultsReadController')
+    outcome = page.evaluate("""openAIBacktestCompare({target:{version:'v9'},payload:{
+      mode:'add', selectors:[{backtest_version:'v9',result_name:'converted'}]}})""")
+    assert outcome == 'selected'
+    assert page.evaluate('getSelectedResults()') == [newer['path']]
+    page.locator('#results-filter').fill('converted')
+    error = page.evaluate("""async () => {
+      try {await openAIBacktestCompare({target:{version:'v9'},payload:{
+        mode:'add', selectors:[{backtest_version:'v9',result_name:'missing'}]}});}
+      catch (error) {return error.message;}
+    }""")
+    assert 'unavailable or ambiguous' in error
+    expect(page.locator('#results-filter')).to_have_value('converted')
+    assert page.evaluate('getSelectedResults()') == [newer['path']]
+    assert not any(path.endswith('/equity') for path in calls)

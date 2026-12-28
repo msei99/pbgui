@@ -10,8 +10,8 @@ import pytest
 from ai_token_budget import estimate_jev_input_tokens, JEV_CONTEXT_TOKENS
 
 from ai_chat import AICredentialStore, AIChatService, AIChatError, owner_key
-from ai_jev import JEV_MODEL, OpenRouterDecisionError, check_jev_budget, _noul_answers, _user_options, decide_backtest_candidates, decide_backtest_results, decide_general_choice, decide_user_jev_request, parse_structured_jev_request
-from ai_openrouter import OpenRouterJevTransport
+from backend.ai.ai_jev import JEV_MODEL, OpenRouterDecisionError, check_jev_budget, _noul_answers, _user_options, decide_backtest_candidates, decide_backtest_results, decide_general_choice, decide_user_jev_request, parse_structured_jev_request
+from backend.ai.ai_openrouter import OpenRouterJevTransport
 
 
 @pytest.fixture(autouse=True)
@@ -20,7 +20,7 @@ def _stub_pricing_for_existing_decision_contracts(monkeypatch):
     async def accepted(*args, **kwargs):
         """Accept a request already covered by the dedicated pricing tests."""
         return None
-    monkeypatch.setattr("ai_jev.check_jev_budget", accepted)
+    monkeypatch.setattr("backend.ai.ai_jev.check_jev_budget", accepted)
 
 
 class _PricingResponse:

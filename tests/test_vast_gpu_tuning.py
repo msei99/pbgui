@@ -5,7 +5,7 @@ import math
 
 import pytest
 
-from vast_gpu_tuning import resolve_gpu_settings
+from backend.vast.vast_gpu_tuning import resolve_gpu_settings
 
 
 def workload(*, population=None, dispatch=None):
@@ -286,7 +286,7 @@ def test_pbgui_resolves_standard_cuda_profile_for_new_worker():
 
 def test_native_warmup_and_reserve_keep_large_suite_in_one_dispatch(monkeypatch):
     """A 410-day two-coin suite has room for PB8 warmup and five percent spare."""
-    import vast_gpu_tuning
+    from backend.vast import vast_gpu_tuning
 
     config = workload()
     config['live']['warmup_ratio'] = 1.0
@@ -353,7 +353,7 @@ def test_rental_gpu_override_rejects_invalid_population(population):
 
 def test_rental_card_preview_uses_preliminary_measured_profile(monkeypatch, tmp_path):
     """The selected offer exposes measured sizing without reading another queue root."""
-    from vast_gpu_tuning import rental_card_profile
+    from backend.vast.vast_gpu_tuning import rental_card_profile
     from vast_jobs import IMAGE, REVISION
     import vast_calibration
 

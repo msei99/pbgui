@@ -4,10 +4,10 @@ import json
 
 import pytest
 
-from pb8_loop_ai_v2 import validate_decision
-from pb8_loop_evidence import EvidenceSession, EvidenceStore, decision_snapshot_stale, required_content
-from pb8_loop_research import evidence, experiment_plan, recommendation_configs, validate_assessment
-from pb8_loop_rng import allocate_seed
+from backend.loops.pb8_loop_ai_v2 import validate_decision
+from backend.loops.pb8_loop_evidence import EvidenceSession, EvidenceStore, decision_snapshot_stale, required_content
+from backend.loops.pb8_loop_research import evidence, experiment_plan, recommendation_configs, validate_assessment
+from backend.loops.pb8_loop_rng import allocate_seed
 from tests.test_pb8_loop_optimizer import record
 from tests.test_pb8_loop_research import research, optimizer, observation, assessment
 
@@ -18,7 +18,7 @@ def test_allocator_resamples_collisions_with_all_persisted_seed_sources(monkeypa
         'config': {'optimize': {'seed': 8}}, 'executed_config': {'optimize': {'seed': 9}},
         'research': {'seed': 10, 'seed_index': 0}}]}
     draws = iter([7, 8, 9, 10, 77, 78])
-    monkeypatch.setattr('pb8_loop_rng.secrets.randbelow', lambda n: next(draws))
+    monkeypatch.setattr('backend.loops.pb8_loop_rng.secrets.randbelow', lambda n: next(draws))
     assert allocate_seed(row) == 77
     row['jobs'].append({'config': {'optimize': {'seed': 77}}})
     assert allocate_seed(row) == 78
@@ -27,7 +27,7 @@ def test_allocator_resamples_collisions_with_all_persisted_seed_sources(monkeypa
 def test_plan_validation_never_draws_randomness(research, monkeypatch):
     """Repeated validation cannot let a model probe future execution seeds."""
     _, row, _ = research
-    monkeypatch.setattr('pb8_loop_rng.secrets.randbelow', lambda n: pytest.fail('Planning drew a seed'))
+    monkeypatch.setattr('backend.loops.pb8_loop_rng.secrets.randbelow', lambda n: pytest.fail('Planning drew a seed'))
     first = experiment_plan(row, row['initial_config'], {}, {'purpose': 'explore', 'budget_fraction': 1})
     assert experiment_plan(row, row['initial_config'], {}, {'purpose': 'explore', 'budget_fraction': 1}) == first
     assert 'seed' not in first and 'seed_index' not in first
@@ -37,7 +37,7 @@ def test_each_new_trial_gets_its_own_durable_random_seed(research, monkeypatch):
     """Different settings get independent controller draws, preserved on reload."""
     store, row, controller = research
     draws = iter([101, 202, 303])
-    monkeypatch.setattr('pb8_loop_rng.secrets.randbelow', lambda n: next(draws))
+    monkeypatch.setattr('backend.loops.pb8_loop_rng.secrets.randbelow', lambda n: next(draws))
     first = controller.job(row, 'optimizer', row['initial_config'], {}, 'Test search settings',
                            experiment={'purpose': 'explore', 'budget_fraction': 1})
     row['jobs'].append(first)
@@ -80,7 +80,7 @@ def test_every_provider_rejects_ai_seed_selection(research, provider):
 
 def test_model_evidence_and_scalar_history_reads_cannot_reveal_seed_values(record):
     """Mask numeric seeds even in old signed snapshots, deltas and indexed scalar reads."""
-    from pb8_loop_bounds import VERSION as BOUNDS_VERSION
+    from backend.loops.pb8_loop_bounds import VERSION as BOUNDS_VERSION
     store, row = record
     raw = {'stage': 'evaluate', 'initial_config': {'optimize': {'seed': 7654321}}, 'rubric': [],
            'variant_config_schema': {'properties': {'optimize': {'properties': {'seed': {'const': None}}}}},

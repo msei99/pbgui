@@ -733,8 +733,8 @@ def test_monitor_agent_requires_pbrun_for_local_pb8_assignment(
 def test_pb8_only_setup_enables_pbrun_and_unit_allows_managed_shutdown() -> None:
     """PB8-only provisioning enables PBRun and systemd never kills its bot children."""
 
-    playbook = (ROOT_DIR / "vps-setup.yml").read_text(encoding="utf-8")
-    pb8_update = (ROOT_DIR / "vps-update-pb8.yml").read_text(encoding="utf-8")
+    playbook = (ROOT_DIR / "playbooks" / "vps-setup.yml").read_text(encoding="utf-8")
+    pb8_update = (ROOT_DIR / "playbooks" / "vps-update-pb8.yml").read_text(encoding="utf-8")
     systemd_setup = (ROOT_DIR / "setup" / "setup_systemd.sh").read_text(encoding="utf-8")
 
     assert "['pbcluster', 'monitor-agent', 'pbrun']" in playbook

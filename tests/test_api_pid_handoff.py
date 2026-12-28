@@ -9,7 +9,7 @@ import threading
 
 import pytest
 
-import api_pid_handoff
+from backend.services import api_pid_handoff
 import api.services as services
 import PBApiServer
 from process_identity import ProcessIdentity

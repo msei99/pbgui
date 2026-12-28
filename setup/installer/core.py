@@ -1307,12 +1307,10 @@ def run_local_master_maintenance(
             variables = dict(common_vars)
             if has_pb7:
                 variables.update(pb7dir=str(status["pb7_dir"]), pb7venv=str(status["pb7_venv"]))
-            run_playbook(root / ("master-update-pb.yml" if has_pb7 else "master-update-pbgui.yml"),
+            run_playbook(root / "playbooks" / ("master-update-pb.yml" if has_pb7 else "master-update-pbgui.yml"),
                          variables, "update-pbgui")
-            pb8_playbook = pbgui_dir / "master-update-pb8.yml"
             pb8_guard = pbgui_dir / "pb7_guard.py"
         else:
-            pb8_playbook = root / "master-update-pb8.yml"
             pb8_guard = root / "pb7_guard.py"
 
         products = ["pb9"] if config.action == "local-pb9" else ["pb8"]
@@ -1321,7 +1319,12 @@ def run_local_master_maintenance(
                         if status.get(f"{product}_configured", product == "pb8")]
         for product in products:
             log(f"Installing or updating {product.upper()} without stopping other runtimes...")
-            playbook = (pbgui_dir if config.action == "local-update-all" else root) / f"master-update-{product}.yml"
+            checkout = pbgui_dir if config.action == "local-update-all" else root
+            directory = checkout / "playbooks"
+            # Update All may have selected an older PBGui branch.
+            if not directory.exists():
+                directory = checkout
+            playbook = directory / f"master-update-{product}.yml"
             variables = {**common_vars, "pb8_guard": str(pb8_guard)}
             if product == "pb9":
                 variables.update(pb8dir=str(status["pb9_dir"]), pb8venv=str(status["pb9_venv"]))

@@ -5,7 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-import okx_best_1m as okx
+from backend.market import okx_best_1m as okx
 
 
 class Response:

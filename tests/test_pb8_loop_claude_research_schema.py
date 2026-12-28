@@ -6,8 +6,8 @@ from types import SimpleNamespace
 
 import pytest
 from jsonschema import Draft202012Validator
-from pb8_loop_claude import _decision_schema
-from pb8_loop_ai_v2 import validate_decision
+from backend.loops.pb8_loop_claude import _decision_schema
+from backend.loops.pb8_loop_ai_v2 import validate_decision
 from tests.test_pb8_loop_optimizer import record
 from tests.test_pb8_loop_research import research, optimizer, observation, assessment
 

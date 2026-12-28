@@ -7,8 +7,8 @@ from types import ModuleType
 
 import pytest
 
-from vast_history import history_window
-from vast_scenarios import scenario_plan
+from backend.vast.vast_history import history_window
+from backend.vast.vast_scenarios import scenario_plan
 from setup.vast_gpu_benchmark.prepare import select_shards
 
 
@@ -121,7 +121,7 @@ def test_native_helper_combines_optimizer_and_preload_warmup(monkeypatch):
     'T23:30:00-05:00', 'T00:30:00+05:00', 'T23:59:59.123Z'])
 def test_datetime_dates_preserve_export_and_integrity_windows(config, warmup, suffix):
     """Both consumers keep calendar days, shared warmup and scenario inheritance."""
-    from vast_history import integrity_requirements
+    from backend.vast.vast_history import integrity_requirements
 
     config['backtest'].update(gap_tolerance_ohlcvs_minutes=0, suite_enabled=True, scenarios=[
         {'label': 'earlier', 'start_date': '2025-12-01', 'end_date': '2025-12-10'},
@@ -149,7 +149,7 @@ def test_datetime_dates_preserve_export_and_integrity_windows(config, warmup, su
     '2019-10-04Tbroken', '2019-10-04 25:00:00', '20191004T000000'])
 def test_invalid_datetime_types_and_suffixes_fail_closed(config, warmup, field, value):
     """Invalid dates keep the public history error and never reach warmup/export."""
-    from vast_history import integrity_requirements
+    from backend.vast.vast_history import integrity_requirements
 
     config['backtest'][field] = value
     with pytest.raises(ValueError, match='Cloud export requires valid start_date and end_date'):

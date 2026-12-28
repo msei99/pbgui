@@ -273,7 +273,7 @@ def test_unpublished_matrix_cannot_create_a_calibration_snapshot(monkeypatch):
     """Reject before copying input, creating a job or reaching any provider action."""
     import vast_calibration as calibration
     from vast_jobs import JobStore
-    from vast_provider import VastError
+    from backend.vast.vast_provider import VastError
     monkeypatch.setattr(calibration, 'WIDE_PIPELINE_CALIBRATION_IMAGES', frozenset())
     store = object.__new__(JobStore)
     monkeypatch.setattr(store, 'read', lambda *_: {'runtime': 'pb9', 'status': 'ready'})
@@ -352,13 +352,13 @@ def test_real_transfer_start_preserves_verified_native_matrix(monkeypatch, proto
     import json
     from types import SimpleNamespace
     import vast_calibration as calibration
-    from vast_provider import VastError
-    from vast_transfer import WorkerConnection
+    from backend.vast.vast_provider import VastError
+    from backend.vast.vast_transfer import WorkerConnection
     from vast_worker_profiles import worker_profile
     image = worker_profile('pb9').image
     monkeypatch.setattr(calibration, 'WIDE_PIPELINE_CALIBRATION_IMAGES', frozenset({image}) if verified else frozenset())
-    monkeypatch.setattr('vast_market_cache.stage_public_markets', lambda *_: None)
-    monkeypatch.setattr('vast_inception.stage_inception', lambda *_: None)
+    monkeypatch.setattr('backend.vast.vast_market_cache.stage_public_markets', lambda *_: None)
+    monkeypatch.setattr('backend.vast.vast_inception.stage_inception', lambda *_: None)
     plan = pipeline_plan(protocol=protocol)
     if malformed:
         plan['sample_seconds'] = 1

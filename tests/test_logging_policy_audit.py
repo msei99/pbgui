@@ -46,7 +46,7 @@ PRINT_ALLOWLIST = {
     "scripts/bench_aws_l2book.py": "Download benchmark CLI.",
     "scripts/compare_candle_sizes.py": "Storage comparison CLI.",
     "scripts/migrate_jsonl_to_npz.py": "Explicit candle migration CLI.",
-    "scripts/probe_bybit_data.py": "Public market-data probe CLI.",
+    "tools/probe_bybit_data.py": "Public market-data probe CLI.",
     "scripts/restore_mig_to_npz.py": "Explicit candle restore CLI.",
     "scripts/test_binance_compare.py": "Public market-data comparison CLI.",
     "scripts/test_binance_ohlcv.py": "Public OHLCV probe CLI.",
@@ -82,8 +82,8 @@ APPEND_ALLOWLIST = {
     "file_lock.py": "Advisory lock file, not a log sink.",
     "logging_helpers.py": "Central logging fallback and lock implementation.",
     "hyperliquid_best_1m.py": "Pipeline advisory lock file, not a log sink.",
-    "market_data_sources.py": "Pipeline advisory lock file, not a log sink.",
-    "task_worker_ownership.py": "Resident worker lifetime lock file, not a log sink.",
+    "backend/market/market_data_sources.py": "Pipeline advisory lock file, not a log sink.",
+    "backend/services/task_worker_ownership.py": "Resident worker lifetime lock file, not a log sink.",
     "PBRun.py": "Dedicated bot stderr transcript.",
     "vps_manager_core.py": "User-visible VPS task transcripts.",
     "task_worker.py": "Dedicated worker protocol/task transcript.",
@@ -94,9 +94,9 @@ LOGGING_CALL_ALLOWLIST = {
     "PBApiServer.py": "Bridges third-party logger records into human_log.",
 }
 HUMAN_LOG_SERVICE_MODULES = {
-    "Database.py", "Exchange.py", "ParetoDataLoader.py", "vps_manager_core.py",
-    "PBRun.py", "PBCoinData.py", "PBData.py", "market_data.py", "binance_best_1m.py",
-    "hyperliquid_aws.py", "tradfi_sync.py", "api/live.py",
+    "Database.py", "Exchange.py", "backend/optimize/ParetoDataLoader.py", "vps_manager_core.py",
+    "PBRun.py", "PBCoinData.py", "PBData.py", "backend/market/market_data.py", "backend/market/binance_best_1m.py",
+    "backend/market/hyperliquid_aws.py", "tradfi_sync.py", "api/live.py",
 }
 TIER_3_SERVICES = {
     "SupportDebug",

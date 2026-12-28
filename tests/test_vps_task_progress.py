@@ -16,7 +16,7 @@ def playbooks(tmp_path, monkeypatch):
 
     def write(name, value):
         """Write a project-like playbook below the isolated approved root."""
-        path = tmp_path/name
+        path = tmp_path / 'playbooks' / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(yaml.safe_dump(value, sort_keys=False))
 
@@ -83,7 +83,7 @@ def test_inventory_rejects_external_files_cycles_and_lookup_execution(playbooks,
     root, write = playbooks
     outside = tmp_path.parent/(tmp_path.name+'-outside.yml')
     outside.write_text('- tasks:\n  - name: Outside task\n')
-    (root/'link.yml').symlink_to(outside)
+    (root / 'playbooks' / 'link.yml').symlink_to(outside)
     write('unsafe.yml', [
         {'import_playbook': 'unsafe.yml'}, {'import_playbook': 'link.yml'},
         {'import_playbook': str(outside)},
@@ -139,3 +139,34 @@ def test_live_deploy_rows_read_new_intermediate_and_terminal_log_state(playbooks
     row = instance._build_deploy_progress_rows([], history)[0]
     assert row['task_status'] == 'successful'
     assert row['task_progress']['percent'] == 100
+
+
+def test_update_process_paths_cover_old_and_new_checkouts(tmp_path, monkeypatch):
+    """Recognize the original process until an in-flight checkout update finishes."""
+    monkeypatch.setattr(service, 'PBGDIR', tmp_path)
+    assert service._playbook_process_paths('vps-update') == {
+        str(tmp_path / 'playbooks' / 'vps-update.yml'),
+        str(tmp_path / 'vps-update.yml'),
+    }
+
+
+@pytest.mark.parametrize('product', ['pb8', 'pb9'])
+def test_previous_installer_can_finish_update_all(product):
+    """Older installers invoke a root playbook after updating PBGui itself."""
+    root = Path(__file__).resolve().parents[1]
+    legacy = root / f'master-update-{product}.yml'
+    target = root / 'playbooks' / legacy.name
+    assert yaml.safe_load(legacy.read_text()) == [{'import_playbook': f'playbooks/{legacy.name}'}]
+    assert target.is_file()
+
+
+@pytest.mark.parametrize('step', ['prepare', 'install'])
+def test_previous_update_can_resolve_dynamic_pb7_includes(step):
+    """A PB7 update may read the wheel tasks from disk after a checkout switch."""
+    root = Path(__file__).resolve().parents[1]
+    legacy = root / 'tasks' / f'pb7_wheels_{step}.yml'
+    task, = yaml.safe_load(legacy.read_text())
+    target = (legacy.parent / task['import_tasks']).resolve()
+    assert target == root / 'playbooks' / 'tasks' / legacy.name
+    assert target.is_file()
+    assert task['vars']['pb7_controller_dir'] == '{{ playbook_dir }}'

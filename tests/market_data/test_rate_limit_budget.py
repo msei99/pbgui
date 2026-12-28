@@ -2,7 +2,7 @@
 
 import asyncio
 
-from rate_limit_budget import EXCHANGE_RATE_LIMITS, RateLimitBudget, get_weight
+from backend.core.rate_limit_budget import EXCHANGE_RATE_LIMITS, RateLimitBudget, get_weight
 
 
 def test_hyperliquid_burst_capacity_covers_four_day_candle_snapshot() -> None:

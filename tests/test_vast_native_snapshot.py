@@ -9,11 +9,11 @@ import sys
 import msgpack
 import pytest
 
-from vast_convergence import DEFAULTS, observe, observe_points
+from backend.vast.vast_convergence import DEFAULTS, observe, observe_points
 from vast_jobs import JobStore, write_json
-from vast_native_snapshot import native_result_snapshot
-from vast_provider import VastError
-from vast_transfer import WorkerConnection
+from backend.vast.vast_native_snapshot import native_result_snapshot
+from backend.vast.vast_provider import VastError
+from backend.vast.vast_transfer import WorkerConnection
 
 
 def _record(point=(1., 1.), violation=0):
@@ -31,7 +31,7 @@ def _write(path, records):
 
 def _job(tmp_path, monkeypatch):
     """Build a native job whose displayed counter deliberately lags its results."""
-    monkeypatch.setattr('vast_convergence._log', lambda *a, **kw: None)
+    monkeypatch.setattr('backend.vast.vast_convergence._log', lambda *a, **kw: None)
     store, identifier = JobStore(tmp_path), 'a' * 32
     directory = store.root / 'jobs' / identifier
     directory.mkdir(parents=True)
@@ -201,7 +201,7 @@ def test_deleted_required_metric_never_inherits_old_value(tmp_path):
 
 def test_temporarily_unavailable_evidence_preserves_baseline_and_recovers(tmp_path, monkeypatch):
     """A transient read error cannot erase history or leak its waiting reason after recovery."""
-    from vast_convergence import suspend_native_observation
+    from backend.vast.vast_convergence import suspend_native_observation
     store, identifier, binary = _job(tmp_path, monkeypatch)
     _write(binary, [_record()] * 512)
     assert not observe(store, identifier)

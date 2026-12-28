@@ -5,7 +5,7 @@ from __future__ import annotations
 import threading
 from collections import namedtuple
 
-import system_stats
+from backend.services import system_stats
 
 Times = namedtuple("Times", "user nice system idle iowait irq softirq steal guest guest_nice")
 

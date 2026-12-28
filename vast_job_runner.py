@@ -15,11 +15,11 @@ import psutil
 
 from logging_helpers import human_log as _log
 from file_lock import advisory_file_lock
-from vast_credentials import VastCredentialStore
+from backend.vast.vast_credentials import VastCredentialStore
 from vast_jobs import SUPPORTED_RENTAL_IMAGES, SUPPORTED_RENTAL_IMAGE_REVISIONS, PROJECT, JobStore, digest, job_id, write_json
-from vast_provider import VastRateLimit, VastClient, VastError, positive_id, supports_cuda_worker
-from vast_transfer import WorkerConnection, import_results
-from vast_snapshot import snapshot, bounded_lock
+from backend.vast.vast_provider import VastRateLimit, VastClient, VastError, positive_id, supports_cuda_worker
+from backend.vast.vast_transfer import WorkerConnection, import_results
+from backend.vast.vast_snapshot import snapshot, bounded_lock
 
 SERVICE = "VastRunner"
 RUNNER_CODE_SERIAL = (PROJECT / "api/serial.txt").read_text().strip()
@@ -81,19 +81,19 @@ def sync_optimizer_log(connection, store: JobStore, identifier: str) -> None:
     """Bound telemetry independently so log failures cannot skip stop or collection."""
     from secure_files import atomic_write_private_text, ensure_private_directory
     from vast_jobs import PROJECT
-    from vast_throughput import LOG_TAIL_BYTES
+    from backend.vast.vast_throughput import LOG_TAIL_BYTES
     try:
         raw_log = connection.command('if test -f ' + connection.remote_root + '/output/optimizer.log; then tail -c '
                                      + str(LOG_TAIL_BYTES) + ' ' + connection.remote_root + '/output/optimizer.log; fi',
                                      max_output=LOG_TAIL_BYTES * 2)
         raw_log = raw_log[-LOG_TAIL_BYTES:]
         if raw_log:
-            from vast_throughput import observe_throughput
+            from backend.vast.vast_throughput import observe_throughput
             # Phase tracking must survive without an open browser: native
             # initialization gates stagnation even after partial results arrive.
             if store.read(identifier).get('runtime') == 'pb9':
                 observe_throughput(store, identifier, raw_log)
-            from vast_exact_queue import parse_exact_queue
+            from backend.vast.vast_exact_queue import parse_exact_queue
             exact_queue = parse_exact_queue(raw_log)
             if exact_queue is not None:
                 store.update(identifier, exact_queue=exact_queue)
@@ -128,7 +128,7 @@ def validate_intent(intent: dict, identifier: str) -> dict:
 
 def rental_payload(intent: dict, registry_token: str = "") -> dict:
     """Use the pinned image worker without embedding code in provider arguments."""
-    from vast_deadline import maximum_deadline
+    from backend.vast.vast_deadline import maximum_deadline
     if intent.get("image") not in SUPPORTED_RENTAL_IMAGES:
         raise VastError("Invalid cloud rental image")
     startup = ("set -e\numask 077\nmkdir -p /work/pbgui\ntouch /root/.no_auto_tmux\n"
@@ -144,7 +144,7 @@ def rental_payload(intent: dict, registry_token: str = "") -> dict:
 
 def _guard_hard_deadline(intent: dict) -> float:
     """Bound the new guard by the maximum permitted budget; retain legacy limits."""
-    from vast_deadline import maximum_deadline
+    from backend.vast.vast_deadline import maximum_deadline
     from vast_worker_capabilities import multi_day_guard
     if multi_day_guard(intent):
         return maximum_deadline(dict(intent, budget_usd=100))
@@ -218,10 +218,10 @@ def guard_step(store: JobStore, identifier: str, client: VastClient, intent: dic
             store.control(identifier, 'cleanup')
             return False
         if intent.get('gpu_replacement'):
-            from pb8_loop_store import LoopStore
-            from pb8_loop_gpu_replacement import validate_rental_authorization
+            from backend.loops.pb8_loop_store import LoopStore
+            from backend.loops.pb8_loop_gpu_replacement import validate_rental_authorization
             from vast_queue import CloudQueue
-            from loop_runtime import store_for_job
+            from backend.loops.loop_runtime import store_for_job
             loops = store_for_job(PROJECT, state)
             queue = CloudQueue(store)
             def authorize():
@@ -236,7 +236,7 @@ def guard_step(store: JobStore, identifier: str, client: VastClient, intent: dic
             # Dataset verification must allow user controls and storage pauses
             # to commit. It proves inputs, never authorizes a later paid effect.
             record = authorize()
-            from pb8_loop_backend import LoopBackend
+            from backend.loops.pb8_loop_backend import LoopBackend
             operation_id = intent['gpu_replacement']['operation_id']
             operation = record['gpu_replacements'][operation_id]
             successor = next(job for job in record['jobs'] if job['operation'] == operation['successor'])
@@ -396,7 +396,7 @@ def _observe_rental(store, identifier, client, intent, now, ending, observed, ma
             # bounded allowance passes; never destroy under an in-flight collect.
             store.update(identifier, provider_checked_at=now, cleanup_error=None)
             return False
-        from vast_offline import observation, handle_outage
+        from backend.vast.vast_offline import observation, handle_outage
         current = store.update(identifier, instance_id=row["id"], rental_state="destroy_pending" if ending else "active",
                      provider_status=str(row.get("actual_status") or "unknown")[:50], absent_checks=0, cleanup_error=None, creation_error=None,
                      provider_seen_at=now, provider_checked_at=now,
@@ -446,7 +446,7 @@ def _observe_rental(store, identifier, client, intent, now, ending, observed, ma
 
 def guard_loop(store: JobStore, identifier: str) -> None:
     """Run independently of SSH/downloads until provider absence is confirmed."""
-    from vast_deadline import effective_intent, reconcile_deadline
+    from backend.vast.vast_deadline import effective_intent, reconcile_deadline
     original = validate_intent(store.read(identifier, "intent.json"), identifier)
     while True:
         try:
@@ -673,7 +673,7 @@ def _optimizer_execution_outcome(store, identifier, state, finished):
 
 def _finalize_collected_results_locked(store: JobStore, identifier: str, *, check=None) -> dict:
     """Publish final results and assess their front without rewriting the stop cause."""
-    from vast_convergence import observe
+    from backend.vast.vast_convergence import observe
     final = store.directory(identifier) / 'final-results'
     finished = json.loads((final / 'finished.json').read_text())
     state = store.read(identifier)
@@ -916,8 +916,8 @@ def stop_and_collect(connection, store, identifier, intent, *, lease_id=None):
 
 def sync_live_pareto(store, identifier, connection, intent):
     """Publish each new PB9 generation without interfering with convergence or cleanup."""
-    from vast_deadline import effective_intent
-    from vast_live_pareto import sync
+    from backend.vast.vast_deadline import effective_intent
+    from backend.vast.vast_live_pareto import sync
     lease = connection.lease_id
     end = time.monotonic() + 60
     next_check = 0.0
@@ -949,7 +949,7 @@ def sync_live_pareto(store, identifier, connection, intent):
 
 def observe_native_results(store, identifier, connection):
     """Count all feasible records, keeping convergence strictly opt-in."""
-    from vast_convergence import observe_points, suspend_native_observation
+    from backend.vast.vast_convergence import observe_points, suspend_native_observation
     state = store.read(identifier)
     enabled = (state.get('convergence_config') or {}).get('convergence_enabled')
     if not enabled and (state.get('valid_results') or {}).get('checked') == state.get('exact_completed', 0):
@@ -978,7 +978,7 @@ def observe_native_results(store, identifier, connection):
 
 def run_loop(store: JobStore, identifier: str, lease_id: str | None = None) -> None:
     """Reattach to a running worker and collect before the independent deadline."""
-    from vast_convergence import DEFAULTS, observe
+    from backend.vast.vast_convergence import DEFAULTS, observe
     row = store.read(identifier)
     if 'convergence_config' not in row:
         # Existing runs retain their original behavior after a supervisor update.
@@ -991,7 +991,7 @@ def run_loop(store: JobStore, identifier: str, lease_id: str | None = None) -> N
     last_metrics = 0.0
     connection = None
     original_intent = intent
-    from vast_deadline import effective_intent
+    from backend.vast.vast_deadline import effective_intent
     while True:
         intent = effective_intent(store, lease_id or identifier, original_intent)
         state = store.read(identifier)
@@ -1061,7 +1061,7 @@ def run_loop(store: JobStore, identifier: str, lease_id: str | None = None) -> N
                 continue
         try:
             client = VastClient(VastCredentialStore(store.root).secrets()["api_key"])
-            from vast_provisioning_log import collect_provisioning_log
+            from backend.vast.vast_provisioning_log import collect_provisioning_log
             row = owned_instance(client, intent)
             if row is not None and row.get("actual_status") == "running" and state.get("setup_started_at") is None:
                 state = store.update(identifier, setup_started_at=time.time())
@@ -1090,13 +1090,13 @@ def run_loop(store: JobStore, identifier: str, lease_id: str | None = None) -> N
                 if hardware.get("revision") != intent["pb8_revision"] or guard.get("instance_id") != row["id"] or guard.get("job_id") != (lease_id or identifier) or guard.get("deadline") != intent["deadline"]:
                     raise VastError("Worker identity or independent deadline guard mismatch", 422)
                 if state.get('auto_cpu_workers'):
-                    from vast_transfer import allocated_cpu_workers
+                    from backend.vast.vast_transfer import allocated_cpu_workers
                     state = store.update(identifier, workers=allocated_cpu_workers(
                         hardware.get('cpu_cores'), intent.get('offer', {}).get('cpu_cores')), cpu_allocation_resolved=True)
                 if not state.get('auto_cpu_workers') and (hardware.get("cpu_cores") or 0) < state["workers"]:
                     raise VastError("Actual CPU quota is below the requested worker count", 422)
                 state = store.update(identifier, worker_ready=True, hardware=hardware, status="uploading", error=None)
-                from vast_runtime_metrics import sample_metrics
+                from backend.vast.vast_runtime_metrics import sample_metrics
                 sample_metrics(connection, store, identifier)
                 state = store.read(identifier)
                 if state.get('kind') == 'calibration' and state.get('calibration_watch_preferences'):
@@ -1144,7 +1144,7 @@ def run_loop(store: JobStore, identifier: str, lease_id: str | None = None) -> N
             elif not state.get('started_at'):
                 store.update(identifier, started_at=optimizer_started_at(connection))
             if time.time() - last_metrics >= 15:
-                from vast_runtime_metrics import sample_metrics
+                from backend.vast.vast_runtime_metrics import sample_metrics
                 sample_metrics(connection, store, identifier)
                 last_metrics = time.time()
             if time.time() - last_log >= 15:
@@ -1185,7 +1185,7 @@ def run_loop(store: JobStore, identifier: str, lease_id: str | None = None) -> N
                 continue
             if (state.get('kind') != 'calibration' and time.time() - last_backup >= 60
                     and progress.get("exact_completed", 0) > 0):
-                from vast_live_pareto import eligible
+                from backend.vast.vast_live_pareto import eligible
                 if eligible(current):
                     if not current.get('live_pareto_cached') or current.get('live_pareto_exact') != progress['exact_completed']:
                         sync_live_pareto(store, identifier, connection, original_intent)
@@ -1208,7 +1208,7 @@ def run_loop(store: JobStore, identifier: str, lease_id: str | None = None) -> N
                     observe_native_results(store, identifier, connection)
                 elif (state.get('downloaded_bytes', 0) >= 1024**3
                         and (store.read(identifier).get('convergence_config') or {}).get('convergence_enabled')):
-                    from vast_convergence import observe_points
+                    from backend.vast.vast_convergence import observe_points
                     points = connection.convergence_snapshot()
                     observe_points(store, identifier, points, progress.get('exact_completed', 0))
                     store.update(identifier, last_convergence_snapshot_at=time.time(),

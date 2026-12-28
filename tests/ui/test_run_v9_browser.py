@@ -175,6 +175,7 @@ def test_additional_parameters_discover_unregistered_native_fields(editor):
     expect(page.locator('#f-user')).to_have_value('fixture')
     page.locator('#exp-v9-advanced > .expander-header').click()
     page.locator('#run-meta-section-additional > .expander-header').click()
+    assert page.locator('#run-meta-settings .meta-explicit').count() == 0
     expect(page.locator('[data-config-path="live.future_default"]')).to_have_value('7.5')
     page.locator('[data-config-path="live.future_source.threshold"]').fill('3.25')
     page.locator('#btn-save').click()
@@ -191,6 +192,8 @@ def test_current_loss_gate_controls_save_without_legacy_fields(editor):
     gate = page.locator('[data-config-path="bot.portfolio.risk.loss_realization.loss_gate.enabled"]')
     cap = page.locator('[data-config-path="bot.portfolio.risk.loss_realization.loss_gate.max_realized_drawdown_fraction"]')
     memory = page.locator('[data-config-path="bot.portfolio.risk.loss_realization.memory_ema_span_minutes"]')
+    assert page.locator('#run-meta-bot .meta-explicit').count() == 1
+    expect(page.locator('[data-meta-path="bot.portfolio.risk.loss_realization.loss_gate.max_realized_drawdown_fraction"] .meta-explicit')).to_be_visible()
     gate.check()
     cap.fill('0.15')
     memory.fill('14400')

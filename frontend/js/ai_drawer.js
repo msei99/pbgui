@@ -1056,9 +1056,10 @@
         rebuildEfforts(conversation.effort || '');
         rebuildSpeeds(conversation.service_tier || '');
       }
-      await reconcileProposals(id, generation);
+      await reconcileProposals(id, generation, conversation);
+      if (id !== state.current || generation !== state.requestGeneration) return;
       var pendingPageAction = uiActions.some(function (action) {
-        return action && (action.type === 'page.perform_action' || state.uiActionAcks.has(action.action_id));
+        return action && (action.type === 'page.perform_action' || action.type === 'backtest.compare_results' || state.uiActionAcks.has(action.action_id));
       });
       if (conversation.busy || pendingPageAction) schedulePoll(id);
       else if (conversation.pending_jobs) scheduleJobPoll(id, conversation.revision);
@@ -1078,7 +1079,8 @@
     receipt.inFlight = true;
     return api('/conversations/' + encodeURIComponent(receipt.conversationId) + '/ui-actions/' + encodeURIComponent(actionId) + '/ack', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ context: receipt.context || collectContext(), explorer_result: receipt.explorerResult })
+      body: JSON.stringify(receipt.compareStatus ? {compare_status:receipt.compareStatus, context:receipt.context} :
+        { context: receipt.context || collectContext(), explorer_result: receipt.explorerResult })
     }).then(function () {
       state.uiActionAcks.delete(actionId);
       if (window.PBGuiAI && typeof window.PBGuiAI.completePageActionNavigation === 'function') {
@@ -1102,7 +1104,14 @@
     if (busy || !(actions || []).some(function (action) { return action && action.type === 'chat.quick_replies'; })) {
       Array.from(root.querySelectorAll('.pai-quick-replies')).forEach(function (item) { item.remove(); });
     }
+    // Only one Compare can own the Results load. Wait for its receipt before starting another.
+    var firstCompare = (actions || []).find(a => a.type === 'backtest.compare_results');
+    var drafts = (actions || []).filter(a => a.type === 'chat.backtest_drafts');
+    if (drafts.length || root.querySelector('.pai-backtest-drafts')) renderBacktestDrafts(conversationId, drafts);
     (actions || []).forEach(function (action) {
+      if (action.type === 'chat.backtest_drafts') return;
+      var compare = action.type === 'backtest.compare_results';
+      if (compare && action !== firstCompare) return;
       var actionId = String((action || {}).action_id || '');
       if (!actionId) return;
       if (state.uiActionIds.has(actionId)) { acknowledgeHandledUiAction(actionId); return; }
@@ -1110,7 +1119,13 @@
         if (!busy) renderQuickReplies(conversationId, action);
         return;
       }
-      if (action.type === 'backtest.compare_results') action.conversationId = conversationId;
+      function failCompare(error) {
+        state.uiActionIds.add(actionId);
+        state.uiActionAcks.set(actionId, {conversationId:conversationId, retryAt:0, compareStatus:'failed'});
+        acknowledgeHandledUiAction(actionId);
+        if (state.current === conversationId) setStatus(error?.message || 'Backtest comparison failed.', true);
+      }
+      if (compare) action.conversationId = conversationId;
       var explorerAction = action.type === 'page.perform_action' && action.payload?.entity?.kind === 'strategy_explorer';
       if (explorerAction) {
         // Never navigate another open tab to repeat a calculation or export.
@@ -1132,6 +1147,7 @@
       });
       window.dispatchEvent(event);
       if (!event.defaultPrevented) {
+        if (compare) return failCompare(action.browser_error);
         if (action.browser_error) setStatus(action.browser_error.message || 'PBGui page action failed.', true);
         return;
       }
@@ -1139,6 +1155,10 @@
       if (action.browser_navigation) return; // Destination acknowledges after navigation.
       Promise.resolve(action.browser_completion).then(function (result) {
         var receipt = { conversationId: conversationId, inFlight: false, retryAt: 0 };
+        if (compare) {
+          receipt.compareStatus = result === 'selected' ? 'selected' : 'compared';
+          receipt.context = collectContext({include_controls:false});
+        }
         if (explorerAction) {
           receipt.context = collectContext({include_controls:false});
           receipt.explorerResult = result || {ok:false, error:'unavailable'};
@@ -1146,10 +1166,48 @@
         state.uiActionAcks.set(actionId, receipt);
         return acknowledgeHandledUiAction(actionId);
       }).catch(function (error) {
+        if (compare) return failCompare(error);
         state.uiActionIds.delete(actionId);
         setStatus(error && error.message ? error.message : 'PBGui page action failed.', true);
       });
     });
+  }
+
+  function renderBacktestDrafts(conversationId, actions) {
+    const box = root.querySelector('.pai-messages');
+    const existing = box.querySelector('.pai-backtest-drafts');
+    const signature = actions.map(item => item.action_id).join(',');
+    if (existing && existing.dataset.signature === signature) return;
+    existing?.remove();
+    if (!actions.length) return;
+    const row = el('div', 'pai-message assistant pai-backtest-drafts');
+    row.dataset.signature = signature;
+    const content = el('div', 'pai-bubble');
+    content.appendChild(el('div', 'pai-quick-question', 'Unsaved PB9 drafts · Open within 10 minutes'));
+    const options = el('div', 'pai-quick-options');
+    for (const action of actions) {
+      for (const draft of action.payload.drafts) {
+        if (!/^[a-f0-9-]{36}$/.test(draft.draft_id)) continue;
+        const button = el('button', '', 'Open ' + draft.exchanges + ' · ' + draft.name.slice(-8));
+        button.title = draft.name;
+        button.type = 'button';
+        button.addEventListener('click', function () {
+          if (conversationId !== state.current || !row.isConnected) return;
+          if (Date.now() > (action.created_at + 600) * 1000) {
+            setStatus('Draft expired. Ask for a new draft.', true);
+            return;
+          }
+          const url = new URL('backtest-v9/main_page', apiBase);
+          url.searchParams.set('opt_draft_id', draft.draft_id);
+          url.searchParams.set('draft_name', draft.name);
+          window.open(url.href, '_blank', 'noopener');
+        });
+        options.appendChild(button);
+      }
+    }
+    content.appendChild(options);
+    row.appendChild(content);
+    box.appendChild(row);
   }
 
   function renderQuickReplies(conversationId, action) {
@@ -1168,7 +1226,7 @@
       button.type = 'button';
       button.addEventListener('click', function () {
         var value = String((choice || {}).value || '').trim();
-        if (!value) return;
+        if (!value || conversationId !== state.current || !row.isConnected) return;
         Array.from(options.querySelectorAll('button')).forEach(function (item) { item.disabled = true; });
         Promise.resolve(sendMessage(value)).finally(function () {
           if (row.isConnected && !state.busy) Array.from(options.querySelectorAll('button')).forEach(function (item) { item.disabled = false; });
@@ -1435,19 +1493,60 @@
     } catch (error) { setStatus(error.message, true); }
   }
 
-  async function reconcileProposals(conversationId, generation) {
+  function suggestedReplies(conversation) {
+    // A quoted invitation in the final answer is only a chat reply, never an approval.
+    if (!conversation || conversation.analysis_only || conversation.busy || conversation.last_error ||
+        conversation.pending_jobs || (conversation.ui_actions || []).some(a => a.type !== 'chat.backtest_drafts')) return null;
+    const last = (conversation.messages || []).at(-1);
+    if (last?.role !== 'assistant' || last.failed) return null;
+    const text = String(last.content || '').trim();
+    const closing = text.split(/\n\s*\n/).pop().slice(-600);
+    if (/^\s*>/m.test(closing) || closing.includes('~~~') || closing.includes('\x60\x60\x60')) return null;
+    const invite = closing.match(/\b(schreib(?:e)?|antworte|sag(?:e)?|tippe|type|write|reply(?: with)?|say)\s+(?:(?:einfach|mir|nur|mit|just)\s+){0,2}[*_: ]*[„“"«‘‚'\x60]([\p{L}\p{N}][\p{L}\p{N} .,+%!?()_–-]{0,79})[“”"»’‘'\x60]/iu);
+    const offer = closing.match(/\b(soll ich|shall i|would you like me to)\b[^?\n]{1,300}\?[*_]*$/i);
+    if (!invite && (!offer || /\b(oder|or)\b/i.test(offer[0]))) return null;
+    const german = /^(schreib|antworte|sag|tippe|soll)/i.test((invite || offer)[1]);
+    const label = invite ? invite[2].trim() : (german ? 'Ja, bitte vorbereiten' : 'Yes, please prepare it');
+    const choices = [{label:label, value:label}];
+    if ((conversation.context?.page_key === 'v9_backtest' || /\bPBv?9\b/i.test(text)) &&
+        /test|variant|stabilit/i.test(closing)) {
+      choices.push({
+        label: german ? 'Autonome Testreihe vorbereiten' : 'Prepare autonomous study',
+        value: german
+          ? 'Bereite für den vorgeschlagenen Kandidaten auf der besprochenen Börse eine adaptive PB9-Testreihe zur einmaligen Freigabe vor. Bis zu 12 lokale Backtests inklusive nötigem Referenztest. Keine Config speichern, kein Live- oder Cloud-Start.'
+          : 'Prepare one review for an adaptive PB9 study of the suggested candidate on the discussed exchange. Up to 12 local backtests including any new baseline. No config saves, live or cloud jobs.'
+      });
+    }
+    if (!invite) {
+      const decline = german ? 'Nein, danke' : 'No, thanks';
+      choices.push({label:decline, value:decline});
+    }
+    return {payload:{question:german ? 'Nächster Schritt' : 'Next step', choices:choices}};
+  }
+
+  async function reconcileProposals(conversationId, generation, conversation) {
     var proposalGeneration = ++state.proposalGeneration;
     if (state.busy) { renderProposals([]); return; }
     try {
       var data = await api('/proposals?conversation_id=' + encodeURIComponent(conversationId));
       if (proposalGeneration !== state.proposalGeneration || conversationId !== state.current || state.busy || (generation != null && generation !== state.requestGeneration)) return;
       renderProposals(data.proposals || []);
+      if (Array.isArray(data.proposals) && !data.proposals.length) {
+        const suggestion = suggestedReplies(conversation);
+        if (suggestion) {
+          const box = root.querySelector('.pai-messages');
+          const scroll = window.PBGuiAIMessageView.capture(box, false);
+          renderQuickReplies(conversationId, suggestion);
+          window.PBGuiAIMessageView.restore(box, scroll);
+        }
+      }
     } catch (error) {
       if (conversationId === state.current) setStatus(error.message, true);
     }
   }
 
-  function proposalActionLabel(action, version) {
+  function proposalActionLabel(action, version, kind) {
+    if (action === 'run_vast_optimizer' && kind === 'holdout_experiment') return 'Run PB9 rotating holdouts';
     if (action === 'publish_github_issue') return 'Publish GitHub issue';
     if (action === 'save_ai_loop_config') return 'Save AI Loop definition';
     if (action === 'run_ai_loop') return 'Run AI Loop';
@@ -1469,6 +1568,16 @@
   }
 
   function proposalDetail(preview) {
+    if (preview.action === 'run_vast_optimizer' && preview.kind === 'holdout_experiment') {
+      return preview.job_count + ' paid Vast.ai runs · USD ' + preview.total_budget + ' total maximum · ' +
+        preview.gpu_name + ' · USD ' + preview.budget + ' per run · up to USD ' + preview.max_price_per_hour +
+        '/h · ' + preview.hours + ' h each · up to ' + preview.max_rentals + ' concurrent rentals · ' +
+        preview.exchanges.join(', ') + ' · up to ' + preview.max_local_backtests + ' local checks · ' +
+        (preview.local_autostart ? 'local autostart on' : 'local autostart off, checks will wait in the queue') +
+        ' · Holdouts ' + preview.holdouts.map(function (period, index) {
+          return '#' + (index + 1) + ' ' + period.start_date + ' → ' + period.end_date;
+        }).join(' · ');
+    }
     if (preview.action === 'run_vast_optimizer') return (preview.version === 'v9' ? 'PB9' : 'PB8') + ' · Vast.ai · 1 normal optimizer · ' + String(preview.iterations || '') + ' iterations · ' + String(preview.gpu_name || '') + ' · up to USD ' + String(preview.max_price_per_hour) + '/h · USD ' + String(preview.budget) + ' budget · ' + String(preview.hours) + ' hours maximum · ' + ((preview.convergence || {}).convergence_enabled ? 'stop when no improvement' : 'iteration limit') + ' · paid rental and automatic cleanup; no AI Loop';
     if (preview.action === 'vast_host_block') return 'Machine ' + String(preview.machine_id) + ' · Job ' + String(preview.job_id) + ' · ' + String(preview.effect || '');
     if (preview.action === 'publish_github_issue') return String(preview.target || '') + ' · ' + String(preview.login || '') + (preview.encrypted_attachment ? ' · encrypted diagnostic attachment' : '') + (preview.reconcile_only ? ' · check previous publication only' : ' · public');
@@ -1490,7 +1599,10 @@
       if (preview.kind === 'strategy_study') {
         const migration = preview.reference_job !== undefined;
         return (migration ? preview.source_version.toUpperCase() + ' → ' + preview.version.toUpperCase() + ' · ' : '') +
-          preview.source_name + (preview.markets ? ' · ' + preview.markets.map(m =>
+          preview.source_name + (preview.source_version === 'v9' ? ' · ' + preview.exchanges.join(', ') +
+            ' · ' + preview.start_date + ' – ' + preview.end_date : '') +
+          (preview.target_reference ? ' · up to ' + preview.total_jobs +
+            ' jobs total including the unchanged baseline first' : '') + (preview.markets ? ' · ' + preview.markets.map(m =>
             m + ' ' + preview.periods[m].start_date + ' – ' + preview.periods[m].end_date).join(' · ') +
             ' · up to ' + preview.total_jobs + ' local backtests including one original per exchange · equal weighting' +
             (preview.reference_autostart ? '' : ' (reference autostart off)') : (migration ? ' · ' + (preview.exchanges || []).join(', ') +
@@ -1498,7 +1610,7 @@
             (preview.reference_autostart ? '' : ' (autostart off)') : '')) +
           (preview.create_run ? ' · CREATE DISABLED RUN for the same account, no overwrite or start' : '') +
           (preview.approximation ? ' · approximate grid conversion' : '') +
-          ' · up to ' + preview.max_backtests + (preview.version === 'v8' ? ' local PB8 validation backtest' : ' local PB9 backtests in adaptive rounds') + (preview.markets ? ' per exchange' : '') +
+          ' · up to ' + preview.max_backtests + (preview.version === 'v8' ? ' local PB8 validation backtest' : ' local PB9 variants in adaptive rounds') + (preview.markets ? ' per exchange' : '') +
           (preview.advisor ? ' · up to ' + preview.advisor.max_calls + ' additional ' + preview.advisor.model +
             ' calls using subscription quota · ' + preview.advisor.focus_days + 'd focus · share result summaries' +
             ' · may vary numeric strategy fields beyond initial values, including entries and exits' : '') +
@@ -1514,6 +1626,12 @@
         var warnings = preview.variants.filter(function(item) { return item.warning; }).length;
         return preview.source_name + ' · ' + preview.job_count + ' local variants vs original' +
           (warnings ? ' · Warning: ' + warnings + ' outside optimizer bounds' : '') +
+          (preview.may_start_immediately ? ' · may start immediately' : ' · queue autostart off');
+      }
+      if (preview.per_exchange) {
+        var period = preview.start_date ? preview.start_date + ' → ' + preview.end_date : 'Dates per source';
+        return preview.candidates.length + ' sources × ' + preview.exchanges.join(', ') + ' · ' +
+          preview.job_count + ' separate local jobs · ' + period + ' · Suite off' +
           (preview.may_start_immediately ? ' · may start immediately' : ' · queue autostart off');
       }
       if (preview.source_resource) return String(preview.source_name || 'Backtest result') + ' · ' +
@@ -1687,7 +1805,7 @@
     var preview = proposal.preview || {}, overlay = document.querySelector('.pai-review-overlay'), content = overlay.querySelector('.pai-review-content'), actions = overlay.querySelector('.pai-review-actions');
     overlay.dataset.proposalId = proposal.proposal_id;
     content.textContent = ''; actions.textContent = '';
-    content.appendChild(el('h3', '', proposalActionLabel(preview.action, preview.version) + (preview.name ? ': ' + String(preview.name) : '')));
+    content.appendChild(el('h3', '', proposalActionLabel(preview.action, preview.version, preview.kind) + (preview.name ? ': ' + String(preview.name) : '')));
     content.appendChild(el('div', 'pai-proposal-detail', proposalDetail(preview)));
     if (preview.action === 'publish_github_issue') {
       content.appendChild(el('h4', '', preview.title));
@@ -1727,7 +1845,7 @@
       var preview = proposal.preview || {};
       var card = el('div', 'pai-proposal');
       var main = el('div', 'pai-proposal-main');
-      main.appendChild(el('div', 'pai-proposal-title', proposalActionLabel(preview.action, preview.version) + (preview.name ? ': ' + String(preview.name) : '')));
+      main.appendChild(el('div', 'pai-proposal-title', proposalActionLabel(preview.action, preview.version, preview.kind) + (preview.name ? ': ' + String(preview.name) : '')));
       main.appendChild(el('div', 'pai-proposal-detail', proposalDetail(preview)));
       if (preview.action === 'reviewed_config_change' && Number.isFinite(proposal.expires_in_seconds)) {
         var delay = Math.max(0, Math.ceil(proposal.expires_in_seconds * 1000));
@@ -1781,7 +1899,7 @@
         : 'Apply ' + String(preview.changed_count || 0) + ' reviewed changes. ' + (preview.may_start_immediately ? 'Queue autostart is enabled; this may start immediately. ' : '') + 'Proposal integrity is verified before execution.';
       var confirmed = await confirmAction({
         title: 'Approve PBGui action',
-        message: proposalActionLabel(preview.action, preview.version) + ' ' + String(preview.name || ''),
+        message: proposalActionLabel(preview.action, preview.version, preview.kind) + ' ' + String(preview.name || ''),
         detail: approvalDetail,
         confirmText: preview.action === 'save_ai_loop_config' ? 'Save definition' : 'Approve'
       });
@@ -1820,7 +1938,10 @@
         window.dispatchEvent(new CustomEvent('pbgui:ai-action-completed', { detail: result }));
       }
       var continuationStatus = String((result.continuation || {}).status || '');
-      if (result.action === 'vast_host_block' && result.status !== 'executed') {
+      if (result.kind === 'holdout_experiment' && result.unconfirmed_job_id) {
+        await loadConversation(conversationId);
+        setStatus('Experiment interrupted after ' + result.queued_count + ' accepted jobs. Check Vast.ai before retrying. Local checks are paused.', true);
+      } else if (result.action === 'vast_host_block' && result.status !== 'executed') {
         if (continuationStatus === 'queued' || continuationStatus === 'running') await loadConversation(conversationId);
         setStatus(result.error?.message || 'Host action outcome is unconfirmed. Read its status; do not repeat approval.', true);
       } else if (continuationStatus === 'queued' || continuationStatus === 'running') {
@@ -1952,7 +2073,7 @@
     var securitySnapshot = await api('/conversations/' + encodeURIComponent(conversationId));
     if (sendGeneration !== state.sendGeneration || conversationId !== state.current) return;
     if (override == null) prompt.value = '';
-    var localResult = !images.length && securitySnapshot.conversation_id === conversationId && securitySnapshot.analysis_only === false && window.PBGuiAI && typeof window.PBGuiAI.tryLocalCommand === 'function'
+    var localResult = override == null && !images.length && securitySnapshot.conversation_id === conversationId && securitySnapshot.analysis_only === false && window.PBGuiAI && typeof window.PBGuiAI.tryLocalCommand === 'function'
       ? window.PBGuiAI.tryLocalCommand(message)
       : { handled: false };
     if (localResult.handled) {

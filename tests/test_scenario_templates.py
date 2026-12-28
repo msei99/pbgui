@@ -5,7 +5,7 @@ from datetime import date
 
 import pytest
 
-from scenario_templates import ScenarioTemplateError, generate_scenario_template, list_scenario_templates
+from backend.optimize.scenario_templates import ScenarioTemplateError, generate_scenario_template, list_scenario_templates
 
 
 @pytest.mark.parametrize('distribution', ['evenly_spaced', 'full_range'])

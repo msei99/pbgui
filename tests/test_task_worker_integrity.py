@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 
-import market_data_integrity
+from backend.market import market_data_integrity
 import pytest
 import task_worker
 

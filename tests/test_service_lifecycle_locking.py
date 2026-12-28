@@ -18,7 +18,7 @@ import PBApiServer
 from PBCluster import PBCluster
 from process_identity import ExactProcessSignalError
 from process_identity import ProcessIdentity, write_process_identity
-from service_lifecycle_lock import ServiceLifecycleBusyError, acquire_service_lifecycle_lock
+from backend.services.service_lifecycle_lock import ServiceLifecycleBusyError, acquire_service_lifecycle_lock
 import pbcoindata_process as coindata_process
 from test_pbcoindata_process import retained_zombie, manual_view, offline_manager
 
@@ -1231,7 +1231,7 @@ def test_service_lifecycle_lock_reports_cross_process_contention(tmp_path: Path)
     script = """
 import sys
 from pathlib import Path
-from service_lifecycle_lock import acquire_service_lifecycle_lock
+from backend.services.service_lifecycle_lock import acquire_service_lifecycle_lock
 lease = acquire_service_lifecycle_lock(Path(sys.argv[1]), 'pbdata', 'restart', timeout=1)
 print('locked', flush=True)
 sys.stdin.readline()

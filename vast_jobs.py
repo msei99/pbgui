@@ -25,10 +25,10 @@ from pathlib import Path
 from file_lock import advisory_file_lock
 from logging_helpers import human_log as _log
 from secure_files import atomic_write_private_bytes, atomic_write_private_text, ensure_private_directory, read_regular_file_nofollow
-from vast_credentials import VastCredentialStore
-from vast_provider import VastClient, VastError, number, positive_id, supports_cuda_worker
+from backend.vast.vast_credentials import VastCredentialStore
+from backend.vast.vast_provider import VastClient, VastError, number, positive_id, supports_cuda_worker
 
-from vast_exchanges import SUPPORTED_EXCHANGES
+from backend.vast.vast_exchanges import SUPPORTED_EXCHANGES
 from vast_worker_compatibility import config_for_worker
 
 SERVICE = "Vast"
@@ -40,7 +40,6 @@ PREVIOUS_REVISION = "69227b75e808f8ce1f4b8949350b3311916bd377"
 ORIGINAL_REVISION = "ee2b7d49fd53ef790a66a28e2c85f2a6c8faebe8"
 # Persisted rental intents keep their own immutable image/revision pair.
 SUPPORTED_RENTAL_IMAGE_REVISIONS = {
-    'ghcr.io/msei99/pbgui-pb9-worker@sha256:a6b690a270caa7d7c73b5a7ec63fe5f44c522f3967aae196404138561bf4d930': 'bb93d8d9f95658d9c2933dd2da32ad3216df3e58',
     'ghcr.io/msei99/pbgui-pb9-worker@sha256:ced3a905d4f6ce68e0fab57c47ac65f48b26a0c9a67ef647e714ee99742b2db7': 'ce9c2e4e1d1cd9089f55fbd10f9badf78a50f782',
     'ghcr.io/msei99/pbgui-pb9-worker@sha256:edc3d288dd52a6bed79cc3bd0ef11a3da5b669643002a918f23943f396fb9e76': '4c278756e0c85450cee8e12f3a788ad3e3372168',
     'ghcr.io/msei99/pbgui-pb9-worker@sha256:f61226848312a7be731a987b2db9ab43be83db2184c9b9f3da36cb9243bb6690': '9004fcd799586a217c65d6d71500b2672694687f',
@@ -77,9 +76,8 @@ SUPPORTED_RENTAL_IMAGE_REVISIONS = {
     "ghcr.io/msei99/pbgui-pb8-worker@sha256:ea52a9ea51f1945b5c3c5133246fd125ee7793faa288754b21e095b95e138743": ORIGINAL_REVISION,
     "ghcr.io/msei99/pbgui-pb8-worker@sha256:0d827eb097a9d26c9088421097b4a9f0eacf660f08613871c48946ddf71a0a88": ORIGINAL_REVISION,
 }
-from vast_worker_profiles import PB9 as _PB9_WORKER_PROFILE, PB9_PRIOR_GROWTH, PB9_LAST_GROWTH
-SUPPORTED_RENTAL_IMAGE_REVISIONS[PB9_LAST_GROWTH.image] = PB9_LAST_GROWTH.revision
-SUPPORTED_RENTAL_IMAGE_REVISIONS[PB9_PRIOR_GROWTH.image] = PB9_PRIOR_GROWTH.revision
+from vast_worker_profiles import PB9 as _PB9_WORKER_PROFILE, PB9_ARCHIVED_RENTALS
+SUPPORTED_RENTAL_IMAGE_REVISIONS.update({p.image: p.revision for p in PB9_ARCHIVED_RENTALS})
 if _PB9_WORKER_PROFILE.published:
     SUPPORTED_RENTAL_IMAGE_REVISIONS[_PB9_WORKER_PROFILE.image]=_PB9_WORKER_PROFILE.revision
 SUPPORTED_RENTAL_IMAGES = tuple(SUPPORTED_RENTAL_IMAGE_REVISIONS)
@@ -235,7 +233,7 @@ def native_job_config(source: dict, iterations: int, workers: int, use_adg: bool
     config = config_for_worker(source, REVISION)
     live, bt, opt = config["live"], config["backtest"], config["optimize"]
     if bt.get("suite_enabled"):
-        from vast_scenarios import flatten_overrides
+        from backend.vast.vast_scenarios import flatten_overrides
         for scenario in bt.get("scenarios", []):
             if scenario.get("overrides"):
                 # PB8's GPU preflight expects dotted paths before suite materialization.
@@ -449,7 +447,7 @@ class JobStore:
 
     def editor_config(self, identifier: str, *, expected_runtime: str | None = None) -> dict:
         """Read the selected job's settings, never a later same-name saved config."""
-        from optimize_convergence import validate_config
+        from backend.optimize.optimize_convergence import validate_config
         from vast_worker_profiles import config_runtime
         identifier = job_id(identifier)
         with advisory_file_lock(self.directory(identifier) / '.state-lock'):
@@ -607,7 +605,7 @@ class JobStore:
                  "input_progress": {"stage": "selecting", "files_completed": 0, "files_total": 0,
                                     "bytes_completed": 0, "bytes_total": 0}}
         if loop_identity is not None:
-            from loop_runtime import queue_identity
+            from backend.loops.loop_runtime import queue_identity
             state.update(queue_identity(loop_identity, 'v9' if runtime == 'pb9' else 'v8'))
             state['loop_operation'] = operation_id
         if requeue_from is not None:
@@ -636,14 +634,14 @@ class JobStore:
         """Freeze a config/data bundle locally before requesting any paid resource."""
         from pb8_config import save_prepared_pb8_config
         from setup.vast_gpu_benchmark.prepare import select_shards
-        from sweep_cycles import build_sweep_plan
-        from vast_history import integrity_requirements, freeze_relative_dates
-        from vast_scenarios import scenario_plan
-        from vast_inception import required_markets, ensure_local_inception
-        from vast_market_cache import prepare_local_markets as _load_local_markets
+        from backend.optimize.sweep_cycles import build_sweep_plan
+        from backend.vast.vast_history import integrity_requirements, freeze_relative_dates
+        from backend.vast.vast_scenarios import scenario_plan
+        from backend.vast.vast_inception import required_markets, ensure_local_inception
+        from backend.vast.vast_market_cache import prepare_local_markets as _load_local_markets
         from vast_ohlcv_integrity import validate_export, signature, seal_manifest
 
-        from optimize_convergence import validate_config as validate_convergence_config
+        from backend.optimize.optimize_convergence import validate_config as validate_convergence_config
         gui = source.get('pbgui') or {}
         runtime = (gui.get('optimize_runtime') or {}) if isinstance(gui, dict) else None
         if not isinstance(runtime, dict):
@@ -711,7 +709,7 @@ class JobStore:
                 save_native(config,folder/'optimize.json')
             else:
                 save_prepared_pb8_config(config, folder / "optimize.json")
-            from scenario_windows import build_validation_plan
+            from backend.optimize.scenario_windows import build_validation_plan
             sweep = build_sweep_plan(source)
             validation_plan = build_validation_plan(source)
             manifest = {"schema_version": 1, "pb8_revision": profile.revision, "runtime": profile.runtime, "config_sha256": digest(folder / "optimize.json"),
@@ -1039,9 +1037,9 @@ class JobStore:
             intent = self.read(identifier, "intent.json")
             replacement_limits = None
             if intent.get('gpu_replacement'):
-                from pb8_loop_store import LoopStore
-                from pb8_loop_gpu_replacement import validate_rental_authorization
-                from loop_runtime import store_for_job
+                from backend.loops.pb8_loop_store import LoopStore
+                from backend.loops.pb8_loop_gpu_replacement import validate_rental_authorization
+                from backend.loops.loop_runtime import store_for_job
                 loop = store_for_job(PROJECT, state).read(state['loop_owner'], state['loop_id'])
                 _, replacement_limits = validate_rental_authorization(CloudQueue(self), loop, intent['gpu_replacement'], offer=offer)
             limit = (MAX_RENTALS if state.get('kind') == 'worker' and state.get('awaiting_queue_start')
@@ -1054,7 +1052,7 @@ class JobStore:
                          if intent.get('job_authorization') else min(limit, rental_limit(queue_state)))
             if len(active) >= limit:
                 raise RentalCapacityUnavailable("Waiting for a free GPU rental slot and verified cleanup", 409)
-            from vast_image import require_public_image
+            from backend.vast.vast_image import require_public_image
             image = intent.get("image")
             authorized_revision = SUPPORTED_RENTAL_IMAGE_REVISIONS.get(image) if isinstance(image, str) else None
             if not authorized_revision or intent.get("pb8_revision") != authorized_revision:
@@ -1091,7 +1089,7 @@ class JobStore:
             if scope:
                 child = self.read(job_id(scope['job_id']))
                 if child.get('offline_parent'):
-                    from vast_offline import check_successor
+                    from backend.vast.vast_offline import check_successor
                     limit = check_successor(CloudQueue(self), child, scope)
                     if hours != scope['hours'] or budget != scope['budget']:
                         raise VastError('Offline restart rental limits changed', 409)

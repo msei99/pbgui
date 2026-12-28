@@ -58,7 +58,7 @@ from secure_files import (
     read_regular_file_nofollow,
     secure_private_file,
 )
-from vps_inventory_store import inventory_file_lock
+from backend.services.vps_inventory_store import inventory_file_lock
 
 
 SERVICE = "CredentialMigration"

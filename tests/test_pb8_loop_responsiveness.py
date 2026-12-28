@@ -5,8 +5,8 @@ import threading
 
 import pytest
 
-from pb8_loop_controller import LoopController, owned_thread
-from pb8_loop_observer import ObserverJobs
+from backend.loops.pb8_loop_controller import LoopController, owned_thread
+from backend.loops.pb8_loop_observer import ObserverJobs
 from tests.test_pb8_loop_optimizer import FakeBackend, OWNER, record
 from tests.test_pb8_loop_observer import Backend, reference
 
@@ -58,8 +58,8 @@ def test_paused_unstarted_reports_do_not_reread_full_run(record, monkeypatch):
 @pytest.mark.parametrize('observer', [False, True])
 def test_launch_authorization_never_loads_population_or_full_snapshot_cache(record, tmp_path, monkeypatch, observer):
     """Keep owner/control/binding checks while avoiding unrelated evidence under launch locks."""
-    from pb8_loop_backend import LoopBackend
-    from pb8_loop_store import LoopStore, authorize_native_job
+    from backend.loops.pb8_loop_backend import LoopBackend
+    from backend.loops.pb8_loop_store import LoopStore, authorize_native_job
     store, row = record
     operation = 'f' * 32
     row = store.update(OWNER, row['id'], lambda current: current.update(status='running',
@@ -93,7 +93,7 @@ def test_launch_authorization_never_loads_population_or_full_snapshot_cache(reco
 @pytest.mark.parametrize('reserved', [False, True])
 def test_unchanged_paused_loop_skips_hydration_but_wakes_for_controls_and_deadline(record, tmp_path, monkeypatch, wake, reserved):
     """Skip only identical paused state; persisted actions and time limits still wake the controller."""
-    import pb8_loop_controller as module
+    from backend.loops import pb8_loop_controller as module
     store, row = record
     reservation={'id':'reservation', 'stage':'evaluate', 'tokens':123} if reserved else None
     row = store.update(OWNER, row['id'], lambda value: value.update(status='paused', pending_ai=reservation))
@@ -303,8 +303,8 @@ def test_legacy_inventory_cache_is_bounded_and_rejects_new_symlinks(record, tmp_
 
 def test_archive_reads_reuse_current_snapshot_and_detect_other_writer(record, monkeypatch):
     """Unchanged full reads avoid rehydration; a separate store's write is visible immediately."""
-    from pb8_loop_storage import LoopArchive
-    from pb8_loop_store import LoopStore
+    from backend.loops.pb8_loop_storage import LoopArchive
+    from backend.loops.pb8_loop_store import LoopStore
     store, row = record
     original = LoopArchive.load
     loads = []
@@ -330,12 +330,12 @@ def test_archive_reads_reuse_current_snapshot_and_detect_other_writer(record, mo
 
 def test_archive_read_cache_expires_is_bounded_and_releases_on_shutdown(record, monkeypatch):
     """Bound snapshot bytes, entries and idle retention without retaining oversized runs."""
-    import pb8_loop_store as module
+    from backend.loops import pb8_loop_store as module
     store, row = record
     assert store._read_cache
     clock = module.time.monotonic()
     monkeypatch.setattr(module.time, 'monotonic', lambda: clock + module.READ_CACHE_TTL + 1)
-    from pb8_loop_storage import LoopArchive
+    from backend.loops.pb8_loop_storage import LoopArchive
     original = LoopArchive.load
     reads = []
 
@@ -408,7 +408,7 @@ def test_loop_polling_reuses_projection_but_tracks_writes_deletion_and_owner(rec
     """Historical polling is cheap while external writes/deletion and owners remain authoritative."""
     from types import SimpleNamespace
     from api import loop_optimizer_v8 as module
-    from pb8_loop_store import LoopStore
+    from backend.loops.pb8_loop_store import LoopStore
     store, row = record
     monkeypatch.setattr(module, '_controller', SimpleNamespace(store=store))
     original = store.read
@@ -438,7 +438,7 @@ def test_loop_polling_reuses_projection_but_tracks_writes_deletion_and_owner(rec
 def test_provider_ledger_runs_outside_api_thread(record, monkeypatch):
     """AI quota reservation, deadline reads and settlement cannot block the API loop."""
     from types import SimpleNamespace
-    from pb8_loop_dialog import OpenCodeDialog
+    from backend.loops.pb8_loop_dialog import OpenCodeDialog
     from tests.test_pb8_loop_dialog_v2 import profile
     _store, row = record
     api_thread = threading.get_ident()

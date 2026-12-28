@@ -5,8 +5,8 @@ import time
 
 import pytest
 
-from pb8_loop_controller import LoopController, owned_thread
-from pb8_loop_store import LoopDeletionConflict
+from backend.loops.pb8_loop_controller import LoopController, owned_thread
+from backend.loops.pb8_loop_store import LoopDeletionConflict
 from tests.test_pb8_loop_optimizer import OWNER, FakeBackend, record
 
 
@@ -145,7 +145,7 @@ def test_scheduled_report_reads_current_pause_state(record, tmp_path, monkeypatc
 @pytest.mark.parametrize('slow', [False, True])
 def test_owned_thread_warning_preserves_result_and_timeout_errors(monkeypatch, slow):
     """A timing warning neither exposes arguments nor consumes the worker's own TimeoutError."""
-    import pb8_loop_controller as module
+    from backend.loops import pb8_loop_controller as module
     logs = []
     wait_for = asyncio.wait_for
 

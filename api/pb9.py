@@ -19,11 +19,11 @@ from api.auth import SessionToken, require_auth
 from logging_helpers import human_log as _log
 from pb9_config import (MAX_DOCUMENT_BYTES, PB9CancelSignal, PB9ConfigError,
                         load_pb9_template, validate_pb9_document)
-from pb9_runtime import PB9RuntimePathError, inspect_pb9_runtime, save_pb9_runtime_paths
+from backend.pb9.pb9_runtime import PB9RuntimePathError, inspect_pb9_runtime, save_pb9_runtime_paths
 from pbgui_purefunc import PBGDIR, load_ini_snapshot
 from pb7_config import load_pb7_config, save_pb7_config
-from pb9_config_library import config_library, config_name, list_configs, require_config
-from pb9_config_storage import inspect_pb9_config_revision, reconcile_pb9_config_file, delete_pb9_config_file
+from backend.pb9.pb9_config_library import config_library, config_name, list_configs, require_config
+from backend.pb9.pb9_config_storage import inspect_pb9_config_revision, reconcile_pb9_config_file, delete_pb9_config_file
 
 
 SERVICE = "PB9Config"

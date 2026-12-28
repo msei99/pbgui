@@ -28,7 +28,6 @@ tests/compare_legacy_vs_mapping.py
 .vscode/
 scripts/*
 !scripts/
-!scripts/probe_bybit_data.py
 !setup/installer/scripts/
 !setup/installer/scripts/remote_master_bootstrap.sh
 # Local-only benchmarking helpers (do not commit)
@@ -37,6 +36,7 @@ tools/bench_msgpack_decode.py
 # Local tools/scripts (do not commit)
 tools/*
 !tools/code_impact.py
+!tools/probe_bybit_data.py
 
 # Copilot instructions (keep local edits out of commits)
 .github/copilot-instructions.md

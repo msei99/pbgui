@@ -10,11 +10,11 @@ import time
 
 import pytest
 
-import cmc_leases
+from backend.market import cmc_leases
 from cluster_credentials import ensure_node_key_material
 from cluster_sync_command import ClusterSyncCommandError, run_command
-from cmc_leases import CmcLeaseAuthority, CmcLeaseError, CmcLeaseProvider, ClusterMailbox
-from cmc_pool import CmcPoolClient
+from backend.market.cmc_leases import CmcLeaseAuthority, CmcLeaseError, CmcLeaseProvider, ClusterMailbox
+from backend.market.cmc_pool import CmcPoolClient
 from credential_store import CredentialStore
 from master.cluster_state import (
     append_operation,

@@ -120,7 +120,7 @@ def test_shared_plan_respects_host_preference_and_reviewed_sha(kind, explicit, e
     """Normal master updates follow master; an explicit preview installs its reviewed SHA."""
     selection = {'kind': kind, 'ref': {'recommended': '', 'commit': COMMIT, 'branch': 'master', 'tag': 'v9.0.0'}[kind],
                  'commit': PIN if kind == 'recommended' else COMMIT}
-    task = yaml.safe_load((ROOT / 'tasks/pb9_version_select.yml').read_text())[1]
+    task = yaml.safe_load((ROOT / "playbooks" / 'tasks/pb9_version_select.yml').read_text())[1]
     env = Environment(undefined=StrictUndefined)
     env.filters['from_json'] = json.loads
     context = {'pb9_version_probe': {'stdout': json.dumps(selection)}}
@@ -133,7 +133,7 @@ def test_shared_plan_respects_host_preference_and_reviewed_sha(kind, explicit, e
 @pytest.mark.parametrize('filename', ['master-update-pb8.yml', 'vps-update-pb8.yml'])
 def test_selection_is_read_under_writer_lock_and_saved_after_runtime_validation(filename):
     """Both host roles share preference and binary/config guards in the correct order."""
-    tasks = yaml.safe_load((ROOT / filename).read_text())[0]['tasks']
+    tasks = yaml.safe_load((ROOT / "playbooks" / filename).read_text())[0]['tasks']
     names = [str(task.get('name')) for task in tasks]
     read = next(i for i, task in enumerate(tasks) if task.get('include_tasks') == 'tasks/pb9_version_select.yml')
     save = next(i for i, task in enumerate(tasks) if task.get('include_tasks') == 'tasks/pb9_version_save.yml')

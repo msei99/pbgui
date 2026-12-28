@@ -6,10 +6,10 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from pb8_loop_ai_v2 import run_decision, validate_snapshot_budget
-from pb8_loop_evidence import (EvidenceStore, LoopAIPause, required_content,
+from backend.loops.pb8_loop_ai_v2 import run_decision, validate_snapshot_budget
+from backend.loops.pb8_loop_evidence import (EvidenceStore, LoopAIPause, required_content,
                                selection_snapshot_stale, tokens)
-from pb8_loop_ai_policy import check_context
+from backend.loops.pb8_loop_ai_policy import check_context
 from tests.test_pb8_loop_optimizer import record
 
 
@@ -44,7 +44,7 @@ def snapshot(content):
 
 def test_large_selection_fits_real_profile_without_discarding_candidates(selection):
     """Initial context has global coverage; exact rankings can reach the very last record."""
-    from pb8_loop_selection import query
+    from backend.loops.pb8_loop_selection import query
     original = copy.deepcopy(selection)
     compact = required_content(selection)
     profile = {'context': 475000, 'page_tokens': 5000}
@@ -63,7 +63,7 @@ def test_large_selection_fits_real_profile_without_discarding_candidates(selecti
 
 def test_selection_preserves_absent_null_zero_and_empty_objects(selection):
     """Global counters and exact detail reads keep different forms of missingness distinct."""
-    from pb8_loop_selection import query
+    from backend.loops.pb8_loop_selection import query
     candidates = selection['evidence']['candidates']
     candidates[0]['metrics']['gain'] = None
     candidates[1]['metrics']['gain'] = 0
@@ -137,7 +137,7 @@ def test_context_cost_does_not_scale_with_population(count):
 
 def test_population_overview_streams_a_million_rows():
     """The summary consumes an iterator once rather than retaining a shortlist or whole copy."""
-    from pb8_loop_selection import overview
+    from backend.loops.pb8_loop_selection import overview
     result = overview(({'metrics': {'gain': i}} for i in range(1000000)), {'gain'})
     assert result['candidate_count'] == 1000000
     assert result['metrics']['gain']['min'] == 0 and result['metrics']['gain']['max'] == 999999
@@ -146,7 +146,7 @@ def test_population_overview_streams_a_million_rows():
 
 def test_rank_queries_page_exact_integers_with_stable_ties_and_no_prefix_limit():
     """Large integer scores retain exact ordering and every page resumes without duplicates."""
-    from pb8_loop_selection import query
+    from backend.loops.pb8_loop_selection import query
     candidates = [{'id': str(i), 'metrics': {'gain': 2**60 + i // 2}} for i in range(101)]
     content = {'stage': 'select', 'rubric': [{'metrics': ['gain']}], 'evidence': {'candidates': candidates}}
     frozen = snapshot(content)
@@ -161,7 +161,7 @@ def test_rank_queries_page_exact_integers_with_stable_ties_and_no_prefix_limit()
 
 def test_rank_statistics_and_proxy_target_filter_are_explicit():
     """Queries use the requested reducer and screen the entire dataset, never CPU-qualify it."""
-    from pb8_loop_selection import query
+    from backend.loops.pb8_loop_selection import query
     candidates = [{'id': str(i), 'metrics': {'gain': i, 'drawdown': i / 10},
                    'metric_statistics': {'gain': {'min': -i}}} for i in range(10)]
     content = {'stage': 'select', 'rubric': [{'goal': 'dd', 'metrics': ['drawdown'], 'target': .3, 'direction': 'min'},
@@ -181,7 +181,7 @@ def test_rank_statistics_and_proxy_target_filter_are_explicit():
 
 def test_selection_queries_use_real_tool_quota_and_survive_compaction(record, selection):
     """Queries remain read-only and share the normal ledger and mandatory recovery budget."""
-    from pb8_loop_evidence import EvidenceSession
+    from backend.loops.pb8_loop_evidence import EvidenceSession
     store, row = record
     archive = EvidenceStore(store)
     frozen = archive.create(row, required_content(selection), selection, [])
@@ -209,12 +209,12 @@ def test_selection_queries_use_real_tool_quota_and_survive_compaction(record, se
 
 def test_growing_configs_jobs_and_history_are_references_not_initial_context(selection, monkeypatch):
     """Other growing state cannot reintroduce a population-sized mandatory prompt."""
-    from pb8_loop_evidence import pointer
+    from backend.loops.pb8_loop_evidence import pointer
     selection['initial_config'] = {'scenarios': [{'date': '2020-01-01'}] * 10000}
     selection['knowledge'] = [{'long': 'history ' * 1000}] * 1000
     for key in ('jobs', 'optimizer_research', 'exploration_policy', 'jev', 'future_large_collection'):
         selection['evidence'][key] = [{'long': 'record ' * 1000}] * 1000
-    import pb8_loop_evidence as module
+    from backend.loops import pb8_loop_evidence as module
     original_encode = module.encode
     def bounded_encode(value):
         """A size check must stop before serializing a population-sized optional result."""
@@ -234,7 +234,7 @@ def test_growing_configs_jobs_and_history_are_references_not_initial_context(sel
 def test_rank_index_reuses_scanned_dataset_and_always_closes(selection, monkeypatch):
     """Further pages and opposite directions reuse disk indexes and leave no open cache."""
     from pathlib import Path
-    import pb8_loop_selection as selection_module
+    from backend.loops import pb8_loop_selection as selection_module
     candidates = selection['evidence']['candidates']
     index = selection_module.SelectionIndex(candidates, selection['rubric'])
     directory = Path(index.directory.name)
@@ -265,8 +265,8 @@ def test_rank_index_reuses_scanned_dataset_and_always_closes(selection, monkeypa
 
 def test_optional_collection_read_constructs_only_requested_page(record, monkeypatch):
     """A broad detail read cannot materialize or tokenize every record before returning page one."""
-    from pb8_loop_evidence import EvidenceSession
-    import pb8_loop_evidence as module
+    from backend.loops.pb8_loop_evidence import EvidenceSession
+    from backend.loops import pb8_loop_evidence as module
     store, row = record
     content = {'stage': 'select', 'rubric': [{'metrics': ['gain']}], 'evidence': {
         'candidates': [{'id': str(i), 'metrics': {'gain': i}} for i in range(10000)]}}
@@ -296,7 +296,7 @@ def test_optional_collection_read_constructs_only_requested_page(record, monkeyp
 
 def test_oversized_individual_record_requires_exact_detail_read(selection):
     """Unusually large records become explicit pointers rather than disappearing or overflowing a page."""
-    from pb8_loop_selection import query
+    from backend.loops.pb8_loop_selection import query
     selection['evidence']['candidates'][0]['metric_basis']['explanation'] = 'Original detail ' * 5000
     result = query(snapshot(selection), '/selection/id/candidate_0', 0, 1500)
     assert result['entries'] == [{'id': 'candidate_0', 'details_path': '/data/evidence/candidates/0',
@@ -306,7 +306,7 @@ def test_oversized_individual_record_requires_exact_detail_read(selection):
 
 def test_global_rankings_can_cover_every_optimizer_source():
     """A lower-scoring trial remains directly queryable without walking another trial's prefix."""
-    from pb8_loop_selection import query, SelectionIndex
+    from backend.loops.pb8_loop_selection import query, SelectionIndex
     candidates = [{'id': str(i), 'optimizer_job': 'a' if i < 50 else 'b',
                    'metrics': {'gain': 1000 - i if i < 50 else i - 1000}} for i in range(100)]
     content = {'stage': 'select', 'rubric': [{'metrics': ['gain']}], 'evidence': {'candidates': candidates}}

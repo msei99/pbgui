@@ -280,7 +280,7 @@ def sample_config():
 @pytest.fixture(autouse=True)
 def isolate_vast_provider_coordination(tmp_path, monkeypatch):
     """Never let provider tests touch the real shared cooldown/cache."""
-    import vast_provider
+    from backend.vast import vast_provider
     monkeypatch.setattr(vast_provider, 'COORDINATION_ROOT', tmp_path / 'vast-provider')
     monkeypatch.setattr(vast_provider, '_GPU_NAMES_CACHE', {})
 

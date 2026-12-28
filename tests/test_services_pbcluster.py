@@ -820,7 +820,7 @@ def test_market_data_worker_stop_waits_for_process_exit(monkeypatch) -> None:
     calls: list[float] = []
 
     monkeypatch.setattr(services, "_TASK_WORKER_STOP_TIMEOUT_S", 2.0)
-    import task_worker_ownership
+    from backend.services import task_worker_ownership
     monkeypatch.setattr(task_worker_ownership, "stop_task_worker", lambda timeout: calls.append(timeout))
 
     asyncio.run(services._stop_worker("market-data-task"))
@@ -830,8 +830,8 @@ def test_market_data_worker_stop_waits_for_process_exit(monkeypatch) -> None:
 
 def test_market_data_worker_note_describes_durable_pause(monkeypatch) -> None:
     """Services help explains that manual stop suppresses watchdog restarts until Start."""
-    import task_queue
-    import task_worker_ownership
+    from backend.services import task_queue
+    from backend.services import task_worker_ownership
 
     monkeypatch.setattr(task_queue, "list_jobs", lambda **_kwargs: [])
     monkeypatch.setattr(
@@ -852,7 +852,7 @@ def test_market_data_worker_stop_timeout_reports_error(monkeypatch) -> None:
     """Stopping Market Data Queue reports a timeout instead of starting over an old PID."""
 
     monkeypatch.setattr(services, "_TASK_WORKER_STOP_TIMEOUT_S", 1.0)
-    import task_worker_ownership
+    from backend.services import task_worker_ownership
 
     def timeout(_timeout: float) -> None:
         raise task_worker_ownership.TaskWorkerStopTimeout("Market Data Queue worker PID 1234 did not stop")
@@ -870,7 +870,7 @@ def test_market_data_worker_stop_timeout_reports_error(monkeypatch) -> None:
 
 def test_worker_action_preserves_start_conflict_status(monkeypatch) -> None:
     """Worker startup conflicts remain HTTP 409 instead of being wrapped as 500."""
-    import task_worker_ownership
+    from backend.services import task_worker_ownership
 
     monkeypatch.setattr(
         services,
@@ -1160,8 +1160,8 @@ def test_api_watchdog_reaps_only_ended_coindata_children(monkeypatch, tmp_path, 
     import os
     import signal
     import pbcoindata_process
-    import task_queue
-    import task_worker_ownership
+    from backend.services import task_queue
+    from backend.services import task_worker_ownership
 
     children = [subprocess.Popen(
         [sys.executable, "-c", "import time; time.sleep(30)"], cwd=tmp_path,

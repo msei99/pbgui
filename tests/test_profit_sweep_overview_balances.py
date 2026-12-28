@@ -5,8 +5,8 @@ from types import SimpleNamespace
 import pytest
 import requests
 
-import profit_sweep_overview_balances as balances
-from profit_sweep_overview import TargetReadCache
+from backend.dashboard import profit_sweep_overview_balances as balances
+from backend.dashboard.profit_sweep_overview import TargetReadCache
 
 ADDRESS = "0x" + "1" * 40
 LEADER = "0x" + "2" * 40

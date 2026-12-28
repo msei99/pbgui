@@ -42,6 +42,8 @@ Der Katalog verwendet die native Standard-Abrechnungswährung der Börse: USDT f
 
 Save erzeugt eine neue Konfigurationsversion. Bei vorhandenen Instanzen muss die geladene Version noch aktuell sein; konkurrierende Änderungen werden abgelehnt. PBGui speichert Laufzeit, Version, Notiz und Host-Zuordnung in einer privaten Begleitdatei. Die native Konfiguration enthält ausschließlich Passivbot-Felder. Für fortgeschrittene Bearbeitung gibt es Raw JSON.
 
+Unter **Advanced Settings** speichert PBGui geänderte Werte automatisch als Overrides. Unbearbeitete Vorgaben bleiben geerbt. Um eine Vorgabe wieder zu übernehmen, entferne den zugehörigen Schlüssel in **Raw JSON**. Nur beim optionalen Grenzwert `max_realized_drawdown_fraction` gibt es das Kästchen **Explicit value**. Wenn das Loss Gate deaktiviert ist, kannst du den Grenzwert durch Entfernen des Häkchens löschen.
+
 Felder aus der installierten Vorlage oder geladenen Konfiguration ohne eigenes Bedienelement erscheinen unter **Advanced Settings → Additional Parameters**. Unbearbeitete Vorgaben bleiben geerbt. Bearbeitung und Entfernen expliziter Werte erhalten native Datentypen und Vererbung.
 
 ## Lokaler Betrieb und Cluster

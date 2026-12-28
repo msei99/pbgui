@@ -7,9 +7,9 @@ import pytest
 
 from ai_chat import AIChatError, AIChatService, _MAX_HISTORY_MESSAGES
 from ai_capabilities import AICapabilityError, AICapabilityService
-from ai_loop_request import bind_request, current_request, validate_request
-from ai_loop_windows import MARKER, stored_plan
-from pb8_loop_store import LoopStore
+from backend.ai.ai_loop_request import bind_request, current_request, validate_request
+from backend.ai.ai_loop_windows import MARKER, stored_plan
+from backend.loops.pb8_loop_store import LoopStore
 from tests.test_ai_loop_windows import bundle, plan, request
 from tests.test_pb8_loop_optimizer import OWNER, settings
 

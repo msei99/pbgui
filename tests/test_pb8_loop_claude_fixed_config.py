@@ -4,8 +4,8 @@ import copy
 import pytest
 from jsonschema import Draft202012Validator
 
-from pb8_loop_claude import _variant_config_schema
-from pb8_loop_store import scenario_state
+from backend.loops.pb8_loop_claude import _variant_config_schema
+from backend.loops.pb8_loop_store import scenario_state
 from tests.test_ai_loop_windows import run_record
 from tests.test_pb8_loop_optimizer import record
 

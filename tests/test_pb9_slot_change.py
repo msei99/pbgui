@@ -10,7 +10,7 @@ import pytest
 from fastapi import HTTPException
 
 import api.auth as auth
-import pb9_runtime
+from backend.pb9 import pb9_runtime
 import pbgui_purefunc
 
 

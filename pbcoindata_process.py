@@ -24,7 +24,7 @@ import psutil
 from logging_helpers import human_log as _log
 from process_identity import ProcessIdentity, identities_match, identity_path, signal_exact_process, write_process_identity
 from secure_files import atomic_write_private_text, ensure_private_directory
-from service_lifecycle_lock import acquire_service_lifecycle_lock
+from backend.services.service_lifecycle_lock import acquire_service_lifecycle_lock
 from pbcoindata_guard import FileLease
 import pbcoindata_guard as guard_protocol
 

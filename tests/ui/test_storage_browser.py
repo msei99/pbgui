@@ -14,10 +14,10 @@ from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 
 import api.storage as storage_api
-import storage_registry as registry
+from backend.services import storage_registry as registry
 from api.page_templates import render_page_urls
 from browser_driver import sync_browser
-from storage_controller import StorageController
+from backend.services.storage_controller import StorageController
 
 ROOT = Path(__file__).resolve().parents[2]
 PREFIX = "/mounted"

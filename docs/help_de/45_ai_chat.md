@@ -2,6 +2,18 @@
 
 Klicke einmal auf **AI**. **Opening AI…** erscheint auch dann, wenn eine Modellprüfung die Chat-Komponenten bereits lädt. Bei einem Ladefehler kannst du mit einem weiteren Klick auf **AI** einen neuen Versuch starten.
 
+## Lokale PB9-Tests direkt ausführen
+
+Beginne mit **Teste direkt**. Zum Beispiel „Teste direkt beide HYPE-Ergebnisse mit Unstuck an, Schwelle 20 %, Verlustbudget 1 %.“ PBGui übernimmt dieselben Änderungen für 1–12 einzelne PB9-Ergebnisse und meldet nach Abschluss den Vergleich in diesem Chat. Hat die KI gerade zwei Entwürfe vorbereitet, genügt **Teste beide**, solange die Links gültig sind.
+
+Der Auftrag startet diese lokalen Jobs auch bei ausgeschaltetem Queue-Autostart. PBGui beachtet die verfügbaren Rechenplätze. Queue-Einstellungen, gespeicherte Konfigurationen und Cloud-Mieten bleiben unverändert. Ein reiner Entwurfsauftrag startet keinen Test.
+
+## PB9-Backtests als Entwurf
+
+Sag zum Beispiel „Erstelle für diese Bybit- und Hyperliquid-Ergebnisse Entwürfe mit Unstuck an, Schwelle 20 %, Verlustbudget 1 %.“ Jeder **Open**-Button öffnet einen eigenen PB9-Editor-Tab. Die persönlichen Links gelten zehn Minuten, solange die API läuft. Zeitraum und Börsen bleiben pro Ergebnis erhalten. PBGui speichert keine Konfiguration und reiht keinen Job ein. Auch bei Varianten mit Freigabe kannst du `risk.unstuck.enabled` umschalten.
+
+Fügst du einer leeren Auswahl ein Ergebnis hinzu, markiert PBGui diese Zeile. Ab zwei Ergebnissen öffnet sich der Vergleich. Schlägt er fehl, endet die Aktion automatisch. Du kannst ohne Rewind weiterchatten.
+
 ## Strategy Explorer
 
 Öffne **Strategy Explorer** unter **PBv7**, **PBv8** oder **PBv9**. Öffne dort **AI**, aktiviere **Include page context** und wähle ein Modell mit PBGui-Werkzeugen. Lass den Tab während der Berechnung offen.
@@ -11,6 +23,22 @@ Klicke einmal auf **AI**. **Opening AI…** erscheint auch dann, wenn eine Model
 - „Erstelle einen Film mit 60 Bildern im Abstand von fünf Minuten rund um den größten Drawdown und exportiere ihn als MP4.“
 
 Die KI kann den offenen Explorer einstellen, Chartdaten und Ausführungen auswerten und den eingerichteten **Compare** starten. Temporäre Varianten lassen die Ausgangswerte unverändert. Änderungen im Explorer betreffen weder gespeicherte Konfigurationen noch laufende Bots. Klicke nach dem Export im **Movie Builder** auf **Download MP4**.
+
+## Pareto-Holdouts mit PB8 und PB9
+
+Jeder Holdout verwendet die im Fenster gespeicherten Börsen. Fehlt diese Angabe, übernimmt er die Börsen des Kandidaten. Zwei Fenster mit gleichem Zeitraum und unterschiedlichen Börsen ergeben getrennte Tests. Der Test über den gesamten Zeitraum behält seine eigene Börsenauswahl.
+
+Prüfe unter **Review changes** pro Kandidat die Daten und Börsen. Die KI leitet die Börse nie aus dem Fensternamen ab. Coin-Filter, Coin-Quellen und unterstützte numerische oder boolesche Bot-Einstellungen sowie Startkapital und Gebühren werden übernommen. Nicht unterstützte Änderungen verhindern die Freigabe. Bereits kombinierte Ergebnisse bleiben kombiniert und müssen für Einzelvergleiche neu berechnet werden.
+
+## Rotierende Holdouts mit PB9
+
+Öffne eine gespeicherte PB9-Optimierung mit festen Daten und frage „Mach fünf Vast-Läufe mit rotierenden Holdouts und vergleiche sie.“ Optional kannst du zum Beispiel „insgesamt 10 USD, höchstens fünf Stunden pro Lauf“ ergänzen.
+
+- Eine Freigabe zeigt alle 2 bis 10 Zeitblöcke, das Gesamtbudget und die lokalen Tests. Ohne Gesamtbudget gilt das Mietbudget je Lauf. Die gemeinsamen Vast-Einstellungen und die gespeicherte Config bleiben unverändert.
+- Jeder Lauf ersetzt die bisherigen Szenarien nur für dieses Experiment. Derselbe Block bleibt auf allen Börsen außen vor. Jeder andere Block wird pro Börse trainiert.
+- PBGui wählt je Lauf bis zu drei vollständige Pareto-Kandidaten ohne gemeldete Grenzverletzung nach der höchsten Rendite (CAGR) im schwächsten Trainingsfenster. Bei Gleichstand entscheiden geringerer Drawdown und kürzere Erholung.
+- Nach Abschluss der Optimierungen prüft PBGui jeden Kandidaten lokal auf seinem ausgelassenen Block pro Börse. Für automatische Starts muss **Autostart** in der PB9-Backtest-Queue aktiv sein. Lass den Chat bestehen. Nach sieben Tagen ohne Fortschritt endet die Überwachung.
+- Der Vergleich zeigt die schwächsten Werte aus Training und Holdout. Nur der eigene Block war für diesen Kandidaten ungesehen. Ein späterer Block kann zum Training gehören. Die Rangliste ist eine historische Auswahl und kein Forward-Test.
 
 ## PB9-Optimizer analysieren
 
@@ -44,7 +72,11 @@ Nach der Freigabe eines Trainings-Basistests, einer Backtest-Serie, eines Optimi
 
 Wähle für einen lokalen PB9-Basistest ein einzelnes Ergebnis und nenne der KI die gespeicherte Optimizer-Config mit den Trainingsdaten. Prüfe vor der Freigabe die train_-Fenster mit reinen Datumsangaben. Bei aktivem Autostart kann die Suite sofort laufen. Holdout und Gesamtzeitraum bleiben ausgeschlossen. Die KI kann alle abgeschlossenen Fenster auswerten und aus dem höchsten Drawdown plus deinem Aufschlag eine gemeinsame Grenze bis zu deinem Höchstwert vorschlagen. Die Optimizer-Einstellungen bleiben unverändert.
 
-Wähle ein lokales PB8- oder PB9-Einzelergebnis für eine Börse außerhalb einer Suite. Beispiel für den Chat „Bilde dieses PB8-Grid in PB9 nach, teste bis zu zwölf lokale Varianten, vergleiche die letzten 60 Tage und speichere die drei ähnlichsten als neue Backtest-Configs.“ PBGui nähert trailing_grid_v7 mit trailing_martingale an. Prüfe Übertragung, Startwerte, Suchbereich und Speicherauftrag. Eine Freigabe erlaubt bis zu 20 CPU-Backtests und bis zu drei neue Configs. Für unbeaufsichtigte Tests muss Autostart aktiv sein. Bei neuen Claude-Agent-Studien zeigt die Freigabe Modell, numerische Strategieparameter und maximale zusätzliche Abo-Aufrufe. Zwischen den Runden erhält Claude zusammengefasste Equity-, Drawdown-, Trade- und Renditedaten und plant bis zu vier weitere Versuche. Er darf auch andere Einstiegs- und Ausstiegswerte außerhalb der Startwerte testen. Risikoeinstellungen und Laufzeitumgebung bleiben fest. Beim PB8-Vergleich erhöht die absolute Renditedifferenz im Schwerpunktzeitraum (standardmäßig 60 Tage) den Score, sofern verfügbar. Ungültige oder unterbrochene Entscheidungen stoppen die Studie ohne automatische Wiederholung. Andere Anbieter und ältere Freigaben nutzen weiterhin die lokale Interpolation. Ein gestoppter Job beendet weitere Runden. Der Chat muss für die Überwachung bis zu sieben Tage erhalten bleiben.
+**Eine Freigabe für mehrere Runden.** Beispiel „Teste dieses PB9-Ergebnis selbstständig auf Hyperliquid mit maximal 12 lokalen Backtests. Nichts speichern.“ Stammt das Ergebnis von einer anderen Börse oder aus kombinierten Daten, testet PBGui zuerst die unveränderte Strategie auf Hyperliquid. Dieser Test zählt zu den 12, es bleiben also bis zu 11 Varianten. Ein gestoppter oder fehlgeschlagener Referenztest verhindert die nächste Runde. Bei gleicher Einzelbörse dient das vorhandene Ergebnis als Referenz. Der Chat meldet sich nach Abschluss der Testreihe.
+
+Ein Klick auf einen Antwortvorschlag sendet eine normale Nachricht und kann die Prüfung einer Testreihe anfordern. Erst deine Freigabe startet die Studie. Wenn das Modell bei einer kurzen Aufforderung wie „Schreib ‚4a8 testen‘“ keine Auswahl liefert, kann der Chat die Antwort selbst als Schaltfläche anzeigen.
+
+Wähle für eine PB8-Nachbildung ein lokales PB8-Einzelergebnis für eine Börse außerhalb einer Suite. Beispiel für den Chat „Bilde dieses PB8-Grid in PB9 nach, teste bis zu zwölf lokale Varianten, vergleiche die letzten 60 Tage und speichere die drei ähnlichsten als neue Backtest-Configs.“ PBGui nähert trailing_grid_v7 mit trailing_martingale an. Prüfe Übertragung, Startwerte, Suchbereich und Speicherauftrag. Eine Freigabe erlaubt bis zu 20 CPU-Backtests und bis zu drei neue Configs. Für unbeaufsichtigte Tests muss Autostart aktiv sein. Bei neuen Claude-Agent-Studien zeigt die Freigabe Modell, numerische Strategieparameter und maximale zusätzliche Abo-Aufrufe. Zwischen den Runden erhält Claude zusammengefasste Equity-, Drawdown-, Trade- und Renditedaten und plant bis zu vier weitere Versuche. Er darf auch andere Einstiegs- und Ausstiegswerte außerhalb der Startwerte testen. Risikoeinstellungen und Laufzeitumgebung bleiben fest. Beim PB8-Vergleich erhöht die absolute Renditedifferenz im Schwerpunktzeitraum (standardmäßig 60 Tage) den Score, sofern verfügbar. Ungültige oder unterbrochene Entscheidungen stoppen die Studie ohne automatische Wiederholung. Andere Anbieter und ältere Freigaben nutzen weiterhin die lokale Interpolation. Ein gestoppter Job beendet weitere Runden. Der Chat muss für die Überwachung bis zu sieben Tage erhalten bleiben.
 
 Beim PB8-Vergleich zählt die mittlere absolute Abweichung der logarithmierten Equity plus die Abweichung am Ende, die doppelte absolute Drawdown-Differenz und die mittlere Renditeabweichung über verfügbare 7, 14, 28, 60 und 90 Tage. Beide Kurven starten am ersten gemeinsamen Tag mit demselben Wert. Bei PB9 zählt das relative logarithmische Wachstum mit doppeltem Abzug für zusätzlichen Drawdown. Du kannst Ausführungen nach Typ und HSL-Auslösungen separat abfragen. Auswahl und Bewertung nutzen dieselben historischen Daten. Live-Bots und Original-Config bleiben unverändert.
 
@@ -446,7 +478,9 @@ Wenn der Agent eine PB8-Save-/Queue-Aktion, eine Backtest-Matrix aus Pareto-Kand
 
 PBGui wiederholt einen transienten Timeout der optionalen Post-Approval-Zusammenfassung genau einmal. Die genehmigte Aktion selbst wird niemals erneut ausgefuehrt; schlaegt auch der Retry fehl, bleibt das persistierte Result sichtbar und die Conversation erhaelt den fehlerfreien Abschlusshinweis.
 
-Für PB8 und PB9 kannst du beispielsweise fragen „Vergleiche alle Paretos nach mittlerer Jahresrendite. Wähle je drei mit höchstens 45 Tagen Recovery und drei mit der höchsten Rendite insgesamt. Zeige maximalen Drawdown und die Auswahlgründe. Nur Full timerange testen.“ Die KI kann pro Kennzahl eine eigene Statistik verwenden. Renditen aus Trainingsfenstern sagen dir noch nicht, wie viel der durchgehende Backtest verdient hat. Prüfe Kandidaten, Modus, Jobanzahl und Autostart vor der Freigabe. **Full timerange only** behält die Börsen und den gesamten Zeitraum der jeweiligen Konfiguration bei. Es entstehen keine zusätzlichen Holdout-Jobs.
+Für PB8 und PB9 kannst du beispielsweise fragen „Vergleiche alle Paretos nach mittlerer Jahresrendite. Wähle je drei mit höchstens 45 Tagen Recovery und drei mit der höchsten Rendite insgesamt. Zeige maximalen Drawdown und die Auswahlgründe. Nur Full timerange testen.“ Die KI kann pro Kennzahl eine eigene Statistik verwenden. Renditen aus Trainingsfenstern sagen dir noch nicht, wie viel der durchgehende Backtest verdient hat. Prüfe Kandidaten, Modus, Jobanzahl und Autostart vor der Freigabe. **Full timerange only** behält standardmäßig die Börsen und den gesamten Zeitraum der jeweiligen Konfiguration bei. Es entstehen keine zusätzlichen Holdout-Jobs.
+
+Bei PB9 kannst du sagen „Teste diese beiden Kandidaten über den gesamten Zeitraum getrennt auf Bybit und Hyperliquid.“ Eine Freigabe umfasst vier durchgehende lokale Backtests mit ausgeschaltetem Suite-Modus. Du kannst auch abgeschlossene PB9-Einzelbacktests verwenden. Jeder behält seinen ursprünglichen Zeitraum, sofern du kein neues Start- und Enddatum angibst. Prüfe Zeitraum, Börsen und Anzahl vor der Freigabe. Results Compare vergleicht nur die neuen Jobs.
 
 Nachdem eine Pareto-Backtest-Matrix aus Optimize oder AI Chat freigegeben und gequeued wurde, merkt PBGui sich die exakten Queue-IDs im aktuellen Browser-Tab und navigiert bei mehreren Jobs direkt zur passenden PB8- oder PB9-Backtest-Queue. Die zugehoerigen Zeilen bleiben markiert, waehrend konfigurierte Timeframe-, Holdout- und Full-Range-Jobs laufen. Sobald die gesamte Gruppe einen Endstatus erreicht, loest PBGui die erfolgreichen Result-Batches auf und oeffnet automatisch den vorhandenen Results-Compare-Chart; fehlgeschlagene oder gestoppte Jobs werden gemeldet und uebersprungen. Der Handoff ueberlebt Reloads bis zu sieben Tage und verwendet keine vom Modell geratenen Result-Pfade.
 

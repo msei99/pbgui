@@ -9,7 +9,7 @@ from fastapi import HTTPException
 from api import backtest_v8, jobs, pb7_bridge, strategy_explorer_v8
 from pb7_config import PB7ConfigurationError
 import pb8_strategy_explorer as explorer
-import task_queue
+from backend.services import task_queue
 
 
 @pytest.mark.parametrize('error', [ImportError('missing dependency'), ModuleNotFoundError('passivbot_rust')])

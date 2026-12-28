@@ -18,7 +18,7 @@ import threading
 import time
 
 from logging_helpers import human_log as _log
-from pb9_runtime import inspect_pb9_runtime
+from backend.pb9.pb9_runtime import inspect_pb9_runtime
 from pb9_config_helper import DIAGNOSTIC_KINDS, DIAGNOSTIC_STAGES, MAX_VALIDATION_BYTES, RESULT_BATCH_SIZE, INCOMPATIBLE_PB9_MESSAGE, _HelperError, _require_json_value, check_inline_config, check_migration_input, checked_validation_issue
 
 

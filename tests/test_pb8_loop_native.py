@@ -4,10 +4,10 @@ import copy
 
 import pytest
 
-from pb8_loop_backend import LoopBackend
-from pb8_loop_native import observation, select, enabled
-from pb8_loop_observer import ObserverJobs
-from pb8_loop_store import qualified_winner
+from backend.loops.pb8_loop_backend import LoopBackend
+from backend.loops.pb8_loop_native import observation, select, enabled
+from backend.loops.pb8_loop_observer import ObserverJobs
+from backend.loops.pb8_loop_store import qualified_winner
 from tests.test_pb8_loop_research import research, optimizer, changed_config
 
 
@@ -157,7 +157,7 @@ def test_controller_reuses_native_results_without_any_local_execution(native, mo
     assert len(reused) == 5
     assert all(job['execution'] == 'vast_cpu' and not job['log_available'] for job in reused)
     assert public['native_training_summary']['selected'] == 5
-    from ai_loop_search_limits import validation_budget
+    from backend.ai.ai_loop_search_limits import validation_budget
     current['validation_count'] = current['settings']['max_validations']
     assert validation_budget(current, 8)['max_candidates'] == 5
     current['settings']['execution'] = 'gpu'
@@ -258,7 +258,7 @@ def test_all_unsafe_native_candidates_skip_local_recovery(native, monkeypatch):
     assert current['phase'] == 'evaluate' and current['observations'] == []
     assert current['native_training_summary']['qualified'] == 0
     assert len(current['jobs']) == 1
-    from pb8_loop_research import evidence
+    from backend.loops.pb8_loop_research import evidence
     info = evidence(current)
     assert info['trials'][row['jobs'][0]['operation']]['qualified_count'] == 0
 
@@ -274,7 +274,7 @@ def test_native_population_qualification_is_not_selected_top_five_success_rate(n
     monkeypatch.setattr(controller.backend, 'validation_config', lambda r, c, holdout=False: copy.deepcopy(c['config']))
     asyncio.run(controller.import_native_training(row))
     current = store.read(row['owner'], row['id'])
-    from pb8_loop_research import trial_records, summarize
+    from backend.loops.pb8_loop_research import trial_records, summarize
     criteria = [dict(metric='gain', direction='max', reducer='mean')]
     trials = trial_records(current, current['observations'], criteria=criteria)
     group = summarize(trials, criteria)[0]
@@ -345,7 +345,7 @@ def test_reused_checkpoints_apply_same_candidate_safety_checks_as_local_jobs(nat
     row.update(phase='select', status='running', candidates=values)
     row = store.update(row['owner'], row['id'], lambda current: current.update(row))
     monkeypatch.setattr(controller.backend, 'validation_config', lambda r, c: c['config'])
-    from pb8_loop_evidence import LoopAIPause
+    from backend.loops.pb8_loop_evidence import LoopAIPause
     with pytest.raises(LoopAIPause, match='safety check failed'):
         asyncio.run(controller.import_native_training(row))
     current = store.read(row['owner'], row['id'])
@@ -430,7 +430,7 @@ def test_local_fallback_creates_bounded_cpu_jobs_and_honest_research_counts(nati
     assert len(checks) == min(5, remaining)
     assert all(job['status'] == 'planned' and not job.get('native_reused') for job in checks)
     assert len([job for job in current['jobs'] if job['kind'] == 'optimizer']) == 1
-    from pb8_loop_research import trial_records
+    from backend.loops.pb8_loop_research import trial_records
     observations = []
     for job in checks:
         job['status'] = 'complete'

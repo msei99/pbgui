@@ -26,7 +26,7 @@ except ImportError:  # pragma: no cover - PBGui production targets Linux
 
 from logging_helpers import human_log as _log
 from secure_files import atomic_write_private_text, ensure_private_directory
-import storage_registry as registry
+from backend.services import storage_registry as registry
 
 SERVICE = "Storage"
 EXIT_BUSY = 75

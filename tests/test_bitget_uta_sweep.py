@@ -5,8 +5,8 @@ from unittest.mock import Mock
 
 import pytest
 
-import profit_sweep_exchanges as exchanges
-from bitget_uta import BitgetUTAError
+from backend.dashboard import profit_sweep_exchanges as exchanges
+from backend.market.bitget_uta import BitgetUTAError
 
 
 @pytest.mark.parametrize("failure", [

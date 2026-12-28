@@ -8,9 +8,9 @@ Unter **Columns** vergleicht **Power Limit** das eingestellte Watt-Limit mit der
 
 **Avg/min** verwendet abgeschlossene Kandidaten und die summierte Laufzeit ihrer Blöcke. **Last/min** zeigt den letzten fertigen Block, **Batch** die Größe des letzten GPU-Replays. Mit Maus oder Tastatur kannst du die einzelnen Balken untersuchen.
 
-Neue PB9-Mieten verwenden den offiziellen Passivbot-Stand `ec674b995` mit integriertem CUDA-Tuning und pymoo 0.6.2. Wähle unter PB9 Versions **Recommended**, um lokal denselben Stand zu verwenden.
+Neue PB9-Mieten verwenden den offiziellen Passivbot-Stand `6cbb0431` mit integriertem CUDA-Tuning und pymoo 0.6.2. Wähle unter PB9 Versions **Recommended**, um lokal denselben Stand zu verwenden.
 
-Du kannst Jobs auch lokal mit `282b0a2d8` (PR #2561) vorbereiten. Der Worker verwendet weiterhin die offiziellen Daten zum Coin-Alter. Bei einem Mindestalter können die Bybit-Ergebnisse für DYDX, SHIB1000 und VET von lokalen Läufen abweichen.
+Die Korrektur des Bybit-Coin-Alters für DYDX, SHIB1000 und VET (#2561) ist enthalten. Ersetze den früheren lokalen Patch vor neuen Jobs durch **Recommended**.
 
 Der aktuelle PB9-Cloud-Worker kann automatische CUDA-Batches im Modus **max** nach einem vollen, aufgewärmten Durchlauf von mindestens drei Sekunden anpassen, wenn der Optimizer die Kandidatengruppe vergrößern darf. Unter 4.096 verdoppelt er die Größe, danach erhöht er um bis zu 2.048. Bringt 8.192 gegenüber 6.144 weniger als 3 % Gewinn, kann PB9 nach der Wartezeit 7.168 testen. Manuelle Batchgrößen und bestehende Mieten behalten ihre Einstellungen.
 

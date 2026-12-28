@@ -116,7 +116,7 @@ def test_account_lock_rejects_symlink_parent(runner):
 def test_stale_native_build_blocks_launch_readiness(runner, monkeypatch):
     """No process launch is possible when the read-only Rust evidence is stale."""
     import PBRun as module
-    import pb9_runtime
+    from backend.pb9 import pb9_runtime
     monkeypatch.setattr(pb9_runtime, 'inspect_pb9_runtime', lambda *a, **k: {'detected': True})
     calls = []
     def probe(argv, **options):

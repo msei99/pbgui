@@ -10,7 +10,7 @@ import stat
 
 import pytest
 
-from profit_sweep import ProfitSweepStore, _policy_fingerprint, calculate_sweep, default_policy
+from backend.dashboard.profit_sweep import ProfitSweepStore, _policy_fingerprint, calculate_sweep, default_policy
 
 
 def _store(tmp_path: Path, policy: dict | None = None, *, baseline: str = "0") -> ProfitSweepStore:
@@ -932,7 +932,7 @@ def test_disappearing_sqlite_sidecar_does_not_break_reads(
             raise FileNotFoundError(shm_path)
         original_chmod(path, mode)
 
-    monkeypatch.setattr("profit_sweep.os.chmod", disappearing_chmod)
+    monkeypatch.setattr("backend.dashboard.profit_sweep.os.chmod", disappearing_chmod)
 
     assert store.get_policy("alice")["user_name"] == "alice"
     assert raised is True

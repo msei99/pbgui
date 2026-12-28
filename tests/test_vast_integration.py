@@ -13,8 +13,8 @@ from fastapi.testclient import TestClient
 
 from api import vast
 from api.auth import require_auth
-from vast_credentials import VastCredentialStore
-from vast_provider import NoRedirect, VastClient, VastError, number
+from backend.vast.vast_credentials import VastCredentialStore
+from backend.vast.vast_provider import NoRedirect, VastClient, VastError, number
 
 
 @pytest.fixture
@@ -839,7 +839,7 @@ def test_deadline_route_requires_explicit_valid_request(client, monkeypatch):
     """The authenticated endpoint accepts bounded whole-minute adjustments."""
     http, _, _ = client
     calls = []
-    monkeypatch.setattr('vast_deadline.request_deadline', lambda queue, worker, expected, minutes:
+    monkeypatch.setattr('backend.vast.vast_deadline.request_deadline', lambda queue, worker, expected, minutes:
                         calls.append((worker, expected, minutes)) or {'pending':True})
     response = http.post('/api/vast/queue/deadline', json=dict(worker_id='a'*32, expected_deadline=8000, minutes=60))
     assert response.status_code == 202
@@ -882,7 +882,7 @@ def test_jobs_statistics_use_existing_local_log_without_remote_access(client, mo
         raise AssertionError('finished job reparsed')
 
     with monkeypatch.context() as guarded:
-        guarded.setattr('vast_throughput.observe_throughput', unexpected_observation)
+        guarded.setattr('backend.vast.vast_throughput.observe_throughput', unexpected_observation)
         for status in ('completed', 'failed', 'cancelled'):
             queue.store.update(identifier, status=status)
             assert http.get('/api/vast/jobs').json()['jobs'][0]['throughput'] == first
@@ -896,7 +896,7 @@ def test_jobs_statistics_use_existing_local_log_without_remote_access(client, mo
 
 def test_performance_api_retains_history_and_checks_comparison_identity(client):
     """Historical comparisons require authenticated, distinct IDs and a verified matching task."""
-    from vast_performance import PerformanceHistory
+    from backend.vast.vast_performance import PerformanceHistory
     http, store, _ = client
     history = PerformanceHistory(store.root)
     for character, fingerprint in [('a','f'*64), ('b','f'*64), ('c','0'*64), ('d',None)]:
@@ -926,7 +926,7 @@ def test_performance_api_retains_history_and_checks_comparison_identity(client):
 def test_performance_collector_lifecycle_is_owned_and_idempotent(monkeypatch, tmp_path):
     """API shutdown always stops and joins its collector without touching rentals."""
     import asyncio
-    import vast_performance
+    from backend.vast import vast_performance
     from vast_jobs import JobStore, write_json
     from vast_queue import CloudQueue
     stopped = []
@@ -987,7 +987,7 @@ def test_jobs_poll_does_not_reparse_unchanged_terminal_logs(client, monkeypatch,
     from secure_files import ensure_private_directory
     from vast_jobs import JobStore, write_json
     from vast_queue import CloudQueue
-    import vast_throughput
+    from backend.vast import vast_throughput
     http, _, _ = client
     queue = CloudQueue(JobStore(tmp_path / 'queue'))
     monkeypatch.setattr(vast, 'CloudQueue', lambda: queue)
@@ -1043,7 +1043,7 @@ def test_failed_offline_successor_keeps_own_diagnostic(tmp_path, monkeypatch):
 
 def test_public_performance_export(client):
     """Both exports enforce verified workloads and exclude private names."""
-    from vast_performance import PerformanceHistory
+    from backend.vast.vast_performance import PerformanceHistory
     http,store,_=client
     history=PerformanceHistory(store.root)
     for char in 'abc':

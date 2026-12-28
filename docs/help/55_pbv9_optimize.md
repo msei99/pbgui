@@ -405,6 +405,8 @@ Backtest queue. **Open Queue** opens that same PB9 queue in the current browser 
 Autostart information belong to PB9. Submitting candidates keeps the current
 Optimize view and selection in place.
 
+Each holdout uses the exchanges saved in that window. If omitted, it inherits the candidate’s exchanges. Two windows with matching dates and different exchanges produce separate tests. Full-range validation keeps its own exchange selection.
+
 Saved Pareto files contain evaluation metadata as well as configuration. PBGui
 uses the installed PB9 result reader to extract a valid authored config before
 opening or queueing a candidate. Runtime fields such as `backtest.coins` are not

@@ -11,7 +11,7 @@ from secure_files import ensure_private_directory
 from vast_jobs import JobStore, IMAGE, REVISION, write_json
 from vast_direction_fixtures import direction_config
 from vast_integrity_fixtures import freeze_test_proof
-from vast_provider import VastError
+from backend.vast.vast_provider import VastError
 from vast_queue import CloudQueue, worker_step
 import vast_pool as pool
 
@@ -237,7 +237,7 @@ def test_reconstruction_and_lower_limit_preserve_existing_rentals(queue):
 def test_real_start_admits_three_and_no_more(queue, monkeypatch):
     """Exercise durable start and cap checks while mocking all paid boundaries."""
     import vast_jobs
-    import vast_image
+    from backend.vast import vast_image
     monkeypatch.setattr('vast_queue.preflight_local_metadata', lambda *args: None)
     monkeypatch.setattr(vast_jobs, 'services_available', lambda: True)
     monkeypatch.setattr(vast_image, 'require_public_image', lambda *args: None)
@@ -449,8 +449,8 @@ def test_automatic_native_max_offers_allow_parallel_preparation(queue, monkeypat
 @pytest.mark.parametrize('operation', ['deadline', 'reserve', 'budget'])
 def test_controls_target_selected_lease_not_last_worker(queue, monkeypatch, operation):
     """Editing a job rental never adjusts another concurrently rented GPU."""
-    from vast_deadline import request_deadline, request_transfer_reserve, request_budget
-    monkeypatch.setattr('vast_deadline.time.time', lambda: 1000)
+    from backend.vast.vast_deadline import request_deadline, request_transfer_reserve, request_budget
+    monkeypatch.setattr('backend.vast.vast_deadline.time.time', lambda: 1000)
     selected = add_row(queue, 1, worker=True)
     other = add_row(queue, 2, worker=True)
     queue.update(worker_id=other)

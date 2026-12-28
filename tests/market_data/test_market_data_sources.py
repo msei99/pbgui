@@ -7,8 +7,8 @@ import random
 
 import pytest
 
-import market_data_sources as sources
-import market_data_tradfi as tradfi
+from backend.market import market_data_sources as sources
+from backend.market import market_data_tradfi as tradfi
 
 
 @pytest.mark.parametrize("length", [0, 1, 17, 359, 360, 361])

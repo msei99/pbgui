@@ -5,10 +5,10 @@ import json
 import pytest
 from jsonschema import Draft202012Validator
 
-from pb8_loop_ai_v2 import validate_decision
-from pb8_loop_config_contract import (copy_worker_settings, validate_worker_settings,
+from backend.loops.pb8_loop_ai_v2 import validate_decision
+from backend.loops.pb8_loop_config_contract import (copy_worker_settings, validate_worker_settings,
                                       variant_config_schema, worker_reference)
-from pb8_loop_store import validate_change
+from backend.loops.pb8_loop_store import validate_change
 from tests.test_pb8_loop_optimizer import record, valid_gpu_config
 
 

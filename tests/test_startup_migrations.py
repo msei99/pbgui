@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-import startup_migrations
+from backend.services import startup_migrations
 
 
 def _run(root: Path, monkeypatch: pytest.MonkeyPatch) -> dict:

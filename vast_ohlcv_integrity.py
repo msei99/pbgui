@@ -15,7 +15,7 @@ from bisect import bisect_left, bisect_right
 
 import numpy as np
 
-from vast_provider import VastError
+from backend.vast.vast_provider import VastError
 
 SERVICE = 'Vast'
 CONTRACT = 'pb8-source-dir-v1'
@@ -86,7 +86,7 @@ def _probe(raw: bytes, suffix: str) -> dict:
 
 def inspect_file(path: Path, db_path: Path) -> dict:
     """Read at most three times, binding cached facts to exactly the hashed bytes."""
-    from market_data_integrity import cached_file_probe
+    from backend.market.market_data_integrity import cached_file_probe
 
     for _attempt in range(3):
         before = signature(path)
@@ -186,7 +186,7 @@ def _has_finite_rows(files, start, end):
 
 def validate_export(shards, requirements, markets, inception, db_path, *, runtime='pb8'):
     """Check all selected datasets offline; return byte-bound facts for copying."""
-    from vast_inception import CACHE_FILES
+    from backend.vast.vast_inception import CACHE_FILES
 
     if runtime not in ('pb8', 'pb9'):
         raise VastError('Unsupported OHLCV integrity runtime', 422)
@@ -322,8 +322,8 @@ def _require_manifest_proof(store, identifier):
     profile = worker_profile(runtime)
     # Only an existing rental can reuse the old proof.
     if runtime == 'pb9' and row.get('lease_id'):
-        from vast_worker_profiles import PB9_PREVIOUS, PB9_PRIOR_GROWTH, PB9_LAST_GROWTH
-        for legacy in (PB9_PREVIOUS, PB9_PRIOR_GROWTH, PB9_LAST_GROWTH):
+        from vast_worker_profiles import PB9_ARCHIVED_RENTALS
+        for legacy in PB9_ARCHIVED_RENTALS:
             if (intent.get("image"), intent.get("pb8_revision")) == (legacy.image, legacy.revision):
                 profile = legacy
                 break

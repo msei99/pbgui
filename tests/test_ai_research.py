@@ -7,7 +7,7 @@ import pytest
 from pydantic import ValidationError
 
 from ai_chat import AIChatError, CodexRuntime
-from ai_research import ResearchService, RESEARCH_INSTRUCTIONS
+from backend.ai.ai_research import ResearchService, RESEARCH_INSTRUCTIONS
 from api.ai import ResearchPreviewRequest, ResearchApprovalRequest
 
 OWNER = 'a' * 32
@@ -35,7 +35,7 @@ def test_preview_is_pinned_owned_and_requires_matching_approval(tmp_path, monkey
         research = service(tmp_path)
         item = await preview(research)
         assert not research.tasks
-        from ai_research_summary import SUMMARY_APPROVAL
+        from backend.ai.ai_research_summary import SUMMARY_APPROVAL
         assert item['instructions'] == RESEARCH_INSTRUCTIONS + SUMMARY_APPROVAL
         with pytest.raises(AIChatError):
             research.start('b' * 32, item['id'], item['digest'])
@@ -373,7 +373,7 @@ def test_cache_capacity_does_not_discard_saved_results(tmp_path, monkeypatch):
     """Cache eviction reloads persisted cards while keeping memory bounded."""
     from ai_chat import AIChatService, Conversation
     async def run():
-        monkeypatch.setattr('ai_research.MAX_RECORDS', 2)
+        monkeypatch.setattr('backend.ai.ai_research.MAX_RECORDS', 2)
         chat = AIChatService(tmp_path / 'chat')
         chat.loaded_owners.add(OWNER)
         conversation = Conversation(id='e' * 32, owner=OWNER, provider='chatgpt', model='selected-model')
@@ -436,7 +436,7 @@ def test_multi_asset_research_has_no_eight_search_cutoff(tmp_path, searches):
 
 def test_research_deadline_still_interrupts_after_many_searches(tmp_path, monkeypatch):
     """Removing a call-count cutoff must not permit an unbounded runtime turn."""
-    monkeypatch.setattr('ai_research.IDLE_TIMEOUT', .01)
+    monkeypatch.setattr('backend.ai.ai_research.IDLE_TIMEOUT', .01)
     async def run():
         runtime = CodexRuntime(OWNER, tmp_path)
         runtime.research_mode = True
@@ -458,7 +458,7 @@ def test_research_deadline_still_interrupts_after_many_searches(tmp_path, monkey
 ])
 def test_research_progress_extends_idle_deadline(tmp_path, monkeypatch, method, item_type):
     """Active turns may exceed the idle interval many times without being cut off."""
-    monkeypatch.setattr('ai_research.IDLE_TIMEOUT', .1)
+    monkeypatch.setattr('backend.ai.ai_research.IDLE_TIMEOUT', .1)
     async def run():
         runtime = CodexRuntime(OWNER, tmp_path)
         runtime.research_mode = True
@@ -494,7 +494,7 @@ def test_research_progress_extends_idle_deadline(tmp_path, monkeypatch, method, 
 ])
 def test_research_noise_does_not_extend_idle_deadline(tmp_path, monkeypatch, event):
     """A stream of heartbeats, empty chunks or other turns cannot defeat idle shutdown."""
-    monkeypatch.setattr('ai_research.IDLE_TIMEOUT', .05)
+    monkeypatch.setattr('backend.ai.ai_research.IDLE_TIMEOUT', .05)
     async def run():
         runtime = CodexRuntime(OWNER, tmp_path)
         runtime.research_mode = True

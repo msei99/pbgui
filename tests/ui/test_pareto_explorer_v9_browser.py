@@ -127,7 +127,7 @@ def test_v9_explorer_backtest_handoff_keeps_native_sections():
 
 def test_native_explorer_renders_real_reductions_and_switches_views(tmp_path):
     """The complete shared page charts native max metrics and hides unsupported controls."""
-    from ParetoDataLoader import ParetoDataLoader
+    from backend.optimize.ParetoDataLoader import ParetoDataLoader
     from api import pareto_explorer as explorer
 
     loader = ParetoDataLoader(str(tmp_path))

@@ -51,7 +51,7 @@ from api.read_stream_lifecycle import ReadStreamMiddleware, ReadStreamOwner
 from api.restart_status_reader import RestartStatusReader, RestartStatusUnavailable
 
 from secure_files import harden_sensitive_paths
-from api_pid_handoff import (
+from backend.services.api_pid_handoff import (
     ApiPidOwnershipError,
     ApiReplacementStartupError,
     acknowledge_api_handoff_from_environment,
@@ -158,8 +158,8 @@ from logging_helpers import (
 )
 from file_lock import advisory_file_lock
 from master_update_lock import MasterUpdateBusyError, acquire_master_restart_lock
-from service_lifecycle_lock import ServiceLifecycleBusyError, acquire_service_lifecycle_lock
-from startup_migrations import run_startup_migrations
+from backend.services.service_lifecycle_lock import ServiceLifecycleBusyError, acquire_service_lifecycle_lock
+from backend.services.startup_migrations import run_startup_migrations
 from credential_migration import (
     credential_migration_restart_block_reason,
     persist_credential_migration_error,
@@ -228,7 +228,7 @@ def _refresh_restart_state() -> bool:
 
 def _vast_supervisor_restart_state() -> list[dict]:
     """Discover stale local cloud controllers, including pre-versioned supervisors."""
-    from vast_supervisor_restart import stale_supervisors
+    from backend.vast.vast_supervisor_restart import stale_supervisors
     return stale_supervisors(PBGDIR, _read_serial())
 
 
@@ -426,7 +426,7 @@ def _restart_memory_block_reason() -> str:
     from api.dashboard import restart_block_reason as dashboard_restart_block_reason
     from api.pareto_explorer import restart_block_reason as pareto_restart_block_reason
     from api.vps_manager import restart_block_reason as vps_manager_restart_block_reason
-    from vast_guard_migration import restart_block_reason as vast_guard_restart_block_reason
+    from backend.vast.vast_guard_migration import restart_block_reason as vast_guard_restart_block_reason
     from api.loop_optimizer_v8 import restart_block_reason as loop8_restart_block_reason
     from api.loop_optimizer_v9 import restart_block_reason as loop9_restart_block_reason
 
@@ -906,8 +906,8 @@ async def _worker_watchdog_loop() -> None:
     from the former polling panel but runs at the API-server
     level so it fires regardless of which UI is open.
     """
-    from task_queue import list_jobs
-    from task_worker_ownership import ensure_task_worker_started, get_task_worker_status
+    from backend.services.task_queue import list_jobs
+    from backend.services.task_worker_ownership import ensure_task_worker_started, get_task_worker_status
     from pbcoindata_process import reap_children
     _log(SERVICE, "[watchdog] task-worker watchdog started", level="INFO")
     while True:
@@ -1372,7 +1372,7 @@ async def websocket_jobs(websocket: WebSocket):
     active_connections.append(websocket)
     try:
         while True:
-            from task_queue import list_jobs
+            from backend.services.task_queue import list_jobs
             jobs = list_jobs(states=["pending", "running"], limit=50)
             await websocket.send_json({
                 "type": "jobs",

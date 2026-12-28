@@ -18,7 +18,7 @@ from fastapi import HTTPException
 from ai_capabilities import AICapabilityService
 from ai_chat import AIChatService
 from api import backtest_v8, optimize_v8
-from ParetoDataLoader import ParetoDataLoader
+from backend.optimize.ParetoDataLoader import ParetoDataLoader
 
 
 @pytest.mark.parametrize("ascending, expected", [(False, [1, 2, 0]), (True, [2, 1, 0])])

@@ -2,8 +2,8 @@
 import subprocess
 from types import SimpleNamespace
 import pytest
-from vast_transfer import WorkerConnection
-from vast_provider import VastError
+from backend.vast.vast_transfer import WorkerConnection
+from backend.vast.vast_provider import VastError
 
 
 def test_chunk_upload_resumes_and_repairs_corrupt_chunks(tmp_path):
@@ -52,7 +52,7 @@ def test_chunk_upload_resumes_and_repairs_corrupt_chunks(tmp_path):
 
 def test_upload_archive_is_stable_across_retries(tmp_path, monkeypatch):
     """Repeated packaging keeps identical bytes despite a changed wall clock."""
-    import vast_transfer
+    from backend.vast import vast_transfer
     root = tmp_path / 'input'
     root.mkdir()
     (root / 'manifest.json').write_text('{"files": []}')
@@ -102,7 +102,7 @@ def test_receiver_progress_is_separate_from_verified_bytes(tmp_path):
 def test_ssh_receiver_activity_controls_idle_timeout(tmp_path, monkeypatch, active):
     """A silent receiver times out; periodic acknowledgements keep it alive."""
     import sys
-    import vast_transfer
+    from backend.vast import vast_transfer
     connection = object.__new__(WorkerConnection)
     connection.lease_id = 'a'*32
     connection.identity_directory = tmp_path
@@ -129,7 +129,7 @@ def test_ssh_receiver_activity_controls_idle_timeout(tmp_path, monkeypatch, acti
 def test_ssh_hard_deadline_and_sanitized_error(tmp_path, monkeypatch):
     """Receiver activity cannot override the hard deadline or expose raw diagnostics."""
     import sys
-    import vast_transfer
+    from backend.vast import vast_transfer
     connection = object.__new__(WorkerConnection)
     connection.lease_id = 'a'*32
     connection.identity_directory = tmp_path
@@ -274,7 +274,7 @@ def test_cancelled_ssh_command_kills_and_joins_child(tmp_path, monkeypatch):
     """Cancellation releases the real owned subprocess and both output pipes."""
     import sys
     import threading
-    import vast_transfer
+    from backend.vast import vast_transfer
     connection = object.__new__(WorkerConnection)
     connection.lease_id = 'a' * 32
     connection.identity_directory = tmp_path

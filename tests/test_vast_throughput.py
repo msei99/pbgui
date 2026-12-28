@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from vast_throughput import parse_throughput
+from backend.vast.vast_throughput import parse_throughput
 
 
 def line(seconds, proxy, exact, *, complete=False, reported_rate=9999.0):
@@ -83,7 +83,7 @@ def test_native_pb9_never_combines_pb8_counter_units():
 
 def test_performance_summary_does_not_bridge_native_unit_changes():
     """A retained history measures the PB9 interval, never a PB8/PB9 transition."""
-    from vast_performance import summarize
+    from backend.vast.vast_performance import summarize
     previous = parse_throughput(line(0, 100, 10))
     native = parse_throughput(pb9_line(60, 128, 120) + pb9_line(120, 256, 140))
     result = summarize(previous['samples'] + native['samples'])
@@ -245,7 +245,7 @@ def test_observations_survive_store_reconstruction_without_duplicate_writes(tmp_
     """Repeated polls are read-only; new measurements preserve unrelated job state."""
     from secure_files import ensure_private_directory
     from vast_jobs import JobStore, write_json
-    from vast_throughput import observe_throughput
+    from backend.vast.vast_throughput import observe_throughput
     store = JobStore(tmp_path)
     identifier = 'd' * 32
     folder = ensure_private_directory(tmp_path / 'jobs' / identifier)
@@ -266,7 +266,7 @@ def test_native_phase_and_counters_are_published_in_one_record(tmp_path, monkeyp
     """Lock-free readers never see the new phase paired with an older candidate count."""
     from secure_files import ensure_private_directory
     from vast_jobs import JobStore, write_json
-    from vast_throughput import observe_throughput
+    from backend.vast.vast_throughput import observe_throughput
     store = JobStore(tmp_path)
     identifier = 'e' * 32
     folder = ensure_private_directory(tmp_path / 'jobs' / identifier)
@@ -343,7 +343,7 @@ def test_finished_blocks_ignore_pending_time_and_partial_candidates(tmp_path):
     """Hold rates across overlapping tails, old runner writes and incomplete work."""
     from secure_files import ensure_private_directory
     from vast_jobs import JobStore, write_json
-    from vast_throughput import observe_throughput
+    from backend.vast.vast_throughput import observe_throughput
     store = JobStore(tmp_path)
     identifier = 'a' * 32
     folder = ensure_private_directory(tmp_path / 'jobs' / identifier)
@@ -373,7 +373,7 @@ def test_finished_blocks_ignore_pending_time_and_partial_candidates(tmp_path):
 
 def test_finished_block_screening_is_not_counted_as_completed():
     """Native attempts include screening, so match the counters before splitting."""
-    from vast_throughput import completed_block_stats, with_block_rates
+    from backend.vast.vast_throughput import completed_block_stats, with_block_rates
     sample = parse_throughput(pb9_line(300, 100, 20))
     stats = completed_block_stats(_cohort(0, 120, 300, 5), sample)
     measured = with_block_rates(sample, stats)
@@ -383,7 +383,7 @@ def test_finished_block_screening_is_not_counted_as_completed():
 
 def test_comparison_replays_trials_backfill_and_stability():
     """Backfill old totals, distinguish trial targets, and never recount a rotated tail."""
-    from vast_throughput import block_comparison, completed_block_stats
+    from backend.vast.vast_throughput import block_comparison, completed_block_stats
     sample = parse_throughput(pb9_line(300, 300))
     raw = b''.join(_cohort(i, 100, sec, i+1) for i, sec in enumerate([60, 61, 59]))
     old = dict(generation=2, count=3, attempts=300, seconds=180)
@@ -408,7 +408,7 @@ def test_comparison_replays_trials_backfill_and_stability():
 
 def test_comparison_history_bounded_and_unstable():
     """Detect variable speed and keep a bounded series without trimming totals."""
-    from vast_throughput import block_comparison, completed_block_stats, BLOCK_HISTORY_LIMIT
+    from backend.vast.vast_throughput import block_comparison, completed_block_stats, BLOCK_HISTORY_LIMIT
     sample = parse_throughput(pb9_line(1800, 3000).replace(b'run_elapsed=5m', b'run_elapsed=30m'))
     raw = b''.join(_cohort(i, 100, 60 if i%2 else 30, i+1) for i in range(30))
     stats = completed_block_stats(raw, sample)
@@ -419,7 +419,7 @@ def test_comparison_history_bounded_and_unstable():
 
 def test_comparison_keeps_only_latest_tuning_decision():
     """Legacy details do not leak into the compact comparison on repeated reads."""
-    from vast_throughput import block_comparison, completed_block_stats
+    from backend.vast.vast_throughput import block_comparison, completed_block_stats
     sample = parse_throughput(pb9_line(300, 300))
     event = b'2026-09-16T10:02:04Z INFO GPU auto-tune trial | batch=5120 previous=4096\n'
     raw = event * 2 + _cohort(7, 6144, 100, 3) + event.replace(b'02:04', b'03:05').replace(b'trial', b'retained')

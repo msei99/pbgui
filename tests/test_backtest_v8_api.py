@@ -17,7 +17,7 @@ import pytest
 from fastapi import HTTPException
 from starlette.requests import Request
 
-import backtest_result_index
+from backend.backtest import backtest_result_index
 from api import backtest_v8
 from master_update_lock import acquire_master_update_lock
 
@@ -2665,7 +2665,7 @@ def test_loop_backtest_reserves_shared_queue_slot(tmp_path, monkeypatch, case):
     name = 'loop-test'
     (queue / (name + '.json')).write_text(json.dumps({'filename': name, 'loop_id': 'test'}))
     calls = []
-    monkeypatch.setattr('pb8_loop_store.authorize_native_job', lambda *args: calls.append('authorized'))
+    monkeypatch.setattr('backend.loops.pb8_loop_store.authorize_native_job', lambda *args: calls.append('authorized'))
     monkeypatch.setattr(backtest_v8, 'load_ini_section', lambda section: {'cpu':'8', 'autostart':'False'})
     monkeypatch.setattr(backtest_v8.multiprocessing, 'cpu_count', lambda: 16)
     def reserve(version, job, limit, **kwargs):
@@ -2702,8 +2702,8 @@ def test_loop_snapshot_parallel_preparation_without_queue_scan(tmp_path, monkeyp
     """Distinct Loop snapshots prepare concurrently and retries read only their own UUID."""
     from concurrent.futures import ThreadPoolExecutor
     import threading
-    from pb8_loop_backend import LoopBackend
-    from pb8_loop_store import LoopStore
+    from backend.loops.pb8_loop_backend import LoopBackend
+    from backend.loops.pb8_loop_store import LoopStore
     _, _, queue, _ = _patch_roots(tmp_path, monkeypatch)
     queue.mkdir(parents=True)
     backend = LoopBackend(tmp_path, LoopStore(tmp_path / 'loops'))

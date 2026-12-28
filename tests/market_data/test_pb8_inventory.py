@@ -3,7 +3,7 @@
 from pathlib import Path
 
 from api import market_data as market_data_api
-import inventory_cache
+from backend.services import inventory_cache
 
 
 def test_pb8_cache_is_a_separate_read_only_inventory_view() -> None:

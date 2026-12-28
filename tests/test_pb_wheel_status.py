@@ -257,7 +257,7 @@ def test_prepared_wheel_cleanup_rejects_modified_bundle(tmp_path, monkeypatch):
 ])
 def test_pb7_updates_use_controller_wheels_without_target_rust_build(playbook):
     """PB7 deploys checked binaries and never invokes target rustup or maturin."""
-    content = Path(playbook).read_text()
+    content = Path("playbooks", playbook).read_text()
     tasks = yaml.safe_load(content)[0]["tasks"]
     names = [task["name"] for task in tasks]
     prepare = names.index("Prepare central PB7 wheels before runtime changes")
@@ -271,7 +271,7 @@ def test_pb7_updates_use_controller_wheels_without_target_rust_build(playbook):
 
 def test_pb7_setup_imports_wheel_update():
     """Combined VPS setup installs PB7 through the same verified wheel path."""
-    content = Path("vps-setup.yml").read_text()
+    content = Path("playbooks", "vps-setup.yml").read_text()
     assert "import_playbook: vps-update-pb7.yml" in content
     assert "import_playbook: vps-update-pb8.yml" in content
     assert content.index("import_playbook: vps-update-pb7.yml") < content.index("import_playbook: vps-update-pb8.yml")
@@ -279,7 +279,7 @@ def test_pb7_setup_imports_wheel_update():
 
 def test_linux_updates_preserve_wheel_only_vps_cleanup():
     """A later OS update must not reinstall Rust after verified wheel cleanup."""
-    content = Path("vps-update.yml").read_text()
+    content = Path("playbooks", "vps-update.yml").read_text()
     assert "rustup" not in content
     assert "rustc" not in content
     assert "cargo" not in content
@@ -287,19 +287,19 @@ def test_linux_updates_preserve_wheel_only_vps_cleanup():
 
 def test_python312_maintenance_reuses_verified_pb7_wheel_update():
     """The legacy venv migration recreates Python 3.12 without compiling on VPS."""
-    wrapper = Path("vps-pb7-python312.yml").read_text()
-    update = Path("vps-update-pb7.yml").read_text()
+    wrapper = Path("playbooks", "vps-pb7-python312.yml").read_text()
+    update = Path("playbooks", "vps-update-pb7.yml").read_text()
     assert "import_playbook: vps-update-pb7.yml" in wrapper
     assert "pb7_recreate_python312: true" in wrapper
     assert "Install and validate central PB7 wheels" in update
-    assert "Remove old PB7 virtualenv for Python 3.12 migration" in Path("tasks/pb7_wheels_install.yml").read_text()
+    assert "Remove old PB7 virtualenv for Python 3.12 migration" in Path("playbooks", "tasks/pb7_wheels_install.yml").read_text()
     assert "Prepare central PB7 wheels before runtime changes" in update
 
 
 @pytest.mark.parametrize("playbook", ["vps-update-pb.yml", "master-update-pb.yml"])
 def test_combined_update_skips_verified_pb7_runtime(playbook):
     """A PBGui-only change leaves verified PB7 bots and wheels alone."""
-    spec = yaml.safe_load(Path(playbook).read_text())[0]
+    spec = yaml.safe_load(Path("playbooks", playbook).read_text())[0]
     tasks = {task["name"]: task for task in spec["tasks"]}
     assert "Prepare central PB7 wheels before runtime changes" in tasks
     decision = tasks["Decide whether PB7 requires an update"]["set_fact"]["pb7_update_required"]
@@ -318,7 +318,7 @@ def test_combined_update_skips_verified_pb7_runtime(playbook):
 ])
 def test_pb7_stop_schedules_recovery_even_on_later_failure(playbook):
     """Forced handlers restart PBRun after a post-stop installation failure."""
-    spec = yaml.safe_load(Path(playbook).read_text())[0]
+    spec = yaml.safe_load(Path("playbooks", playbook).read_text())[0]
     stop = next(task for task in spec["tasks"] if task["name"].startswith("Stop PBRun before"))
     handlers = spec["handlers"]
     assert spec["force_handlers"] is True
@@ -330,7 +330,7 @@ def test_pb7_stop_schedules_recovery_even_on_later_failure(playbook):
 def test_wheel_source_is_fetched_on_controller():
     """A target host cannot supply the archive executed by the native builder."""
     for path in ("tasks/pb7_wheels_prepare.yml", "tasks/pb8_live_wheels_prepare.yml"):
-        tasks = yaml.safe_load(Path(path).read_text())
+        tasks = yaml.safe_load(Path("playbooks", path).read_text())
         fetch = next(task for task in tasks if "source on the controller" in task["name"])
         assert fetch["delegate_to"] == "localhost"
         assert "source" in fetch["command"]["argv"]
@@ -340,7 +340,7 @@ def test_wheel_source_is_fetched_on_controller():
 @pytest.mark.parametrize("playbook", ["vps-switch-pb7-branch.yml", "master-switch-pb7-branch.yml"])
 def test_pb7_branch_switch_confirms_controller_commit_and_recovers_pbrun(playbook):
     """A target branch ref cannot select build code or suppress PBRun recovery."""
-    spec = yaml.safe_load(Path(playbook).read_text())[0]
+    spec = yaml.safe_load(Path("playbooks", playbook).read_text())[0]
     tasks = {task["name"]: task for task in spec["tasks"]}
     assert tasks["Pin selected PB7 wheel source commit"]["include_tasks"] == "tasks/pb7_branch_wheel_commit.yml"
     stop = tasks["Stop PBRun before changing PB7 checkout"]
@@ -350,7 +350,7 @@ def test_pb7_branch_switch_confirms_controller_commit_and_recovers_pbrun(playboo
     assert any(h["name"] == stop["notify"] for h in spec["handlers"])
     assert "{{ pb7_wheel_source_commit }}" in tasks["Checkout target branch directly at verified commit"]["command"]
     assert not any(task["name"] == "Start PBRun after validated PB7 branch switch" for task in spec["tasks"])
-    controller = yaml.safe_load(Path("tasks/pb7_branch_wheel_commit.yml").read_text())
+    controller = yaml.safe_load(Path("playbooks", "tasks/pb7_branch_wheel_commit.yml").read_text())
     lookup = next(task for task in controller if task["name"] == "Resolve selected PB7 branch head on controller")
     assert lookup["delegate_to"] == "localhost"
     assert "resolved_commit.stdout == pb7_wheel_source_commit" in str(controller)
@@ -358,7 +358,7 @@ def test_pb7_branch_switch_confirms_controller_commit_and_recovers_pbrun(playboo
 
 def test_branch_switches_require_explicit_remote_url_before_bot_stop():
     """A missing fork URL cannot silently select the official upstream source."""
-    pb7 = yaml.safe_load(Path("tasks/pb7_branch_wheel_commit.yml").read_text())
+    pb7 = yaml.safe_load(Path("playbooks", "tasks/pb7_branch_wheel_commit.yml").read_text())
     pb8 = yaml.safe_load(pb8_playbook_source("tasks/pb8_live_wheels_prepare.yml"))
     assert pb7[0]["name"] == "Require selected PB7 remote URL for branch switch"
     assert "remote_url != '' or use_pinned_ref" in pb7[0]["assert"]["that"]

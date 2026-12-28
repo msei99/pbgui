@@ -7,11 +7,11 @@ from types import SimpleNamespace
 import pytest
 
 from vast_jobs import write_json
-from vast_deadline import effective_intent
-from vast_provider import VastError
+from backend.vast.vast_deadline import effective_intent
+from backend.vast.vast_provider import VastError
 from vast_queue import CloudQueue, worker_step
-from vast_single_job import dispatch_authorized, submit_authorized
-from vast_job_handover import advance
+from backend.vast.vast_single_job import dispatch_authorized, submit_authorized
+from backend.vast.vast_job_handover import advance
 from test_vast_approved_queue import approved_queue, approval
 
 
@@ -19,7 +19,7 @@ from test_vast_approved_queue import approved_queue, approval
 def handover(approved_queue, monkeypatch):
     """Complete an initial isolated job, leaving only four hours on its rented GPU."""
     queue, calls, settings, _ = approved_queue
-    monkeypatch.setattr('vast_job_handover.VastClient', lambda *args: SimpleNamespace(
+    monkeypatch.setattr('backend.vast.vast_job_handover.VastClient', lambda *args: SimpleNamespace(
         account=lambda: {'balance_usd': 100}))
     scope = approval(queue, 10)
     worker = submit_authorized(queue, scope)
@@ -48,7 +48,7 @@ def handover(approved_queue, monkeypatch):
         assert store.read(worker_id)['job_handover']['status'] == 'renewing'
         renewals.append(copy.deepcopy(renewal))
 
-    monkeypatch.setattr('vast_guard_migration.upgrade_guard', renew)
+    monkeypatch.setattr('backend.vast.vast_guard_migration.upgrade_guard', renew)
     calls.clear()
     return queue, identifier, scope, target, intent, calls, renewals
 
@@ -101,7 +101,7 @@ def test_dispatch_prefers_completed_gpu_even_with_an_unused_rental_slot(handover
 
 def test_handover_claim_during_offer_search_prevents_a_duplicate_rental(handover, monkeypatch):
     """The final native start rechecks reservations after a slower fresh-offer lookup."""
-    from vast_job_handover import reserve
+    from backend.vast.vast_job_handover import reserve
     from vast_queue import single_job_worker_id
     from file_lock import advisory_file_lock
     queue, identifier, source, target, original, calls, _ = handover
@@ -125,7 +125,7 @@ def test_handover_claim_during_offer_search_prevents_a_duplicate_rental(handover
 
 def test_atomic_store_admission_rejects_an_already_reserved_successor(handover):
     """Even bypassing the queue's capacity hint cannot rent twice for one approved job."""
-    from vast_job_handover import reserve
+    from backend.vast.vast_job_handover import reserve
     from vast_pool import RentalCapacityUnavailable
     from vast_queue import single_job_worker_id
     from file_lock import advisory_file_lock
@@ -150,7 +150,7 @@ def test_native_successor_keeps_native_worker_and_own_convergence_policy(handove
     import json
     from pathlib import Path
     from api.vast import NativeRentalPreferences
-    from optimize_convergence import cloud_preferences
+    from backend.optimize.optimize_convergence import cloud_preferences
     from vast_integrity_fixtures import freeze_test_proof
     from vast_worker_profiles import worker_profile
     queue, identifier, source, target, original, calls, renewals = handover
@@ -203,7 +203,7 @@ def test_pending_handover_reserves_full_successor_credit_before_remote_confirmat
         seen.extend(row['budget_usd'] for row in rental_reservations(store) if row['id'] == worker_id)
         assert store.read(worker_id)['budget_usd'] == 5
 
-    monkeypatch.setattr('vast_guard_migration.upgrade_guard', confirm)
+    monkeypatch.setattr('backend.vast.vast_guard_migration.upgrade_guard', confirm)
     worker_step(queue, identifier)
     assert seen == [8]
     assert queue.store.read(identifier)['rental_segment']['budget_usd'] == 8
@@ -243,7 +243,7 @@ def test_previous_segment_costs_stay_frozen_after_a_third_job(handover, monkeypa
     queue.store.update(third['job_id'], approved_start=third, start_dispatch='waiting_capacity')
     # The fixture acknowledges only the first renewal; later calls retain their
     # own operation identity but still never touch a remote process.
-    monkeypatch.setattr('vast_guard_migration.upgrade_guard', lambda *args, **kwargs: None)
+    monkeypatch.setattr('backend.vast.vast_guard_migration.upgrade_guard', lambda *args, **kwargs: None)
     worker_step(queue, identifier)
     assert queue.store.read(identifier)['rental_segment']['id'] == third['id']
     assert queue.store.read(source['job_id'])['rental_allocation'] == first
@@ -263,14 +263,14 @@ def test_guard_timeout_retries_same_operation_without_dispatch_or_fresh_paid_sta
         seen.append(copy.deepcopy(renewal))
         raise VastError('Guard acknowledgement unavailable', 503)
 
-    monkeypatch.setattr('vast_guard_migration.upgrade_guard', timeout)
+    monkeypatch.setattr('backend.vast.vast_guard_migration.upgrade_guard', timeout)
     worker_step(queue, identifier)
     assert not queue.store.read(target['job_id']).get('lease_id')
     assert not queue.store.read(identifier).get('rental_segment')
     assert dispatch_authorized(queue, target)['execution_phase'] == 'waiting_handover'
     assert seen[0] == seen[1] and calls == []
     assert not queue.store.read(identifier, 'control.json')['cleanup']
-    monkeypatch.setattr('vast_guard_migration.upgrade_guard', lambda *args, **kwargs: None)
+    monkeypatch.setattr('backend.vast.vast_guard_migration.upgrade_guard', lambda *args, **kwargs: None)
     advance(CloudQueue(queue.store), identifier)
     assert worker_step(queue, identifier) == target['job_id']
     assert len(queue.workers()) == 1
@@ -296,7 +296,7 @@ def test_controls_during_remote_confirmation_prevent_successor_dispatch(handover
         else:
             queue.update(gpu_preferences=dict(queue.read()['gpu_preferences'], budget=6))
 
-    monkeypatch.setattr('vast_guard_migration.upgrade_guard', changed)
+    monkeypatch.setattr('backend.vast.vast_guard_migration.upgrade_guard', changed)
     worker_step(queue, identifier)
     assert not queue.store.read(target['job_id']).get('lease_id')
     assert not queue.store.read(identifier).get('rental_segment')
@@ -307,7 +307,7 @@ def test_controls_during_remote_confirmation_prevent_successor_dispatch(handover
 
 def test_two_workers_cannot_claim_same_queued_approval(handover):
     """Queue reservation serializes competing idle workers before any remote effect."""
-    from vast_job_handover import reserve
+    from backend.vast.vast_job_handover import reserve
     from file_lock import advisory_file_lock
     queue, identifier, _, target, original, _, _ = handover
     other = 'f'*32
@@ -333,7 +333,7 @@ def test_two_workers_cannot_claim_same_queued_approval(handover):
 
 def test_write_ahead_reservation_survives_missing_target_record_update(handover, monkeypatch):
     """The worker reservation alone excludes a fresh paid start after interruption."""
-    from vast_job_handover import reserve
+    from backend.vast.vast_job_handover import reserve
     from file_lock import advisory_file_lock
     queue, identifier, _, target, _, calls, renewals = handover
     queue.store.update(identifier, active_job=None)
@@ -363,7 +363,7 @@ def test_remote_acknowledgement_does_not_hold_queue_lock(handover, monkeypatch):
         thread.start()
         assert done.wait(2)
 
-    monkeypatch.setattr('vast_guard_migration.upgrade_guard', confirm)
+    monkeypatch.setattr('backend.vast.vast_guard_migration.upgrade_guard', confirm)
     try:
         worker_step(queue, identifier)
     finally:

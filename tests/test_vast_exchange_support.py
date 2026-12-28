@@ -9,12 +9,12 @@ from types import SimpleNamespace
 
 import pytest
 
-from vast_exchanges import CCXT_EXCHANGES, SUPPORTED_EXCHANGES, quote_currency
+from backend.vast.vast_exchanges import CCXT_EXCHANGES, SUPPORTED_EXCHANGES, quote_currency
 from vast_config_validation import validate_cloud_config
 from vast_direction_fixtures import complete_direction
-from vast_inception import required_markets, CACHE_FILES
-from vast_market_cache import fetch_markets, stage_public_markets
-from vast_provider import VastError
+from backend.vast.vast_inception import required_markets, CACHE_FILES
+from backend.vast.vast_market_cache import fetch_markets, stage_public_markets
+from backend.vast.vast_provider import VastError
 from setup.vast_gpu_benchmark.prepare import select_shards
 from setup.vast_gpu_benchmark.inception_cache import install
 from setup.vast_gpu_benchmark.cloud_worker import safe_path
@@ -68,7 +68,7 @@ def test_local_public_metadata_staging(tmp_path, monkeypatch, exchange):
         symbol: {'symbol': symbol, 'quote': quote, 'swap': True, 'linear': True},
         'BTC/USD': {'symbol': 'BTC/USD', 'quote': 'USD', 'swap': False, 'linear': False},
     }))
-    monkeypatch.setattr('vast_market_cache.MARKET_ROOT', root)
+    monkeypatch.setattr('backend.vast.vast_market_cache.MARKET_ROOT', root)
     snapshots = asyncio.run(fetch_markets([exchange]))
     assert list(snapshots[exchange]['markets']) == [symbol]
 

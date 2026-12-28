@@ -1,7 +1,7 @@
 """Bounded native editor tags retain meaningful, unique catalog names."""
 import pytest
 
-from pb9_gui_preferences import filter_preferences
+from backend.pb9.pb9_gui_preferences import filter_preferences
 
 
 @pytest.mark.parametrize('key', ['market_cap', 'vol_mcap'])

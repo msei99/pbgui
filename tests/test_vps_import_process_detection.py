@@ -2795,8 +2795,8 @@ def test_completed_linux_update_forces_one_fresh_package_cache_read() -> None:
 
 def test_linux_update_playbooks_refresh_package_cache_before_finishing() -> None:
     """Remote and local Linux updates materialize an authoritative package result."""
-    remote_playbook = Path("vps-update.yml").read_text(encoding="utf-8")
-    local_playbook = Path("master-update-linux.yml").read_text(encoding="utf-8")
+    remote_playbook = Path("playbooks", "vps-update.yml").read_text(encoding="utf-8")
+    local_playbook = Path("playbooks", "master-update-linux.yml").read_text(encoding="utf-8")
 
     assert "setup/refresh_package_status.py --pbgdir {{ (install_dir ~ '/pbgui') | quote }} --verify" in remote_playbook
     assert '"{{ pbgdir }}/setup/refresh_package_status.py"' in local_playbook
@@ -2805,7 +2805,7 @@ def test_linux_update_playbooks_refresh_package_cache_before_finishing() -> None
 @pytest.mark.parametrize("playbook", ["vps-update.yml", "master-update-linux.yml"])
 def test_linux_update_always_refreshes_system_indexes(playbook: str) -> None:
     """Every explicit Linux update refreshes system indexes before resolving the upgrade."""
-    plays = yaml.safe_load(Path(playbook).read_text(encoding="utf-8"))
+    plays = yaml.safe_load(Path("playbooks", playbook).read_text(encoding="utf-8"))
     upgrades = [
         task["apt"]
         for play in plays
@@ -2820,7 +2820,7 @@ def test_linux_update_always_refreshes_system_indexes(playbook: str) -> None:
 
 def test_remote_linux_update_waits_for_other_apt_owners() -> None:
     """Remote apt tasks tolerate unattended-upgrades lock contention."""
-    remote_playbook = Path("vps-update.yml").read_text(encoding="utf-8")
+    remote_playbook = Path("playbooks", "vps-update.yml").read_text(encoding="utf-8")
 
     assert remote_playbook.count("lock_timeout: 300") == 2
 
@@ -2828,7 +2828,7 @@ def test_remote_linux_update_waits_for_other_apt_owners() -> None:
 def test_remote_linux_update_refreshes_package_cache_after_optional_reboot() -> None:
     """The final VPS cache must describe the post-reboot system state."""
 
-    remote_playbook = Path("vps-update.yml").read_text(encoding="utf-8")
+    remote_playbook = Path("playbooks", "vps-update.yml").read_text(encoding="utf-8")
 
     assert remote_playbook.index("- name: Reboot if required") < remote_playbook.index(
         "- name: refresh monitor package status after Linux update and optional reboot"
@@ -3216,7 +3216,7 @@ def test_monitor_host_meta_collects_systemd_migration_status() -> None:
 
 def test_systemd_migration_playbook_uses_credential_capability() -> None:
     """Migration enables PBCoinData only from explicit credential capability."""
-    playbook = Path("vps-migrate-systemd.yml").read_text(encoding="utf-8")
+    playbook = Path("playbooks", "vps-migrate-systemd.yml").read_text(encoding="utf-8")
 
     assert "pbgui_credential_capability_known" in playbook
     assert "credential_active | default(false)" in playbook
@@ -3233,7 +3233,7 @@ def test_systemd_migration_playbook_uses_credential_capability() -> None:
 @pytest.mark.parametrize("playbook_path", ["vps-update-pbgui.yml", "vps-update-pb.yml"])
 def test_pbgui_code_update_playbooks_sync_systemd_units(playbook_path: str) -> None:
     """PBGui updates unconditionally reconcile systemd units idempotently."""
-    playbook = Path(playbook_path).read_text(encoding="utf-8")
+    playbook = Path("playbooks", playbook_path).read_text(encoding="utf-8")
     tasks = playbook.split("  handlers:", 1)[0]
     reconcile_block = tasks.split("- name: Reconcile PBGui systemd user services", 1)[1].split("\n    - name:", 1)[0]
     systemd_setup_block = playbook.split("register: systemd_setup_result", 1)[1].split("listen: \"restart pbgui\"", 1)[0]
@@ -3269,7 +3269,7 @@ def test_pbgui_code_update_playbooks_sync_systemd_units(playbook_path: str) -> N
 
 def test_pbgui_branch_switch_playbook_retains_required_unit_probe() -> None:
     """The VPS branch switch keeps its valid pre-handler systemd repair probe."""
-    playbook = Path("vps-switch-pbgui-branch.yml").read_text(encoding="utf-8")
+    playbook = Path("playbooks", "vps-switch-pbgui-branch.yml").read_text(encoding="utf-8")
     systemd_setup_block = playbook.split("register: systemd_setup_result", 1)[1].split("listen: \"restart pbgui\"", 1)[0]
 
     assert "Check required PBGui systemd units" in playbook
@@ -3294,7 +3294,7 @@ def test_pbgui_update_playbooks_fetch_current_branch_explicitly(
 ) -> None:
     """PBGui updates must not depend on a repository's persisted fetch refspec."""
 
-    playbook = Path(playbook_path).read_text(encoding="utf-8")
+    playbook = Path("playbooks", playbook_path).read_text(encoding="utf-8")
 
     expected = f'refs/heads/{{{{ {branch_variable} }}}}:refs/remotes/origin/{{{{ {branch_variable} }}}}'
     assert expected in playbook
@@ -3312,7 +3312,7 @@ def test_regular_updates_reconcile_requirements_before_restart_handlers(
 ) -> None:
     """A normal update repairs dependency drift before any service restart can run."""
 
-    playbook = Path(playbook_path).read_text(encoding="utf-8")
+    playbook = Path("playbooks", playbook_path).read_text(encoding="utf-8")
     tasks, handlers = playbook.split("  handlers:", 1)
 
     assert "Reconcile pbgui requirements" in tasks
@@ -3378,7 +3378,7 @@ def test_host_meta_migration_status_requires_monitor_agent_unit() -> None:
 @pytest.mark.parametrize("playbook_path", ["master-update-pbgui.yml", "master-update-pb.yml"])
 def test_master_update_playbooks_repair_required_systemd_units(playbook_path: str) -> None:
     """Master updates reconcile unit files without overriding operator service state."""
-    playbook = Path(playbook_path).read_text(encoding="utf-8")
+    playbook = Path("playbooks", playbook_path).read_text(encoding="utf-8")
     tasks = playbook.split("  handlers:", 1)[0]
     reconcile_block = tasks.split("- name: Reconcile PBGui systemd user services", 1)[1].split("\n    - name:", 1)[0]
     systemd_setup_block = playbook.split("register: systemd_setup_result", 1)[1].split("listen: \"restart pbgui\"", 1)[0]
@@ -3411,7 +3411,7 @@ def test_master_update_playbooks_repair_required_systemd_units(playbook_path: st
 def test_combined_master_update_defers_api_restart_until_after_pb7_handlers() -> None:
     """The API restart cannot terminate ansible-runner while PB7 rebuild handlers are active."""
 
-    playbook = Path("master-update-pb.yml").read_text(encoding="utf-8")
+    playbook = Path("playbooks", "master-update-pb.yml").read_text(encoding="utf-8")
     handlers = yaml.safe_load(playbook)[0]["handlers"]
     api_name = "Restart PBApiServer after PB7 handlers complete"
     api_index = next(index for index, handler in enumerate(handlers) if handler.get("name") == api_name)
@@ -3427,7 +3427,7 @@ def test_combined_master_update_defers_api_restart_until_after_pb7_handlers() ->
 
 def test_master_branch_switch_playbook_retains_required_unit_probe() -> None:
     """The master branch switch keeps its valid unit-state repair probe."""
-    playbook = Path("master-switch-pbgui-branch.yml").read_text(encoding="utf-8")
+    playbook = Path("playbooks", "master-switch-pbgui-branch.yml").read_text(encoding="utf-8")
     systemd_setup_block = playbook.split("register: systemd_setup_result", 1)[1].split("listen: \"restart pbgui\"", 1)[0]
 
     assert "Check required PBGui systemd units" in playbook
@@ -3454,7 +3454,7 @@ def test_master_branch_switch_playbook_retains_required_unit_probe() -> None:
 def test_monitor_handoff_stops_legacy_api_before_starting_daemon(playbook_path: str) -> None:
     """Update and branch handlers cannot overlap old API-owned and daemon monitors."""
 
-    playbook = Path(playbook_path).read_text(encoding="utf-8")
+    playbook = Path("playbooks", playbook_path).read_text(encoding="utf-8")
     handler_marker = "Restart PBApiServer" if playbook_path.startswith("master-") else "Restart remote master PBApiServer"
     handler = playbook.split(f"- name: {handler_marker}", 1)[1]
 
@@ -3643,7 +3643,7 @@ def test_service_control_restarts_only_active_pbdata(
 def test_master_update_playbooks_restart_active_pbdata(playbook_path: str) -> None:
     """Master PBGui updates refresh active PBRun and PBData before the API handoff."""
 
-    playbook = Path(playbook_path).read_text(encoding="utf-8")
+    playbook = Path("playbooks", playbook_path).read_text(encoding="utf-8")
     restart_index = playbook.index("restart PBCluster PBRun PBData PBCoinData PBMonitorAgent")
     api_restart_index = playbook.index("systemctl --user start pbgui-api.service")
 
@@ -4441,9 +4441,9 @@ def test_migration_reinterprets_existing_agent_evidence_without_autostart_requir
 @pytest.mark.parametrize("playbook_path", ["vps-update-pbgui.yml", "vps-switch-pbgui-branch.yml", "vps-update-pb.yml"])
 def test_remote_pbgui_updates_restart_active_pbdata_without_changing_autostart(playbook_path):
     """Remote updates refresh existing PBData while keeping its optional state."""
-    source = Path(playbook_path).read_text(encoding="utf-8")
+    source = Path("playbooks", playbook_path).read_text(encoding="utf-8")
     handlers = source.split("  handlers:", 1)[1]
     assert "--no-disable-pbdata" in handlers
-    restart = next(line for line in handlers.splitlines() if "script: setup/vps_service_control.sh restart PBCluster" in line)
+    restart = next(line for line in handlers.splitlines() if "script: ../setup/vps_service_control.sh restart PBCluster" in line)
     assert " PBData " in restart
     assert "pbdata" not in next(line for line in source.splitlines() if "pbgui_enabled_services:" in line)

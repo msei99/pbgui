@@ -98,7 +98,7 @@ def test_native_profiles_bind_cpu_preparation_allocation():
 
 def test_native_override_and_fallback_use_native_sizes(tmp_path):
     """PB9 can apply its measured small widths without relaxing PB8 overrides."""
-    from vast_gpu_tuning import _validated_rental_gpu_profile, rental_card_profile
+    from backend.vast.vast_gpu_tuning import _validated_rental_gpu_profile, rental_card_profile
     values = {'population_size': 128, 'batch_size': 128, 'max_dispatch_candidate_bars': 500000000}
     assert _validated_rental_gpu_profile(values, runtime='pb9') == values
     with pytest.raises(ValueError):
@@ -275,7 +275,7 @@ def test_persisted_native_plan_is_checked_before_credentials(tmp_path, monkeypat
     import vast_calibration
     import vast_jobs
     from vast_jobs import JobStore, write_json
-    from vast_provider import VastError
+    from backend.vast.vast_provider import VastError
     from vast_worker_profiles import worker_profile
     profile = worker_profile('pb9')
     monkeypatch.setattr(vast_calibration, 'PIPELINE_CALIBRATION_IMAGES', {profile.image})

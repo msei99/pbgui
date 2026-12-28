@@ -8,7 +8,7 @@ from fastapi.routing import APIRoute
 from api.auth import SessionToken,require_auth
 from api import vast as shared
 from vast_jobs import JobStore,job_id
-from vast_provider import VastError
+from backend.vast.vast_provider import VastError
 from vast_worker_profiles import worker_profile
 
 SERVICE='Vast'
@@ -66,7 +66,7 @@ def performance_history(response:Response,limit:int=Query(default=100,ge=1,le=20
         fingerprint:str|None=Query(default=None,pattern=r'^[a-f0-9]{64}$'),
         session:SessionToken=Depends(require_auth)):
     """Page retained native measurements independently of surviving cloud job records."""
-    from vast_performance import PerformanceHistory
+    from backend.vast.vast_performance import PerformanceHistory
     response.headers['Cache-Control']='no-store'
     return PerformanceHistory(JobStore().root).list_runs(limit,offset,fingerprint,runtime='pb9')
 
@@ -129,7 +129,7 @@ def _native_endpoint(route):
         for identity in identities:
             try:
                 if route.path in {'/performance/compare','/performance/export'}:
-                    from vast_performance import PerformanceHistory
+                    from backend.vast.vast_performance import PerformanceHistory
                     row=PerformanceHistory(JobStore().root).get(job_id(identity)) or {}
                     owner=(row.get('workload') or {}).get('runtime','pb8')
                 else:owner=JobStore().read(job_id(identity)).get('runtime','pb8')

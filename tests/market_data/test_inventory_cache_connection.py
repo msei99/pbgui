@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-import inventory_cache
+from backend.services import inventory_cache
 
 
 class _TrackingConnection(sqlite3.Connection):

@@ -7,10 +7,10 @@ from test_vast_approved_queue import approved_queue
 from test_vast_pool import add_row
 from vast_integrity_fixtures import freeze_test_proof
 from vast_jobs import write_json, digest
-from vast_offline import observation, handle_outage, rental_policy, remaining, resume_pending, prepare_restart
-from vast_provider import VastError
+from backend.vast.vast_offline import observation, handle_outage, rental_policy, remaining, resume_pending, prepare_restart
+from backend.vast.vast_provider import VastError
 from vast_queue import blocked_machine_ids, worker_step
-from vast_single_job import execution_status, resume_authorized
+from backend.vast.vast_single_job import execution_status, resume_authorized
 
 
 @pytest.fixture
@@ -38,7 +38,7 @@ def outage(approved_queue, monkeypatch):
     freeze_test_proof(store, active)
     store.update(active, lease_id=lease, status='running', config_name='synthetic', use_adg=False,
                  iterations=1000, input_progress={'stage':'complete'}, result_partial=True)
-    monkeypatch.setattr('vast_billing.instance_charges', lambda *_: dict(instance_id=12, amount_usd=1.25,reported_at=now))
+    monkeypatch.setattr('backend.vast.vast_billing.instance_charges', lambda *_: dict(instance_id=12, amount_usd=1.25,reported_at=now))
     return queue, worker, calls
 
 
@@ -88,7 +88,7 @@ def test_restart_after_verified_absence_only(outage, job_price):
     queue, worker, calls = outage
     store, lease = queue.store, worker['id']
     if job_price:
-        from optimize_convergence import DEFAULTS
+        from backend.optimize.optimize_convergence import DEFAULTS
         settings = queue.read()['gpu_preferences']
         previous = dict(id='b' * 32, job_id=worker['active_job'], hours=settings['hours'], budget=5,
                         settings={**settings, 'max_price': job_price}, convergence=dict(DEFAULTS),
@@ -162,7 +162,7 @@ def test_native_restart_seeds_only_local_partial(outage, monkeypatch, with_seeds
     write_json(base/'intent.json',intent)
     if not with_seeds:
         from vast_ohlcv_integrity import require_manifest_proof
-        monkeypatch.setattr('vast_offline._write_input_archive',
+        monkeypatch.setattr('backend.vast.vast_offline._write_input_archive',
                             lambda *a, **kw: pytest.fail('Repacked unchanged input'))
         child = prepare_restart(store, source, worker['id'])
         folder = store.directory(child['id'])
@@ -206,7 +206,7 @@ def test_approval_rechecked_after_cleanup(outage, monkeypatch, case):
     if case == 'pause':
         queue.update(paused=True)
     elif case == 'billing':
-        monkeypatch.setattr('vast_billing.instance_charges', lambda *_: None)
+        monkeypatch.setattr('backend.vast.vast_billing.instance_charges', lambda *_: None)
     elif case == 'account':
         write_json(store.directory(lease)/'intent.json', dict(credential_generation=2))
     elif case == 'cancel':
@@ -223,7 +223,7 @@ def test_approval_rechecked_after_cleanup(outage, monkeypatch, case):
     ((500000, 13000, 13000), True), ((0, 0), True)])
 def test_slow_payload_windows(rates, expected):
     """Require consecutive slow windows after the first payload instead of a lifetime average."""
-    from vast_rsync import UploadWatch
+    from backend.vast.vast_rsync import UploadWatch
     watch = UploadWatch()
     total = 1139837815
     for second in range(200):
@@ -242,7 +242,7 @@ def test_slow_payload_windows(rates, expected):
 @pytest.mark.parametrize('case', ['small', 'quick', 'reset', 'gap', 'finished'])
 def test_upload_watch_rejects_false_positives(case):
     """A short remaining transfer, reset or interrupted observation cannot evict the GPU."""
-    from vast_rsync import UploadWatch
+    from backend.vast.vast_rsync import UploadWatch
     watch = UploadWatch()
     total = {'small':10_000_000, 'quick':30_000_000}.get(case, 10**9)
     for second in range(121):
@@ -260,7 +260,7 @@ def test_upload_watch_rejects_false_positives(case):
 def test_slow_upload_ownership(outage, case):
     """Only a fresh first upload can spend the original one-replacement allowance."""
     from types import SimpleNamespace
-    from vast_offline import handle_slow_upload
+    from backend.vast.vast_offline import handle_slow_upload
     queue, worker, calls = outage
     store, lease, active = queue.store, worker['id'], worker['active_job']
     connection = SimpleNamespace(store=store, lease_id=lease, identifier=active)

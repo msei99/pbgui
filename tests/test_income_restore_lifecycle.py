@@ -19,7 +19,7 @@ from fastapi.testclient import TestClient
 import Database as database_mod
 import PBApiServer
 import pbgui_purefunc
-import sqlite_backup
+from backend.core import sqlite_backup
 import db_maintenance
 from api import cluster, coin_data, dashboard, db_tools, pareto_explorer, vps_manager
 from database_lock import DatabaseBusyError, acquire_database_lock

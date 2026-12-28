@@ -10,8 +10,8 @@ import pytest
 
 from ai_capabilities import AICapabilityService
 from ai_chat import AIChatError, AIChatService, owner_key
-from ai_jev import JEV_MODEL, OpenRouterDecisionError, decide_user_jev_request, prepare_user_jev_payload
-from ai_openrouter import OpenRouterJevTransport
+from backend.ai.ai_jev import JEV_MODEL, OpenRouterDecisionError, decide_user_jev_request, prepare_user_jev_payload
+from backend.ai.ai_openrouter import OpenRouterJevTransport
 
 
 class _ReadCapabilities:

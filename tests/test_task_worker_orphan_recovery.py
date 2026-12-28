@@ -8,7 +8,7 @@ from unittest.mock import Mock
 
 import pytest
 
-import task_queue
+from backend.services import task_queue
 import task_worker as worker
 
 

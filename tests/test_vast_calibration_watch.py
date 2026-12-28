@@ -7,12 +7,12 @@ import time
 
 import pytest
 
-import vast_calibration_watch as watching
+from backend.vast import vast_calibration_watch as watching
 from vast_jobs import JobStore, write_json
 from secure_files import ensure_private_directory
 from vast_direction_fixtures import direction_config
 from vast_integrity_fixtures import freeze_test_proof
-from vast_provider import VastError
+from backend.vast.vast_provider import VastError
 from vast_queue import CloudQueue
 
 
@@ -115,7 +115,7 @@ def test_watch_retries_only_after_verified_noncreation(armed, monkeypatch):
     monkeypatch.setattr(watching, 'search_host_offers', lambda *args, **kwargs: offers)
     monkeypatch.setattr(watching, 'VastClient', lambda key: SimpleNamespace(
         offers=lambda **kwargs: offers))
-    monkeypatch.setattr('vast_credentials.VastCredentialStore', lambda root: SimpleNamespace(
+    monkeypatch.setattr('backend.vast.vast_credentials.VastCredentialStore', lambda root: SimpleNamespace(
         metadata=lambda: {'generation': 1}))
 
     def start(identifier, offer, hours, budget):
@@ -152,7 +152,7 @@ def test_watch_survives_supervisor_start_error_with_pending_create(armed, monkey
     """A local start exception cannot discard consent before Vast resolves PUT."""
     queue, watch = armed
     monkeypatch.setattr(watching, 'search_host_offers', lambda *args, **kwargs: [compatible_offer()])
-    monkeypatch.setattr('vast_credentials.VastCredentialStore', lambda root: SimpleNamespace(
+    monkeypatch.setattr('backend.vast.vast_credentials.VastCredentialStore', lambda root: SimpleNamespace(
         metadata=lambda: {'generation': 1}))
 
     def interrupted_start(identifier, offer, hours, budget):

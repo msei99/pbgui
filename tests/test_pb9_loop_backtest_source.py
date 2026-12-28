@@ -4,9 +4,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from pb8_loop_backend import LoopBackend
-from pb8_loop_store import LoopStore
-from pb9_loop_backtest import NativeBacktestLoopAPI
+from backend.loops.pb8_loop_backend import LoopBackend
+from backend.loops.pb8_loop_store import LoopStore
+from backend.loops.pb9_loop_backtest import NativeBacktestLoopAPI
 
 
 @pytest.fixture

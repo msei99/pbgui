@@ -7,10 +7,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from pb8_loop_ai_policy import DecisionLedger, ModelProfiles, check_context
-from pb8_loop_dialog import OpenCodeDialog, read_sse
-from pb8_loop_evidence import EvidenceStore, EvidenceSession, LoopAIPause, encode, tokens
-from pb8_loop_archive import archive_budget, thin_with_extremes, select_sources
+from backend.loops.pb8_loop_ai_policy import DecisionLedger, ModelProfiles, check_context
+from backend.loops.pb8_loop_dialog import OpenCodeDialog, read_sse
+from backend.loops.pb8_loop_evidence import EvidenceStore, EvidenceSession, LoopAIPause, encode, tokens
+from backend.loops.pb8_loop_archive import archive_budget, thin_with_extremes, select_sources
 from tests.test_pb8_loop_optimizer import OWNER, RULE, record
 
 
@@ -32,8 +32,8 @@ def frozen(record, required=None):
 @pytest.mark.parametrize('needs_evidence', [False, True])
 def test_requested_stream_can_return_complete_json_without_second_request(record, protocol, needs_evidence):
     """Use an ordinary JSON reply when a provider ignores streaming, without probes."""
-    from pb8_loop_ai import LoopAI
-    from pb8_loop_ai_v2 import _ACTIVE, provider_request
+    from backend.loops.pb8_loop_ai import LoopAI
+    from backend.loops.pb8_loop_ai_v2 import _ACTIVE, provider_request
 
     store, row = record
     row['settings'].update(provider='opencode-go', effort='', service_tier='')
@@ -148,7 +148,7 @@ def test_complete_tool_dialog_preserves_ids_reasoning_and_usage(record, protocol
     state = ledger.state()
     assert len(state['calls']) == 2 and state['tokens'] == 340
     assert all(call['usage_confirmed'] for call in state['calls'])
-    from pb8_loop_evidence import sha
+    from backend.loops.pb8_loop_evidence import sha
     assert [call['request_sha256'] for call in state['calls']] == [sha(body) for body in calls]
 
 
@@ -302,7 +302,7 @@ def test_codex_thread_compaction_requires_complete_native_tool_recovery(record,t
 def test_recovery_resume_validates_actual_new_provider_payload_before_unpausing(record,monkeypatch):
     """The same overflowing request stays paused; no provider or rental action occurs."""
     from api import loop_optimizer_v8 as api
-    from pb8_loop_controller import LoopController
+    from backend.loops.pb8_loop_controller import LoopController
     from tests.test_pb8_loop_optimizer import FakeBackend
     store,row = record
     evidence = EvidenceStore(store)
@@ -325,7 +325,7 @@ def test_recovery_resume_validates_actual_new_provider_payload_before_unpausing(
 def test_evicted_knowledge_id_never_overwrites_immutable_original(record):
     """Retrying an old ID after index eviction must preserve the original file bytes."""
     from secure_files import atomic_write_private_text
-    from pb8_loop_store import digest
+    from backend.loops.pb8_loop_store import digest
     store,row = record
     store.remember(row,'old-original',{'knowledge':'original'})
     path = store.owner_dir(OWNER)/'evidence'/(digest('old-original')+'.json')
@@ -349,7 +349,7 @@ def test_context_telemetry_is_automatic_owner_bound_cache(record):
 @pytest.mark.parametrize('wire',[b'data: []\n\n',b'data: {broken}\n\n',b'data: \xff\n\n'])
 def test_malformed_streams_are_incomplete_transport_not_partial_winners(wire):
     """Malformed Unicode/JSON cannot escape to tool execution or commit."""
-    from pb8_loop_dialog import IncompleteResponse
+    from backend.loops.pb8_loop_dialog import IncompleteResponse
     class Reader:
         """Deliver one bounded malformed response."""
         async def readany(self):
@@ -373,8 +373,8 @@ def test_tool_allowance_survives_logical_decision_reconstruction(record):
 
 def test_evidence_charges_do_not_hydrate_or_rewrite_unrelated_archives(record, monkeypatch):
     """Small durable quota transactions retain exact history and survive a fresh store."""
-    from pb8_loop_storage import LoopArchive
-    from pb8_loop_store import LoopStore
+    from backend.loops.pb8_loop_storage import LoopArchive
+    from backend.loops.pb8_loop_store import LoopStore
     store, row = record
     ledger = DecisionLedger(store, row, 'evaluate', 'frozen', {})
     row = store.update(OWNER, row['id'], lambda value: value.update(history=[{'large': 'x' * 100000}]))
@@ -462,7 +462,7 @@ def test_json_reader_supports_models_without_native_tools(record, protocol):
 @pytest.mark.parametrize('unavailable', ['streaming', 'tools'])
 def test_normal_request_negotiates_unsupported_transport_without_probe(record, unavailable):
     """A specific provider rejection adjusts the actual decision rather than blocking its model."""
-    from pb8_loop_dialog import StreamingUnavailable,NativeToolsUnavailable
+    from backend.loops.pb8_loop_dialog import StreamingUnavailable,NativeToolsUnavailable
     store,row=record
     row=store.update(OWNER,row['id'],lambda current:current['settings'].update(provider='opencode-go'))
     session=frozen((store,row))
@@ -497,7 +497,7 @@ def test_normal_transport_observations_are_optional_automatic_cache(record):
 
 def test_transport_hints_expire_without_context_updates_extending_them(record, monkeypatch):
     """A stale fallback is retried normally; context telemetry never renews it."""
-    import pb8_loop_ai_policy as policy
+    from backend.loops import pb8_loop_ai_policy as policy
     store, row = record
     settings = {**row['settings'], 'provider': 'opencode-go', 'profile_owner': OWNER}
     metadata = {'context': 256000, 'protocol': 'chat', 'loop_tool_support': True}
@@ -521,7 +521,7 @@ def test_transport_hints_expire_without_context_updates_extending_them(record, m
 @pytest.mark.parametrize('timestamp', [None, 0, 'yesterday', 100001.0])
 def test_transport_hints_without_valid_observation_time_are_ignored(record, monkeypatch, timestamp):
     """Legacy or invalid hints cannot permanently disable preferred transport."""
-    import pb8_loop_ai_policy as policy
+    from backend.loops import pb8_loop_ai_policy as policy
     store, row = record
     settings = {**row['settings'], 'provider': 'opencode-go', 'profile_owner': OWNER}
     metadata = {'context': 256000, 'protocol': 'chat', 'loop_tool_support': True}
@@ -536,7 +536,7 @@ def test_transport_hints_without_valid_observation_time_are_ignored(record, monk
 @pytest.mark.parametrize('protocol', ['chat', 'responses', 'messages'])
 def test_json_transport_switch_preserves_fresh_contract_recovery(record, protocol):
     """Negotiation does not consume the fresh dialog needed after bad decisions."""
-    from pb8_loop_dialog import NativeToolsUnavailable
+    from backend.loops.pb8_loop_dialog import NativeToolsUnavailable
     store, row = record
     row = store.update(OWNER, row['id'], lambda current: current['settings'].update(provider='opencode-go'))
     session = frozen((store, row))
@@ -574,7 +574,7 @@ def test_json_transport_switch_preserves_fresh_contract_recovery(record, protoco
 
 def test_transport_negotiation_after_retries_does_not_consume_recovery(record):
     """A late native rejection still leaves both dialogs and charges every call."""
-    from pb8_loop_dialog import NativeToolsUnavailable
+    from backend.loops.pb8_loop_dialog import NativeToolsUnavailable
     store, row = record
     row = store.update(OWNER, row['id'], lambda current: current['settings'].update(provider='opencode-go'))
     session = frozen((store, row))

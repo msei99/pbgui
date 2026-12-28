@@ -11,7 +11,7 @@ import sys
 
 import pytest
 
-from monitor_log_cache import LogHistoryCache
+from backend.services.monitor_log_cache import LogHistoryCache
 
 
 HOUR = int(datetime(2026, 10, 15, 20, tzinfo=timezone.utc).timestamp()) // 3600
@@ -75,7 +75,7 @@ def test_append_reads_only_new_lines_and_bounded_guards(cache, tmp_path, monkeyp
     _collect(cache, [native])
     with native.open("a") as handle:
         handle.write(FILL + ERROR)
-    import monitor_log_cache as module
+    from backend.services import monitor_log_cache as module
     original = module._timestamp
     calls = []
 
@@ -240,7 +240,7 @@ def test_independent_processes_share_the_transaction_lock(cache, tmp_path):
     source = """
 import json, sys
 from pathlib import Path
-from monitor_log_cache import LogHistoryCache
+from backend.services.monitor_log_cache import LogHistoryCache
 cache = LogHistoryCache(Path(sys.argv[1]), [Path(sys.argv[2])])
 print(json.dumps(cache.collect('8:bot', [sys.argv[3]], [], int(sys.argv[4])-671, int(sys.argv[4]))))
 """

@@ -11,8 +11,8 @@ import uuid
 
 import pytest
 
-import queue_file_events as events
-import queue_scan_index as scan
+from backend.services import queue_file_events as events
+from backend.services import queue_scan_index as scan
 
 pytestmark = pytest.mark.skipif(not sys.platform.startswith('linux'), reason='Linux inotify')
 

@@ -7,7 +7,7 @@ import stat
 
 import pytest
 
-import hyperliquid_nonce as nonces
+from backend.market import hyperliquid_nonce as nonces
 
 
 SIGNER = "0x" + "a" * 40

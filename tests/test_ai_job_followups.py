@@ -21,9 +21,14 @@ def baseline():
                 status='executed', job_id=str(uuid4()), proposal_id=KEY)
 
 
-def test_approval_waits_without_model(monkeypatch):
+@pytest.mark.parametrize('rotation', [False, True])
+def test_approval_waits_without_model(monkeypatch, rotation):
     """Do not start a model polling loop on baseline approval."""
     receipt = baseline()
+    if rotation:
+        from ai_pb9_holdouts import KIND, _input_id
+        receipt = dict(action='run_vast_optimizer', kind=KIND, version='v9', status='executed',
+                       job_ids=[_input_id(KEY, i) for i in range(5)], proposal_id=KEY)
     chat = AsyncMock()
     monkeypatch.setattr(ai, 'get_ai_chat_service', lambda: chat)
     monkeypatch.setattr(ai, 'get_ai_capability_service',
@@ -31,7 +36,8 @@ def test_approval_waits_without_model(monkeypatch):
     response = asyncio.run(ai.approve_proposal(KEY, ai.ProposalDecisionRequest(
         payload_digest='sha256:' + 'b' * 64, conversation_id='c' * 32), SimpleNamespace(user_id='owner')))
     assert b'watching' in response.body
-    assert chat.watch_jobs.await_args.args[-1]['ids'] == [receipt['job_id']]
+    expected = receipt['job_ids'] if rotation else [receipt['job_id']]
+    assert chat.watch_jobs.await_args.args[-1]['ids'] == expected
     chat.start_turn.assert_not_awaited()
 
 

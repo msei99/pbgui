@@ -29,8 +29,8 @@ import pytest
 from datetime import date
 from pathlib import Path
 
-from hyperliquid_aws import _normalize_archive_coin, build_hyperliquid_l2book_s3_objects
-from market_data import normalize_market_data_coin_dir
+from backend.market.hyperliquid_aws import _normalize_archive_coin, build_hyperliquid_l2book_s3_objects
+from backend.market.market_data import normalize_market_data_coin_dir
 
 
 # ============================================================================

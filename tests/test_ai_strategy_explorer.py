@@ -4,7 +4,7 @@ import asyncio
 
 import pytest
 
-import ai_strategy_explorer as explorer
+from backend.ai import ai_strategy_explorer as explorer
 from ai_capabilities import AICapabilityError, AICapabilityService
 from ai_chat import AIChatError, AIChatService
 

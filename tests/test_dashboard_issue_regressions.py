@@ -12,7 +12,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
 import pbgui_purefunc
-import sqlite_backup
+from backend.core import sqlite_backup
 from api import dashboard, dashboards
 from database_lock import DatabaseBusyError, acquire_database_lock
 from master_update_lock import MasterUpdateBusyError, acquire_master_update_lock

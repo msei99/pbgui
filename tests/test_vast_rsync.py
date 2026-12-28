@@ -10,8 +10,8 @@ from types import SimpleNamespace
 
 import pytest
 
-import vast_rsync
-from vast_provider import VastError
+from backend.vast import vast_rsync
+from backend.vast.vast_provider import VastError
 
 
 @pytest.fixture
@@ -70,7 +70,7 @@ def test_archive_hash_obeys_upload_deadline_before_ssh(transfer, monkeypatch):
         clock[0] += 11
         check()
         pytest.fail('An expired archive hash reached the transport')
-    monkeypatch.setattr('vast_transfer.checked_digest', expired_hash)
+    monkeypatch.setattr('backend.vast.vast_transfer.checked_digest', expired_hash)
     connection.command = lambda *args, **kwargs: commands.append(args)
     with pytest.raises(VastError, match='deadline'):
         vast_rsync.upload(connection, source, timeout=10)
@@ -194,7 +194,7 @@ def test_slow_transfer_reaps_sender_before_publication(transfer, monkeypatch):
 
     monkeypatch.setattr(vast_rsync.UploadWatch, 'sample',
                         lambda self, now, count, total: (13000, 120) if count else None)
-    monkeypatch.setattr('vast_offline.handle_slow_upload', accept)
+    monkeypatch.setattr('backend.vast.vast_offline.handle_slow_upload', accept)
     with pytest.raises(VastError, match='Sustained slow upload'):
         vast_rsync.upload(connection, source, timeout=20)
     assert observed == [(13000, 120)]

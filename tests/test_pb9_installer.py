@@ -64,12 +64,12 @@ def test_official_guard_fetches_generation_branch(tmp_path, monkeypatch, scope, 
     before = (git('-C', checkout, 'rev-parse', 'HEAD'), git('-C', checkout, 'status', '--porcelain'))
 
     project = Path(__file__).resolve().parents[1]
-    play = yaml.safe_load((project/f'{scope}-update-pb8.yml').read_text())[0]
+    play = yaml.safe_load((project/"playbooks" / f'{scope}-update-pb8.yml').read_text())[0]
     render = Environment(undefined=StrictUndefined)
     context = {'pb8dir': str(checkout), 'pbgdir': str(project),
                'pb8_guard_script': str(project/'pb7_guard.py'), 'pbgui_python': sys.executable}
     if product == 'pb9':
-        wrapper = yaml.safe_load((project/f'{scope}-update-pb9.yml').read_text())[0]
+        wrapper = yaml.safe_load((project/"playbooks" / f'{scope}-update-pb9.yml').read_text())[0]
         context.update(wrapper['vars'])
     for key in ('passivbot_product', 'passivbot_major', 'passivbot_default_branch'):
         context[key] = render.from_string(play['vars'][key]).render(context)
@@ -284,10 +284,10 @@ def test_pb9_remote_preflight_shares_role_and_capacity_rules(fresh,role,disk,all
 @pytest.mark.parametrize('scope',['master','vps'])
 def test_pb9_playbooks_are_thin_profiles_of_verified_pb8_installer(scope):
     """All installation and validation ordering remains in the existing shared playbooks."""
-    wrapper=yaml.safe_load(Path(f'{scope}-update-pb9.yml').read_text())[0]
+    wrapper=yaml.safe_load(Path("playbooks", f'{scope}-update-pb9.yml').read_text())[0]
     assert wrapper['import_playbook']==f'{scope}-update-pb8.yml'
     assert wrapper['vars']['runtime_product']=='pb9'
-    shared=Path(f'{scope}-update-pb8.yml').read_text()
+    shared=Path("playbooks", f'{scope}-update-pb8.yml').read_text()
     assert "'master' if passivbot_product == 'pb9' else 'v8'" in shared
     assert 'pb9-runtime-invalid' in shared
     assert shared.index('Prepare central') < shared.index('Mark {{ passivbot_label }} runtime unavailable')

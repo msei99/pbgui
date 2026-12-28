@@ -27,7 +27,7 @@ native9 = ContextVar("strategy_explorer_native9", default=False)
 def _native9_command(request: dict) -> tuple[list[str], str, dict]:
     """Bind an isolated worker to the inspected PB9 slot under the master runtime lease."""
     from api.v9_instances import _paths
-    from pb9_runtime import inspect_pb9_runtime
+    from backend.pb9.pb9_runtime import inspect_pb9_runtime
     from pb9_backtest_runtime import launch_environment, require_runtime_available
 
     paths = _paths()

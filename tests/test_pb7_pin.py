@@ -259,7 +259,7 @@ def test_stop_passivbot_processes_matches_symlinked_runtime_paths(tmp_path: Path
 @pytest.mark.parametrize("playbook_path", UPDATE_PLAYBOOKS)
 def test_pb7_update_playbooks_preflight_and_use_exact_pin(playbook_path: str) -> None:
     """Every PB7 updater verifies v7 before checking out the shared pin."""
-    source = Path(playbook_path).read_text(encoding="utf-8")
+    source = Path("playbooks", playbook_path).read_text(encoding="utf-8")
     if playbook_path == "master-update-pbonly.yml":
         assert "import_playbook: master-update-pb7.yml" in source
         return
@@ -269,7 +269,7 @@ def test_pb7_update_playbooks_preflight_and_use_exact_pin(playbook_path: str) ->
         assert "maturin" not in source
         return
 
-    assert "lookup('file', playbook_dir + '/pb7_ref.txt')" in source
+    assert "lookup('file', playbook_dir + '/../pb7_ref.txt')" in source
     assert "pb7_guard.py" in source
     assert "--ref" in source
     assert "--expected-major" in source
@@ -285,7 +285,7 @@ def test_pb7_update_playbooks_preflight_and_use_exact_pin(playbook_path: str) ->
 @pytest.mark.parametrize("playbook_path", SWITCH_PLAYBOOKS)
 def test_pb7_branch_switches_guard_target_before_checkout(playbook_path: str) -> None:
     """Advanced branch switching cannot check out a PB8 ref into the PB7 slot."""
-    source = Path(playbook_path).read_text(encoding="utf-8")
+    source = Path("playbooks", playbook_path).read_text(encoding="utf-8")
     guard_index = source.index("Verify selected commit is Passivbot v7 before checkout")
     checkout_index = source.index("Checkout target branch directly at verified commit")
 
@@ -301,7 +301,7 @@ def test_pb7_branch_switches_guard_target_before_checkout(playbook_path: str) ->
 @pytest.mark.parametrize("playbook_path", REBUILD_PLAYBOOKS)
 def test_pb7_rebuilds_stop_supervisor_and_processes_before_dependencies(playbook_path: str) -> None:
     """PB7 wheel preparation precedes process stops and binary installation."""
-    source = Path(playbook_path).read_text(encoding="utf-8")
+    source = Path("playbooks", playbook_path).read_text(encoding="utf-8")
     if playbook_path == "master-update-pbonly.yml":
         assert "import_playbook: master-update-pb7.yml" in source
         return
@@ -319,7 +319,7 @@ def test_fresh_install_paths_use_the_pb7_pin_and_guard() -> None:
     core_source = Path("setup/installer/core.py").read_text(encoding="utf-8")
     remote_source = Path("setup/installer/scripts/remote_master_bootstrap.sh").read_text(encoding="utf-8")
     legacy_source = Path("install.sh").read_text(encoding="utf-8")
-    vps_source = Path("vps-setup.yml").read_text(encoding="utf-8")
+    vps_source = Path("playbooks", "vps-setup.yml").read_text(encoding="utf-8")
 
     assert 'PB7_PINNED_COMMIT if product == "pb7" else release_commit(product)' in core_source
     assert 'revision=pins[product], expected_major=int(product[-1])' in core_source
@@ -330,15 +330,15 @@ def test_fresh_install_paths_use_the_pb7_pin_and_guard() -> None:
     assert "pb7_ref.txt" not in legacy_source
     assert 'git -C pb7 checkout --detach "$PB7_REF"' in legacy_source
     assert "import_playbook: vps-update-pb7.yml" in vps_source
-    assert "Fetch and verify pinned Passivbot v7" in Path("vps-update-pb7.yml").read_text(encoding="utf-8")
+    assert "Fetch and verify pinned Passivbot v7" in Path("playbooks", "vps-update-pb7.yml").read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize("playbook_path", SWITCH_PLAYBOOKS)
 def test_pb7_upstream_shortcut_resolves_the_release_pin(playbook_path: str) -> None:
     """The upstream shortcut must resolve the PB7 release pin instead of PB8 master."""
-    source = Path(playbook_path).read_text(encoding="utf-8")
+    source = Path("playbooks", playbook_path).read_text(encoding="utf-8")
 
-    assert "lookup('file', playbook_dir + '/pb7_ref.txt')" in source
+    assert "lookup('file', playbook_dir + '/../pb7_ref.txt')" in source
     assert "pb7_use_pin | default(false) | bool" in source
     assert "pb7_ref if use_pinned_ref" in source
     assert "Validate pinned PB7 commit when requested" in source

@@ -21,7 +21,7 @@ from master_update_lock import acquire_master_update_lock, recover_orphaned_pb8_
 from passivbot_runtime import RUNTIME_PROFILES
 from master.cluster_ssh_keys import ensure_local_cluster_ssh_material
 from pbgui_purefunc import load_ini, pb7dir, pb7venv, save_ini
-from vps_inventory_store import delete_inventory_path, mutate_inventory_json, write_inventory_json, write_versioned_inventory_json
+from backend.services.vps_inventory_store import delete_inventory_path, mutate_inventory_json, write_inventory_json, write_versioned_inventory_json
 
 PBGDIR = Path(__file__).resolve().parent
 SERVICE = "VPSManager"
@@ -51,8 +51,9 @@ def _playbook_path(command: str, allowed: frozenset[str]) -> str:
     """Bind the accepted action to one project playbook before changing task state."""
     if not isinstance(command, str) or command not in allowed:
         raise ValueError("Unsupported playbook command.")
-    path = Path(PBGDIR) / f"{command}.yml"
-    if path.is_symlink():
+    directory = Path(PBGDIR) / "playbooks"
+    path = directory / f"{command}.yml"
+    if directory.is_symlink() or path.is_symlink():
         raise ValueError("Playbook must not be a symbolic link.")
     return str(path)
 
@@ -1267,7 +1268,7 @@ class VPSManager:
 
         try:
             ansible_runner.run_async(
-                playbook=str(PurePath(f"{PBGDIR}/vps-init.yml")),
+                playbook=_playbook_path("vps-init", frozenset({"vps-init"})),
                 inventory=vps.hostname,
                 extravars=ansible_extravars,
                 quiet=True,
@@ -1317,7 +1318,7 @@ class VPSManager:
             verbosity = 1
         try:
             ansible_runner.run_async(
-                playbook=str(PurePath(f"{PBGDIR}/vps-setup.yml")),
+                playbook=_playbook_path("vps-setup", frozenset({"vps-setup"})),
                 inventory=vps.hostname,
                 extravars=ansible_extravars,
                 quiet=True,

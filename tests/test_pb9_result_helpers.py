@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 from fastapi import HTTPException
 
-import pb9_result_helpers as helpers
+from backend.pb9 import pb9_result_helpers as helpers
 
 
 @pytest.fixture

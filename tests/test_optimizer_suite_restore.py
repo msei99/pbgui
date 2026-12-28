@@ -10,7 +10,7 @@ from fastapi import HTTPException
 
 from api import optimize_v8
 from ai_capabilities import AICapabilityError, AICapabilityService
-from scenario_windows import VALIDATION_PLAN_FILENAME, preview_windows
+from backend.optimize.scenario_windows import VALIDATION_PLAN_FILENAME, preview_windows
 
 
 @pytest.fixture

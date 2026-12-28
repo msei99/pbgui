@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from pb9_parameter_help import populate_pb9_field_help
+from backend.pb9.pb9_parameter_help import populate_pb9_field_help
 
 
 @pytest.fixture

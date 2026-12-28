@@ -23,8 +23,8 @@ def test_explorer_accepts_next_validation_while_first_batch_is_pending():
     const pushMessage=(type,message)=>{throw new Error(message);};
     const extractConfigSections=config=>config;
     window.state={selectedConfigIndex:1,selectedDetail:{config_index:1,full_config:{
-      bot:{value:1},backtest:{start_date:'2020-01-01',end_date:'2021-01-01'}},
-      validation_holdouts:[{label:'holdout',start_date:'2020-06-01',end_date:'2021-01-01'}]}};
+      bot:{value:1},backtest:{start_date:'2020-01-01',end_date:'2021-01-01',exchanges:['bybit','hyperliquid']}},
+      validation_holdouts:[{label:'holdout',start_date:'2020-06-01',end_date:'2021-01-01',exchanges:['hyperliquid']}]}};
     </script><script src="/app/js/backtest_queue_actions.js"></script>
     <script src="/app/js/pareto_validation.js"></script><script>''' + handlers + '''
     el('btn-validate-config').addEventListener('click',validateSelectedConfig);
@@ -71,6 +71,9 @@ def test_explorer_accepts_next_validation_while_first_batch_is_pending():
             queued = posts[0]['items'] + posts[1]['items']
             assert [post['name'] for post in queued] == ['pareto_config_1_holdout', 'pareto_config_1_full_timerange', 'pareto_config_2_full_timerange']
             assert [post['config']['bot']['value'] for post in queued] == [1, 1, 2]
+            assert [post['config']['backtest']['exchanges'] for post in queued] == [
+                ['hyperliquid'], ['bybit', 'hyperliquid'], ['bybit', 'hyperliquid'],
+            ]
             assert queued[0]['config']['pbgui']['backtest_result_group']['id'] == queued[1]['config']['pbgui']['backtest_result_group']['id']
             assert queued[1]['config']['pbgui']['backtest_result_group']['id'] != queued[2]['config']['pbgui']['backtest_result_group']['id']
             assert page.url == 'http://queue.test/'

@@ -1,10 +1,10 @@
 """Explicit offline provider boundary for legacy policy tests using fake replies."""
 import asyncio
 
-from pb8_loop_ai import LoopAI as ProductionLoopAI
-from pb8_loop_ai_v2 import _ACTIVE
-from pb8_loop_ai_policy import DecisionLedger
-from pb8_loop_evidence import EvidenceStore, EvidenceSession
+from backend.loops.pb8_loop_ai import LoopAI as ProductionLoopAI
+from backend.loops.pb8_loop_ai_v2 import _ACTIVE
+from backend.loops.pb8_loop_ai_policy import DecisionLedger
+from backend.loops.pb8_loop_evidence import EvidenceStore, EvidenceSession
 
 
 class LoopAI(ProductionLoopAI):
@@ -49,7 +49,7 @@ class LoopAI(ProductionLoopAI):
         evidence_store = EvidenceStore(self.store)
         frozen = evidence_store.create(row, content, {'stage': 'adapter_test', **content}, [])
         ledger = DecisionLedger(self.store, row, 'adapter_test', frozen['sha256'], metadata)
-        from pb8_loop_ai import instructions_for_run, EVALUATION_PROTOCOL
+        from backend.loops.pb8_loop_ai import instructions_for_run, EVALUATION_PROTOCOL
         active = {'profile': profile, 'session': EvidenceSession(evidence_store, frozen, 1500),
                   'ledger': ledger, 'instructions': instructions_for_run(record)['text'] + EVALUATION_PROTOCOL,
                   'validate': None}

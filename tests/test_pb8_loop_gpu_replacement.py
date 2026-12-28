@@ -11,12 +11,12 @@ import pytest
 from fastapi import HTTPException
 
 from api.vast import RentalPreferences
-from pb8_loop_controller import LoopController
-from pb8_loop_gpu_replacement import (GPUReplacement, attempts_used, chain_spending,
+from backend.loops.pb8_loop_controller import LoopController
+from backend.loops.pb8_loop_gpu_replacement import (GPUReplacement, attempts_used, chain_spending,
     open_replacement, review, validate_rental_authorization)
-from pb8_loop_store import LoopStore, optimizer_execution_evidence
+from backend.loops.pb8_loop_store import LoopStore, optimizer_execution_evidence
 from vast_jobs import IMAGE, REVISION, JobStore
-from vast_provider import VastError
+from backend.vast.vast_provider import VastError
 from vast_queue import CloudQueue
 from tests.test_pb8_loop_optimizer import OWNER, config, settings, valid_gpu_config
 from tests.test_pb9_ai_loops import native_config
@@ -36,7 +36,7 @@ class Backend:
 
     def verify_replacement_input(self, record, job):
         """The fixture's in-memory dataset remains fixed throughout each test."""
-        from pb8_loop_backend import LoopBackend
+        from backend.loops.pb8_loop_backend import LoopBackend
         backend = LoopBackend(self.queue.root.parent.parent, self.queue)
         backend.fingerprint = lambda *_: record['fingerprint']
         backend.verify_replacement_input(record, job)
@@ -199,7 +199,7 @@ def test_preserved_retry_and_successful_same_round_recovery(environment, monkeyp
         authorization = kwargs['replacement_authorization']
         assert kwargs['runtime'] == runtime
         validate_rental_authorization(scoped, loops.read(OWNER, row['id']), authorization, offer=chosen)
-        from pb8_loop_rental_budget import require_rental_allowance
+        from backend.loops.pb8_loop_rental_budget import require_rental_allowance
         require_rental_allowance(scoped, loops.read(OWNER, row['id']), budget, replacement_authorization=authorization)
         rentals.append(authorization['worker_id'])
         if (queue.store.root / 'jobs' / authorization['worker_id']).is_dir():
@@ -253,7 +253,7 @@ def test_new_control_generation_rejects_replacement_transition(environment, acti
 
 def test_storage_failure_blocks_effect_and_resume_keeps_operation(environment, monkeypatch):
     """A failed reservation cannot request Stop; manifest-only pause retains the valid root."""
-    from pb8_loop_storage import LoopStorageError
+    from backend.loops.pb8_loop_storage import LoopStorageError
     service, row, _ = begin(environment)
     loops, queue, _, backend = environment
     original = loops.write
@@ -311,7 +311,7 @@ def test_chain_costs_and_review_retain_transfer_reservations_after_restart(envir
     loops, queue, row, _ = environment
     intent = queue.store.read(WORKER, 'intent.json')
     now = intent['accepted_at'] + 600
-    monkeypatch.setattr('pb8_loop_gpu_replacement.time.time', lambda: now)
+    monkeypatch.setattr('backend.loops.pb8_loop_gpu_replacement.time.time', lambda: now)
     queue.store.update(WORKER, **updates)
     expected = max(reserve + 600 / 3600 * .1, billed or 0)
     assert chain_spending(queue, [WORKER]) == pytest.approx(expected)
@@ -343,10 +343,10 @@ def test_invalid_transfer_costs_reserve_full_budget_instead_of_free_capacity(env
 
 def test_transfer_costs_accumulate_across_deleted_replacement_rentals(environment, monkeypatch):
     """A second physical lease cannot refund confirmed or consumed transfers from its predecessor."""
-    from pb8_loop_gpu_replacement import remaining_limits
+    from backend.loops.pb8_loop_gpu_replacement import remaining_limits
     _, queue, _, _ = environment
     now = queue.store.read(WORKER, 'intent.json')['accepted_at'] + 600
-    monkeypatch.setattr('pb8_loop_gpu_replacement.time.time', lambda: now)
+    monkeypatch.setattr('backend.loops.pb8_loop_gpu_replacement.time.time', lambda: now)
     queue.store.update(WORKER, transfer_reserve_confirmed=1.2)
     service, row, intent = authorized_lease(environment)
     queue.store.update(intent['id'], rental_state='deletion_verified', absent_checks=2,
@@ -411,7 +411,7 @@ def test_original_deadline_also_stops_paused_replacement(environment, status):
 @pytest.mark.parametrize('change', ['seed', 'overrides', 'start', 'archive', 'data', 'pb8'])
 def test_frozen_input_and_fingerprint_checked_before_preparation_and_create(environment, change):
     """Changed input or data blocks paid work while retaining the same recoverable operation."""
-    from pb8_loop_backend import LoopBackend
+    from backend.loops.pb8_loop_backend import LoopBackend
     service, row, _ = advance_to_capacity(environment)
     loops, queue, _, _ = environment
     row = service.step(row)
@@ -446,7 +446,7 @@ def test_reservation_duration_does_not_expire_after_one_second(environment, monk
     """Elapsed setup time shortens remaining time, never invalidates or extends the fixed deadline."""
     service, row, _ = reserved_successor(environment)
     loops, queue, _, _ = environment
-    from pb8_loop_gpu_replacement import remaining_limits
+    from backend.loops.pb8_loop_gpu_replacement import remaining_limits
     operation = open_replacement(row)
     limits, deadline = remaining_limits(queue, row, operation)
     offer = {'machine_id': 202, 'price_hour_usd': .1, 'num_gpus': 1, 'cuda_max_good': 13, 'compute_cap': 860,
@@ -457,7 +457,7 @@ def test_reservation_duration_does_not_expire_after_one_second(environment, monk
         hours=limits['hours'], budget=limits['budget'], deadline=deadline, offer=offer)
     row = service.change(row, lambda current, op: op.update(reservation=authorization))
     now = time.time()
-    monkeypatch.setattr('pb8_loop_gpu_replacement.time.time', lambda: now + 20)
+    monkeypatch.setattr('backend.loops.pb8_loop_gpu_replacement.time.time', lambda: now + 20)
     validate_rental_authorization(queue, loops.read(OWNER, row['id']), authorization)
     assert row['deadline'] == environment[2]['deadline']
 
@@ -465,7 +465,7 @@ def test_reservation_duration_does_not_expire_after_one_second(environment, monk
 @pytest.mark.parametrize('stage', ['select', 'evaluate'])
 def test_actual_strategy_evidence_retains_infrastructure_status_and_attempts(environment, monkeypatch, stage):
     """Capture the actual decision boundary, including Select before any CPU validation."""
-    from pb8_loop_controller import owned_thread
+    from backend.loops.pb8_loop_controller import owned_thread
     from tests.test_pb8_loop_optimizer import FakeBackend, RULE
     service, row, _ = reserved_successor(environment)
     loops, queue, _, _ = environment
@@ -542,7 +542,7 @@ def test_replacement_error_is_not_strategy_repair_but_real_results_survive(envir
 @pytest.fixture
 def replacement_dispatch(environment, monkeypatch):
     """A provider-confirmed temporary lease waits for its preserved optimizer input."""
-    from pb8_loop_backend import LoopBackend
+    from backend.loops.pb8_loop_backend import LoopBackend
     service, row, _ = reserved_successor(environment)
     loops, queue, _, backend = environment
     operation = open_replacement(row)
@@ -564,8 +564,8 @@ def replacement_dispatch(environment, monkeypatch):
     'lease_deadline', 'lease_stop', 'cleanup', 'native_owner', 'worker_binding', 'input', 'pause_resume'])
 def test_replacement_dispatch_discards_controls_changed_during_fingerprint(replacement_dispatch, monkeypatch, action):
     """A stale preflight must not claim an optimizer after newer controls or binding changes."""
-    from pb8_loop_backend import LoopBackend
-    from pb8_loop_storage import LoopStorageError
+    from backend.loops.pb8_loop_backend import LoopBackend
+    from backend.loops.pb8_loop_storage import LoopStorageError
     from vast_queue import worker_step
     loops, queue, row, backend, worker_id, native_id = replacement_dispatch
     controller = LoopController(loops.root.parent.parent, store=loops, backend=backend)
@@ -622,8 +622,8 @@ def test_replacement_fingerprint_releases_loop_and_queue_for_concurrent_controls
     """A real competing thread uses Loop-then-Queue order without waiting for the scan."""
     import threading
     from file_lock import advisory_file_lock
-    from pb8_loop_backend import LoopBackend
-    from pb8_loop_storage import LoopStorageError
+    from backend.loops.pb8_loop_backend import LoopBackend
+    from backend.loops.pb8_loop_storage import LoopStorageError
     from vast_queue import worker_step
     loops, queue, row, backend, worker_id, native_id = replacement_dispatch
     controller = LoopController(loops.root.parent.parent, store=loops, backend=backend)
@@ -694,7 +694,7 @@ def test_replacement_dispatch_rechecks_final_native_commit_boundary(replacement_
 def test_successor_and_worker_are_exclusive_without_full_budget_fallback(environment, monkeypatch):
     """Parallel jobs cannot steal the reserved lease or run its preserved input elsewhere."""
     from vast_queue import worker_step
-    from pb8_loop_backend import LoopBackend
+    from backend.loops.pb8_loop_backend import LoopBackend
     from vast_jobs import write_json
     service, row, _ = reserved_successor(environment)
     loops, queue, _, _ = environment
@@ -729,7 +729,7 @@ def test_successor_and_worker_are_exclusive_without_full_budget_fallback(environ
 @pytest.mark.parametrize('published', [False, True])
 def test_stop_reserved_or_ambiguous_successor_waits_for_confirmed_cleanup(environment, monkeypatch, published):
     """Stop cancels unpublished input and waits for a potentially paid replacement lease."""
-    from pb8_loop_backend import LoopBackend
+    from backend.loops.pb8_loop_backend import LoopBackend
     from tests.test_pb8_loop_optimizer import FakeBackend
     service, row, _ = advance_to_capacity(environment)
     loops, queue, _, _ = environment
@@ -854,8 +854,8 @@ def test_both_end_rental_routes_require_exact_loop_acknowledgement(environment, 
 def test_observer_waiting_jobs_survive_replacement_and_running_reports_are_collected(environment):
     """Replacement neither starts waiting reports nor discards independently running reports."""
     from tests.test_pb8_loop_observer import Backend as ObserverBackend, reference
-    from pb8_loop_controller import owned_thread
-    from pb8_loop_observer import ObserverJobs
+    from backend.loops.pb8_loop_controller import owned_thread
+    from backend.loops.pb8_loop_observer import ObserverJobs
     loops, queue, row, _ = environment
     # Plan user-only jobs using the real planner, then retain one already-running report.
     row = reference(loops, row)
@@ -901,8 +901,8 @@ def test_observer_waiting_jobs_survive_replacement_and_running_reports_are_colle
 def test_replacement_observer_backlog_cannot_starve_running_report(environment, waiting_status, status, restart):
     """Four preserved waiters cannot hide a later running report during replacement or Pause."""
     from tests.test_pb8_loop_observer import Backend as ObserverBackend, reference
-    from pb8_loop_controller import owned_thread
-    from pb8_loop_observer import ObserverJobs
+    from backend.loops.pb8_loop_controller import owned_thread
+    from backend.loops.pb8_loop_observer import ObserverJobs
     loops, queue, row, _ = environment
     row = reference(loops, row, rounds=2)
 
@@ -975,7 +975,7 @@ def test_replacement_observer_backlog_cannot_starve_running_report(environment, 
 
 def authorized_lease(environment):
     """Publish a provider-ready replacement reservation without starting a service."""
-    from pb8_loop_gpu_replacement import remaining_limits, replacement_gpu_profiles
+    from backend.loops.pb8_loop_gpu_replacement import remaining_limits, replacement_gpu_profiles
     service, row, data = reserved_successor(environment)
     loops, queue, _, _ = environment
     operation = open_replacement(row)
@@ -1003,8 +1003,8 @@ def authorized_lease(environment):
 
 def test_total_cap_settles_only_the_exact_approved_replacement_chain(environment):
     """One approved chain uses old bounded costs plus its successor, not two full budgets."""
-    from pb8_loop_rental_budget import require_rental_allowance
-    from pb8_loop_evidence import LoopAIPause
+    from backend.loops.pb8_loop_rental_budget import require_rental_allowance
+    from backend.loops.pb8_loop_evidence import LoopAIPause
     service, row, intent = authorized_lease(environment)
     loops, queue, _, _ = environment
     row = loops.update(OWNER, row['id'], lambda current: current['settings'].update(max_total_rental_budget_usd=3))
@@ -1019,8 +1019,8 @@ def test_total_cap_settles_only_the_exact_approved_replacement_chain(environment
     'unknown_old_transfer', 'changed_successor_intent', 'stale_generation', 'wrong_requested_budget'])
 def test_replacement_settlement_keeps_all_financial_and_authority_guards(environment, problem):
     """Cost settlement is not a bypass for unknown obligations, stale consent or new spending."""
-    from pb8_loop_rental_budget import require_rental_allowance
-    from pb8_loop_evidence import LoopAIPause
+    from backend.loops.pb8_loop_rental_budget import require_rental_allowance
+    from backend.loops.pb8_loop_evidence import LoopAIPause
     from vast_jobs import write_json
     service, row, intent = authorized_lease(environment)
     loops, queue, _, _ = environment
@@ -1053,8 +1053,8 @@ def test_replacement_settlement_keeps_all_financial_and_authority_guards(environ
 @pytest.mark.parametrize('error_kind', ['budget', 'input', 'unexpected'])
 def test_replacement_wait_retains_actionable_known_reason(environment, monkeypatch, error_kind):
     """Known pause codes survive infrastructure retries; unknown exception text stays private."""
-    from pb8_loop_evidence import LoopAIPause
-    from pb8_loop_fingerprint import FingerprintUnavailable
+    from backend.loops.pb8_loop_evidence import LoopAIPause
+    from backend.loops.pb8_loop_fingerprint import FingerprintUnavailable
     service, row, _ = begin(environment)
     failure = (LoopAIPause('rental_budget_exhausted', 'Total rental authorization limit reached') if error_kind == 'budget'
                else FingerprintUnavailable('input_unavailable', 'Training input is temporarily unavailable') if error_kind == 'input'
@@ -1076,11 +1076,11 @@ def test_replacement_wait_retains_actionable_known_reason(environment, monkeypat
 def test_paid_create_rechecks_confirmed_transfer_costs_and_retains_reservation(environment, monkeypatch, timing):
     """A fresh guard cannot spend a reservation made before increased chain transfer obligations."""
     from vast_job_runner import guard_step
-    from pb8_loop_backend import LoopBackend
+    from backend.loops.pb8_loop_backend import LoopBackend
     loops, queue, _, backend = environment
     original = queue.store.read(WORKER, 'intent.json')
     now = original['accepted_at'] + 600
-    monkeypatch.setattr('pb8_loop_gpu_replacement.time.time', lambda: now)
+    monkeypatch.setattr('backend.loops.pb8_loop_gpu_replacement.time.time', lambda: now)
     if timing == 'before_reservation':
         queue.store.update(WORKER, transfer_reserve_confirmed=1.2, transfer_reserved_used=1.1)
     service, row, intent = authorized_lease(environment)
@@ -1127,7 +1127,7 @@ def test_paid_create_rechecks_confirmed_transfer_costs_and_retains_reservation(e
 def test_ambiguous_replacement_create_is_never_repeated_and_needs_fresh_absence(environment, monkeypatch):
     """A timeout, restart and DELETE acknowledgement never prove that paid capacity is gone."""
     from vast_job_runner import guard_step
-    from pb8_loop_backend import LoopBackend
+    from backend.loops.pb8_loop_backend import LoopBackend
     service, row, intent = authorized_lease(environment)
     loops, queue, _, _ = environment
     identifier = intent['id']
@@ -1173,7 +1173,7 @@ def test_ambiguous_replacement_create_is_never_repeated_and_needs_fresh_absence(
 
 def test_slow_input_verification_cannot_consume_ambiguous_create_wait(environment, monkeypatch):
     """Start the propagation grace at the paid effect, even after slow local verification."""
-    from pb8_loop_backend import LoopBackend
+    from backend.loops.pb8_loop_backend import LoopBackend
     from vast_job_runner import guard_step
     _, row, intent = authorized_lease(environment)
     _, queue, _, _ = environment
@@ -1223,7 +1223,7 @@ def test_slow_input_verification_cannot_consume_ambiguous_create_wait(environmen
 def test_reserved_create_rechecks_capacity_and_host_then_recovers_same_identity(environment, monkeypatch, restriction, during_fingerprint):
     """A late restriction blocks the sole paid Create without consuming its durable identity."""
     from vast_job_runner import guard_step
-    from pb8_loop_backend import LoopBackend
+    from backend.loops.pb8_loop_backend import LoopBackend
     loops, queue, initial, _ = environment
     loops.update(OWNER, initial['id'], lambda row: row['settings']['vast'].update(max_rentals=2))
     prefs = queue.read()['gpu_preferences']
@@ -1347,7 +1347,7 @@ def test_open_replacement_still_limits_parallel_attempt_without_launch_or_evalua
 @pytest.mark.parametrize('action', ['pause', 'stop', 'storage'])
 def test_parallel_quota_monitor_discards_newer_control_before_stop(environment, monkeypatch, action):
     """A control arriving during poll invalidates the old quota write and local Stop."""
-    from pb8_loop_storage import LoopStorageError
+    from backend.loops.pb8_loop_storage import LoopStorageError
     service, row, _ = reserved_successor(environment)
     loops, _, _, backend = environment
     row = parallel_attempt(environment, row)
@@ -1374,7 +1374,7 @@ def test_parallel_quota_monitor_discards_newer_control_before_stop(environment, 
 
 def test_parallel_quota_storage_failure_prevents_stop_and_retries_same_attempt(environment, monkeypatch):
     """Only a committed quota reservation permits Stop; recovery retains the same native attempt."""
-    from pb8_loop_storage import LoopStorageError
+    from backend.loops.pb8_loop_storage import LoopStorageError
     service, row, _ = reserved_successor(environment)
     loops, _, _, backend = environment
     row = parallel_attempt(environment, row)
@@ -1428,8 +1428,8 @@ def test_parallel_monitor_retains_real_completion_and_errors_without_quota_stop(
 def test_reserved_guard_cannot_create_after_new_control_or_changed_data(environment, monkeypatch, action):
     """Recheck the exact archived authorization immediately before the provider request."""
     from vast_job_runner import guard_step
-    from pb8_loop_backend import LoopBackend
-    from pb8_loop_storage import LoopStorageError
+    from backend.loops.pb8_loop_backend import LoopBackend
+    from backend.loops.pb8_loop_storage import LoopStorageError
     service, row, intent = authorized_lease(environment)
     loops, queue, _, backend = environment
     identifier = intent['id']
@@ -1457,8 +1457,8 @@ def test_replacement_create_releases_transaction_locks_for_controls(environment,
     """Input scans and in-flight provider calls allow independent controls to commit."""
     import threading
     from file_lock import advisory_file_lock
-    from pb8_loop_backend import LoopBackend
-    from pb8_loop_storage import LoopStorageError
+    from backend.loops.pb8_loop_backend import LoopBackend
+    from backend.loops.pb8_loop_storage import LoopStorageError
     from vast_job_runner import guard_step
     _, row, intent = authorized_lease(environment)
     loops, queue, _, backend = environment
@@ -1530,7 +1530,7 @@ def test_replacement_create_releases_transaction_locks_for_controls(environment,
 @pytest.mark.parametrize('changed', ['fingerprint', 'initial_config', 'successor', 'input_digest'])
 def test_replacement_create_rejects_input_changed_during_unlocked_scan(environment, monkeypatch, changed):
     """A scan receipt cannot authorize a different archived dataset or successor input."""
-    from pb8_loop_backend import LoopBackend
+    from backend.loops.pb8_loop_backend import LoopBackend
     from vast_job_runner import guard_step
     _, row, intent = authorized_lease(environment)
     loops, queue, _, _ = environment
@@ -1561,7 +1561,7 @@ def test_replacement_create_rejects_input_changed_during_unlocked_scan(environme
 
 def test_storage_failure_at_rent_reservation_prevents_any_paid_effect(environment, monkeypatch):
     """No Stop/Delete/Create follows a failed durable pre-effect reservation."""
-    from pb8_loop_storage import LoopStorageError
+    from backend.loops.pb8_loop_storage import LoopStorageError
     service, row, _ = reserved_successor(environment)
     loops, queue, _, _ = environment
     monkeypatch.setattr('vast_pool.select_offer', lambda *_, **kwargs: {'id': 999, 'machine_id': 202})
@@ -1582,8 +1582,8 @@ def test_storage_failure_at_rent_reservation_prevents_any_paid_effect(environmen
 
 def test_paused_replacement_is_not_handover_source_or_rental_extension(environment):
     """Visible Pause cannot bypass the open operation's frozen rental authorization."""
-    from pb8_loop_handover import source_worker
-    from pb8_loop_rental_controls import rental_snapshot
+    from backend.loops.pb8_loop_handover import source_worker
+    from backend.loops.pb8_loop_rental_controls import rental_snapshot
     service, row, _ = begin(environment)
     loops, queue, _, backend = environment
     queue.store.update(WORKER, deadline_protocol=2)
@@ -1730,7 +1730,7 @@ def test_stop_publishes_last_verified_results_without_hiding_execution_failure(e
     clock, collections = [1000.0], []
     monkeypatch.setattr('vast_job_runner.time.time', lambda: clock[0])
     if publication_timeout:
-        from vast_transfer import import_results
+        from backend.vast.vast_transfer import import_results
         def expired_publication(*args, **kwargs):
             """The existing collection deadline also applies to local result publication."""
             clock[0] += 181
@@ -1816,7 +1816,7 @@ def test_upload_children_and_executor_are_joined_after_control_stop(tmp_path, mo
     import subprocess
     import sys
     import threading
-    from vast_transfer import WorkerConnection
+    from backend.vast.vast_transfer import WorkerConnection
     connection = object.__new__(WorkerConnection)
     connection.identifier, connection.lease_id = NATIVE, WORKER
     connection.directory = connection.identity_directory = tmp_path
@@ -1837,7 +1837,7 @@ def test_upload_children_and_executor_are_joined_after_control_stop(tmp_path, mo
         if kwargs.get('stdout') is None:
             return b'[]'
         return WorkerConnection.command(connection, value, **kwargs)
-    monkeypatch.setattr('vast_transfer.subprocess.Popen', spawn)
+    monkeypatch.setattr('backend.vast.vast_transfer.subprocess.Popen', spawn)
     connection.command = command
     archive = tmp_path / 'upload.tar.gz'
     archive.write_bytes(b'a' * 512 + b'b' * 512)
@@ -1854,7 +1854,7 @@ def test_owned_process_group_escalates_and_reaps_uncooperative_child():
     """An isolated child that ignores TERM must be killed after the five-second grace."""
     import subprocess
     import sys
-    from vast_transfer import reap_process_group
+    from backend.vast.vast_transfer import reap_process_group
     child = subprocess.Popen([sys.executable, '-c',
         'import signal,time;signal.signal(signal.SIGTERM,signal.SIG_IGN);print("ready",flush=True);time.sleep(30)'],
         stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
@@ -1906,7 +1906,7 @@ def test_real_queue_and_job_start_use_bound_remaining_authorization_without_glob
     monkeypatch.setattr('vast_queue.worker_compatible_jobs', lambda store, jobs, **_: jobs)
     monkeypatch.setattr('vast_queue.preflight_local_metadata', lambda *_: None)
     monkeypatch.setattr('vast_jobs.services_available', lambda: True)
-    monkeypatch.setattr('vast_image.require_public_image', lambda *_: None)
+    monkeypatch.setattr('backend.vast.vast_image.require_public_image', lambda *_: None)
     monkeypatch.setattr('vast_jobs.VastCredentialStore', lambda *_: SimpleNamespace(secrets=lambda: {'api_key':'fixture', 'generation':1}))
     monkeypatch.setattr('vast_jobs.VastClient', lambda *_: SimpleNamespace(account=lambda: {'balance_usd':100}))
     start = CloudQueue.start

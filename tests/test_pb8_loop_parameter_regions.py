@@ -4,9 +4,9 @@ import json
 
 import pytest
 
-from pb8_loop_bounds import diagnose
-from pb8_loop_evaluation_evidence import evaluation_overview
-from pb8_loop_parameter_regions import regions, MAX_PARAMETERS
+from backend.loops.pb8_loop_bounds import diagnose
+from backend.loops.pb8_loop_evaluation_evidence import evaluation_overview
+from backend.loops.pb8_loop_parameter_regions import regions, MAX_PARAMETERS
 from tests.test_pb8_loop_bounds import dataset
 
 

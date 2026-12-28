@@ -597,7 +597,7 @@ def test_pb9_qualified_market_survives_missing_candles_and_raw_edits(explorer_br
 
 def _explorer_tool(page, tool, **arguments):
     """Round-trip an actual page registration, including tab binding and evidence validation."""
-    from ai_strategy_explorer import action, bind, validate_receipt
+    from backend.ai.ai_strategy_explorer import action, bind, validate_receipt
 
     context = page.evaluate("PBGuiAI.collectContext({include_controls:false})")
     command = action(tool, bind(tool, arguments, context))["ui_action"]

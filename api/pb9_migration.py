@@ -158,7 +158,7 @@ def source_snapshot(selection, *, with_preferences=False, target='backtest'):
             document = backtest_v9._result_config_view(document)
         preferences = {}
         if with_preferences:
-            from pb9_gui_preferences import backtest_preferences
+            from backend.pb9.pb9_gui_preferences import backtest_preferences
             try:
                 preferences = backtest_preferences(document)
                 preferences.pop('optimizer_origin', None)
@@ -294,7 +294,7 @@ def config_comparison_reference(config):
 
 def carry_comparison_reference(source, document):
     """Preserve safe editor preferences and the reviewed comparison reference."""
-    from pb9_gui_preferences import backtest_preferences
+    from backend.pb9.pb9_gui_preferences import backtest_preferences
     try:
         gui = backtest_preferences(document)
     except ValueError as exc:

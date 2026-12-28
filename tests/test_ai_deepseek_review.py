@@ -7,9 +7,9 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-import ai_deepseek
+from backend.ai import ai_deepseek
 from ai_chat import AIChatError, AIChatService
-from pb8_loop_dialog import IncompleteResponse, read_sse, response_parts
+from backend.loops.pb8_loop_dialog import IncompleteResponse, read_sse, response_parts
 from tests.test_ai_deepseek import OWNER, KEY, HTTP, Response, sse, service, catalog_payload, record
 
 
@@ -75,7 +75,7 @@ def test_deepseek_requires_successful_finish_for_json_and_loop(reason):
 @pytest.mark.parametrize('reason',['aborted','insufficient_system_resource'])
 def test_interrupted_research_is_not_a_report(service, monkeypatch, reason):
     """JSON research answers follow the same successful-finish contract as Chat."""
-    import ai_research_opencode as research
+    from backend.ai import ai_research_opencode as research
     payload={'choices':[{'finish_reason':reason,'message':{'content':'partial'}}]}
     monkeypatch.setattr(research,'_post',AsyncMock(return_value=json.dumps(payload)))
     record={'provider':'deepseek','model':'deepseek-flash','effort':'','instructions':'No tools','id':'f'*32}
@@ -86,7 +86,7 @@ def test_interrupted_research_is_not_a_report(service, monkeypatch, reason):
 @pytest.mark.parametrize('effort',['none','low','high','max'])
 def test_setup_forwards_the_chosen_effort(service, monkeypatch, effort):
     """Test the real Setup operation rather than calling the transport directly."""
-    import ai_setup
+    from backend.ai import ai_setup
     service.credentials.save_deepseek_key(OWNER,KEY)
     reply=AsyncMock(return_value='PBGui connection OK')
     monkeypatch.setattr(service,'_deepseek_chat',reply)
@@ -119,7 +119,7 @@ def test_summary_failure_falls_back_and_does_not_bill_another_summary(service, m
 
 def test_summary_image_error_is_a_safe_chat_error(service, monkeypatch):
     """Missing private image files do not leak raw filesystem exceptions."""
-    from ai_deepseek_context import prepare
+    from backend.ai.ai_deepseek_context import prepare
     service.credentials.save_deepseek_key(OWNER,KEY)
     async def run():
         cid=await service.create_conversation(OWNER,'deepseek','deepseek-flash')
@@ -158,7 +158,7 @@ def test_loop_done_marker_does_not_invent_a_successful_finish():
         response=Response(sse({'content':'partial'},finish=None),stream=True)
         with pytest.raises(IncompleteResponse,match='Premature'):
             await read_sse(response.content,'chat',{'first_timeout':5,'idle_timeout':5})
-        from pb8_loop_dialog import StreamAccumulator
+        from backend.loops.pb8_loop_dialog import StreamAccumulator
         accumulator=StreamAccumulator('chat');accumulator.done=True
         payload=accumulator.finish()
         assert payload['choices'][0]['finish_reason'] is None
@@ -169,7 +169,7 @@ def test_loop_done_marker_does_not_invent_a_successful_finish():
 
 def test_decoded_content_remains_bounded_despite_larger_framing_budget():
     """Enlarging the SSE transport budget does not allow unbounded decoded state."""
-    from pb8_loop_dialog import StreamAccumulator
+    from backend.loops.pb8_loop_dialog import StreamAccumulator
     accumulator=StreamAccumulator('chat')
     accumulator.max_content_chars=10
     with pytest.raises(IncompleteResponse,match='decoded response'):
@@ -181,9 +181,9 @@ def test_decoded_content_remains_bounded_despite_larger_framing_budget():
 def test_interrupted_loop_settles_ledger_before_repair(record, service, monkeypatch, reason, transport):
     """Actual provider_request accounts for acknowledged replies before typed repair errors."""
     from unittest.mock import Mock
-    from pb8_loop_ai import LoopAI, LoopAIResponseError
-    from pb8_loop_ai_policy import DecisionLedger
-    from pb8_loop_ai_v2 import _ACTIVE, provider_request
+    from backend.loops.pb8_loop_ai import LoopAI, LoopAIResponseError
+    from backend.loops.pb8_loop_ai_policy import DecisionLedger
+    from backend.loops.pb8_loop_ai_v2 import _ACTIVE, provider_request
     from tests.test_pb8_loop_dialog_v2 import frozen
     store,row=record
     row['settings'].update(provider='deepseek',model='deepseek-flash',effort='')
@@ -223,7 +223,7 @@ def test_interrupted_loop_settles_ledger_before_repair(record, service, monkeypa
 @pytest.mark.parametrize('stage',['plan','answer'])
 def test_truncated_deepseek_research_retains_only_partial_report(service, monkeypatch, stage):
     """Length failures retain report text for inspection without accepting it or sending to Jev."""
-    import ai_research_opencode as research
+    from backend.ai import ai_research_opencode as research
     payload={'choices':[{'finish_reason':'length','message':{'content':'Partial sourced report'}}]}
     monkeypatch.setattr(research,'_post',AsyncMock(return_value=json.dumps(payload)))
     record={'provider':'deepseek','model':'deepseek-flash','effort':'','instructions':'No tools','id':'f'*32}

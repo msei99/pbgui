@@ -2,7 +2,7 @@
 
 Date: 2026-10-16. This records the local implementation phase; the later explicitly authorized installation is documented in [the deployment report](2026-10-16-gap-cohort-deployment.md). PBGui base `605995b`; PB8 base `fb8bf8c644df4d4901ac41f736b1957491393817` (PR #1994 head).
 
-PBGui changes were made directly in `/home/mani/software/pbgui`, as requested. PB8 changes are isolated in `/tmp/pb8-gap-cohort-fix`; the complete follow-up is preserved in `patches/pb8-gap-timestamp-cohort.patch`. No remote files, services, processes or bot configurations were changed. No commits, pushes or PR changes were made.
+PBGui changes were made directly in `/home/mani/software/pbgui`, as requested. PB8 changes are isolated in `/tmp/pb8-gap-cohort-fix`; the complete follow-up is preserved in `docs/patches/pb8-gap-timestamp-cohort.patch`. No remote files, services, processes or bot configurations were changed. No commits, pushes or PR changes were made.
 
 ## Cluster Sync
 
@@ -26,7 +26,7 @@ Tests cover update invalidation, shared worktrees, virtual environments, TTL/clo
 
 ## PB8 timestamp index
 
-See `patches/pb8-gap-timestamp-cohort.md` for the exact frozen-reference coverage, native provenance and reproducible included benchmark. A large standardized gap check improved **1,165.668 → 103.701 ms CPU (11.24x)** with identical results. Raw HSL source reads bypass this path, so production benefit depends on actual standardized-read frequency and gap workload.
+See `docs/patches/pb8-gap-timestamp-cohort.md` for the exact frozen-reference coverage, native provenance and reproducible included benchmark. A large standardized gap check improved **1,165.668 → 103.701 ms CPU (11.24x)** with identical results. Raw HSL source reads bypass this path, so production benefit depends on actual standardized-read frequency and gap workload.
 
 ## Checks
 

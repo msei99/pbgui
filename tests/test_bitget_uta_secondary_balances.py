@@ -4,7 +4,7 @@ from unittest.mock import Mock
 
 import pytest
 
-import bitget_uta as uta
+from backend.market import bitget_uta as uta
 
 
 @pytest.mark.parametrize("secondary", [{"coin": "ETH"}, {"coin": "ETH", "balance": None},

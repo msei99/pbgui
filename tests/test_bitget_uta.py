@@ -10,7 +10,7 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 from ccxt.base.errors import AuthenticationError, ExchangeError, RequestTimeout
 
-import bitget_uta as uta
+from backend.market import bitget_uta as uta
 import Exchange as exchange_module
 from Exchange import Exchange
 

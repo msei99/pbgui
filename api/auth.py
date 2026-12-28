@@ -1176,7 +1176,7 @@ async def change_password(
 @router.post("/setup")
 def save_setup(payload: SetupConfigRequest, session: SessionToken = Depends(require_auth)) -> dict:
     """Persist PB7/PB8 paths and host identity from the welcome page."""
-    from pb9_runtime import PB9RuntimePathError, check_slot_change
+    from backend.pb9.pb9_runtime import PB9RuntimePathError, check_slot_change
 
     previous_setup = pb7_runtime_status()
     previous_pb8 = pb8_runtime_status()

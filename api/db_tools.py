@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import asyncio
-import balance_snapshots
+from backend.dashboard import balance_snapshots
 import json
 import os
 import shlex
@@ -31,7 +31,7 @@ from logging_helpers import human_log as _log
 from master.async_pool import remote_path_join
 import pbgui_purefunc
 from pbgui_purefunc import PBGDIR
-from task_queue import enqueue_running_job, force_fail_job, get_task_state_dir, is_pid_running, list_jobs, retry_failed_job
+from backend.services.task_queue import enqueue_running_job, force_fail_job, get_task_state_dir, is_pid_running, list_jobs, retry_failed_job
 
 SERVICE = "DbTools"
 
@@ -537,7 +537,7 @@ def _sqlite_backup_file(src: Path, dst: Path, *, timeout: float = 30.0) -> None:
     Callers supply trusted local DB paths and existing private staging/backup
     directories. Never unlink an earlier destination, even on a naming collision.
     """
-    from sqlite_backup import backup_sqlite_database
+    from backend.core.sqlite_backup import backup_sqlite_database
 
     backup_sqlite_database(src, dst, timeout=timeout)
 
@@ -1561,7 +1561,7 @@ def _start_db_sync_worker(job_path: str) -> None:
 
 def _recover_db_sync_task(task: dict[str, Any]) -> None:
     """Restart a persisted DB Sync whose one-shot worker died unexpectedly."""
-    from task_queue import _task_queue_lock
+    from backend.services.task_queue import _task_queue_lock
 
     with _task_queue_lock():
         task = _task_jobs_by_id().get(str(task.get("id") or ""), {})
@@ -2728,7 +2728,7 @@ print(json.dumps(items))
 
 def _assert_sqlite_integrity(path: Path, *, timeout: float = 30.0) -> None:
     """Validate a private staged snapshot before any schema expressions can run."""
-    from sqlite_backup import InvalidBackupError, RestoreBusyError, validate_sqlite_snapshot
+    from backend.core.sqlite_backup import InvalidBackupError, RestoreBusyError, validate_sqlite_snapshot
 
     try:
         validate_sqlite_snapshot(path, main=path.name.endswith(MAIN_DB_NAME), timeout=timeout)

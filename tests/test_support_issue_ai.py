@@ -10,7 +10,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
-import support_issue_ai as ai
+from backend.support import support_issue_ai as ai
 from ai_chat import AIChatError
 from api import support_debug as api
 from api.auth import require_auth
@@ -31,7 +31,7 @@ def chat_fixture(provider='opencode-go'):
 def test_isolated_text_only_request_always_instructs_english(monkeypatch, description):
     """All input languages use the same English drafting rules and no tools/evidence."""
     action = AsyncMock(return_value=json.dumps(DRAFT))
-    monkeypatch.setattr('ai_research_opencode._model_text', action)
+    monkeypatch.setattr('backend.ai.ai_research_opencode._model_text', action)
     chat = chat_fixture()
     body = ai.IssueDraftRequest(issue_type='feature', description=description)
     result = asyncio.run(ai.generate_draft(chat, 'owner-fixture', body))
@@ -243,7 +243,7 @@ def test_opencode_native_image_blocks_and_no_tools(monkeypatch, protocol):
         'messages': {'stop_reason':'end_turn','content':[{'type':'text','text':json.dumps(DRAFT)}]},
     }
     action = AsyncMock(return_value=json.dumps(payloads[protocol]))
-    monkeypatch.setattr('ai_research_opencode._post', action)
+    monkeypatch.setattr('backend.ai.ai_research_opencode._post', action)
     chat = SimpleNamespace(_selected_reasoning_variant=AIChatService._selected_reasoning_variant,
                            _apply_reasoning_variant=Mock())
     record = dict(model='fixture',provider='opencode-go',effort='',id='synthetic')
@@ -268,7 +268,7 @@ def test_selected_images_reach_provider_once_without_text_fallback(monkeypatch):
     action = AsyncMock(return_value=json.dumps(DRAFT))
     text_only = AsyncMock()
     monkeypatch.setattr(ai, 'opencode_image_draft', action)
-    monkeypatch.setattr('ai_research_opencode._model_text', text_only)
+    monkeypatch.setattr('backend.ai.ai_research_opencode._model_text', text_only)
     body = ai.IssueDraftRequest(description='Siehe Screenshot',screenshots=[image_fixture()])
     assert asyncio.run(ai.generate_draft(chat,'owner',body))['draft']==DRAFT
     content, images = action.call_args.args[-2:]

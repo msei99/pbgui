@@ -4,11 +4,11 @@ from __future__ import annotations
 from pathlib import Path
 
 from file_lock import advisory_file_lock
-from optimize_convergence import DEFAULTS, validate_config
-from vast_credentials import VastCredentialStore
+from backend.optimize.optimize_convergence import DEFAULTS, validate_config
+from backend.vast.vast_credentials import VastCredentialStore
 from vast_config_validation import MAX_ITERATIONS
 from vast_jobs import native_job_config
-from vast_provider import VastError
+from backend.vast.vast_provider import VastError
 from vast_queue import CloudQueue, JOB_RENTAL_LIMITS, job_rental_settings, queue_pause_generation, single_job_worker_id
 
 SERVICE = 'AIChat'
@@ -18,10 +18,14 @@ def tool_specs() -> list[dict]:
     """Expose the same explicit cloud action to every AI provider."""
     return [{
         'name': 'propose_vast_optimizer_run',
-        'description': 'Propose one normal PB8 or PB9 optimizer on Vast.ai, without an AI Loop. Set version to the current Optimize page generation and use its saved config. Native schema, worker, strategy and dates are preserved. Explicitly choose stop_when_no_improvement: true means optimize until stagnation, using a 20,000,000-iteration safety ceiling instead of the saved iteration count; false retains the saved iteration limit. Optional convergence_min_exact, convergence_patience and convergence_tolerance_pct apply only to this reviewed job; omitted values inherit saved PB9 config convergence controls before shared preferences. Use hours, budget and max_price on this proposal for job-only rental limits. Omit unspecified limits to inherit saved defaults. Never change shared settings for a single job. The review shows the actual run limit and convergence values. Approval durably queues one job. At max_rentals it waits automatically for verified cleanup before renting one GPU; it never rents an extra GPU beyond that limit. Waiting spends no rental time or budget. Later Pause/End/account/settings changes block waiting consent. Use get_vast_optimizer_job to distinguish waiting, rental setup and actual optimization. Does not modify the saved config, enable global Auto rent, change shared preferences or start local optimizers.',
+        'description': 'Propose a normal PB8/PB9 run or a PB9 holdout_folds experiment on Vast.ai, without an AI Loop. Set version to the current Optimize page generation and use its saved config. Native schema, worker, strategy and dates are preserved. Explicitly choose stop_when_no_improvement: true means optimize until stagnation, using a 20,000,000-iteration safety ceiling instead of the saved iteration count; false retains the saved iteration limit. Optional convergence_min_exact, convergence_patience and convergence_tolerance_pct apply only to this reviewed job; omitted values inherit saved PB9 config convergence controls before shared preferences. Use hours, budget and max_price on this proposal for job-only rental limits. Omit unspecified limits to inherit saved defaults. Never change shared settings for a single job. The review shows the actual run limit and convergence values. Each approved job queues durably. At max_rentals it waits automatically for verified cleanup before renting one GPU; it never rents an extra GPU beyond that limit. Waiting spends no rental time or budget. Later Pause/End/account/settings changes block waiting consent. Use get_vast_optimizer_job to distinguish waiting, rental setup and actual optimization. Does not modify the saved config, enable global Auto rent, change shared preferences or start local optimizers.',
         'schema': {'type': 'object', 'properties': {
             'name': {'type': 'string', 'maxLength': 128},
             'version': {'type': 'string', 'enum': ['v8', 'v9']},
+            'holdout_folds': {'type': 'integer', 'minimum': 2, 'maximum': 10,
+                              'description': 'PB9 only. One approval for N fresh Vast runs rotating equal time blocks across all exchanges, then automatic local holdout checks of up to three training winners per run and a comparison. Use 5 by default for rotating holdouts. No existing_job_id.'},
+            'total_budget': {'type': 'number', 'minimum': 0.2, 'maximum': 1000,
+                             'description': 'Only with holdout_folds. Total USD divided across all runs, rounded down to cents per run. Mutually exclusive with per-run budget. Hours and max_price always apply per job.'},
             'existing_job_id': {'type': 'string', 'pattern': '^[0-9a-f]{32}$',
                                 'description': 'Reuse this exact ready, unpaid prepared job after a failed/unaccepted start. Find its full ID with list_vast_optimizer_jobs. No duplicate queue item is created; a new paid-start approval is still required.'},
             'stop_when_no_improvement': {'type': 'boolean'},
@@ -55,7 +59,7 @@ def _snapshot(service, name: str, version: str) -> dict:
         raise AICapabilityError('Optimizer config generation does not match the requested runtime')
     source_convergence = None
     if version == 'v9':
-        from pb9_gui_preferences import optimizer_preferences
+        from backend.pb9.pb9_gui_preferences import optimizer_preferences
         try:
             preferences = optimizer_preferences(source.get('pbgui') or {})
             source_convergence = preferences.get('optimize_runtime', {}).get('convergence_config')
@@ -78,7 +82,7 @@ def _snapshot(service, name: str, version: str) -> dict:
     if not stored:
         raise AICapabilityError('Save GPU requirements and rental limits in Vast.ai Settings first')
     try:
-        from optimize_convergence import cloud_preferences
+        from backend.optimize.optimize_convergence import cloud_preferences
         settings = rental_preferences_for('pb9' if version == 'v9' else 'pb8').model_validate({**stored, **cloud_preferences(queue_state, 'pb9' if version == 'v9' else 'pb8')}).model_dump()
     except ValueError:
         raise AICapabilityError('Saved Vast rental limits are invalid') from None
@@ -109,6 +113,8 @@ async def propose(service, owner: str, conversation_id: str, args: dict) -> dict
         raise AICapabilityError(str(exc)) from None
     payload = await service._to_thread_uncancellable(checked, _snapshot, service, name, version)
     limits = {key: args[key] for key in JOB_RENTAL_LIMITS if key in args}
+    import ai_pb9_holdouts
+    ai_pb9_holdouts.limits(args, limits)
     settings = payload['settings']
     if limits:
         settings = checked(job_rental_settings, 'pb9' if version == 'v9' else 'pb8', settings, limits)
@@ -152,6 +158,8 @@ async def propose(service, owner: str, conversation_id: str, args: dict) -> dict
         preview['effect'] = (f"This job only · up to {settings['hours']:g} hours including setup · "
                              f"USD {settings['budget']:g} total · USD {settings['max_price']:g}/h maximum. "
                              + preview['effect'])
+    if 'holdout_folds' in args:
+        await service._to_thread_uncancellable(checked, ai_pb9_holdouts.plan, service, payload, preview, args['holdout_folds'])
     preview['changes'] = [{'path': key, 'kind': 'added', 'after': value}
                           for key, value in preview.items() if key not in {'action', 'name', 'effect'}]
     preview['changed_count'] = len(preview['changes'])
@@ -161,7 +169,7 @@ async def propose(service, owner: str, conversation_id: str, args: dict) -> dict
 
 def _prepared_review(queue, identifier: str, name: str, payload: dict) -> dict:
     """Bind existing frozen input and its previous unpaid authorization without writes."""
-    from vast_single_job import _snapshot as prepared_snapshot
+    from backend.vast.vast_single_job import _snapshot as prepared_snapshot
     from vast_jobs import job_id
     identifier = job_id(identifier)
     row = queue.store.read(identifier)
@@ -176,19 +184,34 @@ def _prepared_review(queue, identifier: str, name: str, payload: dict) -> dict:
     return {'input_digest': snapshot['input_digest'], 'previous_authorization': authorization}
 
 
+def _authorization(payload, authorization_id, identifier):
+    """Apply identical native rental gates to single jobs and experiment members."""
+    version = payload['version']
+    settings = payload['settings']
+    limits = payload.get('rental_overrides', {})
+    if limits:
+        settings = job_rental_settings('pb9' if version == 'v9' else 'pb8', settings, limits)
+    scope = {'id': authorization_id, 'job_id': identifier, 'hours': settings['hours'],
+             'budget': settings['budget'], 'convergence': payload['convergence'],
+             'settings': settings, 'credential_generation': payload['credential_generation'],
+             'queue_pause_generation': payload['queue_pause_generation']}
+    if limits:
+        scope['rental_defaults'] = {key: payload['settings'][key] for key in limits}
+    return scope
+
+
 def execute(service, proposal) -> dict:
     """Execute a single reviewed input once, retaining native rental lifecycle safeguards."""
     from ai_capabilities import AICapabilityError
-    from vast_single_job import submit_authorized
+    from backend.vast.vast_single_job import submit_authorized
     payload = proposal.config or {}
     version = payload.get('version')
     if version not in {'v8', 'v9'}:
         raise AICapabilityError('Optimizer generation is missing; create a new reviewed proposal')
     optimize_api = service._optimizer_api(version)
-    settings = payload['settings']
-    limits = payload.get('rental_overrides', {})
-    if limits:
-        settings = job_rental_settings('pb9' if version == 'v9' else 'pb8', settings, limits)
+    if payload.get('kind') == 'holdout_experiment':
+        from ai_pb9_holdouts import execute as execute_rotation
+        return execute_rotation(service, proposal)
     queue = CloudQueue()
     store = queue.store
     # Approval execution already owns the durable journal/restart blocker. This
@@ -234,12 +257,7 @@ def execute(service, proposal) -> dict:
         else:
             job = store.create_preparation(proposal.name, iterations, workers, False,
                                            operation_id=proposal.id, **({'runtime': 'pb9'} if version == 'v9' else {}))
-        scope = {'id': proposal.id, 'job_id': job['id'], 'hours': settings['hours'],
-                 'budget': settings['budget'], 'convergence': payload['convergence'],
-                 'settings': settings, 'credential_generation': payload['credential_generation'],
-                 'queue_pause_generation': payload['queue_pause_generation']}
-        if limits:
-            scope['rental_defaults'] = {key: payload['settings'][key] for key in limits}
+        scope = _authorization(payload, proposal.id, job['id'])
         if job['status'] == 'preparing':
             root = Path(optimize_api.PBGDIR)
             job = store.prepare(proposal.name, source, payload['source_digest'], root / 'data/ohlcv',
@@ -263,7 +281,7 @@ def execute(service, proposal) -> dict:
 
 def _receipt(proposal, job_id: str, worker: dict) -> dict:
     """Distinguish rental authorization from proof that optimization is running."""
-    from vast_single_job import execution_status
+    from backend.vast.vast_single_job import execution_status
     queue = CloudQueue()
     status = execution_status(queue, queue.store.read(job_id))
     return {'proposal_id': proposal.id, 'status': 'executed', 'action': 'run_vast_optimizer',
@@ -358,7 +376,7 @@ def read_job(service, args, *, owner: str | None = None):
         raise AICapabilityError('Cloud optimizer job does not belong to the selected generation')
     result = {key: row.get(key) for key in ('id', 'config_name', 'status', 'rental_state', 'lease_id', 'created_at', 'iterations', 'workers')}
     result.update(version=version, execution='vast')
-    from vast_single_job import execution_status
+    from backend.vast.vast_single_job import execution_status
     result.update(checked(execution_status, queue, row))
     result['job_status'] = row.get('status')
     result['rental_state'] = result['worker_rental_state']
@@ -374,7 +392,7 @@ def read_job(service, args, *, owner: str | None = None):
     if args.get('diagnose') is True:
         if version != 'v9' or row.get('deleted_at') or row.get('kind') == 'calibration':
             raise AICapabilityError('Select an available PB9 optimizer job for diagnostics')
-        from ai_optimizer_diagnostics import cloud_job
+        from backend.ai.ai_optimizer_diagnostics import cloud_job
         result['diagnostics'] = checked(cloud_job, queue.store, identifier, row, args)
     result['approval'] = checked(_approval_status, service, queue, row, result, owner)
     if result['approval']['reason'] and not result['start_error']:

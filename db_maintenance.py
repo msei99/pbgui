@@ -23,7 +23,7 @@ from pathlib import Path
 from database_lock import DatabaseBusyError, acquire_database_lock, recovery_record
 from master_update_lock import MasterUpdateLease, acquire_master_runtime_lock
 from secure_files import atomic_write_private_text, ensure_private_directory, read_regular_file_nofollow
-from sqlite_backup import backup_sqlite_database, restore_sqlite_backup, validate_sqlite_snapshot
+from backend.core.sqlite_backup import backup_sqlite_database, restore_sqlite_backup, validate_sqlite_snapshot
 
 SERVICE = "DbTools"
 PROTOCOL = 1
@@ -85,7 +85,7 @@ def _cleanup_sqlite_staging(directory: Path) -> None:
     A process can die inside TemporaryDirectory, before its normal cleanup runs.
     Do not recursively delete arbitrary contents or follow a replaced directory.
     """
-    from sqlite_backup import _pin
+    from backend.core.sqlite_backup import _pin
 
     allowed = {"snapshot.db", "snapshot.db-journal", "snapshot.db-wal", "snapshot.db-shm"}
     with _pin(directory, directory=True) as (parent_fd, _):

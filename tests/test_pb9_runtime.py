@@ -10,7 +10,7 @@ from types import SimpleNamespace
 
 import pytest
 
-import pb9_runtime
+from backend.pb9 import pb9_runtime
 
 
 @pytest.mark.parametrize('expression,expected', [

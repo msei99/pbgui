@@ -21,11 +21,11 @@ from api.auth import SessionToken, require_auth
 from api.page_templates import render_page_urls
 from logging_helpers import human_log as _log
 from pbgui_purefunc import PBGDIR, PBGUI_SERIAL, PBGUI_VERSION
-from profit_sweep import ProfitSweepStore, calculate_sweep, default_policy, round_transfer_amount
-from profit_sweep_exchanges import OVERVIEW_TARGET_CACHE, collect_readonly_snapshot, readonly_capability
-from profit_sweep_overview import OverviewService, overview_row, load_refresh_minutes, save_refresh_minutes
-from profit_sweep_overview_balances import collect_hyperliquid_balances
-from profit_sweep_transfers import (
+from backend.dashboard.profit_sweep import ProfitSweepStore, calculate_sweep, default_policy, round_transfer_amount
+from backend.dashboard.profit_sweep_exchanges import OVERVIEW_TARGET_CACHE, collect_readonly_snapshot, readonly_capability
+from backend.dashboard.profit_sweep_overview import OverviewService, overview_row, load_refresh_minutes, save_refresh_minutes
+from backend.dashboard.profit_sweep_overview_balances import collect_hyperliquid_balances
+from backend.dashboard.profit_sweep_transfers import (
     BITGET_TRANSFER_PERMISSION_REASON,
     BINANCE_TRANSFER_PERMISSION_REASON,
     browser_signing_request,
@@ -37,7 +37,7 @@ from profit_sweep_transfers import (
     transfer_capability,
     verify_browser_signature,
 )
-from hyperliquid_account_mode import snapshot_mode, UnsupportedAccountMode
+from backend.market.hyperliquid_account_mode import snapshot_mode, UnsupportedAccountMode
 from User import Users
 
 

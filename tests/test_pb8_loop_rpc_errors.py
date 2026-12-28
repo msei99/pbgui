@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from ai_chat import AIChatError, CodexRuntime
-from pb8_loop_ai import LoopAIRetryScheduled, LoopAIRequestFailed, _transient_ai_error
+from backend.loops.pb8_loop_ai import LoopAIRetryScheduled, LoopAIRequestFailed, _transient_ai_error
 from tests.test_pb8_loop_ai_retries import SequenceAI, clock
 from tests.test_pb8_loop_optimizer import OWNER, record
 
@@ -100,7 +100,7 @@ def test_unclassified_rpc_failure_exhausts_existing_retry_limit(record, clock, t
 def test_select_compacts_prior_rounds_and_preserves_every_candidate_metric(record, monkeypatch):
     """Round-two selection stays below the real RPC limit without a ranked shortlist."""
     from copy import deepcopy
-    from pb8_loop_ai import compact_evaluation_content
+    from backend.loops.pb8_loop_ai import compact_evaluation_content
 
     store, row = record
     metrics = {f'long_native_metric_name_{i}': float(i) for i in range(400)}
@@ -128,13 +128,13 @@ def test_select_compacts_prior_rounds_and_preserves_every_candidate_metric(recor
     wire = captured[0]
     assert len(json.dumps(knowledge)) > 1048576
     assert len(json.dumps(wire)) < 1048576
-    from pb8_loop_evidence import EvidenceStore
+    from backend.loops.pb8_loop_evidence import EvidenceStore
     saved = store.read(OWNER, row['id'])
     snapshot = EvidenceStore(store).load(OWNER, saved['ai_snapshot_id'])
     assert snapshot['data']['evidence']['candidates'] == candidates
     assert 'candidates' not in wire['evidence']
     assert wire['evidence']['selection']['candidate_count'] == len(candidates)
-    from pb8_loop_selection import query
+    from backend.loops.pb8_loop_selection import query
     ids, cursor = [], 0
     while cursor is not None:
         page = query(snapshot, '/selection/rows', cursor, 1500)

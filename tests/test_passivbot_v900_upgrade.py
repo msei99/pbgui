@@ -238,14 +238,14 @@ def test_explicit_runtime_install_preserves_other_generations(profile, command, 
 def test_pb9_validation_precedes_runtime_invalidation():
     """Both official and selected-branch updates must pass staged validation first."""
     root = Path(__file__).resolve().parents[1]
-    prepared = yaml.safe_load((root / 'tasks/pb8_live_wheels_prepare.yml').read_text())
+    prepared = yaml.safe_load((root / "playbooks" / 'tasks/pb8_live_wheels_prepare.yml').read_text())
     assert any(task.get('name') == 'Validate active PB9 live configs and preserve disabled instances' for task in prepared)
     staged = next(task for task in prepared if task.get('name') == 'Stage isolated PB9 upgrade validator')
     assert 'native_live_process.py' in staged['loop']
     report = next(task for task in prepared if task.get('name') == 'Report preserved disabled PB9 instances')
     assert 'preserved_disabled_instances' in report['debug']['msg']
     for scope in ('master', 'vps'):
-        tasks = yaml.safe_load((root / f'{scope}-update-pb8.yml').read_text())[0]['tasks']
+        tasks = yaml.safe_load((root / "playbooks" / f'{scope}-update-pb8.yml').read_text())[0]['tasks']
         prepared_index = next(i for i, item in enumerate(tasks) if item.get('include_tasks') == 'tasks/pb8_live_wheels_prepare.yml')
         mutations = [i for i, item in enumerate(tasks) if item.get('name', '').startswith('Mark ') and 'runtime unavailable' in item['name']]
         assert mutations and all(prepared_index < index for index in mutations)
@@ -256,7 +256,7 @@ def test_setup_profile_selects_only_requested_generations(profile):
     """PB9-only first setup enables its runner without implicitly installing PB7/PB8."""
     from jinja2 import Environment, StrictUndefined
     root = Path(__file__).resolve().parents[1]
-    variables = yaml.safe_load((root / 'vps-setup.yml').read_text())[0]['vars']
+    variables = yaml.safe_load((root / "playbooks" / 'vps-setup.yml').read_text())[0]['vars']
     render = Environment(undefined=StrictUndefined)
     for product in ('pb7', 'pb8', 'pb9'):
         selected = render.from_string(variables['install_' + product]).render(runtime_profile=profile)

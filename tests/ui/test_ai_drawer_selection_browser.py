@@ -286,3 +286,66 @@ def test_saved_claude_upgrade(catalog, expected):
             assert "Unavailable model" in page.locator("#pai-model").inner_text()
         assert len(writes) == int(expected != original)
         browser.close()
+
+
+@pytest.mark.parametrize('autonomous', [False, True])
+def test_quoted_pb9_next_step_sends_only_one_chat_turn(autonomous):
+    """Restore a text-only Claude answer and click either option without any approval."""
+    cid, model = 'a' * 32, 'claude-fixture'
+    snapshot = dict(conversation_id=cid, provider='claude-code', model=model, busy=False,
+                    analysis_only=False, context={'page_key': 'v9_backtest'},
+                    messages=[{'role': 'assistant', 'content': 'Zuerst auf Hyperliquid, danach dieselben Varianten. '
+                               'Wenn du möchtest, schreib **„4a8 testen“**, dann bereite ich den ersten Test vor.'}])
+    posts, errors = [], []
+    with sync_browser() as driver:
+        browser = driver.chromium.launch()
+        page = browser.new_page()
+        page.set_default_timeout(6000)
+        page.on('pageerror', lambda exc: errors.append(str(exc)))
+
+        def respond(route):
+            """No model, queue or real account is reachable."""
+            path = urlparse(route.request.url).path
+            if path == '/app/fixture.html':
+                route.fulfill(content_type='text/html', body='<meta charset="utf-8"><nav id="topnav"></nav><script>'
+                              'window.PBGUI_NAV_CONFIG={current:"v9_backtest",authenticated:true};'
+                              '</script><script src="/app/pbgui_nav.js"></script>')
+            elif path.startswith('/app/'):
+                asset = ROOT / 'frontend' / path.removeprefix('/app/')
+                route.fulfill(body=asset.read_bytes() if asset.is_file() else b'',
+                              content_type='text/css' if asset.suffix == '.css' else 'text/javascript')
+            elif path.startswith('/api/ai/') and route.request.method == 'POST':
+                posts.append((path, route.request.post_data_json))
+                snapshot['busy'] = True
+                route.fulfill(json={})
+            elif path == '/api/ai/status':
+                route.fulfill(json={'providers': {'claude-code': {'connected': True}}})
+            elif path == '/api/ai/models':
+                route.fulfill(json={'models': [{'id': model, 'name': model, 'default': True}]})
+            elif path == '/api/ai/conversations':
+                route.fulfill(json={'conversations': [{'conversation_id': cid, 'title': 'Study', 'model': model}]})
+            elif path == '/api/ai/conversations/' + cid:
+                route.fulfill(json=snapshot)
+            elif path == '/api/ai/proposals':
+                route.fulfill(json={'proposals': []})
+            else:
+                route.fulfill(json={})
+
+        page.route('**/*', respond)
+        page.goto('http://fixture.test/app/fixture.html')
+        page.locator('#pbgui-ai-btn').click()
+        buttons = page.locator('.pai-quick-options button')
+        expect(buttons).to_have_count(3)
+        assert not posts
+        page.locator('.pai-compose textarea').fill('draft')
+        buttons.nth(int(autonomous)).click()
+        expect(buttons).to_have_count(0)
+        assert len(posts) == 1 and posts[0][0] == f'/api/ai/conversations/{cid}/turns'
+        message = posts[0][1]['message']
+        if autonomous:
+            assert '12 lokale Backtests' in message and 'Freigabe' in message
+        else:
+            assert message == '4a8 testen'
+        expect(page.locator('.pai-compose textarea')).to_have_value('draft')
+        assert not errors
+        browser.close()

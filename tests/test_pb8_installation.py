@@ -57,8 +57,8 @@ def test_bulk_runtime_update_prefers_confirmed_installs_over_stale_profile(
 
 def test_combined_runtime_playbooks_compose_existing_safe_updates() -> None:
     """Dual-runtime updates reuse the reviewed PB7 and PB8 playbooks in order."""
-    runtime_only = Path("vps-update-pb7-pb8.yml").read_text(encoding="utf-8")
-    with_pbgui = Path("vps-update-pbgui-pb7-pb8.yml").read_text(encoding="utf-8")
+    runtime_only = Path("playbooks", "vps-update-pb7-pb8.yml").read_text(encoding="utf-8")
+    with_pbgui = Path("playbooks", "vps-update-pbgui-pb7-pb8.yml").read_text(encoding="utf-8")
 
     assert runtime_only.index("vps-update-pb7.yml") < runtime_only.index("vps-update-pb8.yml")
     assert with_pbgui.index("vps-update-pb.yml") < with_pbgui.index("vps-update-pb8.yml")
@@ -67,7 +67,7 @@ def test_combined_runtime_playbooks_compose_existing_safe_updates() -> None:
 
 def test_local_master_restart_waits_for_imported_pb8_update() -> None:
     """The local API restart must not kill a later PB8 import in the same playbook."""
-    source = Path("master-update-pbgui.yml").read_text(encoding="utf-8")
+    source = Path("playbooks", "master-update-pbgui.yml").read_text(encoding="utf-8")
     handler = source.split("Restart PBApiServer", 1)[1]
 
     assert 'ansible-playboo*) update_pid="$ancestor"' in handler
@@ -148,10 +148,10 @@ def test_websetup_installs_pb7_and_pb8_release_pins() -> None:
 @pytest.mark.parametrize("playbook", ["master-update-pb8.yml", "vps-update-pb8.yml"])
 def test_pb8_full_updates_request_platform_gated_gpu_dependencies(playbook: str) -> None:
     """Full updates select and validate optional GPU dependencies on the target host."""
-    source = Path(playbook).read_text(encoding="utf-8")
+    source = Path("playbooks", playbook).read_text(encoding="utf-8")
 
-    source += Path('tasks/pb8_live_wheels_prepare.yml').read_text(encoding='utf-8')
-    assert 'cmd: "pb8_gpu_install.py ' in source
+    source += Path("playbooks", 'tasks/pb8_live_wheels_prepare.yml').read_text(encoding='utf-8')
+    assert 'cmd: "../pb8_gpu_install.py ' in source
     assert "['full', 'full,gpu-mps', 'full,gpu-cuda']" in source
     assert "pb8_gpu_dependencies.stdout | trim" in source
 
@@ -883,7 +883,7 @@ def test_pb8_actions_support_single_and_profile_aware_bulk_updates() -> None:
 
 def test_pb7_playbook_checks_first_install_disk_before_downloads() -> None:
     """The remote PB7 playbook gates a new checkout before clone or transfer."""
-    source = Path("vps-update-pb7.yml").read_text(encoding="utf-8")
+    source = Path("playbooks", "vps-update-pb7.yml").read_text(encoding="utf-8")
 
     gate = source.index("Require free disk space for a new PB7 installation")
     assert gate < source.index("Clone official Passivbot for a new PB7 installation")
@@ -925,10 +925,10 @@ def test_pb8_runner_playbook_never_requires_target_cargo_environment() -> None:
 
 def test_runtime_update_playbooks_support_pb8_only_maintenance_and_pb7_install() -> None:
     """Dedicated maintenance paths must cover PB8-only combined updates and later PB7 installation."""
-    remote_combined = Path("vps-update-pbgui-pb8.yml").read_text(encoding="utf-8")
-    master_combined = Path("master-update-pbgui-pb8.yml").read_text(encoding="utf-8")
+    remote_combined = Path("playbooks", "vps-update-pbgui-pb8.yml").read_text(encoding="utf-8")
+    master_combined = Path("playbooks", "master-update-pbgui-pb8.yml").read_text(encoding="utf-8")
     master_pb8 = pb8_playbook_source("master-update-pb8.yml")
-    pb7_update = Path("vps-update-pb7.yml").read_text(encoding="utf-8")
+    pb7_update = Path("playbooks", "vps-update-pb7.yml").read_text(encoding="utf-8")
     pb8_update = pb8_playbook_source("vps-update-pb8.yml")
 
     assert "import_playbook: vps-update-pbgui.yml" in remote_combined
@@ -960,7 +960,7 @@ def test_runtime_update_playbooks_support_pb8_only_maintenance_and_pb7_install()
 
 def test_vps_setup_pb8_profile_skips_every_pb7_runtime_task() -> None:
     """PB8-only setup skips PB7 artifacts while enabling the shared PBRun service."""
-    source = Path("vps-setup.yml").read_text(encoding="utf-8")
+    source = Path("playbooks", "vps-setup.yml").read_text(encoding="utf-8")
     block = source.split("- name: Select this host for PB7 installation", 1)[1].split("\n    - name:", 1)[0]
     assert "install_pb7 | bool" in block
     assert "import_playbook: vps-update-pb7.yml" in source
@@ -977,7 +977,7 @@ def test_vps_setup_pb8_profile_skips_every_pb7_runtime_task() -> None:
 
 def test_vps_setup_runs_pb8_inside_the_same_ansible_run() -> None:
     """PB8 setup is a second play in vps-setup, not a Python follow-up job."""
-    setup_source = Path("vps-setup.yml").read_text(encoding="utf-8")
+    setup_source = Path("playbooks", "vps-setup.yml").read_text(encoding="utf-8")
     pb8_source = pb8_playbook_source("vps-update-pb8.yml")
     core_source = Path("vps_manager_core.py").read_text(encoding="utf-8")
     setup_method = core_source.split("    def setup_vps(self, vps: VPS", 1)[1].split(

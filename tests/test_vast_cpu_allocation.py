@@ -5,7 +5,7 @@ import json
 import pytest
 
 from vast_jobs import JobStore, REVISION, write_json, digest
-from vast_transfer import execution_input
+from backend.vast.vast_transfer import execution_input
 
 
 def test_cpu_execution_copy_preserves_original_and_manifest(tmp_path, monkeypatch):
@@ -88,15 +88,15 @@ def test_local_backtest_removes_only_container_dataset(path, cleared):
 @pytest.mark.parametrize('quota,expected', [(9.6, 9), (10, 10), (0.5, 1), (64, 64)])
 def test_automatic_worker_count_floors_effective_quota(quota, expected):
     """The measured allocation, rather than advertised cores, sets parallelism."""
-    from vast_transfer import allocated_cpu_workers
+    from backend.vast.vast_transfer import allocated_cpu_workers
     assert allocated_cpu_workers(quota, quota) == expected
 
 
 @pytest.mark.parametrize('quota', [None, 0, -1, float('nan'), float('inf'), True])
 def test_invalid_allocations_do_not_launch(quota):
     """Unknown quotas fail closed before the input is uploaded."""
-    from vast_transfer import allocated_cpu_workers
-    from vast_provider import VastError
+    from backend.vast.vast_transfer import allocated_cpu_workers
+    from backend.vast.vast_provider import VastError
     with pytest.raises(VastError):
         allocated_cpu_workers(quota, 21.3)
 
@@ -104,15 +104,15 @@ def test_invalid_allocations_do_not_launch(quota):
 @pytest.mark.parametrize('measured,rented,expected', [(256, 21.3333, 21), (8, 21.3333, 8), (256, 10, 10), (1, .5, 1)])
 def test_worker_count_respects_both_allocations(measured, rented, expected):
     """Host-wide CPU discovery never overrides the smaller paid allocation."""
-    from vast_transfer import allocated_cpu_workers
+    from backend.vast.vast_transfer import allocated_cpu_workers
     assert allocated_cpu_workers(measured, rented) == expected
 
 
 @pytest.mark.parametrize('rented', [None, 0, -1, float('nan'), float('inf'), True])
 def test_unknown_rented_allocation_fails_closed(rented):
     """Missing or invalid offer capacity cannot enable all host CPUs."""
-    from vast_transfer import allocated_cpu_workers
-    from vast_provider import VastError
+    from backend.vast.vast_transfer import allocated_cpu_workers
+    from backend.vast.vast_provider import VastError
     with pytest.raises(VastError, match='rented CPU'):
         allocated_cpu_workers(256, rented)
 
@@ -122,9 +122,9 @@ def test_runner_caps_workers_before_upload(tmp_path, monkeypatch):
     import time
     import vast_job_runner as runner
     import vast_jobs
-    import vast_provisioning_log
-    from vast_provider import VastError
-    import vast_runtime_metrics
+    from backend.vast import vast_provisioning_log
+    from backend.vast.vast_provider import VastError
+    from backend.vast import vast_runtime_metrics
     monkeypatch.setattr(runner, '_log', lambda *a, **kw: None)
     monkeypatch.setattr(vast_jobs, '_log', lambda *a, **kw: None)
     monkeypatch.setattr(vast_provisioning_log, 'collect_provisioning_log', lambda *a, **kw: None)

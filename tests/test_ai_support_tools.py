@@ -7,8 +7,8 @@ from unittest.mock import AsyncMock
 import pytest
 
 from ai_capabilities import AICapabilityError, AICapabilityService
-from ai_support_tools import ChatSupportTools
-from support_github import SupportGitHubService, SupportGitHubStore
+from backend.ai.ai_support_tools import ChatSupportTools
+from backend.support.support_github import SupportGitHubService, SupportGitHubStore
 
 OWNER='a'*32
 CHAT='b'*32
@@ -24,8 +24,8 @@ def support(tmp_path,monkeypatch):
     capabilities.support_tools=ChatSupportTools(capabilities,root)
     github=SupportGitHubService(SupportGitHubStore(tmp_path/'vault'))
     github.store.write(OWNER,{'login':'fixture-user','token':'ghp_FIXTURE_TOKEN_PRIVATE'})
-    monkeypatch.setattr('ai_support_tools.get_support_github_service',lambda:github)
-    monkeypatch.setattr('support_github.get_support_github_service',lambda:github)
+    monkeypatch.setattr('backend.ai.ai_support_tools.get_support_github_service',lambda:github)
+    monkeypatch.setattr('backend.support.support_github.get_support_github_service',lambda:github)
     monkeypatch.setattr('ai_chat.get_ai_chat_service',lambda:SimpleNamespace(accepting_turns=True,active_tasks={}))
     monkeypatch.setattr(capabilities,'_runtime_fingerprints',lambda:{})
     return capabilities,github

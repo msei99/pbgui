@@ -11,8 +11,8 @@ import ccxt
 import msgpack
 import pytest
 
-import profit_sweep_transfers as transfers
-import hyperliquid_nonce
+from backend.dashboard import profit_sweep_transfers as transfers
+from backend.market import hyperliquid_nonce
 
 
 WALLET = "0x" + "a" * 40

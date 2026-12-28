@@ -1,0 +1,190 @@
+---
+# Switch pb7 branch/commit on VPS
+# Steps:
+# 1. Fetch from origin
+# 2. Check for uncommitted changes (fail if found)
+# 3. Checkout specified branch
+# 4. Optionally hard-reset the checked out branch to a specific commit
+# 5. Otherwise hard-reset the checked out branch to the selected remote head
+# 6. Restart pbgui services
+
+- hosts: "{{ hostname }}"
+  gather_facts: yes
+  force_handlers: true
+
+  vars:
+    user: "{{ user }}"
+    target_branch: "{{ pb7_branch }}"
+    source_branch: "{{ pb7_source_branch | default(pb7_branch) }}"
+    pb7_ref: "{{ lookup('file', playbook_dir + '/../pb7_ref.txt') | trim }}"
+    use_pinned_ref: "{{ pb7_use_pin | default(false) | bool }}"
+    target_commit: "{{ pb7_ref if use_pinned_ref else (pb7_commit | default('')) }}"
+    remote_name: "{{ pb7_remote_name | default('origin') }}"
+    remote_url: "{{ pb7_remote_url | default('') }}"
+    selected_ref: "{{ target_commit if target_commit != '' else remote_name ~ '/' ~ source_branch }}"
+    install_dir: "{{ install_dir | default(ansible_facts['env']['HOME'] + '/software') }}"
+    pbgdir: "{{ install_dir }}/pbgui"
+    pb7dir: "{{ install_dir }}/pb7"
+    pb7venv: "{{ install_dir }}/venv_pb7"
+    pbgui_python: "{{ install_dir }}/venv_pbgui/bin/python"
+    pb7_install_profile: live
+
+  tasks:
+    - name: Read remote PBGui role before PB7 branch switch
+      command:
+        argv:
+          - "{{ pbgui_python }}"
+          - -c
+          - "import configparser,sys; c=configparser.ConfigParser(); c.read(sys.argv[1]); print(c.get('main','role',fallback='').strip().lower())"
+          - "{{ pbgdir }}/pbgui.ini"
+      register: pb7_role_probe
+      changed_when: false
+
+    - name: Select PB7 branch wheel installation profile
+      set_fact:
+        pb7_install_profile: "{{ 'full' if (pb7_role_probe.stdout | trim | lower) == 'master' else 'live' }}"
+
+    - name: display facts
+      debug:
+        var: ansible_facts
+      tags: debug,never
+
+    - name: Validate pinned PB7 commit when requested
+      assert:
+        that:
+          - pb7_ref is match('^[0-9a-f]{40}$')
+        fail_msg: "pb7_ref.txt must contain one exact lowercase 40-character commit SHA."
+      when: use_pinned_ref
+
+    - name: Ensure custom remote exists (optional)
+      shell: |
+        set -e
+        if [ -n "{{ remote_url }}" ]; then
+          if git remote get-url "{{ remote_name }}" >/dev/null 2>&1; then
+            git remote set-url "{{ remote_name }}" "{{ remote_url }}"
+          else
+            git remote add "{{ remote_name }}" "{{ remote_url }}"
+          fi
+        fi
+      args:
+        chdir: "{{ pb7dir }}"
+      changed_when: false
+
+    - name: Fetch from selected remote
+      command: git fetch "{{ remote_name }}"
+      args:
+        chdir: "{{ pb7dir }}"
+      changed_when: false
+
+    - name: Check for uncommitted changes (tracked files only)
+      shell: git diff --name-only && git diff --cached --name-only
+      args:
+        chdir: "{{ pb7dir }}"
+      register: git_status
+      changed_when: false
+
+    - name: Fail if uncommitted changes exist
+      fail:
+        msg: "Uncommitted changes detected in PB7. Please commit or stash changes before switching branches."
+      when: git_status.stdout != ""
+
+    - name: Check if source branch exists on selected remote
+      command: git show-ref --verify --quiet "refs/remotes/{{ remote_name }}/{{ source_branch }}"
+      args:
+        chdir: "{{ pb7dir }}"
+      register: source_branch_exists
+      failed_when: false
+      changed_when: false
+
+    - name: Fail if source branch is missing on selected remote
+      fail:
+        msg: "Remote branch {{ remote_name }}/{{ source_branch }} does not exist. Please choose a valid source branch before switching PB7."
+      when: source_branch_exists.rc != 0
+
+    - name: Resolve selected PB7 ref to one immutable commit
+      command: git rev-parse "{{ selected_ref }}^{commit}"
+      args:
+        chdir: "{{ pb7dir }}"
+      register: resolved_commit
+      changed_when: false
+
+    - name: Verify selected commit is Passivbot v7 before checkout
+      command:
+        argv:
+          - "{{ install_dir }}/venv_pbgui/bin/python"
+          - "{{ pbgdir }}/pb7_guard.py"
+          - --repo
+          - "{{ pb7dir }}"
+          - --ref
+          - "{{ resolved_commit.stdout }}"
+          - --expected-major
+          - "7"
+      register: pb7_preflight
+      changed_when: false
+
+    - name: Pin selected PB7 wheel source commit
+      include_tasks: tasks/pb7_branch_wheel_commit.yml
+
+    - name: Prepare central PB7 wheels before runtime changes
+      include_tasks: tasks/pb7_wheels_prepare.yml
+
+    - name: Stop PBRun before changing PB7 checkout
+      script: ../setup/vps_service_control.sh stop PBRun
+      environment:
+        PBGUI_DIR: "{{ pbgdir }}"
+        PBGUI_PYTHON: "{{ install_dir }}/venv_pbgui/bin/python"
+        PBGUI_USER: "{{ user }}"
+      changed_when: true
+      notify: Recover PBRun after PB7 branch switch
+
+    - name: Stop PB7 processes before changing checkout
+      command:
+        argv:
+          - "{{ install_dir }}/venv_pbgui/bin/python"
+          - "{{ pbgdir }}/pb7_guard.py"
+          - --repo
+          - "{{ pb7dir }}"
+          - --ref
+          - "{{ pb7_wheel_source_commit }}"
+          - --expected-major
+          - "7"
+          - --stop-processes
+          - --venv
+          - "{{ install_dir }}/venv_pb7"
+      changed_when: false
+
+    - name: Checkout target branch directly at verified commit
+      command: git checkout -B "{{ target_branch }}" "{{ pb7_wheel_source_commit }}"
+      args:
+        chdir: "{{ pb7dir }}"
+      register: checkout_result
+
+    - name: Set target branch upstream
+      command: git branch --set-upstream-to "{{ remote_name }}/{{ source_branch }}" "{{ target_branch }}"
+      args:
+        chdir: "{{ pb7dir }}"
+      changed_when: false
+
+    - name: Install and validate central PB7 wheels
+      include_tasks: tasks/pb7_wheels_install.yml
+
+  handlers:
+    - name: Recover PBRun after PB7 branch switch
+      script: ../setup/vps_service_control.sh start PBRun
+      environment:
+        PBGUI_DIR: "{{ pbgdir }}"
+        PBGUI_PYTHON: "{{ pbgui_python }}"
+        PBGUI_USER: "{{ user }}"
+
+    - name: Clean controller PB7 wheel staging
+      file:
+        path: "{{ pb7_wheel_master_stage.path }}"
+        state: absent
+      delegate_to: localhost
+      when: pb7_wheel_master_stage is defined and pb7_wheel_master_stage.path is defined
+
+    - name: Clean target PB7 wheel staging
+      file:
+        path: "{{ pb7_wheel_remote_stage.path }}"
+        state: absent
+      when: pb7_wheel_remote_stage is defined and pb7_wheel_remote_stage.path is defined

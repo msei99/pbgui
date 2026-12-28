@@ -16,7 +16,7 @@ from tests.test_pb8_loop_optimizer import OWNER, RULE, record
 def test_initial_preview_reads_native_historical_metrics_before_goal_interpretation(record, monkeypatch, runtime, interpreted):
     """An unstarted loop can review saved metrics without persisting reservation-only goals or starting work."""
     import importlib
-    from pb8_loop_metrics import native_metric_evidence
+    from backend.loops.pb8_loop_metrics import native_metric_evidence
     engine = importlib.import_module('api.loop_optimizer_' + runtime)
     store, row = record
     rubric = RULE if interpreted else []
@@ -40,7 +40,7 @@ def test_initial_preview_reads_native_historical_metrics_before_goal_interpretat
     monkeypatch.setattr(engine, '_owner', lambda _: OWNER)
     monkeypatch.setattr(engine, '_controller', SimpleNamespace(store=store,
         ai=SimpleNamespace(preflight=preflight), backend=SimpleNamespace(existing_candidates=candidates)))
-    monkeypatch.setattr('pb8_loop_archive.select_sources', sources)
+    monkeypatch.setattr('backend.loops.pb8_loop_archive.select_sources', sources)
     response = asyncio.run(engine.ai_execution_preview(row['id'], engine.LoopAction(action='start'), session=object()))
     preview = json.loads(response.body)
     assert preview['provisional'] is not interpreted
@@ -88,8 +88,8 @@ def test_preview_scans_historical_sources_only_for_initial_planning(record, monk
     monkeypatch.setattr(api, '_owner', lambda _: OWNER)
     monkeypatch.setattr(api, '_controller', SimpleNamespace(store=store, ai=SimpleNamespace(preflight=preflight),
                                                          backend=SimpleNamespace(existing_candidates=candidates)))
-    monkeypatch.setattr('pb8_loop_archive.archive_budget', budget)
-    monkeypatch.setattr('pb8_loop_archive.select_sources', sources)
+    monkeypatch.setattr('backend.loops.pb8_loop_archive.archive_budget', budget)
+    monkeypatch.setattr('backend.loops.pb8_loop_archive.select_sources', sources)
     response = asyncio.run(api.ai_execution_preview(row['id'], api.LoopAction(action='resume'), session=object()))
     value = json.loads(response.body)
     needed = advice and phase in {'interpret','bootstrap'}

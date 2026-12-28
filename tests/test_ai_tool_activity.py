@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from ai_tool_activity import capability_activity
+from backend.ai.ai_tool_activity import capability_activity
 
 
 @pytest.mark.parametrize('tool,label', [('search_source', 'Searching PBGui source code'),

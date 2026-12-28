@@ -20,12 +20,12 @@ from uuid import uuid4
 import aiohttp
 
 from ai_claude_code import ClaudeCodeError, ClaudeRuntime
-from ai_deepseek import DEEPSEEK_PROVIDER, MAX_REASONING_CHARS, models as deepseek_models, request as deepseek_request
+from backend.ai.ai_deepseek import DEEPSEEK_PROVIDER, MAX_REASONING_CHARS, models as deepseek_models, request as deepseek_request
 
-from ai_jev import DEFAULT_JEV_BUDGET_USD, JEV_MODEL, OpenRouterDecisionError, _user_options, decide_backtest_candidates, decide_backtest_results, decide_general_choice, decide_user_jev_request, parse_structured_jev_request, prepare_user_jev_payload
-from ai_model_routing import DECISION_ADAPTER, is_decision_model, model_adapter
-from ai_openrouter import OPENROUTER_API, OpenRouterJevTransport
-from ai_openrouter_chat import CATALOG_MAX_BYTES, CHAT_BASE_URL as OPENROUTER_CHAT_BASE_URL, IMAGE_TOKEN_RESERVE, ModelCatalog, apply_reasoning as apply_openrouter_reasoning, assistant_turn as openrouter_assistant_turn, models as openrouter_models, request as openrouter_request, run_tool_probe as run_openrouter_tool_probe, validate_tool_calls as validate_openrouter_tool_calls, with_tool_status as openrouter_tool_status
+from backend.ai.ai_jev import DEFAULT_JEV_BUDGET_USD, JEV_MODEL, OpenRouterDecisionError, _user_options, decide_backtest_candidates, decide_backtest_results, decide_general_choice, decide_user_jev_request, parse_structured_jev_request, prepare_user_jev_payload
+from backend.ai.ai_model_routing import DECISION_ADAPTER, is_decision_model, model_adapter
+from backend.ai.ai_openrouter import OPENROUTER_API, OpenRouterJevTransport
+from backend.ai.ai_openrouter_chat import CATALOG_MAX_BYTES, CHAT_BASE_URL as OPENROUTER_CHAT_BASE_URL, IMAGE_TOKEN_RESERVE, ModelCatalog, apply_reasoning as apply_openrouter_reasoning, assistant_turn as openrouter_assistant_turn, models as openrouter_models, request as openrouter_request, run_tool_probe as run_openrouter_tool_probe, validate_tool_calls as validate_openrouter_tool_calls, with_tool_status as openrouter_tool_status
 
 from fastapi import HTTPException
 
@@ -35,9 +35,10 @@ from ai_capabilities import (
     get_ai_capability_service,
     shutdown as capability_shutdown,
 )
-from ai_result_filters import RESULT_ACTIONS, validate_filter_receipt
-import ai_strategy_explorer as explorer_ai
-from ai_chat_images import ChatImageStore
+from backend.ai.ai_result_filters import RESULT_ACTIONS, validate_filter_receipt
+from backend.ai import ai_strategy_explorer as explorer_ai
+import ai_pb9_direct
+from backend.ai.ai_chat_images import ChatImageStore
 from file_lock import advisory_file_lock
 from logging_helpers import human_log as _log
 from pbgui_purefunc import PBGDIR
@@ -157,7 +158,8 @@ _CAPABILITY_ACTIVITY = {
     "present_user_choices": "Preparing clarification choices",
     "list_backtests": "Reading backtest summaries",
     "select_pareto_candidates": "Selecting Pareto candidates in PBGui",
-    "select_backtest_results": "Opening selected Backtest results in Compare",
+    "select_backtest_results": "Selecting Backtest results",
+    "prepare_pb9_backtest_drafts": "Preparing private PB9 editor drafts",
     "perform_page_action": "Controlling the current PBGui page",
     **dict.fromkeys(explorer_ai.TOOLS, "Working in Strategy Explorer"),
     "list_dashboard_templates": "Listing dashboard templates",
@@ -165,7 +167,7 @@ _CAPABILITY_ACTIVITY = {
     "get_dashboard_layout": "Reading dashboard layout",
     "propose_pb8_optimizer_config": "Preparing a PB8 configuration proposal",
     "propose_queue_pb8_config": "Preparing a PB8 queue proposal",
-    "propose_vast_optimizer_run": "Preparing a normal Vast.ai optimizer run",
+    "propose_vast_optimizer_run": "Preparing Vast.ai optimization",
     "propose_start_pb8_optimizer_queue": "Preparing a PB8 optimizer start proposal",
     "propose_pareto_backtests": "Preparing a Pareto backtest proposal",
     "propose_backtest_from_result": "Preparing a backtest result rerun proposal",
@@ -173,6 +175,7 @@ _CAPABILITY_ACTIVITY = {
     "get_pb9_training_baseline": "Reading PB9 training windows and baseline metrics",
     "propose_ai_migration": "Preparing migration for review",
     "propose_pb9_strategy_study": "Preparing local PB9 strategy study",
+    "get_pb9_holdout_experiment": "Reading PB9 holdout comparison",
     "get_pb9_strategy_study": "Reading PB9 study results",
     "propose_pb9_backtest_variants": "Preparing a PB9 backtest variants proposal",
     "propose_dashboard_from_template": "Preparing a dashboard proposal",
@@ -202,7 +205,8 @@ _CAPABILITY_RESULT_ACTIVITY = {
     "present_user_choices": "Clarification choices ready",
     "list_backtests": "Backtest summaries loaded; model is processing results",
     "select_pareto_candidates": "Pareto selection sent to the open PBGui page",
-    "select_backtest_results": "Backtest result comparison sent to the open PBGui page",
+    "select_backtest_results": "Backtest selection request finished",
+    "prepare_pb9_backtest_drafts": "PB9 editor drafts ready in chat",
     "perform_page_action": "Page action sent to the open PBGui page",
     **dict.fromkeys(explorer_ai.TOOLS, "Strategy Explorer response received"),
     "list_dashboard_templates": "Dashboard templates loaded; model is processing results",
@@ -218,6 +222,7 @@ _CAPABILITY_RESULT_ACTIVITY = {
     "get_pb9_training_baseline": "PB9 training baseline status received",
     "propose_ai_migration": "Migration ready for review",
     "propose_pb9_strategy_study": "PB9 strategy study ready for review",
+    "get_pb9_holdout_experiment": "Received PB9 holdout comparison",
     "get_pb9_strategy_study": "Received PB9 study results",
     "propose_pb9_backtest_variants": "PB9 backtest variants proposal prepared; model is processing results",
     "propose_dashboard_from_template": "Dashboard proposal prepared; model is processing results",
@@ -1064,7 +1069,7 @@ class CodexRuntime:
             "serviceName": "PBGui AI MVP",
         }
         if self.research_mode:
-            from ai_research import RESEARCH_INSTRUCTIONS
+            from backend.ai.ai_research import RESEARCH_INSTRUCTIONS
             if dynamic_tools and not (
                 getattr(self, "loop_evidence_mode", False) is True
                 and getattr(self, "research_analysis_only", False) is True
@@ -1082,7 +1087,7 @@ class CodexRuntime:
                 "standalone_web_search": True, "apply_patch_freeform": False,
             })
         if self.research_mode and getattr(self, "research_analysis_only", False):
-            from ai_research_summary import SUMMARY_INSTRUCTIONS
+            from backend.ai.ai_research_summary import SUMMARY_INSTRUCTIONS
             params["baseInstructions"] = getattr(self, "loop_instructions", SUMMARY_INSTRUCTIONS)
             params["config"]["web_search"] = "disabled"
             params["config"]["features"]["standalone_web_search"] = False
@@ -1154,7 +1159,7 @@ class CodexRuntime:
                 else _CHAT_TIMEOUT_SECONDS
             )
             if self.research_mode:
-                from ai_research import IDLE_TIMEOUT
+                from backend.ai.ai_research import IDLE_TIMEOUT
                 timeout_seconds = max(timeout_seconds, IDLE_TIMEOUT) if isinstance(loop_diagnostics, dict) else IDLE_TIMEOUT
             timeout_message = (f"Research inactive for {timeout_seconds:g} seconds"
                                if self.research_mode else "ChatGPT response timed out")
@@ -1511,6 +1516,7 @@ class Conversation:
     reasoning_summary: str = ""
     activity_history: list[dict[str, Any]] = field(default_factory=list)
     ui_actions: list[dict[str, Any]] = field(default_factory=list)
+    direct_batches: list | None = None  # Only during an explicit, interactive local backtest command.
     optimizer_followup_available: bool = False  # Current interactive turn only.
     job_watches: dict = field(default_factory=dict)
     watched_proposals: list[str] = field(default_factory=list)
@@ -1562,7 +1568,7 @@ class AIChatService:
         self.preference_lock_target = self.preference_root / ".write"
         self.capabilities = get_ai_capability_service()
         self.analysis_policy = self.capabilities
-        from ai_research import ResearchService
+        from backend.ai.ai_research import ResearchService
         self.research = ResearchService(self)
 
     def start_job_monitor(self):
@@ -2088,8 +2094,19 @@ class AIChatService:
             and conversation.messages[-1].get("pending")
             else None
         )
+        direct = (ai_pb9_direct.command(clean_message)
+                  if pending_user and not pending_user.get("hidden") and not pending_user.get("images")
+                  and not self.analysis_policy.analysis_only(owner, conversation.id) else None)
+        if direct in {"pair", "drafts"} and not any(
+                a.get("type") == "chat.backtest_drafts" and not a.get("superseded") for a in conversation.ui_actions):
+            direct = None
+        if direct == "new":
+            provider_message += (
+                "\nPBGui direct local test command: resolve the requested standalone PB9 results, then call "
+                "prepare_pb9_backtest_drafts ONCE for the complete batch. The chat will run those inputs "
+                "automatically after your turn. Never request approval or open an editor. If unclear, ask first.")
         enforce_action = (
-            provider == "chatgpt"
+            not direct and provider == "chatgpt"
             and _action_request(clean_message)
             and not bool(pending_user and pending_user.get("hidden"))
         )
@@ -2139,6 +2156,14 @@ class AIChatService:
                 if not _pre_reserved:
                     self._retain_loop_window_request(conversation, clean_message)
                     self._persist_conversation(conversation)
+                if direct in {"pair", "drafts"}:
+                    batches = [a for a in conversation.ui_actions if a.get("type") == "chat.backtest_drafts"
+                               and not a.get("superseded") and time.time() - a["created_at"] < 600]
+                    if len(batches) == 1:
+                        return await self._submit_direct_batch(conversation, batches[0], direct == "pair")
+                    raise AIChatError("No unique active PB9 draft batch. Specify the results with Teste direkt.")
+                if direct == "new":
+                    conversation.direct_batches = []
                 if provider == "chatgpt":
                     self._ensure_reaper()
                     await self._close_idle_codex_runtimes()
@@ -2302,6 +2327,11 @@ class AIChatService:
                         raise
                 else:
                     raise AIChatError("Unsupported AI provider")
+                if conversation.direct_batches:
+                    if (len(conversation.direct_batches) != 1
+                            or any(a.get("type") == "chat.quick_replies" for a in conversation.ui_actions)):
+                        raise AIChatError("Ambiguous local PB9 batch. No backtests submitted.")
+                    return await self._submit_direct_batch(conversation, conversation.direct_batches[0])
                 if len(reply) > _MAX_REPLY_CHARS:
                     raise AIChatError("AI provider response is too large")
                 report_id = None
@@ -2370,6 +2400,7 @@ class AIChatService:
                 raise
             finally:
                 conversation.optimizer_followup_available = False
+                conversation.direct_batches = None
                 self.jev_user_requests.pop(conversation.id, None)
                 self.active_tasks.pop(conversation.id, None)
                 self.claude_live.pop(conversation.id, None)
@@ -2392,6 +2423,33 @@ class AIChatService:
                     conversation.active_turn_id = ""
                     conversation.revision += 1
                     self._persist_conversation(conversation)
+
+    async def _submit_direct_batch(self, chat, action, pair=False):
+        """Run only authenticated user-requested local jobs and leave the reply to the monitor."""
+        if (not self.accepting_turns or self.analysis_policy.analysis_only(chat.owner, chat.id)
+                or not chat.active_turn_id or len(chat.job_watches) >= 64
+                or action["action_id"] in chat.watched_proposals):
+            raise AIChatError("Local PB9 tests unavailable in this chat")
+        await self._set_activity(chat.owner, chat.id, "Running local PB9 backtests")
+
+        async def publish():
+            """Finish attaching the receipt even if the browser turn is cancelled during submission."""
+            watch = await AICapabilityService._to_thread_uncancellable(ai_pb9_direct.submit, chat.owner, action, pair)
+            await self.watch_jobs(chat.owner, chat.id, action["action_id"], watch)
+            if action in chat.ui_actions:
+                chat.ui_actions.remove(action)
+
+        task = asyncio.create_task(publish(), name="ai-local-backtest-submit")
+        try:
+            await asyncio.shield(task)
+        except asyncio.CancelledError:
+            await asyncio.gather(task, return_exceptions=True)
+            raise
+        except (HTTPException, OSError, ValueError, KeyError) as exc:
+            _log(SERVICE, f"Local PB9 submission failed: {type(exc).__name__}", level="WARNING")
+            raise AIChatError("Could not start the requested PB9 tests. Check the draft count and expiry.") from exc
+        chat.updated_at = time.time()
+        return {"conversation_id": chat.id, "reply": "", "proposals": []}
 
     async def conversation_activity(self, owner: str, conversation_id: str) -> dict[str, Any]:
         """Return the current non-sensitive activity for one owner-bound conversation."""
@@ -2769,7 +2827,7 @@ class AIChatService:
                 if (proposal.conversation_id == conversation_id and proposal.status == 'executed'
                         and (proposal.result or {}).get('kind') == 'strategy_study'
                         and (proposal.config or {}).get('migration')):
-                    from ai_migration import chart
+                    from backend.ai.ai_migration import chart
                     comparison = await self.capabilities._to_thread_uncancellable(chart, self.capabilities, proposal)
                     if comparison:
                         snapshot['migration_chart'] = dict(comparison, message_index=report_index)
@@ -2782,7 +2840,7 @@ class AIChatService:
 
     async def acknowledge_ui_action(
         self, owner: str, conversation_id: str, action_id: str, context: dict[str, Any] | None = None,
-        explorer_result: dict[str, Any] | None = None,
+        explorer_result: dict[str, Any] | None = None, compare_status: str | None = None,
     ) -> None:
         """Remove one browser action only after an allowlisted page handled it."""
         if len(action_id) != 32 or any(char not in "0123456789abcdef" for char in action_id):
@@ -2807,6 +2865,10 @@ class AIChatService:
                     raise AIChatError("Invalid Explorer acknowledgement") from exc
             elif explorer_result is not None:
                 raise AIChatError("Unexpected Explorer acknowledgement")
+            if compare_status is not None:
+                if action["type"] != "backtest.compare_results" or compare_status not in {"selected", "compared", "failed"}:
+                    raise AIChatError("Invalid Backtest selection acknowledgement")
+                action["compare_status"] = compare_status
             if context is not None:
                 conversation.context = validated
             # The waiting tool owns this same in-memory record; it is removed
@@ -2830,6 +2892,7 @@ class AIChatService:
         if not isinstance(action, dict) or action.get("type") not in {
             "optimize.select_paretos",
             "backtest.compare_results",
+            "chat.backtest_drafts",
             "page.perform_action",
             "chat.quick_replies",
         }:
@@ -2854,6 +2917,11 @@ class AIChatService:
         }
         async with self.state_lock:
             conversation = self._owned_conversation(owner, conversation_id)
+            if action["type"] == "chat.backtest_drafts" and conversation.direct_batches is not None:
+                conversation.direct_batches.append(record)
+                result.pop("ui_action", None)
+                result["status"] = "local_inputs_prepared"
+                return
             if action["type"] == "chat.quick_replies":
                 conversation.ui_actions = [item for item in conversation.ui_actions
                                            if item.get("type") != "chat.quick_replies"]
@@ -2861,7 +2929,11 @@ class AIChatService:
             conversation.revision += 1
             self._persist_conversation(conversation)
 
-        if wait_for_browser and action["type"] == "page.perform_action":
+        if action["type"] == "chat.backtest_drafts":
+            result.pop("ui_action", None)  # Private handoff IDs belong only to the browser.
+            return
+        compare = action["type"] == "backtest.compare_results"
+        if wait_for_browser and (compare or action["type"] == "page.perform_action"):
             await self._set_activity(owner, conversation_id, "Waiting for the browser to finish the page action")
             explorer = payload.get("action") in explorer_ai.TOOLS
             wait_seconds = _BROWSER_ACTION_WAIT_SECONDS
@@ -2872,12 +2944,22 @@ class AIChatService:
                 while not record.get("acknowledged") and time.monotonic() < deadline:
                     await asyncio.sleep(0.05 if not explorer else 0.15)
             finally:
-                if explorer and not record.get("acknowledged"):
+                if (compare or explorer) and not record.get("acknowledged"):
                     async with self.state_lock:
                         if record in conversation.ui_actions:
                             conversation.ui_actions.remove(record)
                             conversation.revision += 1
                             self._persist_conversation(conversation)
+            if compare:
+                result.pop("ui_action", None)
+                outcome = record.get("compare_status")
+                if outcome in {"selected", "compared"}:
+                    result.update(status="browser_acknowledged", outcome=outcome)
+                else:
+                    result.pop("selected", None)
+                    result.update(status="browser_failed" if outcome == "failed" else "browser_unconfirmed",
+                                  instruction="Selection or comparison was not confirmed. Do not retry automatically.")
+                return
             if explorer:
                 result.pop("ui_action", None)
                 receipt = record.get("explorer_result")
@@ -3096,8 +3178,12 @@ class AIChatService:
                 conversation.service_tier = clean_service_tier
             conversation.ui_actions = [
                 action for action in conversation.ui_actions
-                if action.get("type") not in {"chat.quick_replies", "page.perform_action"}
+                if action.get("type") not in {"chat.quick_replies", "page.perform_action", "backtest.compare_results"}
             ]
+            if internal or ai_pb9_direct.command(clean_message) not in {"pair", "drafts"}:
+                for action in conversation.ui_actions:
+                    if action.get("type") == "chat.backtest_drafts":
+                        action["superseded"] = True
             self._compact_persisted_user_messages(conversation.messages)
             try:
                 saved_images = self.image_store.save(owner, conversation_id, images or [])
@@ -3638,7 +3724,7 @@ class AIChatService:
         context_usage = (getattr(runtime, "context_usage", {}).get(conversation.codex_thread_id)
                          if conversation.provider == "chatgpt" and runtime is not None else None)
         if conversation.provider == "deepseek":
-            from ai_deepseek_context import projection
+            from backend.ai.ai_deepseek_context import projection
             reported = projection(conversation.deepseek_state)
             context_usage = ({"used_tokens": reported["used_tokens"], "limit_tokens": reported["limit_tokens"]}
                              if "used_tokens" in reported and reported.get("limit_tokens", 0) > 0 else None)
@@ -3678,7 +3764,10 @@ class AIChatService:
                 for item in live_messages if item["timestamp"] >= turn_started
             ],
             "analysis_only": self.analysis_policy.analysis_only(conversation.owner, conversation.id),
-            "ui_actions": [] if self.analysis_policy.analysis_only(conversation.owner, conversation.id) else copy.deepcopy(conversation.ui_actions),
+            "ui_actions": [] if self.analysis_policy.analysis_only(conversation.owner, conversation.id) else [
+                copy.deepcopy(action) for action in conversation.ui_actions
+                if action.get("type") != "chat.backtest_drafts" or time.time() - action["created_at"] < 600
+            ],
         }
         if include_messages:
             if conversation.loop_window_request is not None:
@@ -3716,7 +3805,7 @@ class AIChatService:
     @staticmethod
     def _retain_loop_window_request(conversation: Conversation, message: str | None = None) -> None:
         """Retain a reviewed visible user request independently of bounded history."""
-        from ai_loop_windows import MARKER, conversation_window_request
+        from backend.ai.ai_loop_windows import MARKER, conversation_window_request
         try:
             if message is not None and MARKER in message:
                 _, text = conversation_window_request({'loop_window_request': message})
@@ -3756,7 +3845,8 @@ class AIChatService:
             "revision": conversation.revision,
             "reasoning_summary": conversation.reasoning_summary,
             "activity_history": conversation.activity_history,
-            "ui_actions": conversation.ui_actions,
+            "ui_actions": [action for action in conversation.ui_actions
+                           if action.get("type") not in {"chat.backtest_drafts", "backtest.compare_results"}],
             "job_watches": conversation.job_watches,
             "watched_proposals": conversation.watched_proposals,
             "research_items": conversation.research_items,
@@ -3798,10 +3888,10 @@ class AIChatService:
                         data = json.loads(raw.decode("utf-8"))
                         if data.get("owner", owner) != owner:
                             continue
-                        from ai_loop_windows import conversation_window_request
+                        from backend.ai.ai_loop_windows import conversation_window_request
                         _, loop_window_request = conversation_window_request(data)
                         self._profile_key(owner, str(data.get("chatgpt_profile") or "default"))
-                        from ai_deepseek_context import restore as restore_deepseek
+                        from backend.ai.ai_deepseek_context import restore as restore_deepseek
                         conversation = Conversation(
                             deepseek_state=restore_deepseek(data.get("deepseek_state")),
                             id=str(data.get("conversation_id") or ""),
@@ -3848,7 +3938,7 @@ class AIChatService:
 
     async def _deepseek_usage(self, owner: str) -> dict[str, Any]:
         """Read current provider balances without guessing subscription limits or spend."""
-        from ai_deepseek import balances
+        from backend.ai.ai_deepseek import balances
         result = {"provider": "deepseek", "connected": self.credentials.deepseek_configured(owner), "limits": []}
         if not result["connected"]:
             return result
@@ -4365,7 +4455,7 @@ class AIChatService:
         self._validate_model_effort(metadata, effort)
         key = self.credentials.load_deepseek_key(owner)
         if conversation_id:
-            from ai_deepseek_context import prepare
+            from backend.ai.ai_deepseek_context import prepare
             conversation = self._owned_conversation(owner, conversation_id)
             if type(metadata.get("context")) is int and metadata["context"] > 0:
                 conversation.deepseek_state["limit_tokens"] = metadata["context"]
@@ -4426,7 +4516,7 @@ class AIChatService:
                 thinking = True
                 await self._set_activity(owner, conversation_id, "DeepSeek is reasoning")
         payload = await deepseek_request(session, key, body, on_text=on_text, on_reasoning=on_reasoning)
-        from ai_deepseek_context import observe
+        from backend.ai.ai_deepseek_context import observe
         observe(self._owned_conversation(owner, conversation_id).deepseek_state, payload)
         choices = payload.get("choices") or []
         assistant = (choices[0].get("message") or {}) if choices else {}
@@ -4555,6 +4645,16 @@ class AIChatService:
         async with self.state_lock:
             conversation = self._owned_conversation(owner, conversation_id)
             context = copy.deepcopy(conversation.context)
+            pending = conversation.messages[-1] if conversation.messages else {}
+            report = conversation.job_watches.get(pending.get("job_watch"), {}) if pending.get("hidden") else {}
+            if conversation.direct_batches is not None or report.get("kind") == ai_pb9_direct.KIND:
+                allowed = {"list_backtests", "get_backtest_result_config", "get_backtest_projection",
+                           "get_capability_registry", "read_passivbot_source", "search_passivbot_source",
+                           "search_passivbot_docs", "read_passivbot_docs", "get_candle_inventory"}
+                if conversation.direct_batches is not None:
+                    allowed.update({"prepare_pb9_backtest_drafts", "present_user_choices"})
+                if tool not in allowed:
+                    raise AICapabilityError("Direct local tests allow result inspection and one PB9 input batch only.")
         args = AICapabilityService.page_arguments(tool, arguments, context)
         result = await self.capabilities.dispatch(owner, conversation_id, tool, args)
         if (tool in {"get_optimizer_run_analysis", "get_vast_optimizer_job"}
@@ -4565,7 +4665,7 @@ class AIChatService:
 
     def _capability_activity(self, name, arguments, *, result=None, done=False):
         """Describe server-known operations without exposing arbitrary tool arguments or output."""
-        from ai_tool_activity import SPECIAL_TOOLS, capability_activity
+        from backend.ai.ai_tool_activity import SPECIAL_TOOLS, capability_activity
         if not isinstance(name, str):
             return capability_activity(name, arguments, done=done)
         known = set(_CAPABILITY_ACTIVITY) | SPECIAL_TOOLS
@@ -4979,7 +5079,7 @@ class AIChatService:
     ) -> str:
         """Run one provider tool loop under a hard total time budget."""
         direct_label = {"deepseek": "DeepSeek", "openrouter": "OpenRouter"}.get((metadata or {}).get("provider"))
-        from ai_deepseek import REQUEST_TIMEOUT
+        from backend.ai.ai_deepseek import REQUEST_TIMEOUT
         try:
             return await asyncio.wait_for(
                 self._go_chat_completion_agent_inner(
@@ -5171,7 +5271,7 @@ class AIChatService:
         budget = advertised if type(advertised) is int and advertised > 0 else 32768
         direct = limits.get("provider") in {"deepseek", "openrouter"}
         if direct:
-            from ai_deepseek import MAX_OUTPUT_TOKENS
+            from backend.ai.ai_deepseek import MAX_OUTPUT_TOKENS
             budget = min(budget, MAX_OUTPUT_TOKENS)
         # Never count an old output setting as input or send competing limit fields.
         for key in ("max_tokens", "max_output_tokens", "max_completion_tokens"):
@@ -5180,7 +5280,7 @@ class AIChatService:
         if type(context) is int and context > 0:
             reserve = len(json.dumps(body, ensure_ascii=False, allow_nan=False).encode("utf-8")) + 1024
             if direct and protocol == "chat":
-                from ai_deepseek import input_reserve
+                from backend.ai.ai_deepseek import input_reserve
                 reserve = input_reserve(body, estimate_catalog=True) if limits["provider"] == "deepseek" else input_reserve(body, IMAGE_TOKEN_RESERVE)
             budget = min(budget, context - reserve)
         thinking = body.get("thinking") or {}
@@ -6456,7 +6556,8 @@ def get_ai_chat_service() -> AIChatService:
 async def restore_job_monitor():
     """Only initialize chat on startup when a persisted job subscription exists."""
     from ai_job_followups import restore
-    if next((Path(PBGDIR) / "data/ai/conversations").glob("*/*.watch"), None):
+    if (get_ai_capability_service().recovered_experiments
+            or next((Path(PBGDIR) / "data/ai/conversations").glob("*/*.watch"), None)):
         await restore(get_ai_chat_service())
 
 

@@ -10,11 +10,11 @@ from types import SimpleNamespace
 
 import pytest
 
-import vast_inception as inception
+from backend.vast import vast_inception as inception
 from setup.vast_gpu_benchmark import inception_cache as receiver
 from setup.vast_gpu_benchmark.cloud_worker import safe_path
-from vast_provider import VastError
-from vast_transfer import WorkerConnection
+from backend.vast.vast_provider import VastError
+from backend.vast.vast_transfer import WorkerConnection
 
 
 def snapshot():
@@ -118,7 +118,7 @@ def test_start_requires_inception_before_remote_launch(monkeypatch, failure):
     connection.remote_root = '/work/pbgui/jobs/' + 'a'*32
     connection.store = SimpleNamespace(read=lambda *args: {})
     calls = []
-    monkeypatch.setattr('vast_market_cache.stage_public_markets', lambda conn: calls.append('markets'))
+    monkeypatch.setattr('backend.vast.vast_market_cache.stage_public_markets', lambda conn: calls.append('markets'))
     def prepare(conn):
         """Record inception staging and optionally fail before any remote optimizer starts."""
         calls.append('inception')
@@ -217,7 +217,7 @@ async def get_first_timestamps_unified(coins, exchange=None):
     (root / 'first_ohlcv_timestamps_unified_exchange_specific_symbols.json').write_text(
         json.dumps({coin: {exchange: f'{coin}/USDC:USDC'} for coin in coins}))
 ''')
-    helper = Path(inception.__file__).parent / 'setup/vast_gpu_benchmark/resolve_local_inception.py'
+    helper = Path(__file__).resolve().parents[1] / 'setup/vast_gpu_benchmark/resolve_local_inception.py'
     completed = subprocess.run(
         [sys.executable, '-I', str(helper)], cwd=pb8,
         input=json.dumps({'repo_dir': str(pb8), 'runtime': runtime, 'markets': {'hyperliquid': {'DOGE': 'DOGE/USDC:USDC'}}}),
@@ -397,7 +397,7 @@ def test_mixed_queue_preflight_keeps_runtime_ownership(tmp_path, monkeypatch, re
     import vast_queue
     markets = {'bybit': {'SOL': 'SOL/USDT:USDT'}}
     monkeypatch.setattr(inception, 'required_markets', lambda *a: markets)
-    monkeypatch.setattr('vast_market_cache._load_local_markets', lambda *a: {
+    monkeypatch.setattr('backend.vast.vast_market_cache._load_local_markets', lambda *a: {
         'bybit': {'markets': {'SOL/USDT:USDT': {}}}})
     calls = []
     def check(required, *, runtime='pb8'):

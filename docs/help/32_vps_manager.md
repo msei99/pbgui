@@ -31,10 +31,9 @@ explicitly update it. Choose Recommended and install it to return to PBGui's tes
 source. Rollbacks use the same config checks and matching binary-wheel verification.
 An incompatible enabled/running config must be reviewed before changing versions.
 
-Vast checks the local PB9 source and schema before any rental. The official
-worker `ec674b995` also accepts local commit `282b0a2d8` for data preparation.
-Its Bybit coin-age fix applies only locally. Other source or schema mismatches
-block preparation. Previously started rentals keep their own image.
+New Vast jobs require the local PB9 commit and schema to match the worker.
+Install **Recommended** (`6cbb0431`) to use the same Bybit coin ages on both.
+Existing rentals keep their original image.
 The form, host and exact view survive browser reloads; live updates preserve edits.
 Official tags are loaded only while this panel is in use. Other hosts are unchanged.
 Remote version status needs the updated PBGui monitor agent to report its saved

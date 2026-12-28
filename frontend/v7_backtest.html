@@ -11,7 +11,7 @@
 <link rel="stylesheet" href="/app/css/modals_shared.css?v=3">
 <script src="/app/js/backtest_shell.js?v=8"></script>
 <script src="/app/js/backtest_editor_adapter.js?v=25"></script>
-<script src="/app/js/backtest_v9_editor.js?v=30"></script>
+<script src="/app/js/backtest_v9_editor.js?v=31"></script>
 <script src="/app/js/backtest_live_compare.js?v=5"></script>
 <script src="/app/js/backtest_result_filters.js?v=6"></script>
 <script src="/app/js/backtest_v9_migration.js?v=5" defer></script>
@@ -9541,18 +9541,18 @@ function _resolveQueueComparePaths(selectedQueueItems) {
 function normalizeAIQueueCompareRequest(value) {
   var native = backtestEditorAdapter.version === 'v9';
   if ((!native && !backtestEditorAdapter.isV8) || !value || value.version !== (native ? 'v9' : 'v8') || !Array.isArray(value.filenames)) return null;
-  var pareto = native && value.kind === 'pareto';
-  if (native && !pareto && !/^pbgui:\/\/backtest\/v9\/[a-f0-9]{32}$/.test(value.source_resource || '')) return null;
+  var batch = native && ['pareto', 'result_rerun'].includes(value.kind);
+  if (native && !batch && !/^pbgui:\/\/backtest\/v9\/[a-f0-9]{32}$/.test(value.source_resource || '')) return null;
   var filenames = value.filenames.map(String).filter(function(filename) {
     return /^[A-Za-z0-9_.-]{1,128}$/.test(filename);
   });
   filenames = Array.from(new Set(filenames));
   var createdAt = Number(value.created_at || 0);
-  if (filenames.length < (native && !pareto ? 1 : 2) || filenames.length > 1000 || !Number.isFinite(createdAt) || Date.now() - createdAt > 7 * 24 * 60 * 60 * 1000) return null;
+  if (filenames.length < (native && !batch ? 1 : 2) || filenames.length > 1000 || !Number.isFinite(createdAt) || Date.now() - createdAt > 7 * 24 * 60 * 60 * 1000) return null;
   return {
     version: value.version,
-    kind: pareto ? 'pareto' : undefined,
-    source_resource: native && !pareto ? value.source_resource : undefined,
+    kind: batch ? value.kind : undefined,
+    source_resource: native && !batch ? value.source_resource : undefined,
     proposal_id: String(value.proposal_id || ''),
     filenames: filenames,
     created_at: createdAt
@@ -9630,7 +9630,7 @@ function maybeOpenAIQueueCompare() {
   });
   if (!terminal) return;
   var completedItems = selectedItems.filter(function(item) { return item.status === 'complete'; });
-  var withOriginal = native && request.kind !== 'pareto';
+  var withOriginal = native && !!request.source_resource;
   if (completedItems.length < (withOriginal ? 1 : 2)) {
     clearAIQueueCompareRequest();
     toast(withOriginal ? 'No PB9 variants completed successfully.' : 'Fewer than 2 backtests completed successfully; Results Compare was not opened.', 'err');
@@ -9653,7 +9653,7 @@ function maybeOpenAIQueueCompare() {
     var matched;
     if (native) {
       matched = {paths: [], unmatched: []};
-      if (request.kind !== 'pareto') {
+      if (withOriginal) {
         var original = results.find(function(row) { return row.resource === request.source_resource; });
         if (original) matched.paths.push(original.path);
         else matched.unmatched.push('original');
@@ -12402,7 +12402,6 @@ async function openAIBacktestCompare(action) {
   const mixed = selectors.some(s => s.backtest_version && s.backtest_version !== version)
     || (previous.length && versionFilter?.value !== version);
   if (versionFilter) versionFilter.value = mixed ? 'both' : version;
-  _clearResultsFilters();
   selectPanel('results', { deferResultsLoad: true });
   toast('Loading selected results for Compare…', 'info');
   const request = {};
@@ -12422,9 +12421,17 @@ async function openAIBacktestCompare(action) {
   });
   if (new Set(paths).size !== paths.length) throw new Error('AI Backtest comparison resolved duplicate results');
   if (mode === 'add') paths = Array.from(new Set(previous.concat(paths)));
-  if (paths.length < (live ? 1 : 2) || paths.length > 20) throw new Error('Results Compare requires between 2 and 20 backtests');
+  if (paths.length < (live || mode === 'add' ? 1 : 2) || paths.length > 20) throw new Error('Results Compare requires between 2 and 20 backtests');
   if (paths.some(path => !results.some(r => r.path === path))) throw Error('A selected result is no longer available.');
+  // Keep filters intact when a result read fails or a selector is ambiguous.
+  _clearResultsFilters();
+  if (typeof renderResults === 'function') renderResults();
   setSelectedResults(paths);
+  if (!live && paths.length === 1) {
+    if (backtestEditorAdapter.metadataDriven) window.PBGuiBacktestV9.rememberComparison(paths, false);
+    toast('PBGui AI selected one backtest.', 'ok');
+    return 'selected';
+  }
   var compareEl = document.getElementById('compare-chart-area');
   const liveOptions = live ? payload : (mode === 'replace' ? {live_users:[]} : undefined);
   if (await _compareResultPaths(paths, results, compareEl, 'compare-chart-div', null, liveOptions) === false)

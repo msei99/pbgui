@@ -4,13 +4,13 @@ from types import SimpleNamespace
 
 from vast_jobs import JobStore, write_json
 from secure_files import ensure_private_directory
-from vast_provider import VastError
-from vast_billing import instance_charges
+from backend.vast.vast_provider import VastError
+from backend.vast.vast_billing import instance_charges
 
 
 def test_instance_billing_is_scoped_cached_and_preserved(tmp_path, monkeypatch):
     """Do not count foreign instances, double-count components, or erase on failure."""
-    import vast_billing as module
+    from backend.vast import vast_billing as module
     store=JobStore(tmp_path/'vast'); lease='a'*32
     directory=ensure_private_directory(store.root/'jobs'/lease)
     write_json(directory/'state.json',{'id':lease,'instance_id':123,'status':'running'})

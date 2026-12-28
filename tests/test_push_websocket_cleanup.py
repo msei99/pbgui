@@ -77,7 +77,7 @@ def test_real_push_routes_disconnect_without_registry_leaks(monkeypatch, route):
     from pathlib import Path
     from fastapi import FastAPI, WebSocket, WebSocketDisconnect
     from fastapi.testclient import TestClient
-    import task_queue
+    from backend.services import task_queue
     from api import heatmap
 
     monkeypatch.setattr(task_queue, 'list_jobs', lambda **kwargs: [])

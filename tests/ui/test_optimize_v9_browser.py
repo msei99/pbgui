@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 def native_page(tmp_path, request):
     """Serve only public assets and fixture metadata, never production configs/jobs."""
     metadata = json.loads((ROOT/'tests/fixtures/pb9_optimize_metadata.json').read_text())
-    from pb9_parameter_help import populate_pb9_field_help
+    from backend.pb9.pb9_parameter_help import populate_pb9_field_help
     docs = tmp_path/'docs'
     docs.mkdir()
     (docs/'configuration.md').write_text('## Shared Bot Policy\n\n- **bot.portfolio.hedge_mode**: Original hedge policy.\n'
@@ -231,7 +231,7 @@ def test_saved_local_config_queue_still_loads_local_inventory(native_page, actio
 @pytest.mark.parametrize('handoff', ['loop', 'refine'])
 def test_loop_optimizer_draft_keeps_vast_stagnation_and_training_holdout(native_page, monkeypatch, handoff):
     """Read owned Loop/Refine drafts into the real editor before isolated Vast dispatch."""
-    from scenario_windows import preview_windows
+    from backend.optimize.scenario_windows import preview_windows
     from types import SimpleNamespace
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
@@ -278,7 +278,7 @@ def test_loop_optimizer_draft_keeps_vast_stagnation_and_training_holdout(native_
     with TestClient(app) as client:
         if handoff == 'refine':
             import pb9_config
-            from pareto_preset_generator import build_optimize_preset
+            from backend.optimize.pareto_preset_generator import build_optimize_preset
             def validate(config, *args, **kwargs):
                 """Stub only the subprocess; require the actual Optimize validation contract."""
                 assert kwargs['validation_target'] == 'optimize'
@@ -308,7 +308,7 @@ def test_loop_optimizer_draft_keeps_vast_stagnation_and_training_holdout(native_
 
 def _check_loop_draft_editor(page, frozen, plan, overrides, errors, saved, draft_id):
     """Open, reload and queue the native handoff only into isolated Vast captures."""
-    from scenario_windows import build_validation_plan
+    from backend.optimize.scenario_windows import build_validation_plan
     cloud, local = [], []
     page.route('**/api/optimize-v9/configs/prepare', lambda route: route.fulfill(
         json={'config': route.request.post_data_json['config'], 'param_status': {}}))

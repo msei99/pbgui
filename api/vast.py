@@ -22,14 +22,14 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validat
 
 from api.auth import SessionToken, require_auth
 from api.page_templates import render_page_urls
-from optimizer_workload import estimate_coin_candles, estimate_snapshot
+from backend.optimize.optimizer_workload import estimate_coin_candles, estimate_snapshot
 from logging_helpers import human_log as _log
-from vast_credentials import VastCredentialStore
-from vast_provider import REFERRAL_URL, VastClient, VastError, gpu_name_matches, positive_id, supports_cuda_worker
+from backend.vast.vast_credentials import VastCredentialStore
+from backend.vast.vast_provider import REFERRAL_URL, VastClient, VastError, gpu_name_matches, positive_id, supports_cuda_worker
 from vast_jobs import JobStore, config_name, digest, services_available, job_id, _warn_unreadable
 from vast_config_validation import MAX_ITERATIONS
 from vast_queue import CloudQueue, can_remove_job, blocked_machine_ids, offer_host_allowed
-from vast_hosts import host_history, set_host_preference, search_host_offers, offer_priority
+from backend.vast.vast_hosts import host_history, set_host_preference, search_host_offers, offer_priority
 from file_lock import advisory_file_lock
 from secure_files import ensure_private_directory
 from vast_worker_capabilities import maximum_rental_hours
@@ -55,7 +55,7 @@ def startup() -> None:
         if _PREPARATION_EXECUTOR is None:
             _PREPARATION_EXECUTOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix="vast-input")
         if _PERFORMANCE_COLLECTOR is None:
-            from vast_performance import PerformanceCollector
+            from backend.vast.vast_performance import PerformanceCollector
             collector = PerformanceCollector(JobStore(), CLOUD_LOG_ROOT)
             try:
                 collector.start()
@@ -70,7 +70,7 @@ def startup() -> None:
     from vast_job_runner import recover_cancelled_empty_results
     recover_cancelled_empty_results(queue.store)
     _reconcile_pool_consent(queue)
-    from vast_single_job import pending_authorized
+    from backend.vast.vast_single_job import pending_authorized
     if (queue.read().get('pool_enabled') or queue.read().get('calibration_watch') or pending_authorized(queue)
             or any((worker.get('single_job_replacement') or {}).get('status') == 'pending'
                    for worker in queue.workers(active_only=False))):
@@ -469,7 +469,7 @@ def gpu_preferences(response: Response, session: SessionToken = Depends(require_
 
 def _gpu_preferences(response: Response, session=None, *, runtime='pb8') -> dict:
     """Combine shared rental limits with generation-owned convergence preferences."""
-    from optimize_convergence import cloud_preferences
+    from backend.optimize.optimize_convergence import cloud_preferences
     response.headers["Cache-Control"] = "no-store"
     try:
         state = CloudQueue().read()
@@ -491,7 +491,7 @@ def save_gpu_preferences(body: RentalPreferences, session: SessionToken = Depend
 
 def _save_gpu_preferences(body: RentalPreferences, session=None, *, runtime='pb8') -> dict:
     """Save full preferences using runtime defaults only for omitted stop fields."""
-    from optimize_convergence import runtime_defaults
+    from backend.optimize.optimize_convergence import runtime_defaults
     try:
         values = {**body.model_dump(), **{key: value for key, value in runtime_defaults(runtime).items()
                                          if key not in body.model_fields_set}}
@@ -510,7 +510,7 @@ def patch_gpu_preferences(body: RentalPreferences, session: SessionToken = Depen
 
 def _patch_gpu_preferences(body: RentalPreferences, session=None, *, runtime='pb8') -> dict:
     """Patch shared limits and only this generation's stop settings atomically."""
-    from optimize_convergence import cloud_preferences
+    from backend.optimize.optimize_convergence import cloud_preferences
     try:
         queue = CloudQueue()
         ensure_private_directory(queue.root)
@@ -543,7 +543,7 @@ def _apply_gpu_preferences(queue: CloudQueue, values: dict, *, runtime='pb8') ->
         hours[runtime] = values['hours']
         updates = {'rental_hours_by_runtime': hours}
         if runtime == 'pb9':
-            from optimize_convergence import DEFAULTS
+            from backend.optimize.optimize_convergence import DEFAULTS
             updates['pb9_convergence_preferences'] = {key: values[key] for key in DEFAULTS}
             values = {**values, **{key: previous.get(key, default) for key, default in DEFAULTS.items()}}
         was_automatic = previous.get('auto_rent') is True
@@ -676,7 +676,7 @@ def offers(response: Response, max_price: float = Query(1, gt=0, le=100),
 def gpu_recommendation(body: GpuRecommendationRequest, response: Response,
                        session: SessionToken = Depends(require_auth)) -> dict:
     """Show an explicit measured suggestion and non-binding batch estimate."""
-    from vast_gpu_recommendation import dispatch_preview, measured_suggestion
+    from backend.vast.vast_gpu_recommendation import dispatch_preview, measured_suggestion
     response.headers['Cache-Control'] = 'no-store'
     offer = body.offer.model_dump() if body.offer else None
     suggestion = measured_suggestion(body.config, offer)
@@ -702,8 +702,8 @@ def _calibration_status(body: CalibrationOfferRequest, response: Response,
     if runtime=='pb9':
         from vast_worker_profiles import worker_profile
         IMAGE=worker_profile('pb9').image
-    from vast_gpu_tuning import rental_card_profile
-    from vast_gpu_recommendation import queued_gpu_previews
+    from backend.vast.vast_gpu_tuning import rental_card_profile
+    from backend.vast.vast_gpu_recommendation import queued_gpu_previews
     response.headers['Cache-Control'] = 'no-store'
     offer = body.model_dump()
     queue = CloudQueue()
@@ -994,7 +994,7 @@ def _start_calibration_watch(body: CalibrationWatchRequest,
                 )
                 _PREPARATION_TASKS[calibration['id']] = future
             except Exception:
-                from vast_calibration_watch import cancel_watch
+                from backend.vast.vast_calibration_watch import cancel_watch
                 cancel_watch(queue, watch['id'], 'Waiting test could not start; no rental was made')
                 raise
         return {'job': calibration, 'watch': watch}
@@ -1006,7 +1006,7 @@ def _start_calibration_watch(body: CalibrationWatchRequest,
 def cancel_calibration_watch(body: CalibrationWatchCancelRequest,
                              session: SessionToken = Depends(require_auth)) -> dict:
     """Revoke a pending one-shot rental; an already-started rental is stopped separately."""
-    from vast_calibration_watch import cancel_watch
+    from backend.vast.vast_calibration_watch import cancel_watch
     try:
         if not cancel_watch(CloudQueue(), body.watch_id, 'Waiting performance test cancelled by user'):
             raise VastError('Waiting test is no longer active; check the Queue for any started rental', 409)
@@ -1093,7 +1093,7 @@ def set_rental_host_block(identifier: str, body: HostBlockRequest, response: Res
 def get_host_blocks(response: Response, job_id: str | None = None,
                     session: SessionToken = Depends(require_auth)) -> dict:
     """Verify persisted local exclusions and an optional locally known job target."""
-    from vast_host_actions import read_hosts
+    from backend.vast.vast_host_actions import read_hosts
     response.headers['Cache-Control'] = 'no-store'
     try:
         return read_hosts(CloudQueue(), job_id)
@@ -1181,7 +1181,7 @@ def _rental_details(store, identifier):
     state = store.read(identifier) if state_path.is_file() else {}
     if (state.get('rental_segment') or state.get('deadline_confirmed') or state.get('transfer_reserve_confirmed') is not None
             or state.get('budget_confirmed') is not None):
-        from vast_deadline import effective_intent
+        from backend.vast.vast_deadline import effective_intent
         intent = effective_intent(store, identifier, intent)
     fields = ('gpu_name', 'vram_gb', 'ram_gb', 'cpu_cores', 'cpu_name',
               'gpu_mem_bw_gbps', 'pci_gen', 'gpu_lanes', 'pcie_bw_gbps',
@@ -1234,7 +1234,7 @@ _THROUGHPUT_LOG_LOCK = RLock()
 
 def _observe_log_throughput(store: JobStore, row: dict, log: Path) -> None:
     """Parse a job log tail only when it changed or a lost snapshot can be restored from it."""
-    from vast_throughput import LOG_TAIL_BYTES, observe_throughput
+    from backend.vast.vast_throughput import LOG_TAIL_BYTES, observe_throughput
     try:
         info = log.stat()
         signature = (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns)
@@ -1364,7 +1364,7 @@ def _jobs(response: Response, session: SessionToken, *, runtime: str | None = No
                         estimate = current
             row = dict(row, estimated_coin_candles=estimate, exchange=', '.join(queue.store.exchanges(row)),
                        has_log=log.is_file() and not log.is_symlink(), can_delete=can_remove_job(row, by_id.get(row.get('lease_id'), worker)))
-            from vast_single_job import execution_status
+            from backend.vast.vast_single_job import execution_status
             row.update(execution_status(queue, row, by_id=by_id))
             row.update(availability(queue.store, row, collect_owners))
             is_terminal = row.get('status') in _TERMINAL_JOB_STATES
@@ -1373,7 +1373,7 @@ def _jobs(response: Response, session: SessionToken, *, runtime: str | None = No
             row['stop_requested'] = bool(display_read(row['id'], 'control.json').get('stop')) if control_exists else False
             row['has_provider_log'] = provider_log.is_file() and not provider_log.is_symlink()
             if row['has_provider_log'] and row.get('status') == 'provisioning':
-                from vast_provisioning_log import image_layer_progress
+                from backend.vast.vast_provisioning_log import image_layer_progress
                 try:
                     with provider_log.open('rb') as stream:
                         row['provider_log_fetched_at'] = os.fstat(stream.fileno()).st_mtime
@@ -1407,7 +1407,7 @@ def _jobs(response: Response, session: SessionToken, *, runtime: str | None = No
             block_stats = row.pop('pb9_block_stats', None)
             native = (row.get('throughput') or {}).get('counter_kind') == 'pb9_candidates'
             if native and block_stats is not None:
-                from vast_throughput import with_block_rates
+                from backend.vast.vast_throughput import with_block_rates
                 row['throughput'] = with_block_rates(row['throughput'], block_stats)
             if row['has_log'] and len(rows) < 100 and (
                     not is_terminal or not row.get('throughput') or (native and block_stats is None)):
@@ -1461,7 +1461,7 @@ def _job_config(identifier: str, response: Response, session=None, *, runtime='p
 @router.get('/jobs/{identifier}/charges')
 def job_charges(identifier: str, response: Response, session: SessionToken = Depends(require_auth)) -> dict:
     """Read provider billing separately so job polling never waits for it."""
-    from vast_billing import instance_charges
+    from backend.vast.vast_billing import instance_charges
     response.headers['Cache-Control'] = 'no-store'
     try:
         store = JobStore()
@@ -1631,7 +1631,7 @@ def _resume_auto_pool_after_requeue(queue: CloudQueue) -> None:
 def preview_single_job_start(identifier: str, response: Response,
                              session: SessionToken = Depends(require_auth)) -> dict:
     """Review one ready optimizer and its saved limits without renting or using AI."""
-    from vast_single_job import preview
+    from backend.vast.vast_single_job import preview
     response.headers['Cache-Control'] = 'no-store'
     try:
         return preview(CloudQueue(), job_id(identifier), session.user_id)
@@ -1643,7 +1643,7 @@ def preview_single_job_start(identifier: str, response: Response,
 def start_single_job(identifier: str, body: SingleJobStartRequest, response: Response,
                      session: SessionToken = Depends(require_auth)) -> dict:
     """Authorize one normal optimizer only after the concrete manual review."""
-    from vast_single_job import start
+    from backend.vast.vast_single_job import start
     response.headers['Cache-Control'] = 'no-store'
     try:
         if not body.accept_rental_and_cleanup:
@@ -1764,8 +1764,8 @@ class RentalGpuProfileUpdate(BaseModel):
 def rental_gpu_profile_preview(worker_id: str, response: Response,
                                session: SessionToken = Depends(require_auth)) -> dict:
     """Show the selected rental's card profile without binding it to one queue job."""
-    from vast_gpu_tuning import rental_card_profile
-    from vast_gpu_recommendation import queued_gpu_previews
+    from backend.vast.vast_gpu_tuning import rental_card_profile
+    from backend.vast.vast_gpu_recommendation import queued_gpu_previews
     response.headers['Cache-Control'] = 'no-store'
     try:
         queue = CloudQueue()
@@ -1825,7 +1825,7 @@ class DeadlineRequest(BaseModel):
 @router.post('/queue/deadline', status_code=202)
 def adjust_deadline(body: DeadlineRequest, session: SessionToken = Depends(require_auth)) -> dict:
     """Queue a deadline change for acknowledgement by the independent worker guard."""
-    from vast_deadline import request_deadline
+    from backend.vast.vast_deadline import request_deadline
     try:
         return request_deadline(CloudQueue(), body.worker_id, body.expected_deadline, body.minutes)
     except VastError as exc:
@@ -1843,7 +1843,7 @@ class TransferReserveRequest(BaseModel):
 @router.post('/queue/transfer-reserve', status_code=202)
 def adjust_transfer_reserve(body: TransferReserveRequest, session: SessionToken = Depends(require_auth)) -> dict:
     """Reserve more of a live rental budget for input and result transfers."""
-    from vast_deadline import request_transfer_reserve
+    from backend.vast.vast_deadline import request_transfer_reserve
     try:
         return request_transfer_reserve(CloudQueue(), body.worker_id, body.expected_reserve_usd, body.reserve_usd)
     except VastError as exc:
@@ -1861,7 +1861,7 @@ class BudgetRequest(BaseModel):
 @router.post('/queue/budget', status_code=202)
 def adjust_budget(body: BudgetRequest, session: SessionToken = Depends(require_auth)) -> dict:
     """Update an active rental budget through its acknowledged deadline guard."""
-    from vast_deadline import request_budget
+    from backend.vast.vast_deadline import request_budget
     try:
         return request_budget(CloudQueue(), body.worker_id, body.expected_budget_usd, body.budget_usd)
     except VastError as exc:
@@ -1889,7 +1889,7 @@ class JobConvergenceRequest(BaseModel):
 def update_job_convergence(identifier: str, body: JobConvergenceRequest,
                            response: Response, session: SessionToken = Depends(require_auth)) -> dict:
     """Update controller-owned stopping settings while the native optimizer keeps running."""
-    from vast_convergence import update_config
+    from backend.vast.vast_convergence import update_config
     response.headers['Cache-Control'] = 'no-store'
     try:
         row = update_config(JobStore(), job_id(identifier), body.config.model_dump(), body.expected.model_dump())
@@ -1921,7 +1921,7 @@ def worker_action(identifier: str, action: str, body: EndRentalAck | None = None
 
 def _require_loop_end_ack(workers, body):
     """Reject a stale confirmation when the selected rental's attached Loop changed."""
-    from pb8_loop_store import identifier
+    from backend.loops.pb8_loop_store import identifier
     expected = {identifier(worker['loop_id']) for worker in workers if worker.get('loop_id')}
     received = {identifier(value) for value in body.loop_ids} if body else set()
     if expected != received:
@@ -2054,7 +2054,7 @@ def performance_history(response: Response, limit: int = Query(default=100, ge=1
                         fingerprint: str | None = Query(default=None, pattern=r'^[a-f0-9]{64}$'),
                         session: SessionToken = Depends(require_auth)) -> dict:
     """Browse retained measurements without renting, modifying or deleting a job."""
-    from vast_performance import PerformanceHistory
+    from backend.vast.vast_performance import PerformanceHistory
     response.headers['Cache-Control'] = 'no-store'
     return PerformanceHistory(CloudQueue().store.root).list_runs(limit, offset, fingerprint)
 
@@ -2087,8 +2087,8 @@ class PerformanceExportRequest(PerformanceCompareRequest):
 def export_performance(body: PerformanceExportRequest, response: Response,
                        session: SessionToken = Depends(require_auth)) -> dict:
     """Return an offline report built entirely from publishable measurement fields."""
-    from vast_benchmark_report import html_report, csv_report
-    from vast_performance import PerformanceHistory
+    from backend.vast.vast_benchmark_report import html_report, csv_report
+    from backend.vast.vast_performance import PerformanceHistory
     response.headers['Cache-Control'] = 'no-store'
     history = PerformanceHistory(CloudQueue().store.root)
     ids = body.ids
@@ -2114,7 +2114,7 @@ def export_performance(body: PerformanceExportRequest, response: Response,
 def compare_performance(body: PerformanceCompareRequest, response: Response,
                         session: SessionToken = Depends(require_auth)) -> dict:
     """Keep hardware comparisons strict; allow explicit descriptive config comparisons."""
-    from vast_performance import PerformanceHistory
+    from backend.vast.vast_performance import PerformanceHistory
     response.headers['Cache-Control'] = 'no-store'
     history = PerformanceHistory(CloudQueue().store.root)
     rows = [history.report_run(identifier) for identifier in body.ids]

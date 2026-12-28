@@ -1,6 +1,6 @@
 """Shared PB8/PB9 optimize engine; generation profiles own all runtime state."""
 from __future__ import annotations
-from optimize_profile import OptimizeProfile
+from backend.optimize.optimize_profile import OptimizeProfile
 import asyncio
 import copy
 import datetime
@@ -35,18 +35,18 @@ from api.auth import SessionToken, authenticate_websocket, require_auth
 from api.page_templates import render_page_urls, script_json
 from api.pb8_ohlcv_tools import PB8OhlcvUnavailableError, build_pb8_ohlcv_preflight, get_pb8_ohlcv_start_date_job, get_pb8_ohlcv_preload_job, safe_start_date_error, shutdown_pb8_ohlcv_start_date_jobs, start_pb8_ohlcv_start_date_job, start_pb8_ohlcv_preload_job, stop_pb8_ohlcv_start_date_job, stop_pb8_ohlcv_preload_job
 from file_lock import advisory_file_lock
-from optimizer_workload import estimate_snapshot
+from backend.optimize.optimizer_workload import estimate_snapshot
 from logging_helpers import append_managed_transcript_line, human_log as _log, rotate_managed_log_before_open
 from master_update_lock import MasterUpdateBusyError, acquire_master_runtime_lock
-from optimize_autostart import claim_autostart, publish_autostart_process, release_autostart
+from backend.optimize.optimize_autostart import claim_autostart, publish_autostart_process, release_autostart
 from api.v8_migration_context import apply_legacy_churn_gate, extract_legacy_churn_gate, postprocess_v7_migration, sanitize_optimize_migration_source
 from pb8_config import PB8ConfigurationError, cache_prepared_pb8_config, get_pb8_optimize_metadata, get_pb8_exchange_metadata, interrupt_pb8_migration_helper, load_pb8_config, load_pb8_editor_config, preview_pb8_hsl_migration, migrate_pb7_config, prepare_pb8_migration_helper_startup, prepare_pb8_config, shutdown_pb8_migration_helper, start_pb8_migration_helper, validate_pb8_override_bundle, validate_pb8_optimizer_overrides, validate_pb8_optimize_preflight
 from pbgui_purefunc import PBGDIR, PBGUI_SERIAL, PBGUI_VERSION, load_ini_section, pb7dir, pb8_runtime_status, save_ini_section
-from scenario_templates import ScenarioTemplateError, generate_scenario_template, list_scenario_templates
+from backend.optimize.scenario_templates import ScenarioTemplateError, generate_scenario_template, list_scenario_templates
 from secure_files import atomic_write_private_text, ensure_private_directory, ensure_private_directory_tree, read_regular_file_nofollow
-from scenario_windows import VALIDATION_PLAN_FILENAME, build_validation_plan, validation_holdouts
-from sweep_cycles import SWEEP_METRIC_NAMES, SWEEP_PLAN_FILENAME, build_sweep_plan, evaluate_sweep_cycles, validate_sweep_plan
-from optimize_convergence import convergence_complete, runner_complete, validate_config as validate_convergence_config
+from backend.optimize.scenario_windows import VALIDATION_PLAN_FILENAME, build_validation_plan, validation_holdouts
+from backend.optimize.sweep_cycles import SWEEP_METRIC_NAMES, SWEEP_PLAN_FILENAME, build_sweep_plan, evaluate_sweep_cycles, validate_sweep_plan
+from backend.optimize.optimize_convergence import convergence_complete, runner_complete, validate_config as validate_convergence_config
 from pb8_local_convergence import STATE_FILENAME as CONVERGENCE_STATE_FILENAME, compatible_history as compatible_convergence_history, read_state as read_convergence_state
 SERVICE = 'OptimizeV8'
 _CONFIG_FILENAME = 'optimize.json'
@@ -208,7 +208,7 @@ class OptimizeWorker:
                 raise self.engine.HTTPException(status_code=404, detail='Queue item not found')
             data = self.engine._read_json(queue_path)
             if data.get('loop_id'):
-                from pb8_loop_store import authorize_native_job
+                from backend.loops.pb8_loop_store import authorize_native_job
                 authorize_native_job(self.engine.Path(self.engine.PBGDIR), data, loop_id)
             status, _pid = self.engine._queue_status(data)
             if status != 'queued':
@@ -236,7 +236,7 @@ class OptimizeWorker:
                 settings = self.engine.load_ini_section(self.engine._QUEUE_SETTINGS_SECTION)
                 pbgui_data_path = None
                 if str(settings.get('use_pbgui_market_data', 'False')).lower() == 'true':
-                    from market_data import get_market_data_root_dir
+                    from backend.market.market_data import get_market_data_root_dir
                     pbgui_data_path = str(get_market_data_root_dir())
                 launch_config = self.engine._apply_queue_launch_settings(self.engine._read_json(snapshot), settings, automatic=automatic, pbgui_data_path=pbgui_data_path)
                 sweep_plan = self.engine._validate_sweep_cycles_config(launch_config)
@@ -254,7 +254,7 @@ class OptimizeWorker:
                 self.engine._write_override_payloads(launch_dir, self.engine._load_override_payloads(prepared, self.engine._snapshot_dir(filename)))
                 self.engine._write_json(self.engine._launch_config_file(filename), self.engine._execution_config(prepared))
                 self.engine.validate_pb8_override_bundle(self.engine._launch_config_file(filename))
-                from scenario_windows import build_validation_plan
+                from backend.optimize.scenario_windows import build_validation_plan
                 runner_options = dict(options)
                 runner_options['convergence_backend'] = self.engine._effective_optimize_value(prepared,'backend','pymoo')
                 runner_options['convergence_identity'] = self.engine._convergence_identity(prepared)
@@ -1118,7 +1118,7 @@ class OptimizeEngine:
 
     def _process_identity_evidence(self, filename: str, record: dict) -> dict:
         """Inspect exact runner markers without returning command-line values."""
-        from optimizer_process_identity import inspect_optimizer_process
+        from backend.optimize.optimizer_process_identity import inspect_optimizer_process
         markers = {
             'runner_script': (1, self.Path(self.PBGDIR) / self.profile.text('pb8_optimize_runner.py')),
             'operation': (2, 'optimize'),
@@ -3465,7 +3465,7 @@ class OptimizeEngine:
 
     def scenario_chart_sources(self, exchange: str, session: SessionToken=Depends(require_auth)) -> dict:
         """List local reference candle datasets without fetching exchange data."""
-        from scenario_chart import sources
+        from backend.optimize.scenario_chart import sources
         try:
             return {'sources': sources(exchange)}
         except (ValueError, OSError) as exc:
@@ -3474,7 +3474,7 @@ class OptimizeEngine:
 
     def scenario_chart_data(self, exchange: str, dataset: str, coin: str, start: str, end: str, session: SessionToken=Depends(require_auth)) -> dict:
         """Return bounded daily local candles for a scenario reference chart."""
-        from scenario_chart import daily_chart
+        from backend.optimize.scenario_chart import daily_chart
         try:
             return daily_chart(exchange, dataset, coin, start, end)
         except (ValueError, OSError) as exc:
@@ -3482,7 +3482,7 @@ class OptimizeEngine:
             raise self.HTTPException(status_code=422, detail='Invalid or unavailable local candle range') from exc
 
     def get_pbgui_data_path(self, session: SessionToken=Depends(require_auth)) -> dict:
-        from market_data import get_market_data_root_dir
+        from backend.market.market_data import get_market_data_root_dir
         return {'path': str(get_market_data_root_dir())}
 
     async def get_ohlcv_preflight(self, body: dict, session: SessionToken=Depends(require_auth)) -> dict:
@@ -3843,7 +3843,7 @@ class OptimizeEngine:
                     self._validate_optimize_backend(prepared, base_config_path=str(self._config_file(name)))
                     overrides = self._load_override_payloads(prepared, self._config_dir(name))
             if cloud:
-                from vast_provider import VastError
+                from backend.vast.vast_provider import VastError
                 try:
                     job = self._prepare_cloud_queue(name, prepared, source_hash)
                     result = {'ok': True, 'filename': job['id'], 'execution': 'vast'}
@@ -3925,7 +3925,7 @@ class OptimizeEngine:
     def _create_queue_record(self, name: str, prepared: dict, options: dict, override_payloads: dict[str, dict] | None=None, operation_id: str | None=None, *, loop_identity: dict | None=None) -> dict:
         """Publish one queue record and remove partial artifacts if persistence fails."""
         self._validate_options_for_config(options, prepared)
-        from loop_runtime import queue_identity
+        from backend.loops.loop_runtime import queue_identity
         loop_runtime = 'v9' if str(prepared.get('config_version', '')).startswith('v9.') else 'v8'
         ownership = queue_identity(loop_identity, loop_runtime)
         if operation_id is not None:

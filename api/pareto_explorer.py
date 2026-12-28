@@ -23,8 +23,8 @@ from fastapi.responses import HTMLResponse
 import numpy as np
 
 from api.auth import SessionToken, require_auth
-from ParetoDataLoader import ParetoDataLoader
-from pareto_preset_generator import OPTIMIZE_PRESET_DIRECTIONS, build_optimize_preset
+from backend.optimize.ParetoDataLoader import ParetoDataLoader
+from backend.optimize.pareto_preset_generator import OPTIMIZE_PRESET_DIRECTIONS, build_optimize_preset
 from logging_helpers import human_log as _log
 from pbgui_purefunc import PBGUI_SERIAL, PBGUI_VERSION, load_ini, pb7dir, pb8_runtime_status, save_ini_section
 
@@ -2696,13 +2696,13 @@ def _serialize_config_detail(
             _load_sweep_plan = _pb9_optimize_engine._load_sweep_plan
         else:
             from api.optimize_v8 import _load_sweep_plan
-        from sweep_cycles import sweep_holdout_scenarios
+        from backend.optimize.sweep_cycles import sweep_holdout_scenarios
         result_directory = _resolve_result_dir(str(getattr(loader, "results_path", "") or ""))
         plan = _load_sweep_plan(result_directory) if result_directory is not None else None
         if plan is not None:
             validation_holdouts = sweep_holdout_scenarios(plan)
         if result_directory is not None:
-            from scenario_windows import validation_holdouts as load_validation_holdouts
+            from backend.optimize.scenario_windows import validation_holdouts as load_validation_holdouts
             validation_holdouts = load_validation_holdouts(result_directory) or validation_holdouts
     override_configs: dict[str, dict] = {}
     override_error = ""

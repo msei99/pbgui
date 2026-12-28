@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from vast_exact_queue import parse_exact_queue
+from backend.vast.vast_exact_queue import parse_exact_queue
 
 
 def profile(**values):

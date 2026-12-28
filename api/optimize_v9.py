@@ -12,9 +12,9 @@ from fastapi.routing import APIRoute
 
 from api.auth import SessionToken, require_auth
 from api.optimize_engine import OptimizeEngine
-from optimize_profile import OptimizeProfile
+from backend.optimize.optimize_profile import OptimizeProfile
 from pb9_config import PB9CancelSignal, PB9ConfigError
-from pb9_optimize_adapter import NativeOptimizeAdapter, REQUEST_CANCEL, source_hash
+from backend.pb9.pb9_optimize_adapter import NativeOptimizeAdapter, REQUEST_CANCEL, source_hash
 
 SERVICE = 'OptimizeV9'
 
@@ -91,7 +91,7 @@ class NativeOptimizeEngine(OptimizeEngine):
             ('sortino_ratio',('sortino_ratio_strategy_equity',)),
             ('omega_ratio',('omega_ratio_strategy_equity',)))
         # PB9 has no gain metric; Sweep derives window growth from native CAGR.
-        from sweep_cycles import PB9_CAGR_METRIC
+        from backend.optimize.sweep_cycles import PB9_CAGR_METRIC
         self._SWEEP_GAIN_SOURCE_METRICS=(PB9_CAGR_METRIC,)
 
     def _normalize_config(self, config, name, **_kwargs):
@@ -108,7 +108,7 @@ class NativeOptimizeEngine(OptimizeEngine):
         from pb9_optimize_options import validate_options
         result = super()._validate_launch_options(raw)
         try:
-            from pb9_optimize_manifests import resolve_manifest
+            from backend.pb9.pb9_optimize_manifests import resolve_manifest
             payload = {**(raw or {}), 'mode':result['mode']}
             payload['preparation_manifest'] = resolve_manifest(self._manifest_root(), payload.get('preparation_manifest'))
             result.update(validate_options(payload))
@@ -168,7 +168,7 @@ class NativeOptimizeEngine(OptimizeEngine):
     def _terminate_verified(self, filename):
         """Collect any candle leases left by a terminated local optimizer."""
         super()._terminate_verified(filename)
-        from pb9_candle_snapshot import cleanup_after_stop
+        from backend.pb9.pb9_candle_snapshot import cleanup_after_stop
         cleanup_after_stop(Path(self.PBGDIR) / 'data')
 
     def get_pareto_file(self, path: str, session: SessionToken = Depends(require_auth)) -> dict:
@@ -190,7 +190,7 @@ class NativeOptimizeEngine(OptimizeEngine):
 
     def _restore_result_window_plan(self, result_dir, config, *, template=None, allow_missing_job=False):
         """Restore native windows and exact cloud execution provenance for editable handoffs."""
-        from pb9_optimizer_origin import cloud_preferences
+        from backend.pb9.pb9_optimizer_origin import cloud_preferences
         restored = super()._restore_result_window_plan(result_dir, config, template=template)
         try:
             preferences = cloud_preferences(
@@ -380,7 +380,7 @@ router = engine.router
 def import_preparation_manifest(body: dict, session=Depends(require_auth)):
     """Import one bounded user attachment without interpreting a filesystem path."""
     from logging_helpers import human_log
-    from pb9_optimize_manifests import store_manifest
+    from backend.pb9.pb9_optimize_manifests import store_manifest
     try:
         return {'manifest':store_manifest(engine._manifest_root(), body)}
     except (ValueError, OSError, RuntimeError) as exc:

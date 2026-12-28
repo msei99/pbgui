@@ -1,6 +1,6 @@
 import ccxt
-import bitget_uta
-from exchange_open_orders import fetch_account_open_orders
+from backend.market import bitget_uta
+from backend.market.exchange_open_orders import fetch_account_open_orders
 from User import User
 from enum import Enum
 from functools import wraps

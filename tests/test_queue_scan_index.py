@@ -5,7 +5,7 @@ import os
 
 import pytest
 
-from queue_scan_index import QueueScanIndex, queue_row_is_dynamic
+from backend.services.queue_scan_index import QueueScanIndex, queue_row_is_dynamic
 
 
 def _signature(path):
@@ -56,7 +56,7 @@ def test_compact_and_full_reads_share_fresh_evidence_without_sharing_views(tmp_p
 
 def test_shared_snapshot_decodes_only_the_requested_view(tmp_path, monkeypatch):
     """Warm compact reads cannot deserialize large display records just to share evidence."""
-    import queue_scan_index as module
+    from backend.services import queue_scan_index as module
     row = {'filename': 'job', 'status': 'complete', 'exchange': ['bybit'] * 2000,
            'display': {'values': list(range(1000))}}
     (tmp_path / 'job.json').write_text(json.dumps(row))
@@ -154,13 +154,13 @@ def test_dynamic_rows_and_reused_pids_are_rechecked(tmp_path, monkeypatch):
     path = tmp_path / 'job.json'
     path.write_text('{"status":"running","pid":123}')
     index, reads, _listings, read = _reader(tmp_path)
-    monkeypatch.setattr('queue_scan_index.psutil.pid_exists', lambda _pid: False)
+    monkeypatch.setattr('backend.services.queue_scan_index.psutil.pid_exists', lambda _pid: False)
     read(); read()
     assert reads == ['job', 'job']
     path.write_text('{"status":"complete","pid":123}')
     read(); read()
     assert len(reads) == 3
-    monkeypatch.setattr('queue_scan_index.psutil.pid_exists', lambda _pid: True)
+    monkeypatch.setattr('backend.services.queue_scan_index.psutil.pid_exists', lambda _pid: True)
     read()
     assert len(reads) == 4
     index.close()
@@ -171,7 +171,7 @@ def test_dynamic_rows_and_reused_pids_are_rechecked(tmp_path, monkeypatch):
 
 def test_snapshot_rechecks_new_pid_evidence_and_later_pid_reuse(tmp_path, monkeypatch):
     """A static row without a PID must lose that shortcut when process evidence changes."""
-    import queue_scan_index as module
+    from backend.services import queue_scan_index as module
     path = tmp_path / 'job.json'
     path.write_text('{"filename":"job","status":"complete","pid":null}')
     index, reads, _listings, read = _reader(tmp_path)

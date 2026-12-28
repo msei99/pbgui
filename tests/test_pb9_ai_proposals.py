@@ -214,7 +214,7 @@ def test_native_proposal_preserves_four_training_windows_and_excluded_holdout(en
         await caps.approve(OWNER, item['proposal_id'], item['payload_digest'], CID, review_token=review['review_token'])
     asyncio.run(run())
     saved = json.loads(api._config_file(name).read_text())
-    from scenario_windows import build_validation_plan
+    from backend.optimize.scenario_windows import build_validation_plan
     assert len(saved['backtest']['scenarios']) == 4
     assert all(row['end_date'] < '2024-01-05' for row in saved['backtest']['scenarios'])
     assert build_validation_plan(saved)['holdout_scenarios'][0]['start_date'] == '2024-01-05'

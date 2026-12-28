@@ -37,7 +37,7 @@ from cluster_sync_command import (
     _validate_sealed_blob_payload,
 )
 from cluster_credentials import ClusterCredentialError
-from cmc_leases import ClusterMailbox
+from backend.market.cmc_leases import ClusterMailbox
 from credential_reconciler import reconcile_pending_credentials
 from credential_migration import (
     advance_local_credential_migration,

@@ -4,8 +4,8 @@ import json
 import pytest
 from fastapi import HTTPException
 
-import ai_crash_check as crash
-from ai_strategy_metrics import compare, metrics, InvalidResult
+from backend.ai import ai_crash_check as crash
+from backend.ai.ai_strategy_metrics import compare, metrics, InvalidResult
 from api import backtest_v9 as bt
 
 

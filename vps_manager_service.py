@@ -28,7 +28,7 @@ from urllib.parse import urlsplit
 import yaml
 
 from api.vps import get_monitor, get_monitor_state_snapshot, get_metric_history_snapshot
-from cmc_pool import CmcPoolClient
+from backend.market.cmc_pool import CmcPoolClient
 from logging_helpers import human_log as _log
 from credential_store import CredentialStore
 from master.async_monitor import (
@@ -39,19 +39,19 @@ from master.async_monitor import (
     _validate_monitor_agent_payload,
 )
 from master.cluster_state import ClusterStateError, credential_lifecycle_status, default_cluster_root, local_cmc_credential_readiness, normalize_node_sync_mode, read_local_identity, rebuild_materialized_state, validate_cluster_ssh_target
-from MonitorConfig import MonitorConfig
+from backend.services.MonitorConfig import MonitorConfig
 from PBCoinData import CoinData
 from pb7_guard import PB7_PINNED_COMMIT
 from passivbot_runtime import RUNTIME_PROFILES, release_commit
 from pb9_versions import validate_selection, resolve_selection, stored_selection
 from pb7_release import get_current_pb7_status, load_more_pb7_commits, read_local_pb7_version
-from pbgui_release import load_more_pbgui_commits
+from backend.services.pbgui_release import load_more_pbgui_commits
 from pbgui_purefunc import PBGUI_VERSION, get_git_branch_remote, get_git_branch_remotes, get_git_remote_url, list_git_remotes, list_remote_git_branch_commits, list_remote_git_branch_heads, list_remote_git_branches, load_ini, load_ini_section, pb7dir as configured_pb7dir, pb8dir as configured_pb8dir, pb8venv as configured_pb8venv, save_ini, save_ini_section
 from vps_manager_core import (
     MASTER_COMMANDS, VPS_COMMANDS, PBGDIR, VPS, VPSManager, _install_dir_from_remote_pbgui_dir, _normalize_vps_install_dir,
     _strict_ssh_client, _validate_vps_hostname, _validated_firewall, _valid_ipv4_or_cidr, strip_ansi,
 )
-from vps_inventory_store import delete_inventory_path
+from backend.services.vps_inventory_store import delete_inventory_path
 
 SERVICE = "VPSManagerApi"
 
@@ -1202,6 +1202,13 @@ def _status_running(status: str | None) -> bool:
     return normalized not in {"", "none", "successful", "failed", "error", "timeout", "canceled", "cancelled", "interrupted"}
 
 
+def _playbook_process_paths(command: str) -> set[str]:
+    """Match running Ansible commands across a checkout upgrade."""
+    root = Path(PBGDIR).resolve()
+    name = f"{str(command or '').strip()}.yml"
+    return {str(root / "playbooks" / name), str(root / name)}
+
+
 def _playbook_task_names(command: str | None) -> tuple[str, ...]:
     """Read ordered local tasks, including composed playbooks and task imports."""
     task_name = str(command or "").strip()
@@ -1212,6 +1219,7 @@ def _playbook_task_names(command: str | None) -> tuple[str, ...]:
         return cached
 
     root = Path(PBGDIR).resolve()
+    playbooks = root / "playbooks"
     tasks: list[str] = []
     reads = 0
 
@@ -1230,7 +1238,7 @@ def _playbook_task_names(command: str | None) -> tuple[str, ...]:
     def load(value: Any, directory: Path, variables: dict[str, Any], stack: tuple[Path, ...], *, playbook: bool) -> None:
         """Bound recursion and keep every included file inside the PBGui checkout."""
         nonlocal reads
-        name = render(value, {**variables, 'playbook_dir': str(root)})
+        name = render(value, {**variables, 'playbook_dir': str(playbooks)})
         if not name or '{{' in name or '\x00' in name or len(stack) >= 16 or reads >= 128:
             return
         path = (directory/name).resolve()
@@ -1276,7 +1284,7 @@ def _playbook_task_names(command: str | None) -> tuple[str, ...]:
                 visit(item.get(section) or [], directory, scoped, stack)
 
     try:
-        load(f'{task_name}.yml', root, {}, (), playbook=True)
+        load(f'{task_name}.yml', playbooks, {}, (), playbook=True)
     except Exception as exc:
         _log(SERVICE, f"failed to load playbook tasks for {task_name}: {exc}", level="WARNING")
         _PLAYBOOK_TASK_CACHE[task_name] = ()
@@ -2058,7 +2066,7 @@ class VPSManagerService:
         inventory_path = str((Path(host_tmp_dir) / "inventory" / "hosts").resolve()) if host_tmp_dir else ""
         if not host_tmp_dir:
             return False
-        playbook_path = str((Path(PBGDIR) / f"{str(getattr(vps, 'command', '') or '').strip()}.yml").resolve())
+        playbook_paths = _playbook_process_paths(getattr(vps, "command", ""))
         try:
             for proc in psutil.process_iter(["cmdline"]):
                 try:
@@ -2072,7 +2080,7 @@ class VPSManagerService:
                     continue
                 if any(part.startswith(f"{host_tmp_dir}/") or part == host_tmp_dir for part in normalized):
                     return True
-                if inventory_path in normalized and playbook_path in normalized:
+                if inventory_path in normalized and playbook_paths.intersection(normalized):
                     return True
             return False
         except Exception as exc:
@@ -2128,7 +2136,7 @@ class VPSManagerService:
         if not self._should_treat_master_process_as_active():
             return False
         master_tmp_dir = str((Path(PBGDIR) / "data" / "vpsmanager" / "tmp").resolve())
-        playbook_path = str((Path(PBGDIR) / f"{str(getattr(self.vpsmanager, 'command', '') or '').strip()}.yml").resolve())
+        playbook_paths = _playbook_process_paths(getattr(self.vpsmanager, "command", ""))
         try:
             for proc in psutil.process_iter(["cmdline"]):
                 try:
@@ -2142,7 +2150,7 @@ class VPSManagerService:
                     continue
                 if any(part.startswith(f"{master_tmp_dir}/") or part == master_tmp_dir for part in normalized):
                     return True
-                if playbook_path in normalized:
+                if playbook_paths.intersection(normalized):
                     return True
             return False
         except Exception as exc:

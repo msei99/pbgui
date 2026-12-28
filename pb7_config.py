@@ -393,7 +393,7 @@ def load_pb7_consumer_metadata(path: str | Path) -> dict:
 
 def inspect_frozen_pb9_metadata(path: str | Path, *, context, expected_revision: str) -> dict:
     """Read manifest-verified historical PB9 metadata, never an execution configuration."""
-    from pb9_config_storage import inspect_pb9_frozen_metadata
+    from backend.pb9.pb9_config_storage import inspect_pb9_frozen_metadata
 
     return inspect_pb9_frozen_metadata(path, context, expected_revision=expected_revision)
 
@@ -421,7 +421,7 @@ def load_pb7_config(
     ``pb9_with_revision=True`` returns a v9-only ``config``/``revision`` envelope.
     """
     if pb9_context is not None or pb9_with_revision is not False:
-        from pb9_config_storage import load_pb9_config_file
+        from backend.pb9.pb9_config_storage import load_pb9_config_file
 
         return load_pb9_config_file(
             path, pb9_context, verbose=verbose, neutralize_added=neutralize_added,
@@ -481,7 +481,7 @@ def save_pb7_config(cfg: dict, path: str | Path, *, pb9_context=None, pb9_expect
     update of that exact loaded revision; it never implicitly creates a file.
     """
     if pb9_context is not None or pb9_expected_revision is not None:
-        from pb9_config_storage import save_pb9_config_file
+        from backend.pb9.pb9_config_storage import save_pb9_config_file
 
         return save_pb9_config_file(cfg, path, pb9_context, expected_revision=pb9_expected_revision)
     path = Path(path)

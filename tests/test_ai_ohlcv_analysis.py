@@ -9,7 +9,7 @@ import pytest
 
 import ai_capabilities
 from ai_capabilities import AICapabilityError, AICapabilityService
-from ai_ohlcv_analysis import candle_dataset
+from backend.ai.ai_ohlcv_analysis import candle_dataset
 
 
 def _fixture(root: Path, count: int = 1440) -> dict:
@@ -126,7 +126,7 @@ def test_reject_invalid_candle_content(tmp_path: Path, mutation: str) -> None:
 def test_optional_config_snapshot_and_byte_limit(tmp_path: Path, monkeypatch) -> None:
     """Config context stays frozen with candles and oversized requests fail before proposal creation."""
     async def scenario() -> None:
-        import ai_ohlcv_analysis
+        from backend.ai import ai_ohlcv_analysis
         args = _fixture(tmp_path)
         args.update(config_name='selected', config_kind='run', code='print(1)')
         monkeypatch.setattr(ai_capabilities, 'PBGDIR', tmp_path)

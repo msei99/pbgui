@@ -4,7 +4,7 @@ import copy
 import numpy as np
 import pytest
 
-from pb8_loop_fingerprint import candle_digest, comparable, difference, native_ranges
+from backend.loops.pb8_loop_fingerprint import candle_digest, comparable, difference, native_ranges
 from tests.test_pb8_loop_fingerprint import OWNER, snapshot
 
 

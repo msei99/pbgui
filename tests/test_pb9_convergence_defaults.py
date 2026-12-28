@@ -7,7 +7,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from optimize_convergence import DEFAULTS, PB9_DEFAULTS, advance, cloud_preferences, runtime_defaults, validate_config
+from backend.optimize.optimize_convergence import DEFAULTS, PB9_DEFAULTS, advance, cloud_preferences, runtime_defaults, validate_config
 
 
 @pytest.mark.parametrize('tolerance', [0.2, 0.25])
@@ -124,8 +124,8 @@ def test_native_full_save_uses_native_defaults_only_for_omitted_fields(preferenc
 def test_actual_paid_rental_boundary_uses_reviewed_generation(preferences_client, monkeypatch, runtime, changed):
     """Real rental revalidation accepts native defaults and still rejects changed consent."""
     from api.vast import RentalPreferences
-    from vast_credentials import VastCredentialStore
-    from vast_provider import VastError
+    from backend.vast.vast_credentials import VastCredentialStore
+    from backend.vast.vast_provider import VastError
     from vast_queue import check_job_rental_settings
     _, queue = preferences_client
     row = queue.store.create_preparation('isolated', 20000000, 4, False, runtime=runtime)

@@ -19,7 +19,7 @@ import time
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
-from verified_file_cache import FileDigestCache, VerificationCache, file_set_identity
+from backend.core.verified_file_cache import FileDigestCache, VerificationCache, file_set_identity
 from typing import Any, Callable, Iterable
 
 from cluster_credentials import (

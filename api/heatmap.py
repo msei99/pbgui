@@ -20,7 +20,7 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 
 from api.auth import SessionToken, require_auth
-from hyperliquid_api import normalize_hyperliquid_coin
+from backend.market.hyperliquid_api import normalize_hyperliquid_coin
 
 router = APIRouter()
 _STREAM_TASKS: dict[asyncio.Task, Any] = {}
@@ -69,7 +69,7 @@ def _get_missing_lag_minutes(exchange: str) -> int:
 
 def _data_dir_for(exchange: str, dataset: str, coin: str) -> Path | None:
     """Return the primary data directory for a coin/dataset (for mtime checks)."""
-    from market_data import get_market_data_root_dir
+    from backend.market.market_data import get_market_data_root_dir
     try:
         root = get_market_data_root_dir()
         ds_l = str(dataset).lower().strip()
@@ -98,7 +98,7 @@ def _latest_mtime(exchange: str, dataset: str, coin: str) -> float:
     try:
         mtimes = [p.stat().st_mtime for p in d.iterdir() if p.is_file()]
         # also check source index
-        from market_data_sources import get_source_index_path
+        from backend.market.market_data_sources import get_source_index_path
         idx = get_source_index_path(_storage_ex(exchange), coin)
         if idx.exists():
             mtimes.append(idx.stat().st_mtime)
@@ -142,12 +142,12 @@ def get_heatmap_info(
     - months:         list[str] YYYY-MM (only for candles datasets)
     - mtime:          float  (newest data file mtime, Unix seconds)
     """
-    from market_data_tradfi import (
+    from backend.market.market_data_tradfi import (
         is_hyperliquid_stock_perp_1m,
         tradfi_canonical_type_for_coin,
     )
-    from market_data_sources import get_daily_source_counts_for_range
-    from market_data import get_daily_hour_coverage_for_dataset
+    from backend.market.market_data_sources import get_daily_source_counts_for_range
+    from backend.market.market_data import get_daily_hour_coverage_for_dataset
 
     ex = str(exchange).lower().strip()
     ds = str(dataset).strip()
@@ -273,15 +273,15 @@ def get_heatmap_overview(
     Build the day-overview stacked-bar chart (one row per year).
     Returns Plotly figure JSON and an HTML legend string.
     """
-    from market_data_tradfi import (
+    from backend.market.market_data_tradfi import (
         is_hyperliquid_stock_perp_1m,
         tradfi_canonical_type_for_coin,
         is_tradfi_market_holiday,
         tradfi_expected_indices_for_type,
         tradfi_expected_minute_indices_from_session,
     )
-    from market_data_sources import get_daily_source_counts_for_range
-    from market_data import get_daily_hour_coverage_for_dataset
+    from backend.market.market_data_sources import get_daily_source_counts_for_range
+    from backend.market.market_data import get_daily_hour_coverage_for_dataset
 
     ex = str(exchange).lower().strip()
     sx = _storage_ex(ex)
@@ -474,7 +474,7 @@ def _build_coverage_heatmap(
     progress_cb: Any | None = None,
 ) -> dict[str, Any]:
     """Year×DayOfYear heatmap for l2Book / pb7-cache / other non-candle datasets."""
-    from market_data import get_daily_hour_coverage_for_dataset, get_daily_presence_for_pb7_cache
+    from backend.market.market_data import get_daily_hour_coverage_for_dataset, get_daily_presence_for_pb7_cache
     ds = str(dataset).strip()
     ds_l = ds.lower()
     ex = str(exchange).lower().strip()
@@ -689,7 +689,7 @@ def get_heatmap_minutes(
     Build the per-minute heatmap for a specific month.
     Returns Plotly figure JSON and an HTML legend string.
     """
-    from market_data_tradfi import (
+    from backend.market.market_data_tradfi import (
         is_hyperliquid_stock_perp_1m,
         tradfi_canonical_type_for_coin,
         is_tradfi_market_holiday,
@@ -697,7 +697,7 @@ def get_heatmap_minutes(
         tradfi_expected_minute_indices,
         tradfi_expected_minute_indices_from_session,
     )
-    from market_data import get_minute_presence_for_dataset
+    from backend.market.market_data import get_minute_presence_for_dataset
 
     ex = str(exchange).lower().strip()
     sx = _storage_ex(ex)
@@ -777,7 +777,7 @@ def get_heatmap_minutes(
         expected_indices: set[int] | None = None
 
         if is_sp:
-            from market_data_tradfi import tradfi_expected_minute_indices as _tmi
+            from backend.market.market_data_tradfi import tradfi_expected_minute_indices as _tmi
             holiday_session_indices = _tmi(d) if str(tradfi_type or "").strip().lower() != "fx" else set(range(1440))
             is_hday = is_tradfi_market_holiday(d, tradfi_type)
             expected_indices = tradfi_expected_indices_for_type(d, tradfi_type)
@@ -892,7 +892,7 @@ def _parse_l2book_minutes(
     """
     import lz4.frame
     import re as _re
-    from market_data import _resolve_dataset_coin_dirs
+    from backend.market.market_data import _resolve_dataset_coin_dirs
 
     # Pre-compile regex for fast timestamp extraction from l2Book JSON lines
     # Matches "time":1704067204224 (epoch ms) inside "data":{...}
@@ -994,7 +994,7 @@ def _build_minutes_chart(
 
     Shared by both /minutes and /minutes-stream.
     """
-    from market_data_tradfi import (
+    from backend.market.market_data_tradfi import (
         is_hyperliquid_stock_perp_1m,
         tradfi_canonical_type_for_coin,
         is_tradfi_market_holiday,
@@ -1184,7 +1184,7 @@ async def get_heatmap_minutes_stream(
 
     if not is_l2book:
         # Non-l2Book: run sync and return immediately (no streaming needed)
-        from market_data import get_minute_presence_for_dataset
+        from backend.market.market_data import get_minute_presence_for_dataset
         try:
             hp = get_minute_presence_for_dataset(sx, ds, cn, start_day=start_day, end_day=end_day)
         except Exception as e:
@@ -1276,9 +1276,9 @@ def queue_l2book_download(
     Returns ``{"job_id": "...", "start_day": "...", "end_day": "..."}``
     or ``{"error": "..."}`` on failure.
     """
-    from task_queue import enqueue_job
-    from task_worker_ownership import ensure_task_worker_started
-    from market_data import load_aws_profile_region
+    from backend.services.task_queue import enqueue_job
+    from backend.services.task_worker_ownership import ensure_task_worker_started
+    from backend.market.market_data import load_aws_profile_region
     import re as _re
 
     cn = str(coin).strip()
@@ -1372,7 +1372,7 @@ def l2book_download_info(
       - has_aws_creds: bool
       - archive_range: {oldest_day, newest_day} (best-effort, may be empty)
     """
-    from market_data import get_effective_enabled_coins, load_market_data_config, load_aws_profile_credentials, load_aws_profile_region
+    from backend.market.market_data import get_effective_enabled_coins, load_market_data_config, load_aws_profile_credentials, load_aws_profile_region
 
     profile = "pbgui-hyperliquid"
     cfg = load_market_data_config()
@@ -1401,7 +1401,7 @@ def l2book_download_info(
     newest_day = ""
     if has_creds:
         try:
-            from hyperliquid_aws import get_hyperliquid_archive_day_range_aws
+            from backend.market.hyperliquid_aws import get_hyperliquid_archive_day_range_aws
             rng = get_hyperliquid_archive_day_range_aws(
                 aws_access_key_id=str(creds.get("aws_access_key_id") or "").strip(),
                 aws_secret_access_key=str(creds.get("aws_secret_access_key") or "").strip(),
@@ -1443,9 +1443,9 @@ def queue_l2book_download_bulk(
         }
     """
     import re as _re
-    from task_queue import enqueue_job
-    from task_worker_ownership import ensure_task_worker_started
-    from market_data import (
+    from backend.services.task_queue import enqueue_job
+    from backend.services.task_worker_ownership import ensure_task_worker_started
+    from backend.market.market_data import (
         get_effective_enabled_coins,
         load_market_data_config,
         load_aws_profile_credentials,
@@ -1453,12 +1453,12 @@ def queue_l2book_download_bulk(
         save_aws_profile_credentials,
         save_aws_profile_region,
     )
-    from hyperliquid_aws import (
+    from backend.market.hyperliquid_aws import (
         get_hyperliquid_archive_day_range_aws,
         list_hyperliquid_archive_hours_aws,
         check_hyperliquid_l2book_coin_exists_aws,
     )
-    from market_data import append_exchange_download_log
+    from backend.market.market_data import append_exchange_download_log
 
     profile = "pbgui-hyperliquid"
 
@@ -1628,14 +1628,14 @@ def build_ohlcv_info(
       - all_coins: list[str] — all enabled Hyperliquid coins
       - coins_with_downloaded_history: list[str] — coins with local build history
     """
-    from market_data import (
+    from backend.market.market_data import (
         get_effective_enabled_coins,
         get_exchange_raw_root_dir,
         get_market_data_coin_options,
         load_market_data_config,
         normalize_market_data_coin_dir,
     )
-    from market_data_tradfi import load_tradfi_map
+    from backend.market.market_data_tradfi import load_tradfi_map
 
     cfg = load_market_data_config()
     coin_options = get_market_data_coin_options("hyperliquid")
@@ -1716,7 +1716,7 @@ def build_ohlcv_info(
     else:
         empty_reason = "Coin eligibility is temporarily unavailable while market data refreshes."
 
-    from market_data_sources import SOURCE_CODE_OTHER, source_index_contains_code
+    from backend.market.market_data_sources import SOURCE_CODE_OTHER, source_index_contains_code
 
     one_minute_root = get_exchange_raw_root_dir("hyperliquid") / "1m"
     coins_with_downloaded_history: list[str] = []
@@ -1773,9 +1773,9 @@ def queue_build_ohlcv(
         }
     """
     import re as _re
-    from task_queue import enqueue_job
-    from task_worker_ownership import ensure_task_worker_started
-    from market_data import append_exchange_download_log
+    from backend.services.task_queue import enqueue_job
+    from backend.services.task_worker_ownership import ensure_task_worker_started
+    from backend.market.market_data import append_exchange_download_log
 
     # Resolve eligible coins (reuse same logic)
     info = build_ohlcv_info(session=session)

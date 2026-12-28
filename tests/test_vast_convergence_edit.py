@@ -9,15 +9,15 @@ from fastapi.testclient import TestClient
 
 from api import vast
 from api.auth import require_auth
-from vast_convergence import DEFAULTS, advance, observe_points, update_config
+from backend.vast.vast_convergence import DEFAULTS, advance, observe_points, update_config
 from vast_jobs import JobStore, write_json
-from vast_provider import VastError
+from backend.vast.vast_provider import VastError
 
 
 @pytest.fixture
 def editable_job(tmp_path, monkeypatch):
     """Build a running ordinary job and immutable input with stopping disabled."""
-    monkeypatch.setattr('vast_convergence._log', lambda *args, **kwargs: None)
+    monkeypatch.setattr('backend.vast.vast_convergence._log', lambda *args, **kwargs: None)
     store = JobStore(tmp_path)
     identifier = 'a' * 32
     directory = store.root / 'jobs' / identifier
@@ -88,7 +88,7 @@ def test_settings_edit_serializes_with_inflight_observation(editable_job, monkey
         assert release.wait(5)
         return advance(*args)
 
-    monkeypatch.setattr('vast_convergence.advance', blocked_advance)
+    monkeypatch.setattr('backend.vast.vast_convergence.advance', blocked_advance)
     if route == 'archive':
         from vast_jobs import write_json
         front = store.directory(identifier) / 'partial-results/optimize_results/run/pareto'
@@ -99,7 +99,7 @@ def test_settings_edit_serializes_with_inflight_observation(editable_job, monkey
         store.update(identifier, exact_completed=9000)
     with ThreadPoolExecutor(max_workers=2) as executor:
         if route == 'archive':
-            from vast_convergence import observe
+            from backend.vast.vast_convergence import observe
             observed = executor.submit(observe, store, identifier)
         else:
             observed = executor.submit(observe_points, store, identifier, [[1, 1]], 9000)

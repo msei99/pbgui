@@ -7,13 +7,13 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from ai_loop_evaluation import evaluation_comparison
-from pb8_loop_evaluation_evidence import EvaluationIndex, PROJECTION_VERSION, query, decision_brief
-from pb8_loop_evidence import (EvidenceSession, EvidenceStore, decision_snapshot_stale,
+from backend.ai.ai_loop_evaluation import evaluation_comparison
+from backend.loops.pb8_loop_evaluation_evidence import EvaluationIndex, PROJECTION_VERSION, query, decision_brief
+from backend.loops.pb8_loop_evidence import (EvidenceSession, EvidenceStore, decision_snapshot_stale,
                                required_content, tokens)
-from pb8_loop_ai_policy import check_context
-from pb8_loop_ai_v2 import run_decision, validate_snapshot_budget
-from pb8_loop_bounds import VERSION as BOUNDS_VERSION
+from backend.loops.pb8_loop_ai_policy import check_context
+from backend.loops.pb8_loop_ai_v2 import run_decision, validate_snapshot_budget
+from backend.loops.pb8_loop_bounds import VERSION as BOUNDS_VERSION
 from tests.test_pb8_loop_optimizer import record
 
 
@@ -262,7 +262,7 @@ def test_old_evaluation_snapshot_is_refrozen_before_dispatch_with_same_raw_diges
 def test_real_decision_boundary_validates_shared_policy_and_releases_query_owners(record, outcome):
     """The actual orchestrator closes CPU and research indexes on every exit path."""
     import json
-    from pb8_loop_ai_v2 import _ACTIVE
+    from backend.loops.pb8_loop_ai_v2 import _ACTIVE
     store, row = record
     row = store.update(row['owner'], row['id'], lambda r: r.update(optimizer_research_version=1,
         settings={**r['settings'], 'provider': 'chatgpt'}))

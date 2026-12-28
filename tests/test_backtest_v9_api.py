@@ -29,10 +29,10 @@ def native(tmp_path, monkeypatch):
     monkeypatch.setattr(bt,'_pbgui_data_path',lambda:str(tmp_path/'data/ohlcv'))
     import logging_helpers
     monkeypatch.setattr(logging_helpers,'LOG_ROOT',tmp_path/'data/logs')
-    import backtest_autostart
+    from backend.backtest import backtest_autostart
     monkeypatch.setattr(backtest_autostart,'PBGDIR',tmp_path)
     monkeypatch.setattr(backtest_autostart,'_managed_processes',lambda: {})
-    import backtest_result_index
+    from backend.backtest import backtest_result_index
     monkeypatch.setattr(backtest_result_index,'PBGDIR',tmp_path)
     monkeypatch.setattr(bt,'_runtime',lambda cancel=None:(copy.deepcopy(status),{'pb9dir':str(tmp_path/'source'),'pb9venv':str(tmp_path/'env/bin/python')}))
     monkeypatch.setattr(bt,'_paths',lambda:{'pb9dir':str(tmp_path/'source'),'pb9venv':str(tmp_path/'env/bin/python')})
@@ -42,7 +42,7 @@ def native(tmp_path, monkeypatch):
             raise HTTPException(422,'Expected v9 config')
         return {'source':status}
     monkeypatch.setattr(bt,'validate_pb9_backtest_config',validate)
-    import pb9_config_storage
+    from backend.pb9 import pb9_config_storage
     def document(config,*args,**kwargs):
         """Exercise the explicit shared config gateway without starting a helper."""
         assert kwargs.get('validation_target') == 'backtest'
@@ -132,7 +132,7 @@ def test_result_handoffs_and_archive_read_native_envelopes(native, monkeypatch, 
 def test_bad_result_envelope_never_falls_back_to_pb7(native, change):
     """Unsupported result wrappers fail closed in both native and shared archive readers."""
     from api.archive_helpers import config_version_info
-    from pb9_result_helpers import result_config_view
+    from backend.pb9.pb9_result_helpers import result_config_view
     record = {'result_version': 1, 'config': native[0], 'provenance': {}}
     record.update(change)
     for read in (result_config_view, config_version_info):
@@ -329,7 +329,7 @@ def test_sampled_chart_preserves_daily_closes(native):
 def test_long_result_returns_after_reader_fix_without_rerun_or_cache_clear(native, monkeypatch):
     """A skipped large native archive is rediscovered from unchanged result files."""
     import zipfile
-    import pb9_result_helpers as helpers
+    from backend.pb9 import pb9_result_helpers as helpers
     source, _, _ = native
     source['backtest'].update(start_date='2016-01-01', end_date='2024-01-01', starting_balance=1000.)
     directory = bt._root('results') / 'sample/job/combined/run'
@@ -413,7 +413,7 @@ def test_gui_preferences_survive_every_handoff_without_native_pollution(native):
 ])
 def test_loop_baseline_enqueues_with_blank_optimizer_filters(native, filters):
     """Saved editor blanks reach the real native baseline queue without a 422."""
-    from pb8_loop_backend import LoopBackend
+    from backend.loops.pb8_loop_backend import LoopBackend
 
     source, _, root = native
     source['pbgui'] = {**filters, 'execution': 'vast', 'only_cpt': False,
@@ -1776,7 +1776,7 @@ def test_native_retest_failures_keep_the_original_archive_unchanged(native_retes
 def test_native_retest_recovery_skips_full_history_for_known_runs(native_retest, monkeypatch):
     """Repeated recovery reads only IDs when all validated native evidence is already known."""
     from api import backtest_v7
-    from pb9_archive_retests import recover_runs
+    from backend.pb9.pb9_archive_retests import recover_runs
     run, _, _ = native_retest
     assert run['id'] in backtest_v7._archive_retest_run_ids()
     monkeypatch.setattr(backtest_v7, '_load_archive_retest_runs',
@@ -1788,7 +1788,7 @@ def test_native_retest_recovery_skips_full_history_for_known_runs(native_retest,
 def test_native_retest_recovery_reconstructs_run_without_guessing_other_jobs(native_retest):
     """A crash between immutable enqueue and shared state save cannot orphan the retest."""
     from api import backtest_v7
-    from pb9_archive_retests import recover_runs
+    from backend.pb9.pb9_archive_retests import recover_runs
     run, _, _=native_retest
     backtest_v7._save_archive_retest_runs([])
     recover_runs(); recover_runs()
@@ -1800,7 +1800,7 @@ def test_native_retest_recovery_reconstructs_run_without_guessing_other_jobs(nat
 def test_native_retest_checkpoint_recovers_after_archive_move_and_local_cleanup(native_retest,monkeypatch):
     """A restart after the replacement is copied/finalized does not lose successful completion."""
     from api import backtest_v7, archive_helpers
-    from pb9_archive_retests import replace_result
+    from backend.pb9.pb9_archive_retests import replace_result
     run, original, _=native_retest
     finish_native_retest(run)
     result=replace_result(run)
@@ -1964,7 +1964,7 @@ def test_native_replacement_finalization_errors_retry_without_losing_success(nat
 def test_native_recovery_failure_does_not_block_existing_completions(native_retest,monkeypatch):
     """A damaged recovery scan cannot stop the shared completion controller."""
     from api import backtest_v7
-    import pb9_archive_retests as adapter
+    from backend.pb9 import pb9_archive_retests as adapter
     run,_,_=native_retest;finish_native_retest(run)
     def fail():
         """Model an unavailable recovery root without touching a real path."""
@@ -2014,7 +2014,7 @@ def test_native_cleanup_interrupted_companion_removal_retains_terminal_record(na
 def test_native_oldmove_failure_rolls_back_only_verified_new_copy(native_retest,monkeypatch):
     """A failure before retiring the original leaves no duplicate replacement in the archive."""
     from api import backtest_v7
-    import pb9_archive_retests as adapter
+    from backend.pb9 import pb9_archive_retests as adapter
     run,original,archive=native_retest;finish_native_retest(run)
     replace=adapter.os.replace
     def fail_oldmove(source,destination,*args,**kwargs):
@@ -2032,7 +2032,7 @@ def test_native_oldmove_failure_rolls_back_only_verified_new_copy(native_retest,
 def test_completed_native_retest_cleanup_failure_never_downgrades_success(native_retest,monkeypatch):
     """Late cleanup errors retain completed replacement status and retry separately."""
     from api import backtest_v7
-    import pb9_archive_retests as adapter
+    from backend.pb9 import pb9_archive_retests as adapter
     run,_,_=native_retest;finish_native_retest(run)
     cleanup=adapter.cleanup
     monkeypatch.setattr(adapter,'cleanup',lambda *args:{'complete':False,'errors':['waiting']})
@@ -2112,8 +2112,8 @@ def test_cancelled_native_systemd_submission_cleans_exact_owned_unit(native,monk
 @pytest.mark.parametrize('starting,artifact', [(1000, True), (0, True), (1000, False)])
 def test_loop_observer_gain_uses_native_equity_without_training_aliases(native, starting, artifact):
     """Reuse actual summaries only for user reports, never add gain to AI evidence."""
-    from pb8_loop_backend import LoopBackend
-    from pb8_loop_observer import display_metrics
+    from backend.loops.pb8_loop_backend import LoopBackend
+    from backend.loops.pb8_loop_observer import display_metrics
     source, _, root = native
     source['backtest'].update(starting_balance=starting, suite_enabled=False)
     local = root/'data/bt_v9_results/gain/combined/run'
@@ -2138,7 +2138,7 @@ def test_loop_observer_gain_uses_native_equity_without_training_aliases(native, 
 
 def test_delete_batch_keeps_running_missing_and_unsafe_results_separate(native, monkeypatch):
     """Only successful moves leave the index, even when later items fail."""
-    import backtest_result_index as index
+    from backend.backtest import backtest_result_index as index
     root = bt._root('results')
     job = str(uuid.uuid4())
     directories = [root / 'test' / job / 'combined' / str(i) for i in range(3)]
@@ -2182,7 +2182,7 @@ def test_loop_snapshot_race_publishes_once_without_history_scan(native, monkeypa
     """Overlapping retries may validate concurrently but only one publishes the prepared bytes."""
     from concurrent.futures import ThreadPoolExecutor
     import threading
-    from pb9_loop_backtest import NativeBacktestLoopAPI
+    from backend.loops.pb9_loop_backtest import NativeBacktestLoopAPI
     source, _, _ = native
     bridge = NativeBacktestLoopAPI()
     identity = {'loop_id': 'a'*32, 'loop_owner': 'b'*32}

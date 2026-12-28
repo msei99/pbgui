@@ -2,7 +2,7 @@
 
 from contextlib import nullcontext
 from unittest.mock import Mock
-import task_queue
+from backend.services import task_queue
 import pytest
 from api import db_tools
 import task_worker

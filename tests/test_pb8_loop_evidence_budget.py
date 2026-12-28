@@ -4,9 +4,9 @@ import json
 
 import pytest
 
-from pb8_loop_ai_policy import DecisionLedger
-from pb8_loop_dialog import OpenCodeDialog
-from pb8_loop_evidence import EvidenceSession, EvidenceStore, LoopAIPause, encode
+from backend.loops.pb8_loop_ai_policy import DecisionLedger
+from backend.loops.pb8_loop_dialog import OpenCodeDialog
+from backend.loops.pb8_loop_evidence import EvidenceSession, EvidenceStore, LoopAIPause, encode
 from tests.test_pb8_loop_optimizer import OWNER, record
 
 

@@ -11,6 +11,8 @@ Dies ist die zentrale Hilfeseite für PBGui. Sie enthält allgemeine Dokumentati
 - Wähle ein Thema aus der **Contents**-Liste.
 - Verfügbare Sprachen: EN / DE
 
+Über das **PBGUI**-Symbol oben links gelangst du zurück zu **Welcome**. Auf schmalen Bildschirmen bleibt das Symbol sichtbar und der Seitenname wird ausgeblendet.
+
 Die obere Navigation funktioniert wie ein Anwendungsmenü: Öffne ein Menü per Klick und fahre danach mit der Maus über die anderen Menütitel, um direkt umzuschalten. Ein Klick außerhalb schließt das Menü. Auf Touchscreens öffnest oder schließt du das jeweilige Menü durch Antippen.
 
 Wenn ein Klick eine längere Anfrage startet, erscheint oben auf der Seite **Loading…**. Du kannst die Seite währenddessen weiter bedienen. Beim Öffnen von Configs gilt die letzte Auswahl.

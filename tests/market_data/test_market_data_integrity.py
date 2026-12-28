@@ -11,7 +11,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-import market_data_integrity as integrity
+from backend.market import market_data_integrity as integrity
 
 
 DTYPE = np.dtype(

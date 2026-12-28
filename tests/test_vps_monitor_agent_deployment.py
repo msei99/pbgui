@@ -581,7 +581,7 @@ exit 0
 def test_update_playbooks_unconditionally_reconcile_monitor_agent(playbook_name: str) -> None:
     """Every PBGui update reconciles monitor-agent outside update-only handlers."""
 
-    source = (ROOT / playbook_name).read_text(encoding="utf-8")
+    source = (ROOT / "playbooks" / playbook_name).read_text(encoding="utf-8")
     tasks, handlers = source.split("  handlers:", 1)
     reconcile = tasks.split("- name: Reconcile PBGui systemd user services", 1)[1]
     reconcile = reconcile.split("\n    - name:", 1)[0]
@@ -613,7 +613,7 @@ def test_update_playbooks_unconditionally_reconcile_monitor_agent(playbook_name:
 def test_initial_setup_has_delayed_systemd_stability_verification() -> None:
     """Fresh VPS setup verifies all enabled core services remain stable."""
 
-    source = (ROOT / "vps-setup.yml").read_text(encoding="utf-8")
+    source = (ROOT / "playbooks" / "vps-setup.yml").read_text(encoding="utf-8")
     for expected in (
         "systemd_units:",
         "pbgui-pbcluster.service",
@@ -635,8 +635,8 @@ def test_initial_setup_has_delayed_systemd_stability_verification() -> None:
 def test_migration_purge_and_verification_diagnostics_cover_monitor_agent() -> None:
     """Migration consumes markers and purge/diagnostics explicitly cover monitor-agent."""
 
-    migration = (ROOT / "vps-migrate-systemd.yml").read_text(encoding="utf-8")
-    purge = (ROOT / "vps-purge-install.yml").read_text(encoding="utf-8")
+    migration = (ROOT / "playbooks" / "vps-migrate-systemd.yml").read_text(encoding="utf-8")
+    purge = (ROOT / "playbooks" / "vps-purge-install.yml").read_text(encoding="utf-8")
     service_control = (ROOT / "setup" / "vps_service_control.sh").read_text(encoding="utf-8")
     assert migration.count("'changed=true' in (systemd_") >= 2
     assert "pbgui-monitor-agent.service" in migration
@@ -669,7 +669,7 @@ def test_setup_script_uses_atomic_compare_and_preserves_enable_links() -> None:
 def test_vps_setup_only_creates_pbgui_ini_when_absent() -> None:
     """Fresh setup never replaces an existing pbgui.ini with the example."""
 
-    source = (ROOT / "vps-setup.yml").read_text(encoding="utf-8")
+    source = (ROOT / "playbooks" / "vps-setup.yml").read_text(encoding="utf-8")
     create_block = source.split("- name: create pbgui.ini from the example only when absent", 1)[1]
     create_block = create_block.split("\n    - name:", 1)[0]
 
@@ -683,7 +683,7 @@ def test_vps_setup_only_creates_pbgui_ini_when_absent() -> None:
 def test_custom_pb7_paths_with_metacharacters_never_enter_shell_source(payload: str) -> None:
     """Custom PB7 paths remain argv data even when they contain shell metacharacters."""
 
-    source = (ROOT / "master-update-pb.yml").read_text(encoding="utf-8")
+    source = (ROOT / "playbooks" / "master-update-pb.yml").read_text(encoding="utf-8")
     rendered = source.replace("{{ pb7dir }}", payload).replace("{{ pb7venv }}", payload)
     shell_blocks = re.findall(r"^      shell: \|\n((?:        .*\n)*)", rendered, flags=re.MULTILINE)
 
@@ -698,7 +698,7 @@ def test_custom_pb7_paths_with_metacharacters_never_enter_shell_source(payload: 
 @pytest.mark.parametrize("playbook_name", ["master-update-pb.yml", "vps-update-pb.yml"])
 def test_pb7_updates_install_prebuilt_wheels(playbook_name: str) -> None:
     """Master and VPS updates install the prepared binary wheel."""
-    source = (ROOT / playbook_name).read_text(encoding="utf-8")
+    source = (ROOT / "playbooks" / playbook_name).read_text(encoding="utf-8")
     assert "include_tasks: tasks/pb7_wheels_prepare.yml" in source
     assert "include_tasks: tasks/pb7_wheels_install.yml" in source
     assert "Build passivbot-rust with maturin" not in source
@@ -706,7 +706,7 @@ def test_pb7_updates_install_prebuilt_wheels(playbook_name: str) -> None:
 
 def test_vps_setup_uses_pb7_wheel_update_playbook() -> None:
     """Fresh VPS setup reaches the same wheel installer as normal updates."""
-    source = (ROOT / "vps-setup.yml").read_text(encoding="utf-8")
+    source = (ROOT / "playbooks" / "vps-setup.yml").read_text(encoding="utf-8")
     assert "import_playbook: vps-update-pb7.yml" in source
     assert "Build passivbot-rust with maturin" not in source
 
@@ -727,7 +727,7 @@ def test_touched_shell_blocks_do_not_interpolate_path_or_identity_variables(
 ) -> None:
     """Touched shell bodies receive untrusted values through environment variables."""
 
-    source = (ROOT / playbook_name).read_text(encoding="utf-8")
+    source = (ROOT / "playbooks" / playbook_name).read_text(encoding="utf-8")
     shell_source = "\n".join(re.findall(r"^      shell: \|\n((?:        .*\n)*)", source, flags=re.MULTILINE))
 
     for variable in variables:
@@ -737,7 +737,7 @@ def test_touched_shell_blocks_do_not_interpolate_path_or_identity_variables(
 def _embedded_python(playbook_name: str, task_name: str) -> str:
     """Extract one Python heredoc from a deployment task for isolated execution."""
 
-    source = (ROOT / playbook_name).read_text(encoding="utf-8")
+    source = (ROOT / "playbooks" / playbook_name).read_text(encoding="utf-8")
     task = source.split(f"- name: {task_name}", 1)[1].split("\n    - name:", 1)[0]
     body = task.split("python3 - <<'PY'\n", 1)[1].split("\n        PY", 1)[0]
     return textwrap.dedent(body)
@@ -775,7 +775,7 @@ def test_authorized_keys_purge_is_locked_atomic_and_preserves_metadata(tmp_path:
     lock_path = ssh_dir / "authorized_keys.lock"
     assert stat.S_IMODE(lock_path.stat().st_mode) == 0o600
     assert not list(ssh_dir.glob(".authorized_keys.pbgui.*"))
-    source = (ROOT / "vps-purge-install.yml").read_text(encoding="utf-8")
+    source = (ROOT / "playbooks" / "vps-purge-install.yml").read_text(encoding="utf-8")
     file_lock_source = (ROOT / "file_lock.py").read_text(encoding="utf-8")
     assert 'target_path.with_name(f"{target_path.name}.lock")' in file_lock_source
     assert "path.with_name(f'{path.name}.lock')" in source
@@ -864,6 +864,6 @@ def test_service_control_reports_permanent_coindata_failure_without_batch_retry(
     assert result.returncode == 78, result.stdout + result.stderr
     assert "status=78" in result.stdout
     for name in ["vps-update-pbgui.yml", "vps-update-pb.yml"]:
-        source = (ROOT / name).read_text()
+        source = (ROOT / "playbooks" / name).read_text()
         assert "until: (pbgui_process_health.rc | default(-1)) in [0, 78]" in source
         assert "failed_when: (pbgui_process_health.rc | default(-1)) != 0" in source

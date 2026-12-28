@@ -40,7 +40,7 @@ import psutil
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 from api.page_templates import render_page_urls, script_json
-from archive_retest_cache import ArchiveRetestRunCache
+from backend.backtest.archive_retest_cache import ArchiveRetestRunCache
 
 from api.archive_helpers import (
     ARCHIVE_LAYOUT_ROOT,
@@ -96,10 +96,10 @@ from api.pb7_ohlcv_tools import (
     start_ohlcv_preload_job,
     stop_ohlcv_preload_job,
 )
-from backtest_autostart import BacktestQueueWorker, claim_backtest_slot, publish_backtest_process, release_backtest_slot
-from backtest_result_index import invalidate_result as invalidate_result_index, load_indexed_results
+from backend.backtest.backtest_autostart import BacktestQueueWorker, claim_backtest_slot, publish_backtest_process, release_backtest_slot
+from backend.backtest.backtest_result_index import invalidate_result as invalidate_result_index, load_indexed_results
 from logging_helpers import human_log as _log
-from pareto_preset_generator import OPTIMIZE_PRESET_DIRECTIONS, build_optimize_preset
+from backend.optimize.pareto_preset_generator import OPTIMIZE_PRESET_DIRECTIONS, build_optimize_preset
 from pb7_config import load_pb7_config, prepare_pb7_config_dict, save_pb7_config
 from pbgui_purefunc import PBGDIR, load_ini, load_ini_section, load_ini_snapshot, save_ini, save_ini_section, pb7dir, pb7venv
 from ini_settings import apply_metadata
@@ -111,7 +111,7 @@ SERVICE = "BacktestQueueAPI"
 
 def config_version_info(config: dict, **kwargs) -> dict:
     """Translate malformed result envelopes at this authenticated API boundary."""
-    from pb9_result_records import InvalidPB9ResultRecord
+    from backend.pb9.pb9_result_records import InvalidPB9ResultRecord
     try:
         return _archive_config_version_info(config, **kwargs)
     except InvalidPB9ResultRecord:
@@ -519,7 +519,7 @@ def _load_archived_backtest_config(result_dir: Path, archive_dir: Path) -> tuple
     try:
         if version == "v9":
             from passivbot_runtime import generation_from_schema
-            from pb9_result_records import result_config_view
+            from backend.pb9.pb9_result_records import result_config_view
             for filename in ('pbgui.source.json', 'config.original.json', 'config.json'):
                 path = result_dir / filename
                 if path.exists() or path.is_symlink():
@@ -661,7 +661,7 @@ def _write_ini(key: str, value: str, section: str = "backtest_v7"):
 
 
 def _get_pbgui_market_data_path() -> str:
-    from market_data import get_market_data_root_dir
+    from backend.market.market_data import get_market_data_root_dir
     return str(get_market_data_root_dir())
 
 
@@ -840,7 +840,7 @@ def _queue_archive_retest_run(
     if options.get("use_pbgui_market_data") is True:
         _apply_pbgui_market_data_override(cfg, True)
     if backtest_version == 'v9':
-        from pb9_archive_retests import queue_retest
+        from backend.pb9.pb9_archive_retests import queue_retest
         now = utc_now_iso()
         run = {'id':run_id, 'archive_name':archive_name, 'source_relative_path':source_relative_path,
             'archive_config_name':archive_config_name, 'queue_name':queue_name, 'backtest_version':'v9',
@@ -922,7 +922,7 @@ def _find_archive_retest_local_result(run: dict) -> Path | None:
         return None
     version = _normalize_archive_version(run.get("backtest_version"), default="v7", allow_v9=True)
     if version == 'v9':
-        from pb9_archive_retests import find_result
+        from backend.pb9.pb9_archive_retests import find_result
         return find_result(run)
     if version == "v8":
         from api import backtest_v8
@@ -974,7 +974,7 @@ def _stage_archive_retest_result(result_dir: Path, run: dict) -> tuple[Path, Pat
 def _cleanup_archive_retest_local_artifacts(run: dict, local_result: Path | None) -> dict:
     """Best-effort cleanup after a retest result was safely copied into the archive."""
     if run.get('backtest_version') == 'v9':
-        from pb9_archive_retests import cleanup
+        from backend.pb9.pb9_archive_retests import cleanup
         return cleanup(run, local_result)
     removed: list[str] = []
     errors: list[str] = []
@@ -1068,7 +1068,7 @@ def _cleanup_archive_retest_local_artifacts(run: dict, local_result: Path | None
 
 def _replace_archive_result_from_local(run: dict) -> dict:
     if run.get('backtest_version') == 'v9':
-        from pb9_archive_retests import replace_result
+        from backend.pb9.pb9_archive_retests import replace_result
         return replace_result(run)
     archive_name = str(run.get("archive_name") or "")
     archive_dir = _archives_dir() / archive_name
@@ -1756,7 +1756,7 @@ def _compact_archive_history(name: str, dest: Path, body: dict) -> dict[str, Any
     """Replace archive git history with one root commit and force-push with lease."""
     username = str(body.get("username") or "")
     email = str(body.get("email") or "")
-    from github_archive import archive_access_token
+    from backend.core.github_archive import archive_access_token
     access_token = str(body.get("access_token") or archive_access_token())
     timestamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     message = str(body.get("message") or f"Compact {name} archive at {timestamp}")
@@ -2349,7 +2349,7 @@ def _mark_archive_retest_schedule_result(run: dict, status: str, message: str = 
 
 @_archive_retest_transaction
 def _process_archive_retest_completions() -> None:
-    from pb9_archive_retests import recover_runs, has_replacement, RetestFinalizePending
+    from backend.pb9.pb9_archive_retests import recover_runs, has_replacement, RetestFinalizePending
     try:
         recover_runs()
     except Exception:
@@ -2504,7 +2504,7 @@ def _queue_archive_retest_schedule(schedule: dict, *, force: bool = False, cance
     if not archive_dir.exists():
         raise RuntimeError(f"Archive '{archive_name}' not found")
 
-    from pb9_archive_retests import recover_runs
+    from backend.pb9.pb9_archive_retests import recover_runs
     recover_runs()
     cycle = ('manual-' + uuid.uuid4().hex) if force else str(schedule.get('next_run_at') or '')
     runs = _load_archive_retest_runs()
@@ -4557,7 +4557,7 @@ def _git_push_locked(name: str, dest: Path, body: dict | None) -> dict:
     body = body or {}
     username = body.get("username", "")
     email = body.get("email", "")
-    from github_archive import archive_access_token
+    from backend.core.github_archive import archive_access_token
     access_token = body.get("access_token") or archive_access_token()
     timestamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     message = body.get("message", f"Update {name} at {timestamp}")
@@ -4662,7 +4662,7 @@ def compact_archive_history(name: str, body: dict = None, session: SessionToken 
         body = body or {}
         dry_run = bool(body.get("dry_run", True))
         if dry_run:
-            from github_archive import archive_access_token
+            from backend.core.github_archive import archive_access_token
             preview = _archive_compact_preview(name, dest, str(body.get("access_token") or archive_access_token()))
             return {"ok": True, "dry_run": True, **preview}
         return _compact_archive_history(name, dest, body)
@@ -5183,7 +5183,7 @@ def _native_archive_retest(name, body, cancel):
                 raise HTTPException(422, 'Expected supported results from this archive')
             targets.append(directory)
         options = _archive_retest_options(body)
-        from pb9_archive_retests import recover_runs
+        from backend.pb9.pb9_archive_retests import recover_runs
         recover_runs()
         runs = _load_archive_retest_runs(); queued = []
         for directory in targets:

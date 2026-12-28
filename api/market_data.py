@@ -17,7 +17,7 @@ from typing import Any
 import json
 from urllib.parse import urlencode
 
-from hyperliquid_aws import HYPERLIQUID_AWS_REGION
+from backend.market.hyperliquid_aws import HYPERLIQUID_AWS_REGION
 from hyperliquid_best_1m import (
     _tiingo_usage_key_id,
     get_tiingo_runtime_usage,
@@ -27,7 +27,7 @@ from hyperliquid_best_1m import (
 )
 from credential_store import CredentialStore
 from api.page_templates import render_page_urls, script_json
-from market_data import (
+from backend.market.market_data import (
     _canonical_enabled_coin,
     CoinSnapshotReadError,
     MarketDataCoinSnapshot,
@@ -47,7 +47,7 @@ from market_data import (
     set_auto_enable_new_coins,
     set_enabled_coins,
 )
-from market_data_tradfi import (
+from backend.market.market_data_tradfi import (
     TRADFI_CANONICAL_TYPES,
     TRADFI_STATUSES,
     TRADFI_STATUSES_SELECTABLE,
@@ -68,7 +68,7 @@ from market_data_tradfi import (
     update_tiingo_start_dates_for_all,
     upsert_tradfi_map_entry,
 )
-from market_data_sources import SOURCE_CODE_API, remove_days_from_index, update_source_index_for_day
+from backend.market.market_data_sources import SOURCE_CODE_API, remove_days_from_index, update_source_index_for_day
 from pbgui_purefunc import coin_from_symbol_code
 from pbgui_purefunc import load_ini, update_ini
 from ini_settings import apply_metadata
@@ -76,8 +76,8 @@ from tradfi_sync import auto_map_tradfi, fetch_tiingo_meta, fetch_xyz_spec
 from file_lock import advisory_file_lock
 from logging_helpers import human_log as _log
 from secure_files import atomic_write_private_text, ensure_private_directory
-from github_archive import list_github_archives
-from market_data_integrity import (
+from backend.core.github_archive import list_github_archives
+from backend.market.market_data_integrity import (
     INITIAL_SCAN_VERSION,
     SUPPORTED_EXCHANGES,
     catalog_operation_lock,
@@ -93,7 +93,7 @@ from market_data_integrity import (
     reference_database_path,
     reference_status,
 )
-from task_queue import enqueue_unique_job, list_jobs
+from backend.services.task_queue import enqueue_unique_job, list_jobs
 
 from .auth import require_auth, SessionToken
 from .heatmap import _get_missing_lag_minutes
@@ -442,7 +442,7 @@ def _save_market_data_settings(exchange: str, request: dict[str, Any]) -> dict[s
     }
 
     if ex == "hyperliquid":
-        from market_data import _validate_aws_profile_name
+        from backend.market.market_data import _validate_aws_profile_name
 
         profile = str(settings.get("aws_profile") or "").strip() or response["settings"]["aws_profile"]
         _validate_aws_profile_name(profile)
@@ -494,7 +494,7 @@ def _save_market_data_settings(exchange: str, request: dict[str, Any]) -> dict[s
             )
         save_aws_profile_region(profile=profile, region=aws_region)
 
-    from market_data import get_market_data_config_path
+    from backend.market.market_data import get_market_data_config_path
 
     with advisory_file_lock(get_market_data_config_path()):
         if not preserve_coins:
@@ -1835,7 +1835,7 @@ def _copy_data_schedule_has_active_job(
 def _copy_data_payload_has_active_job(payload: dict[str, Any], *, schedule_id: str = "") -> bool:
     """Check active real-copy jobs for a matching schedule or overlapping destination."""
 
-    from task_queue import list_jobs
+    from backend.services.task_queue import list_jobs
 
     schedule_target = str(payload.get("target") or "")
     schedule_root = str(payload.get("destination_root") or "")
@@ -1859,7 +1859,7 @@ def _copy_data_payload_has_active_job(payload: dict[str, Any], *, schedule_id: s
 def _copy_data_schedule_jobs(schedule_id: str, *, states: list[str]) -> list[dict[str, Any]]:
     """Return task-queue jobs tagged with one Copy Data schedule ID."""
 
-    from task_queue import list_jobs
+    from backend.services.task_queue import list_jobs
 
     matches: list[dict[str, Any]] = []
     for job in list_jobs(states=states, limit=0):
@@ -1909,8 +1909,8 @@ def _queue_copy_data_job_response(
     import subprocess
     import sys
 
-    from market_data import append_exchange_download_log
-    from task_queue import enqueue_running_job, move_job_file, update_job_file
+    from backend.market.market_data import append_exchange_download_log
+    from backend.services.task_queue import enqueue_running_job, move_job_file, update_job_file
 
     try:
         payload = _build_copy_data_queue_payload(request)
@@ -2404,7 +2404,7 @@ def _inventory_kind_matches(row: dict[str, Any], kind_filter: str) -> bool:
 
 def _get_pb7_inventory_via_cache(exchange: str) -> list[dict[str, Any]]:
     import os
-    from inventory_cache import get_inventory as _get_inventory
+    from backend.services.inventory_cache import get_inventory as _get_inventory
 
     ex = str(exchange or "").strip().lower()
     root = _get_pb7_root_dir()
@@ -2428,7 +2428,7 @@ def _get_pb7_inventory_via_cache(exchange: str) -> list[dict[str, Any]]:
 def _get_pb8_inventory_via_cache(exchange: str) -> list[dict[str, Any]]:
     """Return PB8 OHLCV cache rows while keeping SQLite keys separate from PB7."""
     import os
-    from inventory_cache import get_inventory as _get_inventory
+    from backend.services.inventory_cache import get_inventory as _get_inventory
 
     ex = str(exchange or "").strip().lower()
     root = _get_pb8_root_dir()
@@ -2449,7 +2449,7 @@ def _get_pb8_inventory_via_cache(exchange: str) -> list[dict[str, Any]]:
 
 
 def _collect_inventory_rows(exchange: str, view: str) -> list[dict[str, Any]]:
-    from inventory_cache import get_inventory as _get_inventory
+    from backend.services.inventory_cache import get_inventory as _get_inventory
 
     view_key = _require_inventory_view(exchange, view)
     storage_ex = _inventory_storage_exchange(exchange)
@@ -2823,7 +2823,7 @@ def _build_inventory_delete_older_preview(exchange: str, view: str, coins: list[
 def _load_ohlcv_from_npz_range(*, exchange: str, dataset: str, coin: str, start_day: str, end_day: str):
     import numpy as np
     import pandas as pd
-    from market_data import _parse_day_hour_from_filename
+    from backend.market.market_data import _parse_day_hour_from_filename
 
     base = get_exchange_raw_root_dir(exchange) / str(dataset) / str(coin)
     if not base.is_dir():
@@ -2892,7 +2892,7 @@ def _load_ohlcv_from_npz_range(*, exchange: str, dataset: str, coin: str, start_
 def _load_ohlcv_from_pb7_cache(*, exchange: str, timeframe: str, coin: str, start_day: str, end_day: str):
     import numpy as np
     import pandas as pd
-    from market_data import _parse_pb7_cache_day_from_name
+    from backend.market.market_data import _parse_pb7_cache_day_from_name
 
     root = _get_pb7_root_dir()
     if root is None:
@@ -3732,8 +3732,8 @@ def queue_best_1m_job(
     import sys
     from datetime import date as _date
 
-    from market_data import append_exchange_download_log
-    from task_queue import enqueue_job, enqueue_running_job, move_job_file, update_job_file
+    from backend.market.market_data import append_exchange_download_log
+    from backend.services.task_queue import enqueue_job, enqueue_running_job, move_job_file, update_job_file
 
     exchange_clean = _normalize_settings_exchange(exchange)
     meta = _best_1m_exchange_meta(exchange_clean)
@@ -3843,7 +3843,7 @@ def queue_best_1m_job(
 
     try:
         if not run_immediately:
-            from task_worker_ownership import ensure_task_worker_started
+            from backend.services.task_worker_ownership import ensure_task_worker_started
 
             ensure_task_worker_started()
     except Exception:

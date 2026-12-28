@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-import sqlite_backup as backup
+from backend.core import sqlite_backup as backup
 
 
 def _database(path, value="old", *, wal=False, large=False, page_size=4096):
@@ -586,7 +586,7 @@ def test_timeout_must_be_bounded(pair, timeout, operation):
 
 def test_optional_hourly_balance_schema(tmp_path):
     """Allow legacy and current backups, rejecting altered observation tables."""
-    import balance_snapshots
+    from backend.dashboard import balance_snapshots
 
     path = tmp_path / "main.db"
     _main_schema(path)

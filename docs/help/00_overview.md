@@ -11,6 +11,8 @@ This is the central Help page for PBGui. It contains general documentation and t
 - Use the **Contents** list to choose specific topics.
 - Languages supported: EN / DE
 
+Select the **PBGUI** icon at the top left to return to **Welcome**. On narrow screens, the icon stays visible while the page label is hidden.
+
 The top navigation works like an application menu: click a menu to open it, then move the mouse across the other menu headings to switch directly. Clicking outside closes the menu. On touch screens, tap each menu heading to open or close it.
 
 If a click starts a slow request, **Loading…** appears near the top of the page. You can keep using the page while the request runs. When opening configs, the most recent choice takes precedence.

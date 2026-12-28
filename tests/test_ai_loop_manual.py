@@ -4,8 +4,8 @@ import hashlib
 
 import pytest
 
-from ai_loop_manual import installed_manual
-from pb8_loop_evidence import EvidenceStore, EvidenceSession, LoopAIPause, required_content
+from backend.ai.ai_loop_manual import installed_manual
+from backend.loops.pb8_loop_evidence import EvidenceStore, EvidenceSession, LoopAIPause, required_content
 from tests.test_pb8_loop_optimizer import record
 
 

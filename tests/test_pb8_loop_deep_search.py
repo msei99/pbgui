@@ -78,7 +78,7 @@ def test_handoff_reads_only_authenticated_owner(monkeypatch):
 
 def _native_row():
     """Keep four immutable training windows and a separate protected Holdout."""
-    from scenario_windows import preview_windows
+    from backend.optimize.scenario_windows import preview_windows
     row = _row()
     windows = [{'id': 'w' + str(i), 'label': 'train_' + str(i), 'role': 'training',
                 'start_date': f'2025-0{i}-01', 'end_date': f'2025-0{i}-28', 'scenario': {}}
@@ -106,8 +106,8 @@ def _native_row():
 def test_native_normal_optimizer_preserves_training_holdout_and_candidate(kind, baseline):
     """A human-selected result seeds an ordinary search without training on its report period."""
     from api import loop_optimizer_v9 as native
-    from optimize_convergence import PB9_DEFAULTS
-    from scenario_windows import build_validation_plan
+    from backend.optimize.optimize_convergence import PB9_DEFAULTS
+    from backend.optimize.scenario_windows import build_validation_plan
     row = _native_row()
     row['observer_jobs'][0]['kind'] = kind
     if baseline:
@@ -158,7 +158,7 @@ def test_native_handoff_draft_preserves_vast_convergence_windows_and_overrides(m
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
     from api.auth import require_auth
-    from scenario_windows import build_validation_plan
+    from backend.optimize.scenario_windows import build_validation_plan
     row = _native_row()
     session = SimpleNamespace(user_id='authenticated-draft-user')
     owner = native._owner(session)

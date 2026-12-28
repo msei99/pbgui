@@ -522,7 +522,7 @@ def test_local_sqlite_backups_in_same_second_are_distinct(tmp_path, monkeypatch,
 @pytest.mark.parametrize("trades_exists", [False, True])
 def test_stage_actual_database_bundle_and_restore(tmp_path, trades_exists):
     """Stage and restore real Database DDL, including ALTER side and an absent trades DB."""
-    from sqlite_backup import restore_sqlite_backup
+    from backend.core.sqlite_backup import restore_sqlite_backup
 
     main_path = db_tools._local_db_path(db_tools.MAIN_DB_NAME)
     trades_path = db_tools._local_db_path(db_tools.TRADES_DB_NAME)

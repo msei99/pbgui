@@ -7,8 +7,8 @@ from pathlib import Path
 
 import pytest
 
-import verified_file_cache as cache_module
-from verified_file_cache import FileDigestCache, VerificationCache, file_set_identity
+from backend.core import verified_file_cache as cache_module
+from backend.core.verified_file_cache import FileDigestCache, VerificationCache, file_set_identity
 from master import cluster_state as state
 
 CLUSTER_ID = 'pbgui-cluster-00000000-0000-4000-8000-000000000001'

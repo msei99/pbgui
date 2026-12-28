@@ -3,8 +3,8 @@ import math
 import json
 from pathlib import Path
 
-from vast_exchanges import SUPPORTED_EXCHANGES
-from vast_scenarios import scenario_plan
+from backend.vast.vast_exchanges import SUPPORTED_EXCHANGES
+from backend.vast.vast_scenarios import scenario_plan
 from vast_worker_compatibility import worker_compatibility_errors
 
 SERVICE = 'Vast'
@@ -63,7 +63,7 @@ def validate_cloud_config(config, iterations=None, workers=None, *, use_adg=Fals
         error('worker.image', 'No validated GPU profile exists for this worker image/revision. Update the compatibility rules before queueing.')
     source = obj(config, 'config')
     if _check_scenarios:
-        from pb8_metric_dependencies import metric_dependency_errors
+        from backend.optimize.pb8_metric_dependencies import metric_dependency_errors
         errors.extend(metric_dependency_errors(source))
     for item in worker_compatibility_errors(source, revision, for_preparation=True):
         error(item['path'], item['message'])
@@ -226,7 +226,7 @@ def validate_cloud_config(config, iterations=None, workers=None, *, use_adg=Fals
                     if (item['path'], item['message']) not in base_errors:
                         error(context['path'] + '.' + item['path'], context['label'] + ': ' + item['message'])
     if _check_scenarios and not errors:
-        from vast_direction_validation import validate_gpu_directions
+        from backend.vast.vast_direction_validation import validate_gpu_directions
         direction_errors, direction_warnings = validate_gpu_directions(source)
         errors.extend(direction_errors)
         if warnings is not None:

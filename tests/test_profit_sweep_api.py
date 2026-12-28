@@ -17,9 +17,9 @@ from starlette.requests import Request
 
 import api.profit_sweep as profit_sweep_api
 from api.auth import require_auth
-from profit_sweep import ProfitSweepStore
-import profit_sweep_exchanges
-import hyperliquid_nonce
+from backend.dashboard.profit_sweep import ProfitSweepStore
+from backend.dashboard import profit_sweep_exchanges
+from backend.market import hyperliquid_nonce
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -2701,6 +2701,6 @@ def test_unsupported_hl_modes_are_readable_but_never_write_capable(isolated_api,
 
 def test_mode_message_does_not_block_vault_or_other_exchanges():
     """A Unified Vault leader and a Bybit Unified account are separate supported cases."""
-    from hyperliquid_account_mode import snapshot_mode
+    from backend.market.hyperliquid_account_mode import snapshot_mode
     assert not snapshot_mode({"exchange": "hyperliquid", "account_kind": "vault", "leader": {"account_mode": "unified"}})["unsupported"]
     assert not snapshot_mode({"exchange": "bybit", "account_kind": "normal", "account": {"mode": "unified"}})["unsupported"]

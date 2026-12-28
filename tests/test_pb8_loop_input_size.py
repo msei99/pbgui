@@ -4,8 +4,8 @@ import json
 
 import pytest
 
-from pb8_loop_evidence import EvidenceStore, EvidenceSession, required_content, select_findings, encode, tokens
-from pb8_loop_ai_policy import check_context
+from backend.loops.pb8_loop_evidence import EvidenceStore, EvidenceSession, required_content, select_findings, encode, tokens
+from backend.loops.pb8_loop_ai_policy import check_context
 from tests.test_pb8_loop_optimizer import record, RULE
 
 
@@ -41,7 +41,7 @@ def test_selection_columns_preserve_every_id_and_current_safety_value(count):
     content = {'stage':'select','rubric':RULE,'initial_config':{},'evidence':{'candidates':candidates}}
     before = copy.deepcopy(content)
     required = required_content(content)
-    from pb8_loop_selection import query
+    from backend.loops.pb8_loop_selection import query
     assert 'candidates' not in required['evidence']
     assert required['evidence']['selection']['candidate_count'] == count
     frozen = {'id': 'a' * 32, 'sha256': 'b' * 64, 'data': content, 'required': required}

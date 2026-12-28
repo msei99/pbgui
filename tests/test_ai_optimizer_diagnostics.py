@@ -7,9 +7,9 @@ import msgpack
 import pytest
 
 from ai_capabilities import AICapabilityError, AICapabilityService
-import ai_optimizer_diagnostics as diagnostics
+from backend.ai import ai_optimizer_diagnostics as diagnostics
 import ai_vast_optimizer
-from vast_provider import VastError
+from backend.vast.vast_provider import VastError
 
 CAGR = 'cagr_fraction_strategy_equity'
 DD = 'drawdown_max_fraction_strategy_equity'
@@ -146,7 +146,7 @@ def test_untrusted_worker_response_and_symlink_rejected(tmp_path):
 
 def test_cloud_status_and_explicit_diagnostic_are_separate(tmp_path, monkeypatch):
     """Status remains local. Explicit diagnosis reads the active owner and tolerates outages."""
-    import vast_single_job
+    from backend.vast import vast_single_job
     service = AICapabilityService(tmp_path / 'ai')
     row = dict(id=JOB, lease_id=LEASE, status='running', runtime='pb9',
                valid_results={'checked': 100, 'valid': 0}, convergence={'phase': 'waiting'},
@@ -197,10 +197,10 @@ def test_agent_and_tools_offer_diagnosis(tmp_path):
 def test_live_diagnosis_requires_stable_lease_and_pinned_identity(tmp_path, monkeypatch, mode):
     """A diagnostic cannot read a different rental or publish a stale result."""
     import vast_collect
-    import vast_credentials
+    from backend.vast import vast_credentials
     import vast_job_runner
-    import vast_provider
-    import vast_transfer
+    from backend.vast import vast_provider
+    from backend.vast import vast_transfer
     from vast_jobs import JobStore
     store = JobStore(tmp_path)
     identity = tmp_path / 'jobs' / LEASE

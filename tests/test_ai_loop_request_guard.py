@@ -6,7 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 
 from ai_capabilities import AICapabilityError
-from ai_loop_request import claim_request
+from backend.ai.ai_loop_request import claim_request
 from tests.test_ai_loop_tools import (OWNER, CHAT, REQUEST, approve, environment, native_runs)
 
 

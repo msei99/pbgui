@@ -1927,7 +1927,7 @@ class RunV9(RunV8):
     def _runtime_ready(self) -> bool:
         """Require the isolated PB9 layout and a current Rust build, read-only."""
 
-        from pb9_runtime import inspect_pb9_runtime
+        from backend.pb9.pb9_runtime import inspect_pb9_runtime
 
         from pb9_backtest_runtime import require_runtime_available
         try:

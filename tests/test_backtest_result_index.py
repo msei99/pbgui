@@ -10,7 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
-import backtest_result_index
+from backend.backtest import backtest_result_index
 
 
 def test_cold_pb8_builder_does_not_block_pb9_or_invalidation(tmp_path, monkeypatch):

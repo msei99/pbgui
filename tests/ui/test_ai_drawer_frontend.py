@@ -74,10 +74,56 @@ def _run_host_resolution(result, lost):
     assert completed.returncode == 0, completed.stderr
 
 
+def test_optional_next_steps_do_not_replace_choices_or_reviews():
+    """Only a final, interactive assistant offer may suggest a new message."""
+    helper = DRAWER[DRAWER.index('  function suggestedReplies('):DRAWER.index('  function proposalActionLabel(')]
+    script = helper + """
+    const state = {current:'active', proposalGeneration:0, requestGeneration:1};
+    const convo = {messages:[{role:'assistant',content:'Reply with “test 4a8”.'}]};
+    const answer = text => suggestedReplies({messages:[{role:'assistant',content:text}]});
+    const assert = browserAssert;
+    assert.equal(suggestedReplies(convo).payload.choices[0].value,'test 4a8');
+    assert.equal(answer('Soll ich den Vergleich vorbereiten?').payload.choices.length,2);
+    assert.equal(answer('Soll ich Bybit oder Hyperliquid nehmen?'),null);
+    assert.equal(answer('> schreib „weiter“'),null);
+    assert.equal(answer('Everything is complete.'),null);
+    for (const extra of [{analysis_only:true},{busy:true},{last_error:'failed'}, {pending_jobs:1},
+                         {ui_actions:[{type:'chat.quick_replies'}]}, {messages:[{role:'user',content:'type "yes"'}]}]) {
+      assert.equal(suggestedReplies({...convo,...extra}),null);
+    }
+    const api = async () => ({proposals:[{proposal_id:'pending'}]});
+    let shown = false;
+    function renderProposals(items) { shown = items.length === 1; }
+    (async () => {
+      await reconcileProposals('active',1,convo);
+      assert.ok(shown);
+    })().catch(error => { console.error(error); finishTest(1); });
+    """
+    completed = run_javascript(['-e', script], cwd=ROOT, text=True, capture_output=True, check=False)
+    assert completed.returncode == 0, completed.stderr or completed.stdout
+
+
+def test_pb9_per_exchange_approval_detail():
+    """The approval shows dates, exchange split and autostart before queueing."""
+    detail = DRAWER[DRAWER.index('  function proposalDetail('):DRAWER.index('  function proposalReviewText(')]
+    script = detail + """
+    const preview = {action:'queue_backtests',version:'v9',per_exchange:true,
+      candidates:[{},{}],exchanges:['bybit','hyperliquid'],job_count:4,may_start_immediately:true,
+      start_date:'2025-01-16',end_date:'2026-12-25'};
+    const summary = proposalDetail(preview);
+    for (const expected of ['bybit, hyperliquid','4 separate local jobs','2025-01-16 → 2026-12-25',
+                            'Suite off','may start immediately']) browserAssert.ok(summary.includes(expected));
+    delete preview.start_date;
+    browserAssert.ok(proposalDetail(preview).includes('Dates per source'));
+    """
+    completed = run_javascript(['-e', script], cwd=ROOT, text=True, capture_output=True, check=False)
+    assert completed.returncode == 0, completed.stderr or completed.stdout
+
+
 def test_nav_lazy_loads_the_versioned_global_ai_drawer() -> None:
     """Every authenticated top-level page should receive one isolated drawer loader."""
     assert 'id="pbgui-ai-btn"' in NAV
-    assert "/app/js/ai_drawer.js?v=125" in NAV
+    assert "/app/js/ai_drawer.js?v=129" in NAV
     assert "/app/js/ai_usage.js?v=3" in NAV
     assert "/app/js/jev_transfer_preview.js?v=2" in NAV
     assert "jev_preview_id: jevPreviewId || null" in DRAWER
@@ -85,7 +131,7 @@ def test_nav_lazy_loads_the_versioned_global_ai_drawer() -> None:
     assert "/app/css/ai_drawer.css?v=31" in NAV
     assert "/app/js/pbgui_dialogs.js?v=12" in NAV
     loader = NAV.split("function loadAIDrawer", 1)[1].split("var pendingAIAction", 1)[0]
-    assert loader.index("pbgui_dialogs.js?v=12") < loader.index("ai_drawer.js?v=125")
+    assert loader.index("pbgui_dialogs.js?v=12") < loader.index("ai_drawer.js?v=129")
     assert "registerPageContext" in NAV
     assert "collectAIContext" in NAV
 
@@ -160,7 +206,8 @@ def test_drawer_uses_cookie_auth_persistent_history_and_detached_turns() -> None
     assert "pbgui:ai-action-completed" in DRAWER
     assert "pbgui:ai-ui-action" in DRAWER
     assert "/ui-actions/" in DRAWER
-    assert "body: JSON.stringify({ context: receipt.context || collectContext(), explorer_result: receipt.explorerResult })" in DRAWER
+    assert "{ context: receipt.context || collectContext(), explorer_result: receipt.explorerResult }" in DRAWER
+    assert "{compare_status:receipt.compareStatus, context:receipt.context}" in DRAWER
     assert "Promise.resolve(action.browser_completion).then" in DRAWER
     assert "if (action.browser_error) setStatus" in DRAWER
     assert "pendingPageAction" in DRAWER
@@ -337,3 +384,101 @@ def test_explorer_drawer_ignores_other_tabs_and_retries_only_the_receipt():
     """.replace("FUNCTIONS", functions)
     completed = run_javascript(["-e", script], cwd=ROOT, text=True, capture_output=True, check=False, timeout=15)
     assert completed.returncode == 0, completed.stderr
+
+
+def test_rotating_holdout_review():
+    """The actual review distinguishes the total, per-run cost, dates and paused local queue."""
+    detail = DRAWER[DRAWER.index('  function proposalActionLabel('):DRAWER.index('  function proposalReviewText(')]
+    script = detail + """
+    const p = {action:'run_vast_optimizer', version:'v9',kind:'holdout_experiment', job_count:5,
+      total_budget:10,budget:2,hours:5,max_price_per_hour:.3,max_rentals:2,gpu_name:'GPU',
+      exchanges:['bybit','hyperliquid'],max_local_backtests:30,local_autostart:false,
+      holdouts:[{start_date:'2025-01-01',end_date:'2025-03-10'}]};
+    const summary = proposalDetail(p);
+    for (const expected of ['USD 10 total maximum','USD 2 per run','5 paid','30 local checks',
+                            '2025-01-01 → 2025-03-10','autostart off','bybit, hyperliquid'])
+      browserAssert.ok(summary.includes(expected));
+    browserAssert.ok(proposalActionLabel(p.action,p.version,p.kind).includes('rotating holdouts'));
+    delete p.kind;
+    browserAssert.ok(proposalDetail(p).includes('1 normal optimizer'));
+    """
+    completed = run_javascript(['-e', script], cwd=ROOT, text=True, capture_output=True, check=False)
+    assert completed.returncode == 0, completed.stderr or completed.stdout
+
+
+def test_compare_failure_is_terminal_and_next_selection_waits():
+    """Repeated chat polls and a lost receipt never dispatch a failed Compare twice."""
+    functions = DRAWER[DRAWER.index('function acknowledgeHandledUiAction('):DRAWER.index('function renderQuickReplies(')]
+    script = """
+    const assert = browserAssert, root = document.body;
+    const state = {current:'chat', uiActionIds:new Set(), uiActionAcks:new Map()};
+    const sent = [], opened = [];
+    function collectContext() { return {page_key:'v9_backtest'}; }
+    function setStatus() {}
+    const api = async (path,options) => {
+      sent.push(JSON.parse(options.body).compare_status);
+      if (sent.length === 1) throw new Error('Lost receipt');
+    };
+    window.addEventListener('pbgui:ai-ui-action', event => {
+      opened.push(event.detail.action_id);
+      event.preventDefault();
+      event.detail.browser_completion = opened.length === 1 ?
+        Promise.reject(new Error('PB9 inspection capacity is busy')) : Promise.resolve('selected');
+    });
+    FUNCTIONS
+    const actions = ['first','second'].map(action_id=>({action_id,type:'backtest.compare_results'}));
+    const tick = () => new Promise(resolve=>setTimeout(resolve,0));
+    (async () => {
+      dispatchUiActions('chat',actions,true);
+      dispatchUiActions('chat',actions,true);
+      await tick();
+      assert.deepEqual(opened,['first']);
+      state.uiActionAcks.get('first').retryAt = 0;
+      dispatchUiActions('chat',actions,true);
+      await tick();
+      dispatchUiActions('chat',actions.slice(1),false);
+      await tick();
+      assert.deepEqual(opened,['first','second']);
+      assert.deepEqual(sent,['failed','failed','selected']);
+    })().catch(error=>{console.error(error);finishTest(1);});
+    """.replace('FUNCTIONS', functions)
+    completed = run_javascript(['-e', script], cwd=ROOT, text=True, capture_output=True, check=False)
+    assert completed.returncode == 0, completed.stderr or completed.stdout
+
+
+def test_pb9_drafts_open_independent_private_editors():
+    """Two temporary links open separate mounted editor pages without issuing POSTs."""
+    functions = DRAWER[DRAWER.index('function acknowledgeHandledUiAction('):DRAWER.index('function renderQuickReplies(')]
+    script = """
+    const assert = browserAssert, root = document.body;
+    const state = {current:'chat', uiActionIds:new Set(), uiActionAcks:new Map()};
+    const apiBase = 'https://example.test/mount/api/ai', opened = [];
+    function el(tag, cls, label) {
+      const item = document.createElement(tag);
+      item.className = cls; item.textContent = label || ''; return item;
+    }
+    root.appendChild(el('div','pai-messages'));
+    window.open = (...args) => opened.push(args);
+    FUNCTIONS
+    const drafts = ['bybit','hyperliquid'].map((exchanges,i) => ({
+      exchanges, name:'test_draft_'+i, draft_id:String(i).repeat(36)
+    }));
+    const actions = [{type:'chat.backtest_drafts',action_id:'a',created_at:Date.now()/1000,payload:{drafts}}];
+    dispatchUiActions('chat',actions,false);
+    dispatchUiActions('chat',actions,false);
+    const links = root.querySelectorAll('button');
+    assert.equal(links.length,2);
+    links.forEach(button=>button.click());
+    assert.equal(opened.length,2);
+    opened.forEach(([href,target,features],i)=>{
+      const url = new URL(href);
+      assert.equal(url.pathname,'/mount/api/backtest-v9/main_page');
+      assert.equal(url.searchParams.get('opt_draft_id'),drafts[i].draft_id);
+      assert.equal(url.searchParams.get('draft_name'),drafts[i].name);
+      assert.equal(target,'_blank');assert.equal(features,'noopener');
+    });
+    dispatchUiActions('chat',[],false);
+    assert.equal(root.querySelectorAll('button').length,0);
+    """.replace('FUNCTIONS', functions)
+    completed = run_javascript(['-e', script], cwd=ROOT, text=True, capture_output=True, check=False)
+    assert completed.returncode == 0, completed.stderr or completed.stdout

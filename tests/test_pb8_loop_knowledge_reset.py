@@ -7,9 +7,9 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from pb8_loop_controller import LoopController
-from pb8_loop_evidence import EvidenceStore
-from pb8_loop_store import digest
+from backend.loops.pb8_loop_controller import LoopController
+from backend.loops.pb8_loop_evidence import EvidenceStore
+from backend.loops.pb8_loop_store import digest
 from secure_files import atomic_write_private_text
 from tests.test_pb8_loop_optimizer import OWNER, record
 
@@ -18,7 +18,7 @@ def test_reset_archives_learning_preserves_holdouts_and_blocks_archive_rehydrati
     """Cached and uncached old archives stay readable but cannot reenter new AI context."""
     store, row = record
     store.update(OWNER, row['id'], lambda current: current.update(status='stopped'))
-    monkeypatch.setattr('pb8_loop_store.time.time', lambda: 100.0)
+    monkeypatch.setattr('backend.loops.pb8_loop_store.time.time', lambda: 100.0)
     path = store.owner_dir(OWNER) / 'knowledge.json'
     ledger = {'schema': 1, 'entries': [], 'used_holdouts': [{'start_date': '2020-01-01'}],
               'reserved_holdouts': [{'loop_id': 'old', 'windows': []}]}
@@ -28,7 +28,7 @@ def test_reset_archives_learning_preserves_holdouts_and_blocks_archive_rehydrati
     evidence = EvidenceStore(store)
     assert len(evidence.findings(row)) == 1
     store.remember(row, 'old_uncached', entry)
-    monkeypatch.setattr('pb8_loop_store.time.time', lambda: 200.0)
+    monkeypatch.setattr('backend.loops.pb8_loop_store.time.time', lambda: 200.0)
     result = store.reset_knowledge(OWNER)
     backup = Path(result['backup'])
     assert result['cleared_entries'] == 2 and backup.stat().st_mode & 0o777 == 0o600
@@ -40,7 +40,7 @@ def test_reset_archives_learning_preserves_holdouts_and_blocks_archive_rehydrati
     store.remember(row, 'old_cached', entry)
     assert store.knowledge(OWNER)['entries'] == []
     assert len(list((path.parent / 'evidence').glob('*.json'))) == 2
-    monkeypatch.setattr('pb8_loop_store.time.time', lambda: 300.0)
+    monkeypatch.setattr('backend.loops.pb8_loop_store.time.time', lambda: 300.0)
     store.remember(row, 'new', dict(entry, knowledge='Fresh hypothesis'))
     assert [e['id'] for e in evidence.findings(row)] == ['new']
 

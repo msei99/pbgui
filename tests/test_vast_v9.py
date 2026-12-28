@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from api import vast_v9 as native, vast as shared
 from api.auth import require_auth
 from vast_jobs import JobStore
-from vast_provider import VastError
+from backend.vast.vast_provider import VastError
 from vast_worker_profiles import config_runtime,worker_profile
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -79,13 +79,13 @@ def test_unknown_worker_profile_never_uses_pb8(value):
 def test_native_published_profile_is_bound_to_reviewed_digest_and_source():
     """Native rentals use the exact verified native image, independently of PB8."""
     profile = worker_profile('pb9').require_published()
-    assert profile.image == 'ghcr.io/msei99/pbgui-pb9-worker@sha256:a96a0c9d61a64bdbe7b86efdee14a8ea5761e265a56f5e0c0ba66233a5daa441'
-    assert profile.revision == 'ec674b99519068a3f56a5be74a50f530c03c5801'
+    assert profile.image == 'ghcr.io/msei99/pbgui-pb9-worker@sha256:d7a04bbd56f781fab4f2ab3b58f6baa1ef3cbfa85bcfd22e151c0baeb2516099'
+    assert profile.revision == '6cbb0431aaf85965915a64a29658b7b9e4c400ae'
     assert profile.image != worker_profile('pb8').image
     from vast_calibration import calibration_worker_available
     assert calibration_worker_available(profile.image, protocol=6)
     from vast_image_layers import IMAGE_LAYERS
-    assert len(IMAGE_LAYERS[profile.image]) == 108
+    assert len(IMAGE_LAYERS[profile.image]) == 117
     assert all(size > 0 for size in IMAGE_LAYERS[profile.image].values())
 
 
@@ -242,7 +242,7 @@ def test_native_candidate_rejects_untrusted_build_overrides_before_writes(tmp_pa
 
 def test_native_gpu_tuning_keeps_native_fields_and_explicit_policy():
     """PB8 auto-sizing must not reintroduce population_size/exact_workers inside native GPU."""
-    from vast_gpu_tuning import resolve_gpu_settings
+    from backend.vast.vast_gpu_tuning import resolve_gpu_settings
     config=json.loads((ROOT/'tests/fixtures/pb9_optimize_metadata.json').read_text())['template']
     config['optimize']['backend']='gpu'
     source=json.loads(json.dumps(config))
@@ -289,12 +289,13 @@ def test_native_snapshot_contract_rejects_legacy_fields():
 def test_rolling_median_metric_requires_updated_worker():
     """An archived worker cannot silently accept a newer replay metric."""
     from vast_pb9 import snapshot_errors
-    from vast_worker_profiles import PB9_PREVIOUS, PB9_LAST_GROWTH
+    from vast_worker_profiles import PB9_PREVIOUS, PB9_LAST_GROWTH, PB9_EC674B9
     config = json.loads((ROOT/'tests/fixtures/pb9_optimize_metadata.json').read_text())['template']
     config['backtest']['offline'] = True
     config['optimize']['backend'] = 'gpu'
     assert not snapshot_errors(config, PB9_PREVIOUS.revision)
     assert not snapshot_errors(config, PB9_LAST_GROWTH.revision)
+    assert not snapshot_errors(config, PB9_EC674B9.revision)
     config['optimize']['scoring'] = [{'metric': 'cagr_fraction_strategy_equity_median'}]
     assert not snapshot_errors(config, worker_profile('pb9').revision)
     assert snapshot_errors(config, PB9_PREVIOUS.revision)[0]['path'] == 'optimize.scoring.0.metric'
@@ -303,7 +304,7 @@ def test_rolling_median_metric_requires_updated_worker():
 def test_native_rental_sizing_retains_authored_audit_and_retries_from_source():
     """Transfer retries derive the same launch policy from the immutable authored snapshot."""
     import copy
-    from vast_gpu_tuning import resolve_gpu_settings
+    from backend.vast.vast_gpu_tuning import resolve_gpu_settings
     source=json.loads((ROOT/'tests/fixtures/pb9_optimize_metadata.json').read_text())['template']
     source['optimize']['gpu']['tuning_mode']='conservative'
     override={'population_size':6656,'batch_size':6656,'max_dispatch_candidate_bars':4_000_000_000}
@@ -333,7 +334,7 @@ def test_native_paid_controls_reject_body_ids_owned_by_legacy(client):
 
 def test_native_performance_remains_readable_after_job_removal(client,monkeypatch):
     """Retained native history is a free read and must not depend on published images/jobs."""
-    from vast_performance import PerformanceHistory
+    from backend.vast.vast_performance import PerformanceHistory
     from vast_queue import CloudQueue
     client,store=client;history=PerformanceHistory(store.root)
     monkeypatch.setattr(shared,'CloudQueue',lambda:CloudQueue(store=store))
@@ -434,7 +435,7 @@ def test_suite_lists_checked_before_rent_and_transfer(tmp_path, monkeypatch, fie
     from vast_jobs import write_json
     from vast_pb9 import suite_coin_errors, snapshot_errors
     from vast_queue import preflight_gpu_snapshots
-    from vast_transfer import WorkerConnection
+    from backend.vast.vast_transfer import WorkerConnection
     from secure_files import ensure_private_directory
     config = json.loads((ROOT/'tests/fixtures/pb9_optimize_metadata.json').read_text())['template']
     config['backtest'].update(suite_enabled=True, scenarios=[{'label':'train'}], offline=True)
@@ -469,12 +470,12 @@ def test_suite_lists_checked_before_rent_and_transfer(tmp_path, monkeypatch, fie
 def test_cuda_overlay_requires_the_exact_prepared_image(monkeypatch):
     """Sharing a source revision cannot mix inputs between worker overlays."""
     from vast_queue import worker_compatible_jobs
-    from vast_worker_profiles import PB9, PB9_PRIOR_GROWTH, PB9_LAST_GROWTH, pb9_result_profile
+    from vast_worker_profiles import PB9, PB9_PRIOR_GROWTH, PB9_LAST_GROWTH, PB9_EC674B9, pb9_result_profile
     from vast_worker_capabilities import supports
 
     assert PB9_LAST_GROWTH.revision == PB9_PRIOR_GROWTH.revision
     assert PB9.image != PB9_PRIOR_GROWTH.image
-    assert all(supports(p.image, 'multi_day') for p in (PB9, PB9_LAST_GROWTH, PB9_PRIOR_GROWTH))
+    assert all(supports(p.image, 'multi_day') for p in (PB9, PB9_EC674B9, PB9_LAST_GROWTH, PB9_PRIOR_GROWTH))
     rows = [{'id': 'a' * 32}]
     snapshot = {'config_version': PB9.schema, 'backtest': {'offline': True}}
     previous = dict(image=PB9_PRIOR_GROWTH.image, pb8_revision=PB9_PRIOR_GROWTH.revision)
@@ -484,9 +485,12 @@ def test_cuda_overlay_requires_the_exact_prepared_image(monkeypatch):
     monkeypatch.setattr('vast_ohlcv_integrity.require_manifest_proof', lambda *_: None)
     last = dict(image=PB9_LAST_GROWTH.image, pb8_revision=PB9_LAST_GROWTH.revision)
     assert pb9_result_profile(last, last) == PB9_LAST_GROWTH
-    for intent in (previous, last, current):
+    old = dict(image=PB9_EC674B9.image, pb8_revision=PB9_EC674B9.revision)
+    assert pb9_result_profile(old, old) == PB9_EC674B9
+    assert pb9_result_profile(old, current) != PB9_EC674B9
+    for intent in (previous, last, old, current):
         store = SimpleNamespace(read=lambda _, name: intent if name == 'intent.json' else snapshot)
-        for profile in (PB9, PB9_LAST_GROWTH, PB9_PRIOR_GROWTH):
+        for profile in (PB9, PB9_EC674B9, PB9_LAST_GROWTH, PB9_PRIOR_GROWTH):
             accepted = worker_compatible_jobs(store, rows, image=profile.image,
                                               revision=profile.revision, report_errors=False)
             assert accepted == (rows if intent['image'] == profile.image else [])

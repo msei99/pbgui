@@ -178,7 +178,7 @@ def test_old_offer_request_rejected():
 @pytest.mark.parametrize('search', ['3090', 'rtx 3090', 'RTX_3090', 'rTx-3090'])
 def test_partial_model_search_filters_before_marketplace_limit(monkeypatch, search):
     """Resolve fragments against the model catalog before searching bounded offers."""
-    from vast_provider import VastClient
+    from backend.vast.vast_provider import VastClient
     queries = []
     def provider(self, method, path, body=None):
         """Supply canonical GPU names and isolated hardware metadata."""
@@ -204,7 +204,7 @@ def test_partial_model_search_filters_before_marketplace_limit(monkeypatch, sear
 
 def test_compatibility_filter_and_unknown_metadata(monkeypatch):
     """Preview hides old CUDA/short leases but can show them explicitly."""
-    from vast_provider import VastClient
+    from backend.vast.vast_provider import VastClient
     payload = {'offers':[
         {'id':1,'machine_id':70,'dph_total':.1,'cuda_max_good':12.6,'duration':90000},
         {'id':2,'machine_id':70,'dph_total':.1,'cuda_max_good':13, 'compute_cap': 860,'duration':600},
@@ -240,7 +240,7 @@ def test_insufficient_duration_cannot_rent(rental):
 
 def test_full_model_name_does_not_broaden_to_other_variants(monkeypatch):
     """An exact canonical type must take precedence over a partial variant match."""
-    from vast_provider import VastClient
+    from backend.vast.vast_provider import VastClient
     queries = []
     def provider(self, method, path, body=None):
         """Provide similar model variants without any real provider access."""
@@ -339,7 +339,7 @@ def test_queue_start_repairs_unpaused_manual_reservation(rental):
 ])
 def test_driver_version_does_not_replace_compute_capability(monkeypatch, cap, compatible):
     """Recheck provider responses even when Vast ignores the requested architecture."""
-    from vast_provider import VastClient
+    from backend.vast.vast_provider import VastClient
     queries = []
 
     def provider(self, method, path, body):

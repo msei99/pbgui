@@ -1,7 +1,7 @@
 """One approved, bounded local PB9 study per durable AI proposal."""
 import copy
 import re
-import ai_migration
+from backend.ai import ai_migration
 import json
 import time
 
@@ -11,7 +11,7 @@ from logging_helpers import human_log as _log
 
 import ai_pb9_backtests as variants
 import ai_strategy_advisor as advisor
-from ai_strategy_metrics import WINDOWS, InvalidResult, compare, metrics
+from backend.ai.ai_strategy_metrics import WINDOWS, InvalidResult, compare, metrics
 
 SERVICE = 'AIChat'
 KIND = 'strategy_study'
@@ -156,11 +156,13 @@ def prepare(service, args, *, migration=None):
     custom = args.get('variants', [])
     focus = args.get('focus_days', 60)
     if (type(focus) is not int or focus not in WINDOWS
-            or set(args) - {'version', 'resource', 'max_backtests', 'save_top', 'variants', 'focus_days'}
+            or set(args) - {'version', 'resource', 'max_backtests', 'save_top', 'variants', 'focus_days', 'exchange'}
             or version not in ('v8', 'v9') or type(limit) is not int or not 1 <= limit <= 20
             or type(save) is not int or not 0 <= save <= min(3, limit)
             or not isinstance(custom, list) or len(custom) > min(4, limit)):
         raise HTTPException(422, 'Choose 1–20 local backtests, up to four anchors and up to three saves')
+    if 'exchange' in args and (version != 'v9' or migration is not None):
+        raise HTTPException(422, 'Only a native PB9 result can select a study exchange')
     if migration is not None:
         document, name, reference = migration
         resource, item = args['resource'], {'config_name': name}
@@ -180,6 +182,21 @@ def prepare(service, args, *, migration=None):
         resource, item, source = variants._source(service, args)
         directory, defaults = bt._result(item['path']), []
     settings = source['backtest']
+    new_reference = False
+    if 'exchange' in args:
+        exchange = args['exchange']
+        if (not isinstance(exchange, str) or not exchange.strip()
+                or exchange.strip().lower() not in service._optimizer_api('v9').native.exchanges()['backtest']):
+            raise HTTPException(422, 'Choose a supported PB9 backtest exchange')
+        target = [exchange.strip().lower()]
+        if settings.get('exchanges') != target:
+            if limit < 2 or max(save, len(custom)) >= limit:
+                raise HTTPException(422, 'Reserve one backtest for the target exchange baseline and at least one variant')
+            new_reference = True
+            limit -= 1
+            source = copy.deepcopy(source)
+            settings = source['backtest']
+            settings['exchanges'] = target
     if settings.get('suite_enabled') or len(settings['exchanges']) != 1:
         raise HTTPException(422, 'Choose one standalone, single-exchange result')
     seeds = [{}] if version == 'v8' else []
@@ -206,7 +223,7 @@ def prepare(service, args, *, migration=None):
     objective = 'match' if version == 'v8' else 'improve'
     payload = dict(version='v9', kind=KIND, resource=resource, source=source, seeds=seeds,
                    objective=objective, max_backtests=limit, save_top=save, commit=runtime['commit'],
-                   reference=reference if migration else metrics(directory, version))
+                   reference=reference if migration else (None if new_reference else metrics(directory, version)))
     preview = dict(action='queue_backtests', kind=KIND, version='v9', name='PB9_study',
                    source_resource=resource, source_name=name if migration else bt._name(item['config_name']), source_version=version,
                    objective=objective, max_backtests=limit, save_top=save, anchors=seeds,
@@ -215,6 +232,9 @@ def prepare(service, args, *, migration=None):
                    approximation=bool(defaults), may_start_immediately=bt._queue_settings()['autostart'],
                    **{k: settings.get(k) for k in ('start_date', 'end_date', 'exchanges', 'starting_balance')})
     preview['portfolio_hsl'] = variants._lookup(source, ['bot', 'portfolio', 'risk', 'hsl'])
+    if new_reference:
+        payload['target_reference'] = True
+        preview.update(target_reference=True, total_jobs=limit + 1)
     preview['sides'] = {}
     for side in ('long', 'short'):
         policy = source['bot'].get(side)
@@ -305,6 +325,14 @@ def _publish(service, proposal, state, path):
     markets = options.get('markets', [])
     if payload['version'] == 'v9' and bt._runtime(cancel)[0]['commit'] != payload['commit']:
         raise HTTPException(409, 'PB9 changed since review')
+    if payload.get('target_reference') and 'reference' not in state:
+        # No variants until the unchanged strategy has a verified target-market result.
+        if 'reference_job' not in state:
+            body = dict(name=_name(proposal, 0), config=copy.deepcopy(payload['source']),
+                        operation_id=f'ai_{proposal.id}_study_0')
+            state['reference_job'] = bt._enqueue(body, cancel)['filename']
+            _checkpoint(service, path, state)
+        return
     for market in markets:
         jobs = state.setdefault('reference_jobs', {})
         if market not in jobs:
@@ -342,6 +370,11 @@ def _jobs(payload, state):
     return [row.get('job') for row in rows]
 
 
+def _receipt_jobs(payload, state):
+    """Bind the watcher to the first approved submission, including a baseline-only start."""
+    return [state['reference_job']] if payload.get('target_reference') else _jobs(payload, state)
+
+
 def _verify(service, proposal):
     """Recompute the approval digest for restored studies before any side effect."""
     if 'improvement' in proposal.config:
@@ -372,9 +405,11 @@ def execute(service, proposal):
                 proposal.config['reference_config'])
             _checkpoint(service, path, state)
         _publish(service, proposal, state, path)
+        submitted = _receipt_jobs(proposal.config, state)
         return dict(proposal_id=proposal.id, action='queue_backtests', kind=KIND, status='executed', version=proposal.config['version'],
-                    queued=[{'filename': job} for job in _jobs(proposal.config, state)], queued_count=len(_jobs(proposal.config, state)),
-                    max_backtests=proposal.config['max_backtests'], compare_after_completion=False)
+                    queued=[{'filename': job} for job in submitted], queued_count=len(submitted),
+                    max_backtests=proposal.config['max_backtests'] + int(bool(proposal.config.get('target_reference'))),
+                    compare_after_completion=False)
 
 
 def _ranked(state):
@@ -404,7 +439,9 @@ def report(service, proposal, trial=None):
     references = len(state.get('reference_jobs', {})) if markets else int('reference_job' in state)
     return dict(target=proposal.config['version'], disabled_run=state.get('disabled_run'),
                 max_backtests_scope='per exchange' if markets else 'total', submitted_references=references,
-                total_jobs=count * (proposal.config['max_backtests'] + int('reference_config' in proposal.config)),
+                total_jobs=count * (proposal.config['max_backtests'] + int('reference_config' in proposal.config
+                                                                         or bool(proposal.config.get('target_reference')))),
+                exchanges=proposal.config['source']['backtest'].get('exchanges', []),
                 disqualified=[dict(trial=i, name=_name(proposal, i), changes=r['point'], round=r['round'],
                                    reason=r['invalid'])
                               for i, r in enumerate(state['trials'], 1) if 'invalid' in r],
@@ -421,7 +458,18 @@ def report(service, proposal, trial=None):
 def _step(service, proposal, state, path, decision=None):
     """Keep measured reference data outside the immutable approved payload."""
     options = proposal.config.get('migration', {})
-    if options.get('markets'):
+    if proposal.config.get('target_reference'):
+        if 'reference' not in state:
+            result = _native_result(proposal, state, {'point': {}}, 0, state['reference_job'], _name(proposal, 0), None)
+            if result is None:
+                if state['status'] != 'running':
+                    _checkpoint(service, path, state)
+                return
+            state['reference'] = result
+            _checkpoint(service, path, state)
+        proposal = copy.copy(proposal)
+        proposal.config = dict(proposal.config, reference=state['reference'])
+    elif options.get('markets'):
         refs = state.setdefault('references', {})
         for market in options['markets']:
             if market in refs:
@@ -676,7 +724,7 @@ def advance(service, proposal, conversation_id, item, decision=None):
         state = service._read_private_json(path, service.proposal_root)
         if state['digest'] != proposal.payload_digest:
             raise HTTPException(409, 'Study identity changed')
-        if _jobs(proposal.config, state)[:len(item['ids'])] != item['ids']:
+        if _receipt_jobs(proposal.config, state)[:len(item['ids'])] != item['ids']:
             raise HTTPException(409, 'Unexpected study jobs')
         if state['status'] == 'running':
             try:

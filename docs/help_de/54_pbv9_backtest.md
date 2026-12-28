@@ -82,7 +82,11 @@ Coin-Auswahl, Filter, Quellen-Chips, Market-Settings-Overrides und Suite-Editor 
 
 Unter **Coin Overrides** legt `wallet_exposure_limit_ratio` für **Bot Long** oder **Bot Short** das Basislimit (WEL) eines Coins fest. Beispielsweise steht `0.25` für 25 % des Wallet-Guthabens. Das Gesamtlimit der jeweiligen Seite (`risk.total_wallet_exposure_limit_ratio`) bleibt unverändert. HSL-Overrides pro Coin setzen `bot.portfolio.risk.hsl.scope` auf dem Wert `coin` voraus.
 
-Jede Seite zeigt zunächst **Full Config JSON** einschließlich geerbter Vorgaben. Änderungen erzeugen nur die tatsächlich geänderten Seiten-Overrides. **Overrides only** zeigt eigene Werte; lösche dort einen Override, um wieder zu erben. Auch die kleinen **Explicit value**-Kontrollkästchen unter Advanced Settings stellen beim Entfernen die Vererbung wieder her. Raw JSON enthält die ursprüngliche Konfiguration. Offene Abschnitte und JSON-Ansichten bleiben nach Neuladen erhalten. Ungespeicherte Entwürfe werden geschützt im jeweiligen Browser-Tab wiederhergestellt; Felder mit Zugangsdaten werden dabei abgelehnt. Die Run-Instanz wird durch die Übergabe nicht geändert.
+Jede Seite zeigt zunächst **Full Config JSON** einschließlich geerbter Vorgaben. Änderungen erzeugen nur die tatsächlich geänderten Seiten-Overrides. **Overrides only** zeigt eigene Werte; lösche dort einen Override, um wieder zu erben.
+
+Unter **Advanced Settings** speichert PBGui geänderte Werte automatisch als Overrides. Unbearbeitete Vorgaben bleiben geerbt. Um eine Vorgabe wieder zu übernehmen, entferne den zugehörigen Schlüssel in **Raw JSON**. Nur beim optionalen Grenzwert `max_realized_drawdown_fraction` gibt es das Kästchen **Explicit value**. Wenn das Loss Gate deaktiviert ist, kannst du den Grenzwert durch Entfernen des Häkchens löschen.
+
+Offene Abschnitte und JSON-Ansichten bleiben nach Neuladen erhalten. Ungespeicherte Entwürfe werden geschützt im jeweiligen Browser-Tab wiederhergestellt; Felder mit Zugangsdaten werden dabei abgelehnt. Die Run-Instanz wird durch die Übergabe nicht geändert.
 
 **Additional Parameters** direkt vor Raw JSON verwendet den PB8-Fallback für jeden Backtest-Schlüssel ohne eigenes Bedienelement. Er berücksichtigt Vorgaben der installierten Vorlage/des Feldregisters sowie zusätzliche Schlüssel der geladenen Konfiguration und bietet passende Zahlen-, Checkbox-, Text-, Null- und JSON-Felder. Vorgaben bleiben bis zur Bearbeitung geerbt; vorhandene Werte und Datentypen bleiben erhalten. Neue Bot-/Logging-Parameter erscheinen unter Advanced Settings, auch wenn das Feldregister noch keinen Eintrag hat. Ungültiges JSON blockiert Save und Queue. Das schreibgeschützte `base_dir` folgt dem Konfigurationsnamen; PB9-Aufträge erhalten getrennte verwaltete Ergebnisverzeichnisse. Welche Parameter gültig sind, entscheidet weiterhin die installierte native PB9-Version.
 
@@ -97,6 +101,10 @@ Ergebnislisten erscheinen schrittweise und laden die übrigen Seiten automatisch
 Gemeinsame Backtest-Slots gehören zur aktuellen PBGui-Installation. Backtests einer getrennten Installation wie `pbgui-share` belegen deren Slots nicht, auch wenn beide dasselbe Passivbot-Verzeichnis verwenden.
 
 Öffne **Strategy Explorer** im Editor, um ungespeicherte Einstellungen zu prüfen. Wähle unter **Results** ein PB9-Ergebnis und dann **Strategy Explorer → Compare**, um die gespeicherten Fills eines Marktes mit einem neuen nativen Replay zu vergleichen. Native KI-Vorschläge und AI Loops sind unter **PBv9 → Optimize** verfügbar. **Optimize from Result** öffnet wie bei PB8 einen nativen Entwurf unter **PBv9 → Optimize**. Noch nicht angebundene Werkzeuge werden ausgeblendet und leiten native Konfigurationen nicht an PB7-/PB8-Handler weiter. Editor, manuelle Warteschlange, Ergebnisdiagramme und versionsübergreifendes Compare sind verfügbar.
+
+### Videobeispiel
+
+In [Inside Passivbot 9 ab 13:03](https://youtu.be/2sTH_vQIc_g?t=783) handeln EMA Anchor und Trailing Martingale auf denselben historischen HYPE-Kursen von Bybit. Der [Holdout-Vergleich ab 15:13](https://youtu.be/2sTH_vQIc_g?t=913) zeigt, warum sich ein separater Test mit Daten lohnt, die beim Training ausgespart wurden. Im YouTube-Player kannst du unter **Einstellungen → Audiotrack** die deutsche Tonspur wählen.
 
 ### Optimize Preset aus einem Ergebnis
 

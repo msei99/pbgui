@@ -4,9 +4,9 @@ import copy
 import pytest
 
 from api.loop_optimizer_v8 import LoopStart
-from pb8_loop_backend import LoopBackend
-from pb8_loop_controller import LoopController
-from pb8_loop_store import (LoopStore, apply_hsl_policy, fresh_optimizer_config,
+from backend.loops.pb8_loop_backend import LoopBackend
+from backend.loops.pb8_loop_controller import LoopController
+from backend.loops.pb8_loop_store import (LoopStore, apply_hsl_policy, fresh_optimizer_config,
                             validate_change, validate_hsl_policy)
 from tests.test_pb8_loop_optimizer import config, settings, valid_gpu_config
 
@@ -123,9 +123,9 @@ def test_public_loop_settings_roundtrip_hsl_mode(mode):
 @pytest.mark.parametrize('execution', ['cpu', 'gpu', 'vast'])
 def test_backend_initial_clears_population_sources_and_applies_hsl(tmp_path, monkeypatch, execution):
     """The captured baseline is normalized before native validation and fingerprints."""
-    import pb8_loop_backend as backend_module
+    from backend.loops import pb8_loop_backend as backend_module
     from api import optimize_v8 as opt
-    import scenario_windows
+    from backend.optimize import scenario_windows
     source = valid_gpu_config() if execution != 'cpu' else config()
     source['pbgui'].update(optimize_runtime={'mode':'pareto_seed', 'source':'__self__'}, optimize_seed_mode='self')
     source['optimize']['starting_configs'] = 'old'

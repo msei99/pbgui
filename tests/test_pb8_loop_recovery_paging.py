@@ -4,9 +4,9 @@ import math
 
 import pytest
 
-from pb8_loop_ai_policy import check_context, evidence_session
-from pb8_loop_ai_v2 import validate_snapshot_budget
-from pb8_loop_evidence import EvidenceSession, LoopAIPause, tokens
+from backend.loops.pb8_loop_ai_policy import check_context, evidence_session
+from backend.loops.pb8_loop_ai_v2 import validate_snapshot_budget
+from backend.loops.pb8_loop_evidence import EvidenceSession, LoopAIPause, tokens
 from tests.test_pb8_loop_optimizer import record
 
 

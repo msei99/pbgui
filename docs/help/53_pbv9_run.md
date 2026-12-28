@@ -41,6 +41,8 @@ The catalog uses the native venue's default settlement quote: USDT for standard 
 
 Save creates a new config version. Existing instances require the version you opened; conflicting saves are rejected. PBGui stores its runtime, version, note and host assignment in a private sidecar; the native config contains only Passivbot fields. Raw JSON is available for advanced editing.
 
+In **Advanced Settings**, editing a field saves an override. Untouched defaults stay inherited. To restore a default, remove the corresponding key in **Raw JSON**. Only the optional loss gate limit `max_realized_drawdown_fraction` has an **Explicit value** checkbox. Clear it to remove the limit when the gate is disabled.
+
 Unregistered fields from the installed prototype/template or loaded config appear under **Advanced Settings → Additional Parameters** until a dedicated control is available. Unedited defaults remain inherited; editing and removing an explicit value preserve native types and inheritance.
 
 ## Local and Cluster operation

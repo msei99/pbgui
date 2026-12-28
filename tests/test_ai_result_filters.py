@@ -6,7 +6,7 @@ import pytest
 
 from ai_capabilities import AICapabilityError, AICapabilityService
 from ai_chat import AIChatError, AIChatService
-from ai_result_filters import validate_filter_patch, validate_filter_receipt
+from backend.ai.ai_result_filters import validate_filter_patch, validate_filter_receipt
 
 
 def receipt():

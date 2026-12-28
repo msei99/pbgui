@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import pytest
 
 import pb8_optimize_runner
-from sweep_cycles import SWEEP_PLAN_FILENAME, build_sweep_plan
+from backend.optimize.sweep_cycles import SWEEP_PLAN_FILENAME, build_sweep_plan
 
 
 @pytest.mark.parametrize('succeeds', [False, True])
@@ -481,7 +481,7 @@ def _local_native(tmp_path, monkeypatch, *, backend='pymoo', fault=None, gpu_thr
 @pytest.mark.parametrize('backend', ['pymoo', 'gpu'])
 def test_local_convergence_native_shutdown_under_asyncio(tmp_path, monkeypatch, backend):
     """Persist after full record; use CPU exception/GPU latch and prove flush/close/join."""
-    from optimize_convergence import convergence_complete
+    from backend.optimize.optimize_convergence import convergence_complete
     code, state, events, signals = _local_native(tmp_path, monkeypatch, backend=backend)
     assert code == 130
     assert convergence_complete(state)
@@ -494,7 +494,7 @@ def test_local_convergence_native_shutdown_under_asyncio(tmp_path, monkeypatch, 
 @pytest.mark.parametrize('fault', ['pool', 'thread', 'persist', 'flush', 'join', 'interrupt'])
 def test_local_convergence_failures_never_claim_success(tmp_path, monkeypatch, fault):
     """Missing ownership, wrong thread, disk/cleanup errors and foreign interrupts fail closed."""
-    from optimize_convergence import convergence_complete
+    from backend.optimize.optimize_convergence import convergence_complete
     code, state, _events, signals = _local_native(tmp_path, monkeypatch, fault=fault)
     assert not convergence_complete(state)
     assert not signals
@@ -534,7 +534,7 @@ def test_convergence_resume_watermark_never_consumes_history_twice(tmp_path, mon
     """Restored counts are watermarks; only new exact records advance preserved patience."""
     import threading
     import pb8_local_convergence as local
-    from optimize_convergence import advance, DEFAULTS
+    from backend.optimize.optimize_convergence import advance, DEFAULTS
     directory = tmp_path / 'run'
     (directory / 'pareto').mkdir(parents=True)
     point = directory / 'pareto' / 'a.json'
@@ -643,7 +643,7 @@ def test_watchdog_bounds_and_pid_verification_use_only_mocked_processes(tmp_path
 def test_watchdog_error_exit_excludes_convergence_even_without_forced_marker(tmp_path, monkeypatch):
     """A late successful native cleanup cannot hide escalation with failed marker persistence."""
     import pb8_local_convergence as local
-    from optimize_convergence import convergence_complete
+    from backend.optimize.optimize_convergence import convergence_complete
     monkeypatch.setattr(local, '_log', lambda *a, **k: None)
     monitor = local.LocalConvergence(SimpleNamespace(), {}, tmp_path / 'state.json', tmp_path)
     monitor.stop_sent = True
@@ -702,7 +702,7 @@ def test_local_invalid_front_waits_without_erasing_baseline(tmp_path, monkeypatc
 def test_gpu_collector_and_main_share_one_durable_stagnation_stop(tmp_path, monkeypatch, gpu_threads, expected_exact):
     """Background exact results converge; concurrent dispatch yields one SIGINT and one watchdog."""
     import signal
-    from optimize_convergence import convergence_complete
+    from backend.optimize.optimize_convergence import convergence_complete
     code, state, events, signals = _local_native(tmp_path, monkeypatch, backend='gpu', gpu_threads=gpu_threads)
     assert code == 130
     assert signals == [signal.SIGINT]
@@ -736,7 +736,7 @@ with pytest.MonkeyPatch.context() as patch:
     result = subprocess.run([sys.executable, '-c', script, str(Path(__file__).resolve()), str(tmp_path)],
                             cwd=Path(__file__).resolve().parents[1], capture_output=True, text=True, timeout=30)
     assert result.returncode == 0, result.stderr[-4000:]
-    from optimize_convergence import convergence_complete
+    from backend.optimize.optimize_convergence import convergence_complete
     proof = json.loads((tmp_path / 'child-proof.json').read_text())
     assert proof['code'] == 130
     assert len(proof['signals']) == 1

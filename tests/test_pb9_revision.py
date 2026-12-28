@@ -11,7 +11,7 @@ import pytest
 
 import pb7_config
 from pb9_config import PB9ConfigError
-import pb9_config_storage as storage
+from backend.pb9 import pb9_config_storage as storage
 from tests.test_pb9_config_storage import library, private_library
 
 

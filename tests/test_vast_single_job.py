@@ -10,12 +10,12 @@ from fastapi.testclient import TestClient
 from api import vast
 from api.auth import require_auth
 from api.vast import RentalPreferences
-from optimize_convergence import DEFAULTS
-from vast_credentials import VastCredentialStore
+from backend.optimize.optimize_convergence import DEFAULTS
+from backend.vast.vast_credentials import VastCredentialStore
 from vast_jobs import JobStore, write_json
-from vast_provider import VastError
+from backend.vast.vast_provider import VastError
 from vast_queue import CloudQueue, single_job_worker_id
-import vast_single_job as single
+from backend.vast import vast_single_job as single
 
 
 @pytest.fixture

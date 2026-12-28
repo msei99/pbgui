@@ -7,9 +7,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from profit_sweep import default_policy
-from profit_sweep_overview import OverviewService, TargetReadCache, balance_projection, overview_row, snapshot_issues
-from profit_sweep_overview import load_refresh_minutes, save_refresh_minutes, refresh_delay, needs_target_key_refresh
+from backend.dashboard.profit_sweep import default_policy
+from backend.dashboard.profit_sweep_overview import OverviewService, TargetReadCache, balance_projection, overview_row, snapshot_issues
+from backend.dashboard.profit_sweep_overview import load_refresh_minutes, save_refresh_minutes, refresh_delay, needs_target_key_refresh
 
 
 def record(name="alice", mode="live"):
@@ -56,7 +56,7 @@ def test_invalid_refresh_interval_does_not_overwrite_setting(tmp_path, minutes):
 
 def test_stale_threshold_follows_refresh_interval(monkeypatch):
     """A ten-minute snapshot is fresh at 15 minutes but stale at five minutes."""
-    import profit_sweep_overview as module
+    from backend.dashboard import profit_sweep_overview as module
     monkeypatch.setattr(module.time, "time", lambda: 2000)
     cached = {**cache_identity(), "updated_at": 1400}
     assert not overview_row(record(), cached, refresh_seconds=900)["stale"]
@@ -307,8 +307,8 @@ def test_same_generation_asset_or_destination_change_invalidates_balances(field,
 
 def test_shared_target_cache_is_scoped_to_overview_and_expires(monkeypatch):
     """Shared display destinations are cached; actual transfer checks always read afresh."""
-    import profit_sweep_exchanges as exchanges
-    import profit_sweep_overview as overview
+    from backend.dashboard import profit_sweep_exchanges as exchanges
+    from backend.dashboard import profit_sweep_overview as overview
 
     calls = []
     clock = [100.0]
@@ -357,11 +357,11 @@ def test_manual_refresh_queues_fresh_accounts_once_and_coalesces_clicks(tmp_path
             return snapshot()
 
         service = OverviewService(store, collect, run_thread)
-        monkeypatch.setattr('profit_sweep_overview.time.time', lambda: 10000)
+        monkeypatch.setattr('backend.dashboard.profit_sweep_overview.time.time', lambda: 10000)
         service.cache['alice'] = {**cache_identity(), 'attempted_at': 9990}
         service.request_refresh()
         assert service.refresh_requested_at == 10000
-        monkeypatch.setattr('profit_sweep_overview.time.time', lambda: 10005)
+        monkeypatch.setattr('backend.dashboard.profit_sweep_overview.time.time', lambda: 10005)
         service.request_refresh()
         assert service.refresh_requested_at == 10000
         original_sleep = asyncio.sleep

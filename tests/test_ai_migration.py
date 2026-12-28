@@ -8,9 +8,9 @@ from uuid import uuid4
 import pytest
 from fastapi import HTTPException
 
-import ai_migration as migration
+from backend.ai import ai_migration as migration
 import ai_strategy_study as study
-from ai_strategy_metrics import InvalidResult
+from backend.ai.ai_strategy_metrics import InvalidResult
 from ai_capabilities import AICapabilityService
 from ai_job_followups import subscription
 from api import backtest_v7 as v7, backtest_v8 as v8, backtest_v9 as v9, v8_instances, v9_instances

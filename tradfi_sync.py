@@ -595,7 +595,7 @@ def auto_map_tradfi(
 
     records: list[dict] = json.loads(map_path.read_text(encoding="utf-8"))
     try:
-        from market_data_tradfi import (
+        from backend.market.market_data_tradfi import (
             add_tradfi_auto_map_not_found_note,
             apply_tradfi_spec_defaults,
             build_effective_tradfi_status_map,

@@ -21,6 +21,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>PBGui - %%OPTIMIZE_LABEL%% Optimize</title>
 <link rel="stylesheet" href="/app/css/modals_shared.css?v=3">
+<script src="/app/js/pareto_validation.js?v=3"></script>
 <script src="/app/js/optimize_editor_adapter.js?v=23"></script>
 <script src="/app/js/optimize_v9_editor.js?v=19"></script>
 <link rel="stylesheet" href="/app/css/metadata_fields.css?v=2">
@@ -14161,6 +14162,7 @@ function buildSweepHoldoutBacktestConfig(config, holdout, draftName) {
   var candidate = deepClone(config || {});
   var backtest = candidate.backtest && typeof candidate.backtest === 'object' ? candidate.backtest : {};
   candidate.backtest = backtest;
+  window.PBGuiParetoValidation.applyWindow(candidate, holdout);
   backtest.start_date = holdout.start_date;
   backtest.end_date = holdout.end_date;
   backtest.base_dir = 'backtests/pbgui/' + String(draftName || 'sweep_holdout');

@@ -12,9 +12,9 @@ from types import SimpleNamespace
 
 import pytest
 
-import vast_rsync
-from vast_provider import VastError
-from vast_transfer import WorkerConnection
+from backend.vast import vast_rsync
+from backend.vast.vast_provider import VastError
+from backend.vast.vast_transfer import WorkerConnection
 
 
 @pytest.fixture
@@ -173,7 +173,7 @@ def test_direct_sync_resumes_without_publishing_partial_files(sync_transfer):
 
 def test_direct_sync_skips_legacy_cache_query_and_archive(tmp_path, monkeypatch):
     """The primary upload path must never enter legacy cache paging or packaging."""
-    import vast_transfer
+    from backend.vast import vast_transfer
     connection = object.__new__(WorkerConnection)
     connection.identifier = 'a'*32
     updates = []
@@ -340,7 +340,7 @@ def test_metadata_progress_and_stop_reach_silent_ssh(sync_transfer, monkeypatch,
         if values.get('upload_progress', {}).get('metadata_submitted', 0) > 0:
             stopped.add(connection.identifier if owner == 'job' else connection.lease_id)
 
-    monkeypatch.setattr('vast_transfer.subprocess.Popen', spawn)
+    monkeypatch.setattr('backend.vast.vast_transfer.subprocess.Popen', spawn)
     connection.store.update = record
     connection.command = lambda *args, **kwargs: WorkerConnection.command(connection, *args, **kwargs)
     started = time.monotonic()

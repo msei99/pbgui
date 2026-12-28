@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-import support_github as github
+from backend.support import support_github as github
 
 OWNER='a'*32
 OTHER='b'*32

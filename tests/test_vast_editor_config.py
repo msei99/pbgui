@@ -126,7 +126,7 @@ def test_requeued_cloud_editor_resolves_the_owned_original_snapshot(cloud_editor
 
 def test_legacy_cloud_editor_restores_frozen_training_and_holdout_plan(cloud_editor):
     """Older exported inputs reattach verified GUI windows through the shared reader."""
-    from scenario_templates import generate_scenario_template
+    from backend.optimize.scenario_templates import generate_scenario_template
     client, store, template, _ = cloud_editor
     identifier, _, prepared, _ = frozen_job(store, template, 'pb9', authored=False)
     folder = store.directory(identifier) / 'input'

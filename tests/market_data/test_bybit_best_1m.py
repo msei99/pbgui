@@ -7,7 +7,7 @@ import sys
 from datetime import date, datetime, timezone
 from types import SimpleNamespace
 
-import bybit_best_1m as bybit
+from backend.market import bybit_best_1m as bybit
 
 
 class _FixedDateTime(datetime):

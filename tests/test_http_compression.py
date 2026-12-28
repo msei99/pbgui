@@ -207,7 +207,7 @@ def test_real_large_json_routes(server, monkeypatch, path):
         monkeypatch.setattr(coin_data, "_build_state", lambda **kwargs: payload)
         server.app.include_router(coin_data.router, prefix="/api/coin-data")
     else:
-        import pb8_parameter_help
+        from backend.optimize import pb8_parameter_help
         from api import v8_instances
 
         monkeypatch.setattr(pb8_parameter_help, "get_pb8_parameter_help", lambda: payload)

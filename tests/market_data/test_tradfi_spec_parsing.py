@@ -11,7 +11,7 @@ tradfi_sync_spec = importlib.util.spec_from_file_location("tradfi_sync_real", tr
 tradfi_sync = importlib.util.module_from_spec(tradfi_sync_spec)
 tradfi_sync_spec.loader.exec_module(tradfi_sync)
 
-market_data_tradfi_path = Path(__file__).parent.parent.parent / "market_data_tradfi.py"
+market_data_tradfi_path = Path(__file__).parent.parent.parent / "backend/market/market_data_tradfi.py"
 market_data_tradfi_spec = importlib.util.spec_from_file_location("market_data_tradfi_real", market_data_tradfi_path)
 market_data_tradfi = importlib.util.module_from_spec(market_data_tradfi_spec)
 market_data_tradfi_spec.loader.exec_module(market_data_tradfi)

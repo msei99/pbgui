@@ -11,7 +11,7 @@ from pathlib import Path
 import psutil
 import pytest
 
-import storage_registry as registry
+from backend.services import storage_registry as registry
 
 DAY = 86400
 
@@ -447,7 +447,7 @@ def test_pb9_results_cannot_follow_external_symlinks(layout, tmp_path):
 def test_gpu_measurements_independent_cleanup(layout):
     """Storage checks the job again and never removes results or revives erased data."""
     from vast_jobs import write_json
-    from vast_performance import PerformanceHistory
+    from backend.vast.vast_performance import PerformanceHistory
     root=layout.data/'vast'
     history=PerformanceHistory(root)
     identifier='b'*32

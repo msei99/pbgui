@@ -3,7 +3,7 @@ import copy
 
 import pytest
 
-from ai_loop_evaluation import evaluation_comparison
+from backend.ai.ai_loop_evaluation import evaluation_comparison
 
 
 def example():
@@ -48,7 +48,7 @@ def test_controller_reassesses_prior_training_candidates_but_never_observers(tmp
     """A changed ranking can select an earlier candidate using exact training only."""
     import asyncio
     from types import SimpleNamespace
-    from pb8_loop_controller import LoopController
+    from backend.loops.pb8_loop_controller import LoopController
     from tests.test_ai_loop_objectives import reviewed_run, RUBRIC
     from tests.test_pb8_loop_optimizer import _warm_start_observation
     store, row, _ = reviewed_run(tmp_path)

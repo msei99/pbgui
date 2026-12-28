@@ -5,8 +5,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from scenario_templates import generate_scenario_template, ScenarioTemplateError
-from scenario_windows import build_validation_plan, validation_holdouts, VALIDATION_PLAN_FILENAME
+from backend.optimize.scenario_templates import generate_scenario_template, ScenarioTemplateError
+from backend.optimize.scenario_windows import build_validation_plan, validation_holdouts, VALIDATION_PLAN_FILENAME
 
 
 def _payload():

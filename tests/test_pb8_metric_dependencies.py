@@ -5,8 +5,8 @@ from pathlib import Path
 
 import pytest
 
-from pb8_metric_dependencies import metric_dependency_errors
-from pb8_loop_ai_v2 import validate_decision
+from backend.optimize.pb8_metric_dependencies import metric_dependency_errors
+from backend.loops.pb8_loop_ai_v2 import validate_decision
 from tests.test_pb8_loop_optimizer import config, settings, valid_gpu_config
 
 GOLD = json.loads((Path(__file__).parent / 'fixtures/pb8_metric_dependencies.json').read_text())
@@ -104,7 +104,7 @@ def test_separate_loop_coin_patches_use_canonical_nested_policy():
 def test_cloud_preparation_rejects_dependency_before_export(tmp_path, monkeypatch):
     """The common cloud boundary stops bad manual or AI jobs before input export."""
     from vast_jobs import JobStore
-    from vast_provider import VastError
+    from backend.vast.vast_provider import VastError
     value = valid_gpu_config()
     value['optimize']['scoring'] = [{'metric': 'drawdown_worst_ema_strategy_eq'}]
 

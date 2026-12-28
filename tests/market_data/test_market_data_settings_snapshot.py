@@ -14,9 +14,9 @@ import pytest
 
 import api.market_data as api
 import hyperliquid_best_1m as best
-import market_data as md
+from backend.market import market_data as md
 from credential_store import CredentialStore
-from market_symbol_mapping import disambiguate_multiplier_market_coins
+from backend.market.market_symbol_mapping import disambiguate_multiplier_market_coins
 
 
 def write_mapping(root, exchange, rows):
@@ -77,9 +77,9 @@ def forbidden(*args, **kwargs):
 
 def test_settings_cold_and_warm_are_local_readonly_and_fast(isolated, monkeypatch):
     """Authenticated fixture GETs perform no bootstrap, WAN or usage persistence."""
-    import cmc_runtime
+    from backend.market import cmc_runtime
     import credential_rolling_bootstrap
-    import hyperliquid_api
+    from backend.market import hyperliquid_api
     import api.auth as auth
 
     root = isolated
@@ -179,7 +179,7 @@ def test_snapshot_includes_all_active_hip3_dexes(isolated, monkeypatch, real_coi
     """The local picker uses complete tickers and explicit rows without live resolution."""
     monkeypatch.setattr(md, "normalize_symbol", real_coindata.normalize_symbol)
     monkeypatch.setattr(md, "CoinData", forbidden)
-    monkeypatch.setattr("hyperliquid_api.resolve_hyperliquid_coin_name", forbidden)
+    monkeypatch.setattr("backend.market.hyperliquid_api.resolve_hyperliquid_coin_name", forbidden)
     rows = [row("" if empty_coin else f"{dex.upper()}-FOOUSD", quote="USDC", is_hip3=True, dex=dex,
                 symbol=str(i), ccxt_symbol=f"{dex.upper()}-FOOUSD/USDC:USDC", open_interest=100)
             for i, dex in enumerate(["xyz", "para", "mkts", "flx", "newdex"])]
@@ -368,8 +368,8 @@ def test_snapshot_failure_propagation_and_no_queue_mutation(isolated, monkeypatc
     write_mapping(isolated, "okx", {})
     for name in ["set_enabled_coins", "set_auto_enable_new_coins", "update_ini", "save_aws_profile_credentials"]:
         monkeypatch.setattr(api, name, forbidden)
-    monkeypatch.setattr("task_queue.enqueue_job", forbidden)
-    monkeypatch.setattr("task_queue.enqueue_running_job", forbidden)
+    monkeypatch.setattr("backend.services.task_queue.enqueue_job", forbidden)
+    monkeypatch.setattr("backend.services.task_queue.enqueue_running_job", forbidden)
     monkeypatch.setattr("subprocess.Popen", forbidden)
     for call in [lambda: api.get_market_data_settings("okx", None), lambda: api.save_market_data_settings("okx", {"enabled_coins": []}, None)]:
         with pytest.raises(HTTPException) as caught:

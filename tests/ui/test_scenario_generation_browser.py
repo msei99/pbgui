@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from browser_driver import sync_browser
 
-from scenario_templates import generate_scenario_template
+from backend.optimize.scenario_templates import generate_scenario_template
 from tests.ui.test_optimize_v9_browser import native_page
 
 ROOT = Path(__file__).resolve().parents[2]

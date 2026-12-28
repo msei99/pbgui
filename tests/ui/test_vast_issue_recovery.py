@@ -1695,7 +1695,7 @@ def test_optimizer_statistics_rates_cost_and_sample_age(cloud_page, status, age,
     """Keep the last valid interval visible with its age, including on running jobs."""
     import time
     from datetime import datetime, timezone
-    from vast_throughput import parse_throughput
+    from backend.vast.vast_throughput import parse_throughput
     page, data, _, _, _ = cloud_page
     sampled_at=time.time()-age
     lines=[]
@@ -1735,7 +1735,7 @@ def test_native_initial_preparation_shows_pending_work(cloud_page):
     """A large native seed cohort shows preparation work before verified results exist."""
     import time
     from datetime import datetime, timezone
-    from vast_throughput import parse_throughput
+    from backend.vast.vast_throughput import parse_throughput
     page, data, _, _, _ = cloud_page
     stamp = datetime.fromtimestamp(time.time(), timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
     data['jobs'][0].update(status='running', runtime='pb9', exact_completed=0,
@@ -1798,7 +1798,7 @@ def test_native_pb9_statistics_show_real_candidate_units(cloud_page):
     """Actual Vast log controls render native rates without PB8 proxy/CPU labels."""
     import time
     from datetime import datetime, timezone
-    from vast_throughput import parse_throughput
+    from backend.vast.vast_throughput import parse_throughput
     page, data, _, _, _ = cloud_page
     lines = []
     for seconds, completed, screened in [(-60, 128, 10), (0, 256, 30)]:
@@ -2262,7 +2262,7 @@ def test_editor_validation_coalesces_drafts_and_queue_uses_current_payload(cloud
 def test_pb9_run_average_and_replay(cloud_page):
     """Render native averages, rental efficiency and a separate, live replay."""
     from datetime import datetime, timezone
-    from vast_throughput import parse_throughput
+    from backend.vast.vast_throughput import parse_throughput
     page, data, _, _, _ = cloud_page
     stamp = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
     raw = (f'{stamp} INFO GPU optimizer progress | gen=3 phase=generation | completed=2048 screened=0 '
@@ -2289,7 +2289,7 @@ def test_pb9_run_average_and_replay(cloud_page):
 def test_pb9_finished_blocks_hold_rates_between_replays(cloud_page):
     """A live replay changes progress independently of completed throughput and cost."""
     import time
-    from vast_throughput import with_block_rates
+    from backend.vast.vast_throughput import with_block_rates
     page, data, _, _, _ = cloud_page
     job = data['jobs'][0]
     sample = dict(sampled_at=time.time(), counter_kind='pb9_candidates', exact_total=0, proxy_total=0)

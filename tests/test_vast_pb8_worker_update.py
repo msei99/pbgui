@@ -79,7 +79,7 @@ def test_changed_pb8_overlay_rejected_before_context_creation(tmp_path, monkeypa
 def test_old_revision_calibration_is_not_reused_for_new_worker(monkeypatch):
     """Historical measurements stay readable without sizing a different revision."""
     import vast_calibration
-    from vast_gpu_tuning import resolve_gpu_settings
+    from backend.vast.vast_gpu_tuning import resolve_gpu_settings
     from tests.test_vast_gpu_tuning import workload
 
     class Profiles:

@@ -107,11 +107,11 @@ def test_playbook_catalogue():
     assert set(service.VPS_DEPLOY_ACTIONS) <= core.VPS_RUNNER_COMMANDS
     assert core.MASTER_COMMANDS.isdisjoint(core.VPS_COMMANDS)
     for command in core.MASTER_COMMANDS | core.VPS_RUNNER_COMMANDS:
-        assert (Path(core.__file__).parent / f"{command}.yml").is_file()
+        assert (Path(core.__file__).parent / "playbooks" / f"{command}.yml").is_file()
 
 
 @pytest.mark.parametrize("master", [True, False])
-@pytest.mark.parametrize("kind", ["unknown", "symlink"])
+@pytest.mark.parametrize("kind", ["unknown", "symlink", "directory_symlink"])
 def test_runner_refuses_unapproved_path_before_mutation(tmp_path, monkeypatch, master, kind):
     """A saved action cannot redirect the runner or acquire a master update lease."""
     monkeypatch.setattr(core, "PBGDIR", tmp_path)
@@ -120,9 +120,14 @@ def test_runner_refuses_unapproved_path_before_mutation(tmp_path, monkeypatch, m
     monkeypatch.setattr(core, "acquire_master_update_lock", Mock())
     manager = object.__new__(core.VPSManager)
     command = "master-reboot" if master else "vps-reboot"
-    (tmp_path / f"{command}.yml").symlink_to(tmp_path / "other.yml")
+    directory = tmp_path / "playbooks"
+    if kind == "directory_symlink":
+        directory.symlink_to(tmp_path / "elsewhere", target_is_directory=True)
+    else:
+        directory.mkdir()
+        (directory / f"{command}.yml").symlink_to(tmp_path / "other.yml")
     target = manager if master else SimpleNamespace()
-    target.command = command if kind == "symlink" else "../other"
+    target.command = "../other" if kind == "unknown" else command
     with pytest.raises(ValueError, match="symbolic link|Unsupported playbook"):
         if master:
             manager.update_master()
@@ -144,7 +149,7 @@ def test_log_fetch_ignores_previous_action(tmp_path, monkeypatch):
                           logfilename="logs/example.log", remote_pbgui_dir="software/pbgui",
                           save=Mock(), fetch_log_finished=Mock())
     manager.fetch_log(vps)
-    assert runner.call_args.kwargs["playbook"] == str(tmp_path / "vps-fetch-logfile.yml")
+    assert runner.call_args.kwargs["playbook"] == str(tmp_path / "playbooks" / "vps-fetch-logfile.yml")
 
 
 def test_master_linux_update_passes_only_reboot_options():

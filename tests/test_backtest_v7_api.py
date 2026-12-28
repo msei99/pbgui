@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-import backtest_result_index
+from backend.backtest import backtest_result_index
 import pbgui_purefunc
 from api import backtest_v7
 

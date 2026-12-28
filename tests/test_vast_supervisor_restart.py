@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-import vast_supervisor_restart as restart
+from backend.vast import vast_supervisor_restart as restart
 
 
 @pytest.mark.parametrize('record,expected', [({}, True),

@@ -207,7 +207,7 @@ def test_hyperliquid_template_credentials_and_balance_test(monkeypatch, payload,
     client.fetch_balance.return_value = payload
     monkeypatch.setattr(exchange_module.ccxt, "hyperliquid", lambda: client)
     monkeypatch.setattr(api_keys, "_get_users", lambda: SimpleNamespace(find_user=lambda name: user))
-    monkeypatch.setattr("profit_sweep_exchanges.hyperliquid_readonly_info", lambda kind, **kwargs: "disabled" if kind == "userAbstraction" else {"balances": [{"coin": "USDC", "total": "99.842907", "hold": "0"}]})
+    monkeypatch.setattr("backend.dashboard.profit_sweep_exchanges.hyperliquid_readonly_info", lambda kind, **kwargs: "disabled" if kind == "userAbstraction" else {"balances": [{"coin": "USDC", "total": "99.842907", "hold": "0"}]})
     result = api_keys.test_connection("alice", override=None, session=None)
     assert result.success is True
     assert result.balance_futures == expected
@@ -259,7 +259,7 @@ def test_hyperliquid_connection_displays_mode_without_false_futures_zero(monkeyp
     def read(kind, **kwargs):
         """Provide only synthetic mode and balance reads."""
         return mode if kind == "userAbstraction" else {"balances": [{"coin": "USDC", "total": "99.842907", "hold": "0"}]}
-    monkeypatch.setattr("profit_sweep_exchanges.hyperliquid_readonly_info", read)
+    monkeypatch.setattr("backend.dashboard.profit_sweep_exchanges.hyperliquid_readonly_info", read)
     result = api_keys.test_connection("alice", override=None, session=None)
     assert result.balance_futures is None
     if mode == "unknown":

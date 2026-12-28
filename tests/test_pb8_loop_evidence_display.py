@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from pb8_loop_backend import LoopBackend
-from pb8_loop_store import LoopStore, evaluate
+from backend.loops.pb8_loop_backend import LoopBackend
+from backend.loops.pb8_loop_store import LoopStore, evaluate
 
 
 @pytest.mark.parametrize('reports,expected,qualified', [

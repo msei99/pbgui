@@ -10,8 +10,8 @@ from unittest.mock import AsyncMock
 import pytest
 from fastapi import HTTPException
 
-from loop_runtime import LoopRuntime
-from pb9_loop_policy import direction, initial_goals, hsl_policy, upper, validate_exposure
+from backend.loops.loop_runtime import LoopRuntime
+from backend.loops.pb9_loop_policy import direction, initial_goals, hsl_policy, upper, validate_exposure
 
 
 @pytest.fixture
@@ -138,7 +138,7 @@ def test_native_goals_write_no_legacy_risk_or_live_fields(native_config):
 @pytest.mark.parametrize('execution', ['cpu', 'gpu', 'vast'])
 def test_native_loop_auto_resources_use_native_max(native_config, execution):
     """Default GPU Loops enable native hardware sizing without inventing fixed numbers."""
-    from pb9_loop_policy import default_gpu_policy
+    from backend.loops.pb9_loop_policy import default_gpu_policy
     optimize = native_config['optimize']
     optimize['population_size'] = None
     optimize['gpu'].update(tuning_mode='conservative', batch_size=None,
@@ -154,7 +154,7 @@ def test_native_loop_auto_resources_use_native_max(native_config, execution):
 @pytest.mark.parametrize('field', ['population_size', 'batch_size', 'search_cohort_size', 'max_dispatch_candidate_bars', 'off', 'refresh'])
 def test_native_loop_preserves_explicit_gpu_policy(native_config, field):
     """The Loop default may not replace reviewed fixed sizing or explicit tuning modes."""
-    from pb9_loop_policy import default_gpu_policy
+    from backend.loops.pb9_loop_policy import default_gpu_policy
     optimize = native_config['optimize'];optimize['population_size'] = None
     optimize['gpu'].update(tuning_mode='conservative', batch_size=None,
                            search_cohort_size=None, max_dispatch_candidate_bars=None)
@@ -172,7 +172,7 @@ def test_native_loop_preserves_explicit_gpu_policy(native_config, field):
 @pytest.mark.parametrize('original_dir', [None, 'backtests/pbgui/source'])
 def test_native_prepared_optimizer_only_accepts_owned_output_rewrite(native_config, monkeypatch, original_dir):
     """Saving a private job may rewrite its output, never arbitrary data inputs."""
-    import pb9_loop_policy as policy
+    from backend.loops import pb9_loop_policy as policy
     if original_dir is None:
         native_config['backtest'].pop('base_dir', None)
     else:
@@ -194,7 +194,7 @@ def test_native_prepared_optimizer_only_accepts_owned_output_rewrite(native_conf
 
 def test_native_prepared_optimizer_still_rejects_changed_source(native_config, monkeypatch):
     """The managed output exception never hides a changed source or nested path."""
-    from pb9_loop_policy import validate_prepared_optimizer
+    from backend.loops.pb9_loop_policy import validate_prepared_optimizer
     job = {'name': 'loop_12345678_abcdef01', 'config': copy.deepcopy(native_config)}
     prepared = copy.deepcopy(native_config)
     prepared['backtest'].update(base_dir='backtests/pbgui/' + job['name'], ohlcv_source_dir='/unreviewed')
@@ -211,7 +211,7 @@ def test_native_prepared_optimizer_still_rejects_changed_source(native_config, m
 def test_native_decision_repair_distinguishes_values_from_runtime(native_config, monkeypatch, code, correctable):
     """Claude can repair rejected PB9 values without retrying broken runtimes as bad proposals."""
     from pb9_config import PB9ConfigError
-    from pb9_loop_policy import validate_change
+    from backend.loops.pb9_loop_policy import validate_change
     failure = PB9ConfigError(code)
     def reject(*_args):
         """Model the actual native gateway's typed rejection without executing PB9."""
@@ -229,7 +229,7 @@ def test_native_decision_repair_distinguishes_values_from_runtime(native_config,
 def test_native_decision_repair_includes_safe_field_constraint(native_config, monkeypatch):
     """The existing bounded Claude repair dialog receives actionable native field feedback."""
     from pb9_config import PB9ConfigError
-    from pb9_loop_policy import validate_change
+    from backend.loops.pb9_loop_policy import validate_change
     failure = PB9ConfigError('native_config_rejected')
     failure.validation_issue = {'fields': ['bot.long.entry_cooldown.max_duration_minutes'],
                                 'rule': 'finite_search_ceiling', 'message': 'fixture-secret'}
@@ -295,7 +295,7 @@ def test_native_twe_ceiling_checks_every_effective_overlay(native_config, where)
 
 def test_native_changed_config_preserves_worker_and_holdout(native_config, monkeypatch):
     """The shared state machine cannot accept native hardware, source or holdout changes."""
-    from pb9_loop_policy import validate_change
+    from backend.loops.pb9_loop_policy import validate_change
     from api.loop_optimizer_engine import LoopStart
     monkeypatch.setattr(LoopRuntime, 'prepare', lambda self, config: copy.deepcopy(config))
     settings = LoopStart(config_name='source', provider='chatgpt', model='test', execution='cpu', max_rounds=1).model_dump()
@@ -316,8 +316,8 @@ def test_native_changed_config_preserves_worker_and_holdout(native_config, monke
 
 def test_native_job_cannot_use_pb8_authorization(tmp_path, monkeypatch):
     """Even matching owner/loop identifiers cannot authorize a cross-generation launch."""
-    from pb8_loop_store import LoopStore, authorize_native_job
-    from loop_runtime import store_for_job
+    from backend.loops.pb8_loop_store import LoopStore, authorize_native_job
+    from backend.loops.loop_runtime import store_for_job
     with pytest.raises(ValueError, match='runtime'):
         store_for_job(tmp_path, {'runtime': 'pb9'})
     seen = []
@@ -334,7 +334,7 @@ def test_native_job_cannot_use_pb8_authorization(tmp_path, monkeypatch):
 
 def test_native_backtest_bridge_freezes_identity_without_saving_config(native_config, monkeypatch, tmp_path):
     """Ownership must exist at the first queue write; user configs are not overwritten."""
-    from pb9_loop_backtest import NativeBacktestLoopAPI
+    from backend.loops.pb9_loop_backtest import NativeBacktestLoopAPI
     from api import backtest_v9
     seen = []
     def enqueue(body, cancel, **kwargs):
@@ -362,7 +362,7 @@ def test_ai_metadata_uses_native_catalog(monkeypatch, tmp_path):
 
 def test_native_search_ranges_include_global_portfolio(native_config):
     """Shared search exploration must see PB9's inherited and portfolio bounds."""
-    from pb8_loop_exploration import _tunable_ranges
+    from backend.loops.pb8_loop_exploration import _tunable_ranges
     native_config['optimize']['bounds']['global']['entry_cooldown'] = {'base_duration_minutes': [1, 60]}
     native_config['optimize']['bounds']['portfolio'] = {'unstuck': {'memory_ema_span_minutes': [100, 200]}}
     ranges = _tunable_ranges(native_config)
@@ -381,11 +381,11 @@ def test_native_controller_completes_round_and_survives_restart(native_config, m
     from tests.test_pb8_loop_optimizer import FakeBackend
     monkeypatch.setattr(LoopRuntime, 'prepare', lambda self, config: copy.deepcopy(config))
     metadata = json.loads((Path(__file__).parent / 'fixtures/pb9_optimize_metadata.json').read_text())
-    monkeypatch.setattr('pb9_loop_policy.metric_catalog', lambda: (set(metadata['scoring']['metrics']), {'mean', 'min', 'max'}))
-    from pb8_loop_controller import LoopController
-    from pb8_loop_store import evaluate
+    monkeypatch.setattr('backend.loops.pb9_loop_policy.metric_catalog', lambda: (set(metadata['scoring']['metrics']), {'mean', 'min', 'max'}))
+    from backend.loops.pb8_loop_controller import LoopController
+    from backend.loops.pb8_loop_store import evaluate
     from api.loop_optimizer_engine import LoopStart
-    import pb9_loop_policy
+    from backend.loops import pb9_loop_policy
     metric = 'cagr_fraction_strategy_equity'
     rubric = [{'goal': 'gain', 'metrics': [metric], 'direction': 'max', 'target': None, 'scale': 1, 'weight': 1}]
     monkeypatch.setattr(pb9_loop_policy, 'metric_catalog', lambda: ({metric}, {'mean', 'max'}))
@@ -395,7 +395,7 @@ def test_native_controller_completes_round_and_survives_restart(native_config, m
         """Simulate only detached execution; retain native controller policy checks."""
         def initial(self, name, settings, bundle=None):
             """Return an immutable reviewed native source."""
-            from pb8_loop_store import fresh_optimizer_config
+            from backend.loops.pb8_loop_store import fresh_optimizer_config
             source = fresh_optimizer_config(native_config)
             source['pbgui']['execution'] = 'local'
             return source, {}, {'pb8': 'a'*40, 'runtime': 'v9'}, [], copy.deepcopy(source['backtest'])
@@ -453,7 +453,7 @@ def test_native_controller_completes_round_and_survives_restart(native_config, m
 @pytest.mark.parametrize('legacy_strategy', [None, 'obsolete_pb8_strategy'])
 def test_native_optimizer_reference_uses_portfolio_strategy(native_config, winner, legacy_strategy):
     """Baseline and qualified winners use native strategy without a legacy live tree."""
-    from pb8_loop_store import optimizer_start_candidate
+    from backend.loops.pb8_loop_store import optimizer_start_candidate
     native_config.pop('live', None)
     if legacy_strategy is not None:
         native_config['live'] = {'strategy_kind': legacy_strategy}
@@ -474,7 +474,7 @@ def test_native_optimizer_reference_uses_portfolio_strategy(native_config, winne
 
 def test_native_optimizer_reference_rejects_missing_portfolio_strategy(native_config):
     """An invalid native strategy must never fall back to the PB8 default."""
-    from pb8_loop_store import optimizer_start_candidate
+    from backend.loops.pb8_loop_store import optimizer_start_candidate
     native_config['bot']['portfolio'].pop('strategy_kind')
     with pytest.raises(ValueError, match='PB9.*strategy_kind'):
         optimizer_start_candidate({'initial_config': native_config, 'initial_overrides': {}})
@@ -483,7 +483,7 @@ def test_native_optimizer_reference_rejects_missing_portfolio_strategy(native_co
 @pytest.mark.parametrize('key', ['organic_csv', 'hlcvs_data_dir', 'coin_sources'])
 def test_ai_input_files_are_rejected_before_native_helper(native_config, monkeypatch, key):
     """Unreviewed model paths never reach the helper that could read them."""
-    from pb9_loop_policy import validate_change
+    from backend.loops.pb9_loop_policy import validate_change
     initial = copy.deepcopy(native_config)
     native_config['backtest'][key] = '/unreviewed'
     monkeypatch.setattr(LoopRuntime, 'prepare', lambda *_: pytest.fail('unreviewed path reached helper'))
@@ -493,7 +493,7 @@ def test_ai_input_files_are_rejected_before_native_helper(native_config, monkeyp
 
 def test_global_fixed_selector_and_defaults_use_the_actual_range(native_config):
     """The GUI count range and direction guard agree on inherited/fixed values."""
-    from pb9_loop_policy import defaults
+    from backend.loops.pb9_loop_policy import defaults
     assert defaults(native_config)['positions']['long'] == [1, 4]
     native_config['optimize']['fixed_params'] = ['global.risk.max_positions']
     assert upper(native_config, 'long', 'max_positions') == 2
@@ -515,14 +515,14 @@ def test_hsl_scenario_overrides_cannot_bypass_explicit_switch(native_config, pat
 @pytest.mark.parametrize('runtime,loop_runtime', [('pb8', 'v9'), ('pb9', 'v8')])
 def test_job_runtime_cannot_cross_loop_stores(tmp_path, runtime, loop_runtime):
     """An inconsistent marker cannot borrow authorization from the other generation."""
-    from loop_runtime import store_for_job
+    from backend.loops.loop_runtime import store_for_job
     with pytest.raises(ValueError, match='mismatch'):
         store_for_job(tmp_path, {'runtime': runtime, 'loop_runtime': loop_runtime})
 
 
 def test_queue_identity_binds_retry_to_exact_owner():
     """A replay cannot adopt an ordinary job or a different generation's Loop job."""
-    from loop_runtime import queue_identity
+    from backend.loops.loop_runtime import queue_identity
     identity = {'loop_id': 'a'*32, 'loop_owner': 'b'*32}
     record = queue_identity(identity, 'v9')
     assert queue_identity(identity, 'v9', record) == record
@@ -535,7 +535,7 @@ def test_queue_identity_binds_retry_to_exact_owner():
 def test_cloud_preparation_has_first_write_ownership_and_exact_replay(tmp_path, monkeypatch, runtime):
     """Cloud snapshots retain Loop ownership even if preparation crashes immediately."""
     from vast_jobs import JobStore
-    from vast_provider import VastError
+    from backend.vast.vast_provider import VastError
     from vast_queue import CloudQueue
     store = JobStore(tmp_path / 'vast')
     identity = {'loop_id': 'a'*32, 'loop_owner': 'b'*32}

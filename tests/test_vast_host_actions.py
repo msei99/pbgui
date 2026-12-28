@@ -13,9 +13,9 @@ from ai_capabilities import AICapabilityError, AICapabilityService, restart_bloc
 from api import vast
 from api.auth import require_auth
 from vast_jobs import JobStore, write_json
-from vast_provider import VastClient, VastError
+from backend.vast.vast_provider import VastClient, VastError
 from vast_queue import CloudQueue
-from vast_host_actions import execute, prepare, read_hosts
+from backend.vast.vast_host_actions import execute, prepare, read_hosts
 
 OWNER, CHAT, JOB, LEASE = ('a' * 32, 'b' * 32, 'c' * 32, 'd' * 32)
 
@@ -171,7 +171,7 @@ def test_receipt_pruning_does_not_authorize_old_proposal(env):
 
 def test_receipts_have_hard_limit_and_pruned_replays_fail_closed(env, monkeypatch):
     """The receipt store is bounded without giving an old decision a second effect."""
-    import vast_host_actions
+    from backend.vast import vast_host_actions
     service, queue = env
     monkeypatch.setattr(vast_host_actions, 'MAX_RECEIPTS', 2)
     old = staged(service, queue)
@@ -219,7 +219,7 @@ def test_competing_approved_proposals_cannot_both_commit_same_revision(env):
 @pytest.mark.parametrize('after_commit', [False, True])
 def test_storage_failure_checks_proof_before_reporting(env, monkeypatch, after_commit):
     """A lost return after atomic replacement is success; a rejected write is terminal."""
-    import vast_host_actions
+    from backend.vast import vast_host_actions
     service, queue = env
     original = vast_host_actions.write_json
     def broken(path, value):
@@ -277,7 +277,7 @@ def test_owner_conversation_digest_and_branch_rejection(env):
 
 def test_host_tool_registry_read_projection_and_settings_digest(env, monkeypatch):
     """Real dispatch exposes exclusions separately from editable rental preferences."""
-    import vast_credentials
+    from backend.vast import vast_credentials
     service, queue = env
     monkeypatch.setattr(vast_credentials, 'VastCredentialStore', lambda root: SimpleNamespace(metadata=lambda:{'configured':True}))
     assert 'propose_vast_host_block' in {item['name'] for item in service._tool_specs()}
@@ -370,7 +370,7 @@ def test_browser_queue_projection_omits_execution_receipts(env, monkeypatch):
 def test_state_writer_lock_prevents_concurrent_target_change(env):
     """A real JobStore.update cannot change the target while commit holds its state lock."""
     import threading
-    from vast_host_actions import locked_target
+    from backend.vast.vast_host_actions import locked_target
     _, queue = env
     entered, done = threading.Event(), threading.Event()
     def change():
@@ -389,7 +389,7 @@ def test_state_writer_lock_prevents_concurrent_target_change(env):
 
 def test_queue_writers_preserve_revision_and_receipts(env, monkeypatch):
     """Queue updates, host marks, rental start and orphan recovery merge policy fields."""
-    from vast_hosts import set_host_preference
+    from backend.vast.vast_hosts import set_host_preference
     service, queue = env
     row = staged(service, queue)
     execute(queue, row)

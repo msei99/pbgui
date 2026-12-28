@@ -1,17 +1,9 @@
+<img src="frontend/pbgui.svg" alt="PBGui" width="112" height="112">
+
 # GUI for Passivbot
 
-> **PB9 SUPPORT — OPTIONAL / EXPERIMENTAL / NOT FULLY TESTED**
->
-> PB9 integration is available for controlled testing and is incomplete.
-> Full installation/update on real remote
-> masters and VPS hosts, and GPU execution with the latest worker revision, have
-> **not been tested end to end**. Focused automated and isolated local tests do
-> not establish production readiness. Use only for controlled testing.
-> See [PB9 development status](docs/plans/pb9-development-status.md) for scope,
-> completed checks, existing-Cluster rollout requirements and open work. Updating
-> PBGui does not install PB9 automatically. Only selected execution hosts need
-> Passivbot 9; all active Cluster state replicas need PB9-aware PBGui before the
-> first PB9 Cluster config is published.
+PBGui is a self-hosted web interface for Passivbot 7, 8 and 9.
+Backtest strategies, optimize configurations and manage your bots across servers.
 
 [![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/Y8Y216Q3QS)
 
@@ -19,6 +11,12 @@
 ## Join one of my copytrading to support: https://manicpt.streamlit.app/
 I offer API-Service where I run passivbot for you as a Service.
 Just contact me on Telegram for more information.
+
+## Inside Passivbot 9
+
+[Watch EMA Anchor vs. Trailing Martingale on YouTube](https://youtu.be/2sTH_vQIc_g) · 16:18 · 4K · English and German audio
+
+Why does one strategy buy during a dip while the other waits for a rebound? Follow the orders as the price moves, then compare both strategies on the same HYPE data from Bybit. Jump to [Unstuck and the loss budget](https://youtu.be/2sTH_vQIc_g?t=718) or [the market replays](https://youtu.be/2sTH_vQIc_g?t=848). The video uses AI-generated animation and narration.
 
 ## Release Notes
 
@@ -30,7 +28,7 @@ Just contact me on Telegram for more information.
 Passivbot GUI (pbgui) is a FastAPI-based web interface for Passivbot.
 
 It has the following functions:
-- Running, backtesting, and optimization Passivbot v7 and v8.
+- Run, backtest and optimize strategies for Passivbot 7, 8 and 9.
 - Installing Passivbot configurations on your VPS.
 - Starting and stopping Passivbot instances on your VPS.
 - Moving instances between your VPS.
@@ -69,6 +67,10 @@ If you don't have an bybit account, please use my Referral Code: XZAJLZ https://
 Here are all my copytradings and statistics of them: https://manicpt.streamlit.app/
 
 ## Installation
+
+**Passivbot 9** is installed separately. Updating PBGui does not install it automatically.
+Use [VPS Manager](docs/help/32_vps_manager.md#pb9-versions) to install PB9 on the hosts that will run it.
+See the [PB9 integration notes](docs/plans/pb9-development-status.md) for deployment checks and known limitations.
 
 ### Master Installer (Recommended)
 
@@ -174,6 +176,9 @@ PBData fills the dashboard database. Enable or restart it from `Services -> PBDa
 
 ## PBCluster Sync
 
+Before publishing your first PB9 configuration, update PBGui on all active
+[Cluster state replicas](docs/help/39_cluster_sync.md) to a version that supports PB9.
+
 PBCluster replicates Cluster Sync operations and materializes assigned V7 configs, exchange API keys, and sealed credential-vault entries on joined nodes. Credential protocol v2 encrypts CMC keys for all active nodes and TradFi profiles for masters only; VPS relays can forward sealed TradFi data but cannot decrypt it. PBRun remains responsible for starting and stopping local bots from the materialized Cluster desired state.
 
 Existing PBRemote/API Sync/V7 SSH Sync installations should follow `docs/help/40_cluster_migration.md` before joining production VPS runners.
@@ -197,5 +202,6 @@ With these settings, PBCoinData fetches the top 1000 symbols every 4 hours. You 
 New VPS installs use systemd user services automatically. Existing VPS entries can be migrated from PBGui's VPS Manager with the systemd migration preview first, then the migration action. The migration removes legacy `start.sh`/crontab autostart only after systemd services verify successfully.
 
 ## Links:
+- [Repository layout and developer notes](docs/repository-layout.md)
 - Telegram https://t.me/+kwyeyrmjQ-lkYTJk
 - Passivbot https://www.passivbot.com/en/latest/

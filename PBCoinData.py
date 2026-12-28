@@ -24,11 +24,11 @@ from functools import wraps
 import tempfile
 from urllib.parse import urlparse
 from Exchange import Exchange, Exchanges, V7
-from cmc_pool import CmcPoolClient, CmcPoolExhaustedError
-from cmc_runtime import build_cmc_pool_client
+from backend.market.cmc_pool import CmcPoolClient, CmcPoolExhaustedError
+from backend.market.cmc_runtime import build_cmc_pool_client
 from file_lock import advisory_file_lock
 from logging_helpers import human_log as _log
-from market_symbol_mapping import disambiguate_multiplier_market_coins
+from backend.market.market_symbol_mapping import disambiguate_multiplier_market_coins
 from pbgui_purefunc import IniSnapshot, load_ini_snapshot, save_ini, update_ini
 from ini_watcher import IniWatcher
 from secure_files import secure_private_file

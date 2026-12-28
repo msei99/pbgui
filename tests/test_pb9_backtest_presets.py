@@ -10,7 +10,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
 from api import backtest_v9 as bt
-from pareto_preset_generator import OPTIMIZE_PRESET_DIRECTIONS
+from backend.optimize.pareto_preset_generator import OPTIMIZE_PRESET_DIRECTIONS
 from tests.test_backtest_v9_api import native, operation
 
 
@@ -19,7 +19,7 @@ def preset_result(native, monkeypatch):
     """Preserve actual ownership/path helpers while faking only native helper calls."""
     source, _, root = native
     import pb9_config
-    import pareto_preset_generator
+    from backend.optimize import pareto_preset_generator
     metadata = json.loads((Path(__file__).parent / 'fixtures/pb9_optimize_metadata.json').read_text())
     source = copy.deepcopy(source)
     source['bot'] = {'global': {'risk': {'max_positions': 4}}, 'long': {'enabled': True}, 'short': {'enabled': False}}

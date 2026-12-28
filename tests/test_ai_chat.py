@@ -3088,3 +3088,34 @@ def test_optimizer_selection_context_limits():
             AIChatService._validate_page_context(context | change)
     with pytest.raises(AIChatError):
         AIChatService._validate_page_context(dict(entities=context['entities'][:9]))
+
+
+@pytest.mark.parametrize('outcome', ['selected', 'compared', 'failed', None])
+def test_compare_action_finishes_once(tmp_path, monkeypatch, outcome):
+    """A failed or unconfirmed Results action must not linger or claim success."""
+    async def scenario():
+        """Simulate the owner browser replying to a queued Compare action."""
+        service = AIChatService(tmp_path / 'chat')
+        owner = 'a' * 32
+        conversation = await service._conversation(owner, 'opencode-go', 'model', None)
+        result = {'selected': 1, 'ui_action': {'type': 'backtest.compare_results',
+                  'target': {'page_key': 'v9_backtest'}, 'payload': {'mode': 'add'}}}
+        if outcome is None:
+            monkeypatch.setattr('ai_chat._BROWSER_ACTION_WAIT_SECONDS', 0)
+        task = asyncio.create_task(service._capture_ui_action(owner, conversation.id, result, wait_for_browser=True))
+        if outcome:
+            while not conversation.ui_actions and not task.done():
+                await asyncio.sleep(0)
+            action_id = conversation.ui_actions[0]['action_id']
+            with pytest.raises(AIChatError):
+                await service.acknowledge_ui_action(owner, conversation.id, action_id, compare_status='unknown')
+            await service.acknowledge_ui_action(owner, conversation.id, action_id, compare_status=outcome)
+        await task
+        assert 'ui_action' not in result and not conversation.ui_actions
+        if outcome in ('selected', 'compared'):
+            assert result['status'] == 'browser_acknowledged' and result['outcome'] == outcome
+        else:
+            assert result['status'] == ('browser_failed' if outcome else 'browser_unconfirmed')
+            assert 'selected' not in result
+        await service.shutdown()
+    asyncio.run(scenario())

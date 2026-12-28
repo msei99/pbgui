@@ -21,12 +21,12 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from enum import Enum
 from pathlib import Path
-from pbgui_release import read_local_pbgui_version
+from backend.services.pbgui_release import read_local_pbgui_version
 from typing import Any, Optional
 
 import asyncssh
 
-from MonitorConfig import MonitorConfig
+from backend.services.MonitorConfig import MonitorConfig
 from pbgui_purefunc import IniSnapshot, PBGDIR, load_ini, load_ini_snapshot, save_ini, update_ini
 from logging_helpers import human_log as _log
 from pbcoindata_lifecycle import metadata_expected
@@ -3163,7 +3163,7 @@ def _collect_native(runtime, source_dir, python_path, runtime_running):
     rows = []
     # The collector is also launched from SSH, whose cwd need not be PBGDIR.
     sys.path.insert(0, PBGDIR)
-    from monitor_log_cache import LogHistoryCache
+    from backend.services.monitor_log_cache import LogHistoryCache
     history_cache = LogHistoryCache(
         os.path.join(PBGDIR, 'data', 'monitor_agent', 'log_history.sqlite3'),
         [os.path.join(source_dir, 'logs'), os.path.join(PBGDIR, 'data', 'run_v' + runtime)],
@@ -3857,7 +3857,7 @@ def credential_metadata():
     try:
         if PBGDIR not in sys.path:
             sys.path.insert(0, PBGDIR)
-        from cmc_pool import CmcPoolClient
+        from backend.market.cmc_pool import CmcPoolClient
         from credential_store import CredentialStore
         from master.cluster_state import default_cluster_root, local_cmc_credential_readiness, read_local_identity, read_materialized_state
         cluster_root = default_cluster_root(Path(PBGDIR))
@@ -4058,7 +4058,7 @@ result.update(pb9v=read_pb7_version(pb9dir), pb9_config_schema=read_pb7_config_s
 result['pb9installed'] = bool(result['pb9v'].startswith('v9.') and result['pb9_config_schema'].startswith('v9.')
     and result['pb9c'] and pb9venv and Path(pb9venv).is_file() and Path(pb9venv).parent.joinpath('passivbot').is_file())
 try:
-    from pb9_runtime import pb9_source_config_layout
+    from backend.pb9.pb9_runtime import pb9_source_config_layout
     result['pb9layout'] = pb9_source_config_layout(pb9dir)
 except ImportError:
     result['pb9layout'] = 'unknown'

@@ -8,10 +8,10 @@ import pytest
 from pydantic import ValidationError
 
 from api.loop_optimizer_engine import LoopStart
-from pb8_loop_controller import LoopController
-from pb8_loop_gpu_replacement import GPUReplacement, open_replacement
-from pb8_loop_startup_watchdog import StartupWatchdog, progress, progressed, projection
-from vast_provider import VastError
+from backend.loops.pb8_loop_controller import LoopController
+from backend.loops.pb8_loop_gpu_replacement import GPUReplacement, open_replacement
+from backend.loops.pb8_loop_startup_watchdog import StartupWatchdog, progress, progressed, projection
+from backend.vast.vast_provider import VastError
 from tests.test_pb8_loop_gpu_replacement import environment, OWNER, WORKER, NATIVE
 
 
@@ -20,14 +20,14 @@ def watched(environment, monkeypatch):
     """A deterministic clock and provider stand in for one clean loading rental."""
     loops, queue, row, backend = environment
     clock = SimpleNamespace(now=time.time())
-    monkeypatch.setattr('pb8_loop_startup_watchdog.time.time', lambda: clock.now)
+    monkeypatch.setattr('backend.loops.pb8_loop_startup_watchdog.time.time', lambda: clock.now)
     evidence = {'loading': True, 'verifiable': True, 'text': 'abcdef123456: Retrying in 1 second'}
     calls = []
     def observe(*args):
         """Return only fixture provider evidence, recording unexpected access."""
         calls.append(clock.now)
         return copy.deepcopy(evidence)
-    monkeypatch.setattr('pb8_loop_startup_watchdog.observe', observe)
+    monkeypatch.setattr('backend.loops.pb8_loop_startup_watchdog.observe', observe)
     row = loops.update(OWNER, row['id'], lambda r: r['settings'].update(
         auto_startup_replacement=True, startup_replacement_limit=5))
     return loops, queue, row, backend, clock, evidence, calls
@@ -84,7 +84,7 @@ def test_stall_creates_one_durable_replacement_and_survives_reconstruction(watch
 
 def test_watchdog_uses_the_already_held_controller_claim(watched):
     """Real controller ownership must not self-reject the automatic begin flock."""
-    from pb8_loop_handover import controller_claims
+    from backend.loops.pb8_loop_handover import controller_claims
     loops, queue, row, backend, _, _, _ = watched
     run_stalled(watched, samples=10)
     with controller_claims(loops, OWNER, row['id']):
@@ -94,7 +94,7 @@ def test_watchdog_uses_the_already_held_controller_claim(watched):
 
 def test_real_controller_tick_dispatches_the_automatic_replacement(watched, monkeypatch):
     """Exercise the actual API-owned async integration under its real claim."""
-    from pb8_loop_handover import controller_claims
+    from backend.loops.pb8_loop_handover import controller_claims
     loops, queue, row, backend, _, _, _ = watched
     run_stalled(watched, samples=10)
     monkeypatch.setattr('vast_queue.CloudQueue', lambda: queue)
@@ -257,7 +257,7 @@ def test_replacement_capacity_retries_cannot_bypass_the_five_switch_limit(watche
 @pytest.mark.parametrize('case', ['fresh', 'stale', 'oversized', 'missing', 'placeholder', 'foreign', 'symlink'])
 def test_observation_requires_exact_provider_ownership_and_complete_fresh_log(environment, monkeypatch, case):
     """Read fixture-only provider/log evidence without accepting truncated or foreign evidence."""
-    from pb8_loop_startup_watchdog import observe
+    from backend.loops.pb8_loop_startup_watchdog import observe
     loops, queue, row, _ = environment
     worker, native = queue.store.read(WORKER), queue.store.read(NATIVE)
     intent = queue.store.read(WORKER, 'intent.json')
@@ -266,8 +266,8 @@ def test_observation_requires_exact_provider_ownership_and_complete_fresh_log(en
         """The real ownership helper must explicitly request fresh provider state."""
         assert fresh
         return [{'id': 11, 'label': label, 'actual_status': 'loading', 'status_msg': ''}]
-    monkeypatch.setattr('vast_provider.VastClient', lambda _: SimpleNamespace(instances=instances))
-    monkeypatch.setattr('vast_credentials.VastCredentialStore.secrets', lambda _: {'api_key': 'isolated'})
+    monkeypatch.setattr('backend.vast.vast_provider.VastClient', lambda _: SimpleNamespace(instances=instances))
+    monkeypatch.setattr('backend.vast.vast_credentials.VastCredentialStore.secrets', lambda _: {'api_key': 'isolated'})
     root = queue.root.parent / 'logs/optimizes_v8'
     root.mkdir(parents=True)
     path = root / ('vast_' + NATIVE + '_provider.log')

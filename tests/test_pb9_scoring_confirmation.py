@@ -9,8 +9,8 @@ from unittest.mock import AsyncMock
 import pytest
 
 from api.loop_optimizer_engine import LoopConfirm
-from pb9_scoring_confirmation import build, catalog, prepare, create
-from pb9_scoring_study import CRITERIA, CAGR, progress
+from backend.pb9.pb9_scoring_confirmation import build, catalog, prepare, create
+from backend.pb9.pb9_scoring_study import CRITERIA, CAGR, progress
 from tests.test_pb9_scoring_study import study, evaluate_trial, METRICS
 from tests.test_pb9_loop_research import native_research
 from tests.test_pb9_ai_loops import native_config
@@ -20,9 +20,9 @@ from tests.test_pb9_ai_loops import native_config
 def completed(study):
     """A controlled source has measured trials, with no real native input or provider."""
     row,_=study
-    from pb8_loop_store import fresh_optimizer_config,apply_run_limit
-    from pb9_loop_policy import hsl_policy
-    from pb9_scoring_study import frozen
+    from backend.loops.pb8_loop_store import fresh_optimizer_config,apply_run_limit
+    from backend.loops.pb9_loop_policy import hsl_policy
+    from backend.pb9.pb9_scoring_study import frozen
     row['initial_config']=fresh_optimizer_config(row['initial_config'])
     hsl_policy(row['settings'],row['initial_config'],apply=True)
     row['scoring_study']['frozen_digest']=frozen(apply_run_limit(row['settings'],row['initial_config']),row['initial_overrides'])
@@ -71,14 +71,14 @@ def confirmation_env(completed,native_research,monkeypatch):
     """Persist the synthetic completed source in a real isolated owner store."""
     env=native_research;store=env.controller.store
     # Bypass only native config admission for this synthetic historical snapshot.
-    monkeypatch.setattr('pb8_loop_store.validate_cloud_loop_config',lambda *args:None)
+    monkeypatch.setattr('backend.loops.pb8_loop_store.validate_cloud_loop_config',lambda *args:None)
     row=store.create(completed['owner'],completed['settings'],completed['initial_config'],{},
         completed['fingerprint'],[],completed['comparison'],queued=True,optimizer_research_version=1,
         scoring_study=completed['scoring_study'])
     completed=copy.deepcopy(completed);completed['id']=row['id']
     store.update(row['owner'],row['id'],lambda current:current.update(completed))
     monkeypatch.setattr(env.controller.backend,'fingerprint',lambda cfg:copy.deepcopy(completed['fingerprint']),raising=False)
-    monkeypatch.setattr('ai_loop_objectives.validate_template_rubric',lambda *args:None)
+    monkeypatch.setattr('backend.ai.ai_loop_objectives.validate_template_rubric',lambda *args:None)
     return env,completed
 
 
@@ -143,10 +143,10 @@ def test_followup_starts_only_planned_confirmation_and_restores(confirmation_env
 
 def test_confirmation_program_completes_with_historical_control(confirmation_env,monkeypatch):
     """Two new trials join one source trial while an existing three-trial control is reused."""
-    from pb8_loop_store import evaluate
-    from pb8_loop_ai_v2 import validate_decision
-    from pb8_loop_research import validate_assessment
-    from pb8_loop_observer import ObserverJobs
+    from backend.loops.pb8_loop_store import evaluate
+    from backend.loops.pb8_loop_ai_v2 import validate_decision
+    from backend.loops.pb8_loop_research import validate_assessment
+    from backend.loops.pb8_loop_observer import ObserverJobs
     env,parent=confirmation_env
     options=catalog(parent);one=next(o for o in options if o['existing_trials']==1)
     control=next(o for o in options if o['existing_trials']==3)
@@ -202,7 +202,7 @@ def test_confirmation_program_completes_with_historical_control(confirmation_env
             assert all(g['trial_count']==3 for g in child['optimizer_assessment']['groups'])
             restored=json.loads(json.dumps(child))
             assert progress(restored)['stage']=='complete'
-            from pb8_loop_research import recommendation_configs
+            from backend.loops.pb8_loop_research import recommendation_configs
             assert recommendation_configs(child)['recommendations']
         finally:await env.controller.close()
     asyncio.run(run())
@@ -293,9 +293,9 @@ def test_confirmation_routes_require_auth_and_exact_review(confirmation_env,tmp_
 
 def test_confirmation_randomness_does_not_reuse_reference_seeds(monkeypatch):
     """Reference trials are not child jobs but still reserve their controller-owned seeds."""
-    from pb8_loop_rng import allocate_seed
+    from backend.loops.pb8_loop_rng import allocate_seed
     values=iter([7,9,11])
-    monkeypatch.setattr('pb8_loop_rng.secrets.randbelow',lambda limit:next(values))
+    monkeypatch.setattr('backend.loops.pb8_loop_rng.secrets.randbelow',lambda limit:next(values))
     row={'initial_config':{'optimize':{'seed':7}},'jobs':[],
          'scoring_study':{'reference_trials':{'old':{'seed':9}}}}
     assert allocate_seed(row)==11
@@ -304,7 +304,7 @@ def test_confirmation_randomness_does_not_reuse_reference_seeds(monkeypatch):
 @pytest.mark.parametrize('change',['budget','goals','rubric','input'])
 def test_reviewed_child_contract_cannot_drift(confirmation_env,change):
     """Launch and final preparation use the same immutable limits and source rules."""
-    from pb9_scoring_confirmation import retained_digest
+    from backend.pb9.pb9_scoring_confirmation import retained_digest
     env,parent=confirmation_env
     op=next(o for o in catalog(parent) if o['existing_trials']==1)['operation']
     prepared=prepare(env.controller,parent['owner'],parent['id'],LoopConfirm(operations=[op],hours=2))

@@ -3,9 +3,9 @@ import copy
 
 import pytest
 
-from pb8_loop_bounds import active_ranges, diagnose, validate_response
-from pb8_loop_evaluation_evidence import query
-from pb8_loop_evidence import required_content, tokens
+from backend.loops.pb8_loop_bounds import active_ranges, diagnose, validate_response
+from backend.loops.pb8_loop_evaluation_evidence import query
+from backend.loops.pb8_loop_evidence import required_content, tokens
 
 
 def dataset(count=8):

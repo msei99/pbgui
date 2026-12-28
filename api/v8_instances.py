@@ -301,7 +301,7 @@ _monitor = None
 @router.get("/parameter-help")
 def get_v8_parameter_help(session: SessionToken = Depends(require_auth)) -> dict:
     """Serve original local PB8 documentation independently of Rust readiness."""
-    from pb8_parameter_help import get_pb8_parameter_help
+    from backend.optimize.pb8_parameter_help import get_pb8_parameter_help
 
     try:
         return get_pb8_parameter_help()

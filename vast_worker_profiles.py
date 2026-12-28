@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 import re
 
-from vast_provider import VastError
+from backend.vast.vast_provider import VastError
 from passivbot_runtime import pb9_release_commit
 
 SERVICE = 'Vast'
@@ -30,9 +30,14 @@ class WorkerProfile:
 
 
 PB9 = WorkerProfile('pb9',pb9_release_commit(),
-                    'ghcr.io/msei99/pbgui-pb9-worker@sha256:a96a0c9d61a64bdbe7b86efdee14a8ea5761e265a56f5e0c0ba66233a5daa441','v9.0.0',
+                    'ghcr.io/msei99/pbgui-pb9-worker@sha256:d7a04bbd56f781fab4f2ab3b58f6baa1ef3cbfa85bcfd22e151c0baeb2516099','v9.0.0',
                     'https://github.com/enarjord/passivbot')
 
+
+PB9_EC674B9 = WorkerProfile(
+    'pb9', 'ec674b99519068a3f56a5be74a50f530c03c5801',
+    'ghcr.io/msei99/pbgui-pb9-worker@sha256:a96a0c9d61a64bdbe7b86efdee14a8ea5761e265a56f5e0c0ba66233a5daa441', 'v9.0.0',
+)
 
 PB9_LAST_GROWTH = WorkerProfile('pb9','8cdfeca8bd00bfdc6978e665daf94bc5b05f3478',
                     'ghcr.io/msei99/pbgui-pb9-worker@sha256:66d91fcc830f35dd966cfb814b5186ff3cef39623a2ab7226598380ca2ecb43f','v9.0.0',
@@ -52,9 +57,13 @@ PB9_PREVIOUS = WorkerProfile(
 )
 
 
+PB9_ARCHIVED_CALIBRATION = (PB9_EC674B9, PB9_LAST_GROWTH, PB9_PRIOR_GROWTH)
+PB9_ARCHIVED_RENTALS = (PB9_PREVIOUS, *PB9_ARCHIVED_CALIBRATION)
+
+
 def pb9_result_profile(intent, lease_intent):
     """Accept prior CUDA results only when job and rental pin the same image."""
-    for profile in (PB9_LAST_GROWTH, PB9_PRIOR_GROWTH):
+    for profile in PB9_ARCHIVED_CALIBRATION:
         if all(item.get('image') == profile.image and item.get('pb8_revision') == profile.revision
                for item in (intent, lease_intent)):
             return profile

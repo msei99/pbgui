@@ -164,7 +164,7 @@ def test_unverified_or_unsafe_wheels_cannot_skip_installation(installed_bundle, 
                                      'master-update-pb8.yml', 'vps-update-pb8.yml'])
 def test_update_tasks_gate_install_and_restart_before_any_runtime_changes(filename):
     """Normal play completion retains cleanup and the next imported runtime's update."""
-    play = yaml.safe_load(Path(filename).read_text())[0]
+    play = yaml.safe_load(Path("playbooks", filename).read_text())[0]
     tasks = play['tasks']
     product = 'pb7' if 'pb7' in filename else 'pb8'
     preparation = next(i for i, t in enumerate(tasks) if str(t.get('include_tasks', '')).endswith('_wheels_prepare.yml'))
@@ -200,10 +200,10 @@ def test_real_ansible_conditions_skip_matching_wheels_and_continue_next_runtime(
     imports = []
     for product in ('pb7', 'pb8', 'pb9'):
         prefix = 'pb7' if product == 'pb7' else 'pb8'
-        play = yaml.safe_load(Path(f'vps-update-{prefix}.yml').read_text())[0]
+        play = yaml.safe_load(Path("playbooks", f'vps-update-{prefix}.yml').read_text())[0]
         task_source = play['tasks']
         if prefix == 'pb7':
-            task_source += yaml.safe_load(Path('tasks/pb7_wheels_install.yml').read_text())
+            task_source += yaml.safe_load(Path("playbooks", 'tasks/pb7_wheels_install.yml').read_text())
         selected = [t for t in task_source if t['name'].startswith(('Stop PBRun', 'Install verified', 'Restart managed'))]
         actions = []
         for task in selected:
@@ -266,14 +266,14 @@ def test_entire_unchanged_update_skips_before_reading_missing_task_results(tmp_p
     executable = Path(sys.executable).parent / 'ansible-playbook'
     if not executable.is_file():
         pytest.skip('Ansible is not installed in this test environment')
-    play = yaml.safe_load(Path(filename).read_text())[0]
+    play = yaml.safe_load(Path("playbooks", filename).read_text())[0]
     start = next(i for i, task in enumerate(play['tasks'])
                  if task.get('include_tasks') == 'tasks/pb8_live_wheels_prepare.yml')
     actions = []
     for task in play['tasks'][start + 1:]:
         marker = 'SAVE_PREFERENCE' if task.get('include_tasks') == 'tasks/pb9_version_save.yml' else 'UNEXPECTED_EXECUTION'
         script = task.get('script')
-        if isinstance(script, dict) and script.get('cmd', '').startswith('pb8_wheels.py runtime '):
+        if isinstance(script, dict) and script.get('cmd', '').startswith('../pb8_wheels.py runtime '):
             assert task.get('changed_when') is False
             marker = 'ATTEST_RUNTIME'
         action = {'name': task['name'], 'debug': {'msg': marker},

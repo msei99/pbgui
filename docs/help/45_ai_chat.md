@@ -2,6 +2,18 @@
 
 Click **AI** once. **Opening AI…** also appears if a model check is already loading the chat components. If an error appears, click **AI** again to retry.
 
+## Run local PB9 tests directly
+
+Start your message with **Run local backtests**. For example, “Run local backtests for both HYPE results with Unstuck enabled, a 20% trigger and 1% loss allowance.” PBGui applies the same edits to 1–12 standalone PB9 results and reports the comparison in this chat after they finish. If the chat just prepared two drafts, **Test both** runs that pair while the links are valid.
+
+The command starts those local jobs even with queue autostart off. It respects shared capacity and leaves the queue settings, saved configs and cloud rentals unchanged. A request for drafts alone never starts a test.
+
+## Unsaved PB9 backtests
+
+Ask “Prepare Unstuck drafts for these Bybit and Hyperliquid results. Enable Unstuck, set the trigger to 20% and the loss allowance to 1%.” Each **Open** button opens a separate PB9 editor tab. The private links work for ten minutes while the API is running. Each draft keeps its result’s dates and exchange list. No config is saved and nothing enters the queue. You can also change `risk.unstuck.enabled` in a reviewed variant batch.
+
+Adding a single result to an empty selection selects that row. Compare opens with two or more results. A failed comparison stops automatically. You can continue the chat without rewinding.
+
 ## Strategy Explorer
 
 Open **Strategy Explorer** under **PBv7**, **PBv8** or **PBv9**, open **AI** in that tab and enable **Include page context**. Use a model with PBGui tools and keep the tab open while it works.
@@ -11,6 +23,22 @@ Open **Strategy Explorer** under **PBv7**, **PBv8** or **PBv9**, open **AI** in 
 - “Create a 60-frame movie at five-minute intervals around the largest drawdown, then export it as MP4.”
 
 The AI can update the open Explorer, inspect chart data and fills, and run the current **Compare** setup. Temporary variants leave the original parameters in place. Explorer edits stay in the browser workspace and never update a saved configuration or a live bot. For MP4, click **Download MP4** in **Movie Builder** after the export finishes.
+
+## PB8 and PB9 Pareto holdouts
+
+Each holdout uses the exchanges saved in that window. If omitted, it inherits the candidate’s exchanges. Two windows with matching dates and different exchanges produce separate tests. Full-range validation keeps its own exchange selection.
+
+Check dates and exchanges for each candidate under **Review changes**. Window names never determine the exchange. Standalone jobs preserve coin filters, coin sources, supported numeric or boolean bot settings, starting balance and fees. Unsupported overrides block the proposal. Existing combined results require new runs for separate comparisons.
+
+## Rotating PB9 holdouts
+
+Open a saved PB9 optimizer with fixed dates and ask “Run five Vast optimizations with rotating holdouts and compare them.” You can add “10 USD total, at most five hours per run.”
+
+- One approval shows all 2–10 time blocks, the combined budget and local checks. Without a total budget, the rental budget applies per run. Shared Vast settings and the saved config stay unchanged.
+- Each run replaces scenarios for this experiment only. It excludes the same block on all exchanges and trains on every remaining block per exchange.
+- PBGui selects up to three complete Pareto candidates per run with no reported constraint violation. Highest worst-window training CAGR wins, then smaller maximum drawdown and shorter maximum recovery.
+- Once optimization settles, PBGui queues a local check of each winner on its own excluded block per exchange. Enable **Autostart** in the PB9 backtest queue for unattended execution. Keep the chat. Monitoring expires after seven days without progress.
+- The comparison uses the worst training and holdout metrics. Each candidate has just one unseen block. Later blocks can be in training, so the ranking is exploratory historical evidence, not a forward test.
 
 ## PB9 optimizer diagnostics
 
@@ -44,7 +72,11 @@ When you approve a training baseline, backtest batch, optimizer job or AI Loop i
 
 For a local PB9 baseline, select a standalone result and tell PBGui AI which saved optimizer config supplies the training dates. Review the date-only train_ windows before approving one suite. Autostart may run it immediately. Holdout and full-range reports are excluded. The chat can read each completed window and suggest a common drawdown ceiling from the worst window plus a requested margin, subject to your cap. This leaves optimizer settings unchanged.
 
-For adaptive tests, select one local single-exchange PB8 or PB9 result outside a suite. Try “Approximate this PB8 grid in PB9, test up to 12 local variants, compare the last 60 days and save the three closest as new backtest configs.” The retired trailing_grid_v7 is approximated with trailing_martingale. Review the mapping, initial values, ranges and saves. One approval covers up to 20 CPU backtests and up to three new configs. Autostart must be on for unattended execution. For new Claude Agent studies, the review shows the model, numeric strategy fields and maximum additional subscription calls. Between rounds Claude receives aggregate equity, drawdown, fill and return comparisons and proposes up to four more tests. It may change entries or exits beyond the initial values. Risk settings and runtime stay fixed. PB8 matching adds the absolute return gap over the selected window (default 60 days) to the score when available. Invalid or interrupted decisions halt the study without automatic retries. Other providers and older approvals keep local interpolation. A stopped job ends further rounds. Keep the conversation available for monitoring for up to seven days.
+**One approval for several rounds.** Ask “Test this PB9 result autonomously on Hyperliquid, up to 12 local backtests, no saves.” If the result used another exchange or combined data, PBGui first tests the unchanged strategy on Hyperliquid. This counts toward the 12, leaving up to 11 variants. A failed or stopped baseline prevents the next round. For a matching single exchange the existing result is the baseline. The chat reports back when the study finishes.
+
+Suggested replies send a normal message. A click can request the study review. Only your approval starts the study. For a short quoted invitation such as “type ‘test 4a8’”, the drawer can also show the reply as a button when the model omitted the choices.
+
+For PB8 reproduction, select one local single-exchange PB8 result outside a suite. Try “Approximate this PB8 grid in PB9, test up to 12 local variants, compare the last 60 days and save the three closest as new backtest configs.” The retired trailing_grid_v7 is approximated with trailing_martingale. Review the mapping, initial values, ranges and saves. One approval covers up to 20 CPU backtests and up to three new configs. Autostart must be on for unattended execution. For new Claude Agent studies, the review shows the model, numeric strategy fields and maximum additional subscription calls. Between rounds Claude receives aggregate equity, drawdown, fill and return comparisons and proposes up to four more tests. It may change entries or exits beyond the initial values. Risk settings and runtime stay fixed. PB8 matching adds the absolute return gap over the selected window (default 60 days) to the score when available. Invalid or interrupted decisions halt the study without automatic retries. Other providers and older approvals keep local interpolation. A stopped job ends further rounds. Keep the conversation available for monitoring for up to seven days.
 
 PB8 matching minimizes the average absolute daily log equity gap plus the final gap, twice the absolute drawdown difference and the average return difference across available 7, 14, 28, 60 and 90 day windows. Equity is rebased on the first shared day. PB9 improvement rewards relative log growth and penalizes excess drawdown twice. Ask for fill totals by type and HSL triggers separately. The comparison uses the same history for selection and evaluation. Live bots and the original config stay unchanged.
 
@@ -441,7 +473,9 @@ When the agent proposes a PB8 save/queue action, a Pareto candidate-by-exchange 
 
 PBGui retries one transient timeout in the optional post-approval summary. The approved action itself is never repeated; if the retry also times out, the persisted result remains visible and the conversation receives the non-error completion note.
 
-For PB8 or PB9, try “Rank all Paretos by mean annualized return. Pick three with recovery up to 45 days and three return leaders overall. Explain the choices and show worst drawdown. Test full range only.” Each ranking criterion can use its own statistic. Training-window returns do not measure profit over one continuous backtest. Check the candidates, mode, job count and autostart before approval. **Full timerange only** keeps each candidate’s exchanges and entire configured date range without adding Holdout jobs.
+For PB8 or PB9, try “Rank all Paretos by mean annualized return. Pick three with recovery up to 45 days and three return leaders overall. Explain the choices and show worst drawdown. Test full range only.” Each ranking criterion can use its own statistic. Training-window returns do not measure profit over one continuous backtest. Check the candidates, mode, job count and autostart before approval. By default, **Full timerange only** keeps each candidate’s exchanges and entire configured date range without adding Holdout jobs.
+
+For PB9, ask “Test these two candidates separately on Bybit and Hyperliquid over the full range.” One approval covers four continuous local backtests with Suite disabled. You can also use completed standalone PB9 results. Each rerun keeps its original dates unless you specify a new start and end date. Check the dates, exchanges and job count before approval. Results Compare uses the new jobs only.
 
 After an approved Pareto backtest matrix is queued from Optimize or AI Chat, PBGui remembers the exact queue IDs in the current browser tab and opens the matching PB8 or PB9 Backtest Queue for multi-job comparisons. The corresponding rows stay selected while configured timeframe, Holdout, and full-range jobs run. As soon as the complete group reaches a terminal state, PBGui resolves the successful result batches and opens the existing Results Compare chart automatically; failed or stopped jobs are reported and skipped. The handoff survives page reloads for up to seven days and never guesses results by model-generated paths.
 

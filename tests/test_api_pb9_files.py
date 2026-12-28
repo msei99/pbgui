@@ -180,7 +180,7 @@ def test_cookie_file_save_uses_shared_origin_protection(library, origin):
 
 def test_file_inventory_limit_is_explicit_and_does_not_return_partial_names(library, monkeypatch):
     """A directory scan is bounded even when unrelated entries fill the library."""
-    import pb9_config_library
+    from backend.pb9 import pb9_config_library
 
     library.root.mkdir(parents=True, mode=0o700)
     for name in ("a.json", "b.json", "c.json"):
@@ -243,7 +243,7 @@ def test_file_api_stop_after_publication_returns_success_and_keeps_file(library,
 
 def test_revision_endpoint_hashes_exact_bytes_without_native_work(library, monkeypatch):
     """An idle editor check never validates, imports native code or starts subprocesses."""
-    import pb9_config_storage
+    from backend.pb9 import pb9_config_storage
 
     library.root.mkdir(parents=True, mode=0o700)
     data = b'{ "config_version" : "v9.0.0", "pbgui":{} }\n'
@@ -270,7 +270,7 @@ def test_revision_endpoint_hashes_exact_bytes_without_native_work(library, monke
 def test_reconcile_preserves_exact_json_numbers_and_types_without_native(library, monkeypatch, stored, submitted, matches):
     """Server-side comparison cannot confuse adjacent large ints, booleans or floats."""
     import json
-    import pb9_config_storage
+    from backend.pb9 import pb9_config_storage
 
     library.root.mkdir(parents=True, mode=0o700)
     raw = json.dumps(stored).encode()

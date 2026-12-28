@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from vast_runtime_metrics import (
+from backend.vast.vast_runtime_metrics import (
     OPTIMIZER_PROBE,
     PROBE,
     normalize_optimizer_observation,
@@ -56,8 +56,8 @@ def test_probe_uses_container_limits_and_gpu_memory(monkeypatch, capsys):
 
 def test_unavailable_sample_does_not_fail_job(monkeypatch):
     """Telemetry errors retain old data as unavailable without changing job status."""
-    from vast_provider import VastError
-    monkeypatch.setattr('vast_runtime_metrics._log', lambda *args, **kwargs: None)
+    from backend.vast.vast_provider import VastError
+    monkeypatch.setattr('backend.vast.vast_runtime_metrics._log', lambda *args, **kwargs: None)
     class Store:
         """A state-only fake store."""
         def __init__(self):
@@ -218,9 +218,9 @@ def test_optimizer_observation_rejects_invalid_public_state(raw):
 
 def test_failed_optimizer_probe_expires_stale_observation(monkeypatch):
     """A dead observer cannot leave a stopped optimizer displayed indefinitely."""
-    from vast_provider import VastError
-    monkeypatch.setattr('vast_runtime_metrics._log', lambda *args, **kwargs: None)
-    monkeypatch.setattr('vast_runtime_metrics.time.time', lambda: 100)
+    from backend.vast.vast_provider import VastError
+    monkeypatch.setattr('backend.vast.vast_runtime_metrics._log', lambda *args, **kwargs: None)
+    monkeypatch.setattr('backend.vast.vast_runtime_metrics.time.time', lambda: 100)
 
     class Store:
         """Minimal persistent worker state."""
@@ -242,7 +242,7 @@ def test_failed_optimizer_probe_expires_stale_observation(monkeypatch):
 
 def test_gpu_sample_summary_is_bounded_and_skips_duplicate_or_setup():
     """Missing readings have independent counts and reported throttling survives recovery."""
-    from vast_runtime_metrics import gpu_summary
+    from backend.vast.vast_runtime_metrics import gpu_summary
     row = dict(status='running', started_at=10)
     raw = dict(gpu_power_watts=90, gpu_clock_mhz=1800, sw_power_cap=True,
                hw_power_brake_slowdown='yes', memory_clock_mhz=0, gpu_temperature_c=68)

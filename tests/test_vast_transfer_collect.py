@@ -13,8 +13,8 @@ from types import SimpleNamespace
 
 import pytest
 
-import vast_transfer
-from vast_provider import VastError
+from backend.vast import vast_transfer
+from backend.vast.vast_provider import VastError
 
 
 @pytest.mark.parametrize('protocol', [3, 4, 5])
@@ -35,8 +35,8 @@ def test_calibration_start_transfers_only_valid_supported_plans(monkeypatch, pro
     connection.store = SimpleNamespace(read=lambda _id, *names: (
         {'files': []} if names else {'kind': 'calibration', 'calibration_plan': plan,
                                     'runtime': 'pb9' if protocol == 5 else 'pb8'}))
-    monkeypatch.setattr('vast_market_cache.stage_public_markets', lambda _connection: None)
-    monkeypatch.setattr('vast_inception.stage_inception', lambda _connection: None)
+    monkeypatch.setattr('backend.vast.vast_market_cache.stage_public_markets', lambda _connection: None)
+    monkeypatch.setattr('backend.vast.vast_inception.stage_inception', lambda _connection: None)
     connection.proxy_budget_command = lambda: None
     payloads, commands = [], []
     def command(text, *, stdin=None, **_kwargs):
@@ -107,7 +107,7 @@ def test_collect_counts_only_verified_downloads(tmp_path, monkeypatch, outcome, 
 @pytest.mark.parametrize('available,allowed', [(4, True), (3, False), (0, False)])
 def test_manual_snapshot_volume_preserves_final_transfer_reserve(tmp_path, monkeypatch, available, allowed):
     """The entire new archive must fit below the cumulative partial allowance."""
-    from vast_snapshot import work_boundary
+    from backend.vast.vast_snapshot import work_boundary
     state = {'downloaded_bytes': 1024**3 - available}
     connection = object.__new__(vast_transfer.WorkerConnection)
     connection.identifier, connection.directory = 'a'*32, tmp_path
@@ -139,7 +139,7 @@ def test_manual_transfer_state_wait_obeys_budget_and_shutdown(tmp_path, monkeypa
     """Neither transport metadata write may strand a manual owner on .state-lock."""
     from file_lock import advisory_file_lock
     from vast_jobs import JobStore, write_json
-    from vast_snapshot import work_boundary
+    from backend.vast.vast_snapshot import work_boundary
     import vast_collect
     identifier = 'a' * 32
     directory = tmp_path / 'cloud/jobs' / identifier
@@ -281,7 +281,7 @@ def test_native_final_snapshot_roundtrips_launch_and_session_metadata(tmp_path, 
 
 def test_partial_collect_sends_skip_request_and_merges(tmp_path, monkeypatch):
     """Partial collection skips already-verified Pareto files and merges the delta."""
-    from vast_snapshot import work_boundary
+    from backend.vast.vast_snapshot import work_boundary
     monkeypatch.setattr('vast_worker_capabilities.supports', lambda image, feature: True)
     identifier = 'a' * 32
     state = {'downloaded_bytes': 0}
@@ -316,7 +316,7 @@ def test_partial_collect_sends_skip_request_and_merges(tmp_path, monkeypatch):
 
 def test_final_collection_ignores_partial_quota(tmp_path, monkeypatch):
     """The final collection bypasses the 1 GiB partial allowance gate."""
-    from vast_snapshot import work_boundary
+    from backend.vast.vast_snapshot import work_boundary
     state = {'downloaded_bytes': 1024**3 + 100}
     connection = object.__new__(vast_transfer.WorkerConnection)
     connection.identifier, connection.directory = 'a'*32, tmp_path

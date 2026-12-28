@@ -8,7 +8,7 @@ import pytest
 
 from Exchange import Exchange
 from api import dashboard
-import exchange_open_orders as reader
+from backend.market import exchange_open_orders as reader
 
 
 def _native_order(exchange_id, order_id, symbol, side="buy", price=90, status="live"):

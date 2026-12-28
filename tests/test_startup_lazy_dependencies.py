@@ -31,7 +31,7 @@ class BlockHeavy(importlib.abc.MetaPathFinder):
 blocker = BlockHeavy()
 sys.meta_path.insert(0, blocker)
 import Exchange
-from ParetoDataLoader import ParetoDataLoader
+from backend.optimize.ParetoDataLoader import ParetoDataLoader
 assert 'pandas' not in sys.modules
 assert 'ccxt.pro' not in sys.modules
 sys.meta_path.remove(blocker)

@@ -5,9 +5,9 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-import cmc_runtime
-import cmc_pool
-from cmc_runtime import build_cmc_pool_client
+from backend.market import cmc_runtime
+from backend.market import cmc_pool
+from backend.market.cmc_runtime import build_cmc_pool_client
 from credential_store import CredentialStore
 
 

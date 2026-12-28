@@ -6,13 +6,13 @@ import json
 
 import pytest
 
-from optimizer_workload import estimate_coin_candles, estimate_snapshot
+from backend.optimize.optimizer_workload import estimate_coin_candles, estimate_snapshot
 
 
 def test_snapshot_estimate_is_shared_and_invalidated_by_replacement(tmp_path, monkeypatch):
     """Concurrent metadata reads share cache; same-size replacements reload without a bot."""
     import pb8_config
-    import optimizer_workload
+    from backend.optimize import optimizer_workload
     root = tmp_path / 'jobs'
     root.mkdir()
     path = root / 'job.json'
@@ -90,7 +90,7 @@ def test_frozen_estimate_never_requires_runtime_validation(tmp_path, monkeypatch
 
 def test_invalid_frozen_metadata_logs_once_and_recovers_after_replacement(tmp_path, monkeypatch):
     """Unchanged malformed snapshots do not flood logs or prevent correction."""
-    import optimizer_workload
+    from backend.optimize import optimizer_workload
     path = tmp_path / 'config.json'
     path.write_text('{bad json')
     logs = []

@@ -3584,6 +3584,12 @@ class TestFetchCopyTradingSymbols:
 # Copy Trading in build_mapping() Tests
 # ============================================================================
 
+def _filesystem_timestamp(marker: Path) -> int:
+    """Bound writes with the same filesystem clock and precision as the files under test."""
+    marker.touch(exist_ok=False)
+    return marker.stat().st_mtime_ns
+
+
 class TestBuildMappingCopyTrading:
     """Test full copy trading pipeline: fetch → copy_trading.json → build_mapping → mapping.json.
 
@@ -3605,13 +3611,13 @@ class TestBuildMappingCopyTrading:
             cpt_file.unlink()
         coindata._copy_trading_cache.pop("binance", None)
 
-        before_ts = time.time()
+        before_ts = _filesystem_timestamp(tmp_workdir / "before")
 
         # Mock only the API boundary — everything else runs for real
         with patch.object(coindata, '_fetch_cpt_with_user_discovery', return_value=["BTCUSDT", "ETHUSDT"]):
             result = coindata.fetch_copy_trading_symbols("binance")
 
-        after_ts = time.time()
+        after_ts = _filesystem_timestamp(tmp_workdir / "after")
 
         # 1. Return value correct
         assert sorted(result) == ["BTCUSDT", "ETHUSDT"], f"Expected [BTCUSDT, ETHUSDT], got {result}"
@@ -3625,11 +3631,11 @@ class TestBuildMappingCopyTrading:
         assert on_disk == ["BTCUSDT", "ETHUSDT"], f"copy_trading.json content wrong: {on_disk}"
 
         # 4. File timestamp is from this test run
-        file_mtime = cpt_file.stat().st_mtime
-        assert file_mtime >= before_ts - 1.0, (
+        file_mtime = cpt_file.stat().st_mtime_ns
+        assert file_mtime >= before_ts, (
             f"copy_trading.json mtime ({file_mtime}) is older than test start ({before_ts})"
         )
-        assert file_mtime <= after_ts + 1, (
+        assert file_mtime <= after_ts, (
             f"copy_trading.json mtime ({file_mtime}) is newer than test end ({after_ts})"
         )
 
@@ -3656,20 +3662,20 @@ class TestBuildMappingCopyTrading:
         # Clear in-memory cache so build_mapping must read from FILE
         coindata._copy_trading_cache.pop("binance", None)
 
-        before_build = time.time()
+        before_build = _filesystem_timestamp(tmp_workdir / "before")
 
         # Step 2: build_mapping reads copy_trading.json and writes mapping.json
         coindata.build_mapping("binance")
 
-        after_build = time.time()
+        after_build = _filesystem_timestamp(tmp_workdir / "after")
 
         # mapping.json must exist on disk
         assert mapping_file.exists(), f"mapping.json was not written to {mapping_file}"
 
         # mapping.json timestamp must be current
-        mapping_mtime = mapping_file.stat().st_mtime
-        assert mapping_mtime >= before_build, (
-            f"mapping.json mtime ({mapping_mtime}) is older than build start ({before_build})"
+        mapping_mtime = mapping_file.stat().st_mtime_ns
+        assert before_build <= mapping_mtime <= after_build, (
+            f"mapping.json mtime ({mapping_mtime}) is outside the build interval ({before_build}, {after_build})"
         )
 
         # Read mapping and verify copy_trading flags
@@ -3697,7 +3703,7 @@ class TestBuildMappingCopyTrading:
         coindata._copy_trading_cache.pop("binance", None)
         coindata._exchange_mappings.pop("binance", None)
 
-        before_ts = time.time()
+        before_ts = _filesystem_timestamp(tmp_workdir / "before")
 
         # Full pipeline: fetch → build
         with patch.object(coindata, '_fetch_cpt_with_user_discovery', return_value=["BTCUSDT", "ETHUSDT"]):
@@ -3705,19 +3711,19 @@ class TestBuildMappingCopyTrading:
         coindata._copy_trading_cache.pop("binance", None)  # force file read
         coindata.build_mapping("binance")
 
-        after_ts = time.time()
+        after_ts = _filesystem_timestamp(tmp_workdir / "after")
 
         # Both files must exist
         assert cpt_file.exists(), "copy_trading.json missing after pipeline"
         assert mapping_file.exists(), "mapping.json missing after pipeline"
 
         # Both timestamps must be from this test run
-        cpt_mtime = cpt_file.stat().st_mtime
-        map_mtime = mapping_file.stat().st_mtime
+        cpt_mtime = cpt_file.stat().st_mtime_ns
+        map_mtime = mapping_file.stat().st_mtime_ns
         assert cpt_mtime >= before_ts, "copy_trading.json timestamp too old"
         assert map_mtime >= before_ts, "mapping.json timestamp too old"
-        assert cpt_mtime <= after_ts + 1, "copy_trading.json timestamp too new"
-        assert map_mtime <= after_ts + 1, "mapping.json timestamp too new"
+        assert cpt_mtime <= after_ts, "copy_trading.json timestamp too new"
+        assert map_mtime <= after_ts, "mapping.json timestamp too new"
 
         # Content consistency: copy_trading.json symbols == mapping copy_trading=True symbols
         with cpt_file.open() as f:

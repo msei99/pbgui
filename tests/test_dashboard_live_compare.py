@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-import dashboard_live_compare as live
+from backend.dashboard import dashboard_live_compare as live
 from api import dashboard
 from ai_capabilities import AICapabilityService, AICapabilityError
 

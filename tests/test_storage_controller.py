@@ -14,9 +14,9 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-import storage_controller
-import storage_registry as registry
-from storage_controller import StorageController, StorageError
+from backend.services import storage_controller
+from backend.services import storage_registry as registry
+from backend.services.storage_controller import StorageController, StorageError
 
 ROOT = Path(__file__).resolve().parents[1]
 DAY = 86400
@@ -76,7 +76,7 @@ def _wrapper(tmp_path: Path) -> Path:
         sys.path.insert(0, {str(ROOT)!r})
         import logging_helpers
         logging_helpers.LOG_ROOT = Path({str(tmp_path / 'worker-logs')!r})
-        import storage_registry as registry
+        from backend.services import storage_registry as registry
         import storage_worker
         import signal
         registry._active_task_job_ids = lambda: set()

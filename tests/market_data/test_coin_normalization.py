@@ -38,8 +38,8 @@ import pytest
 from unittest.mock import patch
 
 from pbgui_purefunc import coin_from_symbol_code
-from hyperliquid_aws import _normalize_archive_coin
-import market_data as market_data_mod
+from backend.market.hyperliquid_aws import _normalize_archive_coin
+from backend.market import market_data as market_data_mod
 
 
 @pytest.mark.parametrize("dex", ["xyz", "para", "mkts", "flx", "newdex"])
@@ -309,7 +309,7 @@ class TestNormalizeArchiveCoin:
         Parametrized test covering all normalization rules.
         Mocks resolve_hyperliquid_coin_name() to test heuristic logic.
         """
-        with patch('hyperliquid_aws.resolve_hyperliquid_coin_name', return_value=""):
+        with patch('backend.market.hyperliquid_aws.resolve_hyperliquid_coin_name', return_value=""):
             result = _normalize_archive_coin(coin)
             assert result == expected, f"_normalize_archive_coin('{coin}') returned '{result}', expected '{expected}'"
 
@@ -357,7 +357,7 @@ class TestNormalizeArchiveCoin:
         For unknown coins, function should query the live API via
         resolve_hyperliquid_coin_name() to get correct format.
         """
-        with patch('hyperliquid_aws.resolve_hyperliquid_coin_name', return_value="kCUSTOM"):
+        with patch('backend.market.hyperliquid_aws.resolve_hyperliquid_coin_name', return_value="kCUSTOM"):
             result = _normalize_archive_coin("CUSTOM")
             assert result == "kCUSTOM"
 
@@ -368,7 +368,7 @@ class TestNormalizeArchiveCoin:
         If API call fails (network error, rate limit, etc.), function
         should fall back to heuristic normalization rather than crashing.
         """
-        with patch('hyperliquid_aws.resolve_hyperliquid_coin_name', side_effect=Exception("API error")):
+        with patch('backend.market.hyperliquid_aws.resolve_hyperliquid_coin_name', side_effect=Exception("API error")):
             # Should fall back to heuristics or return empty on exception
             result = _normalize_archive_coin("BONK")
             # Either kBONK (heuristic) or empty (safe fallback) is acceptable
@@ -383,14 +383,14 @@ class TestNormalizeArchiveCoin:
         - BONK → kBONK
         - Bonk → kBONK
         """
-        with patch('hyperliquid_aws.resolve_hyperliquid_coin_name', return_value=""):
+        with patch('backend.market.hyperliquid_aws.resolve_hyperliquid_coin_name', return_value=""):
             assert _normalize_archive_coin("bonk") == "kBONK"  # Lowercased input
             assert _normalize_archive_coin("BONK") == "kBONK"  # Uppercase input
             assert _normalize_archive_coin("Bonk") == "kBONK"  # Mixed case
 
     def test_whitespace_handling(self):
         """Test whitespace is stripped correctly."""
-        with patch('hyperliquid_aws.resolve_hyperliquid_coin_name', return_value=""):
+        with patch('backend.market.hyperliquid_aws.resolve_hyperliquid_coin_name', return_value=""):
             assert _normalize_archive_coin("  BONK  ") == "kBONK"
             assert _normalize_archive_coin("\tBTC\n") == "BTC"
 
@@ -414,7 +414,7 @@ class TestNormalizeArchiveCoin:
         Validates the hardcoded list of k-prefix coins in the function.
         As new high-supply coins are added to Hyperliquid, this list may grow.
         """
-        with patch('hyperliquid_aws.resolve_hyperliquid_coin_name', return_value=""):
+        with patch('backend.market.hyperliquid_aws.resolve_hyperliquid_coin_name', return_value=""):
             result = _normalize_archive_coin(coin)
             has_k_prefix = result.startswith("k") and len(result) > 1
             assert has_k_prefix == expected_k_prefix, \
@@ -456,7 +456,7 @@ class TestNormalizationConsistency:
         """
         base_from_symbol = coin_from_symbol_code(symbol)
 
-        with patch('hyperliquid_aws.resolve_hyperliquid_coin_name', return_value=""):
+        with patch('backend.market.hyperliquid_aws.resolve_hyperliquid_coin_name', return_value=""):
             archive_result = _normalize_archive_coin(symbol)
             # Archive may add k-prefix, so strip it for comparison
             archive_base = archive_result.lstrip('k') if archive_result.startswith('k') else archive_result
@@ -492,7 +492,7 @@ class TestEdgeCases:
         """Test that None input is handled gracefully."""
         assert coin_from_symbol_code(None) == ""
 
-        with patch('hyperliquid_aws.resolve_hyperliquid_coin_name', return_value=""):
+        with patch('backend.market.hyperliquid_aws.resolve_hyperliquid_coin_name', return_value=""):
             assert _normalize_archive_coin(None) == ""
 
     def test_numeric_only_input(self):
@@ -504,7 +504,7 @@ class TestEdgeCases:
         """
         assert coin_from_symbol_code("1000") == "1000"
 
-        with patch('hyperliquid_aws.resolve_hyperliquid_coin_name', return_value=""):
+        with patch('backend.market.hyperliquid_aws.resolve_hyperliquid_coin_name', return_value=""):
             result = _normalize_archive_coin("1000")
             # Should be safe string, likely "1000" or empty
             assert isinstance(result, str)

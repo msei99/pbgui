@@ -7,9 +7,9 @@ import pytest
 
 from setup.vast_gpu_benchmark.prepare import select_shards
 from vast_config_validation import validate_cloud_config
-from vast_exchanges import CCXT_EXCHANGES, quote_currency
+from backend.vast.vast_exchanges import CCXT_EXCHANGES, quote_currency
 from vast_jobs import JobStore, native_job_config
-from vast_scenarios import scenario_plan
+from backend.vast.vast_scenarios import scenario_plan
 from vast_integrity_fixtures import selection_only_boundaries
 
 

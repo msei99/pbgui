@@ -5,7 +5,7 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
-import pbgui_release
+from backend.services import pbgui_release
 
 
 def _git(cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:

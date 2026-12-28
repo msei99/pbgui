@@ -5,7 +5,7 @@ import pytest
 
 from vast_config_validation import validate_cloud_config
 from vast_jobs import JobStore
-from vast_provider import VastError
+from backend.vast.vast_provider import VastError
 from vast_direction_fixtures import complete_direction
 
 

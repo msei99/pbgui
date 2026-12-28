@@ -7,8 +7,8 @@ from threading import Event
 
 import pytest
 
-from vast_provider import VastError
-from vast_transfer import WorkerConnection
+from backend.vast.vast_provider import VastError
+from backend.vast.vast_transfer import WorkerConnection
 
 
 @pytest.fixture
@@ -28,7 +28,7 @@ def local_command(tmp_path, monkeypatch):
         children.append(child)
         return child
 
-    monkeypatch.setattr('vast_transfer.subprocess.Popen', spawn)
+    monkeypatch.setattr('backend.vast.vast_transfer.subprocess.Popen', spawn)
     yield connection, children
     for child in children:
         if child.poll() is None:
@@ -82,7 +82,7 @@ def test_output_eof_does_not_hide_failed_exit(local_command):
 def test_rsync_stop_remains_responsive_after_output_eof():
     """The rsync process wait also continues polling persisted controls."""
     from types import SimpleNamespace
-    from vast_rsync import _attempt
+    from backend.vast.vast_rsync import _attempt
 
     reports = []
     connection = SimpleNamespace(identifier='a' * 32, lease_id='b' * 32,

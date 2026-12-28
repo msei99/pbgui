@@ -10,7 +10,7 @@ from pbcoindata_lifecycle import ACTIVE, IDLE, lifecycle_decision
 import pbcoindata_process as processes
 from pbgui_purefunc import load_ini_snapshot
 from process_identity import ProcessIdentity
-from service_lifecycle_lock import ServiceLifecycleBusyError
+from backend.services.service_lifecycle_lock import ServiceLifecycleBusyError
 
 SERVICE = "PBCoinData"
 

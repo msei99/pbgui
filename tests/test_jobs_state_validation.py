@@ -3,7 +3,7 @@
 import pytest
 from fastapi import HTTPException
 
-import task_queue
+from backend.services import task_queue
 from api import jobs
 
 

@@ -15,9 +15,9 @@ from api.auth import SessionToken, require_auth
 from api.page_templates import render_page_urls, script_json
 from logging_helpers import human_log as _log
 from pbgui_purefunc import PBGDIR, load_ini
-import storage_controller
-from storage_controller import StorageController, StorageError, live_mounts
-import system_stats
+from backend.services import storage_controller
+from backend.services.storage_controller import StorageController, StorageError, live_mounts
+from backend.services import system_stats
 
 SERVICE = "Storage"
 

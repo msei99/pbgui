@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 
 from ai_capabilities import AICapabilityError, AICapabilityService
-from ai_reviewed_changes import ACTION, ReviewedConfigChanges
+from backend.ai.ai_reviewed_changes import ACTION, ReviewedConfigChanges
 from file_lock import advisory_file_lock
 from secure_files import atomic_write_private_text
 

@@ -24,7 +24,7 @@ from logging_helpers import append_managed_transcript_line, human_log as _log
 
 SERVICE = "TaskWorker"
 
-from hyperliquid_aws import (
+from backend.market.hyperliquid_aws import (
     download_hyperliquid_l2book_aws,
     get_hyperliquid_archive_day_range_aws,
 )
@@ -33,9 +33,9 @@ from hyperliquid_best_1m import (
     classify_hyperliquid_pre_donor_gap,
     improve_best_hyperliquid_1m_archive_for_coin,
 )
-from binance_best_1m import get_current_market_inception_ms, improve_best_binance_1m_for_coin
-from bybit_best_1m import finalize_bybit_1m_day_for_coin, get_day_path as get_bybit_day_path, improve_best_bybit_1m_for_coin
-from bitget_best_1m import (
+from backend.market.binance_best_1m import get_current_market_inception_ms, improve_best_binance_1m_for_coin
+from backend.market.bybit_best_1m import finalize_bybit_1m_day_for_coin, get_day_path as get_bybit_day_path, improve_best_bybit_1m_for_coin
+from backend.market.bitget_best_1m import (
     DAY_MS as _BITGET_DAY_MS,
     INCEPTION_DEFAULT as _BITGET_INCEPTION_DEFAULT,
     MIN_DAY_CANDLES as _BITGET_MIN_DAY_CANDLES,
@@ -55,21 +55,21 @@ from bitget_best_1m import (
     improve_best_bitget_1m_for_coin,
     get_storage_coin_dir as _bitget_storage_coin_dir,
 )
-from okx_best_1m import (
+from backend.market.okx_best_1m import (
     REST_RATE_PER_SECOND as _OKX_REST_RATE_PER_SECOND,
     RateLimiter as _OkxRateLimiter,
     improve_best_okx_1m_for_coin,
     get_storage_coin_dir as _okx_storage_coin_dir,
 )
-from market_data import (
+from backend.market.market_data import (
     append_exchange_download_log,
     get_market_data_root_dir,
     load_aws_profile_credentials,
     load_aws_profile_region,
     normalize_market_data_coin_dir,
 )
-from market_data_sources import get_source_codes_for_day, get_oldest_day_with_source_code, remove_days_from_index, SOURCE_CODE_L2BOOK
-from market_data_integrity import (
+from backend.market.market_data_sources import get_source_codes_for_day, get_oldest_day_with_source_code, remove_days_from_index, SOURCE_CODE_L2BOOK
+from backend.market.market_data_integrity import (
     SUPPORTED_EXCHANGES,
     catalog_operation_lock,
     bybit_storage_market_status,
@@ -93,9 +93,9 @@ from market_data_integrity import (
     storage_market_status,
     validation_to_dict,
 )
-from github_archive import publish_release_asset, release_asset_url
+from backend.core.github_archive import publish_release_asset, release_asset_url
 import pbgui_purefunc
-from task_queue import (
+from backend.services.task_queue import (
     _task_queue_lock,
     ensure_task_dirs,
     get_task_state_dir,
@@ -106,8 +106,8 @@ from task_queue import (
     update_job_file,
     enqueue_job,
 )
-from task_worker_ownership import acquire_task_worker_lifetime, claim_task_worker
-from inventory_cache import refresh_coin as _refresh_inventory_coin, sweep_cache_mtimes as _sweep_cache_mtimes
+from backend.services.task_worker_ownership import acquire_task_worker_lifetime, claim_task_worker
+from backend.services.inventory_cache import refresh_coin as _refresh_inventory_coin, sweep_cache_mtimes as _sweep_cache_mtimes
 
 
 _STOP = False

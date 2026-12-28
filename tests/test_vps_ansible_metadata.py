@@ -134,7 +134,7 @@ def test_runner_receives_typed_firewall_settings(isolated, monkeypatch, sources,
 @pytest.mark.parametrize("playbook", ["vps-setup.yml", "vps-update-firewall.yml"])
 def test_firewall_plays_distinguish_empty_and_restricted_lists(playbook):
     """The two SSH rule branches must agree with the runner's list type."""
-    source = Path(playbook).read_text()
+    source = Path("playbooks", playbook).read_text()
     assert yaml.safe_load(source)
     assert "when: firewall_ssh_ips | length == 0" in source
     assert "when: firewall_ssh_ips | length > 0" in source
@@ -151,7 +151,7 @@ def test_import_ufw_sources(action):
 
 def test_init_uses_fresh_key_only_connections_before_and_after_reload():
     """Bootstrap credentials cannot satisfy the key login or sudo preflight."""
-    _, bootstrap, verify = yaml.safe_load(Path("vps-init.yml").read_text())
+    _, bootstrap, verify = yaml.safe_load(Path("playbooks", "vps-init.yml").read_text())
     assert "ansible.posix.authorized_key" in bootstrap["tasks"][-1]
     assert bootstrap["tasks"][-1]["become"]
     assert "sshd_config" not in str(bootstrap["tasks"])
@@ -174,7 +174,7 @@ def test_init_uses_fresh_key_only_connections_before_and_after_reload():
 
 def test_init_validates_staged_policy_and_stops_on_reload_error():
     """Preserve provider compatibility while keeping invalid edits away from the active file."""
-    verify = yaml.safe_load(Path("vps-init.yml").read_text())[-1]
+    verify = yaml.safe_load(Path("playbooks", "vps-init.yml").read_text())[-1]
     stage, activate = verify["tasks"][2:4]
     _, _, includes, policy, check, install = stage["block"]
     assert includes["ansible.builtin.lineinfile"] == {

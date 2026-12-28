@@ -11,9 +11,9 @@ import pytest
 
 from api import optimize_v9
 from api import pareto_explorer
-from ParetoDataLoader import _flatten_bot_params
-import pareto_preset_generator as generator
-from sweep_cycles import PB9_CAGR_METRIC, build_sweep_plan, evaluate_sweep_cycles
+from backend.optimize.ParetoDataLoader import _flatten_bot_params
+from backend.optimize import pareto_preset_generator as generator
+from backend.optimize.sweep_cycles import PB9_CAGR_METRIC, build_sweep_plan, evaluate_sweep_cycles
 
 
 def _sweep_config() -> dict:
@@ -324,7 +324,7 @@ def test_native_result_listing_reads_strategy_from_portfolio(tmp_path: Path, mon
 
 def test_dirty_pb9_source_keeps_results_readable_but_blocks_launches(tmp_path: Path, monkeypatch) -> None:
     """Local source changes only fail strict queue/launch provenance checks."""
-    import pb9_optimize_adapter as adapter
+    from backend.pb9 import pb9_optimize_adapter as adapter
     engine = optimize_v9.NativeOptimizeEngine()
     paths = {"pb9dir": str(tmp_path / "pb9"), "pb9venv": str(tmp_path / "env/bin/python")}
     monkeypatch.setattr(engine.native, "paths", lambda: paths)

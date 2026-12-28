@@ -20,7 +20,7 @@ import pytest
 from fastapi import HTTPException
 
 import db_maintenance as maintenance
-import balance_snapshots
+from backend.dashboard import balance_snapshots
 from database_lock import DatabaseBusyError, acquire_database_lock, recovery_record
 
 
@@ -450,7 +450,7 @@ def test_killed_inside_sqlite_helper_cleans_remnants_and_recovers(tmp_path, tool
 import json, sys, time
 from pathlib import Path
 import db_maintenance as m
-import sqlite_backup as backup
+from backend.core import sqlite_backup as backup
 class Control:
     def inspect(self): return 'systemd'
     def stop(self, marker): pass

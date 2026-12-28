@@ -22,7 +22,7 @@ from urllib.parse import quote
 
 from file_lock import advisory_file_lock
 from secure_files import read_regular_file_nofollow
-from pb9_result_records import result_config_view
+from backend.pb9.pb9_result_records import result_config_view
 
 
 ARCHIVE_LAYOUT_ROOT = Path("pbgui") / "configs"
@@ -877,7 +877,7 @@ def summarize_backtest_result(result_dir: Path, archive_root: Path) -> dict:
     config = result_config_view(_read_json_object_nofollow(result_dir / "config.json", archive_root, required=True))
     version = config_version_info(config)
     if version['backtest_version'] == 'v9':
-        from pb9_result_helpers import load_equity_arrays, summarize_native_result
+        from backend.pb9.pb9_result_helpers import load_equity_arrays, summarize_native_result
         authored = config
         for filename in ('pbgui.source.json', 'config.original.json'):
             source = result_dir / filename

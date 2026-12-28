@@ -1,7 +1,7 @@
 """Offline prompt-builder choices preserve canonical cached market identifiers."""
 import json
 
-from ai_loop_templates import local_markets
+from backend.ai.ai_loop_templates import local_markets
 
 
 def test_local_markets_filters_and_preserves_coin_names(tmp_path):

@@ -7,8 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from pb8_loop_controller import LoopController
-from pb8_loop_store import evaluate
+from backend.loops.pb8_loop_controller import LoopController
+from backend.loops.pb8_loop_store import evaluate
 from test_pb8_loop_optimizer import OWNER, RULE, record
 from test_pb8_loop_observer import Backend, reference
 

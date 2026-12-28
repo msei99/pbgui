@@ -13,9 +13,9 @@ import zipfile
 import numpy as np
 import pytest
 
-import bitget_best_1m as bitget
-import binance_best_1m as binance
-import okx_best_1m as okx
+from backend.market import bitget_best_1m as bitget
+from backend.market import binance_best_1m as binance
+from backend.market import okx_best_1m as okx
 
 
 def _ts_ms(year: int, month: int, day: int, hour: int, minute: int) -> int:
@@ -558,7 +558,7 @@ def bitget_symbol_mapping(monkeypatch, tmp_path):
         {"symbol": "BTCUSDT", "ccxt_symbol": "BTC/USDT:USDT", "base": "BTC", "coin": "BTC", "quote": "USDT", "swap": True, "linear": True, "active": True},
         {"symbol": "1000BONKUSDT", "ccxt_symbol": "1000BONK/USDT:USDT", "base": "1000BONK", "coin": "BONK", "quote": "USDT", "swap": True, "linear": True, "active": True},
     ]), encoding="utf-8")
-    monkeypatch.setattr(bitget, "__file__", str(tmp_path / "bitget_best_1m.py"))
+    monkeypatch.setattr(bitget, "__file__", str(tmp_path / "backend/market/bitget_best_1m.py"))
     monkeypatch.setattr(bitget, "_BITGET_USDT_MAP", {})
     monkeypatch.setattr(bitget, "_BITGET_USDT_MAP_SIG", None)
 
@@ -616,7 +616,7 @@ def test_bitget_cat_markets_resolve_distinctly_from_legacy_mapping(monkeypatch, 
             "active": True,
         },
     ]), encoding="utf-8")
-    monkeypatch.setattr(bitget, "__file__", str(tmp_path / "bitget_best_1m.py"))
+    monkeypatch.setattr(bitget, "__file__", str(tmp_path / "backend/market/bitget_best_1m.py"))
     monkeypatch.setattr(bitget, "_BITGET_USDT_MAP", {})
     monkeypatch.setattr(bitget, "_BITGET_USDT_MAP_SIG", None)
 
@@ -628,7 +628,7 @@ def test_bitget_cat_markets_resolve_distinctly_from_legacy_mapping(monkeypatch, 
 
 def test_market_data_config_migrates_legacy_cat_to_prefixed_market(monkeypatch, tmp_path) -> None:
     """Version-one CAT selections keep referring to Simon's Cat after disambiguation."""
-    import market_data
+    from backend.market import market_data
 
     config_path = tmp_path / "config.json"
     config_path.write_text(json.dumps({
@@ -1192,7 +1192,7 @@ def test_bitget_session_is_reused_within_worker_thread(monkeypatch) -> None:
 def test_bitget_coin_options_request_usdt_swaps_only(monkeypatch) -> None:
     """Bitget coin options pass the required USDT quote filter to CoinData."""
 
-    import market_data
+    from backend.market import market_data
 
     captured: dict = {}
 
@@ -1216,7 +1216,7 @@ def test_bitget_coin_options_request_usdt_swaps_only(monkeypatch) -> None:
 def test_bitget_coin_options_fallback_excludes_non_usdt_or_inactive_markets(monkeypatch, tmp_path) -> None:
     """The mapping fallback accepts only active linear USDT swaps."""
 
-    import market_data
+    from backend.market import market_data
 
     mapping_path = tmp_path / "data" / "coindata" / "bitget" / "mapping.json"
     mapping_path.parent.mkdir(parents=True)
@@ -1239,7 +1239,7 @@ def test_bitget_coin_options_fallback_excludes_non_usdt_or_inactive_markets(monk
 
             raise RuntimeError("cache unavailable")
 
-    monkeypatch.setattr(market_data, "__file__", str(tmp_path / "market_data.py"))
+    monkeypatch.setattr(market_data, "__file__", str(tmp_path / "backend/market/market_data.py"))
     monkeypatch.setattr(market_data, "CoinData", FailingCoinData)
     monkeypatch.setattr(market_data, "_filter_live_market_data_coin_options", lambda _exchange, coins: coins)
 
@@ -1249,7 +1249,7 @@ def test_bitget_coin_options_fallback_excludes_non_usdt_or_inactive_markets(monk
 def test_hyperliquid_coin_options_fallback_normalizes_hip3_aliases(monkeypatch, tmp_path) -> None:
     """Legacy mapping rows without coin preserve canonical HIP-3 names."""
 
-    import market_data
+    from backend.market import market_data
 
     mapping_path = tmp_path / "data" / "coindata" / "hyperliquid" / "mapping.json"
     mapping_path.parent.mkdir(parents=True)
@@ -1273,7 +1273,7 @@ def test_hyperliquid_coin_options_fallback_normalizes_hip3_aliases(monkeypatch, 
 
             raise RuntimeError("cache unavailable")
 
-    monkeypatch.setattr(market_data, "__file__", str(tmp_path / "market_data.py"))
+    monkeypatch.setattr(market_data, "__file__", str(tmp_path / "backend/market/market_data.py"))
     monkeypatch.setattr(market_data, "CoinData", FailingCoinData)
     monkeypatch.setattr(
         market_data,
@@ -1298,7 +1298,7 @@ def test_bitget_heatmap_overview_reads_source_index() -> None:
 def test_bitget_minute_presence_uses_source_index(monkeypatch, tmp_path) -> None:
     """Bitget minute heatmaps retain source-index provenance."""
 
-    import market_data
+    from backend.market import market_data
 
     calls: list[dict] = []
     indexed = {"20240401": {"00": {0: "api", 1: "api"}}}

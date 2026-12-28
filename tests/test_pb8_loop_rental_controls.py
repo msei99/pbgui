@@ -6,9 +6,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from pb8_loop_rental_controls import change_budget, extend_rental, reconcile_extension, rental_snapshot
-from vast_deadline import effective_intent
-from vast_provider import VastError
+from backend.loops.pb8_loop_rental_controls import change_budget, extend_rental, reconcile_extension, rental_snapshot
+from backend.vast.vast_deadline import effective_intent
+from backend.vast.vast_provider import VastError
 from tests.test_pb8_loop_optimizer import record
 from tests.test_vast_deadline import rental
 
@@ -238,7 +238,7 @@ def test_billing_endpoint_checks_owner_before_provider_access(bound, monkeypatch
     monkeypatch.setattr(api, '_controller', SimpleNamespace(store=store))
     monkeypatch.setattr(api, '_owner', lambda session: row['owner'])
     monkeypatch.setattr('vast_queue.CloudQueue', lambda: queue)
-    monkeypatch.setattr('vast_billing.instance_charges', billing)
+    monkeypatch.setattr('backend.vast.vast_billing.instance_charges', billing)
     response = asyncio.run(api.loop_rental_charges(row['id'], session=None))
     assert json.loads(response.body) == dict(worker_id=worker_id, billing=dict(amount_usd=.1, reported_at=950, error=None))
     monkeypatch.setattr(api, '_owner', lambda session: 'b'*32)
@@ -267,7 +267,7 @@ def test_rental_status_and_charges_do_not_hydrate_loop_history(bound, monkeypatc
     monkeypatch.setattr(api, '_controller', SimpleNamespace(store=store))
     monkeypatch.setattr(api, '_owner', lambda session: row['owner'])
     monkeypatch.setattr('vast_queue.CloudQueue', lambda: queue)
-    monkeypatch.setattr('vast_billing.instance_charges', lambda *args: None)
+    monkeypatch.setattr('backend.vast.vast_billing.instance_charges', lambda *args: None)
     response = asyncio.run(api.loop_rental(row['id'], session=None))
     assert json.loads(response.body) == {'rental': expected}
     response = asyncio.run(api.loop_rental_charges(row['id'], session=None))

@@ -6,8 +6,8 @@ import pytest
 from fastapi import HTTPException
 
 from api import backtest_v9 as bt, optimize_v9
-from pb9_optimizer_origin import cloud_preferences, restore_backtest_origin
-from scenario_windows import VALIDATION_PLAN_FILENAME, preview_windows
+from backend.pb9.pb9_optimizer_origin import cloud_preferences, restore_backtest_origin
+from backend.optimize.scenario_windows import VALIDATION_PLAN_FILENAME, preview_windows
 from tests.test_backtest_v9_api import native, operation
 from tests.test_pb9_backtest_presets import preset_result
 
@@ -287,7 +287,7 @@ def test_archived_standalone_result_can_still_be_refined(preset_result, monkeypa
 
 def test_backtest_preferences_exclude_launch_paths_and_secrets():
     """Only the explicit execution/stopping/origin allowlist crosses Backtest storage."""
-    from pb9_gui_preferences import backtest_preferences
+    from backend.pb9.pb9_gui_preferences import backtest_preferences
     prefs = backtest_preferences({'pbgui': {'execution': 'vast', 'token': 'secret',
         'optimize_runtime': {'checkpoint_path': '/unrelated/path', 'mode': 'checkpoint_resume',
             'source': '/private/source', 'convergence_config': {'convergence_enabled': True}},

@@ -13,14 +13,14 @@ def test_single_job_authorization_accepts_long_finite_windows(hours):
     value = dict(id='a' * 32, job_id='b' * 32, hours=hours, budget=10,
                  convergence=convergence, settings={}, credential_generation=0)
     from unittest.mock import patch
-    with patch('optimize_convergence.validate_config', return_value=convergence):
+    with patch('backend.optimize.optimize_convergence.validate_config', return_value=convergence):
         assert vast_queue.validated_job_authorization(value)['hours'] == hours
 
 
 @pytest.mark.parametrize('hours', [float('inf'), float('nan'), -1, .1, '120', True])
 def test_single_job_authorization_rejects_unsafe_hours(hours):
     """Removing the ceiling keeps finite numeric consent and the minimum duration."""
-    from vast_provider import VastError
+    from backend.vast.vast_provider import VastError
     from vast_queue import validated_job_authorization
     value = dict(id='a' * 32, job_id='b' * 32, hours=hours, budget=10,
                  convergence={}, settings={}, credential_generation=0)
@@ -31,7 +31,7 @@ def test_single_job_authorization_rejects_unsafe_hours(hours):
 @pytest.mark.parametrize('feature_supported', [False, True])
 def test_maximum_deadline_requires_verified_image_capability(monkeypatch, feature_supported):
     """Old images retain their ceiling; verified new images use the budget boundary."""
-    from vast_deadline import maximum_deadline
+    from backend.vast.vast_deadline import maximum_deadline
     monkeypatch.setattr('vast_worker_capabilities.supports', lambda *args: feature_supported)
     intent = dict(accepted_at=1000, deadline=2000, budget_usd=10, bundle_bytes=0,
                   image='candidate', multi_day_guard=True, offer=dict(download_gb_usd=0, upload_gb_usd=0, price_hour_usd=.01))
@@ -44,7 +44,7 @@ def test_persisted_multi_day_intent_requires_verified_image(monkeypatch, feature
     """A source-only worker update must not authorize long rentals on the old image."""
     from vast_jobs import IMAGE, REVISION
     from vast_job_runner import validate_intent
-    from vast_provider import VastError
+    from backend.vast.vast_provider import VastError
     monkeypatch.setattr('vast_worker_capabilities.supports', lambda *args: feature_supported)
     identifier = 'a' * 32
     intent = dict(id=identifier, image=IMAGE, pb8_revision=REVISION, multi_day_guard=True,
@@ -66,7 +66,7 @@ def test_candidate_worker_protocol_offline(tmp_path):
     source = Path(__file__).resolve().parents[1] / 'setup/vast_gpu_benchmark'
     from vast_worker_profiles import PB9
     from vast_worker_capabilities import supports
-    receipt = json.loads((source / 'pb9_worker_release_ec674b9.json').read_text())
+    receipt = json.loads((source / 'pb9_worker_release_6cbb043.json').read_text())
     assert receipt['published'] and receipt['anonymous_manifest_verified']
     assert PB9.image.endswith('@' + receipt['digest']) and supports(PB9.image, 'multi_day')
     worker = tmp_path / 'cloud_worker.py'

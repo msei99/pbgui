@@ -22,12 +22,12 @@ from starlette.datastructures import Headers, URL
 from starlette.websockets import WebSocketState
 
 from api import api_keys, auth, dashboards
-import market_data
+from backend.market import market_data
 import pbgui_purefunc
 from secure_files import harden_sensitive_paths
 from setup.installer import core
 from setup.installer import web
-import task_queue
+from backend.services import task_queue
 
 
 @pytest.fixture(autouse=True)
@@ -1108,7 +1108,7 @@ def test_task_updates_are_serialized_across_processes(tmp_path: Path, monkeypatc
 import sys
 import time
 from pathlib import Path
-import task_queue
+from backend.services import task_queue
 
 tasks_root = Path(sys.argv[1])
 field = sys.argv[2]

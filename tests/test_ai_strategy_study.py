@@ -10,7 +10,7 @@ from fastapi import HTTPException
 from ai_capabilities import AICapabilityService
 from ai_job_followups import subscription
 import ai_pb9_backtests as variants
-import ai_strategy_metrics as metrics
+from backend.ai import ai_strategy_metrics as metrics
 import ai_strategy_study as study
 
 PARAM = 'bot.long.strategy.trailing_martingale.entry.'
@@ -304,3 +304,121 @@ def test_only_active_strategy_fields_are_advertised():
     source['bot']['long']['strategy']['ema_anchor'] = {'entry': {'span': 17}}
     source['bot']['short'] = dict(source['bot']['long'], enabled=False)
     assert study.advisor.parameters(source, study._active) == {PARAM + 'threshold_base': .02}
+
+
+@pytest.mark.parametrize('outcome', ['adaptive', 'interpolate', 'stopped', 'changed'])
+def test_one_approval_for_target_exchange_and_rounds(tmp_path, monkeypatch, outcome):
+    """An exchange switch starts with one unchanged PB9 baseline inside the total budget."""
+    from api import backtest_v9 as bt
+    from api.optimize_v9 import engine
+
+    owner, chat = 'a' * 32, 'b' * 32
+    resource = 'pbgui://backtest/v9/' + 'c' * 32
+    field = 'bot.global.strategy.ema_anchor.offset_base'
+    source = {'bot': {'portfolio': {'strategy_kind': 'ema_anchor'}, 'long': {'enabled': True},
+                      'short': {'enabled': False}, 'global': {'strategy': {'ema_anchor': {'offset_base': .02}},
+                      'risk': {'max_positions': 2}}},
+              'backtest': {'start_date': '2025-01-16', 'end_date': '2026-12-25',
+                           'exchanges': ['bybit', 'hyperliquid'] if outcome == 'interpolate' else ['bybit']}}
+    original = copy.deepcopy(source)
+    jobs, statuses = {}, {}
+    monkeypatch.setattr(bt, 'PBGDIR', tmp_path)
+    monkeypatch.setattr(bt, '_result', lambda path: tmp_path)
+    monkeypatch.setattr(bt, '_native', lambda config, cancel: (config, {'commit': 'fixture'}))
+    monkeypatch.setattr(bt, '_runtime', lambda cancel: ({'commit': 'fixture'}, {}))
+    monkeypatch.setattr(bt, '_queue_settings', lambda: {'autostart': True})
+    monkeypatch.setattr(variants, '_source', lambda *a: (resource, {'config_name': '4a8', 'path': 'sample'}, source))
+    monkeypatch.setattr(engine.native, 'exchanges', lambda: {'backtest': ['bybit', 'hyperliquid']})
+    monkeypatch.setattr(bt, '_job_status', lambda job: (statuses[job], None))
+    monkeypatch.setattr(bt, '_read', lambda path: jobs[path.stem])
+
+    def evidence(directory, version):
+        """The previous Bybit metrics may never serve as the Hyperliquid baseline."""
+        assert version == 'v9' and directory != tmp_path
+        return dict(REF, final=1234 if '_00' in directory.parts[-4] else 1099)
+
+    def enqueue(body, cancel):
+        """Use synthetic PB9 receipts and result directories, never real jobs."""
+        uid = str(uuid4())
+        jobs[uid] = dict(body, filename=uid, commit='fixture', config_snapshot=body['config'])
+        statuses[uid] = 'complete'
+        folder = bt._root('results') / body['name'] / uid / 'hyperliquid' / 'run'
+        folder.mkdir(parents=True)
+        (folder / 'analysis.json').touch()
+        return {'filename': uid}
+
+    monkeypatch.setattr(bt, '_enqueue', enqueue)
+    monkeypatch.setattr(study, 'metrics', evidence)
+
+    async def scenario():
+        """Approve once, restore the watcher, then advance the baseline and two rounds."""
+        root = tmp_path / 'review'
+        service = AICapabilityService(root)
+        args = dict(version='v9', resource=resource, exchange='Hyperliquid', max_backtests=5,
+                    variants=[dict(path=field, value=.01), dict(path=field, value=.03)])
+        token = study.advisor.chat_model.set('claude-fixture' if outcome == 'adaptive' else None)
+        try:
+            for change in ({'exchange': 'unknown'}, {'exchange': None}, {'max_backtests': 2},
+                           {'max_backtests': 21}, {'version': 'v8'}):
+                with pytest.raises(HTTPException):
+                    study.prepare(service, {**args, **change})
+            created = await service.dispatch(owner, chat, 'propose_pb9_strategy_study', args)
+            preview = created['preview']
+            assert preview['exchanges'] == ['hyperliquid'] and preview['target_reference']
+            assert preview['total_jobs'] == 5 and preview['max_backtests'] == 4
+            assert not jobs and source == original
+            key = created['proposal_id']
+            proposal = service.proposals[key]
+            receipt = await service.approve(owner, key, proposal.payload_digest, chat)
+            assert receipt == await service.approve(owner, key, proposal.payload_digest, chat)
+            assert len(jobs) == receipt['queued_count'] == 1 and receipt['max_backtests'] == 5
+            watch = subscription(key, receipt)
+            baseline = watch['ids'][0]
+            assert jobs[baseline]['config']['bot'] == source['bot']
+            statuses[baseline] = 'running'
+            assert study.advance(service, proposal, chat, watch) is None and len(jobs) == 1
+        finally:
+            study.advisor.chat_model.reset(token)
+            await service.shutdown()
+        service = AICapabilityService(root)
+        try:
+            proposal = await service._owned_proposal(owner, key)
+            statuses[baseline] = 'stopped' if outcome == 'stopped' else 'complete'
+            if outcome == 'changed':
+                jobs[baseline]['config_snapshot']['backtest']['exchanges'] = ['bybit']
+            message = study.advance(service, proposal, chat, watch)
+            if outcome in ('stopped', 'changed'):
+                assert len(jobs) == 1 and ('stopped' if outcome == 'stopped' else 'failed') in message
+                return
+            assert message is None and len(jobs) == 3
+            request = study.advance(service, proposal, chat, watch)
+            if outcome == 'adaptive':
+                assert request['evidence']['reference']['final'] == 1234
+                assert request['evidence']['count'] == 2
+                assert request['evidence']['baseline'] == {field: .02}
+                answer = dict(rationale='Check nearby offsets', variants=[
+                    dict(changes=[dict(path=field, value=v)]) for v in (.015, .025)])
+                assert study.advance(service, proposal, chat, watch, (2, answer)) is None
+            assert len(jobs) == 5 and 'complete' in study.advance(service, proposal, chat, watch)
+            assert 'complete' in study.advance(service, proposal, chat, watch) and len(jobs) == 5
+            assert len({row['operation_id'] for row in jobs.values()}) == 5
+            for row in jobs.values():
+                assert row['config']['backtest']['exchanges'] == ['hyperliquid']
+                assert row['config']['bot']['global']['risk'] == original['bot']['global']['risk']
+            report = study.report(service, proposal)
+            assert report['total_jobs'] == 5 and report['submitted_references'] == 1
+            assert report['reference']['final'] == 1234 and len(report['ranking']) == 4
+            assert not report['saved'] and source == original
+        finally:
+            await service.shutdown()
+
+    asyncio.run(scenario())
+
+
+def test_study_only_offers_inherited_fields_in_use():
+    """Do not let Claude vary shared values shadowed on every active side."""
+    policy = {'strategy': {'ema_anchor': {'offset_base': .01, 'base_qty_fraction': .1}}}
+    source = {'bot': {'global': policy, 'short': {'enabled': False},
+                      'long': {'strategy': {'ema_anchor': {'offset_base': .015}}}}}
+    assert study.advisor.parameters(source, study._active) == {
+        'bot.global.strategy.ema_anchor.base_qty_fraction': .1, 'bot.long.strategy.ema_anchor.offset_base': .015}

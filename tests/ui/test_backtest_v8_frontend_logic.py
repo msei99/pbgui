@@ -1245,8 +1245,15 @@ def test_ai_backtest_compare_selects_exact_results_and_opens_existing_chart() ->
           assert.deepEqual(compared, selected);
           assert.deepEqual(compareEl.scrolled, {{block:'start'}});
           assert.match(toastMessage, /opened Results Compare for 2 backtests/);
-          selected = ['path-a'];
+          selected = [];
           compared = [];
+          const outcome = await openAIBacktestCompare({{
+            target: {{version:'v8'}},
+            payload: {{mode:'add', selectors:[{{config_name:'grid',result_name:'a'}}]}}
+          }});
+          assert.equal(outcome, 'selected');
+          assert.deepEqual(selected, ['path-a']);
+          assert.deepEqual(compared, []);
           await openAIBacktestCompare({{
             target: {{version:'v8'}},
             payload: {{mode:'add', selectors:[
@@ -1370,6 +1377,14 @@ def test_ai_queue_batch_waits_for_exact_jobs_then_opens_results_compare() -> Non
           assert.equal(normalizeAIQueueCompareRequest({{...batch,filenames:['job-1','job-1']}}),null);
           results.push({{path:'candidate/job-2/combined/c',config_name:'candidate_holdout'}});
           assert.equal(storeAIQueueCompareRequest(batch),true);
+          maybeOpenAIQueueCompare();
+          await new Promise(resolve => setImmediate(resolve));
+          assert.deepEqual(compared,['candidate/job-1/combined/b','candidate/job-2/combined/c']);
+          const rerun={{...batch,kind:'result_rerun',source_resource}};
+          assert.equal(normalizeAIQueueCompareRequest({{...rerun,filenames:['job-1']}}),null);
+          assert.equal(storeAIQueueCompareRequest(rerun),true);
+          assert.equal(aiQueueCompareRequest.source_resource,undefined);
+          compared=[];
           maybeOpenAIQueueCompare();
           await new Promise(resolve => setImmediate(resolve));
           assert.deepEqual(compared,['candidate/job-1/combined/b','candidate/job-2/combined/c']);

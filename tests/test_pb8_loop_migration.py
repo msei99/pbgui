@@ -9,7 +9,7 @@ import pytest
 from fastapi import HTTPException
 
 import pb8_config
-import pb8_loop_backend
+from backend.loops import pb8_loop_backend
 
 
 def legacy_bundle():
@@ -113,7 +113,7 @@ def test_vast_old_worker_is_rejected_before_runtime_probes_or_launch(tmp_path, m
     """A migrated schema cannot be queued against the known immutable old worker."""
     from api import optimize_v8 as opt
     import vast_jobs
-    from pb8_loop_store import LoopStore
+    from backend.loops.pb8_loop_store import LoopStore
 
     snapshot = legacy_bundle()
     snapshot['config']['config_version'] = 'v8.6.0'

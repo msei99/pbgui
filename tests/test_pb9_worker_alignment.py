@@ -11,7 +11,7 @@ import yaml
 
 import passivbot_runtime
 import vast_pb9
-from vast_provider import VastError
+from backend.vast.vast_provider import VastError
 from vast_worker_profiles import WorkerProfile
 
 COMMIT = 'a' * 40
@@ -73,19 +73,19 @@ def test_matching_runtime_retains_normal_native_validation(admission):
     assert vast_pb9.validate(config)[0]['path'] == 'optimize.scoring.0.metric'
 
 
-def test_bybit_catalog_fix_can_prepare_hype_with_official_worker(admission, monkeypatch):
-    """The reviewed local patch may plan data but cannot change the execution revision."""
+def test_matching_release_can_prepare_hype_with_official_worker(admission, monkeypatch):
+    """The release pin must match the local source, exported plan and worker."""
     import pb9_config
     identity, config, native, _calls = admission
-    identity['commit'] = BYBIT_FIX
-    profile = WorkerProfile('pb9', OFFICIAL_BASE, IMAGE, 'v9.0.0')
+    identity['commit'] = passivbot_runtime.pb9_release_commit()
+    profile = WorkerProfile('pb9', identity['commit'], IMAGE, 'v9.0.0')
     monkeypatch.setattr(vast_pb9, 'worker_profile', lambda _runtime: profile)
     monkeypatch.setattr(vast_pb9, '_launch_options', lambda _source: {'mode': 'fresh'})
     native.options = lambda: ()
     native.stop_flag = lambda: None
     data = {'backtest': {}, 'live': {'approved_coins': {'long': ['HYPE'], 'short': []}},
             'warmup_minutes': 60}
-    plan_source = {'commit': BYBIT_FIX, 'config_schema': 'v9.0.0'}
+    plan_source = {'commit': identity['commit'], 'config_schema': 'v9.0.0'}
     monkeypatch.setattr(pb9_config, 'get_pb9_optimize_cloud_plan', lambda *_a, **_kw:
                         {'source': plan_source, 'data_plans': [data]})
     assert vast_pb9.validate(config) == []
@@ -94,7 +94,7 @@ def test_bybit_catalog_fix_can_prepare_hype_with_official_worker(admission, monk
     assert projection['live']['approved_coins']['long'] == ['HYPE']
     assert not vast_pb9.snapshot_errors(snapshot, worker.revision)
     assert vast_pb9.snapshot_errors(snapshot, BYBIT_FIX)
-    plan_source['commit'] = BYBIT_FIX[:-1] + '0'
+    plan_source['commit'] = BYBIT_FIX
     with pytest.raises(VastError, match='matching version'):
         vast_pb9.prepare(config, 256, 4, False)
 
@@ -102,10 +102,13 @@ def test_bybit_catalog_fix_can_prepare_hype_with_official_worker(admission, monk
 @pytest.mark.parametrize('local,worker,schema', [
     (BYBIT_FIX[:-1] + '0', OFFICIAL_BASE, 'v9.0.0'),
     (BYBIT_FIX, COMMIT, 'v9.0.0'),
+    (BYBIT_FIX, OFFICIAL_BASE, 'v9.0.0'),
+    (BYBIT_FIX, passivbot_runtime.pb9_release_commit(), 'v9.0.0'),
+    (OFFICIAL_BASE, OFFICIAL_BASE, 'v9.1.0'),
     (BYBIT_FIX, OFFICIAL_BASE, 'v9.1.0'),
     (OFFICIAL_BASE, BYBIT_FIX, 'v9.0.0'),
 ])
-def test_catalog_exception_is_specific_and_directional(admission, monkeypatch, local, worker, schema):
+def test_worker_rejects_catalog_patch_and_source_or_schema_mismatches(admission, monkeypatch, local, worker, schema):
     """Other commits, workers and schemas still fail before native preparation."""
     identity, config, _native, calls = admission
     identity.update(commit=local, config_schema=schema)
@@ -215,7 +218,7 @@ def test_unverified_source_blocks_preview_without_loading_bot_code(admission, mo
 @pytest.mark.parametrize('filename', ['master-update-pb8.yml', 'vps-update-pb8.yml'])
 def test_default_update_selects_release_pin_but_explicit_branch_preserves_choice(product, branch, override, expected, filename):
     """Advancing official v9 HEAD cannot silently change a default release-matched installation."""
-    variables = yaml.safe_load(Path(filename).read_text())[0]['vars']
+    variables = yaml.safe_load(Path("playbooks", filename).read_text())[0]['vars']
     env = Environment(undefined=StrictUndefined)
     pin = passivbot_runtime.release_commit(product)
     env.globals['lookup'] = lambda _kind, _path: pin
@@ -271,7 +274,7 @@ def test_published_worker_and_installers_share_the_same_reviewed_source():
     from vast_image_layers import IMAGE_LAYERS
     from vast_calibration import calibration_worker_available
     root = Path(__file__).resolve().parents[1]
-    receipt = json.loads((root/'setup/vast_gpu_benchmark/pb9_worker_release_ec674b9.json').read_text())
+    receipt = json.loads((root/'setup/vast_gpu_benchmark/pb9_worker_release_6cbb043.json').read_text())
     contract = json.loads((root/'setup/vast_gpu_benchmark/pb9_worker_contract.json').read_text())
     profile = worker_profile('pb9')
     assert profile.revision == receipt['source'] == contract['commit'] == passivbot_runtime.pb9_release_commit()

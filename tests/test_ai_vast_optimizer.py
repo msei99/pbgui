@@ -8,7 +8,7 @@ import pytest
 from ai_capabilities import AICapabilityError, AICapabilityService
 import ai_vast_optimizer as capability
 from api.vast import RentalPreferences
-from vast_credentials import VastCredentialStore
+from backend.vast.vast_credentials import VastCredentialStore
 from vast_jobs import JobStore, native_job_config
 from vast_queue import CloudQueue
 
@@ -552,7 +552,7 @@ def test_local_tools_require_explicit_local_target(cloud):
 
 def test_preparation_operation_replay_keeps_one_input_and_checks_identity(tmp_path):
     """Recovery reuses the original frozen job, including its use_adg choice."""
-    from vast_provider import VastError
+    from backend.vast.vast_provider import VastError
     store = JobStore(tmp_path / 'vast')
     first = store.create_preparation('hype', 20_000_000, 21, False, operation_id='a' * 32)
     assert store.create_preparation('hype', 20_000_000, 21, False, operation_id='a' * 32) == first
@@ -566,7 +566,7 @@ def test_twenty_million_iterations_pass_real_cloud_validation_without_local_gpu(
     from api.vast import PrepareJobRequest
     from vast_config_validation import validate_cloud_config
     from vast_direction_fixtures import direction_config
-    from vast_provider import VastError
+    from backend.vast.vast_provider import VastError
     source = direction_config()
     source['optimize']['iters'] = 20_000_000
     assert PrepareJobRequest(config_name='hype', iterations=20_000_000).iterations == 20_000_000
@@ -681,5 +681,266 @@ def test_invalid_job_rental_limits_do_not_create_consent(cloud, key, value):
             assert not service.proposals and not calls and queue.read() == before
         finally:
             await service.shutdown()
+
+    asyncio.run(scenario())
+
+
+@pytest.fixture
+def rotating(cloud, monkeypatch, tmp_path):
+    """Use native project stores with no external runtime, credentials, rental or market reads."""
+    from api import backtest_v9 as bt
+    from api.optimize_v9 import engine
+    from vast_jobs import write_json
+    service, queue, current, calls = cloud
+    monkeypatch.setattr(bt, '_runtime', lambda *_: ({'commit': 'test-commit'}, {}))
+    monkeypatch.setattr(bt, '_queue_settings', lambda: {'autostart': True})
+    monkeypatch.setattr(bt, '_root', lambda kind: tmp_path / kind)
+    monkeypatch.setattr(bt, '_pbgui_data_path', lambda: str(tmp_path / 'ohlcv'))
+    monkeypatch.setattr(bt, '_native', lambda config, cancel: (copy.deepcopy(config), {'commit': 'test-commit'}))
+    monkeypatch.setattr(bt, '_save_source', lambda path, config, cancel: bt._write(path, config))
+    monkeypatch.setattr(engine, '_pareto_file_config', lambda directory, record: copy.deepcopy(record['config']))
+    monkeypatch.setattr(engine, 'PBGDIR', str(tmp_path))
+    previous = queue.store.prepare
+
+    def prepare(name, source, digest, *args, identifier):
+        """Bind each synthetic import to the exact reviewed native fold."""
+        write_json(queue.store.directory(identifier) / 'intent.json', {'source_config_sha256': digest})
+        return previous(name, source, digest, *args, identifier=identifier)
+
+    monkeypatch.setattr(queue.store, 'prepare', prepare)
+    current['source']['backtest'].update(exchanges=['bybit', 'hyperliquid'], start_date='2024-01-01', end_date='2024-12-31')
+    current['source']['backtest'].pop('reducer', None)
+    return cloud
+
+
+async def _rotation(service, **kwargs):
+    """Request a five-way, five-hour-per-job review through the provider interface."""
+    args = dict(version='v9', name='hype', holdout_folds=5, hours=5, total_budget=10.03,
+                stop_when_no_improvement=True)
+    args.update(kwargs)
+    created = await service.dispatch('a'*32, 'b'*32, 'propose_vast_optimizer_run', args)
+    return service.proposals[created['proposal_id']]
+
+
+@pytest.mark.parametrize('cloud', ['v9'], indirect=True)
+def test_rotating_approval_and_comparison(rotating, tmp_path):
+    """Exercise a full approval through five independent jobs, restart and local exchange checks."""
+    from datetime import date, timedelta
+    import ai_pb9_holdouts as experiment
+    import ai_job_followups as followups
+    from api import backtest_v9 as bt
+    from vast_jobs import write_json
+    service, queue, current, calls = rotating
+    prior = copy.deepcopy(current['source'])
+
+    async def scenario():
+        """No live provider or PB9 is contacted by any phase."""
+        proposal = await _rotation(service)
+        assert not calls and not queue.store.list()
+        assert proposal.preview['total_budget'] == 10 and proposal.preview['max_local_backtests'] == 30
+        result = await service.approve(proposal.owner, proposal.id, proposal.payload_digest, proposal.conversation_id)
+        ids = result['job_ids']
+        assert len(set(ids)) == 5 and current['source'] == prior
+        assert queue.read()['gpu_preferences']['budget'] == 5
+        assert [c[0] for c in calls][:5] == ['prepare'] * 5
+        assert len([c for c in calls if c[0] == 'rent']) == 2
+        assert all(queue.store.read(key)['approved_start']['budget'] == 2 for key in ids)
+        assert all(queue.store.read(key)['approved_start']['hours'] == 5 for key in ids)
+        assert capability.execute(service, proposal) == result
+        assert len([c for c in calls if c[0] == 'prepare']) == 5
+        watch = followups.subscription(proposal.id, result)
+        assert watch and followups.valid(proposal.id, watch)
+        assert not followups.valid(proposal.id, dict(watch, ids=ids[::-1]))
+        assert experiment.advance(service, proposal, proposal.conversation_id, watch) is None
+        held = set()
+        for i, identifier in enumerate(ids):
+            config = calls[i][1]
+            training = config['backtest']['scenarios']
+            holdout = config['pbgui']['scenario_template']['holdout_scenarios']
+            assert len(training) == 8 and len(holdout) == 2
+            assert {tuple(h['exchanges']) for h in holdout} == {('bybit',), ('hyperliquid',)}
+            first, last = (date.fromisoformat(holdout[0][k]) for k in ('start_date', 'end_date'))
+            days = {first + timedelta(days=n) for n in range((last-first).days+1)}
+            assert not held & days
+            held.update(days)
+            assert all(t['end_date'] < first.isoformat() or t['start_date'] > last.isoformat() for t in training)
+            directory = tmp_path / 'results-v9' / ('run_' + identifier)
+            (directory / 'pareto').mkdir(parents=True)
+            write_json(directory / '.pbgui_vast.json', {'job_id': identifier,
+                       'source_config_sha256': proposal.config['fold_digests'][i]})
+            labels = [s['label'] for s in training]
+            for n in range(5):
+                metrics = {k: {'scenarios': dict.fromkeys(labels, value)} for k, value in (
+                    (experiment.CAGR, .2 + n), (experiment.DD, .18), (experiment.RECOVERY, 20), (experiment.COMPLETE, 1))}
+                write_json(directory / 'pareto' / f'p{n}.json', dict(config=config,
+                           metrics=dict(constraint_violation=int(n == 4), liquidated=False),
+                           suite_metrics=dict(scenario_labels=labels, metrics=metrics)))
+            queue.store.update(identifier, status='completed', result_path=str(directory), result_partial=False)
+        assert len(held) == 366
+        for batch in range(5):
+            assert experiment.advance(service, proposal, proposal.conversation_id, watch) is None
+            assert len(bt._queue()) == (batch + 1) * 6
+        jobs = bt._queue()
+        assert len(jobs) == 30
+        for job in jobs:
+            config = bt._read(bt._job_path(job['filename']))['config_snapshot']['backtest']
+            assert 'scenarios' not in config and len(config['exchanges']) == 1
+            assert config['offline'] and config['ohlcv_source_dir'] == str(tmp_path / 'ohlcv')
+            period = proposal.config['periods'][int(job['name'].split('_')[-3])-1]
+            assert all(config[k] == v for k, v in period.items())
+            root = Path(config['base_dir']) / 'exchange' / 'result'
+            bt._write(root / 'analysis.json', {experiment.CAGR: .7, experiment.DD: .25,
+                       experiment.RECOVERY: 39, experiment.COMPLETE: 1})
+            bt._write(bt._job_path(job['filename'], '.state.json'), {'returncode': 0})
+        restored = AICapabilityService(tmp_path / 'ai')
+        loaded = await restored._owned_proposal(proposal.owner, proposal.id)
+        message = experiment.advance(restored, loaded, proposal.conversation_id, watch)
+        assert 'get_pb9_holdout_experiment' in message
+        assert len(bt._queue()) == 30
+        with pytest.raises(AICapabilityError):
+            await restored.dispatch(proposal.owner, 'e'*32, 'get_pb9_holdout_experiment', {'proposal_id': proposal.id})
+        report = await restored.dispatch(proposal.owner, proposal.conversation_id, 'get_pb9_holdout_experiment',
+                                         {'proposal_id': proposal.id})
+        assert report['status'] == 'complete' and len(report['ranked']) == 15
+        assert [r['candidate'] for r in report['folds'][0]['winners']] == ['p3', 'p2', 'p1']
+        assert report['ranked'][0]['min_cagr'] == .7 and report['ranked'][0]['max_recovery_days'] == 39
+        assert 'config' not in report['folds'][0]['winners'][0]
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize('cloud', ['v9'], indirect=True)
+def test_rotation_guards(rotating):
+    """Reject unsafe budgets, changed baselines and malformed rotation requests without preparation."""
+    service, queue, current, calls = rotating
+
+    async def scenario():
+        """Reject ambiguous or unsafe settings before charging."""
+        for params in [dict(holdout_folds=x) for x in (1, True, 11, 2.5)] + [
+                dict(total_budget=.49), dict(total_budget=True), dict(budget=3),
+                dict(existing_job_id='c'*32)]:
+            with pytest.raises(AICapabilityError):
+                await _rotation(service, **params)
+        proposal = await _rotation(service)
+        current['generation'] += 1
+        with pytest.raises(AICapabilityError, match='changed'):
+            await service.approve(proposal.owner, proposal.id, proposal.payload_digest, proposal.conversation_id)
+        assert not calls and not queue.store.list()
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize('cloud', ['v9'], indirect=True)
+def test_rotation_interrupted_submission(rotating, monkeypatch):
+    """A partial dispatch names the uncertain job and does not continue or create a new watch."""
+    import ai_job_followups
+    from backend.vast import vast_single_job
+    from backend.vast.vast_provider import VastError
+    service, queue, _, calls = rotating
+    submit = vast_single_job.submit_authorized
+    attempts = []
+
+    def interrupt(queue, scope):
+        """Simulate losing the response after a second durable acceptance."""
+        attempts.append(scope['job_id'])
+        response = submit(queue, scope)
+        if len(attempts) == 2:
+            raise VastError('Lost response', 503)
+        return response
+
+    async def scenario():
+        """Replaying the parent approval cannot launch any remaining fold."""
+        monkeypatch.setattr(vast_single_job, 'submit_authorized', interrupt)
+        proposal = await _rotation(service)
+        args = (proposal.owner, proposal.id, proposal.payload_digest, proposal.conversation_id)
+        result = await service.approve(*args)
+        assert result['job_ids'] == attempts[:1] and result['unconfirmed_job_id'] == attempts[1]
+        assert ai_job_followups.subscription(proposal.id, result) is None
+        assert (await service.approve(*args))['unconfirmed_job_id'] == attempts[1]
+        assert len(attempts) == 2 and len([x for x in calls if x[0] == 'rent']) == 2
+        assert len([r for r in queue.store.list() if r.get('approved_start')]) == 2
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize('cloud', ['v9'], indirect=True)
+def test_rotation_freeze_fails_before_spending(rotating, monkeypatch):
+    """Failure while freezing later input must not leave any accepted starts."""
+    from backend.vast.vast_provider import VastError
+    service, queue, _, calls = rotating
+    prepare = queue.store.prepare
+
+    def fail(*args, **kwargs):
+        """Reject the third bundle."""
+        if len(calls) == 2:
+            raise VastError('Incomplete market data', 422)
+        return prepare(*args, **kwargs)
+
+    async def scenario():
+        """Prepare two unpaid snapshots but accept no cloud job."""
+        monkeypatch.setattr(queue.store, 'prepare', fail)
+        proposal = await _rotation(service)
+        with pytest.raises(AICapabilityError, match='Incomplete'):
+            await service.approve(proposal.owner, proposal.id, proposal.payload_digest, proposal.conversation_id)
+        assert not any(r.get('approved_start') for r in queue.store.list())
+        assert not queue.waiting() and all(c[0] == 'prepare' for c in calls)
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize('cloud', ['v9'], indirect=True)
+def test_rotation_stops_without_final_results(rotating, monkeypatch):
+    """Failed, partial and foreign imports are never ranked or submitted locally."""
+    import ai_job_followups
+    import ai_pb9_holdouts as experiment
+    from api import backtest_v9 as bt
+    service, queue, _, _ = rotating
+    monkeypatch.setattr(bt, '_enqueue', lambda *_: pytest.fail('Unexpected local job'))
+
+    async def scenario():
+        """Notify the owner with explicit coverage even if no fold is usable."""
+        proposal = await _rotation(service)
+        result = await service.approve(proposal.owner, proposal.id, proposal.payload_digest, proposal.conversation_id)
+        watch = ai_job_followups.subscription(proposal.id, result)
+        for identifier in result['job_ids']:
+            queue.store.update(identifier, status='failed')
+        queue.store.update(result['job_ids'][0], status='completed', result_partial=True)
+        queue.store.update(result['job_ids'][1], rental_authorization_id='f'*32)
+        assert 'incomplete' in experiment.advance(service, proposal, proposal.conversation_id, watch)
+        summary = experiment.report(service, proposal)
+        assert not summary['ranked']
+        assert [row['status'] for row in summary['folds']] == ['missing_result', 'unverified'] + ['stopped'] * 3
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize('cloud', ['v9'], indirect=True)
+def test_rotation_resume_after_approval_before_watch(rotating, tmp_path):
+    """Startup restores the original monitor if the approval response never reached the chat."""
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+    import ai_job_followups as jobs
+    service, _, _, calls = rotating
+
+    async def scenario():
+        """A completed payment journal is evidence, never a reason to submit again."""
+        proposal = await _rotation(service)
+        result = await service.approve(proposal.owner, proposal.id, proposal.payload_digest, proposal.conversation_id)
+        count = len(calls)
+        path = service._owner_path(service.proposal_root, proposal.owner, proposal.id)
+        record = service._read_private_json(path, service.proposal_root)
+        record.update(status='executing', result=None)
+        service._write_private_json(path, record)
+        resumed = AICapabilityService(tmp_path / 'ai')
+        resumed._recover_journals()
+        restored = await resumed._owned_proposal(proposal.owner, proposal.id)
+        assert restored.status == 'executed' and restored.result == result
+        chat = SimpleNamespace(capabilities=resumed, conversation_root=tmp_path / 'chats', conversations={},
+                               watch_jobs=AsyncMock())
+        await jobs.restore(chat)
+        await jobs.restore(chat)
+        chat.watch_jobs.assert_awaited_once()
+        assert chat.watch_jobs.await_args.args[-1]['ids'] == result['job_ids']
+        assert len(calls) == count
 
     asyncio.run(scenario())

@@ -15,8 +15,8 @@ from fastapi.testclient import TestClient
 
 from api import loop_optimizer_v8 as api_loop
 from api.auth import require_auth
-from pb8_loop_controller import LoopController
-from pb8_loop_store import LoopStore, apply_run_limit
+from backend.loops.pb8_loop_controller import LoopController
+from backend.loops.pb8_loop_store import LoopStore, apply_run_limit
 from tests.test_pb8_loop_optimizer import valid_gpu_config
 
 OWNER = 'a' * 32
@@ -147,7 +147,7 @@ def queue(client,name='Named'):
 def test_save_old_snapshot_migrates_before_queue_and_preserves_history(workflow, monkeypatch, source_kind):
     """Raw digest checks precede automatic migration; saved/queued copies use the new schema."""
     import pb8_config
-    from pb8_loop_backend import migrate_loop_bundle
+    from backend.loops.pb8_loop_backend import migrate_loop_bundle
     client, controller, source, session, _ = workflow
     source['config']['config_version'] = 'v8.4.0'
     source['config']['coin_overrides'] = {'BTC': {'override_config_path': 'BTC.json'}}
@@ -336,7 +336,7 @@ def test_delete_is_owned_and_excludes_a_controller_transition(workflow):
 
 def test_delete_refuses_unfinished_child_and_symlink(workflow,tmp_path):
     """An unfinished owned backend or redirected controller file prevents removal."""
-    from pb8_loop_store import LoopDeletionConflict
+    from backend.loops.pb8_loop_store import LoopDeletionConflict
     client,controller,_,_,_=workflow
     save(client);loop_id=queue(client).json()['id']
     controller.store.update(OWNER,loop_id,lambda row:row.update(status='failed',cleanup_done=True,jobs=[{'backend':{'id':'native'},'status':'running'}]))
@@ -355,7 +355,7 @@ def test_delete_refuses_unfinished_child_and_symlink(workflow,tmp_path):
 def test_native_optimizer_log_target_checks_real_job_ownership(workflow,monkeypatch,tmp_path,execution):
     """Log handoff resolves a real native identity, not the model's operation or job name."""
     from api import optimize_v8
-    from pb8_loop_backend import LoopBackend
+    from backend.loops.pb8_loop_backend import LoopBackend
     import vast_jobs
     client,controller,_,session,_=workflow
     save(client);loop_id=queue(client).json()['id'];operation='1'*32
@@ -413,7 +413,7 @@ def test_waiting_vast_run_rechecks_current_rental_limits(workflow,monkeypatch,tm
     source['config']=valid_gpu_config()
     from api.vast import RentalPreferences
     import vast_queue
-    import vast_credentials
+    from backend.vast import vast_credentials
     rental=RentalPreferences(hours=14,max_rentals=3).model_dump()
     monkeypatch.setattr(vast_queue,'CloudQueue',lambda:SimpleNamespace(root=tmp_path,read=lambda:{'gpu_preferences':rental}))
     monkeypatch.setattr(vast_credentials,'VastCredentialStore',lambda root:SimpleNamespace(metadata=lambda:{'configured':True}))
@@ -514,7 +514,7 @@ def test_definition_options_do_not_require_original_config(workflow,monkeypatch,
     from api import optimize_v8
     from fastapi import HTTPException
     import vast_queue
-    import vast_credentials
+    from backend.vast import vast_credentials
     monkeypatch.setattr(optimize_v8,'list_configs',lambda *args,**kwargs:{'configs':[]})
     def unavailable(*args,**kwargs):
         """Model a removed original without any filesystem access."""
@@ -540,14 +540,14 @@ def test_validation_errors_do_not_echo_unknown_secret_values(workflow):
 
 def test_gpu_snapshot_preflight_uses_captured_overrides_and_cleans_temp(tmp_path,monkeypatch):
     """GPU preflight validates the saved bundle rather than deleted/changed source files."""
-    from pb8_loop_backend import LoopBackend
+    from backend.loops.pb8_loop_backend import LoopBackend
     from api import optimize_v8
     import pb8_config
-    import scenario_windows
+    from backend.optimize import scenario_windows
     from pathlib import Path
     snapshot=bundle();snapshot['config']=valid_gpu_config()
     original=copy.deepcopy(snapshot);recorded=[];values=dict(settings(),execution='gpu')
-    monkeypatch.setattr('pb8_loop_backend.migrate_loop_bundle',lambda value:copy.deepcopy(value))
+    monkeypatch.setattr('backend.loops.pb8_loop_backend.migrate_loop_bundle',lambda value:copy.deepcopy(value))
     backend=LoopBackend(tmp_path,LoopStore(tmp_path/'loops'))
     monkeypatch.setattr(optimize_v8,'_config_file',lambda name:tmp_path/'deleted-source.json')
     monkeypatch.setattr(optimize_v8,'pb8_runtime_status',lambda:{'ready':True})
@@ -606,7 +606,7 @@ vm.runInContext(body,context);
                                                              (1, 20, False, None)])
 def test_continue_from_best_or_exact_previous_round_keeps_provenance(workflow, monkeypatch, selected_round, extra, evaluated, hours):
     """Continue starts a separate bounded run with winner parameters and optimizer settings."""
-    from pb8_loop_store import evaluate
+    from backend.loops.pb8_loop_store import evaluate
     client, controller, source, session, _ = workflow
     save(client); original = queue(client).json(); loop_id = original['id']
     rubric = [{'goal': 'gain', 'metrics': ['gain'], 'target': None, 'direction': 'max'}]
@@ -712,7 +712,7 @@ def test_retry_holdout_rejects_missing_proof_or_exhausted_allowance(workflow, ex
 def test_user_evaluation_log_target_is_native_and_owner_scoped(workflow,monkeypatch,tmp_path,kind,execution):
     """Observer logs resolve their native Backtest file without joining decision jobs."""
     from api import backtest_v8
-    from pb8_loop_backend import LoopBackend
+    from backend.loops.pb8_loop_backend import LoopBackend
     client,controller,_,session,_=workflow
     save(client);loop_id=queue(client).json()['id'];operation='8'*32
     native_id='8'*32 if execution=='vast' else '88888888-8888-8888-8888-888888888888'
@@ -722,7 +722,7 @@ def test_user_evaluation_log_target_is_native_and_owner_scoped(workflow,monkeypa
     controller.store.update(OWNER,loop_id,lambda row:row.update(observer_jobs=[job]))
     controller.backend.native_target=LoopBackend(tmp_path,controller.store).native_target
     import vast_jobs
-    from vast_provider import VastError
+    from backend.vast.vast_provider import VastError
     from api import optimize_v8
     def forbidden(*args,**kwargs):
         """Target resolution must never inspect processes, snapshots or logs."""

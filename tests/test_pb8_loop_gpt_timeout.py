@@ -8,10 +8,10 @@ from unittest.mock import AsyncMock
 import pytest
 
 import ai_chat
-import pb8_loop_ai
+from backend.loops import pb8_loop_ai
 from ai_chat import CodexRuntime
-from pb8_loop_evidence import LoopAIPause
-from pb8_loop_ai import LoopAI, LoopAIRequestFailed, LoopAIRetryScheduled
+from backend.loops.pb8_loop_evidence import LoopAIPause
+from backend.loops.pb8_loop_ai import LoopAI, LoopAIRequestFailed, LoopAIRetryScheduled
 from tests.test_pb8_loop_optimizer import OWNER, record
 
 
@@ -44,7 +44,7 @@ def native_ai(store, tmp_path, monkeypatch, feed=None, setup_timeout=False):
     monkeypatch.setattr(ai_chat, 'CodexRuntime', runtime_factory)
     monkeypatch.setattr(ai_chat, '_CHAT_TIMEOUT_SECONDS', .04)
     monkeypatch.setattr(ai_chat, '_CODEX_HIGH_EFFORT_TIMEOUT_SECONDS', .12)
-    monkeypatch.setattr('ai_research.IDLE_TIMEOUT', .04)
+    monkeypatch.setattr('backend.ai.ai_research.IDLE_TIMEOUT', .04)
     service = SimpleNamespace(_profile_runtime=lambda *_args: SimpleNamespace(root=tmp_path / 'codex'))
 
     class NativeAI(LoopAI):

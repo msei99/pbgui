@@ -255,7 +255,7 @@ def test_gridvis_mode_c_matches_pb7_fills_csv():
 
     # Import Strategy Explorer helpers (keep import local to test)
     from navi import v7_strategy_explorer as gv
-    from strategy_explorer_types import ExchangeParams, BotParams
+    from backend.optimize.strategy_explorer_types import ExchangeParams, BotParams
 
     pbr = gv._get_passivbot_rust(gv._pb7_src_dir())
 

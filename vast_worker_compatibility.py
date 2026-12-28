@@ -2,7 +2,7 @@
 
 import copy
 
-from vast_scenarios import flatten_overrides
+from backend.vast.vast_scenarios import flatten_overrides
 
 SERVICE = 'Vast'
 HSL_BUDGET_SCALING_REVISIONS = frozenset({

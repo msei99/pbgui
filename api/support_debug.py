@@ -15,10 +15,10 @@ from pydantic import ValidationError, StrictInt
 from api.auth import SessionToken, require_auth
 from api.page_templates import render_page_urls, script_json
 from ai_chat import AIChatError, get_ai_chat_service, owner_key
-from support_issue_ai import IssueDraftRequest, draft_for_request
+from backend.support.support_issue_ai import IssueDraftRequest, draft_for_request
 from logging_helpers import human_log as _log
 from pbgui_purefunc import PBGDIR, pb7dir, pb8dir
-from support_debug import collect, text
+from backend.support.support_debug import collect, text
 from support_debug_crypto import MAX_REPORT_BYTES, encrypt_report
 
 SERVICE = 'SupportDebug'
@@ -191,7 +191,7 @@ async def _support_body(request, model, maximum=MAX_REPORT_BYTES):
 @router.post('/diagnose')
 async def diagnose_support(request: Request, session: SessionToken = Depends(require_auth)):
     """Investigate consented evidence without running tests, changing files or publishing."""
-    from support_diagnosis import DiagnosisRequest, diagnose
+    from backend.support.support_diagnosis import DiagnosisRequest, diagnose
     body=await _support_body(request,DiagnosisRequest)
     try:
         async def operation(chat,owner,value):
@@ -232,7 +232,7 @@ class GitHubPublishRequest(BaseModel):
 
 def _github_error(exc):
     """Log safe operation failures without tokens, binary assets or upstream response bodies."""
-    from support_github import GitHubSupportError
+    from backend.support.support_github import GitHubSupportError
     if isinstance(exc,HTTPException):
         return exc
     _log(SERVICE,f'GitHub support operation failed: {type(exc).__name__}',level='WARNING')
@@ -243,7 +243,7 @@ def _github_error(exc):
 @router.get('/github')
 async def github_status(session: SessionToken = Depends(require_auth)):
     """Return connection metadata only; GitHub credentials are never revealable."""
-    from support_github import get_support_github_service
+    from backend.support.support_github import get_support_github_service
     try:
         return JSONResponse(await get_support_github_service().status(owner_key(session.user_id)),headers={'Cache-Control':'no-store'})
     except Exception as exc:
@@ -253,7 +253,7 @@ async def github_status(session: SessionToken = Depends(require_auth)):
 @router.post('/github/connect')
 async def github_connect(request: Request, session: SessionToken = Depends(require_auth)):
     """Verify and save an owner-scoped GitHub connection read-only."""
-    from support_github import get_support_github_service
+    from backend.support.support_github import get_support_github_service
     body=await _support_body(request,GitHubConnectRequest,2048)
     owner=owner_key(session.user_id)
     if 'support-github-publish:'+owner in get_ai_chat_service().active_tasks:
@@ -268,7 +268,7 @@ async def github_connect(request: Request, session: SessionToken = Depends(requi
 @router.post('/github/check-permissions')
 async def github_check_permissions(session: SessionToken = Depends(require_auth)):
     """Check the authenticated owner's saved token without creating remote support artifacts."""
-    from support_github import get_support_github_service
+    from backend.support.support_github import get_support_github_service
     try:
         result=await get_support_github_service().check_permissions(owner_key(session.user_id))
         return JSONResponse(result,headers={'Cache-Control':'no-store'})
@@ -279,7 +279,7 @@ async def github_check_permissions(session: SessionToken = Depends(require_auth)
 @router.delete('/github')
 async def github_disconnect(session: SessionToken = Depends(require_auth)):
     """Forget local credentials without deleting published issues, assets or receipts."""
-    from support_github import get_support_github_service
+    from backend.support.support_github import get_support_github_service
     owner=owner_key(session.user_id)
     if 'support-github-publish:'+owner in get_ai_chat_service().active_tasks:
         raise HTTPException(409,'Wait for your current publication to finish.')
@@ -294,7 +294,7 @@ async def github_disconnect(session: SessionToken = Depends(require_auth)):
 @router.post('/github/review')
 async def github_review(request: Request, session: SessionToken = Depends(require_auth)):
     """Prepare/encrypt everything before the user's final publish approval; no external writes."""
-    from support_github import get_support_github_service
+    from backend.support.support_github import get_support_github_service
     body=await _support_body(request,GitHubReviewRequest)
     try:
         result=await get_support_github_service().prepare(owner_key(session.user_id),body.title,body.body,body.report,body.public_images)
@@ -308,7 +308,7 @@ async def github_review(request: Request, session: SessionToken = Depends(requir
 @router.get('/github/reviews/{review_id}')
 async def github_review_status(review_id: str, session: SessionToken = Depends(require_auth)):
     """Restore an owner-bound public review/receipt after browser reload or an interrupted call."""
-    from support_github import get_support_github_service,safe_status
+    from backend.support.support_github import get_support_github_service,safe_status
     import asyncio
     try:
         row=await asyncio.to_thread(get_support_github_service().store.review,owner_key(session.user_id),review_id)
@@ -324,7 +324,7 @@ async def github_review_status(review_id: str, session: SessionToken = Depends(r
 @router.delete('/github/reviews/{review_id}')
 async def github_discard_review(review_id: str, session: SessionToken = Depends(require_auth)):
     """Discard only a non-published local review; no remote deletion is performed."""
-    from support_github import get_support_github_service
+    from backend.support.support_github import get_support_github_service
     import asyncio
     try:
         await asyncio.to_thread(get_support_github_service().store.discard,owner_key(session.user_id),review_id)
@@ -336,7 +336,7 @@ async def github_discard_review(review_id: str, session: SessionToken = Depends(
 @router.get('/github/reviews/{review_id}/images/{index}')
 async def github_review_image(review_id: str, index: int, session: SessionToken = Depends(require_auth)):
     """Preview exactly the selected public image from the immutable owner-bound review."""
-    from support_github import get_support_github_service
+    from backend.support.support_github import get_support_github_service
     import asyncio
     import base64
     try:
@@ -357,7 +357,7 @@ async def github_review_image(review_id: str, index: int, session: SessionToken 
 @router.post('/github/publish')
 async def github_publish(request: Request, session: SessionToken = Depends(require_auth)):
     """Explicit final approval publishes exactly the stored review, surviving browser disconnect."""
-    from support_github import publish_owned
+    from backend.support.support_github import publish_owned
     body=await _support_body(request,GitHubPublishRequest,2048)
     try:
         result=await publish_owned(get_ai_chat_service(),owner_key(session.user_id),body.review_id)

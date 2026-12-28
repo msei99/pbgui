@@ -62,7 +62,7 @@ from pb9_config import (
     PB9ConfigError,
     load_pb9_template,
 )
-from pb9_runtime import inspect_pb9_runtime
+from backend.pb9.pb9_runtime import inspect_pb9_runtime
 import pbgui_purefunc
 from pbgui_purefunc import PBGDIR
 from secure_files import atomic_write_private_text, ensure_private_directory_tree
@@ -209,7 +209,7 @@ def _read_lock():
 
 def _filter_preferences(raw: dict) -> dict:
     """Keep Run and Backtest filter validation identical."""
-    from pb9_gui_preferences import filter_preferences
+    from backend.pb9.pb9_gui_preferences import filter_preferences
     try:
         return filter_preferences(raw)
     except ValueError as exc:

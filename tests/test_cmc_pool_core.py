@@ -10,7 +10,7 @@ import stat
 
 import pytest
 
-from cmc_pool import CmcPoolClient, CmcPoolExhaustedError, estimate_endpoint_credits
+from backend.market.cmc_pool import CmcPoolClient, CmcPoolExhaustedError, estimate_endpoint_credits
 from credential_store import CredentialStore
 from master.cluster_state import ensure_local_identity
 

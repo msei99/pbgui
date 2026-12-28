@@ -8,8 +8,8 @@ from pathlib import Path
 import pytest
 
 from ai_chat import AIChatError, AIChatService, CodexRuntime
-from ai_jev import JEV_MODEL
-from ai_chat_images import ChatImageStore
+from backend.ai.ai_jev import JEV_MODEL
+from backend.ai.ai_chat_images import ChatImageStore
 from api.ai import TurnCreateRequest
 
 PNG = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX1kAAAAASUVORK5CYII=')
@@ -75,7 +75,7 @@ def test_invalid_images_are_rejected_before_storage(tmp_path, image):
 
 def test_image_bounds_symlinks_and_api_schema(tmp_path, monkeypatch):
     """Batch/byte limits and identifier checks protect both API and disk boundaries."""
-    import ai_chat_images
+    from backend.ai import ai_chat_images
     from pydantic import ValidationError
 
     store = ChatImageStore(tmp_path / 'images')

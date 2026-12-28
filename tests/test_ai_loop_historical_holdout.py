@@ -7,10 +7,10 @@ from types import SimpleNamespace
 import pytest
 
 from api import optimize_v8 as opt
-from pb8_loop_archive import select_sources
-from pb8_loop_backend import LoopBackend
-from pb8_loop_controller import LoopController
-from pb8_loop_evidence import LoopAIPause, select_findings
+from backend.loops.pb8_loop_archive import select_sources
+from backend.loops.pb8_loop_backend import LoopBackend
+from backend.loops.pb8_loop_controller import LoopController
+from backend.loops.pb8_loop_evidence import LoopAIPause, select_findings
 from tests.test_ai_loop_windows import run_record
 from tests.test_pb8_loop_optimizer import config, RULE
 
@@ -135,11 +135,11 @@ def test_pre_fix_protected_state_requires_fresh_run(historical_sources):
 
 def test_bootstrap_snapshot_cannot_page_unverified_original_sources(historical_sources, monkeypatch):
     """Filtering applies before both mandatory input and optional /history archives."""
-    monkeypatch.setattr('ai_loop_manual.installed_manual', lambda: {
+    monkeypatch.setattr('backend.ai.ai_loop_manual.installed_manual', lambda: {
         'source': 'offline_test_fixture', 'digest': 'test-manual', 'index': [],
         'documents': [], 'omitted': []})
-    from pb8_loop_ai_v2 import run_decision
-    from pb8_loop_evidence import EvidenceStore
+    from backend.loops.pb8_loop_ai_v2 import run_decision
+    from backend.loops.pb8_loop_evidence import EvidenceStore
     store, row, backend = historical_sources
     unsafe = backend._result_candidates(row, opt._list_results()[0], {
         'operation': 'saved_old', 'config': row['initial_config'], 'overrides': {}})
@@ -171,7 +171,7 @@ def test_bootstrap_snapshot_cannot_page_unverified_original_sources(historical_s
 
 def test_historical_dates_cannot_reintroduce_manually_unused_days(historical_sources):
     """Allowed history is limited to the reviewed Training union, including manual gaps."""
-    from ai_loop_windows import historical_training_windows, MARKER
+    from backend.ai.ai_loop_windows import historical_training_windows, MARKER
     store, row, _ = historical_sources
     binding = row['settings']['source']['loop_request']
     value = copy.deepcopy(binding['window_plan'])

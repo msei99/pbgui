@@ -597,9 +597,18 @@ the globally registered key was rejected by its SSH server.
 
 The candidate is now published as `ghcr.io/msei99/pbgui-pb8-worker:b9d6692-ema-span-alias-v1`, pinned at `sha256:3aa5c16b22a62983ec5dc46862c21c2d959856bf2362d4d9b39e3ded61f000cf`. See `worker_release_ema_span_alias_b9d6692.json` for anonymous manifest verification, exact layer sizes, Rust fingerprint and offline reproduction. The base PB8 revision remains unchanged; only the Rust backtest EMA publication is corrected. Existing rentals retain their saved image. CUDA validation is pending the authorized resumed optimizer run.
 
-## PB9 official worker for v2.17.0
+## PB9 official worker for v2.18.1
 
-The recommended source and new rentals use `ec674b99519068a3f56a5be74a50f530c03c5801`.
+Recommended and new rentals use `6cbb0431aaf85965915a64a29658b7b9e4c400ae`.
+This includes the Bybit coin-age fix (#2561). No local overlays are applied.
+See `pb9_worker_release_6cbb043.json` for the manifest, input hashes and Rust identity.
+For this build, both Dockerfile stages used the image from
+`pb9_worker_release_ec674b9.json` as the runtime base. The offline checks
+cover both synthetic strategy replays and pipeline protocols without a physical GPU.
+
+## Historical PB9 official worker for v2.17.0
+
+The recommended source and new rentals used `ec674b99519068a3f56a5be74a50f530c03c5801`.
 The official source includes #2536. No overlays are applied. The worker uses
 pymoo 0.6.2. See `pb9_worker_release_ec674b9.json` for the public digest,
 input hashes, Rust stamp and native contract.

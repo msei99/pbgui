@@ -47,18 +47,21 @@ def _variant(source, change):
     path = change.get('path') if isinstance(change, dict) else None
     if (not isinstance(path, str) or len(path) > 180 or not _PARAMETER.fullmatch(path)
             or set(change) != {'path', 'value'}):
-        raise HTTPException(422, 'Specify one existing numeric PB9 strategy, risk or entry cooldown path and value')
+        raise HTTPException(422, 'Specify an existing PB9 strategy, risk or entry cooldown path and value')
     keys = path.split('.')
     old, value = _lookup(source, keys), change['value']
     gate = (path.endswith('.strategy.trailing_martingale.entry.ema_gate_mode')
             and isinstance(old, str) and value in ('initial', 'all', 'reentry', 'disabled'))
-    if (not gate and (not _number(old) or not _number(value))) or old == value:
-        raise HTTPException(422, f'{path} needs an existing numeric value and a different finite replacement')
+    toggle = path.endswith('.risk.unstuck.enabled') and type(old) is type(value) is bool
+    if not gate and not toggle and (not _number(old) or not _number(value)):
+        raise HTTPException(422, f'{path} requires an existing numeric field or boolean risk.unstuck.enabled')
+    if old == value:
+        raise HTTPException(422, f'{path} needs a different value')
     config = copy.deepcopy(source)
     _lookup(config, keys[:-1])[keys[-1]] = value
     detail = {'path': path, 'before': old, 'after': value}
     bounds = _lookup(source, ['optimize', 'bounds', *keys[1:]])
-    if not gate and isinstance(bounds, list) and len(bounds) >= 2 and all(map(_number, bounds[:2])):
+    if not (gate or toggle) and isinstance(bounds, list) and len(bounds) >= 2 and all(map(_number, bounds[:2])):
         detail['optimizer_bounds'] = bounds[:2]
         if not bounds[0] <= value <= bounds[1]:
             detail['warning'] = 'Outside optimizer bounds. Backtest only. Search bounds remain unchanged.'
@@ -85,20 +88,57 @@ def _same_bot(source, executed):
 
 def _source(service, args):
     """Resolve a listed standalone result and preserve its executed policy."""
-    from api import backtest_v9 as bt
     resource = service._resource_uri(args['resource'], 'backtest', 'v9')
     item = service._resolve_listed_resource('backtest', 'v9', resource)
+    return resource, item, _checked_source(item)
+
+
+def _checked_source(item):
+    """Only replay standalone authored inputs that match the actual result."""
+    from api import backtest_v9 as bt
     directory = bt._result(item.get('path'))
     source = copy.deepcopy(bt._result_source(directory))
     source.pop('pbgui', None)
     executed = bt._result_config_view(bt._read(bt._safe(directory, 'config.json')))
-    settings = source['backtest']
+    settings = source.get('backtest')
+    if not isinstance(settings, dict) or not isinstance(executed.get('backtest'), dict):
+        raise HTTPException(422, 'PB9 result has no matching backtest settings')
     if (settings.get('suite_enabled') or executed['backtest'].get('suite_enabled')
             or source.get('coin_overrides') != executed.get('coin_overrides') or not _same_bot(source, executed)
             or any(settings.get(key) != executed['backtest'].get(key)
                    for key in ('start_date', 'end_date', 'exchanges', 'starting_balance'))):
         raise HTTPException(422, 'Choose a single PB9 result whose authored settings match its executed config')
-    return resource, item, source
+    return source
+
+
+def prepare_drafts(service, owner, args):
+    """Validate every source before publishing any private, temporary editor link."""
+    from api import backtest_v9 as bt
+    resources = args.get('resources')
+    if (set(args) != {'version', 'resources', 'changes'} or args['version'] != 'v9'
+            or not isinstance(resources, list) or not 1 <= len(resources) <= MAX_VARIANTS
+            or not all(isinstance(item, str) for item in resources) or len(set(resources)) != len(resources)):
+        raise HTTPException(422, 'Choose 1–12 distinct PB9 result resources')
+    prepared, summaries = [], []
+    cancel = bt.PB9CancelSignal()
+    for resource in resources:
+        uri, item, source = _source(service, {'resource': resource})
+        config, detail = _variant(source, {'changes': args['changes']})
+        try:
+            bt._native(copy.deepcopy(config), cancel)
+        except bt.PB9ConfigError as exc:
+            raise HTTPException(422, f'PB9 draft failed validation ({exc.error_codes[0]})') from exc
+        settings = config['backtest']
+        name = bt._name(item['config_name'])
+        summaries.append({'resource': uri, **detail, **{key: settings.get(key)
+                          for key in ('start_date', 'end_date', 'exchanges')}})
+        prepared.append((config, name, ', '.join(settings['exchanges'])))
+    links = [{'draft_id': bt.store_draft(('ai', owner), config), 'name': name[:96] + '_draft_' + uri[-8:],
+              'exchanges': markets, 'resource': uri}
+             for (config, name, markets), uri in zip(prepared, resources, strict=True)]
+    return {'status': 'drafts_ready', 'drafts': summaries, 'expires_in_seconds': 600,
+            'ui_action': {'type': 'chat.backtest_drafts', 'target': {'page_key': 'v9_backtest'},
+                          'payload': {'drafts': links}}}
 
 
 def prepare(service, args):
@@ -131,7 +171,75 @@ def prepare(service, args):
     return {'version': 'v9', 'source': source, 'resource': resource, 'variants': variants}, preview
 
 
-def _pareto_jobs(payload):
+def describe_exchange_batch(payload, preview):
+    """Bind a separate exchange to each standalone job and show the approved dates."""
+    payload['per_exchange'] = preview['per_exchange'] = True
+    periods = set()
+    for item, row in zip(payload['candidates'], preview['candidates'], strict=True):
+        period, = item['validation_periods']
+        _dates(period)
+        row.update(start_date=period['start_date'], end_date=period['end_date'])
+        periods.add((row['start_date'], row['end_date']))
+    summary = preview['changes'][0]['after']
+    summary.update(per_exchange=True, suite_enabled=False)
+    if len(periods) == 1:
+        start, end = periods.pop()
+        preview.update(start_date=start, end_date=end)
+        summary.update(start_date=start, end_date=end)
+    summary['sources'] = [f"{item['name']} ({item['start_date']} to {item['end_date']})"
+                          for item in preview['candidates']]
+
+
+def prepare_reruns(service, args):
+    """Freeze completed PB9 results for one approved result-by-exchange batch."""
+    from ai_capabilities import _MAX_PARETO_BACKTEST_JOBS
+    from api import backtest_v9 as bt
+    if (set(args) - {'version', 'resource', 'resources', 'start_date', 'end_date', 'exchanges'}
+            or ('resource' in args) == ('resources' in args)
+            or ('start_date' in args) != ('end_date' in args)):
+        raise HTTPException(422, 'Choose resource or resources, exchanges and optionally both dates')
+    resources = args.get('resources', [args.get('resource')])
+    exchanges = args.get('exchanges')
+    if (not isinstance(exchanges, list) or not 1 <= len(exchanges) <= 5
+            or any(not isinstance(value, str) or not value.strip() for value in exchanges)):
+        raise HTTPException(422, 'Select between 1 and 5 backtest exchanges')
+    exchanges = [value.strip().lower() for value in exchanges]
+    if not isinstance(resources, list) or not 1 <= len(resources) * len(exchanges) <= _MAX_PARETO_BACKTEST_JOBS:
+        raise HTTPException(422, 'Select results and exchanges for 1 to 1000 jobs')
+    resources = [service._resource_uri(value, 'backtest', 'v9') for value in resources]
+    if len(set(resources)) != len(resources) or len(set(exchanges)) != len(exchanges):
+        raise HTTPException(422, 'Duplicate PB9 result or exchange')
+    allowed = service._optimizer_api('v9').native.exchanges()['backtest']
+    if any(exchange not in allowed for exchange in exchanges):
+        raise HTTPException(422, 'Unsupported PB9 backtest exchange')
+    # Resolve all opaque IDs from one bounded, current native result listing.
+    listed = {service._virtual_uri('backtest', 'v9', str(row['path'])): row
+              for row in service._native_backtest_results(limit=0)['results'] if row.get('path')}
+    if not all(resource in listed for resource in resources):
+        raise HTTPException(422, 'One or more PB9 results are no longer available')
+    candidates = []
+    for resource in resources:
+        item = listed[resource]
+        source = _checked_source(item)
+        dates = args if 'start_date' in args else source['backtest']
+        period = {'label': 'rerun', 'start_date': dates.get('start_date'), 'end_date': dates.get('end_date')}
+        candidates.append({'resource': resource, 'name': bt._name(item.get('config_name')),
+                           'config': source, 'validation_periods': [period]})
+    jobs = len(candidates) * len(exchanges)
+    payload = {'version': 'v9', 'kind': 'result_rerun', 'candidates': candidates,
+               'exchanges': exchanges, 'validation_mode': 'rerun'}
+    preview = {'version': 'v9', 'kind': 'result_rerun', 'action': 'queue_backtests', 'name': 'PB9_reruns',
+               'candidates': [{'resource': item['resource'], 'name': item['name']} for item in candidates],
+               'exchanges': exchanges, 'validation_mode': 'rerun', 'job_count': jobs, 'changed_count': jobs,
+               'may_start_immediately': bool(bt._queue_settings().get('autostart')), 'compare_after_completion': jobs >= 2,
+               'changes': [{'path': 'backtests', 'kind': 'added', 'after': {
+                   'results': len(candidates), 'exchanges': exchanges, 'jobs': jobs, 'strategy_parameters': 'Unchanged'}}]}
+    describe_exchange_batch(payload, preview)
+    validate_batch(payload, jobs)
+    return payload, preview
+
+
+def _batch_jobs(payload):
     """Expand the reviewed PB9 snapshots identically for validation and local enqueue."""
     from ai_capabilities import _standalone_validation_config
     mode = payload['validation_mode']
@@ -147,24 +255,31 @@ def _pareto_jobs(payload):
                 yield f'{prefix}_{exchange}', config, {'candidate': item['name'], 'exchange': exchange}
         for number, period in enumerate(item.get('validation_periods', []), 1):
             label = re.sub(r'[^A-Za-z0-9_.-]+', '_', period['label']).strip('._-')[:32] or 'validation'
-            name = f'{prefix}_{number}_{label}'
-            config = _standalone_validation_config(item['config'], period, name)
-            yield name, config, {'candidate': item['name'], 'validation': label}
+            targets = payload['exchanges'] if payload.get('per_exchange') else [None]
+            for exchange in targets:
+                name = f'{prefix}_{number}_{label}' + (f'_{exchange}' if exchange else '')
+                config = _standalone_validation_config(item['config'], period, name)
+                detail = {'candidate': item['name'], 'validation': label}
+                if exchange:
+                    config['backtest']['exchanges'] = [exchange]
+                    detail.update(exchange=exchange, resource=item['resource'])
+                detail['exchanges'] = list(config['backtest'].get('exchanges') or [])
+                yield name, config, detail
 
 
-def validate_pareto(payload, expected):
+def validate_batch(payload, expected):
     """Fail before approval if any selected native backtest cannot be prepared."""
     from api import backtest_v9 as bt
     cancel = bt.PB9CancelSignal()
     count = 0
-    for count, (name, config, _) in enumerate(_pareto_jobs(payload), 1):
+    for count, (name, config, _) in enumerate(_batch_jobs(payload), 1):
         bt._name(name)
         try:
             bt._native(config, cancel)
         except bt.PB9ConfigError as exc:
-            raise HTTPException(422, f'PB9 Pareto job {count} failed validation ({exc.error_codes[0]})') from exc
+            raise HTTPException(422, f'PB9 backtest job {count} failed validation ({exc.error_codes[0]})') from exc
     if not count or count != expected:
-        raise HTTPException(422, 'PB9 Pareto job count changed during validation')
+        raise HTTPException(422, 'PB9 backtest job count changed during validation')
 
 
 def execute(proposal):
@@ -173,13 +288,13 @@ def execute(proposal):
     payload = proposal.config
     queued = []
     cancel = bt.PB9CancelSignal()
-    if payload.get('kind') == 'pareto':
-        for index, (name, config, detail) in enumerate(_pareto_jobs(payload), 1):
+    if payload.get('kind') in ('pareto', 'result_rerun'):
+        for index, (name, config, detail) in enumerate(_batch_jobs(payload), 1):
             response = bt._enqueue({'name': name, 'config': config,
-                                    'operation_id': f'ai_{proposal.id}_pareto_{index}'}, cancel)
+                                    'operation_id': f'ai_{proposal.id}_{payload["kind"]}_{index}'}, cancel)
             queued.append({'filename': response['filename'], **detail})
         return {'proposal_id': proposal.id, 'status': 'executed', 'action': 'queue_backtests',
-                'version': 'v9', 'kind': 'pareto', 'queued': queued,
+                'version': 'v9', 'kind': payload['kind'], 'queued': queued,
                 'queued_count': len(queued), 'compare_after_completion': len(queued) >= 2}
     if payload.get('kind') == 'training_baseline':
         response = bt._enqueue({'name': f'ai_train_{proposal.id[:12]}', 'config': payload['source'],

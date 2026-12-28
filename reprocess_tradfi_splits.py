@@ -40,8 +40,8 @@ from hyperliquid_best_1m import (
     fetch_tiingo_split_factors,
     resolve_tradfi_symbol,
 )
-from hyperliquid_api import normalize_hyperliquid_coin
-from market_data import normalize_market_data_coin_dir, get_exchange_raw_root_dir
+from backend.market.hyperliquid_api import normalize_hyperliquid_coin
+from backend.market.market_data import normalize_market_data_coin_dir, get_exchange_raw_root_dir
 
 
 def _get_iex_tradfi_coins() -> list[tuple[str, str]]:

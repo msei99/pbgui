@@ -9,7 +9,7 @@ from starlette.responses import Response
 import vast_queue
 from secure_files import ensure_private_directory
 from vast_jobs import JobStore, IMAGE, REVISION, SUPPORTED_RENTAL_IMAGE_REVISIONS, digest, native_job_config, write_json
-from vast_provider import VastError
+from backend.vast.vast_provider import VastError
 from vast_queue import CloudQueue, preflight_gpu_snapshots, worker_step
 from vast_direction_fixtures import direction_config
 from vast_integrity_fixtures import freeze_test_proof
@@ -276,7 +276,7 @@ def test_unsupported_current_features_are_blocked_in_saved_inputs(queue, key, va
 def test_generated_calibrations_keep_disabled_short_valid(preset):
     """Generated inputs, rather than templates, receive the direction contract."""
     from vast_calibration import canonical_calibration_config, preset_calibration_config
-    from vast_direction_validation import validate_gpu_directions
+    from backend.vast.vast_direction_validation import validate_gpu_directions
     template = direction_config()
     template['optimize']['gpu'] = {}
     metadata = {

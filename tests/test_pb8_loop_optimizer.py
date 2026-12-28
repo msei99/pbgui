@@ -13,12 +13,12 @@ import pytest
 from fastapi import HTTPException
 
 from api.loop_optimizer_v8 import LoopStart, LoopGoals
-from pb8_loop_ai import LoopAI, LoopAIResponseError, parse_object, validate_rubric
-from pb8_loop_backend import LoopBackend
-from pb8_loop_controller import LoopController
-from pb8_loop_store import LoopStore, authorize_native_job, evaluate, validate_change
+from backend.loops.pb8_loop_ai import LoopAI, LoopAIResponseError, parse_object, validate_rubric
+from backend.loops.pb8_loop_backend import LoopBackend
+from backend.loops.pb8_loop_controller import LoopController
+from backend.loops.pb8_loop_store import LoopStore, authorize_native_job, evaluate, validate_change
 from tests.loop_ai_transport import LoopAI
-from pb8_loop_evidence import LoopAIPause
+from backend.loops.pb8_loop_evidence import LoopAIPause
 
 OWNER = 'a' * 32
 RULE = [{'goal': 'gain', 'metrics': ['gain'], 'direction': 'max', 'target': 2, 'scale': 1, 'weight': 1}]
@@ -27,7 +27,7 @@ RULE = [{'goal': 'gain', 'metrics': ['gain'], 'direction': 'max', 'target': 2, '
 @pytest.mark.parametrize('execution', ['cpu', 'gpu', 'vast'])
 def test_completion_boundary_tolerance_is_private_to_gpu_optimizer(execution):
     """Avoid full-completion drift mismatches without changing saved or other limits."""
-    from pb8_loop_store import apply_run_limit
+    from backend.loops.pb8_loop_store import apply_run_limit
     original = config()
     limits = [
         {'metric': 'backtest_completion_ratio', 'penalize_if': 'less_than', 'value': 1.0},
@@ -74,7 +74,7 @@ def settings(**changes):
 @pytest.fixture
 def record(tmp_path, monkeypatch):
     """Keep all persistent evidence under a Pytest temporary directory."""
-    monkeypatch.setattr('ai_loop_manual.installed_manual', lambda: {
+    monkeypatch.setattr('backend.ai.ai_loop_manual.installed_manual', lambda: {
         'source': 'offline_test_fixture', 'digest': 'test-manual', 'index': [],
         'documents': [], 'omitted': []})
     store = LoopStore(tmp_path / 'data/loop_optimizer')
@@ -131,7 +131,7 @@ def _warm_start_observation(row, score, exposure=2):
 def test_optimizer_start_uses_qualified_selection_without_score_ranking(
         record, score, exact, comparable, complete, hard, expected):
     """Only qualified exact winners provide comparison references; legacy score has no authority."""
-    from pb8_loop_store import optimizer_start_candidate
+    from backend.loops.pb8_loop_store import optimizer_start_candidate
     _, row = record
     row['baseline'] = _warm_start_observation(row, 1, 1)
     row['best'] = _warm_start_observation(row, score)
@@ -187,7 +187,7 @@ def test_optimizer_preserves_explicit_bot_and_override_experiments(record, tmp_p
     before = copy.deepcopy((row, proposed, overrides))
     job = LoopController(tmp_path, store=store, backend=FakeBackend(), ai=FakeAI()).job(
         row, 'optimizer', proposed, overrides, 'Explicit bot experiment')
-    from pb8_loop_store import fresh_optimizer_config
+    from backend.loops.pb8_loop_store import fresh_optimizer_config
     expected_config = fresh_optimizer_config(proposed, job['config']['optimize']['seed'])
     expected_config['optimize']['pareto_max_size'] = job['optimizer_archive']['effective']
     assert job['config'] == expected_config
@@ -237,7 +237,7 @@ def test_warm_start_retains_winner_through_worse_rounds_and_restart(record, tmp_
     async def isolated_operation(function, *args):
         """Keep the controller test synchronous with isolated data and no native jobs."""
         return function(*args)
-    monkeypatch.setattr('pb8_loop_controller.owned_thread', isolated_operation)
+    monkeypatch.setattr('backend.loops.pb8_loop_controller.owned_thread', isolated_operation)
     def initialize(current):
         """Prepare a fixed baseline and enough experiment allowance."""
         current.update(rubric=RULE, baseline=_warm_start_observation(current, 1, 1))
@@ -465,7 +465,7 @@ def test_legacy_queue_without_round_ceiling_cannot_start(record, tmp_path):
     ({'results_consumed': False}, False), ({'result_count': 0}, False), ({'status': 'failed'}, False)])
 def test_ai_receives_clean_proxy_completion_only_with_collected_work(change, success):
     """Quota cancellation counts as success; user cancellation and missing results do not."""
-    from pb8_loop_store import optimizer_execution_evidence
+    from backend.loops.pb8_loop_store import optimizer_execution_evidence
     job = dict(status='cancelled', limit_reached='proxy', proxy_evaluations=106496,
                results_consumed=True, result_count=1, error=None)
     job.update(change)
@@ -513,7 +513,7 @@ def test_ai_exact_winner_is_authoritative_but_cannot_bypass_validation(record, t
     async def isolated(function, *args):
         """Run the fake backend and isolated store without external resources."""
         return function(*args)
-    monkeypatch.setattr('pb8_loop_controller.owned_thread', isolated)
+    monkeypatch.setattr('backend.loops.pb8_loop_controller.owned_thread', isolated)
     controller = LoopController(tmp_path, store=store, backend=FakeBackend(), ai=AI())
     if selection in {'profitable', 'retain'}:
         asyncio.run(controller._tick(row))
@@ -556,11 +556,11 @@ def test_candidate_evidence_is_not_shortlisted_by_goal_score(record, tmp_path, m
 def test_invalid_gpu_variant_is_repaired_before_job_allocation(record, tmp_path, monkeypatch):
     """Worker edits return to AI repair before allocation; approved drift guards stay fixed."""
     store, row = record
-    monkeypatch.setattr('pb8_loop_controller._log', lambda *args, **kwargs: None)
+    monkeypatch.setattr('backend.loops.pb8_loop_controller._log', lambda *args, **kwargs: None)
     async def isolated_operation(function, *args):
         """Run only the fake backend and temporary store in this policy test."""
         return function(*args)
-    monkeypatch.setattr('pb8_loop_controller.owned_thread', isolated_operation)
+    monkeypatch.setattr('backend.loops.pb8_loop_controller.owned_thread', isolated_operation)
     def bootstrap(value):
         """Capture an isolated GPU input before initial AI variant selection."""
         value['settings']['execution'] = 'vast'
@@ -604,7 +604,7 @@ def test_invalid_gpu_variant_is_repaired_before_job_allocation(record, tmp_path,
 ])
 def test_gpu_variant_drift_evidence_contract(record, gpu, valid):
     """Validate coordinated evidence windows before any native job is allocated."""
-    from pb8_loop_store import validate_gpu_drift
+    from backend.loops.pb8_loop_store import validate_gpu_drift
     _store, row = record
     row['settings']['execution'] = 'vast'
     row['initial_config']['optimize']['backend'] = 'gpu'
@@ -737,7 +737,7 @@ def test_three_vast_slots_use_frozen_budget_and_reject_fourth(tmp_path, monkeypa
     from api.vast import RentalPreferences
     from vast_jobs import JobStore, digest, write_json
     from secure_files import ensure_private_directory
-    from vast_provider import VastError
+    from backend.vast.vast_provider import VastError
     from vast_direction_fixtures import direction_config
     from vast_integrity_fixtures import freeze_test_proof
     store = LoopStore(tmp_path / 'data/loop_optimizer')
@@ -787,7 +787,7 @@ def test_seed_and_checkpoint_options_are_not_silently_replaced(tmp_path, monkeyp
 
 def test_evaluation_wire_format_retains_all_reports_and_lossless_configs():
     """Remove repeated evidence without a score shortlist or missing measurements."""
-    from pb8_loop_ai import compact_evaluation_content
+    from backend.loops.pb8_loop_ai import compact_evaluation_content
     initial = {'shared': 'x' * 20_000, 'bot': {'long': {'ema': 10}}, 'literal.key': {'remove': 1}}
     observations = []
     options = {}
@@ -1144,7 +1144,7 @@ def test_local_backtest_start_ignores_cloud_optimizer_workers(record, tmp_path, 
     monkeypatch.setattr(backtest_v8, '_load_queue', lambda *, status_only=False: [])
     monkeypatch.setattr(psutil, 'cpu_count', lambda: 16)
     monkeypatch.setattr(psutil, 'virtual_memory', lambda: type('Memory', (), {'available':1024**3})())
-    monkeypatch.setattr("backtest_autostart.available_backtest_slots", lambda limit: limit)
+    monkeypatch.setattr("backend.backtest.backtest_autostart.available_backtest_slots", lambda limit: limit)
     monkeypatch.setattr(backend, "backtest_limit", lambda: 8)
     monkeypatch.setattr(backend, '_start_locked', lambda current, native: {'status':'running'})
     monkeypatch.setattr(backend, 'poll', lambda *args: pytest.fail('Local backtest was blocked by cloud CPU count'))
@@ -1196,7 +1196,7 @@ def test_manual_backtest_restart_cannot_bypass_loop_limits(tmp_path, monkeypatch
 @pytest.mark.parametrize('direction', ['long', 'short', 'both'])
 def test_use_config_preserves_initial_direction(record, direction):
     """An inherited direction keeps disabled risk values and rejects reactivation."""
-    from pb8_loop_store import configured_direction
+    from backend.loops.pb8_loop_store import configured_direction
     store, row = record
     initial = config()
     for side in ('long', 'short'):
@@ -1216,7 +1216,7 @@ def test_use_config_preserves_initial_direction(record, direction):
 
 def test_config_direction_uses_bounds_and_fixed_overrides():
     """The optimizer's effective direction includes tunable and fixed risk values."""
-    from pb8_loop_store import configured_direction
+    from backend.loops.pb8_loop_store import configured_direction
     value = config()
     value['bot']['short']['risk']['total_wallet_exposure_limit'] = 0
     assert configured_direction(value) == 'long'
@@ -1244,7 +1244,7 @@ def test_initial_use_config_does_not_rewrite_direction_settings(tmp_path, monkey
     path = tmp_path / 'source.json'; path.write_text(json.dumps(initial))
     monkeypatch.setattr(opt, '_config_file', lambda name:path)
     monkeypatch.setattr(opt, 'get_config', lambda name,session=None:{'config':copy.deepcopy(initial),'override_configs':{}})
-    monkeypatch.setattr('pb8_loop_backend.migrate_loop_bundle',lambda value:copy.deepcopy(value))
+    monkeypatch.setattr('backend.loops.pb8_loop_backend.migrate_loop_bundle',lambda value:copy.deepcopy(value))
     monkeypatch.setattr(opt, '_load_override_payloads', lambda *args:{})
     monkeypatch.setattr(opt, 'pb8_runtime_status', lambda:{'ready':True})
     backend = LoopBackend(tmp_path, LoopStore(tmp_path/'loops'))
@@ -1311,7 +1311,7 @@ def test_vast_loop_duration_inherits_and_obeys_saved_rental_limit(tmp_path, monk
     """Vast start uses current preferences and rejects oversized requests before creation."""
     import api.loop_optimizer_v8 as api_loop
     import vast_queue
-    import vast_credentials
+    from backend.vast import vast_credentials
     created = []
     class Queue:
         """Read isolated rental preferences without runtime state or real rentals."""
@@ -1391,7 +1391,7 @@ def test_run_limit_stops_only_owned_optimizer_and_preserves_partial_results(reco
     job = controller.job(row, 'optimizer', config(), {}, 'Quota test')
     job.update(backend={'id':job['operation'],'execution':'cpu'}, status='running', started=True)
     row = store.update(OWNER,row['id'],lambda current: current.update(settings=row['settings'],phase='optimize',rubric=RULE,jobs=[job],status='paused' if paused else 'running',deadline=100000))
-    monkeypatch.setattr('pb8_loop_controller.time.time', lambda: 4600 if expired else 4599)
+    monkeypatch.setattr('backend.loops.pb8_loop_controller.time.time', lambda: 4600 if expired else 4599)
     asyncio.run(controller._tick(row))
     current = store.read(OWNER,row['id'])
     assert len(backend.stops) == int(expired)
@@ -1417,7 +1417,7 @@ def test_run_hours_excludes_provisioning_and_waiting(record, tmp_path, monkeypat
     job=controller.job(row,'optimizer',config(),{},'Setup')
     job.update(backend={'id':job['operation'],'execution':'vast'},status='provisioning',started=True)
     row=store.update(OWNER,row['id'],lambda current:current.update(settings=row['settings'],jobs=[job]))
-    monkeypatch.setattr('pb8_loop_controller.time.time',lambda:5000)
+    monkeypatch.setattr('backend.loops.pb8_loop_controller.time.time',lambda:5000)
     current=asyncio.run(controller.sync_jobs(row,launch=False))
     assert not backend.stops
     assert current['jobs'][0].get('run_started_at') is None
@@ -1466,7 +1466,7 @@ def test_native_proxy_limit_reads_actual_log_counter(record,tmp_path,monkeypatch
 
 def test_inherited_config_values_resolve_search_bounds_and_fixed_overrides():
     """UI defaults must describe effective search capacities instead of raw bot values."""
-    from pb8_loop_store import config_defaults
+    from backend.loops.pb8_loop_store import config_defaults
     source=config()
     source['live'].update(approved_coins={'long':['BTC','ETH'],'short':['SOL']}, ignored_coins={'long':['DOGE'],'short':[]})
     source['optimize'].update(iters=5000,bounds={'long':{'risk':{'n_positions':[1,6]}},'short':{'risk':{'n_positions':[2,8]}}})
@@ -1487,7 +1487,8 @@ def test_loop_options_project_first_config_without_starting_runtime(tmp_path,mon
     """Inherited previews work for the default selection even if the PB8 runtime is unavailable."""
     import api.loop_optimizer_v8 as api_loop
     from api import optimize_v8 as opt
-    import vast_queue, vast_credentials
+    import vast_queue
+    from backend.vast import vast_credentials
     loaded=[]
     source=config(); source['optimize']['iters']=1234
     def get_config(name,session):
@@ -1764,7 +1765,7 @@ def test_saved_results_use_optional_jev_once_before_adjustment(record,tmp_path):
 
 def test_jev_projection_preserves_goal_evidence_within_context(record, monkeypatch):
     """Large optimizer metric catalogs cannot prevent a goal-specific JEV consultation."""
-    import ai_jev
+    from backend.ai import ai_jev
     from ai_token_budget import estimate_jev_input_tokens, JEV_CONTEXT_TOKENS
     store, row = record
     row = store.update(OWNER, row['id'], lambda current: current.update(
@@ -1807,7 +1808,7 @@ def test_jev_projection_preserves_goal_evidence_within_context(record, monkeypat
 
 def test_jev_cost_rejection_does_not_reserve_or_dispatch(record, monkeypatch):
     """Projection cannot bypass the existing shared JEV consultation cost limit."""
-    import ai_jev
+    from backend.ai import ai_jev
     store, row = record
     row = store.update(OWNER, row['id'], lambda current: current.update(
         rubric=RULE, settings={**current['settings'], 'jev_budget_usd': .05, 'jev_max_cost_usd': .01}))
@@ -1831,7 +1832,7 @@ def test_jev_cost_rejection_does_not_reserve_or_dispatch(record, monkeypatch):
 @pytest.mark.parametrize('known_error', [True, False])
 def test_initial_jev_failure_retains_safe_reason_only(record, tmp_path, known_error):
     """Known JEV diagnostics survive without exposing arbitrary transport exception details."""
-    from ai_jev import OpenRouterDecisionError
+    from backend.ai.ai_jev import OpenRouterDecisionError
     store, row = record
     class AI(SavedResultAI):
         """Request optional JEV and reject it with a controlled diagnostic."""
@@ -2057,7 +2058,7 @@ def test_cloud_loop_rejects_exact_only_metrics_before_queue(record, group):
 @pytest.mark.parametrize('metric', __import__('vast_config_validation')._METRIC_CONTRACT['exact_only_metrics'])
 def test_every_exact_only_cloud_metric_is_blocked_without_changing_cpu_goals(metric, group):
     """The complete pinned exclusion list is enforced, without rewriting CPU metrics."""
-    from pb8_loop_store import validate_cloud_loop_metrics
+    from backend.loops.pb8_loop_store import validate_cloud_loop_metrics
     proposed = {'optimize': {group: [{'metric': metric, 'goal': 'max', 'value': 1}]}}
     original = copy.deepcopy(proposed)
     with pytest.raises(ValueError, match='Unsupported cloud metrics'):
@@ -2070,7 +2071,7 @@ def test_every_exact_only_cloud_metric_is_blocked_without_changing_cpu_goals(met
                                             ('scoring', 'reducer'), ('scoring', 'aggregate')])
 def test_cloud_loop_rejects_worst_reducer_before_job_preparation(group, field):
     """Invalid AI reducers fail early without silently changing a user's limit."""
-    from pb8_loop_store import validate_cloud_loop_metrics
+    from backend.loops.pb8_loop_store import validate_cloud_loop_metrics
     from vast_config_validation import REDUCERS
     proposed = {'optimize': {group: [{'metric': 'drawdown_worst_strategy_eq', field: 'worst'}]}}
     original = copy.deepcopy(proposed)
@@ -2086,7 +2087,7 @@ def test_cloud_loop_rejects_worst_reducer_before_job_preparation(group, field):
 @pytest.mark.parametrize(('group', 'alias'), [('limits', 'stat'), ('scoring', 'aggregate')])
 def test_cloud_loop_rejects_conflicting_reducer_aliases(group, alias):
     """Cloud aliases must agree so worker interpretation remains unambiguous."""
-    from pb8_loop_store import validate_cloud_loop_metrics
+    from backend.loops.pb8_loop_store import validate_cloud_loop_metrics
     proposed = {'optimize': {group: [{'metric': 'drawdown_worst_strategy_eq', 'reducer': 'max', alias: 'mean'}]}}
     with pytest.raises(ValueError, match='Conflicting reducer aliases'):
         validate_cloud_loop_metrics(proposed, 'vast')
@@ -2415,7 +2416,7 @@ def test_loop_overview_options_do_not_load_or_validate_legacy_sources(tmp_path, 
     import api.loop_optimizer_v8 as api_loop
     from api import optimize_v8 as opt
     import vast_queue
-    import vast_credentials
+    from backend.vast import vast_credentials
 
     def forbidden(*args, **kwargs):
         raise AssertionError('Overview must not prepare a selected config')
@@ -2442,7 +2443,7 @@ def test_loop_overview_options_do_not_load_or_validate_legacy_sources(tmp_path, 
 @pytest.mark.parametrize('direction', ['long', 'short'])
 def test_suite_disabled_side_uses_same_coin_universe(direction):
     """Suite list normalization leaves risk, bounds and the original input intact."""
-    from pb8_loop_backend import normalize_suite_coins
+    from backend.loops.pb8_loop_backend import normalize_suite_coins
     initial = config()
     initial['backtest']['suite_enabled'] = True
     disabled = 'short' if direction == 'long' else 'long'
@@ -2458,7 +2459,7 @@ def test_suite_disabled_side_uses_same_coin_universe(direction):
 
 def test_suite_active_asymmetric_sides_are_rejected():
     """Never broaden the trading universe when both sides are active."""
-    from pb8_loop_backend import normalize_suite_coins
+    from backend.loops.pb8_loop_backend import normalize_suite_coins
     value = config()
     value['backtest']['suite_enabled'] = True
     value['live']['approved_coins']['short'] = ['ETH']
@@ -2475,7 +2476,7 @@ def test_suite_initial_single_side_can_be_queued(tmp_path, monkeypatch, directio
     from api import optimize_v8 as opt
     initial = config()
     initial['backtest']['suite_enabled'] = True
-    monkeypatch.setattr('pb8_loop_backend.migrate_loop_bundle', lambda bundle: copy.deepcopy(bundle))
+    monkeypatch.setattr('backend.loops.pb8_loop_backend.migrate_loop_bundle', lambda bundle: copy.deepcopy(bundle))
     monkeypatch.setattr(opt, 'pb8_runtime_status', lambda: {'ready': True})
     backend = LoopBackend(tmp_path, LoopStore(tmp_path / 'loops'))
     monkeypatch.setattr(backend, 'fingerprint', lambda value: {})
@@ -2537,7 +2538,7 @@ def test_failed_optimizer_partial_exact_results_still_require_comparison(record,
 def test_generated_holdout_survives_real_loop_queue_and_observer(tmp_path, monkeypatch):
     """A contract-1 AI source gives the queued Loop a separate Holdout backtest."""
     from api import optimize_v8 as opt
-    from scenario_templates import generate_scenario_template
+    from backend.optimize.scenario_templates import generate_scenario_template
     preview = generate_scenario_template({'template': 'walk_forward', 'start_date': '2024-12-12',
         'end_date': '2026-10-03', 'window_days': 132, 'stride_days': 132,
         'training_windows': 4, 'holdout_windows': 1,
@@ -2546,7 +2547,7 @@ def test_generated_holdout_survives_real_loop_queue_and_observer(tmp_path, monke
     initial['backtest'].update(suite_enabled=True, start_date='2024-12-12', end_date='2026-10-03',
                               scenarios=preview['training_scenarios'], starting_balance=10000)
     initial['pbgui'] = {'scenario_template': preview['provenance']}
-    monkeypatch.setattr('pb8_loop_backend.migrate_loop_bundle', lambda bundle: copy.deepcopy(bundle))
+    monkeypatch.setattr('backend.loops.pb8_loop_backend.migrate_loop_bundle', lambda bundle: copy.deepcopy(bundle))
     monkeypatch.setattr(opt, 'pb8_runtime_status', lambda: {'ready': True})
     backend = LoopBackend(tmp_path, LoopStore(tmp_path / 'loops'))
     monkeypatch.setattr(backend, 'fingerprint', lambda value: {})
@@ -2738,7 +2739,7 @@ def test_validation_uses_shared_backtest_slots(record, tmp_path, monkeypatch, ru
     monkeypatch.setattr(backend, 'prepare', prepare)
     monkeypatch.setattr(backend, 'poll', poll)
     monkeypatch.setattr(backend, '_start_locked', launch)
-    monkeypatch.setattr('backtest_autostart.available_backtest_slots', lambda limit: limit - occupied - len(active))
+    monkeypatch.setattr('backend.backtest.backtest_autostart.available_backtest_slots', lambda limit: limit - occupied - len(active))
     row = store.update(OWNER, row['id'], lambda current: current.update(
         phase='validate', jobs=jobs, settings={**current['settings'], 'parallel':1}))
     row = asyncio.run(controller.sync_jobs(row))
@@ -2787,7 +2788,8 @@ def test_validation_updates_before_slow_sibling_is_prepared(record, tmp_path):
 def test_loop_editor_gpu_probe_is_separate_and_source_bound(tmp_path, monkeypatch):
     """Draft defaults skip GPU work and the probe checks only the authorized snapshot."""
     from api import loop_optimizer_v8 as api_loop, optimize_v8 as opt
-    import vast_queue, vast_credentials
+    import vast_queue
+    from backend.vast import vast_credentials
     calls = []
     session = SimpleNamespace(user_id='fixture-user')
     bundle = {'config': config(), 'override_configs': {}}

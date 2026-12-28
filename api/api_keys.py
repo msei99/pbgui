@@ -1814,8 +1814,8 @@ def test_connection(
             result.balance_futures = float(balance_futures)
             result.success = True
             if user.exchange == "hyperliquid" and not user.is_vault:
-                from profit_sweep_exchanges import hyperliquid_readonly_info, _account_mode, _spot_usdc_balance
-                from hyperliquid_account_mode import mode_presentation
+                from backend.dashboard.profit_sweep_exchanges import hyperliquid_readonly_info, _account_mode, _spot_usdc_balance
+                from backend.market.hyperliquid_account_mode import mode_presentation
                 # A failed mode read must never masquerade as a zero Futures balance.
                 result.balance_futures = None
                 mode = mode_presentation(_account_mode(hyperliquid_readonly_info(

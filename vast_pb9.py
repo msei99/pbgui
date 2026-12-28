@@ -2,20 +2,11 @@
 import copy
 from pathlib import Path
 
-from vast_provider import VastError
+from backend.vast.vast_provider import VastError
 from logging_helpers import human_log as _log
 from vast_worker_profiles import worker_profile
 
 SERVICE = 'Vast'
-
-# PR #2561 changes only the local asset inception catalog. Cloud planning
-# exports coin lists, dates and warmup requirements, never this catalog.
-# The published worker still resolves coin age using its own official source.
-_BYBIT_CATALOG_COMPATIBILITY = (
-    '282b0a2d86a7d436d1f5e7d249829fb96b94ffea',  # local PB9
-    'ec674b99519068a3f56a5be74a50f530c03c5801',  # official worker base
-    'v9.0.0',
-)
 
 
 def _adapter():
@@ -27,9 +18,7 @@ def _adapter():
 def _worker_source_issue(identity, profile):
     """Check the exact source pair and schema at preview and final export."""
     commit = identity.get('commit')
-    compatible = (commit, profile.revision, profile.schema) == _BYBIT_CATALOG_COMPATIBILITY
-    if (identity.get('config_schema') != profile.schema
-            or (commit != profile.revision and not compatible)):
+    if identity.get('config_schema') != profile.schema or commit != profile.revision:
         return {'path': 'worker', 'code': 'worker_source_mismatch', 'status': 409,
                 'message': ('The local PB9 version does not match this PBGui release\'s Vast worker. '
                             'Open System > VPS Manager > local master > PB9 Versions and install Recommended to get the matching version. '
@@ -148,7 +137,7 @@ def validate(config,iterations=None,workers=None,*,use_adg=False):
 def prepare(source,iterations,workers,use_adg):
     """Produce native worker input plus an export-only projection, never PB8 execution JSON."""
     from pb9_config import get_pb9_optimize_cloud_plan
-    from vast_history import freeze_relative_dates
+    from backend.vast.vast_history import freeze_relative_dates
     profile=worker_profile('pb9').require_published()
     errors=validate(source,iterations,workers,use_adg=use_adg)
     if errors:
@@ -232,11 +221,13 @@ def save(config,path):
 def snapshot_errors(config,revision):
     """Check the pinned native worker contract without importing a local bot runtime."""
     import json
-    from vast_worker_profiles import PB9_PREVIOUS, PB9_LAST_GROWTH
+    from vast_worker_profiles import PB9_PREVIOUS, PB9_LAST_GROWTH, PB9_EC674B9
     directory = Path(__file__).parent / 'setup/vast_gpu_benchmark'
     if revision == PB9_PREVIOUS.revision:
         receipt = json.loads((directory / 'pb9_worker_release_pr2440.json').read_text())
         contract = dict(receipt['native_contract'], commit=receipt['source'])
+    elif revision == PB9_EC674B9.revision:
+        contract = json.loads((directory / 'pb9_worker_release_ec674b9.json').read_text())['native_contract']
     elif revision == PB9_LAST_GROWTH.revision:
         contract = json.loads((directory / 'pb9_worker_release_cuda_growth.json').read_text())['native_contract']
     else:
@@ -274,7 +265,7 @@ def resolve_gpu_settings(config,state,offer,rental_override=None):
     """Keep native GPU resource policy; never insert retired PB8 tuning fields."""
     import hashlib
     import json
-    from vast_gpu_tuning import _validated_rental_gpu_profile
+    from backend.vast.vast_gpu_tuning import _validated_rental_gpu_profile
     opt=config.setdefault('optimize',{});gpu=opt.setdefault('gpu',{})
     override=_validated_rental_gpu_profile(rental_override, runtime='pb9')
     automatic={}

@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 from pydantic import ValidationError
 
-import ai_setup
+from backend.ai import ai_setup
 
 
 @pytest.mark.parametrize('provider',['chatgpt','opencode-go','opencode-zen','claude-code'])
@@ -29,7 +29,7 @@ def test_setup_model_probe_is_isolated_and_does_not_create_conversations(monkeyp
 def test_setup_jev_probe_uses_native_decision_and_existing_budget(monkeypatch):
     """Jev is tested through its decision endpoint rather than a text-chat fallback."""
     decide=AsyncMock(return_value='Jev chooses option 1.')
-    monkeypatch.setattr('ai_jev.decide_general_choice',decide)
+    monkeypatch.setattr('backend.ai.ai_jev.decide_general_choice',decide)
     chat=SimpleNamespace(accepting_turns=True,active_tasks={},
         _validate_provider_model=AsyncMock(return_value={}),_validate_model_effort=Mock(),_validate_model_service_tier=Mock(),
         _http_session=AsyncMock(return_value='fixture-session'),credentials=SimpleNamespace(load_openrouter_key=Mock(return_value='FIXTURE_KEY')),

@@ -18,7 +18,7 @@ from ai_capabilities import AICapabilityError, AICapabilityService, restart_bloc
 @pytest.mark.parametrize("existing", [False, True])
 def test_optimizer_save_generates_reviewable_holdout_metadata(tmp_path, monkeypatch, existing):
     """Fresh and existing proposals save generated provenance without relaxing pbgui protection."""
-    from scenario_templates import generate_scenario_template
+    from backend.optimize.scenario_templates import generate_scenario_template
     parameters = {"template": "walk_forward", "start_date": "2025-01-01", "end_date": "2026-06-01",
                   "window_days": 90, "stride_days": 90, "training_windows": 4, "holdout_windows": 1}
     expected = generate_scenario_template(parameters)
@@ -277,6 +277,7 @@ def test_tool_catalog_separates_reads_from_proposals(tmp_path: Path) -> None:
         "get_pareto_candidate",
         "select_pareto_candidates",
         "select_backtest_results",
+        "prepare_pb9_backtest_drafts",
         "perform_page_action",
         "inspect_strategy_explorer",
         "configure_strategy_explorer",
@@ -303,6 +304,7 @@ def test_tool_catalog_separates_reads_from_proposals(tmp_path: Path) -> None:
         "propose_ai_migration",
         "propose_pb9_strategy_study",
         "get_pb9_strategy_study",
+        "get_pb9_holdout_experiment",
         "propose_pb9_backtest_variants",
         "propose_backtest_from_result",
         "propose_dashboard_from_template",
@@ -2498,7 +2500,7 @@ def test_jev_optimizer_tool_proposes_without_spending_until_approval(tmp_path: P
         return {"requests": [{"model": "typesafe/jev-1.13", "state": {"candidate": "A"},
                               "questions": {"c1": {"type": "noul", "instructions": "Select?"}}}],
                 "sha256": "d" * 64, "candidate_count": 1, "metric_count": 2}
-    monkeypatch.setattr("ai_jev.decide_backtest_candidates", fake_preview)
+    monkeypatch.setattr("backend.ai.ai_jev.decide_backtest_candidates", fake_preview)
     args = {"version": "v8", "run_resource": resource, "question": "Which candidates should I backtest?", "max_candidates": 5}
 
     async def exercise():
@@ -2597,3 +2599,130 @@ def test_pb9_ranking_uses_all_rows_and_independent_statistics(tmp_path, monkeypa
     changing = True
     with pytest.raises(AICapabilityError, match='changed during ranking'):
         service._rank_optimizer_run_candidates(args)
+
+
+@pytest.mark.parametrize("version", ["v8", "v9"])
+@pytest.mark.parametrize("mode", ["holdout", "holdout_and_full_timerange", "configured_and_holdout_and_full_timerange"])
+def test_saved_pareto_windows_bind_review_and_queue(tmp_path, monkeypatch, version, mode):
+    """Three candidates, same dates, two different structured markets from a real plan sidecar."""
+    from api import backtest_v8, backtest_v9
+    from backend.optimize.scenario_windows import VALIDATION_PLAN_FILENAME, preview_windows, validation_holdouts
+
+    service = AICapabilityService(tmp_path / "ai")
+    engine = service._optimizer_api(version)
+    markets = ["bybit", "hyperliquid"]
+    window = dict(start_date="2026-09-01", end_date="2026-12-25")
+    training = dict(id="train", label="train", role="training", start_date="2025-01-16", end_date="2026-08-31")
+    windows = [training] + [dict(window, id=m, label=f"window_{i}", role="holdout", scenario={"exchanges": [m]})
+                            for i, m in enumerate(markets)]
+    plan = preview_windows(dict(start_date=training["start_date"], end_date=window["end_date"], windows=windows))
+    (tmp_path / VALIDATION_PLAN_FILENAME).write_text(json.dumps(plan["provenance"]))
+    saved = validation_holdouts(tmp_path)
+    assert [w["exchanges"] for w in saved] == [[m] for m in markets]
+    base = dict(config_version=version + ".1.0", backtest=dict(start_date=training["start_date"],
+                end_date=window["end_date"], exchanges=markets, suite_enabled=True,
+                scenarios=plan["training_scenarios"], starting_balance=100000))
+    original = copy.deepcopy(base)
+    rows = [dict(name=name, path="run/pareto/" + name) for name in ("A", "B", "C")]
+    monkeypatch.setattr(engine, "list_results", lambda session: {"results": [{"path": "run"}]})
+    monkeypatch.setattr(engine, "list_paretos", lambda *a, **kw: {"paretos": rows})
+    monkeypatch.setattr(engine, "get_pareto_file", lambda *a, **kw: dict(config=base, validation_holdouts=saved))
+    queued, validated = [], []
+
+    def enqueue(body, *args, **kwargs):
+        """Capture the real standalone configs without executing any backtests."""
+        queued.append(body["config"])
+        return {"filename": str(len(queued))}
+
+    if version == "v9":
+        monkeypatch.setattr(engine.native, "exchanges", lambda: {"backtest": markets})
+        monkeypatch.setattr(backtest_v9, "_queue_settings", lambda: {"autostart": False})
+        monkeypatch.setattr(backtest_v9, "_native", lambda config, cancel: validated.append(copy.deepcopy(config)))
+        monkeypatch.setattr(backtest_v9, "_enqueue", enqueue)
+    else:
+        monkeypatch.setattr(backtest_v8, "get_settings", lambda session: {"exchange_options": markets})
+        monkeypatch.setattr(backtest_v8, "add_to_queue", enqueue)
+
+    async def scenario():
+        """Bind exactly the displayed exchange lists even if the source changes after review."""
+        owner, chat = "a" * 32, "b" * 32
+        args = dict(version=version, run_resource=service._virtual_uri("optimizer-run", version, "run"),
+                    candidate_resources=[service._virtual_uri("pareto", version, row["path"]) for row in rows],
+                    validation_mode=mode)
+        configured = mode.startswith("configured")
+        if configured:
+            args["exchanges"] = ["hyperliquid"]
+        review = await service.dispatch(owner, chat, "propose_pareto_backtests", args)
+        assert not queued
+        changes = review["preview"]["changes"][1:]
+        expected = [[m] for m in markets] + ([markets] if mode != "holdout" else [])
+        assert [change["after"]["exchanges"] for change in changes] == expected * 3
+        assert [change["item"] for change in changes] == [row["name"] for row in rows for _ in expected]
+        saved[0]["exchanges"].append("hyperliquid")
+        proposal = service.proposals[review["proposal_id"]]
+        result = await service.approve(owner, proposal.id, proposal.payload_digest, chat)
+        assert base == original
+        assert review["preview"]["job_count"] == len(queued) == result["queued_count"]
+        if version == "v9":
+            assert validated == queued
+        assert [job["backtest"]["exchanges"] for job in queued] == (([["hyperliquid"]] if configured else []) + expected) * 3
+        assert [d["exchanges"] for d in result["queued"] if "validation" in d] == expected * 3
+        for job, detail in zip(queued, result["queued"], strict=True):
+            if "validation" in detail:
+                assert "scenarios" not in job["backtest"]
+                if detail["validation"] != "full_timerange":
+                    assert all(job["backtest"][k] == v for k, v in window.items())
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("version", ["v8", "v9"])
+def test_holdout_inheritance_and_scenario_fields(version):
+    """A market-looking label alone never changes markets and window patches remain isolated."""
+    base = dict(config_version=version + ".1.0", bot={"long": {"risk": {"value": 2}}},
+                backtest={"exchanges": ["bybit", "hyperliquid"], "starting_balance": 1000})
+    holdout = dict(label="holdout_bybit", start_date="2026-09-01", end_date="2026-12-25",
+                   coins=["HYPE"], ignored_coins=["ETH"], coin_sources={"HYPE": "bybit"},
+                   overrides={"bot.long.risk.value": 3, "backtest.starting_balance": 500})
+    period = ai_capabilities._holdout_period(holdout, 0, base["backtest"], set(base["backtest"]["exchanges"]))
+    cfg = ai_capabilities._standalone_validation_config(base, period, "validation")
+    assert cfg["backtest"]["exchanges"] == ["bybit", "hyperliquid"]
+    assert cfg["bot"]["long"]["risk"]["value"] == 3 and base["bot"]["long"]["risk"]["value"] == 2
+    assert cfg["backtest"]["starting_balance"] == 500 and cfg["backtest"]["coin_sources"] == {"HYPE": "bybit"}
+    for side in ("long", "short"):
+        if version == "v9":
+            assert cfg["bot"][side]["universe"] == {"approved_coins": ["HYPE"], "ignored_coins": ["ETH"]}
+        else:
+            assert cfg["live"]["approved_coins"][side] == ["HYPE"]
+            assert cfg["live"]["ignored_coins"][side] == ["ETH"]
+
+
+@pytest.mark.parametrize("bad", [{"exchanges": "bybit"}, {"exchanges": ["unknown"]}, {"exchanges": []},
+                                 {"exchanges": ["bybit", "bybit"]}, {"exchanges": [{}]}, {"coins": []},
+                                 {"overrides": {"backtest.exchanges": ["bybit"]}},
+                                 {"overrides": {"backtest.base_dir": "/tmp/other"}}])
+def test_invalid_holdout_fields_cannot_fall_back_to_combined(bad):
+    """Invalid explicit data cannot silently widen a holdout or redirect a job."""
+    base = {"backtest": {"exchanges": ["bybit", "hyperliquid"]}}
+    with pytest.raises(AICapabilityError):
+        period = ai_capabilities._holdout_period(dict(bad, start_date="2026-09-01", end_date="2026-12-25"),
+                                                0, base["backtest"], set(base["backtest"]["exchanges"]))
+        ai_capabilities._standalone_validation_config(base, period, "validation")
+
+
+def test_old_holdout_review_cannot_queue_combined_jobs(tmp_path, monkeypatch):
+    """A pending review from before the exchange fix must be replaced, never guessed or replayed."""
+    service = AICapabilityService(tmp_path / "old")
+    monkeypatch.setattr(service, "_execute_proposal", lambda *_: pytest.fail("Unverified holdout queued"))
+
+    async def scenario():
+        """The obsolete card cannot block a corrected proposal."""
+        owner, chat = "a" * 32, "b" * 32
+        old = await service._create_custom_proposal(owner, chat, "queue_backtests", "old",
+                    {"validation_mode": "holdout", "version": "v9", "kind": "pareto"}, {})
+        proposal = service.proposals[old["proposal_id"]]
+        with pytest.raises(AICapabilityError, match="new review"):
+            await service.approve(owner, proposal.id, proposal.payload_digest, chat)
+        assert not await service.list_proposals(owner, chat)
+
+    asyncio.run(scenario())

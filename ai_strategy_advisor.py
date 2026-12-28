@@ -16,23 +16,33 @@ def parameters(source, active):
     """Expose existing numeric strategy leaves on active sides only."""
     values = {}
 
-    def visit(node, path):
-        """Ignore missing overrides, flags, arbitrary strings and non-strategy paths."""
+    def visit(node, path, overrides=None):
+        """Skip flags, non-strategy fields and global leaves shadowed on this side."""
         if isinstance(node, dict):
             for key, child in node.items():
-                visit(child, f'{path}.{key}')
-        elif variants._number(node) and variants._PARAMETER.fullmatch(path):
+                visit(child, f'{path}.{key}', overrides.get(key) if isinstance(overrides, dict) else None)
+        elif overrides is None and variants._number(node) and variants._PARAMETER.fullmatch(path):
             values[path] = node
 
     kind = (variants._lookup(source, ['bot', 'portfolio', 'strategy_kind'])
             or variants._lookup(source, ['live', 'strategy_kind']))
+    shared = source['bot'].get('global', {})
+    inherited = shared.get('strategy', {})
     for side in ('long', 'short'):
-        policy = source['bot'].get(side)
-        if policy and active(policy):
-            strategies = policy.get('strategy', {})
-            selected = kind or (next(iter(strategies)) if len(strategies) == 1 else None)
-            if selected and selected in strategies:
-                visit(strategies[selected], f'bot.{side}.strategy.{selected}')
+        policy = source['bot'].get(side, {})
+        if not policy and not inherited:
+            continue
+        if shared:
+            policy = {**shared, **policy, 'risk': {**shared.get('risk', {}), **policy.get('risk', {})}}
+        if not active(policy):
+            continue
+        strategies = source['bot'].get(side, {}).get('strategy', {})
+        kinds = inherited.keys() | strategies.keys()
+        selected = kind or (next(iter(kinds)) if len(kinds) == 1 else None)
+        if selected in inherited:
+            visit(inherited[selected], f'bot.global.strategy.{selected}', strategies.get(selected))
+        if selected in strategies:
+            visit(strategies[selected], f'bot.{side}.strategy.{selected}')
     return values
 
 

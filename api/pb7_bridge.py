@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-import pbgui_help
+from backend.services import pbgui_help
 from pbgui_purefunc import pb7dir
 from pb7_config import PB7ConfigurationError
 from logging_helpers import human_log as _log

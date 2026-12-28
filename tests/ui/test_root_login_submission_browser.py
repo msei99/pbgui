@@ -23,7 +23,11 @@ def test_delayed_login_accepts_one_submission_and_recovers():
         pending = []
         page.route('http://pbgui.test/', lambda route: route.fulfill(headers=_security_headers(), body=html))
         page.route('**/api/auth/login', lambda route: pending.append(route))
+        page.route('**/app/pbgui.svg*', lambda route: route.fulfill(
+            content_type='image/svg+xml',
+            body=(Path(__file__).resolve().parents[2] / 'frontend/pbgui.svg').read_bytes()))
         page.goto('http://pbgui.test/')
+        page.wait_for_function("document.querySelector('.brand img').naturalWidth === 36")
         page.locator('#password').fill('isolated-test-value')
         page.evaluate("""() => {
             const form = document.getElementById('login-form');

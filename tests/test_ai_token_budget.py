@@ -4,7 +4,7 @@ from unittest.mock import Mock
 
 import pytest
 
-import ai_jev as jev
+from backend.ai import ai_jev as jev
 import ai_token_budget as budget
 
 

@@ -10,12 +10,12 @@ import aiohttp
 import pytest
 
 from ai_chat import AIChatError, AIChatService
-import pb8_loop_ai
-from pb8_loop_ai import LoopAI, LoopAIRequestFailed, LoopAIRetryScheduled, LoopAITransientError
-from pb8_loop_controller import LoopController
+from backend.loops import pb8_loop_ai
+from backend.loops.pb8_loop_ai import LoopAI, LoopAIRequestFailed, LoopAIRetryScheduled, LoopAITransientError
+from backend.loops.pb8_loop_controller import LoopController
 from tests.test_pb8_loop_optimizer import OWNER, record
 from tests.loop_ai_transport import LoopAI
-from pb8_loop_evidence import LoopAIPause
+from backend.loops.pb8_loop_evidence import LoopAIPause
 
 
 @pytest.fixture
@@ -159,7 +159,7 @@ def test_controller_waits_without_failure_then_records_exhaustion(record, clock,
     controller = LoopController(store.root, store=store, backend=object(), ai=ai)
     controller.observers = SimpleNamespace(tick=AsyncMock())
     logs = []
-    monkeypatch.setattr('pb8_loop_controller._log', lambda *args, **kwargs: logs.append(kwargs))
+    monkeypatch.setattr('backend.loops.pb8_loop_controller._log', lambda *args, **kwargs: logs.append(kwargs))
 
     async def evaluate(current):
         """Exercise the controller failure boundary with the real decision wrapper."""

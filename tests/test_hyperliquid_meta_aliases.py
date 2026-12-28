@@ -5,7 +5,7 @@ import json
 
 import pytest
 
-import hyperliquid_api as api
+from backend.market import hyperliquid_api as api
 
 
 @pytest.fixture

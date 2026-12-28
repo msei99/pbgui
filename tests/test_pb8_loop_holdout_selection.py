@@ -5,8 +5,8 @@ import copy
 import pytest
 
 from api.loop_optimizer_v8 import _observer_reports, projection
-from pb8_loop_controller import owned_thread
-from pb8_loop_observer import ObserverJobs, holdout_selection, observer_display_selections, observer_summaries
+from backend.loops.pb8_loop_controller import owned_thread
+from backend.loops.pb8_loop_observer import ObserverJobs, holdout_selection, observer_display_selections, observer_summaries
 from tests.test_pb8_loop_observer import Backend, OWNER, record, reference
 
 

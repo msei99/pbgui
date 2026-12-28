@@ -159,7 +159,7 @@ focused validation are recorded below; no full test suite was run.
 
 ## Implemented offline fix
 
-The cumulative artifact `patches/pb8-live-history-performance.patch` now adds:
+The cumulative artifact `docs/patches/pb8-live-history-performance.patch` now adds:
 
 - A lazily built interval view for owned JSON-loaded/newly persisted gap metadata.
   Prefix end maxima preserve nested/overlapping intervals, and selected records

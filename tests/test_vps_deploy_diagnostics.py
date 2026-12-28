@@ -10,7 +10,7 @@ import pytest
 import yaml
 
 import ai_capabilities
-from ai_vps_deploy import query
+from backend.ai.ai_vps_deploy import query
 
 SPEC = importlib.util.spec_from_file_location("ubuntu_retry", "setup/ubuntu_security_retry.py")
 retry = importlib.util.module_from_spec(SPEC)
@@ -103,7 +103,7 @@ def test_retry_isolated_sources(tmp_path, monkeypatch, failure):
 @pytest.mark.parametrize("file", ["vps-update.yml", "master-update-linux.yml"])
 def test_rescue_wiring(file):
     """Only failed upgrades enter recovery, before status refresh or reboot."""
-    tasks = yaml.safe_load(Path(file).read_text())[0]["tasks"]
+    tasks = yaml.safe_load(Path("playbooks", file).read_text())[0]["tasks"]
     block = next(t for t in tasks if t.get("block") and t["block"][0].get("apt"))
     assert block["rescue"] == [{"ansible.builtin.import_tasks": "tasks/ubuntu_security_retry.yml"}]
 
@@ -122,7 +122,7 @@ def test_retry_gate(message, changed, check_mode, allowed):
     import re
     from jinja2 import Environment
 
-    task = yaml.safe_load(Path("tasks/ubuntu_security_retry.yml").read_text())[0]
+    task = yaml.safe_load(Path("playbooks", "tasks/ubuntu_security_retry.yml").read_text())[0]
     env = Environment()
     env.tests["search"] = lambda text, pattern: bool(re.search(pattern, text))
     env.filters["regex_replace"] = lambda text, pattern, replacement: re.sub(pattern, replacement, text)
@@ -176,7 +176,7 @@ def test_linux_second_pass_gate(remaining, check_mode, expected):
     """Both playbooks share the same one-shot decision and final verification."""
     from jinja2 import Environment
 
-    task = yaml.safe_load(Path("tasks/linux_update_verify.yml").read_text())[0]
+    task = yaml.safe_load(Path("playbooks", "tasks/linux_update_verify.yml").read_text())[0]
     env = Environment()
     env.filters["from_json"] = json.loads
     probe = {"stdout_lines": ["warning", json.dumps({"remaining": remaining, "deferred_updates": 4})]}
@@ -187,7 +187,7 @@ def test_linux_second_pass_gate(remaining, check_mode, expected):
     assert "--reconcile" in install["ansible.builtin.script"]["cmd"]
     assert "--verify" in verify["ansible.builtin.script"]["cmd"]
     for play in ("master-update-linux.yml", "vps-update.yml"):
-        tasks = yaml.safe_load(Path(play).read_text())[0]["tasks"]
+        tasks = yaml.safe_load(Path("playbooks", play).read_text())[0]["tasks"]
         index, = [i for i, item in enumerate(tasks) if item.get("ansible.builtin.import_tasks") == "tasks/linux_update_verify.yml"]
         assert tasks[index - 1]["register"] == "package_probe"
 

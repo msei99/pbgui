@@ -3,8 +3,9 @@ import asyncio
 
 import pytest
 
-from pb8_loop_ai import INSTRUCTIONS, EVALUATION_PROTOCOL, LoopAI, instructions_for_run
-from pb8_loop_store import LoopInstructionConflict, LoopStore
+from backend.loops.pb8_loop_ai import INSTRUCTIONS, EVALUATION_PROTOCOL, LoopAI, instructions_for_run
+from backend.loops.pb8_loop_store import LoopInstructionConflict, LoopStore
+from tests.test_ai_loop_manual import checkout
 from tests.test_pb8_loop_optimizer import OWNER, config, settings, _loop_chat_for_payloads
 from tests.test_pb8_loop_workflow import workflow, save
 from tests.test_pb8_loop_gpt_timeout import native_ai, stop_feeders
@@ -67,7 +68,7 @@ def test_run_snapshots_survive_selection_and_builtin_changes(tmp_path, monkeypat
     assert instructions_for_run(another)['text'] == 'Second prompt'
     store.activate_instructions(OWNER, 'default', 2)
     default_run = store.create(OWNER, settings(), value, {}, {}, [], value['backtest'])
-    monkeypatch.setattr('pb8_loop_ai.INSTRUCTIONS', 'Updated built-in')
+    monkeypatch.setattr('backend.loops.pb8_loop_ai.INSTRUCTIONS', 'Updated built-in')
     assert instructions_for_run(default_run)['text'] == INSTRUCTIONS
     assert instructions_for_run({})['legacy'] is True
     assert instructions_for_run({})['text'] == 'Updated built-in'
@@ -139,6 +140,7 @@ def test_saved_instructions_reach_each_http_protocol(tmp_path, protocol, payload
 
 def test_saved_instructions_reach_native_gpt(tmp_path, monkeypatch):
     """A native GPT request uses the selected frozen text and closes its runtime."""
+    checkout(tmp_path, monkeypatch)
     store = LoopStore(tmp_path / 'loops')
     version = store.save_instructions(OWNER, 'GPT version', 'Frozen GPT instructions', 0)
     value = config()

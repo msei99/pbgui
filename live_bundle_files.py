@@ -62,7 +62,7 @@ def checked_pb9_sidecar(raw: Any) -> dict[str, Any]:
         enabled_on = validate_target(raw.get("enabled_on"))
     except ValueError:
         raise BundleFileError("pbgui.json has an invalid enabled_on target") from None
-    from pb9_gui_preferences import filter_preferences
+    from backend.pb9.pb9_gui_preferences import filter_preferences
     try:
         preferences = filter_preferences(raw)
     except ValueError as exc:

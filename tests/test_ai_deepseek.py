@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-import ai_deepseek
+from backend.ai import ai_deepseek
 from ai_chat import AICredentialStore, AIChatError, AIChatService, _OPENCODE_PROVIDERS, owner_key
 
 # Reuse the standard isolated native Loop fixture.
@@ -341,7 +341,7 @@ def test_tool_fragments_reasoning_history_stream_projection_and_next_turn(servic
 
 def test_deepseek_setup_probe_and_authenticated_credential_routes(service, monkeypatch):
     """Setup accepts DeepSeek and uses the caller's owner with no-store responses."""
-    import ai_setup
+    from backend.ai import ai_setup
     import api.ai as api
     probe = AsyncMock(return_value='PBGui connection OK')
     monkeypatch.setattr(service, '_deepseek_chat', probe)
@@ -365,8 +365,8 @@ def test_deepseek_setup_probe_and_authenticated_credential_routes(service, monke
 def test_deepseek_loop_preflight_accepts_current_models_not_undersized_legacy(service, tmp_path):
     """Adding a provider never bypasses Loop context or explicit job authorization."""
     from api.loop_optimizer_v8 import LoopStart
-    from pb8_loop_ai import LoopAI
-    from pb8_loop_evidence import LoopAIPause
+    from backend.loops.pb8_loop_ai import LoopAI
+    from backend.loops.pb8_loop_evidence import LoopAIPause
     service.credentials.save_deepseek_key(OWNER, KEY)
     ai = LoopAI(SimpleNamespace(root=tmp_path), service)
     settings = LoopStart(config_name='fixture', provider='deepseek', model='deepseek-flash', max_rounds=1).model_dump()
@@ -381,9 +381,9 @@ def test_deepseek_loop_preflight_accepts_current_models_not_undersized_legacy(se
 @pytest.mark.parametrize('effort', ['', 'none', 'low', 'high', 'max'])
 def test_loop_streamed_evidence_tool_uses_deepseek_key_and_endpoint(record, service, monkeypatch, effort):
     """The actual Loop adapter retains reasoning and exposes only the evidence reader."""
-    from pb8_loop_ai import LoopAI
-    from pb8_loop_ai_policy import DecisionLedger
-    from pb8_loop_ai_v2 import _ACTIVE, provider_request
+    from backend.loops.pb8_loop_ai import LoopAI
+    from backend.loops.pb8_loop_ai_policy import DecisionLedger
+    from backend.loops.pb8_loop_ai_v2 import _ACTIVE, provider_request
     from tests.test_pb8_loop_dialog_v2 import frozen
     store, row = record
     row['settings'].update(provider='deepseek', model='deepseek-flash', effort=effort)

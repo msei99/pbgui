@@ -8,9 +8,9 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from pb8_loop_ai_policy import DecisionLedger, ModelProfiles, profile_identity
-from pb8_loop_evidence import EvidenceStore, LoopAIPause, encode, sha, tokens, required_content
-from pb8_loop_controller import LoopController
+from backend.loops.pb8_loop_ai_policy import DecisionLedger, ModelProfiles, profile_identity
+from backend.loops.pb8_loop_evidence import EvidenceStore, LoopAIPause, encode, sha, tokens, required_content
+from backend.loops.pb8_loop_controller import LoopController
 from tests.loop_ai_transport import LoopAI
 from tests.test_pb8_loop_optimizer import OWNER, RULE, FakeBackend, record
 
@@ -24,8 +24,8 @@ def forbid_real_service(monkeypatch):
 @pytest.mark.parametrize('entrypoint', ['decision', 'archive'])
 def test_missing_context_settings_have_context_pause_reason(record, entrypoint):
     """Unavailable context settings do not demand a model capability approval."""
-    from pb8_loop_ai_v2 import run_decision
-    from pb8_loop_archive import archive_budget
+    from backend.loops.pb8_loop_ai_v2 import run_decision
+    from backend.loops.pb8_loop_archive import archive_budget
     _store, row = record
     row.pop('ai_model_profile', None)
     with pytest.raises(LoopAIPause) as failure:
@@ -134,7 +134,7 @@ def test_evidence_revision_cannot_reset_paid_budget(record):
 
 def test_winner_reason_is_checked_inside_adapter(record):
     """A missing reason is corrected before the controller can reject the winner."""
-    from pb8_loop_ai_v2 import validate_decision
+    from backend.loops.pb8_loop_ai_v2 import validate_decision
     with pytest.raises(ValueError, match='explain'):
         validate_decision(record[1], 'evaluate', {'winner_options': {'winner': {}}},
                           '{"winner_operation":"winner","finish":true}')
@@ -179,7 +179,7 @@ def test_runtime_cache_is_optional_and_does_not_require_acceptance(record):
 def test_context_is_learned_from_normal_decision_without_probe(record, tmp_path, monkeypatch, reported):
     """Real chat/reader code learns context from the decision, with no test turn."""
     import ai_chat
-    from pb8_loop_ai import LoopAI as ProductionAI
+    from backend.loops.pb8_loop_ai import LoopAI as ProductionAI
     runtime_class = ai_chat.CodexRuntime
     store, row = record
     runtimes, sent = [], []
@@ -252,7 +252,7 @@ def test_context_is_learned_from_normal_decision_without_probe(record, tmp_path,
 def test_first_optimizer_uses_interpreted_rubric(record, monkeypatch):
     """The first native archive bound sees the new goal schema rather than []."""
     from tests.test_pb8_loop_optimizer import FakeAI
-    import pb8_loop_archive
+    from backend.loops import pb8_loop_archive
     store, row = record
     seen = []
     original = pb8_loop_archive.archive_budget
@@ -271,9 +271,9 @@ def test_first_optimizer_uses_interpreted_rubric(record, monkeypatch):
 
 def test_bootstrap_reserves_opencode_initial_context_before_selecting_source(record):
     """A source fitting only without the initial reserve must fall back to fresh work."""
-    from pb8_loop_archive import select_sources
-    from pb8_loop_ai import instructions_for_run
-    from pb8_loop_ai_v2 import initial_payload, PROTOCOL
+    from backend.loops.pb8_loop_archive import select_sources
+    from backend.loops.pb8_loop_ai import instructions_for_run
+    from backend.loops.pb8_loop_ai_v2 import initial_payload, PROTOCOL
     store, row = record
     row['settings']['provider'] = 'opencode-go'
     candidate = {'id': 'candidate', 'optimizer_job': 'job', 'source': {'run': 'source'},
@@ -296,7 +296,7 @@ def test_bootstrap_reserves_opencode_initial_context_before_selecting_source(rec
 
 def test_stream_progress_never_serializes_accumulated_output(monkeypatch):
     """Thousands of text deltas do not repeatedly encode the growing transcript."""
-    import pb8_loop_dialog as dialog
+    from backend.loops import pb8_loop_dialog as dialog
     monkeypatch.setattr(dialog, 'encode', lambda *_: pytest.fail('No whole-state JSON encoding in feed'))
     accumulator = dialog.StreamAccumulator('chat')
     for _ in range(10000):
@@ -308,7 +308,7 @@ def test_stream_progress_never_serializes_accumulated_output(monkeypatch):
 
 def test_complete_streamed_malformed_arguments_are_not_incomplete_transport():
     """A terminal Messages call with invalid JSON remains a correctable native call."""
-    from pb8_loop_dialog import StreamAccumulator, response_parts
+    from backend.loops.pb8_loop_dialog import StreamAccumulator, response_parts
     accumulator = StreamAccumulator('messages')
     accumulator.feed({'type': 'content_block_start', 'index': 0,
                       'content_block': {'type': 'tool_use', 'id': 'bad', 'name': 'loop_evidence', 'input': {}}})
@@ -322,7 +322,7 @@ def test_complete_streamed_malformed_arguments_are_not_incomplete_transport():
 
 def test_opencode_exhausted_contract_corrections_have_recovery_reason(record):
     """Invalid final answers do not falsely blame context capacity."""
-    from pb8_loop_dialog import OpenCodeDialog
+    from backend.loops.pb8_loop_dialog import OpenCodeDialog
     from tests.test_pb8_loop_dialog_v2 import frozen, profile
     store, row = record
     row = store.update(OWNER, row['id'], lambda current: current['settings'].update(provider='opencode-go'))
@@ -347,7 +347,7 @@ def test_opencode_exhausted_contract_corrections_have_recovery_reason(record):
 @pytest.mark.parametrize('protocol', ['chat', 'responses', 'messages'])
 def test_malformed_tool_json_returns_native_error_and_continues(record, protocol):
     """The model can correct a malformed complete call without losing its decision."""
-    from pb8_loop_dialog import OpenCodeDialog
+    from backend.loops.pb8_loop_dialog import OpenCodeDialog
     from tests.test_pb8_loop_dialog_v2 import frozen, profile
     store, row = record
     row = store.update(OWNER, row['id'], lambda current: current['settings'].update(provider='opencode-go'))
@@ -381,7 +381,7 @@ def test_malformed_tool_json_returns_native_error_and_continues(record, protocol
 
 def test_native_sources_are_skipped_from_cached_index(record, monkeypatch):
     """Large advice archives are parsed once, rather than at every AI decision."""
-    import pb8_loop_evidence as evidence_module
+    from backend.loops import pb8_loop_evidence as evidence_module
     store, row = record
     evidence = EvidenceStore(store)
     snapshot = evidence.create(row, {}, {'stage': 'bootstrap'}, [
@@ -437,7 +437,7 @@ def test_controller_sweeps_even_finished_loops(record, monkeypatch):
         """Do not delay an offline scan test."""
 
     monkeypatch.setattr(EvidenceStore, 'cleanup', cleanup)
-    monkeypatch.setattr('pb8_loop_controller.asyncio.sleep', sleep)
+    monkeypatch.setattr('backend.loops.pb8_loop_controller.asyncio.sleep', sleep)
     asyncio.run(controller._run())
     assert cleaned == [row['id']]
 
@@ -459,7 +459,7 @@ def test_retention_storage_failure_does_not_block_running_loops(record, monkeypa
         controller._closing = True
 
     monkeypatch.setattr(EvidenceStore, 'cleanup', cleanup)
-    monkeypatch.setattr('pb8_loop_controller.asyncio.sleep', sleep)
+    monkeypatch.setattr('backend.loops.pb8_loop_controller.asyncio.sleep', sleep)
 
     async def exercise():
         """Release the registered scan/step tasks deterministically."""

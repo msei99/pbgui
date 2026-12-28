@@ -18,7 +18,7 @@ from logging_helpers import human_log as _log
 from secure_files import ensure_private_directory_tree
 
 SERVICE = "AIChat"
-RUNTIME = Path(__file__).resolve().parent / "runtime" / "claude_agent"
+RUNTIME = Path(__file__).resolve().parent / "ai" / "claude_agent"
 MIN_SDK_VERSION = "0.2.175"
 CLAUDE_UNAVAILABLE = "Claude subscription is not connected"
 MAX_LINE = 2 * 1024 * 1024

@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi import HTTPException
 
-from pb8_loop_observer import OBSERVER_SUMMARY_VERSION, display_metrics, needs_observer_report
+from backend.loops.pb8_loop_observer import OBSERVER_SUMMARY_VERSION, display_metrics, needs_observer_report
 
 
 def test_native_report_metrics_keep_native_cagr_and_worst_drawdown():

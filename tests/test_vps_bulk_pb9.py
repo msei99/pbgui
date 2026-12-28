@@ -72,7 +72,7 @@ def test_bulk_does_not_infer_pb9_from_saved_profile(command, pb9):
 @pytest.mark.parametrize('flags', list(product((False, True), repeat=3)))
 def test_composed_playbook_selects_exact_runtime_imports(flags):
     """Evaluate actual import conditions for every installed-generation combination."""
-    plays = yaml.safe_load(Path('vps-update-runtime.yml').read_text())
+    plays = yaml.safe_load(Path("playbooks", 'vps-update-runtime.yml').read_text())
     env = Environment(undefined=StrictUndefined)
     variables = dict(zip(('pbgui_update_pb7', 'pbgui_update_pb8', 'pbgui_update_pb9'), flags))
     # Ansible's bool filter is only used on controller-authored booleans here.
@@ -82,7 +82,7 @@ def test_composed_playbook_selects_exact_runtime_imports(flags):
     assert selected == [f'vps-update-pb{generation}.yml'
                         for generation, installed in zip((7, 8, 9), flags) if installed]
     assert not any(env.compile_expression(play['when'])() for play in plays)
-    combined = yaml.safe_load(Path('vps-update-pbgui-runtime.yml').read_text())
+    combined = yaml.safe_load(Path("playbooks", 'vps-update-pbgui-runtime.yml').read_text())
     assert [play['import_playbook'] for play in combined] == [
         'vps-update-pbgui.yml', 'vps-update-runtime.yml',
     ]
@@ -100,7 +100,7 @@ def test_composed_playbook_selects_exact_runtime_imports(flags):
 ])
 def test_remote_pbgui_dependencies_follow_host_role(playbook, role, expected):
     """Render the actual pip task for masters, workers and legacy inventories."""
-    play = yaml.safe_load(Path(playbook).read_text())[0]
+    play = yaml.safe_load(Path("playbooks", playbook).read_text())[0]
     steps = play["tasks"] + play["handlers"]
     matches = [step["pip"] for step in steps if "requirements" in step.get("pip", {})
                and "venv_pbgui" in step["pip"].get("virtualenv", "")]

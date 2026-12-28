@@ -3,9 +3,9 @@ import copy
 
 import pytest
 
-from pb8_loop_candidates import metric_value
-from pb8_loop_evidence import required_content
-from pb8_loop_metrics import annotate_observations, native_metric_evidence, report_metric_evidence
+from backend.loops.pb8_loop_candidates import metric_value
+from backend.loops.pb8_loop_evidence import required_content
+from backend.loops.pb8_loop_metrics import annotate_observations, native_metric_evidence, report_metric_evidence
 
 
 DD = 'drawdown_worst_strategy_eq'
@@ -106,7 +106,7 @@ def test_mandatory_evidence_preserves_labels_and_distinct_distributions():
     source = {'stage': 'select', 'initial_config': {}, 'rubric': ROW['rubric'],
               'evidence': {'candidates': [{'id': 'a', **first}, {'id': 'b', **second}]}}
     compact = required_content(source)['evidence']
-    from pb8_loop_selection import query
+    from backend.loops.pb8_loop_selection import query
     assert compact['selection']['candidate_count'] == 2
     frozen = {'id': 'a' * 32, 'sha256': 'b' * 64, 'data': source}
     candidates = query(frozen, '/selection/rows', 0, 5000)['entries']

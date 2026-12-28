@@ -1531,7 +1531,7 @@ def test_archive_retest_completion_backfills_cleanup_for_completed_runs(tmp_path
         }
     ]
     monkeypatch.setattr(backtest_v7, "_archive_retests_dir", lambda: tmp_path / "archive_retests")
-    monkeypatch.setattr("pb9_archive_retests.recover_runs", lambda: None)
+    monkeypatch.setattr("backend.pb9.pb9_archive_retests.recover_runs", lambda: None)
     write_archive_json(backtest_v7._archive_retest_runs_path(), {"schema_version": 1, "runs": runs})
     monkeypatch.setattr(backtest_v7, "_bt_results_base", lambda: str(local_results_root))
     monkeypatch.setattr(backtest_v7, "_bt_queue_dir", lambda: queue_dir)
@@ -1782,7 +1782,7 @@ def test_archive_push_dry_run_holds_archive_transaction(
     monkeypatch.setattr(backtest_v7, "_run_archive_git_step", fake_git_step)
     monkeypatch.setattr(backtest_v7, "_log_archive", lambda *_args, **_kwargs: None)
 
-    import github_archive
+    from backend.core import github_archive
     monkeypatch.setattr(github_archive, "archive_access_token", lambda: "fixture-stored-token")
     response = backtest_v7.git_push("mine", {"dry_run": True}, session=None)
 

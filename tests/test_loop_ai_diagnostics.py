@@ -6,8 +6,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from loop_ai_diagnostics import project_loop_ai_diagnostics
-from pb8_loop_store import LoopStore
+from backend.loops.loop_ai_diagnostics import project_loop_ai_diagnostics
+from backend.loops.pb8_loop_store import LoopStore
 from tests.test_support_debug import fixture_root, OWNER, OTHER
 
 
@@ -38,7 +38,7 @@ def paused_record(store):
 
 def test_diagnostic_projection_is_bounded_redacted_and_idempotent(tmp_path):
     """Only approved parser/validator facts survive repeated support redaction."""
-    from support_debug import scrub
+    from backend.support.support_debug import scrub
     store = LoopStore(tmp_path / 'loops')
     row = paused_record(store)
     row['claude_decision_rejections'] *= 40
@@ -90,8 +90,8 @@ def test_versioned_ai_run_tool_exposes_owned_rejections_and_loop_model(tmp_path,
 @pytest.mark.parametrize('archived', [False, True])
 def test_native_loop_support_export_and_catalog_keep_archived_rejections(fixture_root, archived):
     """PB9 selection, archive hydration and the assistant's second redaction agree."""
-    import support_debug
-    from support_diagnosis import EvidenceWorkspace
+    from backend.support import support_debug
+    from backend.support.support_diagnosis import EvidenceWorkspace
     store = LoopStore(fixture_root / 'data/loop_optimizer_v9')
     row = paused_record(store)
     manifest = store.path(OWNER, row['id'])
@@ -117,7 +117,7 @@ def test_native_loop_support_export_and_catalog_keep_archived_rejections(fixture
 
 def test_cross_generation_id_collision_does_not_guess_a_loop(fixture_root):
     """An ID present in both generations cannot silently select the wrong record."""
-    import support_debug
+    from backend.support import support_debug
     from tests.test_support_debug import LOOP, put
     put(fixture_root, f'data/loop_optimizer_v9/{OWNER}/{LOOP}.json',
         {'owner': OWNER, 'id': LOOP, 'status': 'paused'})
@@ -138,7 +138,7 @@ def test_all_persisted_rejection_kinds_survive_projection(rejection):
 
 def test_native_debug_rejects_foreign_record_and_symlinks(fixture_root, tmp_path):
     """PB9 support selection must not follow links or trust a foreign owner in its own directory."""
-    import support_debug
+    from backend.support import support_debug
     from tests.test_support_debug import put
     identity = 'd' * 32
     path = put(fixture_root, f'data/loop_optimizer_v9/{OWNER}/{identity}.json',
@@ -160,7 +160,7 @@ def test_native_debug_rejects_foreign_record_and_symlinks(fixture_root, tmp_path
 ])
 def test_native_support_prioritizes_the_actual_job_log(fixture_root, execution, kind, log_dir, prefix):
     """Local PB9 paths and shared cloud mirrors are selected before generic log discovery."""
-    import support_debug
+    from backend.support import support_debug
     store = LoopStore(fixture_root / 'data/loop_optimizer_v9')
     row = paused_record(store)
     native_id = 'd' * 32

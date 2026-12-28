@@ -13,10 +13,10 @@ from threading import Event
 from file_lock import advisory_file_lock
 from logging_helpers import human_log as _log
 from secure_files import ensure_private_directory
-from vast_credentials import VastCredentialStore
-from vast_hosts import offer_priority, search_host_offers
+from backend.vast.vast_credentials import VastCredentialStore
+from backend.vast.vast_hosts import offer_priority, search_host_offers
 from vast_jobs import PROJECT, TERMINAL, job_id, services_available
-from vast_provider import VastClient, VastError, gpu_name_matches, number, supports_cuda_worker
+from backend.vast.vast_provider import VastClient, VastError, gpu_name_matches, number, supports_cuda_worker
 from vast_queue import CloudQueue, blocked_machine_ids, offer_host_allowed, worker_compatible_jobs
 
 SERVICE = 'VastPool'
@@ -190,7 +190,7 @@ def select_offer(queue: CloudQueue, settings: dict, *, job_authorization: dict |
         raise RentalOfferUnavailable('No available GPU matches the pool requirements; queued jobs are waiting.' + detail, 409)
     if profile.runtime == 'pb9' and len(waiting) == 1:
         from vast_native_pipeline import measured_host_scores
-        from vast_hosts import host_preferences
+        from backend.vast.vast_hosts import host_preferences
         try:
             config = queue.store.read(waiting[0]['id'], 'input/optimize.json')
             scores = measured_host_scores(matches, config, automatic_cpus=waiting[0].get('auto_cpu_workers') is True)
@@ -208,19 +208,19 @@ def pool_step(queue: CloudQueue) -> dict | None:
     """Create at most one lease per pass; serialize concurrent scheduler instances."""
     ensure_private_directory(queue.root)
     with advisory_file_lock(queue.root / '.pool-tick-lock'):
-        from vast_offline import resume_pending
+        from backend.vast.vast_offline import resume_pending
         resume_pending(queue)
-        from vast_single_job import resume_authorized
+        from backend.vast.vast_single_job import resume_authorized
         approved = resume_authorized(queue)
         if approved is not None:
             return approved
-        from vast_single_job import resume_replacements
+        from backend.vast.vast_single_job import resume_replacements
         replacement = resume_replacements(queue)
         if replacement is not None:
             return replacement
         state = queue.read()
         if state.get('calibration_watch'):
-            from vast_calibration_watch import watch_step
+            from backend.vast.vast_calibration_watch import watch_step
             return watch_step(queue)
         authorization = state.get('pool_authorization') or {}
         identifier = authorization.get('id')

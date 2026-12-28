@@ -15,11 +15,11 @@ import numpy as np
 import pytest
 
 import vast_ohlcv_integrity as integrity
-from vast_history import integrity_requirements
-from vast_inception import CACHE_FILES
+from backend.vast.vast_history import integrity_requirements
+from backend.vast.vast_inception import CACHE_FILES
 from vast_jobs import JobStore, REVISION, digest, write_json
-from vast_provider import VastError
-from vast_scenarios import scenario_plan
+from backend.vast.vast_provider import VastError
+from backend.vast.vast_scenarios import scenario_plan
 from vast_direction_fixtures import direction_config
 from pb8_ohlcv_reference import accepts, namespace, source_manager
 
@@ -230,8 +230,8 @@ def test_unstable_read_retries_at_most_three(tmp_path, monkeypatch):
 @pytest.fixture
 def preparation(tmp_path, monkeypatch):
     """An actual JobStore export using local synthetic markets and resolver caches."""
-    import vast_inception
-    import vast_market_cache
+    from backend.vast import vast_inception
+    from backend.vast import vast_market_cache
     config = direction_config()
     config['backtest'].update(start_date='2026-01-01', end_date='2026-01-02', exchanges=['bybit'], gap_tolerance_ohlcvs_minutes=120)
     config['live']['approved_coins'] = {'long': ['BTC'], 'short': []}
@@ -277,7 +277,7 @@ def test_preparation_metadata_order_before_integrity_copy_archive(preparation, m
         events.append('resolve')
         assert kwargs['timeout'] == 300
         return SimpleNamespace(returncode=0, stdout=json.dumps({'bybit': {'BTC': {'timestamp': START, 'symbol': 'BTC/USDT:USDT'}}}))
-    monkeypatch.setattr('vast_inception.subprocess.run', resolve)
+    monkeypatch.setattr('backend.vast.vast_inception.subprocess.run', resolve)
     validate = integrity.validate_export
     def gate(*args):
         """Observe ordering while keeping the real file validator."""
@@ -347,7 +347,7 @@ def test_preparation_failure_never_creates_archive_or_rental(preparation, monkey
             if fault == 'resolver_error':
                 raise subprocess.TimeoutExpired('isolated resolver', 300)
             return SimpleNamespace(returncode=0, stdout='{}')
-        monkeypatch.setattr('vast_inception.subprocess.run', resolver)
+        monkeypatch.setattr('backend.vast.vast_inception.subprocess.run', resolver)
     with pytest.raises(VastError) as error:
         p.run()
     row = p.store.list()[0]
@@ -528,7 +528,7 @@ def test_expired_frozen_metadata_is_rejected_by_direct_start(preparation, monkey
 
 def test_relative_dates_are_frozen_across_midnight(preparation, monkeypatch):
     """Archive configs and scenario dates retain the exact validated window next day."""
-    import vast_history
+    from backend.vast import vast_history
     p = preparation
     class Clock(datetime):
         """An isolated UTC clock independent of the host day."""
@@ -552,7 +552,7 @@ def test_resolver_timeout_and_abort_reap_child_and_temporary_cache(preparation, 
     """Exercise real subprocess cleanup with isolated PB8 infrastructure only."""
     import os
     import time
-    import vast_inception
+    from backend.vast import vast_inception
     p = preparation
     temporary = tmp_path / 'resolver-temporary'
     temporary.mkdir()
@@ -603,7 +603,7 @@ def test_resolver_timeout_and_abort_reap_child_and_temporary_cache(preparation, 
 def test_fresh_prepared_input_stages_frozen_metadata_before_worker_launch(preparation, monkeypatch, tmp_path):
     """Exercise the real remote-start controller using only an isolated command sink."""
     import gzip
-    from vast_transfer import WorkerConnection
+    from backend.vast.vast_transfer import WorkerConnection
     p = preparation
     row = p.run()
     manifest = p.store.read(row['id'], 'input/manifest.json')
@@ -614,8 +614,8 @@ def test_fresh_prepared_input_stages_frozen_metadata_before_worker_launch(prepar
         commands.append(text)
         if kwargs.get('stdin'):
             payloads.append(json.loads(gzip.decompress(kwargs['stdin'].read())))
-    monkeypatch.setattr('vast_market_cache._load_local_markets', lambda *a: pytest.fail('Frozen market snapshot ignored'))
-    monkeypatch.setattr('vast_inception.load_local_inception', lambda *a: pytest.fail('Frozen inception ignored'))
+    monkeypatch.setattr('backend.vast.vast_market_cache._load_local_markets', lambda *a: pytest.fail('Frozen market snapshot ignored'))
+    monkeypatch.setattr('backend.vast.vast_inception.load_local_inception', lambda *a: pytest.fail('Frozen inception ignored'))
     connection = SimpleNamespace(store=p.store, identifier=row['id'], remote_root=str(tmp_path / 'remote'),
                                  command=command, proxy_budget_command=lambda: None)
     WorkerConnection.start(connection)
@@ -627,7 +627,7 @@ def test_fresh_prepared_input_stages_frozen_metadata_before_worker_launch(prepar
 @pytest.mark.parametrize('age_days', [0, 1, 2])
 def test_original_minimum_age_window_parity(tmp_path, age_days):
     """Pre-age gaps do not reject data the unchanged combined coin planner never reads."""
-    from vast_inception import CACHE_FILES
+    from backend.vast.vast_inception import CACHE_FILES
     env = namespace()
     env['CombinedCoinPlan'] = lambda **kwargs: SimpleNamespace(**kwargs)
     plan = env['_plan_combined_coin'](coin='ETH', base_start_ts=START, end_ts=START + 3 * 1440 * MINUTE,
@@ -872,7 +872,7 @@ def test_original_cross_file_duplicate_price_precedence(tmp_path):
 
 def test_preparation_freezes_per_job_convergence(preparation):
     """A reviewed standalone deep search keeps convergence controls in immutable intent."""
-    from optimize_convergence import DEFAULTS
+    from backend.optimize.optimize_convergence import DEFAULTS
     p = preparation
     config = {**DEFAULTS,'convergence_enabled':True}
     p.config['pbgui'] = {'optimize_runtime':{'convergence_config':config}}

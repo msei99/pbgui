@@ -9,7 +9,7 @@ import time
 import numpy as np
 import pytest
 
-import vast_performance as performance
+from backend.vast import vast_performance as performance
 from pb8_config import save_prepared_pb8_config
 from secure_files import ensure_private_directory
 from vast_jobs import IMAGE, REVISION, JobStore, write_json
@@ -558,8 +558,8 @@ def test_compact_manifest_identity(bundle, monkeypatch):
 
 def test_numeric_archive_and_public_report(tmp_path):
     """Overlapping log tails cannot duplicate events or expose private fields."""
-    from vast_benchmark_report import html_report, csv_report
-    from vast_measurements import observations
+    from backend.vast.vast_benchmark_report import html_report, csv_report
+    from backend.vast.vast_measurements import observations
     history = performance.PerformanceHistory(tmp_path)
     identifier = 'a'*32
     tail = [b'PBGUI_GPU_V2 {"kind":"hardware","ts_ms":1000,"sm_mhz":2100,"watts":90,"temp_c":47,"device_id":123,"secret":"private"}',
@@ -597,7 +597,7 @@ def test_structured_pb9_headers(tmp_path):
 
 def test_final_history_backfills_dropped_tail(bundle):
     """Merge the full final series once even when a live sample was already present."""
-    from vast_measurements import observations
+    from backend.vast.vast_measurements import observations
     store, create = bundle
     row = create()
     job = row['id']
@@ -614,8 +614,8 @@ def test_final_history_backfills_dropped_tail(bundle):
 
 def test_geometry_probe_archive(tmp_path):
     """Only retain numeric block measurements in both result and performance archives."""
-    from vast_measurements import observations
-    from vast_transfer import _retain_gpu_series
+    from backend.vast.vast_measurements import observations
+    from backend.vast.vast_transfer import _retain_gpu_series
 
     root = tmp_path / 'optimize_results' / 'one'
     root.mkdir(parents=True)

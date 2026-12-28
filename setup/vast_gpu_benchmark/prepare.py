@@ -14,7 +14,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from secure_files import atomic_write_private_text, ensure_private_directory, secure_private_file
-from vast_exchanges import CCXT_EXCHANGES, SUPPORTED_EXCHANGES, quote_currency
+from backend.vast.vast_exchanges import CCXT_EXCHANGES, SUPPORTED_EXCHANGES, quote_currency
 SERVICE = "VastGpuBenchmark"
 PB8_REVISION = "ee2b7d49fd53ef790a66a28e2c85f2a6c8faebe8"
 
@@ -114,7 +114,7 @@ def select_shards(config: dict, market_root: Path, mapping_root: Path, *, warmup
     mapped candidate venues in that pool so its best-per-coin choice cannot use
     an accidentally incomplete export. A coin need not be listed on every venue.
     """
-    from vast_scenarios import scenario_plan
+    from backend.vast.vast_scenarios import scenario_plan
 
     if type(require_btc_reference) is not bool:
         raise ValueError("BTC reference policy must be explicit")
@@ -124,7 +124,7 @@ def select_shards(config: dict, market_root: Path, mapping_root: Path, *, warmup
     contexts, sources, errors = scenario_plan(config)
     if errors:
         raise ValueError('; '.join(item['path'] + ': ' + item['message'] for item in errors))
-    from vast_history import history_window
+    from backend.vast.vast_history import history_window
     first_day, last_day = history_window(config, contexts, **({"warmup_minutes":warmup_minutes} if warmup_minutes is not None else {}))
     approved = config["live"]["approved_coins"]
     if not isinstance(approved, dict) or any(not isinstance(approved.get(side), list) for side in ("long", "short")):

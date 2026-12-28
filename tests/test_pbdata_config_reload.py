@@ -40,7 +40,7 @@ def test_daily_checksum_jobs_keep_archive_credentials_out_of_payload(monkeypatch
     monkeypatch.setattr(pbdata_module, "load_ini_snapshot", lambda: parser)
     summary_exchanges = []
     monkeypatch.setattr(
-        "market_data_integrity.catalog_summary",
+        "backend.market.market_data_integrity.catalog_summary",
         lambda **kwargs: summary_exchanges.append(kwargs["exchange"]) or {"initial_scan_complete": True},
     )
     calls = []
@@ -49,7 +49,7 @@ def test_daily_checksum_jobs_keep_archive_credentials_out_of_payload(monkeypatch
         calls.append(kwargs)
         return SimpleNamespace(created=True, job_id=f"job-{len(calls)}")
 
-    monkeypatch.setattr("task_queue.enqueue_unique_job", enqueue)
+    monkeypatch.setattr("backend.services.task_queue.enqueue_unique_job", enqueue)
     queued = pbdata_module._queue_daily_checksum_jobs(
         publish_ready=True,
         day=pbdata_module.date(2026, 8, 3),

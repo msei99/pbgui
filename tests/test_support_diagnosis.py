@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 from pydantic import ValidationError
 
-import support_diagnosis as diagnosis
+from backend.support import support_diagnosis as diagnosis
 from ai_chat import AIChatError
 
 

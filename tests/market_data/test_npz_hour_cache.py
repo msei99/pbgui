@@ -5,7 +5,7 @@ import os
 import numpy as np
 import pytest
 
-import market_data as market
+from backend.market import market_data as market
 
 
 @pytest.fixture(autouse=True)

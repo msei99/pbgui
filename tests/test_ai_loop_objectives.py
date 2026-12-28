@@ -6,12 +6,12 @@ from types import SimpleNamespace
 
 import pytest
 
-from ai_loop_objectives import validate_objective, validate_template_rubric
-from ai_loop_request import bind_request
-from ai_loop_windows import validate_plan, verify_config
-from pb8_loop_controller import LoopController
-from pb8_loop_evidence import LoopAIPause
-from pb8_loop_store import LoopStore, validate_change
+from backend.ai.ai_loop_objectives import validate_objective, validate_template_rubric
+from backend.ai.ai_loop_request import bind_request
+from backend.ai.ai_loop_windows import validate_plan, verify_config
+from backend.loops.pb8_loop_controller import LoopController
+from backend.loops.pb8_loop_evidence import LoopAIPause
+from backend.loops.pb8_loop_store import LoopStore, validate_change
 from tests.test_ai_loop_windows import plan, bundle, request
 from tests.test_pb8_loop_optimizer import OWNER, settings, valid_gpu_config
 

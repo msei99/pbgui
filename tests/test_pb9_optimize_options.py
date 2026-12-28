@@ -173,7 +173,7 @@ def test_cloud_validation_preserves_actionable_native_error(monkeypatch):
     from fastapi import HTTPException
     from api import optimize_v9
     from vast_pb9 import launch_bundle
-    from vast_provider import VastError
+    from backend.vast.vast_provider import VastError
     def invalid(source):
         """Simulate the native API validator's error contract."""
         raise HTTPException(422, 'Selected scenario is missing')
@@ -193,7 +193,7 @@ def test_pb8_polish_and_fine_tune_argv_is_unchanged():
 
 def test_large_manifest_is_a_small_config_reference_and_frozen_launch(tmp_path):
     """Reports larger than the config/draft budget stay in bounded private attachments."""
-    from pb9_optimize_manifests import store_manifest, resolve_manifest
+    from backend.pb9.pb9_optimize_manifests import store_manifest, resolve_manifest
     report = manifest()
     data = json.loads(report['text']); data['comment'] = 'ä' * 700_000
     report['text'] = json.dumps(data, ensure_ascii=False)
@@ -214,7 +214,7 @@ def test_large_manifest_is_a_small_config_reference_and_frozen_launch(tmp_path):
 
 def test_managed_manifest_storage_is_bounded_and_rejects_symlinks(tmp_path, monkeypatch):
     """No caller path, corrupt attachment or unbounded store reaches launch."""
-    import pb9_optimize_manifests as storage
+    from backend.pb9 import pb9_optimize_manifests as storage
     monkeypatch.setattr(storage, 'MAX_ARTIFACTS', 1)
     root = tmp_path/'attachments'
     reference = storage.store_manifest(root, manifest())

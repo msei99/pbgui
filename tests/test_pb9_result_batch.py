@@ -176,9 +176,9 @@ def test_misaligned_response_cannot_drop_or_reorder_results(monkeypatch):
 def test_loop_batches_only_candidates_with_metrics_and_allowed_training_windows(tmp_path,monkeypatch,historical):
     """Loop import preserves ordering, metrics and Holdout filtering while issuing one bulk request."""
     from types import SimpleNamespace
-    from loop_runtime import LoopRuntime
-    from pb8_loop_backend import LoopBackend
-    from pb8_loop_store import LoopStore
+    from backend.loops.loop_runtime import LoopRuntime
+    from backend.loops.pb8_loop_backend import LoopBackend
+    from backend.loops.pb8_loop_store import LoopStore
     artifacts=[tmp_path/(str(index)+'.json') for index in range(3)]
     values=[{'config':{'config_version':'v9.0.0','bot':{'long':{'value':index}}},
              'backtest':{'allowed':index==2},'summary':{'gain':index} if index!=1 else {}} for index in range(3)]
@@ -192,8 +192,8 @@ def test_loop_batches_only_candidates_with_metrics_and_allowed_training_windows(
         _read_json=lambda path:values[int(path.stem)],_pareto_summary=lambda record,mode:record['summary'],
         _suite_metric_payload=lambda record:({},[]),native=SimpleNamespace(result_configs=configs))
     monkeypatch.setattr(LoopRuntime,'api',lambda profile:api)
-    monkeypatch.setattr('ai_loop_windows.protected_holdout_plan',lambda record:{} if historical else None)
-    monkeypatch.setattr('ai_loop_windows.historical_training_windows',lambda record,bt:{'labels':['training']} if bt['allowed'] else None)
+    monkeypatch.setattr('backend.ai.ai_loop_windows.protected_holdout_plan',lambda record:{} if historical else None)
+    monkeypatch.setattr('backend.ai.ai_loop_windows.historical_training_windows',lambda record,bt:{'labels':['training']} if bt['allowed'] else None)
     backend=LoopBackend(tmp_path,LoopStore(tmp_path/'loops'),runtime='v9')
     record={'settings':{'execution':'gpu'},'rubric':[{'metrics':['gain'],'direction':'max'}]}
     source={'path':'fixture','result':'fixture','modified':1}
@@ -207,7 +207,7 @@ def test_loop_batches_only_candidates_with_metrics_and_allowed_training_windows(
 
 def test_native_adapter_preserves_batch_gui_metadata_and_cancellation(monkeypatch):
     """The Loop adapter uses the batch gateway with its operation-scoped cancellation owner."""
-    from pb9_optimize_adapter import NativeOptimizeAdapter,REQUEST_CANCEL
+    from backend.pb9.pb9_optimize_adapter import NativeOptimizeAdapter,REQUEST_CANCEL
     adapter=NativeOptimizeAdapter(None)
     monkeypatch.setattr(adapter,'options',lambda:('fixture-source','fixture-python',{}))
     selected=pb9_config.PB9CancelSignal();calls=[]
@@ -215,7 +215,7 @@ def test_native_adapter_preserves_batch_gui_metadata_and_cancellation(monkeypatc
         """Record the shared native boundary and return detached canonical configs."""
         calls.append((values,args,kwargs))
         return [{'config':{'config_version':'v9.0.0'},'pbgui':{'note':'kept'}}]
-    monkeypatch.setattr('pb9_optimize_adapter.validate_pb9_result_documents',gateway)
+    monkeypatch.setattr('backend.pb9.pb9_optimize_adapter.validate_pb9_result_documents',gateway)
     token=REQUEST_CANCEL.set(selected)
     try:result=adapter.result_configs([{'fixture':True}])
     finally:REQUEST_CANCEL.reset(token)

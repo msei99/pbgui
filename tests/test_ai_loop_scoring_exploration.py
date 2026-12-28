@@ -4,9 +4,9 @@ import json
 
 import pytest
 
-from ai_loop_objectives import scoring_objectives, validate_objective, validate_template_rubric
-from ai_loop_request import bind_request
-from pb8_loop_exploration import exploration_policy, validate_exploration
+from backend.ai.ai_loop_objectives import scoring_objectives, validate_objective, validate_template_rubric
+from backend.ai.ai_loop_request import bind_request
+from backend.loops.pb8_loop_exploration import exploration_policy, validate_exploration
 from tests.test_ai_loop_objectives import reviewed_run, RUBRIC
 from tests.test_ai_loop_windows import request
 from tests.test_pb8_loop_optimizer import record
@@ -126,7 +126,7 @@ def test_legacy_continuation_requires_material_search_change(tmp_path, execution
 @pytest.mark.parametrize('provider', ['chatgpt', 'claude-code', 'opencode-go', 'opencode-zen'])
 def test_legacy_gpu_provider_gate_requires_material_change_and_protects_dates(record, provider):
     """All adapters reject tiny follow-ups while accepting a different objective set."""
-    from pb8_loop_ai_v2 import validate_decision
+    from backend.loops.pb8_loop_ai_v2 import validate_decision
     from tests.test_pb8_loop_optimizer import valid_gpu_config
     _, row = record
     row['settings'].update(provider=provider, execution='gpu', source={})

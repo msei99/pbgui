@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-import github_archive
+from backend.core import github_archive
 
 
 @pytest.mark.parametrize(

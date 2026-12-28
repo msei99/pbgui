@@ -1,6 +1,7 @@
 """Resume the approving chat once a native job or batch has settled."""
 
 import asyncio
+import ai_pb9_direct
 import json
 import math
 import re
@@ -30,7 +31,12 @@ def subscription(proposal_id, result):
     elif action == "run_ai_loop":
         kind, ids = "loop", [result.get("loop_id") or result.get("id")]
     elif action == "run_vast_optimizer":
-        kind, ids = "vast", [result.get("job_id")]
+        if result.get("kind") == "holdout_experiment":
+            if result.get("unconfirmed_job_id"):
+                return None
+            kind, ids = "holdout_experiment", result.get("job_ids")
+        else:
+            kind, ids = "vast", [result.get("job_id")]
     elif action == "start_optimize_queue":
         kind, ids = "optimizer", [r.get("queue_id") for r in result.get("started", [])]
     elif action in {"queue", "save_and_queue"}:
@@ -46,13 +52,24 @@ def valid(key, item):
     if not isinstance(item, dict) or not _HEX.fullmatch(key):
         return False
     ids, kind = item.get("ids"), item.get("kind")
-    if (kind not in ("vast", "loop", "optimizer", "backtest", "baseline", "strategy_study")
+    if (kind not in ("vast", "loop", "holdout_experiment", "optimizer", "backtest", "baseline", "strategy_study", ai_pb9_direct.KIND)
             or item.get("version") not in ("v8", "v9")
             or not isinstance(item.get("created"), (int, float))
             or not math.isfinite(item["created"]) or item["created"] > time.time() + 60
             or not isinstance(ids, list) or not 1 <= len(ids) <= 128):
         return False
+    if kind == ai_pb9_direct.KIND and (item["version"] != "v9" or type(item.get("expected")) is not int
+            or not len(ids) <= item["expected"] <= 12 or type(item.get("manual")) is not bool
+            or not isinstance(item.get("sources"), list) or len(item["sources"]) != item["expected"]
+            or not all(isinstance(uri, str) and re.fullmatch(r"pbgui://backtest/v9/[a-f0-9]{32}", uri)
+                       for uri in item["sources"])
+            or not isinstance(item.get("blocked", []), list) or any(job not in ids for job in item.get("blocked", []))):
+        return False
     try:
+        if kind == "holdout_experiment":
+            from ai_pb9_holdouts import _input_id
+            return (item["version"] == "v9" and 2 <= len(ids) <= 10
+                    and ids == [_input_id(key, i) for i in range(len(ids))])
         return all(isinstance(i, str) and (_HEX.fullmatch(i) if kind in ("vast", "loop")
                                           else str(UUID(i)) == i) for i in ids)
     except ValueError:
@@ -68,7 +85,7 @@ def _status(owner, item, identifier):
         return store.read(owner, identifier, fields={"status"}, prefer_cached_fields=True)["status"]
     if kind == "vast":
         from vast_queue import CloudQueue
-        from vast_provider import VastError
+        from backend.vast.vast_provider import VastError
         try:
             row = CloudQueue().store.read(identifier)
         except VastError as exc:
@@ -97,6 +114,8 @@ def completion(owner, key, item):
     """Wait for every batch member. Only send validated IDs and fixed status labels."""
     if time.time() - item["created"] > _MAX_WAIT:
         return "Monitoring expired after seven days. Check the queue for current status."
+    if item["kind"] == ai_pb9_direct.KIND:
+        return ai_pb9_direct.completion(key, item)
     states = {}
     for identifier in item["ids"]:
         try:
@@ -155,7 +174,14 @@ async def _monitor(service, decisions):
                 if time.monotonic() < retry_at.get(key, 0):
                     continue
                 try:
-                    if item["kind"] == "strategy_study":
+                    if item["kind"] == "holdout_experiment":
+                        import ai_pb9_holdouts
+                        proposal = await service.capabilities._owned_proposal(chat.owner, key)
+                        if chat.closed or chat.job_watches.get(key) != item or not service.accepting_turns:
+                            continue
+                        message = await AICapabilityService._to_thread_uncancellable(
+                            ai_pb9_holdouts.advance, service.capabilities, proposal, chat.id, item)
+                    elif item["kind"] == "strategy_study":
                         import ai_strategy_study
                         import ai_strategy_advisor
                         identity = (chat.owner, chat.id, key)
@@ -205,6 +231,14 @@ async def _monitor(service, decisions):
 
 async def restore(service):
     """Recover indexed conversations without scanning the contents of unrelated chats."""
+    from ai_chat import AIChatError
+    recovered = service.capabilities.recovered_experiments
+    for key, (owner, chat, item) in list(recovered.items()):
+        try:
+            await service.watch_jobs(owner, chat, key, item)
+        except (AIChatError, OSError, ValueError) as exc:
+            _log(SERVICE, f"Experiment watch unavailable: {type(exc).__name__}", level="WARNING")
+        recovered.pop(key, None)
     for path in service.conversation_root.glob("*/*.watch"):
         owner = path.parent.name
         if _HEX.fullmatch(owner) and _HEX.fullmatch(path.stem) and not path.parent.is_symlink():

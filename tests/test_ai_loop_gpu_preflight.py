@@ -5,8 +5,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from pb8_loop_store import LoopStore, validate_cloud_loop_config
-from pb8_loop_controller import LoopController
+from backend.loops.pb8_loop_store import LoopStore, validate_cloud_loop_config
+from backend.loops.pb8_loop_controller import LoopController
 from tests.vast_direction_fixtures import direction_config
 from tests.test_pb8_loop_optimizer import OWNER, settings, record
 from tests.test_ai_loop_tools import environment, CHAT

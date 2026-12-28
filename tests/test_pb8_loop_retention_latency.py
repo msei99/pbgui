@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from pb8_loop_evidence import EvidenceStore
+from backend.loops.pb8_loop_evidence import EvidenceStore
 from secure_files import read_regular_file_prefix_nofollow
 from tests.test_pb8_loop_optimizer import OWNER, FakeBackend, record
 
@@ -28,7 +28,7 @@ def snapshot(store, row, number, *, age=0, broken=False):
 
 def test_retention_never_decodes_bodies_of_retained_snapshots(record, monkeypatch):
     """Repeated cleanup reads at most 4 KiB per current snapshot, regardless of body size."""
-    import pb8_loop_evidence as module
+    from backend.loops import pb8_loop_evidence as module
     store, row = record
     paths = [snapshot(store, row, number)[0] for number in range(8)]
     original = module.read_regular_file_nofollow
@@ -126,7 +126,7 @@ def test_bounded_prefix_reader_rejects_invalid_limits(tmp_path, limit):
 
 def test_controller_schedules_loop_work_before_startup_retention(record, tmp_path, monkeypatch):
     """Maintenance must yield after scheduling work, including persisted Stop cleanup."""
-    from pb8_loop_controller import LoopController
+    from backend.loops.pb8_loop_controller import LoopController
     store, row = record
 
     async def scenario():

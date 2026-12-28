@@ -10,11 +10,11 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-import ai_openrouter_chat as chat_transport
-import ai_setup
+from backend.ai import ai_openrouter_chat as chat_transport
+from backend.ai import ai_setup
 from ai_chat import AIChatError, AIChatService
-from ai_jev import JEV_MODEL
-from ai_model_routing import CHAT_ADAPTER, DECISION_ADAPTER, is_decision_model, model_adapter
+from backend.ai.ai_jev import JEV_MODEL
+from backend.ai.ai_model_routing import CHAT_ADAPTER, DECISION_ADAPTER, is_decision_model, model_adapter
 from tests.test_ai_deepseek import HTTP, Response
 
 OWNER = 'a' * 32
@@ -166,10 +166,10 @@ def test_adapter_mapping_is_exact_connection_and_model():
 
 def test_shared_decision_logic_has_no_connection_or_auth():
     """Jev logic receives a transport; OpenRouter URLs and keys stay in its adapter."""
-    source = (Path(__file__).resolve().parents[1] / 'ai_jev.py').read_text(encoding='utf-8')
+    source = (Path(__file__).resolve().parents[1] / 'backend/ai/ai_jev.py').read_text(encoding='utf-8')
     for forbidden in ('aiohttp', 'openrouter.ai', 'Authorization', 'Bearer', 'api_key', 'session'):
         assert forbidden not in source
-    transport = (Path(__file__).resolve().parents[1] / 'ai_openrouter.py').read_text(encoding='utf-8')
+    transport = (Path(__file__).resolve().parents[1] / 'backend/ai/ai_openrouter.py').read_text(encoding='utf-8')
     assert 'prepare_user_jev_payload' not in transport and '_format_structured_jev_answers' not in transport
 
 
@@ -982,7 +982,7 @@ def test_capability_result_limit_applies(service, monkeypatch):
 
 def test_turn_deadline_uses_the_direct_api_limit(service, monkeypatch):
     """The agent deadline is finite and names the selected provider."""
-    from ai_deepseek import REQUEST_TIMEOUT
+    from backend.ai.ai_deepseek import REQUEST_TIMEOUT
     captured = {}
     async def expired(awaitable, timeout):
         """Record the deadline and simulate its expiry."""

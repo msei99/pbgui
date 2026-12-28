@@ -15,7 +15,7 @@ import vast_jobs
 from vast_jobs import IMAGE, REVISION, IncompleteJobStore, JobStore, write_json
 from vast_integrity_fixtures import freeze_test_proof
 from vast_direction_fixtures import direction_config
-from vast_provider import VastError
+from backend.vast.vast_provider import VastError
 from vast_queue import CloudQueue, worker_step
 
 
@@ -393,7 +393,7 @@ def test_verified_worker_completes_healthy_jobs_without_deleting_history(invento
 def test_pool_and_gpu_preview_refuse_partial_capacity(inventory):
     """Indirect strict consumers must not interpret missing jobs as free slots."""
     from vast_pool import rental_needed
-    from vast_gpu_recommendation import queued_gpu_previews
+    from backend.vast.vast_gpu_recommendation import queued_gpu_previews
     queue, *_ = inventory
     queue.update(pool_enabled=True, paused=False, gpu_preferences={'auto_rent': True},
                  pool_authorization={'id': 'fake', 'settings': {'auto_rent': True}})
@@ -431,7 +431,7 @@ def test_restart_activity_remains_unknown(inventory, monkeypatch):
 def test_loop_capacity_and_idempotency_require_complete_inventory(inventory, monkeypatch):
     """A corrupt existing operation never permits a new cloud job or free slot."""
     from api import optimize_v8
-    from pb8_loop_backend import LoopBackend
+    from backend.loops.pb8_loop_backend import LoopBackend
     queue, *_ = inventory
     backend = LoopBackend(queue.root.parent, None)
     monkeypatch.setattr('vast_queue.CloudQueue', lambda: queue)
@@ -439,9 +439,9 @@ def test_loop_capacity_and_idempotency_require_complete_inventory(inventory, mon
     with pytest.raises(IncompleteJobStore):
         backend.capacity(record)
     monkeypatch.setattr(backend, 'authorized', lambda *args, **kwargs: record)
-    monkeypatch.setattr('pb8_loop_backend.validate_hsl_policy', lambda *args: None)
-    monkeypatch.setattr('pb8_loop_backend.validate_change', lambda *args: None)
-    monkeypatch.setattr('pb8_loop_backend.fresh_optimizer_config', lambda config: config)
+    monkeypatch.setattr('backend.loops.pb8_loop_backend.validate_hsl_policy', lambda *args: None)
+    monkeypatch.setattr('backend.loops.pb8_loop_backend.validate_change', lambda *args: None)
+    monkeypatch.setattr('backend.loops.pb8_loop_backend.fresh_optimizer_config', lambda config: config)
     monkeypatch.setattr(optimize_v8, '_save_config_bundle', lambda *args, **kwargs: {})
     monkeypatch.setattr(vast_jobs, 'JobStore', lambda: queue.store)
     with pytest.raises(IncompleteJobStore):

@@ -25,7 +25,7 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect, Depends, Query, R
 from fastapi.responses import HTMLResponse
 
 from api.auth import SessionToken, authenticate_websocket, require_auth
-from MonitorConfig import MonitorConfig
+from backend.services.MonitorConfig import MonitorConfig
 from pbgui_purefunc import load_ini, save_ini
 from logging_helpers import human_log as _log
 from master.async_monitor import VPSMonitor

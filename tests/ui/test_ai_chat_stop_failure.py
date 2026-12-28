@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-import ai_setup
+from backend.ai import ai_setup
 
 
 @pytest.mark.parametrize('disconnect',[True,False])

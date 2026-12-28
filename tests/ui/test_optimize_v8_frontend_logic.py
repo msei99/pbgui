@@ -726,6 +726,8 @@ def test_sweep_holdout_button_builds_standalone_backtest_config() -> None:
         f"""
         const assert = browserAssert;
         const deepClone = value => JSON.parse(JSON.stringify(value));
+        const window = {{}};
+        {(ROOT / "frontend/js/pareto_validation.js").read_text()}
         {function_source}
         const source = {{
           backtest: {{
@@ -852,21 +854,24 @@ def test_sweep_holdout_both_mode_queues_holdout_and_continuous_jobs() -> None:
           config: {{
             backtest: {{
               start_date: '2024-01-01', end_date: '2026-08-30',
-              suite_enabled: true, scenarios: [{{label: 'train_01'}}]
+              exchanges: ['bybit','hyperliquid'], suite_enabled: true, scenarios: [{{label: 'train_01'}}]
             }},
             pbgui: {{scenario_template: {{template: 'sweep_cycles'}}}}
           }},
           override_configs: {{'HYPE.json': {{bot: {{}}}}}},
           sweep_cycles: {{
-            holdout_scenarios: [{{label: 'holdout_01', start_date: '2026-06-01', end_date: '2026-08-30'}}]
+            holdout_scenarios: [{{label: 'holdout_01', exchanges:['hyperliquid'], start_date: '2026-06-01', end_date: '2026-08-30'}}]
           }}
         }});
         let queued = null;
         const openBacktestQueueDraft = async items => {{ queued = items; return items; }};
+        const window = {{}};
+        {(ROOT / "frontend/js/pareto_validation.js").read_text()}
         {functions}
 
         backtestSelectedSweepHoldouts().then(() => {{
           assert.equal(queued.length, 2);
+          assert.deepEqual(queued.map(item => item.config.backtest.exchanges), [['hyperliquid'], ['bybit','hyperliquid']]);
           assert.deepEqual(queued.map(item => item.name), ['candidate_holdout_01', 'candidate_full_timerange']);
           assert.equal(queued[0].config.backtest.start_date, '2026-06-01');
           assert.equal(queued[1].config.backtest.start_date, '2024-01-01');
@@ -921,6 +926,8 @@ def test_all_timeranges_validation_queues_training_holdout_and_full_jobs() -> No
         }});
         let queued = null;
         const openBacktestQueueDraft = async items => {{ queued = items; }};
+        const window = {{}};
+        {(ROOT / "frontend/js/pareto_validation.js").read_text()}
         {functions}
 
         backtestSelectedSweepHoldouts().then(() => {{
@@ -981,6 +988,8 @@ def test_all_timeranges_without_sweep_plan_queues_training_and_full_jobs() -> No
         const toast = message => {{ warning = message; }};
         let queued = null;
         const openBacktestQueueDraft = async items => {{ queued = items; }};
+        const window = {{}};
+        {(ROOT / "frontend/js/pareto_validation.js").read_text()}
         {functions}
 
         backtestSelectedSweepHoldouts().then(() => {{

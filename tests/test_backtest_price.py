@@ -9,7 +9,7 @@ import pandas as pd
 
 from api import backtest_price
 from api import market_data as api_market_data
-import market_data
+from backend.market import market_data
 import PBCoinData
 
 

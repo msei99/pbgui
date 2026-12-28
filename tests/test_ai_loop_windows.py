@@ -10,12 +10,12 @@ from types import SimpleNamespace
 
 import pytest
 
-from ai_loop_request import current_request, bind_request, validate_request
-from ai_loop_windows import MARKER, validate_plan, verify_config, bound_plan, stored_plan
-from scenario_windows import preview_windows
-from pb8_loop_store import LoopStore, validate_change
-from pb8_loop_controller import LoopController
-from pb8_loop_observer import ObserverJobs
+from backend.ai.ai_loop_request import current_request, bind_request, validate_request
+from backend.ai.ai_loop_windows import MARKER, validate_plan, verify_config, bound_plan, stored_plan
+from backend.optimize.scenario_windows import preview_windows
+from backend.loops.pb8_loop_store import LoopStore, validate_change
+from backend.loops.pb8_loop_controller import LoopController
+from backend.loops.pb8_loop_observer import ObserverJobs
 from tests.test_pb8_loop_optimizer import OWNER, config, settings
 from tests.test_ai_loop_tools import environment, approve, CHAT
 

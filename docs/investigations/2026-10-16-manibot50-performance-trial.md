@@ -11,7 +11,7 @@ original files if activation failed. Bot configurations, candle indices, account
 credentials, host packages and other services are outside this change.
 
 The runtime payload is the cumulative source patch documented in
-`patches/pb8-live-history-performance.md`: parsed candle-row reuse/merge shortcut,
+`docs/patches/pb8-live-history-performance.md`: parsed candle-row reuse/merge shortcut,
 HSL current-endpoint reuse, and historical gap range indexing. Installation
 replaces only `src/candlestick_manager.py`,
 `passivbot-rust/src/hsl_evaluator.rs`, the active venv's native Rust extension,

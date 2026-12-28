@@ -6,9 +6,9 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from pb8_loop_ai_v2 import validate_decision
-from pb8_loop_evidence import EvidenceStore, required_content, tokens
-from pb8_loop_research import patch_contract, resolve_variant, source_inputs
+from backend.loops.pb8_loop_ai_v2 import validate_decision
+from backend.loops.pb8_loop_evidence import EvidenceStore, required_content, tokens
+from backend.loops.pb8_loop_research import patch_contract, resolve_variant, source_inputs
 from tests.test_pb8_loop_research import research, optimizer
 
 
@@ -129,7 +129,7 @@ def test_controller_creates_a_normal_fixed_budget_job_from_compact_proposal(rese
 def test_evaluation_can_rebase_to_measured_winner_after_a_losing_scoring_trial(research):
     """The real provider-independent gate accepts a novel experiment from the older winner."""
     from tests.test_pb8_loop_research import observation, assessment
-    from pb8_loop_research import trial_records, evidence
+    from backend.loops.pb8_loop_research import trial_records, evidence
     _, row, controller = research
     winner = optimizer(row, controller, 'winner', fraction=1)
     first = observation(row, 'winner', 'cpu-first', 10)
@@ -147,7 +147,7 @@ def test_evaluation_can_rebase_to_measured_winner_after_a_losing_scoring_trial(r
                 'remaining_rounds': 1, 'remaining_runs': 1, 'max_variants': 1}
     refs, _ = source_inputs(row)
     assert patch_contract(row, refs, supplied['optimizer_research'])['preferred_variant']['base_optimizer'] == 'winner'
-    from pb8_loop_bounds import diagnose
+    from backend.loops.pb8_loop_bounds import diagnose
     diagnosis = diagnose(row, supplied['winner_options'], supplied['optimizer_research'])
     supplied['boundary_diagnostics'] = diagnosis
     variant = proposal('winner', {'scoring': [{'metric': 'sharpe_ratio_strategy_eq', 'goal': 'max'}]})

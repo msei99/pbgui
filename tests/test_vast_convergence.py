@@ -3,7 +3,7 @@
 import math
 import pytest
 
-from vast_convergence import DEFAULTS, advance, hypervolume
+from backend.vast.vast_convergence import DEFAULTS, advance, hypervolume
 
 
 @pytest.mark.parametrize('points,reference,expected', [
@@ -53,8 +53,8 @@ def test_observer_persists_stop_and_ignores_infeasible_points(tmp_path, monkeypa
     """A verified feasible front drives the owned job stop and survives recreation."""
     import json
     from vast_jobs import JobStore, write_json
-    from vast_convergence import observe
-    monkeypatch.setattr('vast_convergence._log', lambda *args, **kwargs: None)
+    from backend.vast.vast_convergence import observe
+    monkeypatch.setattr('backend.vast.vast_convergence._log', lambda *args, **kwargs: None)
     store = JobStore(tmp_path)
     identifier = 'a' * 32
     directory = store.root / 'jobs' / identifier
@@ -76,8 +76,8 @@ def test_observer_persists_stop_and_ignores_infeasible_points(tmp_path, monkeypa
 def test_live_points_continue_stagnation_after_full_backup_limit(tmp_path, monkeypatch):
     """A lightweight worker front can stop a run after archive backups are capped."""
     from vast_jobs import JobStore, write_json
-    from vast_convergence import observe_points
-    monkeypatch.setattr('vast_convergence._log', lambda *args, **kwargs: None)
+    from backend.vast.vast_convergence import observe_points
+    monkeypatch.setattr('backend.vast.vast_convergence._log', lambda *args, **kwargs: None)
     store = JobStore(tmp_path)
     identifier = 'd' * 32
     directory = store.root / 'jobs' / identifier
@@ -118,8 +118,8 @@ def test_large_front_tracks_and_stops_without_size_cutoff(tmp_path, monkeypatch)
     """A valid 1,501-file snapshot is tracked and stops after unchanged patience."""
     import json
     from vast_jobs import JobStore, write_json
-    from vast_convergence import observe
-    monkeypatch.setattr('vast_convergence._log', lambda *args, **kwargs: None)
+    from backend.vast.vast_convergence import observe
+    monkeypatch.setattr('backend.vast.vast_convergence._log', lambda *args, **kwargs: None)
     store = JobStore(tmp_path)
     identifier = 'c' * 32
     directory = store.root / 'jobs' / identifier

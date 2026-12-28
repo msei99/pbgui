@@ -14,8 +14,8 @@ from ai_chat import AIChatError, get_ai_chat_service, owner_key
 from ai_capabilities import AICapabilityError, get_ai_capability_service
 from api.auth import SessionToken, require_auth
 from logging_helpers import human_log as _log
-from ai_setup import ModelTestRequest
-from ai_chat_images import ChatImage
+from backend.ai.ai_setup import ModelTestRequest
+from backend.ai.ai_chat_images import ChatImage
 from ai_claude_code import ClaudeCodeError
 
 
@@ -28,7 +28,7 @@ router = APIRouter()
 @router.post("/migration-request")
 async def migration_request(body: dict, session: SessionToken = Depends(require_auth)):
     """Bind browser choices to the authenticated owner before opening a new chat."""
-    from ai_migration import register
+    from backend.ai.ai_migration import register
     return _json(register(get_ai_capability_service(), _owner(session), body))
 
 
@@ -185,7 +185,7 @@ def main_page(request: Request, session: SessionToken = Depends(require_auth)) -
 @router.post('/test-model')
 async def test_model_connection(body: ModelTestRequest, request: Request, session: SessionToken = Depends(require_auth)) -> JSONResponse:
     """Run one explicit fixed-input model test without creating a chat or exposing tools."""
-    from ai_setup import test_model
+    from backend.ai.ai_setup import test_model
     try:
         return _json(await test_model(get_ai_chat_service(),_owner(session),body,request))
     except Exception as exc:
@@ -631,6 +631,7 @@ class UIActionAcknowledgement(BaseModel):
     """Optional current page evidence after a browser action completes."""
     context: dict | None = None
     explorer_result: dict | None = None
+    compare_status: str | None = None
 
 
 @router.post("/conversations/{conversation_id}/ui-actions/{action_id}/ack")
@@ -645,6 +646,8 @@ async def acknowledge_ui_action(
         kwargs = {"context": body.context} if body else {}
         if body and body.explorer_result is not None:
             kwargs["explorer_result"] = body.explorer_result
+        if body and body.compare_status is not None:
+            kwargs["compare_status"] = body.compare_status
         await get_ai_chat_service().acknowledge_ui_action(_owner(session), conversation_id, action_id, **kwargs)
         return _json({"status": "acknowledged"})
     except Exception as exc:
@@ -813,7 +816,7 @@ async def approve_proposal(
             if watch:
                 try:
                     registered = await chat_service.watch_jobs(_owner(session), body.conversation_id, proposal_id, watch)
-                    if not registered or watch["kind"] in ("baseline", "strategy_study"):
+                    if not registered or watch["kind"] in ("baseline", "strategy_study", "holdout_experiment"):
                         result = dict(result, continuation={"status": "watching" if registered else "registered"})
                         return _json(result)
                 except Exception as exc:
@@ -846,6 +849,12 @@ async def approve_proposal(
                     "The native PB9 optimizer config is saved. Continue the user's requested PB9 workflow; "
                     "prepare the separately reviewed Vast proposal if requested. Config approval does not "
                     "authorize queueing, job execution, a paid rental or changes to shared rental settings."
+                )
+            elif result.get('kind') == 'holdout_experiment':
+                continuation_guidance = (
+                    "Automatic experiment monitoring is unavailable or submission was interrupted. "
+                    "Read get_pb9_holdout_experiment using proposal_id. Report accepted and uncertain jobs. "
+                    "Do not resubmit or rent. Local checks require monitoring."
                 )
             elif result.get('kind') == 'strategy_study':
                 continuation_guidance = (
@@ -980,7 +989,7 @@ async def cancel_research(research_id: str, session: SessionToken = Depends(requ
 @router.get('/loop-template-options')
 def loop_template_options(session: SessionToken = Depends(require_auth), version: str = 'v8') -> JSONResponse:
     """Return local prompt-builder choices without starting jobs or fetching markets."""
-    from loop_runtime import LoopRuntime
+    from backend.loops.loop_runtime import LoopRuntime
     try:
         api = LoopRuntime(version).api()
     except ValueError:

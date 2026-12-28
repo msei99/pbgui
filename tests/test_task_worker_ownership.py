@@ -13,7 +13,7 @@ import time
 
 import pytest
 
-import task_worker_ownership as ownership
+from backend.services import task_worker_ownership as ownership
 
 
 def _try_lifetime_lease(
@@ -60,7 +60,7 @@ def _write_worker_helper(path: Path) -> None:
                 "import sys",
                 "import time",
                 f"sys.path.insert(0, {str(project_root)!r})",
-                "from task_worker_ownership import TaskWorkerOwnership",
+                "from backend.services.task_worker_ownership import TaskWorkerOwnership",
                 "tasks_root = Path(sys.argv[1])",
                 "stop_path = Path(sys.argv[2])",
                 "manager = TaskWorkerOwnership(tasks_root, Path(__file__))",

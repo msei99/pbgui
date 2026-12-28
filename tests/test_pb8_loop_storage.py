@@ -9,9 +9,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from pb8_loop_controller import LoopController
-from pb8_loop_storage import LoopArchive, LoopStorageError, ObjectSession, encoded
-from pb8_loop_store import LoopStore, digest
+from backend.loops.pb8_loop_controller import LoopController
+from backend.loops.pb8_loop_storage import LoopArchive, LoopStorageError, ObjectSession, encoded
+from backend.loops.pb8_loop_store import LoopStore, digest
 from tests.test_pb8_loop_optimizer import FakeBackend, OWNER, record
 from tests.test_pb8_loop_workflow import workflow
 
@@ -24,7 +24,7 @@ def archive_for(store, row):
 @pytest.mark.parametrize('field', ['native_observation', 'candidate'])
 def test_frozen_job_documents_are_compact_and_legacy_trees_remain_readable(tmp_path, monkeypatch, field):
     """Preserve old tree documents and independent copies while avoiding per-metric nodes."""
-    import pb8_loop_storage as module
+    from backend.loops import pb8_loop_storage as module
     archive = LoopArchive(tmp_path, 'b' * 32)
     document = {'per_report': [{f'metric_{i}': i / 1000 for i in range(250)}],
                 'config': {'bot': {'long': {'value': 1}}}}
@@ -47,7 +47,7 @@ def test_frozen_job_documents_are_compact_and_legacy_trees_remain_readable(tmp_p
 @pytest.mark.parametrize('field', ['native_observation', 'candidate'])
 def test_oversized_frozen_job_documents_keep_bounded_tree_encoding(tmp_path, field):
     """Compact evidence introduces no new document ceiling or oversized archive object."""
-    from pb8_loop_storage import MAX_OBJECT_BYTES
+    from backend.loops.pb8_loop_storage import MAX_OBJECT_BYTES
     archive = LoopArchive(tmp_path, 'c' * 32)
     value = {'jobs': [{field: {'details': 'x' * (MAX_OBJECT_BYTES + 32)}}]}
     root = archive.save(value)
@@ -534,7 +534,7 @@ def test_legacy_migration_preserves_exact_original_bytes_and_read_has_no_side_ef
 
 def test_failed_manifest_publication_keeps_previous_root_and_all_old_data(record, monkeypatch):
     """A crash after archive commit cannot publish an incomplete transition or lose the prior state."""
-    import pb8_loop_store
+    from backend.loops import pb8_loop_store
     store, row = record
     path = store.path(OWNER, row['id'])
     before = path.read_bytes()
@@ -602,7 +602,7 @@ def test_cached_read_decoding_does_not_block_another_reader(record, monkeypatch)
 
 def test_snapshot_cache_is_bounded_by_retained_bytes(record, monkeypatch):
     """Oversize snapshots stay readable without displacing the cache's memory bound."""
-    import pb8_loop_store
+    from backend.loops import pb8_loop_store
     store, row = record
     store.clear_read_cache()
     monkeypatch.setattr(pb8_loop_store, 'READ_CACHE_BYTES', 256)
@@ -723,7 +723,7 @@ def test_owned_archive_api_pages_history_and_preserves_account_boundary(record, 
 
 def test_support_export_keeps_archived_failure_details_and_redaction(record, tmp_path, monkeypatch):
     """Selected-run diagnostics use bounded archive pages and never export raw configurations."""
-    import support_debug
+    from backend.support import support_debug
     store, row = record
     row.update(status='failed', phase='evaluate', reason='Local storage failure',
                history=[{'round': i, 'reason': f'round {i}'} for i in range(200)],
@@ -894,7 +894,7 @@ def test_runtime_status_publication_failure_retains_committed_root(record, monke
         """Fail only the temporary test manifest publication."""
         raise OSError('isolated disk error')
     with monkeypatch.context() as patch:
-        patch.setattr('pb8_loop_store.atomic_write_private_text', fail)
+        patch.setattr('backend.loops.pb8_loop_store.atomic_write_private_text', fail)
         with pytest.raises(LoopStorageError, match='persistence failed'):
             store.update_runtime_fields(OWNER, row['id'], {'jobs'},
                 lambda value: value['jobs'][0].update(status='complete'))

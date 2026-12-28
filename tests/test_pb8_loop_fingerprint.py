@@ -7,8 +7,8 @@ from pathlib import Path
 import pytest
 
 from api import optimize_v8 as opt
-from pb8_loop_backend import LoopBackend
-from pb8_loop_store import LoopStore
+from backend.loops.pb8_loop_backend import LoopBackend
+from backend.loops.pb8_loop_store import LoopStore
 
 OWNER = 'a' * 32
 
@@ -17,7 +17,7 @@ OWNER = 'a' * 32
 def snapshot(tmp_path, monkeypatch):
     """Use one temporary candle shard and mock only runtime/shard resolution."""
     from setup.vast_gpu_benchmark import prepare
-    import market_data
+    from backend.market import market_data
     source = tmp_path / 'market' / '2026-09-01.npz'
     source.parent.mkdir()
     source.write_bytes(b'unchanged-candles')
@@ -92,11 +92,11 @@ def test_native_fingerprint_excludes_only_gui_metadata(tmp_path, monkeypatch, in
     import hashlib
     import json
     from types import SimpleNamespace
-    import market_data
+    from backend.market import market_data
     import pb9_config
     from pb9_config_helper import _HelperError, check_inline_config
-    from loop_runtime import LoopRuntime
-    from pb8_loop_store import digest
+    from backend.loops.loop_runtime import LoopRuntime
+    from backend.loops.pb8_loop_store import digest
     from setup.vast_gpu_benchmark import prepare
 
     source = tmp_path / 'market' / '2026-09-01.npz'
@@ -133,7 +133,7 @@ def test_native_fingerprint_excludes_only_gui_metadata(tmp_path, monkeypatch, in
 
     def select(plan, root, coindata, *, warmup_minutes, require_btc_reference):
         """Both scenario plans share one shard, which must be fingerprinted only once."""
-        from vast_history import history_window
+        from backend.vast.vast_history import history_window
         assert require_btc_reference is False
         assert history_window(plan, [], warmup_minutes=warmup_minutes) == ('2026-09-01', '2026-09-03')
         calls.append(warmup_minutes)
@@ -141,7 +141,7 @@ def test_native_fingerprint_excludes_only_gui_metadata(tmp_path, monkeypatch, in
 
     monkeypatch.setattr(pb9_config, 'get_pb9_optimize_cloud_plan', plan)
     monkeypatch.setattr(prepare, 'select_shards', select)
-    monkeypatch.setattr('pb8_loop_fingerprint.native_ranges', lambda plan: [
+    monkeypatch.setattr('backend.loops.pb8_loop_fingerprint.native_ranges', lambda plan: [
         {'start_ts':0, 'end_ts':2000000000000, 'reference_exchanges':['2026-09-01.npz']}])
     backend = LoopBackend(tmp_path, LoopStore(tmp_path / 'loops'), runtime='v9')
     if invalid_native_key:
@@ -161,7 +161,7 @@ def test_native_fingerprint_excludes_only_gui_metadata(tmp_path, monkeypatch, in
 def test_validation_digest_reuse_is_scoped_and_detects_replacement(snapshot, monkeypatch):
     """A replacement with restored size and mtime must invalidate the batch cache."""
     import hashlib
-    from pb8_loop_backend import validation_digests
+    from backend.loops.pb8_loop_backend import validation_digests
     source, backend, _, row = snapshot
     original = hashlib.file_digest
     reads = []

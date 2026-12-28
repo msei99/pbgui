@@ -12,15 +12,15 @@ import pytest
 
 from api import optimize_v9
 from api.optimize_engine import OptimizeEngine
-from optimize_profile import OptimizeProfile
+from backend.optimize.optimize_profile import OptimizeProfile
 from pb9_config import PB9CancelSignal
 
 
 @pytest.fixture
 def native_optimizer(tmp_path, monkeypatch):
     """Use real shared persistence/locks and replace only the native interpreter boundary."""
-    import pb9_optimize_adapter as adapter
-    import pb9_config_storage as storage
+    from backend.pb9 import pb9_optimize_adapter as adapter
+    from backend.pb9 import pb9_config_storage as storage
     metadata=json.loads((Path(__file__).parent/'fixtures/pb9_optimize_metadata.json').read_text())
     engine=optimize_v9.NativeOptimizeEngine();engine.PBGDIR=tmp_path
     monkeypatch.setattr(optimize_v9,'engine',engine)
@@ -111,7 +111,7 @@ def test_explicit_null_and_legacy_missing_statistics_remain_unavailable(native_o
 def test_owned_optimizer_operation_releases_validation_scope(native_optimizer, monkeypatch, fail):
     """The real request owner enables reuse and always drops it on success/error."""
     from pb9_config import _VALIDATION_SCOPE
-    from pb9_optimize_adapter import REQUEST_CANCEL
+    from backend.pb9.pb9_optimize_adapter import REQUEST_CANCEL
     engine, _, _ = native_optimizer
     cancel = PB9CancelSignal()
     def save(name, body, session=None):
@@ -171,7 +171,7 @@ def test_native_config_list_is_subsecond_without_runtime_or_result_work(native_o
 @pytest.mark.parametrize('version', ['v8', 'v9'])
 def test_shared_config_list_never_reads_private_transaction_directories(tmp_path, monkeypatch, version):
     """Concurrent atomic-save stages/backups are not user configs or validation errors."""
-    from optimize_profile import OptimizeProfile
+    from backend.optimize.optimize_profile import OptimizeProfile
     engine = OptimizeEngine(OptimizeProfile(version)) if version == 'v8' else optimize_v9.NativeOptimizeEngine()
     engine.PBGDIR = tmp_path
     root = engine._configs_dir()
@@ -203,7 +203,7 @@ def test_shared_config_list_never_reads_private_transaction_directories(tmp_path
 @pytest.mark.parametrize('version', ['v8', 'v9'])
 def test_shared_optimizer_errors_name_the_owning_generation(tmp_path, monkeypatch, version):
     """Shared diagnostics identify PB9 while preserving names containing PB8."""
-    from optimize_profile import OptimizeProfile
+    from backend.optimize.optimize_profile import OptimizeProfile
     from pb8_config import PB8ConfigurationError
     engine = OptimizeEngine(OptimizeProfile(version)) if version == 'v8' else optimize_v9.NativeOptimizeEngine()
     engine.PBGDIR = tmp_path
@@ -452,7 +452,7 @@ def test_resume_and_convergence_use_the_native_effective_policy(native_optimizer
 
 def test_pareto_handoff_uses_native_result_extraction_and_preserves_original(native_optimizer, monkeypatch):
     """A managed result is converted before config consumers see runtime dataset membership."""
-    import pb9_optimize_adapter as adapter
+    from backend.pb9 import pb9_optimize_adapter as adapter
     engine, metadata, runtime = native_optimizer
     record = copy.deepcopy(metadata['template'])
     record['backtest']['coins'] = {'bybit': ['HYPE']}
@@ -489,7 +489,7 @@ def test_pareto_handoff_uses_native_result_extraction_and_preserves_original(nat
 @pytest.mark.parametrize('mismatch', [False, True])
 def test_wrapped_native_result_restores_exact_holdout_before_handoff(native_optimizer, monkeypatch, entry, mismatch):
     """PB9 envelopes are decoded before plan checks; unrelated plans still fail closed."""
-    from scenario_windows import VALIDATION_PLAN_FILENAME, preview_windows
+    from backend.optimize.scenario_windows import VALIDATION_PLAN_FILENAME, preview_windows
     engine, metadata, _ = native_optimizer
     plan = preview_windows({'start_date': '2025-01-01', 'end_date': '2025-09-30', 'windows': [
         {'id': 'one', 'label': 'train_01', 'role': 'training', 'start_date': '2025-01-01', 'end_date': '2025-03-31'},
@@ -631,7 +631,7 @@ def test_result_listing_uses_config_name_for_queue_results_filter(native_optimiz
 def test_native_queue_workload_shares_counting_without_loading_pb8(native_optimizer, monkeypatch):
     """Native training plans count once and cache independently of legacy source loaders."""
     import pb8_config
-    import pb9_optimize_adapter as adapter
+    from backend.pb9 import pb9_optimize_adapter as adapter
     engine, metadata, runtime = native_optimizer
     root = engine._queue_dir()
     root.mkdir(parents=True, exist_ok=True)
@@ -672,7 +672,7 @@ def test_native_queue_workload_shares_counting_without_loading_pb8(native_optimi
 
 def test_dynamic_native_workload_is_unknown_without_requesting_a_concrete_plan(native_optimizer, monkeypatch):
     """Unresolved all-coins policy stays unknown instead of causing repeated helper failures."""
-    import pb9_optimize_adapter as adapter
+    from backend.pb9 import pb9_optimize_adapter as adapter
     engine, metadata, _runtime = native_optimizer
     source = copy.deepcopy(metadata['template'])
     source['bot']['global']['universe']['approved_coins'] = 'all'

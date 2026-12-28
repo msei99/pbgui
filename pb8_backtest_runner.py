@@ -90,7 +90,7 @@ def main(argv: list[str] | None = None, *, runtime: str = "v8") -> int:
         try:
             try:
                 if runtime == 'v9':
-                    from pb9_backtest_retry import run_backtest
+                    from backend.pb9.pb9_backtest_retry import run_backtest
                     result = asyncio.run(run_backtest(backtest_module))
                 else:
                     result = asyncio.run(backtest_module.main())

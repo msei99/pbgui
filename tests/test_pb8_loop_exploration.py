@@ -5,9 +5,9 @@ import json
 
 import pytest
 
-from pb8_loop_ai_v2 import validate_decision
-from pb8_loop_controller import LoopController
-from pb8_loop_exploration import evaluated_stagnation, exploration_policy, validate_exploration
+from backend.loops.pb8_loop_ai_v2 import validate_decision
+from backend.loops.pb8_loop_controller import LoopController
+from backend.loops.pb8_loop_exploration import evaluated_stagnation, exploration_policy, validate_exploration
 from tests.test_pb8_loop_optimizer import OWNER, FakeAI, FakeBackend, config, record
 
 

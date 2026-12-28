@@ -7,17 +7,17 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from pb8_loop_backend import LoopBackend
-from pb8_loop_fingerprint import FingerprintUnavailable, comparable
-from pb8_loop_store import LoopStore
+from backend.loops.pb8_loop_backend import LoopBackend
+from backend.loops.pb8_loop_fingerprint import FingerprintUnavailable, comparable
+from backend.loops.pb8_loop_store import LoopStore
 
 
 @pytest.fixture
 def native_inputs(tmp_path, monkeypatch):
     """Keep native runtime/planning mocked; use real shards, mappings and window hashing."""
-    import market_data
+    from backend.market import market_data
     import pb9_config
-    from loop_runtime import LoopRuntime
+    from backend.loops.loop_runtime import LoopRuntime
 
     market = tmp_path / 'market'
     mappings = tmp_path / 'data/coindata/bybit'

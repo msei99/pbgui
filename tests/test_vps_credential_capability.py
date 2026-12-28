@@ -35,7 +35,7 @@ def test_vps_manager_production_paths_do_not_handle_raw_cmc_keys() -> None:
         ROOT / "setup" / "vps_service_control.sh",
         ROOT / "setup" / "installer" / "core.py",
         ROOT / "setup" / "installer" / "scripts" / "remote_master_bootstrap.sh",
-        *ROOT.glob("vps-*.yml"),
+        *(ROOT / "playbooks").glob("vps-*.yml"),
     ]
 
     for path in paths:
@@ -50,7 +50,7 @@ def test_vps_manager_production_paths_do_not_handle_raw_cmc_keys() -> None:
     core_source = (ROOT / "vps_manager_core.py").read_text(encoding="utf-8")
     assert core_source.count(LEGACY_FIELD) == 1
     assert f'    "{LEGACY_FIELD}",' in core_source
-    assert not (ROOT / "vps-update-coindata.yml").exists()
+    assert not (ROOT / "playbooks" / "vps-update-coindata.yml").exists()
 
 
 def test_vps_inventory_load_discards_and_next_save_scrubs_legacy_key(

@@ -5,7 +5,7 @@ import json
 
 import pytest
 
-from pb8_loop_ai_v2 import validate_decision
+from backend.loops.pb8_loop_ai_v2 import validate_decision
 from tests.test_ai_loop_windows import run_record
 from tests.test_pb8_loop_optimizer import OWNER, record
 from tests.test_pb8_loop_review_fixes import EvidenceAI
@@ -26,7 +26,7 @@ def test_every_provider_receives_exact_fixed_values_before_generation(record, mo
         ai_decision_token_limit=1_000_000, ai_decision_usd_limit=10.0))
     ai = EvidenceAI(store)
     captured = []
-    monkeypatch.setattr('pb8_loop_archive.select_sources', lambda *_args, **_kwargs:
+    monkeypatch.setattr('backend.loops.pb8_loop_archive.select_sources', lambda *_args, **_kwargs:
                         ([{'id': 'synthetic-advice'}], {}))
 
     async def preflight(*_args, **_kwargs):
@@ -93,10 +93,10 @@ def test_shared_contract_keeps_optimizer_search_editable(record, provider):
 @pytest.mark.parametrize('protocol', ['chat', 'responses', 'messages'])
 def test_opencode_corrects_changed_fixed_values_in_the_same_dialog(record, provider, protocol):
     """All supported OpenCode transports repair a rejected config before returning it."""
-    from pb8_loop_ai_policy import DecisionLedger
-    from pb8_loop_config_contract import variant_config_schema
-    from pb8_loop_dialog import OpenCodeDialog
-    from pb8_loop_evidence import EvidenceSession, EvidenceStore, encode
+    from backend.loops.pb8_loop_ai_policy import DecisionLedger
+    from backend.loops.pb8_loop_config_contract import variant_config_schema
+    from backend.loops.pb8_loop_dialog import OpenCodeDialog
+    from backend.loops.pb8_loop_evidence import EvidenceSession, EvidenceStore, encode
 
     store, row = record
     row = store.update(OWNER, row['id'], lambda value: value['settings'].update(

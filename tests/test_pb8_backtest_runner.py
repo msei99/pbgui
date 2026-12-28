@@ -104,7 +104,7 @@ def test_runner_logs_exception_and_persists_error(tmp_path, monkeypatch, capsys)
 @pytest.mark.parametrize('conflicts', [1, 4])
 def test_pb9_runner_retries_preparation_and_publishes_only_verified_success(tmp_path, monkeypatch, conflicts):
     """The real runner retains one job/PID and publishes the final outcome after bounded retries."""
-    import pb9_backtest_retry
+    from backend.pb9 import pb9_backtest_retry
     import pb9_backtest_runtime
 
     class SourceChanged(RuntimeError):
@@ -172,7 +172,7 @@ def test_loop_ready_after_lease_before_import(tmp_path, monkeypatch, runtime):
 
 def test_loop_output_visible_before_native_exit(tmp_path, monkeypatch):
     """Observe actual file output while a simulated native backtest is still executing."""
-    import pb8_loop_backend
+    from backend.loops import pb8_loop_backend
     log = tmp_path / 'comparison.log'
     state = tmp_path / 'state.json'
     events = []

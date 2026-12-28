@@ -78,7 +78,11 @@ Coin selectors, filters, source chips, market-setting overrides and the suite ed
 
 In **Coin Overrides**, select `wallet_exposure_limit_ratio` under **Bot Long** or **Bot Short** to set a coin’s base exposure limit (WEL). For example, `0.25` means 25% of the wallet balance. This leaves the side’s total limit (`risk.total_wallet_exposure_limit_ratio`) unchanged. Per-coin HSL overrides require `bot.portfolio.risk.hsl.scope` to be `coin`.
 
-Each side initially shows **Full Config JSON**, including inherited defaults. Editing it creates only the changed side overrides. Choose **Overrides only** to inspect authored values or delete a pin to inherit again. Small **Explicit value** checkboxes in Advanced Settings also restore inheritance when cleared. Raw JSON contains the authored source. Open sections and JSON views are restored after reload. Unsaved draft recovery uses guarded tab-local storage and rejects credential fields. The Run instance is never changed by this handoff.
+Each side initially shows **Full Config JSON**, including inherited defaults. Editing it creates only the changed side overrides. Choose **Overrides only** to inspect authored values or delete a pin to inherit again.
+
+In **Advanced Settings**, editing a field saves an override. Untouched defaults stay inherited. To restore a default, remove the corresponding key in **Raw JSON**. Only the optional loss gate limit `max_realized_drawdown_fraction` has an **Explicit value** checkbox. Clear it to remove the limit when the gate is disabled.
+
+Open sections and JSON views are restored after reload. Unsaved draft recovery uses guarded tab-local storage and rejects credential fields. The Run instance is never changed by this handoff.
 
 **Additional Parameters**, immediately before Raw JSON, reuses the PB8 fallback for every backtest key without a dedicated control. It includes installed template/registry defaults and extra keys in the loaded config, with typed number, checkbox, text, null and JSON inputs. Defaults remain inherited until edited; source values and their types are preserved. New bot/logging parameters appear under Advanced Settings even if the field registry has not caught up. Invalid JSON blocks Save and Queue. The read-only `base_dir` follows the config name; PB9 jobs receive separate managed result directories. Native PB9 validation still decides which parameters the installed version accepts.
 
@@ -93,6 +97,10 @@ Result lists appear progressively and load remaining pages automatically. Valid 
 Shared backtest slots belong to the current PBGui installation. Backtests from a separate PBGui checkout, such as `pbgui-share`, do not occupy its slots even when both installations use the same Passivbot checkout.
 
 Open **Strategy Explorer** from the editor to inspect unsaved settings. Under **Results**, select one PB9 result and choose **Strategy Explorer → Compare** to compare its stored fills with a fresh native replay for one market. Native AI suggestions and AI Loops are available under **PBv9 → Optimize**. **Optimize from Result** uses the same handoff as PB8 and opens a native draft under **PBv9 → Optimize**. Unconnected tools are hidden rather than forwarding native configs to PB7/PB8 handlers. The implemented editor, manual queue, result charts and cross-version Compare remain available.
+
+### Video walkthrough
+
+In [Inside Passivbot 9, starting at 13:03](https://youtu.be/2sTH_vQIc_g?t=783), EMA Anchor and Trailing Martingale trade the same HYPE price history on Bybit. The [holdout comparison at 15:13](https://youtu.be/2sTH_vQIc_g?t=913) shows why it helps to check results on data excluded from training. The video has English and German audio.
 
 ### Optimize Preset from Result
 

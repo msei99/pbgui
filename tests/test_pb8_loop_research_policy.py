@@ -4,9 +4,9 @@ import json
 
 import pytest
 
-from pb8_loop_ai_v2 import decision_instructions, validate_decision
-from pb8_loop_research import budget, experiment_plan, experiment_signature, summarize, trial_records
-from pb8_loop_store import validate_change
+from backend.loops.pb8_loop_ai_v2 import decision_instructions, validate_decision
+from backend.loops.pb8_loop_research import budget, experiment_plan, experiment_signature, summarize, trial_records
+from backend.loops.pb8_loop_store import validate_change
 from tests.test_pb8_loop_research import research, optimizer, changed_config
 
 
@@ -179,7 +179,7 @@ def test_hsl_auto_allows_activation_but_not_false_default_spelling(research):
 
 def test_bounded_ai_group_query_keeps_selection_and_measurement_coverage_distinct(research):
     """The bounded view must not drop the coverage basis before the AI sees it."""
-    from pb8_loop_evaluation_evidence import query
+    from backend.loops.pb8_loop_evaluation_evidence import query
     group = dict(id='g', measurement_coverage=1, measurement_coverage_basis='retained qualified outcomes',
                  retained_qualified_count=5, selection_coverage=5 / 248, qualified_count=248,
                  per_trial_best=[dict(operation='optimizer')])

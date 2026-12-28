@@ -5,11 +5,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from ai_loop_search_limits import exposure_ceiling, validate_exposure_ceiling, validation_budget
-from ai_loop_windows import validate_plan
-from ai_loop_request import bind_request, validate_request
+from backend.ai.ai_loop_search_limits import exposure_ceiling, validate_exposure_ceiling, validation_budget
+from backend.ai.ai_loop_windows import validate_plan
+from backend.ai.ai_loop_request import bind_request, validate_request
 from api.loop_optimizer_v8 import LoopStart
-from pb8_loop_controller import LoopController
+from backend.loops.pb8_loop_controller import LoopController
 from tests.test_ai_loop_windows import plan, request, bundle
 from tests.test_pb8_loop_optimizer import OWNER, record
 from tests.vast_direction_fixtures import direction_config

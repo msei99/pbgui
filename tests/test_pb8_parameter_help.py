@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from fastapi import HTTPException
 
-import pb8_parameter_help as help_docs
+from backend.optimize import pb8_parameter_help as help_docs
 from api import v8_instances
 
 

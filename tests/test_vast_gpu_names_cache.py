@@ -6,8 +6,8 @@ from unittest.mock import Mock
 
 import pytest
 
-import vast_provider as provider
-from vast_hosts import search_host_offers
+from backend.vast import vast_provider as provider
+from backend.vast.vast_hosts import search_host_offers
 
 
 def test_catalog_cache_expiry_refresh_and_copy(monkeypatch):

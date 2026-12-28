@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 
 from api.auth import require_auth
 from api.loop_optimizer_engine import LoopOptimizerEngine, LoopStart
-from pb8_loop_store import LoopStore
+from backend.loops.pb8_loop_store import LoopStore
 
 OWNER = 'a'*32
 
@@ -21,7 +21,7 @@ OWNER = 'a'*32
 @pytest.fixture
 def recovery(tmp_path, monkeypatch):
     """Real native routes/store, synthetic artifacts, and no host processes or providers."""
-    monkeypatch.setattr('pb8_loop_store.validate_cloud_loop_config',lambda *args:None)
+    monkeypatch.setattr('backend.loops.pb8_loop_store.validate_cloud_loop_config',lambda *args:None)
     config = json.loads((Path(__file__).parent/'fixtures/pb9_optimize_metadata.json').read_text())['template']
     config['pbgui'] = {}
     engine = LoopOptimizerEngine(tmp_path,runtime='v9')
@@ -159,7 +159,7 @@ def test_recovery_retry_repairs_interrupted_parent_link_without_duplicate(recove
 def test_concurrent_recovery_requests_create_one_complete_child(recovery):
     """The source lock serializes double submissions without partial initialization."""
     from concurrent.futures import ThreadPoolExecutor
-    from pb9_loop_rebaseline import create
+    from backend.loops.pb9_loop_rebaseline import create
     from api.loop_optimizer_engine import LoopRebaseline
     env=recovery
     body=LoopRebaseline(**env.body)

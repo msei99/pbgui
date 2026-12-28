@@ -93,7 +93,7 @@ def publish_result_source(config_path: Path) -> None:
             raise RuntimeError('PB9 result source publication must not follow symbolic links')
         document = json.loads(raw)
         if isinstance(record.get('gui_preferences'), dict):
-            from pb9_gui_preferences import backtest_preferences
+            from backend.pb9.pb9_gui_preferences import backtest_preferences
             preferences = backtest_preferences({'pbgui': record['gui_preferences']})
             if preferences:
                 document['pbgui'] = preferences

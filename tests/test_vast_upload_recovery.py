@@ -5,7 +5,7 @@ import pytest
 
 import vast_job_runner as runner
 from vast_jobs import JobStore, IMAGE, REVISION, digest, write_json
-from vast_provider import VastError
+from backend.vast.vast_provider import VastError
 from pb8_config import PB8RuntimeBusyError
 
 
@@ -249,8 +249,8 @@ def test_rental_deadline_limits_recovery(recovery, monkeypatch):
     ('ssh2.vast.ai', 65536, False), ('localhost', 22, False), ('ssh2.vast.ai', '-o', False)])
 def test_relay_keeps_pinned_identity(recovery, host, port, accepted):
     """Relay fallback is constrained to provider endpoints and the original lease key."""
-    from vast_transfer import WorkerConnection
-    from vast_rsync import ssh_arguments
+    from backend.vast.vast_transfer import WorkerConnection
+    from backend.vast.vast_rsync import ssh_arguments
     store, identifier, _, _ = recovery
     row = dict(public_ipaddr='8.8.8.8', ports={'22/tcp': [{'HostPort': 22}]},
                ssh_host=host, ssh_port=port)
@@ -267,8 +267,8 @@ def test_setup_uses_lease_relay_after_unreachable_route(recovery, monkeypatch):
     """A pre-upload SSH routing failure changes the next connection, never its host pin."""
     import subprocess
     import sys
-    import vast_transfer
-    from vast_rsync import ssh_arguments
+    from backend.vast import vast_transfer
+    from backend.vast.vast_rsync import ssh_arguments
     store, identifier, _, _ = recovery
     store.update(identifier, instance_id=23, worker_ready=False, status='provisioning')
     row = dict(id=23, public_ipaddr='8.8.8.8', ports={'22/tcp':[{'HostPort':22}]},

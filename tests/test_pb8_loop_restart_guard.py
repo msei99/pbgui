@@ -6,7 +6,7 @@ import pytest
 
 import PBApiServer
 from api import loop_optimizer_v8
-from pb8_loop_controller import LoopController, LoopRestartPending
+from backend.loops.pb8_loop_controller import LoopController, LoopRestartPending
 
 
 @pytest.fixture

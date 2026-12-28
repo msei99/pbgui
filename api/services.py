@@ -33,9 +33,9 @@ from api.auth import require_auth, SessionToken
 from api.page_templates import render_page_urls, script_json
 from api.vps import get_monitor
 from cluster_credential_publisher import ClusterCredentialPublisher, CredentialPublicationError
-from cmc_leases import CmcLeaseAuthority
-from cmc_pool import CmcPoolClient
-from cmc_runtime import build_cmc_pool_client, read_cmc_cluster_snapshot
+from backend.market.cmc_leases import CmcLeaseAuthority
+from backend.market.cmc_pool import CmcPoolClient
+from backend.market.cmc_runtime import build_cmc_pool_client, read_cmc_cluster_snapshot
 from credential_store import CredentialNotFoundError, CredentialStore, credential_mutation_lock
 from credential_reconciler import reconcile_pending_credentials
 from master.cluster_state import credential_lifecycle_status, default_cluster_root, read_local_identity, rebuild_materialized_state
@@ -44,10 +44,10 @@ from pbgui_purefunc import PBGDIR, load_ini, load_ini_snapshot, save_ini, save_i
 from ini_settings import APPLY_GROUPS, apply_metadata, apply_metadata_for
 from logging_helpers import human_log as _log
 from operation_store import DurableOperationStore
-from api_pid_handoff import ApiPidOwnershipError
+from backend.services.api_pid_handoff import ApiPidOwnershipError
 from process_identity import ExactProcessSignalError, ProcessIdentity, process_identity
 from pbcoindata_process import ProcessStateError
-from service_lifecycle_lock import ServiceLifecycleBusyError, acquire_service_lifecycle_lock
+from backend.services.service_lifecycle_lock import ServiceLifecycleBusyError, acquire_service_lifecycle_lock
 
 SERVICE = "Services"
 
@@ -1344,8 +1344,8 @@ def _worker_item(
 
 
 def _get_task_worker_item() -> dict[str, Any]:
-    from task_queue import list_jobs
-    from task_worker_ownership import get_task_worker_status
+    from backend.services.task_queue import list_jobs
+    from backend.services.task_worker_ownership import get_task_worker_status
 
     jobs = list_jobs(states=["pending", "running", "done", "failed"], limit=0)
     counts = Counter(str(job.get("status") or "unknown").strip().lower() for job in jobs)
@@ -1597,14 +1597,14 @@ async def _find_worker(worker_id: str) -> dict[str, Any] | None:
 
 
 def _spawn_task_worker() -> None:
-    from task_worker_ownership import ensure_task_worker_started
+    from backend.services.task_worker_ownership import ensure_task_worker_started
 
     ensure_task_worker_started(explicit=True)
 
 
 async def _start_worker(worker_id: str) -> None:
     if worker_id == "market-data-task":
-        from task_worker_ownership import TaskWorkerInspectionError, TaskWorkerStartupError
+        from backend.services.task_worker_ownership import TaskWorkerInspectionError, TaskWorkerStartupError
 
         try:
             await asyncio.to_thread(_spawn_task_worker)
@@ -1644,7 +1644,7 @@ async def _start_worker(worker_id: str) -> None:
 
 async def _stop_worker(worker_id: str) -> None:
     if worker_id == "market-data-task":
-        from task_worker_ownership import TaskWorkerInspectionError, TaskWorkerStopTimeout, stop_task_worker
+        from backend.services.task_worker_ownership import TaskWorkerInspectionError, TaskWorkerStopTimeout, stop_task_worker
 
         try:
             await asyncio.to_thread(stop_task_worker, _TASK_WORKER_STOP_TIMEOUT_S)
@@ -1785,7 +1785,7 @@ async def get_workers_summary(session: SessionToken = Depends(require_auth)) -> 
     from api import backtest_v7 as bt7, backtest_v8 as bt8
     from api import optimize_v7 as opt7, optimize_v8 as opt8
     from api.optimize_v9 import engine as opt9
-    from task_worker_ownership import get_task_worker_status
+    from backend.services.task_worker_ownership import get_task_worker_status
 
     controllers = (
         bt7._worker, bt8._worker, opt7._worker, opt8._worker, opt9._worker,
@@ -2071,14 +2071,14 @@ _MC_FIELDS = [
 
 
 def _load_monitor_config_values() -> Dict[str, float]:
-    from MonitorConfig import MonitorConfig
+    from backend.services.MonitorConfig import MonitorConfig
 
     mc = MonitorConfig()
     return {field: getattr(mc, field) for field in _MC_FIELDS}
 
 
 def _save_monitor_config_values(values: Dict[str, float]) -> None:
-    from MonitorConfig import MonitorConfig
+    from backend.services.MonitorConfig import MonitorConfig
 
     mc = MonitorConfig()
     validated = _validated_monitor_values(values)

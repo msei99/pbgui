@@ -16,7 +16,7 @@ from linux_process_identity import capture_identity_fields
 
 from master_update_lock import MasterUpdateBusyError, acquire_master_runtime_lock
 from secure_files import atomic_write_private_text
-from sweep_cycles import SWEEP_PLAN_FILENAME, validate_sweep_plan
+from backend.optimize.sweep_cycles import SWEEP_PLAN_FILENAME, validate_sweep_plan
 
 SERVICE = "OptimizeV8"
 
@@ -107,7 +107,7 @@ def _persist_open_sweep_plan(pb8_dir: Path, plan: dict) -> bool:
         result_dir = path.parent
         if not result_dir.is_dir() or result_dir.is_symlink():
             continue
-        from scenario_windows import VALIDATION_PLAN_FILENAME
+        from backend.optimize.scenario_windows import VALIDATION_PLAN_FILENAME
         if '_validation_windows' in plan:
             atomic_write_private_text(result_dir / VALIDATION_PLAN_FILENAME, json.dumps(plan['_validation_windows'], indent=4) + "\n")
             plan = plan.get('_sweep_cycles')
@@ -172,7 +172,7 @@ def main(argv: list[str] | None = None, *, runtime: str = 'v8') -> int:
             if not isinstance(options, dict):
                 raise TypeError("Optimize launch options must be an object")
             sweep_plan = validate_sweep_plan(options.get("pbgui_sweep_plan"))
-            from scenario_windows import build_validation_plan
+            from backend.optimize.scenario_windows import build_validation_plan
             validation_plan = build_validation_plan({'pbgui': {'scenario_template': options.get('pbgui_validation_plan')}})
             if validation_plan is not None:
                 sweep_plan = {'_validation_windows': validation_plan, '_sweep_cycles': sweep_plan}
@@ -196,7 +196,7 @@ def main(argv: list[str] | None = None, *, runtime: str = 'v8') -> int:
             optimize_module = importlib.import_module("optimize")
             publish_final_progress = (_install_evaluation_progress_publisher(optimize_module, options)
                                       if runtime == 'v9' else _install_evaluation_progress_publisher(optimize_module))
-            from optimize_convergence import validate_config
+            from backend.optimize.optimize_convergence import validate_config
             convergence_config = validate_config(options.get("convergence_config"))
             if convergence_config["convergence_enabled"]:
                 from pb8_local_convergence import LocalConvergence
@@ -216,7 +216,7 @@ def main(argv: list[str] | None = None, *, runtime: str = 'v8') -> int:
                 sweep_thread.start()
             try:
                 if runtime == 'v9':
-                    from pb9_candle_snapshot import run_optimizer
+                    from backend.pb9.pb9_candle_snapshot import run_optimizer
                     result = asyncio.run(run_optimizer(optimize_module))
                 else:
                     result = asyncio.run(optimize_module.main())

@@ -82,7 +82,7 @@ def test_suite_visual_round_trip_preserves_scoring_and_holdouts():
 
 def test_full_suite_editor_apply_save_reload():
     """The real shared editor round-trips visual metadata and retains it on reducer edits."""
-    from scenario_templates import generate_scenario_template
+    from backend.optimize.scenario_templates import generate_scenario_template
     browser_api = __import__('browser_driver')
     with browser_api.sync_browser() as runner:
         browser = runner.chromium.launch(headless=True)

@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-import market_data
+from backend.market import market_data
 import pytest
 
 

@@ -58,7 +58,7 @@ def test_pb9_routes_are_mounted_with_shared_auth() -> None:
 def test_pb9_worker_participates_in_real_restart_inspection(monkeypatch) -> None:
     """A live worker blocks the coordinator, without reading any other runtime registry."""
     import time
-    import vast_guard_migration
+    from backend.vast import vast_guard_migration
     from api import pb9, cluster, coin_data, dashboard, db_tools, pareto_explorer, vps_manager, loop_optimizer_v8
 
     for module in (cluster, coin_data, dashboard, db_tools, pareto_explorer, vps_manager, loop_optimizer_v8):
@@ -733,7 +733,7 @@ def test_restart_blockers_keep_only_memory_reads_on_event_loop(monkeypatch) -> N
 
 def test_guard_handover_blocks_api_restart(monkeypatch) -> None:
     """A synchronous guard migration participates in the actual API restart check."""
-    import vast_guard_migration
+    from backend.vast import vast_guard_migration
     from api import cluster, coin_data, dashboard, db_tools, pareto_explorer
 
     for module in (cluster, coin_data, dashboard, db_tools, pareto_explorer):

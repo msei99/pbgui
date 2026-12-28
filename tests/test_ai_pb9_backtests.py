@@ -201,7 +201,7 @@ def test_pb9_pareto_review_and_local_queue(tmp_path, monkeypatch, mode, per_cand
     monkeypatch.setattr(engine, 'list_paretos', lambda *a, **kw: {'paretos': rows})
     monkeypatch.setattr(engine, 'get_pareto_file', lambda path, session: {
         'config': copy.deepcopy(config), 'validation_holdouts': [holdout]})
-    monkeypatch.setattr(engine.native, 'exchanges', lambda: {'backtest': ['bybit']})
+    monkeypatch.setattr(engine.native, 'exchanges', lambda: {'backtest': ['bybit', 'hyperliquid']})
     monkeypatch.setattr(bt, '_queue_settings', lambda: {'autostart': True})
     monkeypatch.setattr(bt, '_native', lambda value, cancel: validated.append(copy.deepcopy(value)))
     monkeypatch.setattr(bt, '_enqueue', enqueue)
@@ -244,4 +244,250 @@ def test_pb9_pareto_review_and_local_queue(tmp_path, monkeypatch, mode, per_cand
         finally:
             await service.shutdown()
 
+    asyncio.run(scenario())
+
+
+@pytest.fixture
+def exchange_batch(tmp_path, monkeypatch):
+    """Provide two synthetic PB9 sources through both managed resource catalogs."""
+    from api import backtest_v9 as bt
+    from api.optimize_v9 import engine
+
+    service = AICapabilityService(tmp_path / 'review')
+    rows = [{'path': f'results/{i}', 'config_name': key, 'name': key}
+            for i, key in enumerate(('7de72703', '238827f3'))]
+    sources = {}
+    for index, item in enumerate(rows):
+        source = copy.deepcopy(SOURCE)
+        source['backtest']['end_date'] = '2026-12-25'
+        source['coin_overrides'] = {'HYPE': {'bot': {'long': {'risk': {'limit': index + 1}}}}}
+        sources[item['path']] = source
+    queued, validated = [], []
+
+    def pareto(path, session):
+        """Include the Suite that must be removed for full-range tests."""
+        config = copy.deepcopy(sources[path])
+        config['backtest'].update(suite_enabled=True, scenarios=[{'label': f'train-{i}'} for i in range(8)])
+        return {'config': config}
+
+    def enqueue(body, cancel):
+        """Capture only offline, fake queue operations."""
+        queued.append(body)
+        return {'filename': body['operation_id']}
+
+    monkeypatch.setattr(service, '_native_backtest_results', lambda limit: {'results': rows})
+    monkeypatch.setattr(engine, 'list_results', lambda session: {'results': [{'path': 'run', 'name': 'sweep'}]})
+    monkeypatch.setattr(engine, 'list_paretos', lambda *a, **kw: {'paretos': rows})
+    monkeypatch.setattr(engine, 'get_pareto_file', pareto)
+    monkeypatch.setattr(engine.native, 'exchanges', lambda: {'backtest': ['bybit', 'hyperliquid']})
+    monkeypatch.setattr(bt, '_queue_settings', lambda: {'autostart': True})
+    monkeypatch.setattr(bt, '_result', lambda path: tmp_path / path)
+    monkeypatch.setattr(bt, '_result_source', lambda directory: sources[str(directory.relative_to(tmp_path))])
+    monkeypatch.setattr(bt, '_read', lambda path: sources[str(path.parent.relative_to(tmp_path))])
+    monkeypatch.setattr(bt, '_result_config_view', lambda document: document)
+    monkeypatch.setattr(bt, '_native', lambda config, cancel: validated.append(copy.deepcopy(config)))
+    monkeypatch.setattr(bt, '_enqueue', enqueue)
+    return service, sources, validated, queued
+
+
+@pytest.mark.parametrize('origin', ['pareto', 'result', 'custom_dates', 'different_dates', 'single'])
+def test_pb9_continuous_exchange_batch(exchange_batch, origin, tmp_path):
+    """Two candidates × two exchanges give exactly four jobs without training or merged data."""
+    service, sources, validated, queued = exchange_batch
+    owner, chat = 'a' * 32, 'b' * 32
+    args = {'version': 'v9', 'exchanges': ['Bybit', 'hyperliquid']}
+    kind = 'pareto' if origin == 'pareto' else 'backtest'
+    ids = [service._virtual_uri(kind, 'v9', path) for path in sources]
+    if origin == 'pareto':
+        tool = 'propose_pareto_backtests'
+        args.update(run_resource=service._virtual_uri('optimizer-run', 'v9', 'run'),
+                    candidate_resources=ids, validation_mode='full_timerange')
+    else:
+        tool = 'propose_backtest_from_result'
+        if origin == 'single':
+            ids = ids[:1]
+            args.update(resource=ids[0], exchanges=['bybit'])
+        else:
+            args.update(resources=ids)
+        if origin == 'custom_dates':
+            args.update(start_date='2026-09-01', end_date='2026-11-30')
+        if origin == 'different_dates':
+            sources['results/1']['backtest']['start_date'] = '2025-05-01'
+    original = copy.deepcopy(sources)
+    count = 1 if origin == 'single' else 4
+
+    async def scenario():
+        """Exercise real tool dispatch, digest-bound approval and idempotent replay."""
+        try:
+            created = await service.dispatch(owner, chat, tool, args)
+            preview = created['preview']
+            assert preview['per_exchange'] and preview['job_count'] == len(validated) == count
+            assert preview['may_start_immediately'] and not queued and sources == original
+            assert preview['exchanges'] == [exchange.lower() for exchange in args['exchanges']]
+            assert [row['resource'] for row in preview['candidates']] == ids
+            assert ('start_date' in preview) == (origin != 'different_dates')
+            assert str(tmp_path) not in str(preview)
+            proposal = service.proposals[created['proposal_id']]
+            sources.clear()
+            result = await service.approve(owner, proposal.id, proposal.payload_digest, chat)
+            assert await service.approve(owner, proposal.id, proposal.payload_digest, chat) == result
+            assert result['compare_after_completion'] == (count >= 2)
+            assert result['queued_count'] == len(queued) == count
+            assert len({body['operation_id'] for body in queued}) == len({body['name'] for body in queued}) == count
+            assert [body['config'] for body in queued] == validated
+            expected = [(resource, exchange) for resource in ids for exchange in preview['exchanges']]
+            assert [(row['resource'], row['exchange']) for row in result['queued']] == expected
+            for i, body in enumerate(queued):
+                source = original[f'results/{i // 2}']
+                cfg = body['config']
+                assert cfg['bot'] == source['bot'] and cfg['coin_overrides'] == source['coin_overrides']
+                bt = cfg['backtest']
+                assert bt['exchanges'] == [expected[i][1]]
+                assert 'scenarios' not in bt and 'suite_enabled' not in bt
+                for key in ('start_date', 'end_date'):
+                    assert bt[key] == preview['candidates'][i // 2][key] == args.get(key, source['backtest'][key])
+        finally:
+            await service.shutdown()
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize('change', [
+    {'resources': []}, {'resources': [RESOURCE]}, {'resource': RESOURCE}, {'start_date': '2026-02-01'},
+    {'start_date': '2026-02-30', 'end_date': '2026-03-01'}, {'exchanges': []}, {'exchanges': ['unknown']},
+    {'exchanges': ['BYBIT', 'bybit']}, {'exchanges': [None]}, {'config': {}}, {'resources': [RESOURCE] * 501},
+])
+def test_pb9_invalid_exchange_batch(exchange_batch, change):
+    """Reject malformed, unavailable or oversized batches before offering approval."""
+    from ai_capabilities import AICapabilityError
+    service, sources, validated, queued = exchange_batch
+    args = {'version': 'v9', 'resources': [service._virtual_uri('backtest', 'v9', key) for key in sources],
+            'exchanges': ['bybit', 'hyperliquid'], **change}
+    with pytest.raises(AICapabilityError):
+        asyncio.run(service.dispatch('a' * 32, 'b' * 32, 'propose_backtest_from_result', args))
+    assert not service.proposals and not queued and not validated
+
+
+@pytest.mark.parametrize('failure', ['suite', 'mismatch', 'last_job', 'duplicate', 'oversized_pareto'])
+def test_exchange_batch_rejects_whole_request(exchange_batch, monkeypatch, failure):
+    """An invalid source or final exchange cannot leave a partial review or queued work."""
+    from ai_capabilities import AICapabilityError
+    from api import backtest_v9 as bt
+
+    service, sources, validated, queued = exchange_batch
+    ids = [service._virtual_uri('backtest', 'v9', key) for key in sources]
+    args = {'version': 'v9', 'resources': ids, 'exchanges': ['bybit', 'hyperliquid']}
+    tool = 'propose_backtest_from_result'
+    if failure == 'suite':
+        sources['results/1']['backtest']['suite_enabled'] = True
+    elif failure == 'mismatch':
+        monkeypatch.setattr(bt, '_read', lambda path: {**SOURCE, 'coin_overrides': {}})
+    elif failure == 'duplicate':
+        args['resources'] = [ids[0], ids[0]]
+    elif failure == 'oversized_pareto':
+        tool = 'propose_pareto_backtests'
+        args.pop('resources')
+        args.update(validation_mode='full_timerange', run_resource=service._virtual_uri('optimizer-run', 'v9', 'run'),
+                    candidate_resources=[service._virtual_uri('pareto', 'v9', str(i)) for i in range(501)])
+    else:
+        def fail_last(config, cancel):
+            """Reject only the last native config after validating the preceding three."""
+            validated.append(config)
+            if len(validated) == 4:
+                raise HTTPException(422, 'Last job is invalid')
+        monkeypatch.setattr(bt, '_native', fail_last)
+    with pytest.raises(AICapabilityError, match='1000 jobs' if failure == 'oversized_pareto' else None):
+        asyncio.run(service.dispatch('a' * 32, 'b' * 32, tool, args))
+    assert len(validated) == (4 if failure == 'last_job' else 0)
+    assert not service.proposals and not queued
+
+
+def test_claude_receives_pb9_exchange_options(exchange_batch):
+    """Claude must see both paths and the precise meaning of explicit exchanges."""
+    service = exchange_batch[0]
+    tools = {item['name']: item for item in service.messages_tools()}
+    for edit in [tools['prepare_pb9_backtest_drafts']['input_schema']['properties']['changes']['items'],
+                 tools['propose_pb9_backtest_variants']['input_schema']['properties']['variants']['items']
+                 ['anyOf'][1]['properties']['changes']['items']]:
+        assert {'type': 'boolean'} in edit['properties']['value']['anyOf']
+    reruns = tools['propose_backtest_from_result']['input_schema']
+    assert 'v9' in reruns['properties']['version']['enum']
+    assert 'resources' in reruns['properties'] and reruns['required'] == ['version', 'exchanges']
+    assert 'full_timerange with exchanges' in tools['propose_pareto_backtests']['description']
+
+
+@pytest.mark.parametrize('invalid', [1, 'true', None, False])
+def test_unstuck_requires_real_changed_boolean(invalid):
+    """Reject coercion, unchanged values and edits to unrelated boolean fields."""
+    source = {'bot': {'global': {'risk': {'unstuck': {'enabled': False}, 'other': False}}}}
+    with pytest.raises(HTTPException):
+        _variant(source, {'path': 'bot.global.risk.unstuck.enabled', 'value': invalid})
+    with pytest.raises(HTTPException):
+        _variant(source, {'path': 'bot.global.risk.other', 'value': True})
+
+
+def test_unsaved_pb9_drafts_from_separate_results(tmp_path, monkeypatch):
+    """One chat action prepares two native owner-only drafts, preserving both sources."""
+    import json
+    from ai_chat import AIChatService, owner_key
+    from api import backtest_v9 as bt
+    import ai_pb9_backtests
+
+    resources = [RESOURCE, RESOURCE.replace('c'*32, 'd'*32)]
+    sources = {}
+    for resource, exchange in zip(resources, ['bybit', 'hyperliquid']):
+        source = copy.deepcopy(SOURCE)
+        source['backtest'].update(exchanges=[exchange], end_date='2026-12-25')
+        source['bot']['global']['risk']['unstuck'] = dict(enabled=False, exposure_trigger_ratio=.5526,
+                                                         loss_allowance_fraction=.0037)
+        sources[resource] = source
+    original = copy.deepcopy(sources)
+    changes = [{'path': 'bot.global.risk.unstuck.' + field, 'value': value}
+               for field, value in [('enabled', True), ('exposure_trigger_ratio', .20), ('loss_allowance_fraction', .01)]]
+    args = dict(version='v9', resources=resources, changes=changes)
+    monkeypatch.setattr(bt, '_drafts', {})
+    monkeypatch.setattr(ai_pb9_backtests, '_source', lambda service, a:
+                        (a['resource'], {'config_name': 'example'}, sources[a['resource']]))
+    checked = []
+    monkeypatch.setattr(bt, '_native', lambda config, cancel: checked.append(config))
+    monkeypatch.setattr(bt, '_enqueue', lambda *a: pytest.fail('Unexpected queue operation'))
+
+    def fetch(draft_id, user):
+        """Exercise the authenticated worker's private draft lookup."""
+        body = json.dumps({'args': {'id': draft_id, 'owner': user}, 'body': {}}).encode()
+        return bt._operation('bt9_draft_get', bt.PB9CancelSignal(), body)['config']
+
+    async def scenario():
+        """Keep draft IDs in the originating chat and remove them from provider results."""
+        service = AIChatService(tmp_path / 'chat')
+        service.capabilities = AICapabilityService(tmp_path / 'caps')
+        owner = owner_key('alice')
+        chat = await service._conversation(owner, 'opencode-go', 'model', None)
+        try:
+            result = await service.capabilities.dispatch(owner, chat.id, 'prepare_pb9_backtest_drafts', args)
+            await service._capture_ui_action(owner, chat.id, result, wait_for_browser=True)
+            assert 'ui_action' not in result and 'draft_id' not in json.dumps(result)
+            assert result['status'] == 'drafts_ready' and not service.capabilities.proposals
+            links = chat.ui_actions[0]['payload']['drafts']
+            assert len(links) == len(checked) == 2
+            for i, link in enumerate(links):
+                expected = copy.deepcopy(original[resources[i]])
+                expected['bot']['global']['risk']['unstuck'].update(enabled=True, exposure_trigger_ratio=.2,
+                                                                   loss_allowance_fraction=.01)
+                token = link['draft_id']
+                assert fetch(token, 'alice') == checked[i] == expected
+                with pytest.raises(HTTPException) as denied:
+                    fetch(token, 'bob')
+                assert denied.value.status_code == 404
+                bt._drafts[token]['created'] -= 601
+                with pytest.raises(HTTPException):
+                    fetch(token, 'alice')
+            assert sources == original
+            bt._drafts.clear()
+            del sources[resources[1]]['bot']['global']['risk']['unstuck']['enabled']
+            with pytest.raises(HTTPException):
+                ai_pb9_backtests.prepare_drafts(service.capabilities, owner, args)
+            assert not bt._drafts
+        finally:
+            await service.shutdown()
     asyncio.run(scenario())

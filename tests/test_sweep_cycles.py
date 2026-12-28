@@ -1,6 +1,6 @@
 """Tests for deterministic PB8 Suite sweep-cycle evaluation."""
 
-from sweep_cycles import build_sweep_plan, evaluate_sweep_cycles, sweep_holdout_scenarios, validate_sweep_plan
+from backend.optimize.sweep_cycles import build_sweep_plan, evaluate_sweep_cycles, sweep_holdout_scenarios, validate_sweep_plan
 
 
 def _config() -> dict:

@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 from vast_jobs import IMAGE, REVISION, SUPPORTED_RENTAL_IMAGES, SUPPORTED_RENTAL_IMAGE_REVISIONS
 from vast_job_runner import validate_intent, rental_payload, guard_step
-from vast_provider import VastError
+from backend.vast.vast_provider import VastError
 from tests.test_vast_jobs import job, Provider
 
 

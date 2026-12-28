@@ -22,7 +22,7 @@ import pandas as pd
 from Exchange import V7
 from pb7_config import load_pb7_config
 from pbgui_purefunc import PBGDIR, pb7dir, pb7venv
-from strategy_explorer_types import (
+from backend.optimize.strategy_explorer_types import (
     BotParams,
     EmaBands,
     ExchangeParams,

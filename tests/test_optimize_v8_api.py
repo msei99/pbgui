@@ -17,7 +17,7 @@ import pytest
 from fastapi import FastAPI, HTTPException
 from starlette.requests import Request
 
-import optimize_autostart
+from backend.optimize import optimize_autostart
 from api import optimize_v8
 from pb8_config import PB8ConfigurationError, PB8RuntimeBusyError
 
@@ -3896,7 +3896,7 @@ def test_local_convergence_validation_rejects_invalid_settings(settings):
 
 def test_local_convergence_immutable_options_and_resume(optimize_v8_roots, monkeypatch):
     """A queued job retains its reviewed detector independently of saved/rental edits."""
-    from optimize_convergence import DEFAULTS
+    from backend.optimize.optimize_convergence import DEFAULTS
     config = _full_pb8_config()
     settings = {**DEFAULTS, 'convergence_enabled': True, 'convergence_min_exact': 256}
     config['pbgui']['optimize_runtime']['convergence_config'] = settings
@@ -3919,7 +3919,7 @@ def test_result_resume_preserves_reviewed_settings_and_convergence_history(
 ):
     """Native results without pbgui survive result rename, immutable queueing and actual launch options."""
     import pb8_local_convergence as local
-    from optimize_convergence import advance, DEFAULTS
+    from backend.optimize.optimize_convergence import advance, DEFAULTS
     configs, _queue, _logs, results = optimize_v8_roots
 
     def reject_host_process(*_args, **_kwargs):
@@ -4104,7 +4104,7 @@ def test_local_convergence_classification_across_queue_paths(optimize_v8_roots, 
     assert projected['status'] == item['status']
     repaired = optimize_v8._read_json(optimize_v8._queue_file(filename))
     assert bool(repaired.get('error_reason')) is not good
-    from pb8_loop_backend import LoopBackend
+    from backend.loops.pb8_loop_backend import LoopBackend
     repaired.update(loop_id='loop', loop_owner='owner')
     optimize_v8._write_json(optimize_v8._queue_file(filename), repaired)
     polled = LoopBackend(optimize_v8_roots[0], None).poll(
@@ -4131,9 +4131,9 @@ def test_convergence_sidecars_survive_api_reconciliation_and_forced_stop_is_erro
 
 def test_loop_prepare_keeps_ordinary_launch_defaults_separate_from_round_patience(optimize_v8_roots, monkeypatch):
     """The real Loop prepare caller continues creating fresh jobs with local stopping disabled."""
-    import pb8_loop_backend as backend_module
-    from pb8_loop_store import fresh_optimizer_config
-    import ai_loop_search_limits
+    from backend.loops import pb8_loop_backend as backend_module
+    from backend.loops.pb8_loop_store import fresh_optimizer_config
+    from backend.ai import ai_loop_search_limits
     backend = backend_module.LoopBackend(optimize_v8_roots[0], None)
     monkeypatch.setattr(backend, 'authorized', lambda *_args, **_kwargs: None)
     monkeypatch.setattr(backend_module, 'validate_change', lambda *_args, **_kwargs: None)
@@ -4354,7 +4354,7 @@ def test_config_list_default_and_internal_callers_remain_compatible(optimize_v8_
     from api import vast, loop_optimizer_v8
     from ai_capabilities import AICapabilityService
     import vast_queue
-    import vast_credentials
+    from backend.vast import vast_credentials
 
     configs, *_ = optimize_v8_roots
     root = optimize_v8._backtests_root()
@@ -4904,7 +4904,7 @@ def test_config_count_slow_scan_preserves_synchronous_callers(
     from api import vast, loop_optimizer_v8
     from ai_capabilities import AICapabilityService
     import vast_queue
-    import vast_credentials
+    from backend.vast import vast_credentials
 
     configs, *_ = optimize_v8_roots
     root = optimize_v8._backtests_root()

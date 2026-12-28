@@ -27,14 +27,14 @@ SERVICE = "PBData"
 DB_MAINTENANCE_PROTOCOL = 1
 from Exchange import MAX_PRIVATE_WS_GLOBAL, set_ws_limits, Exchange as _Exchange
 from ini_watcher import IniWatcher
-from market_data import get_daily_hour_coverage_for_dataset, get_effective_enabled_coins, load_market_data_config, set_enabled_coins
-from rate_limit_budget import RateLimitBudget, EXCHANGE_RATE_LIMITS, get_weight
+from backend.market.market_data import get_daily_hour_coverage_for_dataset, get_effective_enabled_coins, load_market_data_config, set_enabled_coins
+from backend.core.rate_limit_budget import RateLimitBudget, EXCHANGE_RATE_LIMITS, get_weight
 from hyperliquid_best_1m import update_latest_hyperliquid_1m_api_for_coin
-from binance_best_1m import update_latest_binance_1m_for_coin
-from candle_public_clients import PublicCandleClients
-from okx_best_1m import update_latest_okx_1m_for_coin
-from bitget_best_1m import update_latest_bitget_1m_for_coin
-from inventory_cache import refresh_coin as _refresh_inventory_coin
+from backend.market.binance_best_1m import update_latest_binance_1m_for_coin
+from backend.market.candle_public_clients import PublicCandleClients
+from backend.market.okx_best_1m import update_latest_okx_1m_for_coin
+from backend.market.bitget_best_1m import update_latest_bitget_1m_for_coin
+from backend.services.inventory_cache import refresh_coin as _refresh_inventory_coin
 
 
 @dataclass(frozen=True)
@@ -104,8 +104,8 @@ def _bybit_cycle_window(now_utc: datetime | None = None) -> tuple[datetime, date
 
 def _queue_daily_checksum_jobs(*, publish_ready: bool, day: date | None = None) -> list[str]:
     """Queue at most one automatic publish/reference job per UTC day."""
-    from market_data_integrity import SUPPORTED_EXCHANGES, catalog_summary
-    from task_queue import enqueue_unique_job
+    from backend.market.market_data_integrity import SUPPORTED_EXCHANGES, catalog_summary
+    from backend.services.task_queue import enqueue_unique_job
 
     snapshot = load_ini_snapshot()
 
@@ -1249,7 +1249,7 @@ class PBData():
                     lookback_days = int(self._binance_latest_1m_min_lookback_days)
 
                     try:
-                        from binance_best_1m import get_newest_day
+                        from backend.market.binance_best_1m import get_newest_day
                         newest_day = get_newest_day(coin) or ""
                         if newest_day:
                             d_new = datetime.strptime(newest_day, "%Y%m%d").date()
@@ -1358,8 +1358,8 @@ class PBData():
                     continue
 
                 try:
-                    from market_data_integrity import INITIAL_SCAN_VERSION, initial_scan_required
-                    from task_queue import enqueue_unique_job
+                    from backend.market.market_data_integrity import INITIAL_SCAN_VERSION, initial_scan_required
+                    from backend.services.task_queue import enqueue_unique_job
 
                     if initial_scan_required("bybit"):
                         scan_job = enqueue_unique_job(
@@ -1437,13 +1437,13 @@ class PBData():
                     coin_status: dict = {"last_fetch": None, "result": "skipped"}
 
                     try:
-                        from bybit_best_1m import (
+                        from backend.market.bybit_best_1m import (
                             finalize_bybit_1m_day_for_coin,
                             get_day_path as bybit_day_path,
                             get_storage_coin_dir as bybit_storage_coin,
                             update_current_bybit_1m_for_coin,
                         )
-                        from market_data_integrity import (
+                        from backend.market.market_data_integrity import (
                             catalog_operation_lock,
                             day_is_finalized,
                             oldest_unfinalized_day,
@@ -1706,7 +1706,7 @@ class PBData():
                     lookback_days = int(self._okx_latest_1m_min_lookback_days)
 
                     try:
-                        from okx_best_1m import get_newest_day as okx_get_newest_day
+                        from backend.market.okx_best_1m import get_newest_day as okx_get_newest_day
                         newest_day = okx_get_newest_day(coin) or ""
                         if newest_day:
                             d_new = datetime.strptime(newest_day, "%Y%m%d").date()
@@ -1736,7 +1736,7 @@ class PBData():
                         coin_status["result"] = "ok"
                         coin_status["lookback_days"] = int(lookback_days)
                         try:
-                            from okx_best_1m import get_storage_coin_dir as okx_storage_coin_dir
+                            from backend.market.okx_best_1m import get_storage_coin_dir as okx_storage_coin_dir
                             _refresh_inventory_coin("okx", "1m", okx_storage_coin_dir(coin))
                         except Exception:
                             pass
@@ -1854,7 +1854,7 @@ class PBData():
                     lookback_days = int(self._bitget_latest_1m_min_lookback_days)
 
                     try:
-                        from bitget_best_1m import get_newest_day as bitget_get_newest_day
+                        from backend.market.bitget_best_1m import get_newest_day as bitget_get_newest_day
                         newest_day = bitget_get_newest_day(coin) or ""
                         if newest_day:
                             d_new = datetime.strptime(newest_day, "%Y%m%d").date()
@@ -1884,7 +1884,7 @@ class PBData():
                         coin_status["result"] = "ok"
                         coin_status["lookback_days"] = int(lookback_days)
                         try:
-                            from bitget_best_1m import get_storage_coin_dir as bitget_storage_coin_dir
+                            from backend.market.bitget_best_1m import get_storage_coin_dir as bitget_storage_coin_dir
                             _refresh_inventory_coin("bitget", "1m", bitget_storage_coin_dir(coin))
                         except Exception:
                             pass

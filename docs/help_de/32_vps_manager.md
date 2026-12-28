@@ -33,11 +33,10 @@ Update dem aktuellen offiziellen Master. Für die Rückkehr zum geprüften Quell
 Recommended wählen und installieren. Auch Rollbacks prüfen Live-Configs und passende
 Binär-Wheels. Inkompatible aktivierte/laufende Configs müssen vorher geprüft werden.
 
-Vast prüft vor jeder Miete den lokalen PB9-Quellstand und das Schema. Der offizielle
-Worker `ec674b995` akzeptiert zur Datenvorbereitung auch den lokalen Commit
-`282b0a2d8`. Dessen Bybit-Korrektur für das Coin-Alter gilt nur lokal. Andere
-Abweichungen blockieren die Jobvorbereitung. Bestehende Mieten behalten ihr
-Image. Formular, Host und genaue Ansicht bleiben nach Browser-Neuladen erhalten;
+Für neue Vast-Jobs müssen der lokale PB9-Commit und das Schema mit dem Worker
+übereinstimmen. Installiere **Recommended** (`6cbb0431`), damit lokal und auf
+dem Worker dieselben Bybit-Daten zum Coin-Alter gelten. Bestehende Mieten
+behalten ihr bisheriges Image. Formular, Host und genaue Ansicht bleiben nach Browser-Neuladen erhalten;
 Live-Updates überschreiben keine Eingaben. Offizielle Tags werden nur bei Verwendung
 dieser Ansicht geladen. Andere Hosts bleiben unverändert.
 Für die Anzeige gespeicherter Ziele auf entfernten Hosts muss deren PBGui-Monitor

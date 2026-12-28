@@ -11,7 +11,7 @@ import pytest
 from fastapi import HTTPException
 
 from api import loop_optimizer_v8 as api
-from pb8_loop_controller import LoopController
+from backend.loops.pb8_loop_controller import LoopController
 from tests.test_pb8_loop_optimizer import FakeBackend, OWNER, RULE, record
 
 

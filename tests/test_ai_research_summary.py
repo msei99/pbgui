@@ -6,8 +6,8 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 
 from ai_chat import AIChatError, CodexRuntime
-from ai_research import ResearchService
-from ai_research_summary import SUMMARY_APPROVAL, SUMMARY_INSTRUCTIONS, summarize_research
+from backend.ai.ai_research import ResearchService
+from backend.ai.ai_research_summary import SUMMARY_APPROVAL, SUMMARY_INSTRUCTIONS, summarize_research
 
 
 def record():
@@ -37,8 +37,8 @@ def test_final_phase_is_owned_and_never_repeats(tmp_path, monkeypatch, outcome):
             action.side_effect = AIChatError('Summary output limit reached')
         if outcome == 'cancel':
             action.side_effect = asyncio.CancelledError()
-        monkeypatch.setattr('ai_research_summary.summarize_research', action)
-        monkeypatch.setattr('ai_research._log', Mock())
+        monkeypatch.setattr('backend.ai.ai_research_summary.summarize_research', action)
+        monkeypatch.setattr('backend.ai.ai_research._log', Mock())
         original = item['answer'], item['jev_answer']
         if outcome == 'cancel':
             with pytest.raises(asyncio.CancelledError):
@@ -73,7 +73,7 @@ def test_opencode_summary_has_no_tools_or_private_context(monkeypatch):
                            'untrusted_research': item['answer'], 'untrusted_jev': item['jev_answer']}
         assert 'private' not in str(content)
         return 'Final table'
-    monkeypatch.setattr('ai_research_opencode._model_text', model)
+    monkeypatch.setattr('backend.ai.ai_research_opencode._model_text', model)
     assert asyncio.run(summarize_research(chat, item)) == 'Final table'
 
 
@@ -116,7 +116,7 @@ def test_summary_rejects_provider_tool_calls(monkeypatch, protocol):
         'messages': {'content': [{'type': 'tool_use', 'name': 'restart'}]},
     }
     post = AsyncMock(return_value=json.dumps(payloads[protocol]))
-    monkeypatch.setattr('ai_research_opencode._post', post)
+    monkeypatch.setattr('backend.ai.ai_research_opencode._post', post)
     with pytest.raises(AIChatError, match='unavailable tool'):
         asyncio.run(summarize_research(chat, item))
     body = post.call_args.args[3]

@@ -6,16 +6,16 @@ from types import SimpleNamespace
 
 import pytest
 
-from pb8_loop_evidence import (EvidenceStore, EvidenceSession, LoopAIPause, compact_finding,
+from backend.loops.pb8_loop_evidence import (EvidenceStore, EvidenceSession, LoopAIPause, compact_finding,
                                required_content, select_findings, pointer, encode)
-from pb8_loop_ai_policy import DecisionLedger, ModelProfiles, check_context
-from pb8_loop_dialog import StreamAccumulator, read_sse, IncompleteResponse, OpenCodeDialog
+from backend.loops.pb8_loop_ai_policy import DecisionLedger, ModelProfiles, check_context
+from backend.loops.pb8_loop_dialog import StreamAccumulator, read_sse, IncompleteResponse, OpenCodeDialog
 from tests.test_pb8_loop_optimizer import record
 
 
 def test_config_deltas_preserve_boolean_and_numeric_types():
     """Python equality must not hide False-to-zero or integer-to-float changes."""
-    from pb8_loop_evidence import delta
+    from backend.loops.pb8_loop_evidence import delta
     change = delta({'enabled':False,'bounds':[1]}, {'enabled':0,'bounds':[1.0]})
     values = {tuple(item['path']):item['value'] for item in change['set']}
     assert type(values[('enabled',)]) is int
@@ -156,7 +156,7 @@ def test_findings_order_and_budget_stay_bounded(record):
     assert [entry['id'] for entry in small['findings']][:3] == ['older_conflict', 'a', 'b']
     many, _ = select_findings(entries + [dict(common, id='extra_' + str(i), loop='c' * 32) for i in range(100)], row, 1200)
     assert many['omitted'] > small['omitted']
-    from pb8_loop_evidence import tokens
+    from backend.loops.pb8_loop_evidence import tokens
     assert tokens(many['findings']) <= 1200
 
 
@@ -242,10 +242,10 @@ def test_opencode_context_counts_whole_replayed_history():
 def test_old_boundary_diagnostics_reproject_without_rewriting_the_snapshot(obsolete):
     """Resume cannot reuse an impossible pre-domain-floor boundary instruction."""
     import copy
-    from pb8_loop_evidence import decision_snapshot_stale
-    from pb8_loop_bounds import VERSION
-    from pb8_loop_evaluation_evidence import PROJECTION_VERSION
-    from pb8_loop_rng import VISIBILITY_VERSION
+    from backend.loops.pb8_loop_evidence import decision_snapshot_stale
+    from backend.loops.pb8_loop_bounds import VERSION
+    from backend.loops.pb8_loop_evaluation_evidence import PROJECTION_VERSION
+    from backend.loops.pb8_loop_rng import VISIBILITY_VERSION
     snapshot={'data':{'stage':'evaluate','evidence':{'optimizer_research':{},
               'boundary_diagnostics':{'version':VERSION}}}, 'required':{
               'rng_visibility_version':VISIBILITY_VERSION,'optimizer_source_version':2,

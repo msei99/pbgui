@@ -30,9 +30,9 @@ def freeze_test_proof(store, identifier):
 
 def selection_only_boundaries(monkeypatch):
     """Mock admission infrastructure for old scenario selection-only fixtures."""
-    monkeypatch.setattr('vast_market_cache._load_local_markets', lambda exchanges: {
+    monkeypatch.setattr('backend.vast.vast_market_cache._load_local_markets', lambda exchanges: {
         ex: {'markets': {f'{coin}/{quote}:{quote}': {} for coin in ('BTC', 'SOL', 'ETH')
                         for quote in ('USDT', 'USDC')}, 'fetched_at': 1} for ex in exchanges})
-    monkeypatch.setattr('vast_inception.ensure_local_inception', lambda markets: {'synthetic': True})
+    monkeypatch.setattr('backend.vast.vast_inception.ensure_local_inception', lambda markets: {'synthetic': True})
     monkeypatch.setattr('vast_ohlcv_integrity.validate_export', lambda shards, *args: {
         str(relative): {'signature': list(signature(path)), 'sha256': digest(path)} for path, relative in shards})

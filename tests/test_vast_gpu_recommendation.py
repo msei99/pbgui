@@ -5,8 +5,8 @@ import json
 
 import pytest
 
-import vast_gpu_recommendation as recommendation
-from vast_gpu_tuning import resolve_gpu_settings
+from backend.vast import vast_gpu_recommendation as recommendation
+from backend.vast.vast_gpu_tuning import resolve_gpu_settings
 
 
 def workload():
@@ -120,7 +120,7 @@ def test_queued_gpu_previews_are_computed_per_waiting_job(tmp_path, monkeypatch)
     """Two prepared jobs receive independent Auto settings for one selected offer."""
     from types import SimpleNamespace
     import pb8_config
-    import vast_gpu_tuning
+    from backend.vast import vast_gpu_tuning
 
     identifiers = ('a' * 32, 'b' * 32)
     configs = {identifiers[0]: {'test_bars': 18_000_000, 'optimize': {'gpu': {}}},

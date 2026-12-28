@@ -6,13 +6,13 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from ai_loop_hard_constraints import required_search_constraints
-from ai_loop_search_constraints import validate_search_constraints
-from loop_runtime import LoopRuntime
-from pb8_loop_bounds import diagnose, validate_response
-from pb8_loop_controller import LoopController
-from pb8_loop_evidence import LoopAIPause
-from pb8_loop_store import LoopStore
+from backend.ai.ai_loop_hard_constraints import required_search_constraints
+from backend.ai.ai_loop_search_constraints import validate_search_constraints
+from backend.loops.loop_runtime import LoopRuntime
+from backend.loops.pb8_loop_bounds import diagnose, validate_response
+from backend.loops.pb8_loop_controller import LoopController
+from backend.loops.pb8_loop_evidence import LoopAIPause
+from backend.loops.pb8_loop_store import LoopStore
 from tests.test_ai_loop_hard_constraints import settings, OWNER
 from tests.test_pb9_ai_loops import native_config
 
@@ -135,7 +135,7 @@ def test_initial_search_range_can_expand_within_reviewed_cap(bounded):
 
 def test_native_variant_rejected_before_helper_or_save(bounded, monkeypatch):
     """All provider decisions use the same native validator before any paid backend work."""
-    from pb9_loop_policy import validate_change
+    from backend.loops.pb9_loop_policy import validate_change
     original = copy.deepcopy(bounded)
     bounded['optimize']['bounds']['global']['strategy']['ema_anchor']['base_qty_fraction'][1] = .11
     helper = Mock()
@@ -155,7 +155,7 @@ def test_non_numeric_or_unverifiable_seed_fails_closed(bounded, value):
 
 def test_launch_guard_runs_before_any_backend_save_or_rental(tmp_path, bounded, monkeypatch):
     """Persisted job inputs are rechecked even if the earlier proposal was admitted."""
-    from pb8_loop_backend import LoopBackend
+    from backend.loops.pb8_loop_backend import LoopBackend
     bounded['optimize']['bounds']['global']['strategy']['ema_anchor']['base_qty_fraction'][1] = .11
     api = SimpleNamespace(_save_config_bundle=Mock())
     monkeypatch.setattr(LoopRuntime, 'api', lambda *args: api)
@@ -170,10 +170,10 @@ def test_launch_guard_runs_before_any_backend_save_or_rental(tmp_path, bounded, 
 def test_approval_preview_and_read_diagnostics_disclose_both_caps(tmp_path, bounded, monkeypatch):
     """Bind exact original text to a reviewable contract without saving or launching work."""
     from ai_capabilities import AICapabilityService
-    from ai_loop_tools import AILoopTools
-    from ai_loop_request import current_request
+    from backend.ai.ai_loop_tools import AILoopTools
+    from backend.ai.ai_loop_request import current_request
     from api.loop_optimizer_engine import LoopStart
-    from loop_review_context import project_loop_review_context
+    from backend.loops.loop_review_context import project_loop_review_context
     caps = AICapabilityService(tmp_path / 'ai')
     tools = AILoopTools(caps, runtime='v9')
     store = LoopStore(tmp_path / 'loops')
@@ -217,7 +217,7 @@ def boundary_fixture(bounded, high):
 @pytest.mark.parametrize('high', ['at', 'below'])
 def test_boundary_diagnostics_never_recommend_crossing_caps(bounded, monkeypatch, high):
     """At a cap retain it; just below it suggest only the remaining admissible movement."""
-    monkeypatch.setattr('pb9_loop_policy.bound_domains', lambda config: {})
+    monkeypatch.setattr('backend.loops.pb9_loop_policy.bound_domains', lambda config: {})
     row, options = boundary_fixture(bounded, high)
     report = diagnose(row, options)
     signals = [item for item in report['parameters'] if item['edge'] == 'upper']

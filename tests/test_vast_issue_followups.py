@@ -12,13 +12,13 @@ from fastapi import HTTPException
 
 from api import vast
 import vast_job_runner as runner
-import vast_market_cache
+from backend.vast import vast_market_cache
 from vast_jobs import IMAGE, REVISION, JobStore, write_json
 from vast_direction_fixtures import complete_direction, direction_config
 from vast_integrity_fixtures import freeze_test_proof
-from vast_provider import VastError
+from backend.vast.vast_provider import VastError
 from vast_queue import CloudQueue, worker_step
-from vast_transfer import WorkerConnection
+from backend.vast.vast_transfer import WorkerConnection
 
 
 @pytest.fixture
@@ -54,7 +54,7 @@ def test_reserve_rebalance_waits_for_guard_acknowledgement(reserve_queue, monkey
     """A later job can use unused time budget only after a shorter deadline is confirmed."""
     queue = reserve_queue
     queue.store.update('a'*32, deadline_protocol=protocol)
-    monkeypatch.setattr('vast_deadline.time.time', lambda: 1000)
+    monkeypatch.setattr('backend.vast.vast_deadline.time.time', lambda: 1000)
     assert worker_step(queue, 'a'*32, now=1000) is None
     worker = queue.store.read('a'*32)
     request = worker['deadline_request']
@@ -86,7 +86,7 @@ def test_rejected_auto_reserve_is_not_resubmitted_forever(reserve_queue, monkeyp
     """An explicit worker rejection remains actionable instead of resetting idle forever."""
     queue = reserve_queue
     queue.store.update('a'*32, deadline_protocol=protocol)
-    monkeypatch.setattr('vast_deadline.time.time', lambda: 1000)
+    monkeypatch.setattr('backend.vast.vast_deadline.time.time', lambda: 1000)
     worker_step(queue, 'a'*32, now=1000)
     queue.store.update('a'*32, deadline_request=None, deadline_error='Worker rejected the deadline change')
     worker_step(queue, 'a'*32, now=1001)
@@ -97,7 +97,7 @@ def test_rejected_auto_reserve_is_not_resubmitted_forever(reserve_queue, monkeyp
 def test_insufficient_budget_does_not_dispatch_later_job(reserve_queue, monkeypatch):
     """Reserve rebalancing cannot consume cleanup time or exceed authorized funds."""
     queue = reserve_queue
-    monkeypatch.setattr('vast_deadline.time.time', lambda: 4700)
+    monkeypatch.setattr('backend.vast.vast_deadline.time.time', lambda: 4700)
     queue.store.update('a'*32, idle_since=None)
     assert worker_step(queue, 'a'*32, now=4700) is None
     assert '10 minutes' in queue.store.read('b'*32)['error']
@@ -163,7 +163,7 @@ def test_native_log_progress_drives_partial_collection_and_convergence(queue, tm
     monkeypatch.setattr(runner, 'VastCredentialStore', lambda _:SimpleNamespace(secrets=lambda:{'api_key':'fake'}))
     monkeypatch.setattr(runner, 'VastClient', lambda _:object())
     monkeypatch.setattr(runner, 'owned_instance', lambda *a:{'id':7, 'actual_status':'running'})
-    monkeypatch.setattr('vast_runtime_metrics.sample_metrics', lambda *a:None)
+    monkeypatch.setattr('backend.vast.vast_runtime_metrics.sample_metrics', lambda *a:None)
     raw = (b'2026-11-25T22:15:00Z INFO GPU optimizer progress | gen=32 phase=generation | '
            b'completed=3968 screened=0 prefilter_rejected=0 pending=67\n')
     collected = []
@@ -191,7 +191,7 @@ def test_native_log_progress_drives_partial_collection_and_convergence(queue, tm
         assert exact == 4200 and kwargs['snapshot_basis'] == 'native_records_v1'
         raise Observed()
 
-    monkeypatch.setattr('vast_convergence.observe_points', observe)
+    monkeypatch.setattr('backend.vast.vast_convergence.observe_points', observe)
     if catching_up:
         def suspend(store, ident, *, scan):
             """A partially reconstructed prefix cannot consume patience or stop a job."""
@@ -199,7 +199,7 @@ def test_native_log_progress_drives_partial_collection_and_convergence(queue, tm
             assert 'valid_results' not in store.read(ident)
             assert not store.read(ident, 'control.json').get('stop')
             raise Observed()
-        monkeypatch.setattr('vast_convergence.suspend_native_observation', suspend)
+        monkeypatch.setattr('backend.vast.vast_convergence.suspend_native_observation', suspend)
     if kind == 'calibration':
         monkeypatch.setattr(runner.time, 'sleep', lambda _: (_ for _ in ()).throw(Observed()))
     with pytest.raises(Observed):
@@ -237,7 +237,7 @@ def test_runner_uses_lightweight_front_after_archive_budget(queue, monkeypatch):
     monkeypatch.setattr(runner, 'VastClient', lambda _:object())
     monkeypatch.setattr(runner, 'owned_instance', lambda *a:{'id':7, 'actual_status':'running'})
     monkeypatch.setattr(runner, 'sync_optimizer_log', lambda *a:None)
-    monkeypatch.setattr('vast_runtime_metrics.sample_metrics', lambda *a:None)
+    monkeypatch.setattr('backend.vast.vast_runtime_metrics.sample_metrics', lambda *a:None)
 
     class Reached(BaseException):
         """Stop the controller after proving the lightweight branch was reached."""
@@ -273,7 +273,7 @@ def test_uploaded_unstarted_stop_skips_empty_collection(queue, monkeypatch):
 
 def test_native_gpu_front_stagnation_stops_without_cpu_validation(queue, tmp_path, monkeypatch):
     """Native feasible Pareto snapshots and completed counters suffice for stopping."""
-    from vast_convergence import observe
+    from backend.vast.vast_convergence import observe
     import vast_jobs
     monkeypatch.setattr(vast_jobs, 'PROJECT', tmp_path)
     identifier = 'b'*32
@@ -298,7 +298,7 @@ def test_native_gpu_front_stagnation_stops_without_cpu_validation(queue, tmp_pat
 
 def test_native_seed_phase_is_persisted_without_browser(queue, tmp_path, monkeypatch):
     """Owned log sync alone carries initialization into both stop and display state."""
-    from vast_convergence import DEFAULTS, observe
+    from backend.vast.vast_convergence import DEFAULTS, observe
     import vast_jobs
     monkeypatch.setattr(vast_jobs, 'PROJECT', tmp_path)
     identifier = 'b' * 32
@@ -333,7 +333,7 @@ def test_log_failure_cannot_prevent_final_collection(queue, monkeypatch):
     monkeypatch.setattr(runner, 'VastCredentialStore', lambda _: SimpleNamespace(secrets=lambda: {'api_key':'fake'}))
     monkeypatch.setattr(runner, 'VastClient', lambda _: object())
     monkeypatch.setattr(runner, 'owned_instance', lambda *a: {'id':7, 'actual_status':'running'})
-    monkeypatch.setattr('vast_runtime_metrics.sample_metrics', lambda *a: None)
+    monkeypatch.setattr('backend.vast.vast_runtime_metrics.sample_metrics', lambda *a: None)
 
     class Collected(BaseException):
         """Exit after reaching final collection."""
@@ -412,7 +412,7 @@ def test_optimizer_starts_only_after_fresh_markets_are_staged(queue, tmp_path, m
         return b''
 
     monkeypatch.setattr(vast_market_cache, 'fetch_markets', fetch)
-    monkeypatch.setattr('vast_inception.stage_inception', lambda connection: None)
+    monkeypatch.setattr('backend.vast.vast_inception.stage_inception', lambda connection: None)
     connection = SimpleNamespace(store=queue.store, identifier=identifier, directory=directory,
                                  remote_root=str(remote), command=command, proxy_budget_command=lambda: None)
     if failure:

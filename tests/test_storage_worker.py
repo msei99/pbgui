@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-import storage_registry as registry
+from backend.services import storage_registry as registry
 import storage_worker
 
 DAY = 86400

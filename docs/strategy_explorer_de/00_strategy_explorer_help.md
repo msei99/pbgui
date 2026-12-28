@@ -10,6 +10,8 @@ Bei mehr als 500 Fills oder Frames blätterst du mit **Previous** und **Next**. 
 
 ## Natives PB9-Replay
 
+[Inside Passivbot 9 auf YouTube](https://youtu.be/2sTH_vQIc_g) vergleicht EMA Anchor und Trailing Martingale (16:18 Min., deutsche und englische Tonspur). Sieh dir an, [warum EMA Anchor unter dem Einstiegspreis verkaufen kann](https://youtu.be/2sTH_vQIc_g?t=391) oder [wie der Trailing-Einstieg einem fallenden Kurs folgt](https://youtu.be/2sTH_vQIc_g?t=522). Halte dein eigenes Replay vor einem Fill an und vergleiche den Orderpreis mit der Auslöseschwelle im Video.
+
 Fehlende Angaben zu Startguthaben, Zeitraum und Börsen ergänzt der Explorer aus den Vorgaben der installierten PB9-Version. Änderungen an Strategieparametern lassen geerbte Werte unverändert. Wenn du unter **Analysis → Risk** Long oder Short ein- oder ausschaltest, passt sich die Marktauswahl automatisch an. Sind beide Seiten aus, kannst du hier auch nach einem Neuladen eine Seite wieder aktivieren.
 
 Fehlt `ignored_coins` auf einer Seite, gilt dort die globale Ausschlussliste. Mit `null` hebst du sie für diese Seite auf. **Compare** prüft die wirksamen Einstellungen. Einen geerbten Wert auf einer Seite einzutragen, erzeugt daher keine zweite Strategie.

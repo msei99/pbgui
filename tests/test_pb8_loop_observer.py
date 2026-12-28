@@ -8,11 +8,11 @@ import pytest
 from fastapi import HTTPException
 
 from api.loop_optimizer_v8 import _observer_reports
-from pb8_loop_ai import LoopAI
-from pb8_loop_backend import LoopBackend
-from pb8_loop_controller import LoopController, owned_thread
-from pb8_loop_observer import ObserverJobs, display_metrics
-from pb8_loop_store import authorize_native_job, run_deletable
+from backend.loops.pb8_loop_ai import LoopAI
+from backend.loops.pb8_loop_backend import LoopBackend
+from backend.loops.pb8_loop_controller import LoopController, owned_thread
+from backend.loops.pb8_loop_observer import ObserverJobs, display_metrics
+from backend.loops.pb8_loop_store import authorize_native_job, run_deletable
 from test_pb8_loop_optimizer import OWNER, RULE, FakeAI, FakeBackend, config, record
 
 
@@ -329,7 +329,7 @@ def test_failed_ai_evaluation_recovers_current_round_without_changing_history(re
 @pytest.mark.parametrize('rejection', ['not_exact','incomplete','failed_job','foreign_round'])
 def test_current_checkpoint_requires_complete_exact_owned_round(record,rejection):
     """Unfinished or unrelated simulations cannot become recovered observer sources."""
-    from pb8_loop_store import completed_round_observations
+    from backend.loops.pb8_loop_store import completed_round_observations
     store,row=record;row=reference(store,row)
     item=copy.deepcopy(row['history'][0]['observations'][0]);item['exact']=True
     row.update(history=[],phase='evaluate',observations=[item])

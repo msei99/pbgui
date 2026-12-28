@@ -5,8 +5,8 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-import ai_jev as jev
-from ai_openrouter import OpenRouterJevTransport
+from backend.ai import ai_jev as jev
+from backend.ai.ai_openrouter import OpenRouterJevTransport
 
 
 class Response:

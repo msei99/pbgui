@@ -8,8 +8,8 @@ from types import SimpleNamespace
 import pytest
 
 from vast_jobs import JobStore, write_json
-from vast_live_pareto import LIVE_LIMIT, _READER, eligible, sync
-from vast_provider import VastError
+from backend.vast.vast_live_pareto import LIVE_LIMIT, _READER, eligible, sync
+from backend.vast.vast_provider import VastError
 
 
 @pytest.fixture

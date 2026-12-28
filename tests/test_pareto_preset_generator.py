@@ -12,8 +12,8 @@ import msgpack
 
 from api import backtest_v7
 from api import pareto_explorer
-from ParetoDataLoader import ParetoDataLoader
-import pareto_preset_generator as generator
+from backend.optimize.ParetoDataLoader import ParetoDataLoader
+from backend.optimize import pareto_preset_generator as generator
 
 
 def _metric_sets() -> dict[str, list[str]]:

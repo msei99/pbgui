@@ -15,7 +15,7 @@ from ai_capabilities import AICapabilityError, AICapabilityService
 def native_curve(tmp_path, monkeypatch):
     """Use the real PB9 result index and NPZ reader without local runtime access."""
     from api import backtest_v8, backtest_v9
-    import backtest_result_index
+    from backend.backtest import backtest_result_index
 
     monkeypatch.setattr(backtest_v9, 'PBGDIR', tmp_path)
     monkeypatch.setattr(backtest_result_index, 'PBGDIR', tmp_path)
@@ -262,7 +262,7 @@ def test_native_executed_config_revalidates_artifact_after_listing(native_curve,
 
 def test_verified_pb9_optimizer_input_from_result(native_curve, monkeypatch):
     """Read original settings separately from candidate values and redact launch paths."""
-    import pb9_optimizer_origin
+    from backend.pb9 import pb9_optimizer_origin
     service, directory = native_curve
     origin = {'job_id': 'c' * 32, 'source_config_sha256': 'd' * 64}
     controls = dict(convergence_enabled=True, convergence_min_exact=32768,

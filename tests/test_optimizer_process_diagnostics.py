@@ -7,7 +7,7 @@ import psutil
 import pytest
 
 from ai_capabilities import AICapabilityError, AICapabilityService
-from ai_support_tools import ChatSupportTools
+from backend.ai.ai_support_tools import ChatSupportTools
 
 OWNER = 'a' * 32
 CHAT = 'b' * 32

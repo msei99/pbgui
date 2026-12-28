@@ -56,7 +56,7 @@ def test_two_jobs_share_worker_and_deadline(queue):
 def test_single_optimizer_approval_never_claims_other_jobs_and_replays_once(queue, monkeypatch, paused):
     """An approved normal cloud run owns one worker, frozen stop policy and cleanup."""
     from api.vast import RentalPreferences
-    from vast_credentials import VastCredentialStore
+    from backend.vast.vast_credentials import VastCredentialStore
     from vast_queue import single_job_worker_id
     queue, previous_worker = queue
     store = queue.store
@@ -106,9 +106,9 @@ def test_single_optimizer_approval_never_claims_other_jobs_and_replays_once(queu
 def test_single_optimizer_rejects_changed_rental_consent(queue, monkeypatch, change):
     """Native callers also enforce account, resource and exact job approval."""
     from api.vast import RentalPreferences
-    from vast_credentials import VastCredentialStore
-    from vast_provider import VastError
-    from optimize_convergence import DEFAULTS
+    from backend.vast.vast_credentials import VastCredentialStore
+    from backend.vast.vast_provider import VastError
+    from backend.optimize.optimize_convergence import DEFAULTS
     queue, worker = queue
     queue.store.update(worker, rental_state='deletion_verified', status='completed')
     settings = RentalPreferences(budget=5, hours=24).model_dump()
@@ -134,7 +134,7 @@ def test_single_optimizer_rejects_changed_rental_consent(queue, monkeypatch, cha
 def test_independent_optimizer_still_honors_subsequent_controls(queue, monkeypatch, control):
     """A start consent bypasses only the old pause, never a newer user command."""
     from api.vast import RentalPreferences
-    from optimize_convergence import DEFAULTS
+    from backend.optimize.optimize_convergence import DEFAULTS
     queue, worker = queue
     store, approval, target = queue.store, 'd' * 32, 'c' * 32
     settings = RentalPreferences().model_dump()
@@ -169,9 +169,9 @@ def test_independent_optimizer_still_honors_subsequent_controls(queue, monkeypat
 def test_new_pause_during_single_job_preflight_cancels_rental(queue, monkeypatch):
     """The native start rechecks controls after slow metadata work, under its lock."""
     from api.vast import RentalPreferences
-    from optimize_convergence import DEFAULTS
-    from vast_credentials import VastCredentialStore
-    from vast_provider import VastError
+    from backend.optimize.optimize_convergence import DEFAULTS
+    from backend.vast.vast_credentials import VastCredentialStore
+    from backend.vast.vast_provider import VastError
     queue, worker = queue
     queue.store.update(worker, rental_state='deletion_verified', status='completed')
     settings = RentalPreferences().model_dump()
@@ -191,9 +191,9 @@ def test_new_pause_during_single_job_preflight_cancels_rental(queue, monkeypatch
 def test_unpaid_single_job_reservation_cannot_reclaim_reassigned_input(queue, monkeypatch):
     """A stale AI/manual approval cannot rent after a newer manual review took the job."""
     from api.vast import RentalPreferences
-    from optimize_convergence import DEFAULTS
-    from vast_credentials import VastCredentialStore
-    from vast_provider import VastError
+    from backend.optimize.optimize_convergence import DEFAULTS
+    from backend.vast.vast_credentials import VastCredentialStore
+    from backend.vast.vast_provider import VastError
     from vast_queue import single_job_worker_id
     queue, previous_worker = queue
     queue.store.update(previous_worker, rental_state='deletion_verified', status='completed')
@@ -359,7 +359,7 @@ def test_reserved_rental_job_profiles_are_bounded_and_target_waiting_jobs(queue)
 
 def test_reserved_rental_profile_cannot_select_incompatible_waiting_job(queue):
     """An older rental rejects a per-job profile for a new HSL snapshot."""
-    from vast_provider import VastError
+    from backend.vast.vast_provider import VastError
     queue, worker = queue
     queue.store.update(worker, awaiting_queue_start=True)
     intent = queue.store.read(worker, 'intent.json')
@@ -419,7 +419,7 @@ def test_deadline_idle_policy_keeps_reusable_worker(queue):
 @pytest.mark.parametrize('phase', ['validate', 'evaluate', 'select', 'optimize', 'baseline', 'bootstrap'])
 def test_active_loop_reserves_worker_between_rounds(queue, monkeypatch, phase):
     """Local comparisons and AI decisions retain the rental past its idle timeout."""
-    from pb8_loop_store import LoopStore
+    from backend.loops.pb8_loop_store import LoopStore
     queue, worker = queue
     loop_id, owner = 'd'*32, 'e'*32
     loop = {'status':'running', 'phase':phase, 'deadline':9000}
@@ -441,7 +441,7 @@ def test_active_loop_reserves_worker_between_rounds(queue, monkeypatch, phase):
 @pytest.mark.parametrize('status', ['paused', 'finishing', 'completed', 'failed', 'stopping', 'stopped'])
 def test_inactive_loop_resumes_worker_idle_policy(queue, monkeypatch, status):
     """Finishing or pausing a loop does not retain an idle rental indefinitely."""
-    from pb8_loop_store import LoopStore
+    from backend.loops.pb8_loop_store import LoopStore
     queue, worker = queue
     loop = {'status':'running', 'deadline':9000}
     monkeypatch.setattr(LoopStore, 'read', lambda *args: loop)
@@ -459,7 +459,7 @@ def test_inactive_loop_resumes_worker_idle_policy(queue, monkeypatch, status):
 @pytest.mark.parametrize('boundary', ['stop', 'cleanup', 'rental_deadline', 'loop_deadline', 'missing_loop'])
 def test_loop_retention_honors_cleanup_and_deadlines(queue, monkeypatch, boundary):
     """Retention cannot bypass a stop, a deadline, or missing loop authorization."""
-    from pb8_loop_store import LoopStore
+    from backend.loops.pb8_loop_store import LoopStore
     queue, worker = queue
     loop = {'status':'running', 'deadline':150 if boundary=='loop_deadline' else 9000}
     def read_loop(*args):
@@ -584,8 +584,8 @@ def test_config_queue_honors_cloud_target_without_local_cuda(tmp_path, monkeypat
 def test_private_image_blocks_before_any_provider_call(queue, monkeypatch):
     """Image publication failures never cause a paid instance request."""
     import vast_jobs
-    import vast_image
-    from vast_provider import VastError
+    from backend.vast import vast_image
+    from backend.vast.vast_provider import VastError
     queue, worker = queue
     queue.store.update(worker,rental_state='deletion_verified')
     monkeypatch.setattr('vast_queue.preflight_local_metadata', lambda *args: None)
@@ -618,7 +618,7 @@ def test_repeated_start_reuses_authorization_and_reserves_remaining_budget(queue
     """One queue start creates one pair of supervisors and keeps spare transfer budget."""
     from types import SimpleNamespace
     import vast_jobs
-    import vast_image
+    from backend.vast import vast_image
     queue, previous = queue
     queue.store.update(previous, rental_state='deletion_verified')
     monkeypatch.setattr('vast_queue.preflight_local_metadata', lambda *args: None)
@@ -653,7 +653,7 @@ def test_remove_waiting_job_prevents_claim_and_preserves_artifacts(queue):
 
 def test_purge_job_history_removes_lineage_but_keeps_performance(queue):
     """Job deletion preserves independent measurements for every retry."""
-    from vast_performance import PerformanceHistory
+    from backend.vast.vast_performance import PerformanceHistory
     queue, _ = queue
     original = 'b' * 32
     retry = 'd' * 32
@@ -676,7 +676,7 @@ def test_purge_job_history_removes_lineage_but_keeps_performance(queue):
 
 def test_purge_job_history_rejects_lineage_with_active_attempt(queue):
     """History deletion validates the complete retry lineage before changing any attempt."""
-    from vast_provider import VastError
+    from backend.vast.vast_provider import VastError
     queue, _ = queue
     original = 'b' * 32
     retry = 'd' * 32
@@ -694,7 +694,7 @@ def test_purge_job_history_rejects_lineage_with_active_attempt(queue):
 
 def test_legacy_deleted_jobs_are_purged_without_touching_visible_retry(queue):
     """Startup recovery removes old tombstones but preserves a visible retry lineage."""
-    from vast_performance import PerformanceHistory
+    from backend.vast.vast_performance import PerformanceHistory
 
     queue, _ = queue
     original = 'b' * 32
@@ -798,7 +798,7 @@ def test_purge_keeps_queue_readable_and_unlocked_during_snapshot_cleanup(queue, 
     from concurrent.futures import ThreadPoolExecutor
     from threading import Event
     import shutil
-    from vast_provider import VastError
+    from backend.vast.vast_provider import VastError
 
     queue, worker = queue
     preparing = queue.store.create_preparation('preparing', 100, 4, False)['id']
@@ -840,7 +840,7 @@ def test_purge_keeps_queue_readable_and_unlocked_during_snapshot_cleanup(queue, 
 
 def test_remove_claimed_job_is_rejected(queue):
     """A scheduler claim cannot be hidden by a subsequent deletion request."""
-    from vast_provider import VastError
+    from backend.vast.vast_provider import VastError
     queue, worker = queue
     identifier = worker_step(queue, worker, now=100)
     with pytest.raises(VastError, match='Stop the job'):
@@ -853,7 +853,7 @@ def test_remove_claimed_job_is_rejected(queue):
 @pytest.mark.parametrize('change', [None, 'active', 'unverified', 'claimed', 'missing', 'wrong-owner', 'own-rental'])
 def test_waiting_job_with_ended_lease_can_only_be_purged_after_verified_release(queue, change):
     """Closed old leases cannot strand queue history or weaken active-rental protection."""
-    from vast_provider import VastError
+    from backend.vast.vast_provider import VastError
     from vast_queue import can_remove_job
     queue, worker = queue
     identifier = 'b' * 32
@@ -886,7 +886,7 @@ def test_waiting_job_with_ended_lease_can_only_be_purged_after_verified_release(
 
 def test_convergence_preferences_are_frozen_at_dispatch(queue):
     """Setup changes affect subsequent jobs, never an already claimed run."""
-    from vast_convergence import DEFAULTS
+    from backend.vast.vast_convergence import DEFAULTS
     queue, worker = queue
     settings = {**DEFAULTS, 'convergence_enabled': True, 'convergence_patience': 256}
     queue.update(gpu_preferences=settings)
@@ -903,7 +903,7 @@ def test_convergence_preferences_are_frozen_at_dispatch(queue):
 @pytest.mark.parametrize('explicit', [None, 512])
 def test_native_dispatch_uses_candidate_defaults_and_preserves_explicit_job_settings(queue, monkeypatch, explicit):
     """Isolate dispatch from native dataset preparation while retaining real queue persistence."""
-    from optimize_convergence import DEFAULTS
+    from backend.optimize.optimize_convergence import DEFAULTS
     queue, worker = queue
     queue.store.update(worker, runtime='pb9')
     for identifier in ['b' * 32, 'c' * 32]:
@@ -989,10 +989,10 @@ def test_manual_rental_can_end_and_cannot_outlive_deadline(queue, stop, now):
 @pytest.mark.parametrize('expired_bundle', [False, True])
 def test_missing_local_metadata_blocks_rental_before_worker_creation(preparation, tmp_path, monkeypatch, expired_bundle):
     """Genuinely admitted input still cannot rent with missing or expired metadata."""
-    import vast_market_cache
+    from backend.vast import vast_market_cache
     import vast_queue
     from vast_ohlcv_integrity import require_manifest_proof
-    from vast_provider import VastError
+    from backend.vast.vast_provider import VastError
 
     p = preparation
     store, row = p.store, p.run()
@@ -1141,7 +1141,7 @@ def test_second_manual_rental_preserves_running_worker_and_waits_for_start(queue
     """Another selected GPU can be rented without pausing or claiming running work."""
     from types import SimpleNamespace
     import vast_jobs
-    import vast_image
+    from backend.vast import vast_image
 
     queue, original = queue
     queue.store.update(original, offer_id=10, active_job='b' * 32)
@@ -1260,7 +1260,7 @@ def test_custom_idle_timeout_obeys_saved_duration(queue, seconds):
 @pytest.mark.parametrize('seconds', [-2,True,1.5,'900'])
 def test_worker_start_rejects_invalid_custom_idle_delay(queue,seconds):
     """Direct worker starts enforce integer idle policies before any rental action."""
-    from vast_provider import VastError
+    from backend.vast.vast_provider import VastError
     queue,_ = queue
     with pytest.raises(VastError,match='Idle timeout'):
         queue.start({'id':123},1,1,seconds)
@@ -1271,7 +1271,7 @@ def test_per_job_convergence_does_not_change_rental_preferences(queue):
     queue, worker = queue
     target = 'b'*32
     intent = queue.store.read(target,'intent.json')
-    from optimize_convergence import DEFAULTS
+    from backend.optimize.optimize_convergence import DEFAULTS
     config = {**DEFAULTS, 'convergence_enabled':True, 'convergence_patience':768}
     intent['convergence_config'] = config
     write_json(queue.store.directory(target)/'intent.json',intent)

@@ -8,12 +8,12 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from loop_runtime import LoopRuntime
-from pb8_loop_bounds import active_ranges
-from pb8_loop_controller import LoopController
-from pb8_loop_research import (enabled, experiment_plan, experiment_signature,
+from backend.loops.loop_runtime import LoopRuntime
+from backend.loops.pb8_loop_bounds import active_ranges
+from backend.loops.pb8_loop_controller import LoopController
+from backend.loops.pb8_loop_research import (enabled, experiment_plan, experiment_signature,
                                recommendation_configs, validate_assessment)
-from pb8_loop_store import fresh_optimizer_config
+from backend.loops.pb8_loop_store import fresh_optimizer_config
 from tests.test_pb8_loop_optimizer import FakeBackend, settings
 from tests.test_pb9_ai_loops import native_config
 
@@ -49,7 +49,7 @@ def native_research(tmp_path, monkeypatch, native_config):
     options = settings(execution='gpu', run_limit_mode='iters', run_iters=16384,
                        hsl_mode='off', goals={'direction': 'long', 'coins': ['HYPE'], 'presets': ['gain']})
     # Keep source HSL pins identical to the reviewed settings contract.
-    from pb9_loop_policy import hsl_policy, initial_goals
+    from backend.loops.pb9_loop_policy import hsl_policy, initial_goals
     initial_goals(source, options)
     hsl_policy(options, source, apply=True)
     return SimpleNamespace(controller=controller, options=options, source=source)
@@ -70,18 +70,18 @@ def test_new_native_loops_activate_research_at_supported_backends(native_researc
     row = create(native_research, execution)
     assert enabled(row) is research
     assert row['status'] == 'queued' and not row['jobs']
-    from pb8_loop_ai_v2 import decision_instructions
+    from backend.loops.pb8_loop_ai_v2 import decision_instructions
     assert ('Optimizer research v1' in decision_instructions(row)) is research
 
 
 @pytest.mark.parametrize('execution', ['gpu', 'vast'])
 def test_native_research_never_reuses_pb8_proxy_exact_artifacts(native_research, execution):
     """PB9 must retain independent CPU validation even when its execution is Vast."""
-    from pb8_loop_native import enabled as native_cpu_reuse
+    from backend.loops.pb8_loop_native import enabled as native_cpu_reuse
     row = create(native_research, execution)
     assert enabled(row)
     assert not native_cpu_reuse(row)
-    from pb8_loop_ai_v2 import decision_instructions
+    from backend.loops.pb8_loop_ai_v2 import decision_instructions
     assert 'Vast research fast path:' not in decision_instructions(row)
 
 
@@ -165,7 +165,7 @@ def test_explicit_native_hsl_freedom_uses_selected_scope_and_runtime_pins(native
 
 def test_native_boundary_pressure_keeps_user_exposure_ceiling_protected(native_research):
     """Native ratio names cannot force an outward experiment beyond the user's ceiling."""
-    from pb8_loop_bounds import diagnose
+    from backend.loops.pb8_loop_bounds import diagnose
     row = create(native_research)
     row['settings']['goals']['max_twe'] = 2
     row['rubric'] = [{'goal': 'gain', 'metrics': [METRIC], 'direction': 'max', 'target': None}]
@@ -187,8 +187,8 @@ def test_native_boundary_pressure_keeps_user_exposure_ceiling_protected(native_r
 @pytest.mark.parametrize('scope', ['global', 'long'])
 def test_native_boundary_batch_respects_authoritative_twe_ceiling(native_research, ceiling_source, high, scope):
     """A pressured TWE endpoint at/near its ceiling never requires an unsafe batch expansion."""
-    from ai_loop_search_limits import validate_exposure_ceiling
-    from pb8_loop_bounds import diagnose, validate_response
+    from backend.ai.ai_loop_search_limits import validate_exposure_ceiling
+    from backend.loops.pb8_loop_bounds import diagnose, validate_response
     from tests.test_ai_loop_windows import plan, request
     row = create(native_research)
     if ceiling_source == 'goals':
@@ -277,7 +277,7 @@ def test_native_portfolio_hsl_bounds_follow_effective_scope(native_research):
 @pytest.mark.parametrize('legacy_diagnosis', [False, True])
 def test_any_native_user_constrained_endpoint_can_be_retained(native_research, path, interval, edge, legacy_diagnosis):
     """Free-text limits on arbitrary strategy/risk parameters cannot force an unsafe expansion."""
-    from pb8_loop_bounds import diagnose, validate_response
+    from backend.loops.pb8_loop_bounds import diagnose, validate_response
     row = create(native_research)
     row['settings']['goals']['text'] = f'Keep {path} within {interval}; research other optimizer settings.'
     row['stagnation'] = 100
@@ -315,7 +315,7 @@ def test_any_native_user_constrained_endpoint_can_be_retained(native_research, p
     assert experiment_plan(row, variant['config'], {}, variant['experiment'])['budget']['value'] == 16384
     # Exercise the complete provider-independent decision gate, not just the
     # boundary helper. No model, backend start or persistence is involved.
-    from pb8_loop_ai_v2 import validate_decision
+    from backend.loops.pb8_loop_ai_v2 import validate_decision
     variant.update(overrides={}, reason='Retain the user range and test a different scoring reducer')
     reply = {'winner_operation': None, 'finish': False, 'reason': variant['reason'], 'variants': [variant],
              'optimizer_assessment': {'criteria': [{'metric': METRIC, 'direction': 'max',
@@ -351,7 +351,7 @@ def test_native_recommendation_tracks_optimizer_not_unchanged_bot_winner(native_
         row['jobs'].append(check)
         observations.append({'operation': check['operation'], 'exact': True, 'per_report': [{METRIC: value}],
             'assessment': {'hard_targets_met': True, 'simulation_complete': True, 'comparable': True}})
-        from pb8_loop_research import trial_records
+        from backend.loops.pb8_loop_research import trial_records
         row['optimizer_trials'] = trial_records(row, observations)
         optimizers.append(job)
     row['best'] = {'operation': 'unchanged-baseline', 'metrics': {METRIC: .6}}
@@ -377,7 +377,7 @@ def test_old_native_run_keeps_its_frozen_decision_contract(native_research):
     row = env.controller.store.create(OWNER, env.options, env.source, {}, {}, [], {}, queued=True)
     restored = env.controller.store.read(OWNER, row['id'])
     assert not enabled(restored)
-    from pb8_loop_ai_v2 import decision_instructions
+    from backend.loops.pb8_loop_ai_v2 import decision_instructions
     assert 'Optimizer research v1' not in decision_instructions(restored)
     assert not restored['jobs']
 
@@ -385,8 +385,8 @@ def test_old_native_run_keeps_its_frozen_decision_contract(native_research):
 @pytest.mark.parametrize('execution', ['gpu', 'vast'])
 def test_native_controller_finishes_research_without_replacing_baseline(native_research, monkeypatch, execution):
     """Real controller transitions persist separate measured optimizer recommendations."""
-    from pb8_loop_store import evaluate
-    from pb8_loop_observer import ObserverJobs
+    from backend.loops.pb8_loop_store import evaluate
+    from backend.loops.pb8_loop_observer import ObserverJobs
     env = native_research
     rubric = [{'goal': 'gain', 'metrics': [METRIC], 'direction': 'max', 'target': None}]
     monkeypatch.setattr(ObserverJobs, 'plan', lambda self, row: row)
@@ -475,8 +475,8 @@ def test_native_controller_finishes_research_without_replacing_baseline(native_r
 @pytest.mark.parametrize('lower', [0, 1])
 def test_native_cooldown_pressure_stops_at_authoritative_zero_floor(native_research, monkeypatch, lower):
     """Regress the live impossible request to expand a nonnegative [1,100] range to -8.9."""
-    from pb8_loop_bounds import diagnose, validate_response
-    from loop_runtime import LoopRuntime
+    from backend.loops.pb8_loop_bounds import diagnose, validate_response
+    from backend.loops.loop_runtime import LoopRuntime
     metadata = json.loads((Path(__file__).parent / 'fixtures/pb9_optimize_metadata.json').read_text())
     monkeypatch.setattr(LoopRuntime('v9').api().native, 'metadata', lambda: metadata)
     source = native_research.source

@@ -7,8 +7,8 @@ import pytest
 from secure_files import ensure_private_directory
 from vast_jobs import JobStore, write_json
 from vast_queue import CloudQueue
-from vast_provider import VastError
-from vast_deadline import effective_intent, request_budget, request_deadline, reconcile_deadline, maximum_deadline
+from backend.vast.vast_provider import VastError
+from backend.vast.vast_deadline import effective_intent, request_budget, request_deadline, reconcile_deadline, maximum_deadline
 from setup.vast_gpu_benchmark.cloud_worker import apply_deadline_request
 
 
@@ -31,8 +31,8 @@ def test_old_worker_upgrades_before_sending_any_minute_step(rental, monkeypatch,
         calls.append('upgrade')
         store.update(worker_id, deadline_protocol=2)
         return object()
-    monkeypatch.setattr('vast_guard_migration.upgrade_guard', upgrade)
-    monkeypatch.setattr('vast_guard_migration.confirm_migrated_request', lambda *args: False)
+    monkeypatch.setattr('backend.vast.vast_guard_migration.upgrade_guard', upgrade)
+    monkeypatch.setattr('backend.vast.vast_guard_migration.confirm_migrated_request', lambda *args: False)
     result = request_deadline(queue, identifier, 8000, minutes)
     assert calls == ['upgrade'] and result['pending']
     assert queue.store.read(identifier)['deadline_request']['deadline'] == 8000 + minutes * 60
@@ -41,7 +41,7 @@ def test_old_worker_upgrades_before_sending_any_minute_step(rental, monkeypatch,
 @pytest.mark.parametrize('control', ['stop', 'cleanup'])
 def test_budget_and_reserve_reject_cleanup(rental, control):
     """A budget edit cannot interfere with a rental already being stopped."""
-    from vast_deadline import request_transfer_reserve
+    from backend.vast.vast_deadline import request_transfer_reserve
     queue, identifier, _ = rental
     queue.store.control(identifier, control)
     with pytest.raises(VastError, match='cleanup'):
@@ -53,7 +53,7 @@ def test_budget_and_reserve_reject_cleanup(rental, control):
 @pytest.fixture
 def rental(tmp_path, monkeypatch):
     """Provide an isolated, active lease with a capable guard and ample budget."""
-    monkeypatch.setattr('vast_deadline.time.time', lambda: 1000)
+    monkeypatch.setattr('backend.vast.vast_deadline.time.time', lambda: 1000)
     store = JobStore(tmp_path)
     identifier = 'a'*32
     folder = ensure_private_directory(store.root / 'jobs' / identifier)
@@ -159,7 +159,7 @@ def test_reconcile_lost_ack_reuses_request_and_confirms(rental, monkeypatch):
         guard.update(request_id=sent['id'], deadline=sent['deadline'])
         return b''
 
-    monkeypatch.setattr('vast_transfer.WorkerConnection', lambda *a: SimpleNamespace(command=command))
+    monkeypatch.setattr('backend.vast.vast_transfer.WorkerConnection', lambda *a: SimpleNamespace(command=command))
     reconcile_deadline(store, identifier, None, {'id':123}, intent)
     assert store.read(identifier)['deadline'] == 8000
     reconcile_deadline(store, identifier, None, {'id':123}, intent)
@@ -228,7 +228,7 @@ def test_guard_process_publishes_and_restores_confirmed_deadline(tmp_path, monke
 @pytest.mark.parametrize('outcome', ['failure', 'stop', 'confirmed', 'pending'])
 def test_migration_owns_restart_blocker_and_preserves_confirmed_deadline(rental, monkeypatch, outcome):
     """Handover failure/cleanup never sends a change; only acknowledgement applies it."""
-    import vast_guard_migration as migration
+    from backend.vast import vast_guard_migration as migration
     queue, identifier, intent = rental
     queue.store.update(identifier, deadline_protocol=1)
     sent = []
@@ -270,7 +270,7 @@ def test_migration_owns_restart_blocker_and_preserves_confirmed_deadline(rental,
 @pytest.mark.parametrize('response', ['timeout', 'wrong_identity', 'confirmed', 'rejected'])
 def test_migrated_confirmation_keeps_pending_on_transport_failure(rental, monkeypatch, response):
     """Transport errors and mismatched identities cannot change local enforcement."""
-    from vast_guard_migration import confirm_migrated_request
+    from backend.vast.vast_guard_migration import confirm_migrated_request
     queue, identifier, intent = rental
     request = dict(id='d'*32, job_id=identifier, expected=8000, deadline=8420)
     queue.store.update(identifier, deadline_request=request)
@@ -327,7 +327,7 @@ def test_pb9_budget_extension_crosses_first_day_only_after_ack(rental, extra_hou
 def test_same_pb9_digest_does_not_expand_a_pre_activation_guard(rental, hours):
     """Old guards still enforce their original hard stop even after image verification."""
     from vast_worker_profiles import PB9
-    from vast_deadline import budget_deadline
+    from backend.vast.vast_deadline import budget_deadline
     queue, identifier, intent = rental
     intent.update(image=PB9.image, budget_usd=3, deadline=intent['accepted_at'] + hours * 3600)
     write_json(queue.store.directory(identifier) / 'intent.json', intent)

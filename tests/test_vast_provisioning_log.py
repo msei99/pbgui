@@ -2,7 +2,7 @@
 from types import SimpleNamespace
 import io
 import pytest
-import vast_provisioning_log as logs
+from backend.vast import vast_provisioning_log as logs
 
 
 def test_manifest_weighted_progress_preserves_rolling_tail():
@@ -174,7 +174,7 @@ def test_layer_progress_limits_provider_input():
 
 def test_missing_container_log_is_waiting_not_arbitrary_errors():
     """Only the provider's exact temporary missing-container response is suppressed."""
-    from vast_provisioning_log import _missing_log
+    from backend.vast.vast_provisioning_log import _missing_log
     assert _missing_log('Error response from daemon: No such container: C.50932336\n')
     assert not _missing_log('Error response from daemon: permission denied')
     assert not _missing_log('Worker failed\nError response from daemon: No such container: C.50932336')

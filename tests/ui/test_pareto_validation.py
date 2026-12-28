@@ -29,6 +29,21 @@ const items=window.PBGuiParetoValidation.buildItems(detail,'all_timeranges','c',
 assert.equal(items[0].config.backtest.end_date,'2021-01-01');
 assert.equal(items[1].config.backtest.start_date,'2024-01-01');
 assert.equal(items[2].config.backtest.start_date,'2020-01-01');
+const combined = {...config,config_version:'v9.1.0',backtest:{...config.backtest,exchanges:['bybit','hyperliquid'],starting_balance:100000}};
+const win = detail.validation_holdouts[0];
+const windows = [{...win, label:'first',exchanges:['bybit'],coins:['HYPE'],ignored_coins:['ETH'],
+  coin_sources:{HYPE:'bybit'},overrides:{'backtest.starting_balance':50000}},
+  {...win, label:'second',exchanges:['hyperliquid']},{...win,label:'holdout_bybit'}];
+const batch=window.PBGuiParetoValidation.buildItems({full_config:combined,validation_holdouts:windows},'holdout_and_full_timerange','c','g');
+assert.deepEqual(batch.map(x=>x.config.backtest.exchanges),[['bybit'],['hyperliquid'],['bybit','hyperliquid'],['bybit','hyperliquid']]);
+assert.deepEqual(batch[0].config.bot.short.universe.approved_coins,['HYPE']);
+assert.deepEqual(batch[0].config.bot.long.universe.ignored_coins,['ETH']);
+assert.equal(batch[0].config.backtest.starting_balance,50000);
+assert.equal(batch[3].config.backtest.starting_balance,100000);
+assert.equal(batch[0].config.backtest.coin_sources.HYPE,'bybit');
+assert.equal(combined.bot.long.universe,undefined);
+assert.throws(()=>window.PBGuiParetoValidation.applyWindow(combined,{exchanges:[]}),/exchanges/);
+assert.throws(()=>window.PBGuiParetoValidation.applyWindow(combined,{overrides:{'backtest.exchanges':['bybit']}}),/override/);
 assert.throws(()=>window.PBGuiParetoValidation.buildItems({...detail,validation_holdouts:[]},'holdout_only','c','g'),/Holdout/);
 assert.throws(()=>window.PBGuiParetoValidation.buildItems({...detail,override_error:'missing'},'full_timerange','c','g'),/Override/);
 assert.throws(()=>window.PBGuiParetoValidation.buildItems(detail,'invalid','c','g'),/mode/);

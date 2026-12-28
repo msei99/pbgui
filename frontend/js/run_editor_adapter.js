@@ -308,7 +308,10 @@
             if (item.group) groups.push(byTitle[item.group]);
             else groups.unshift(byTitle[item.group]);
           }
-          byTitle[item.group].fields.push({ field: field, label: item.label, showExplicit: !definition.keys });
+          byTitle[item.group].fields.push({
+            field: field, label: item.label,
+            showExplicit: key === 'bot.portfolio.risk.loss_realization.loss_gate.max_realized_drawdown_fraction'
+          });
         });
         return { id: definition.id, host: definition.host, title: definition.title, expander: !definition.keys, groups: groups };
       }).filter(function (section) { return section.groups.length > 0; });

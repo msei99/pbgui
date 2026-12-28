@@ -4,9 +4,9 @@ import json
 
 import pytest
 
-from pb8_loop_ai_v2 import validate_decision
-from pb8_loop_evidence import EvidenceSession, EvidenceStore, decision_snapshot_stale, required_content
-from pb8_loop_research import resolve_variant, signature, source_config, source_inputs
+from backend.loops.pb8_loop_ai_v2 import validate_decision
+from backend.loops.pb8_loop_evidence import EvidenceSession, EvidenceStore, decision_snapshot_stale, required_content
+from backend.loops.pb8_loop_research import resolve_variant, signature, source_config, source_inputs
 from tests.test_pb8_loop_research import research, optimizer
 
 
@@ -88,7 +88,7 @@ def test_source_input_archives_are_shared_bound_and_seed_free(research):
 
 def test_modified_source_archive_cannot_be_rebound_as_original(research):
     """Storage corruption cannot silently turn an original-input reference into another config."""
-    from pb8_loop_evidence import LoopAIPause
+    from backend.loops.pb8_loop_evidence import LoopAIPause
     store, row, controller = research
     optimizer(row, controller, 'original')
     references, archives = source_inputs(row)

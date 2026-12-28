@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-import profit_sweep_exchanges as exchanges
+from backend.dashboard import profit_sweep_exchanges as exchanges
 
 
 WALLET = "0x" + "a" * 40

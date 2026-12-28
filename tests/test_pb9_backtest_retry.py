@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-import pb9_backtest_retry as retry
+from backend.pb9 import pb9_backtest_retry as retry
 
 
 class SourceChanged(RuntimeError):

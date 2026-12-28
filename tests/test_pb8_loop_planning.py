@@ -4,9 +4,9 @@ import json
 
 import pytest
 
-from pb8_loop_bounds import diagnose, validate_response
-from pb8_loop_planning import planning_context, validate_plan
-from pb8_loop_research import patch_contract, source_inputs
+from backend.loops.pb8_loop_bounds import diagnose, validate_response
+from backend.loops.pb8_loop_planning import planning_context, validate_plan
+from backend.loops.pb8_loop_research import patch_contract, source_inputs
 from tests.test_pb8_loop_bounds import dataset
 
 

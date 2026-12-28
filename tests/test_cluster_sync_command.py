@@ -2043,7 +2043,7 @@ def test_handshake_does_not_read_mailbox_before_peer_validation(tmp_path, monkey
 
 def test_bundled_mailbox_preserves_validation_failure(tmp_path, monkeypatch):
     """A mailbox validation failure stays visible instead of becoming an empty index."""
-    from cmc_leases import CmcLeaseError
+    from backend.market.cmc_leases import CmcLeaseError
     root = _init_cluster(tmp_path)
 
     class Mailbox:

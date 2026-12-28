@@ -5,8 +5,8 @@ from types import SimpleNamespace
 import pytest
 
 from file_lock import advisory_file_lock
-from pb8_loop_evidence import LoopAIPause
-from pb8_loop_rental_budget import require_rental_allowance
+from backend.loops.pb8_loop_evidence import LoopAIPause
+from backend.loops.pb8_loop_rental_budget import require_rental_allowance
 from vast_jobs import JobStore
 
 OWNER, LOOP = 'a' * 32, 'b' * 32
@@ -147,7 +147,7 @@ def test_cloud_start_blocks_second_paid_start_before_provider(allowance, monkeyp
     worker(queue)
     record.update(status='running', deadline=time.time() + 3600)
     record['settings']['vast'] = preferences
-    monkeypatch.setattr('loop_runtime.store_for_job', lambda *args: SimpleNamespace(read=lambda *args: record))
+    monkeypatch.setattr('backend.loops.loop_runtime.store_for_job', lambda *args: SimpleNamespace(read=lambda *args: record))
     monkeypatch.setattr('vast_queue.preflight_gpu_snapshots', lambda *args, **kwargs: [])
     monkeypatch.setattr(queue.store, 'start', lambda *args: pytest.fail('No second paid start'))
     with pytest.raises(LoopAIPause) as error:

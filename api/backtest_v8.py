@@ -37,7 +37,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Web
 from fastapi.responses import FileResponse, HTMLResponse
 
 from api.archive_helpers import _read_json_object_nofollow, atomic_write_json, config_version_info
-from queue_scan_index import QueueScanIndex, queue_row_is_dynamic
+from backend.services.queue_scan_index import QueueScanIndex, queue_row_is_dynamic
 from api.auth import SessionToken, authenticate_websocket, require_auth
 from api.page_templates import render_page_urls, script_json
 from api.backtest_price import build_market_price_payload
@@ -53,11 +53,11 @@ from api.pb8_ohlcv_tools import (
 from file_lock import advisory_file_lock
 from logging_helpers import human_log as _log, rotate_managed_log_before_open
 from master_update_lock import MasterUpdateBusyError, acquire_master_runtime_lock
-from backtest_autostart import BacktestQueueWorker, claim_backtest_slot, publish_backtest_process, release_backtest_slot
-from backtest_result_index import attach_result_resources, invalidate_result as invalidate_result_index, load_indexed_results, _SUMMARY_SCHEMA_VERSION
+from backend.backtest.backtest_autostart import BacktestQueueWorker, claim_backtest_slot, publish_backtest_process, release_backtest_slot
+from backend.backtest.backtest_result_index import attach_result_resources, invalidate_result as invalidate_result_index, load_indexed_results, _SUMMARY_SCHEMA_VERSION
 from backtest_result_discovery import ResultDiscoveryUnavailable, ResultDiscoveryWorker, discover_result_paths
-from ParetoDataLoader import _flatten_bot_params
-from pareto_preset_generator import (
+from backend.optimize.ParetoDataLoader import _flatten_bot_params
+from backend.optimize.pareto_preset_generator import (
     OPTIMIZE_PRESET_DIRECTIONS,
     _flatten_dotted_bounds,
     build_optimize_preset,
@@ -853,7 +853,7 @@ def _config_lock():
 
 def _get_pbgui_market_data_path() -> str:
     """Return the server-managed market-data root used by PB8 launches."""
-    from market_data import get_market_data_root_dir
+    from backend.market.market_data import get_market_data_root_dir
 
     return str(get_market_data_root_dir())
 
@@ -1726,7 +1726,7 @@ def _resolve_result_dir(
         except (KeyError, TypeError, ValueError) as exc:
             raise HTTPException(status_code=400, detail="Invalid PB8 legacy result config") from exc
     if selected_root == archive_root:
-        from pb9_result_records import InvalidPB9ResultRecord
+        from backend.pb9.pb9_result_records import InvalidPB9ResultRecord
         try:
             config = _read_json_object_nofollow(result_dir / "config.json", archive_root, required=True)
             generation = config_version_info(config)["backtest_version"]
@@ -2081,7 +2081,7 @@ class BacktestV8Worker(BacktestQueueWorker):
             if path.is_file():
                 data = _read_json(path)
                 if data.get("loop_id"):
-                    from pb8_loop_store import authorize_native_job
+                    from backend.loops.pb8_loop_store import authorize_native_job
                     authorize_native_job(Path(PBGDIR), data, loop_id)
                     limit = _cpu_limit(load_ini_section(_QUEUE_SETTINGS_SECTION))
                     markers = [str(Path(PBGDIR) / "pb8_backtest_runner.py"), str(_snapshot_file(filename).resolve())]
@@ -2571,7 +2571,7 @@ def save_override_config(
 @router.get("/pbgui_data_path")
 def get_pbgui_data_path(session: SessionToken = Depends(require_auth)) -> dict:
     """Return the PBGui-managed market-data root used by the shared editor."""
-    from market_data import get_market_data_root_dir
+    from backend.market.market_data import get_market_data_root_dir
 
     return {"path": str(get_market_data_root_dir())}
 
@@ -2898,7 +2898,7 @@ def _prepare_disabled_study_hsl(candidate: dict) -> bool:
 
 def _resolve_run_coins(candidate, exchange):
     """Resolve legacy contract names only on an unambiguous local linear market."""
-    from market_symbol_mapping import disambiguate_multiplier_market_coins
+    from backend.market.market_symbol_mapping import disambiguate_multiplier_market_coins
 
     names, aliases = set(), {}
     venues = [exchange] if exchange else ["bybit", "binance", "hyperliquid"]
@@ -3360,7 +3360,7 @@ def _write_queue_snapshot(config, config_path, supplied_overrides, snapshot):
 
 def _enqueue_loop(body, identity):
     """Validate independent inline Loop snapshots outside the shared queue lock."""
-    from loop_backtest_queue import enqueue_snapshot
+    from backend.loops.loop_backtest_queue import enqueue_snapshot
     name = _validate_name(body["name"])
     config_path = _config_file(name)
 

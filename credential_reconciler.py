@@ -15,7 +15,7 @@ from cluster_sync_command import (
     _append_tradfi_projection_ack,
 )
 from credential_store import CredentialStore, credential_mutation_lock
-from cmc_pool import CmcPoolClient
+from backend.market.cmc_pool import CmcPoolClient
 from master.cluster_state import default_cluster_root, rebuild_materialized_state
 from pb7_api_keys import project_active_tradfi_profiles
 from pbgui_purefunc import pb7dir

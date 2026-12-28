@@ -1,0 +1,337 @@
+---
+# Migrate an existing VPS from legacy start.sh/crontab startup to systemd user services.
+
+- hosts: "{{ hostname }}"
+  gather_facts: yes
+
+  vars:
+    ansible_ssh_pass: "{{ user_pw }}"
+    ansible_become_password: "{{ user_pw }}"
+    user: "{{ user }}"
+    install_dir: "{{ install_dir | default(ansible_facts['env']['HOME'] + '/software') }}"
+    pbgui_dir: "{{ install_dir }}/pbgui"
+    python_bin: "{{ install_dir }}/venv_pbgui/bin/python"
+    all_systemd_units:
+      - pbgui-pbcluster.service
+      - pbgui-pbrun.service
+      - pbgui-monitor-agent.service
+      - pbgui-pbcoindata.service
+      - pbgui-pbremote.service
+
+  tasks:
+    - name: display facts
+      debug:
+        var: ansible_facts
+      tags: debug,never
+
+    - name: check PBGui directory
+      stat:
+        path: "{{ pbgui_dir }}"
+      register: pbgui_dir_stat
+
+    - name: fail when PBGui directory is missing
+      fail:
+        msg: "PBGui directory not found at {{ pbgui_dir }}"
+      when: not pbgui_dir_stat.stat.isdir
+
+    - name: check PBGui venv Python
+      stat:
+        path: "{{ python_bin }}"
+      register: python_bin_stat
+
+    - name: fail when PBGui venv Python is missing
+      fail:
+        msg: "PBGui virtualenv Python not found at {{ python_bin }}"
+      when: not python_bin_stat.stat.exists
+
+    - name: ensure PBGui setup directory exists
+      file:
+        path: "{{ pbgui_dir }}/setup"
+        state: directory
+        mode: "0755"
+
+    - name: build enabled PBGui migration service list
+      set_fact:
+        pbgui_credential_capability_known: "{{ credential_active is defined and credential_active is not none }}"
+        pbgui_enabled_services: "{{ ['pbcluster', 'pbrun', 'monitor-agent'] + (['pbcoindata'] if (credential_active | default(false) | default(false, true)) else []) }}"
+        systemd_units: "{{ ['pbgui-pbcluster.service', 'pbgui-pbrun.service', 'pbgui-monitor-agent.service'] + (['pbgui-pbcoindata.service'] if (credential_active | default(false) | default(false, true)) else []) }}"
+        migration_stop_units: "{{ all_systemd_units if (credential_active is defined and credential_active is not none) else (all_systemd_units | reject('equalto', 'pbgui-pbcoindata.service') | list) }}"
+
+    - name: copy systemd setup helper
+      copy:
+        src: ../setup/setup_systemd.sh
+        dest: "{{ pbgui_dir }}/setup/setup_systemd.sh"
+        mode: "0755"
+
+    - name: copy systemd-aware starter helper
+      copy:
+        src: ../starter.py
+        dest: "{{ pbgui_dir }}/starter.py"
+        mode: "0755"
+
+    - name: preinstall PBGui systemd user units without starting services
+      command:
+        argv: "{{ ['/bin/bash', pbgui_dir + '/setup/setup_systemd.sh', '--user', user, '--pbgui-dir', pbgui_dir, '--python', python_bin, '--enable', pbgui_enabled_services | join(','), '--no-start'] + ([] if pbgui_credential_capability_known else ['--no-disable-excluded']) }}"
+      become: yes
+      register: systemd_preinstall_result
+      changed_when: "'changed=true' in (systemd_preinstall_result.stdout | default(''))"
+
+    - name: stop existing PBGui systemd user services before migration
+      shell: |
+        uid="$(id -u "$PBGUI_MIGRATION_USER")"
+        read -r -a units <<< "$PBGUI_MIGRATION_UNITS"
+        for unit in "${units[@]}"; do
+          sudo -H -u "$PBGUI_MIGRATION_USER" env XDG_RUNTIME_DIR="/run/user/${uid}" systemctl --user stop "$unit" >/dev/null 2>&1 || true
+        done
+      args:
+        executable: /bin/bash
+      environment:
+        PBGUI_MIGRATION_USER: "{{ user }}"
+        # Replaces the unsafe legacy shell interpolation: for unit in {{ migration_stop_units | join(' ') }}
+        PBGUI_MIGRATION_UNITS: "{{ migration_stop_units | join(' ') }}"
+      become: yes
+      changed_when: false
+
+    - name: stop remaining legacy PBGui processes
+      shell: |
+        python3 - <<'PY'
+        import os
+        import signal
+        import sys
+        import time
+        from pathlib import Path
+
+        target_dir = os.path.realpath(os.environ['PBGUI_MIGRATION_DIR'])
+        target_prefix = target_dir + os.sep
+        scripts = ('PBCluster.py', 'PBRun.py', 'PBCoinData.py', 'PBRemote.py', 'starter.py')
+        pidfiles = {
+            'PBCluster.py': 'pbcluster.pid',
+            'PBRun.py': 'pbrun.pid',
+            'PBCoinData.py': 'pbcoindata.pid',
+            'PBRemote.py': 'pbremote.pid',
+        }
+        if not str(os.environ.get('PBGUI_CREDENTIAL_ACTIVE') or '').strip():
+            scripts = tuple(script for script in scripts if script != 'PBCoinData.py')
+            pidfiles.pop('PBCoinData.py', None)
+        current = os.getpid()
+
+        def read_process(pid):
+            try:
+                with open(f'/proc/{pid}/cmdline', 'rb') as handle:
+                    cmd = handle.read().replace(b'\0', b' ').decode('utf-8', errors='replace').strip()
+            except Exception:
+                cmd = ''
+            try:
+                cwd = os.path.realpath(os.readlink(f'/proc/{pid}/cwd'))
+            except Exception:
+                cwd = ''
+            return cmd, cwd
+
+        def matching_script(cmd):
+            for script in scripts:
+                if script in cmd:
+                    return script
+            return None
+
+        def is_target_process(pid):
+            if pid == current:
+                return False
+            cmd, cwd = read_process(pid)
+            if not cmd or not matching_script(cmd):
+                return False
+            return target_prefix in cmd or cwd == target_dir
+
+        def collect_targets():
+            targets = set()
+            for name in os.listdir('/proc'):
+                if not name.isdigit():
+                    continue
+                pid = int(name)
+                if is_target_process(pid):
+                    targets.add(pid)
+
+            pid_dir = Path(target_dir) / 'data' / 'pid'
+            for script, pidfile in pidfiles.items():
+                path = pid_dir / pidfile
+                try:
+                    raw = path.read_text(encoding='utf-8').strip()
+                    pid = int(raw) if raw.isdigit() else 0
+                except Exception:
+                    continue
+                if pid > 0 and is_target_process(pid):
+                    cmd, _cwd = read_process(pid)
+                    if matching_script(cmd) == script:
+                        targets.add(pid)
+            return targets
+
+        def signal_targets(targets, sig):
+            for pid in targets:
+                try:
+                    os.kill(pid, sig)
+                except ProcessLookupError:
+                    pass
+
+        targets = collect_targets()
+        signal_targets(targets, signal.SIGTERM)
+        deadline = time.monotonic() + 8
+        remaining = collect_targets()
+        while remaining and time.monotonic() < deadline:
+            time.sleep(0.5)
+            remaining = collect_targets()
+        if remaining:
+            signal_targets(remaining, signal.SIGKILL)
+            deadline = time.monotonic() + 3
+            while remaining and time.monotonic() < deadline:
+                time.sleep(0.25)
+                remaining = collect_targets()
+        if remaining:
+            print('legacy_processes_remaining=' + ','.join(str(pid) for pid in sorted(remaining)))
+            sys.exit(1)
+
+        removed_pidfiles = 0
+        pid_dir = Path(target_dir) / 'data' / 'pid'
+        for pidfile in pidfiles.values():
+            path = pid_dir / pidfile
+            if not path.exists():
+                continue
+            try:
+                raw = path.read_text(encoding='utf-8').strip()
+                pid = int(raw) if raw.isdigit() else 0
+            except Exception:
+                pid = 0
+            if not pid or not is_target_process(pid):
+                path.unlink(missing_ok=True)
+                removed_pidfiles += 1
+        print(f'legacy_processes={len(targets)} removed_pidfiles={removed_pidfiles}')
+        PY
+      args:
+        executable: /bin/bash
+      environment:
+        PBGUI_MIGRATION_DIR: "{{ pbgui_dir }}"
+        PBGUI_CREDENTIAL_ACTIVE: "{{ credential_active | default('', true) }}"
+      register: legacy_process_stop
+      changed_when: "'legacy_processes=0 removed_pidfiles=0' not in legacy_process_stop.stdout"
+
+    - name: install and start PBGui systemd user services
+      command:
+        argv: "{{ ['/bin/bash', pbgui_dir + '/setup/setup_systemd.sh', '--user', user, '--pbgui-dir', pbgui_dir, '--python', python_bin, '--enable', pbgui_enabled_services | join(',')] + ([] if pbgui_credential_capability_known else ['--no-disable-excluded']) }}"
+      become: yes
+      register: systemd_setup_result
+      changed_when: "'changed=true' in (systemd_setup_result.stdout | default(''))"
+
+    - name: verify PBGui systemd services stay active
+      shell: |
+        uid="$(id -u "$PBGUI_MIGRATION_USER")"
+        read -r -a units <<< "$PBGUI_SYSTEMD_UNITS"
+        run_systemctl() {
+          sudo -H -u "$PBGUI_MIGRATION_USER" env XDG_RUNTIME_DIR="/run/user/${uid}" systemctl --user "$@"
+        }
+        show_prop() {
+          run_systemctl show "$1" -p "$2" --value 2>/dev/null || true
+        }
+        declare -A restarts_before
+        for unit in "${units[@]}"; do
+          restarts_before["$unit"]="$(show_prop "$unit" NRestarts)"
+          [[ "${restarts_before[$unit]}" =~ ^[0-9]+$ ]] || restarts_before["$unit"]=0
+        done
+        sleep 12
+        failed=0
+        for unit in "${units[@]}"; do
+          active="$(show_prop "$unit" ActiveState)"
+          sub="$(show_prop "$unit" SubState)"
+          result="$(show_prop "$unit" Result)"
+          status="$(show_prop "$unit" ExecMainStatus)"
+          restarts_after="$(show_prop "$unit" NRestarts)"
+          [[ "$restarts_after" =~ ^[0-9]+$ ]] || restarts_after=0
+          printf 'unit=%s active=%s sub=%s result=%s status=%s restarts_before=%s restarts_after=%s\n' "$unit" "$active" "$sub" "$result" "$status" "${restarts_before[$unit]}" "$restarts_after"
+          if [ "$active" != "active" ] || [ "$sub" != "running" ] || [ "$result" != "success" ] || [ "${status:-0}" != "0" ] || [ "$restarts_after" -gt "${restarts_before[$unit]}" ]; then
+            run_systemctl show "$unit" --no-pager --property=ActiveState,SubState,Result,ExecMainStatus,NRestarts || true
+            run_systemctl status "$unit" --no-pager -l || true
+            failed=1
+          fi
+        done
+        exit "$failed"
+      args:
+        executable: /bin/bash
+      environment:
+        PBGUI_MIGRATION_USER: "{{ user }}"
+        PBGUI_SYSTEMD_UNITS: "{{ systemd_units | join(' ') }}"
+      become: yes
+      register: systemd_active_result
+      changed_when: false
+
+    - name: remove Ansible-managed legacy pbgui crontab entry
+      cron:
+        name: "pbgui"
+        state: absent
+
+    - name: remove legacy pbgui start.sh crontab lines
+      shell: |
+        python3 - <<'PY'
+        import os
+        import pwd
+        import subprocess
+
+        pbgui_dir = os.path.realpath(os.environ['PBGUI_MIGRATION_DIR'])
+        user = os.environ['PBGUI_MIGRATION_USER']
+        home = pwd.getpwnam(user).pw_dir
+        legacy_start = f'{pbgui_dir}/start.sh'
+        tokens = {legacy_start}
+        if legacy_start.startswith(home.rstrip('/') + '/'):
+            rel = legacy_start[len(home.rstrip('/')) + 1:]
+            tokens.update({f'~/{rel}', '$HOME/' + rel, '$' + '{HOME}/' + rel})
+
+        result = subprocess.run(['crontab', '-l'], text=True, capture_output=True, check=False)
+        lines = result.stdout.splitlines()
+        kept = []
+        changed = False
+        skip_next = False
+        for line in lines:
+            if line.strip() == '#Ansible: pbgui':
+                skip_next = True
+                changed = True
+                continue
+            if skip_next:
+                skip_next = False
+                changed = True
+                continue
+            if any(token in line for token in tokens):
+                changed = True
+                continue
+            kept.append(line)
+        if changed:
+            new_crontab = '\n'.join(kept)
+            if new_crontab:
+                new_crontab += '\n'
+            subprocess.run(['crontab', '-'], input=new_crontab, text=True, check=True)
+            print('changed=1')
+        else:
+            print('changed=0')
+        PY
+      args:
+        executable: /bin/bash
+      environment:
+        PBGUI_MIGRATION_DIR: "{{ pbgui_dir }}"
+        PBGUI_MIGRATION_USER: "{{ user }}"
+      register: legacy_crontab_cleanup
+      changed_when: "'changed=1' in legacy_crontab_cleanup.stdout"
+
+    - name: delete legacy start.sh
+      file:
+        path: "{{ pbgui_dir }}/start.sh"
+        state: absent
+
+    - name: print systemd setup result
+      debug:
+        var: systemd_setup_result
+      tags: debug,never
+
+    - name: print systemd preinstall result
+      debug:
+        var: systemd_preinstall_result
+      tags: debug,never
+
+    - name: print systemd active result
+      debug:
+        var: systemd_active_result
+      tags: debug,never

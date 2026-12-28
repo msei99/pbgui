@@ -6,7 +6,7 @@ import threading
 import pytest
 
 from api import backtest_v8 as bt
-from queue_scan_index import QueueSnapshot
+from backend.services.queue_scan_index import QueueSnapshot
 
 
 @pytest.mark.parametrize('fail', [False, True])

@@ -43,7 +43,7 @@ from cluster_credentials import (
     verify_operation,
     validate_sealed_secret,
 )
-from cmc_leases import (
+from backend.market.cmc_leases import (
     CmcLeaseError,
     ClusterMailbox,
     MAX_MAILBOX_MESSAGE_BYTES,

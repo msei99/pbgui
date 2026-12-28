@@ -8,8 +8,8 @@ import pytest
 
 from ai_chat import AIChatError, AIChatService
 from api import loop_optimizer_v8 as routes
-from pb8_loop_ai import LoopAI, LoopAIRetryScheduled
-from pb8_loop_evidence import LoopAIPause
+from backend.loops.pb8_loop_ai import LoopAI, LoopAIRetryScheduled
+from backend.loops.pb8_loop_evidence import LoopAIPause
 from tests.test_pb8_loop_optimizer import OWNER, RULE, record
 from tests.test_ai_loop_tools import environment, native_runs
 

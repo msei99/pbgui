@@ -10,6 +10,8 @@ Use **Previous** and **Next** to browse more than 500 fills or movie frames. A s
 
 ## PB9 native replay
 
+[Inside Passivbot 9 on YouTube](https://youtu.be/2sTH_vQIc_g) compares EMA Anchor and Trailing Martingale (16:18, English and German audio). Watch [why EMA Anchor can sell below entry](https://youtu.be/2sTH_vQIc_g?t=391) or [how a trailing entry follows a falling price](https://youtu.be/2sTH_vQIc_g?t=522). Pause your own replay before a fill and compare the order price with the trigger shown in the video.
+
 When a backtest setting is missing, the Explorer uses the installed PB9 defaults for balance, dates and exchanges. Changing a strategy parameter leaves inherited settings untouched. Under **Analysis → Risk**, switching Long or Short on or off updates the available markets. If both sides are off, enable one here to resume, even after reloading the page.
 
 Omitting a side’s `ignored_coins` inherits the global exclusion list. Setting it to `null` clears the exclusions for that side. **Compare** checks the effective settings, so copying an inherited value into a side does not create a distinct strategy.

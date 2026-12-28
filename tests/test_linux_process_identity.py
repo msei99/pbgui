@@ -10,7 +10,7 @@ import psutil
 
 import linux_process_identity as kernel
 import process_identity as lifecycle
-from optimizer_process_identity import inspect_optimizer_process
+from backend.optimize.optimizer_process_identity import inspect_optimizer_process
 from test_optimizer_process_diagnostics import local_optimizer, OWNER
 
 BOOT = '11111111-1111-4111-8111-111111111111'
@@ -150,7 +150,10 @@ def test_shared_sidecar_and_signal_survive_clock_shift(proof, monkeypatch, tmp_p
     assert calls == [15]
 
 
-@pytest.mark.parametrize('module_name', ['optimize_autostart', 'backtest_autostart'])
+@pytest.mark.parametrize('module_name', [
+    'backend.optimize.optimize_autostart',
+    'backend.backtest.backtest_autostart',
+])
 def test_autostart_claims_keep_proof_and_uncertain_capacity(proof, monkeypatch, tmp_path, module_name):
     """Clock changes keep published capacity; inaccessible proofs never free a live slot."""
     import importlib
@@ -162,8 +165,8 @@ def test_autostart_claims_keep_proof_and_uncertain_capacity(proof, monkeypatch, 
                'claimed_at': module.time.time(), 'owner_pid': 123, 'owner_create_time': 50,
                **{'owner_' + key: value for key, value in proof.items()}}
     module._state_root().mkdir(parents=True)
-    module._state_path().write_text(json.dumps(pending if module_name.startswith('optimize') else [pending]))
-    if module_name.startswith('optimize'):
+    module._state_path().write_text(json.dumps(pending if module_name.endswith('.optimize_autostart') else [pending]))
+    if module_name.endswith('.optimize_autostart'):
         module.publish_autostart_process('v9', 'job', 123, 50, ['runner', 'snapshot'], identity=proof)
         saved = module._read_state()
     else:

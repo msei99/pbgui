@@ -244,7 +244,12 @@
       var prefix = definition[2];
       return {title:definition[1], fields:available.filter(function(field) {
         return !(definition[0] === 'otherbot' && ['portfolio','global','long','short'].indexOf(field.path[1]) >= 0) && !(field.path[0] === 'backtest' && field.path.length === 2) && !fixed.has(field.path.join('.')) && prefix.every(function(part, index) { return field.path[index] === part; });
-      }).map(function(field) { return {field:field, label:field.path.slice(prefix.length).join('.')}; })};
+      }).map(function(field) {
+        return {
+          field: field, label: field.path.slice(prefix.length).join('.'),
+          showExplicit: field.path.join('.') === 'bot.portfolio.risk.loss_realization.loss_gate.max_realized_drawdown_fraction'
+        };
+      })};
     }).filter(function(group){return group.fields.length > 0;});
     renderer.mount('bt9-native-fields', [{id:'advanced',title:'Advanced Settings',expander:true,open:false,groups:groups}], open);
     renderer.populate(config);

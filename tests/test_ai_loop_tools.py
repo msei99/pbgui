@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from ai_capabilities import AICapabilityService, AICapabilityError
-from pb8_loop_store import LoopStore
+from backend.loops.pb8_loop_store import LoopStore
 
 OWNER = 'a' * 32
 CHAT = 'b' * 32
@@ -19,7 +19,7 @@ def environment(tmp_path, monkeypatch):
     """Isolate definitions, source configs, rentals and proposals from live data."""
     from api import loop_optimizer_v8 as loops, optimize_v8, vast
     import vast_queue
-    import vast_credentials
+    from backend.vast import vast_credentials
     service = AICapabilityService(tmp_path / 'ai')
     store = LoopStore(tmp_path / 'loops')
     monkeypatch.setattr(loops, '_controller', SimpleNamespace(store=store))
@@ -340,7 +340,7 @@ def native_runs(environment, monkeypatch):
     settings = runtime.LoopStart(max_rounds=25, config_name='HYPE', provider='chatgpt', model='gpt-test',
         execution='vast', hours=12, max_runs=25, parallel=1, run_limit_mode='proxy', run_proxy=100000).model_dump(
             exclude={'authorization', 'provider', 'model', 'profile', 'effort', 'service_tier'})
-    from ai_loop_request import bind_request, current_request
+    from backend.ai.ai_loop_request import bind_request, current_request
     settings['goals'].update(text=REQUEST, presets=[], targets={})
     request = current_request(CHAT, {'messages': [{'role': 'user', 'content': REQUEST}]})
     source = {'kind': 'config', 'id': 'HYPE',
@@ -447,7 +447,7 @@ def test_reviewed_replace_uses_existing_worker_without_normal_start(native_runs,
         store.update(owner, identifier, lambda r: r.update(status='stopping'))
         store.update(owner, body.target_loop_id, lambda r: r.update(status='running',
             rental_handover={'source_id': identifier, 'worker_id': worker_id, 'status': 'collecting'}))
-    monkeypatch.setattr('pb8_loop_handover.source_worker', worker)
+    monkeypatch.setattr('backend.loops.pb8_loop_handover.source_worker', worker)
     monkeypatch.setattr(runtime, '_handover_owned', handover)
     async def scenario():
         """Freeze source/rental identity at review and expose pending transfer to the model."""
@@ -667,7 +667,7 @@ def test_ai_cannot_read_user_only_report_logs(diagnostic_run, kind):
 
 def test_loop_log_chunks_cover_older_evidence_without_unbounded_reads(tmp_path):
     """Backwards byte pagination returns every complete line with a 32 KiB read cap."""
-    from ai_loop_tools import _log_chunk
+    from backend.ai.ai_loop_tools import _log_chunk
     path = tmp_path / 'job.log'
     expected = ''.join(f'{index}: evidence\n' for index in range(6000))
     path.write_text(expected)

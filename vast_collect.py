@@ -11,9 +11,9 @@ import time
 import psutil
 
 from vast_jobs import job_id
-from vast_collection_config import collection_setting
-from vast_provider import VastError
-from vast_snapshot import bounded_lock, work_boundary
+from backend.vast.vast_collection_config import collection_setting
+from backend.vast.vast_provider import VastError
+from backend.vast.vast_snapshot import bounded_lock, work_boundary
 
 SERVICE = 'VastCollect'
 _OWNER_LOCK = RLock()
@@ -149,7 +149,7 @@ def collection_reason(store, state, *, cache=None, ignore_quota=False):
         return 'Restart the Vast run supervisor to enable safe Pareto collection'
     if owner.get('rental_state') != 'active' or state.get('rental_state') not in {'none', 'active'}:
         return 'The job instance is no longer available; previous results are retained'
-    from vast_live_pareto import eligible
+    from backend.vast.vast_live_pareto import eligible
     if not ignore_quota and int(state.get('downloaded_bytes', 0)) >= 1024**3 and not eligible(state):
         return 'Partial transfer allowance reached; final collection reserve retained'
     for identifier in {state['id'], owner['id']}:
@@ -208,11 +208,11 @@ def admission(store, identifier, lease_id):
 
 def collect_results(store, identifier):
     """Publish one current snapshot while preserving all lifecycle controls."""
-    from vast_credentials import VastCredentialStore
+    from backend.vast.vast_credentials import VastCredentialStore
     from vast_job_runner import validate_intent, owned_instance
-    from vast_deadline import effective_intent
-    from vast_provider import VastClient
-    from vast_transfer import WorkerConnection, import_results
+    from backend.vast.vast_deadline import effective_intent
+    from backend.vast.vast_provider import VastClient
+    from backend.vast.vast_transfer import WorkerConnection, import_results
 
     identifier = job_id(identifier)
     initial = store.read(identifier)
@@ -267,7 +267,7 @@ def collect_results(store, identifier):
                         # Only a bounded filename listing, never remote JSON reads.
                         files = connection.pareto_file_count(timeout=remaining())
                         deadline = started + _collection_seconds(store, identifier, pareto_file_count=files)
-                    from vast_live_pareto import eligible, sync
+                    from backend.vast.vast_live_pareto import eligible, sync
                     if eligible(state):
                         return sync(connection, remaining)
                     connection.collect(False, timeout=remaining())

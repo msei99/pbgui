@@ -24,7 +24,7 @@ from collections import defaultdict
 from datetime import datetime
 
 import pytest
-from cmc_pool import CmcPoolClient
+from backend.market.cmc_pool import CmcPoolClient
 from credential_store import CredentialStore
 
 # Import real PBCoinData module directly (bypassing mock in tests/)

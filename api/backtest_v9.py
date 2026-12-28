@@ -32,23 +32,23 @@ from api.pb9_migration import (carry_comparison_reference, config_comparison_ref
                                validate_comparison_reference, resolve_comparison_reference)
 from api.page_templates import render_page_urls, script_json
 from api.v9_instances import _NoStoreRoute, _run, _paths, _native_http_error
-from backtest_result_index import load_indexed_results, invalidate_results, bounded_result_page
+from backend.backtest.backtest_result_index import load_indexed_results, invalidate_results, bounded_result_page
 from backtest_result_discovery import discover_result_paths, ResultDiscoveryUnavailable
-from backtest_autostart import BacktestQueueWorker, claim_backtest_slot, publish_backtest_process, release_backtest_slot
+from backend.backtest.backtest_autostart import BacktestQueueWorker, claim_backtest_slot, publish_backtest_process, release_backtest_slot
 from file_lock import advisory_file_lock
 from logging_helpers import human_log as _log
 from pb9_config import PB9ConfigError, PB9CancelSignal, get_pb9_editor_metadata, validate_pb9_backtest_config
 from pb9_config_helper import check_inline_config, incompatible_pb9_layout
 from pb9_backtest_runtime import launch_environment, source_identity, require_cached_market_metadata
 from api.backtest_v8 import _launch_backtest_runner
-from pb9_runtime import inspect_pb9_runtime
-from pb9_result_helpers import load_equity_arrays, summarize_native_result
-from pb9_result_records import InvalidPB9ResultRecord, result_config_view
+from backend.pb9.pb9_runtime import inspect_pb9_runtime
+from backend.pb9.pb9_result_helpers import load_equity_arrays, summarize_native_result
+from backend.pb9.pb9_result_records import InvalidPB9ResultRecord, result_config_view
 from pb7_config import load_pb7_config, save_pb7_config
-from pb9_config_storage import PB9FileContext
+from backend.pb9.pb9_config_storage import PB9FileContext
 from pbgui_purefunc import PBGDIR, PBGUI_VERSION, PBGUI_SERIAL, load_ini_section, save_ini_section
 from secure_files import atomic_write_private_text, ensure_private_directory
-from queue_scan_index import QueueScanIndex, queue_row_is_dynamic
+from backend.services.queue_scan_index import QueueScanIndex, queue_row_is_dynamic
 
 SERVICE = "BacktestV9"
 router = APIRouter(route_class=_NoStoreRoute)
@@ -318,7 +318,7 @@ def _build_snapshot(config, name, job, operation, ownership, cancel, snapshot):
                'operation_id': operation, 'runtime': 'pb9', 'schema': source['config_version'],
                'commit': status['commit'], 'package_version': status.get('package_version')}
     payload.update(ownership)
-    from pb9_gui_preferences import backtest_preferences
+    from backend.pb9.pb9_gui_preferences import backtest_preferences
     try:
         preferences = backtest_preferences(config)
     except ValueError as exc:
@@ -336,7 +336,7 @@ def _build_snapshot(config, name, job, operation, ownership, cancel, snapshot):
 
 def _enqueue_loop(body, cancel, identity):
     """Run native config helpers in private directories before taking the publication lock."""
-    from loop_backtest_queue import enqueue_snapshot
+    from backend.loops.loop_backtest_queue import enqueue_snapshot
     name = _name(body['name'])
 
     def build(job, stage):
@@ -360,7 +360,7 @@ def _enqueue_loop(body, cancel, identity):
 def _enqueue(body, cancel, *, archive_retest=None, loop_identity=None):
     """Publish the immutable source and provenance before making a job visible."""
     name = _name(body.get('name'))
-    from loop_runtime import queue_identity
+    from backend.loops.loop_runtime import queue_identity
     ownership = queue_identity(loop_identity, 'v9')
     with _LOCK, _storage_lock():
         operation = body.get('operation_id')
@@ -377,7 +377,7 @@ def _enqueue(body, cancel, *, archive_retest=None, loop_identity=None):
         payload = _build_snapshot(config, name, job, operation, ownership, cancel, _job_path(job, '.config.json'))
         source = payload['config_snapshot']
         if archive_retest is not None:
-            from pb9_archive_retests import source_digest
+            from backend.pb9.pb9_archive_retests import source_digest
             payload['archive_retest'] = {**copy.deepcopy(archive_retest), 'queue_filename': job,
                 'queue_config': str(_job_path(job, '.config.json')), 'snapshot_sha256': payload['snapshot_sha256'],
                 'source_content_sha256': source_digest(source), 'native_schema':source['config_version'],
@@ -413,7 +413,7 @@ def _stop(job):
                 _, remaining = psutil.wait_procs(alive, timeout=2)
                 if remaining:
                     raise HTTPException(409, 'PB9 process has not stopped; its slot stays reserved')
-                from pb9_candle_snapshot import cleanup_after_stop
+                from backend.pb9.pb9_candle_snapshot import cleanup_after_stop
                 cleanup_after_stop(Path(PBGDIR) / 'data')
             except (psutil.NoSuchProcess, psutil.ZombieProcess):
                 pass
@@ -436,7 +436,7 @@ def _start(job, cancel, automatic=False, *, loop_id=None):
     with _job_lock(job, blocking=not automatic):
         item = _read(_job_path(job))
         if item.get('loop_id'):
-            from pb8_loop_store import authorize_native_job
+            from backend.loops.pb8_loop_store import authorize_native_job
             authorize_native_job(PBGDIR, item, loop_id)
         status, existing = _job_status(job)
         if status == 'running':
@@ -762,9 +762,9 @@ def _result_needs_review(source, cancel):
 
 def _result_optimize_preset(body, cancel):
     """Build a native result-owned preset without saving configs or starting work."""
-    from ParetoDataLoader import _flatten_bot_params
+    from backend.optimize.ParetoDataLoader import _flatten_bot_params
     from api.backtest_v8 import _pb8_result_near_bounds, _sanitize_optimize_preset_name
-    from pareto_preset_generator import OPTIMIZE_PRESET_DIRECTIONS, build_optimize_preset
+    from backend.optimize.pareto_preset_generator import OPTIMIZE_PRESET_DIRECTIONS, build_optimize_preset
     from pb9_config import get_pb9_optimize_metadata, get_pb9_optimize_effective, validate_pb9_document
 
     path = body.get('result_path', body.get('path'))
@@ -773,7 +773,7 @@ def _result_optimize_preset(body, cancel):
     directory = _read_result(path)
     source = _result_source(directory)
     from api.optimize_v9 import engine as optimizer
-    from pb9_optimizer_origin import restore_backtest_origin
+    from backend.pb9.pb9_optimizer_origin import restore_backtest_origin
     try:
         # Archives have no queue-group name; explicit persisted provenance still
         # works there, while unrelated archived Backtests remain usable.
@@ -965,7 +965,12 @@ def _operation(operation, cancel, payload=None):
         if operation == 'bt9_draft_get':
             with _LOCK:
                 value = _drafts.get(args['id'])
-                if not value or value['owner'] != args['owner'] or time.monotonic() - value['created'] > 600:
+                owner = args['owner']
+                if value and isinstance(value['owner'], tuple):
+                    # AI tools receive only the opaque key, never the raw session user.
+                    from ai_chat import owner_key
+                    owner = ('ai', owner_key(owner))
+                if not value or value['owner'] != owner or time.monotonic() - value['created'] > 600:
                     raise HTTPException(404, 'Draft expired or not owned by this user')
                 return {'config': copy.deepcopy(value['config']), 'param_status': {},
                         'override_configs': copy.deepcopy(value.get('override_configs') or {}),
@@ -1393,7 +1398,7 @@ class BacktestV9Worker(BacktestQueueWorker):
     async def _loop(self):
         """Retry transient controller failures while retaining durable queue state."""
         try:
-            from pb9_candle_snapshot import cleanup
+            from backend.pb9.pb9_candle_snapshot import cleanup
             try:
                 await self.run_sync(cleanup, Path(PBGDIR) / 'data')
             except Exception as exc:
@@ -1419,7 +1424,7 @@ def startup():
 
 def _pbgui_data_path():
     """Use the same shared OHLCV root as PB7/PB8, without a bot-slot dependency."""
-    from market_data import get_market_data_root_dir
+    from backend.market.market_data import get_market_data_root_dir
     return str(get_market_data_root_dir())
 
 

@@ -10,7 +10,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from api.auth import require_auth
-from task_queue import normalize_task_state
+from backend.services.task_queue import normalize_task_state
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -23,7 +23,7 @@ def jobs_page(monkeypatch):
         """Never access real queue state or start a worker in page tests."""
         pytest.fail("Unexpected runtime access")
 
-    monkeypatch.setitem(sys.modules, "task_queue", SimpleNamespace(normalize_task_state=normalize_task_state, **{
+    monkeypatch.setitem(sys.modules, "backend.services.task_queue", SimpleNamespace(normalize_task_state=normalize_task_state, **{
         name: reject_runtime for name in (
             "get_job_by_id", "list_jobs", "request_cancel_job", "delete_job",
             "retry_failed_job", "requeue_done_job",

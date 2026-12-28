@@ -78,7 +78,7 @@ def test_missing_or_ambiguous_mapping_is_actionable_and_never_guessed(inputs, ki
         values.append(row)
     with pytest.raises(ValueError) as error:
         select(values)
-    from pb8_loop_fingerprint import planning_failure
+    from backend.loops.pb8_loop_fingerprint import planning_failure
     failure = planning_failure(error.value, 'shard_selection')
     assert failure.diagnostic['issue'] == 'market_unresolved'
     assert 'hyperliquid' in str(failure) and 'xyz:BABA' in str(failure)
@@ -104,7 +104,7 @@ def test_error_context_is_bounded_public_metadata(inputs):
     row.update(ccxt_symbol='secret\nhttps://private.example/token', api_key='unrelated-secret')
     with pytest.raises(ValueError) as error:
         select([row])
-    from pb8_loop_fingerprint import planning_failure
+    from backend.loops.pb8_loop_fingerprint import planning_failure
     failure = planning_failure(error.value, 'shard_selection')
     text = str(failure) + json.dumps(failure.diagnostic)
     assert 'secret' not in text and 'private.example' not in text and 'api_key' not in text
@@ -116,7 +116,7 @@ def test_large_ambiguous_mapping_keeps_bounded_candidates(inputs):
     rows, _source, select = inputs
     with pytest.raises(ValueError) as error:
         select([copy.deepcopy(rows[0]) for _ in range(50)])
-    from pb8_loop_fingerprint import planning_failure
+    from backend.loops.pb8_loop_fingerprint import planning_failure
     failure = planning_failure(error.value, 'shard_selection')
     detail = failure.diagnostic['markets'][0]
     assert detail['candidate_count'] == 50 and len(detail['candidates']) == 8

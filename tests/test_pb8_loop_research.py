@@ -5,10 +5,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from pb8_loop_research import (budget, evidence, execution_check, experiment_plan, progress_sample,
+from backend.loops.pb8_loop_research import (budget, evidence, execution_check, experiment_plan, progress_sample,
                                recommendation_configs, signature, summarize, trial_records, validate_assessment)
-from pb8_loop_controller import LoopController
-from pb8_loop_store import LoopStore, fresh_optimizer_config
+from backend.loops.pb8_loop_controller import LoopController
+from backend.loops.pb8_loop_store import LoopStore, fresh_optimizer_config
 from tests.test_pb8_loop_optimizer import settings, valid_gpu_config
 
 
@@ -258,7 +258,7 @@ def test_controller_keeps_bot_and_optimizer_results_separate_without_stagnation_
 def test_controller_stops_historical_fractional_job_at_its_saved_quota(research, remote_stopped):
     """A 50% trial stops at 50k, and completion evidence uses that actual authorized target."""
     import time
-    from pb8_loop_store import optimizer_execution_evidence
+    from backend.loops.pb8_loop_store import optimizer_execution_evidence
     store, row, controller = research
     job = optimizer(row, controller, 'optimizer')
     job.update(status='running', backend={'id': 'native', 'execution': 'gpu'}, started=True,
@@ -284,7 +284,7 @@ def test_controller_stops_historical_fractional_job_at_its_saved_quota(research,
 def test_versioned_decision_requires_research_and_explicit_experiment_plan(research):
     """All providers share versioned validation; legacy prompts retain their old contract."""
     import json
-    from pb8_loop_ai_v2 import decision_instructions, validate_decision
+    from backend.loops.pb8_loop_ai_v2 import decision_instructions, validate_decision
     _, row, controller = research
     assert 'Optimizer research v1 overrides' in decision_instructions(row)
     legacy = copy.deepcopy(row)
@@ -413,7 +413,7 @@ def test_recovery_retries_cpu_validation_without_new_gpu_work(research, monkeypa
     row.update(phase='evaluate', observations=[], repair_error='Worker temporarily unavailable')
     row = store.update(row['owner'], row['id'], lambda r: r.update(row))
     clock = [row['created_at'] + 1]
-    monkeypatch.setattr('pb8_loop_controller.time.time', lambda: clock[0])
+    monkeypatch.setattr('backend.loops.pb8_loop_controller.time.time', lambda: clock[0])
     controller.backend = SimpleNamespace(validation_config=lambda current, candidate: copy.deepcopy(candidate['config']))
 
     async def no_ai(*_):
@@ -516,9 +516,9 @@ def test_recovery_respects_original_validation_allowance(research):
 def test_invalid_variant_schema_precedes_experiment_planning(research, monkeypatch):
     """A malformed model config produces a schema error before research accesses its fields."""
     import json
-    from pb8_loop_ai_v2 import validate_decision
+    from backend.loops.pb8_loop_ai_v2 import validate_decision
     _, row, _ = research
-    monkeypatch.setattr('pb8_loop_research.experiment_plan', lambda *_: pytest.fail('Invalid config reached research planner'))
+    monkeypatch.setattr('backend.loops.pb8_loop_research.experiment_plan', lambda *_: pytest.fail('Invalid config reached research planner'))
     with pytest.raises(ValueError):
         validate_decision(row, 'bootstrap', {'max_variants': 1}, json.dumps({
             'variants': [{'config': ['not', 'a', 'config'], 'experiment': {'purpose': 'explore'}, 'reason': 'Invalid'}]}))
@@ -691,8 +691,8 @@ def test_recovery_batch_never_exceeds_remaining_cpu_allowance(research):
 def test_every_provider_must_address_measured_boundary_pressure(research, provider):
     """All providers explain every edge without forced expansion or permission to repeat."""
     import json
-    from pb8_loop_ai_v2 import validate_decision
-    from pb8_loop_bounds import diagnose
+    from backend.loops.pb8_loop_ai_v2 import validate_decision
+    from backend.loops.pb8_loop_bounds import diagnose
     _, row, controller = research
     row['settings']['provider'] = provider
     row['settings']['goals']['text'] = 'Keep base_qty_pct at or below 0.05; research other optimizer settings.'
@@ -747,7 +747,7 @@ def test_every_provider_must_address_measured_boundary_pressure(research, provid
 
 def test_dotted_bounds_patch_updates_native_nested_parameter_instead_of_shadow(research):
     """Diagnostic dotted names must change the actual PB8 bounds consumed by normalization."""
-    from pb8_loop_research import resolve_variant
+    from backend.loops.pb8_loop_research import resolve_variant
     _, row, _ = research
     row['initial_config']['optimize']['bounds'] = {'long': {'unstuck': {'threshold': [.4, .95, .001]},
         'strategy': {'ema_anchor': {'offset_volatility_ema_span_1h': [1, 672, 1]}}}, 'short': {}}
@@ -770,7 +770,7 @@ def test_dotted_bounds_patch_updates_native_nested_parameter_instead_of_shadow(r
 ])
 def test_ambiguous_or_malformed_bounds_paths_rejected_before_job_creation(research, bounds):
     """Conflicting representations cannot pass planning then disappear during preparation."""
-    from pb8_loop_research import resolve_variant
+    from backend.loops.pb8_loop_research import resolve_variant
     _, row, _ = research
     with pytest.raises(ValueError, match='parameter path'):
         resolve_variant(row, {'base_optimizer': 'initial', 'optimizer_patch': {'bounds': bounds}})
@@ -778,7 +778,7 @@ def test_ambiguous_or_malformed_bounds_paths_rejected_before_job_creation(resear
 
 def test_dotted_bounds_deletion_and_nested_empty_patch_preserve_unrelated_controls():
     """Null deletion is canonical while an empty sparse object changes no existing bound."""
-    from pb8_loop_research import _merge_bounds
+    from backend.loops.pb8_loop_research import _merge_bounds
     original = {'long': {'one': [0, 1], 'two': [2, 3]}, 'short': {}}
     assert _merge_bounds(original, {'long': {}}) == original
     assert _merge_bounds(original, {'long.one': None, 'short': {}}) == {
@@ -787,7 +787,7 @@ def test_dotted_bounds_deletion_and_nested_empty_patch_preserve_unrelated_contro
 
 def test_full_config_dotted_bounds_are_canonical_and_conflicting_shadow_keys_rejected(research):
     """Full variants obey the same bounds representation boundary as compact patches."""
-    from pb8_loop_research import resolve_variant
+    from backend.loops.pb8_loop_research import resolve_variant
     _, row, _ = research
     config = copy.deepcopy(row['initial_config'])
     config['optimize']['bounds'] = {'long.unstuck.threshold': [.3, .9, .001]}

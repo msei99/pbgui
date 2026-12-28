@@ -1572,7 +1572,7 @@ def test_mutations_invalidate_warm_list_before_returning(monkeypatch, tmp_path):
 
 def test_migration_copy_disabled_only(monkeypatch, tmp_path):
     """Skip direct activation and never replace an account's existing instance."""
-    import ai_migration
+    from backend.ai import ai_migration
     _configure_root(monkeypatch, tmp_path)
     _install_test_pipeline(monkeypatch)
     monkeypatch.setattr(v8_instances, '_activate_pb8_target', lambda *a: pytest.fail('activation'))

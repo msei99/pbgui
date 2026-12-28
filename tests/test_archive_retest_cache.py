@@ -7,8 +7,8 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-import archive_retest_cache as cache_module
-from archive_retest_cache import ArchiveRetestRunCache
+from backend.backtest import archive_retest_cache as cache_module
+from backend.backtest.archive_retest_cache import ArchiveRetestRunCache
 
 
 def _write(path, status="queued"):
@@ -174,7 +174,7 @@ def test_attention_projection_preserves_cleanup_retry_rules(version, status, cle
 def test_idle_supervision_avoids_full_history_and_updates_preserve_terminal_runs(tmp_path, monkeypatch):
     """Only actual pending changes hydrate history, under the existing transaction lock."""
     from api import backtest_v7 as bt
-    import pb9_archive_retests
+    from backend.pb9 import pb9_archive_retests
     monkeypatch.setattr(bt, "_archive_retests_dir", lambda: tmp_path)
     monkeypatch.setattr(bt, "_archive_retest_runs_cache", ArchiveRetestRunCache())
     monkeypatch.setattr(pb9_archive_retests, "recover_runs", lambda: None)

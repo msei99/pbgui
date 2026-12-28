@@ -11,8 +11,8 @@ from pathlib import Path
 import pytest
 
 from file_lock import advisory_file_lock
-from vast_snapshot import bounded_lock, work_boundary
-from vast_provider import VastError
+from backend.vast.vast_snapshot import bounded_lock, work_boundary
+from backend.vast.vast_provider import VastError
 
 
 @pytest.mark.parametrize('first,second', [(advisory_file_lock, bounded_lock), (bounded_lock, advisory_file_lock)])
@@ -114,8 +114,8 @@ def test_bounded_thread_wait_and_missing_parent(tmp_path):
 def test_bounded_process_wait(tmp_path):
     """An independent Python process observes the same flock identity."""
     code = '''from pathlib import Path
-from vast_snapshot import bounded_lock
-from vast_provider import VastError
+from backend.vast.vast_snapshot import bounded_lock
+from backend.vast.vast_provider import VastError
 import sys
 try:
     with bounded_lock(Path(sys.argv[1]), timeout=.1):
@@ -176,7 +176,7 @@ def test_provider_reads_shorten_socket_timeout(monkeypatch):
     """Each manual provider read uses remaining time and a short cancellation bound."""
     from types import SimpleNamespace
     from unittest.mock import Mock, MagicMock
-    from vast_provider import VastClient
+    from backend.vast.vast_provider import VastClient
     socket = Mock()
     response = MagicMock()
     response.__enter__.return_value = response
@@ -232,7 +232,7 @@ def test_manual_provider_content_length_eof(monkeypatch):
     import socket
     from http.client import HTTPResponse
     from unittest.mock import Mock
-    from vast_provider import VastClient
+    from backend.vast.vast_provider import VastClient
     client, server = socket.socketpair()
     try:
         server.sendall(b'HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}')

@@ -11,7 +11,7 @@ import pytest
 
 def test_sdk_receives_ordered_image_blocks(monkeypatch):
     """Images reach the SDK as image blocks alongside quoted conversation text."""
-    worker = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'runtime/claude_agent/worker.py'))
+    worker = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'ai/claude_agent/worker.py'))
     namespace = worker['main'].__globals__
     captured = []
     class Client:
@@ -48,7 +48,7 @@ def test_sdk_receives_ordered_image_blocks(monkeypatch):
 ])
 def test_invalid_pipe_input_fails_without_native_execution_or_secret_output(tmp_path, payload):
     """Malformed input cannot submit a prompt, dispatch a tool or reflect its payload."""
-    worker = Path(__file__).resolve().parents[1] / "runtime/claude_agent/worker.py"
+    worker = Path(__file__).resolve().parents[1] / "ai/claude_agent/worker.py"
     response = subprocess.run([sys.executable, "-I", str(worker)], input=payload, capture_output=True,
         cwd=tmp_path, env={"PATH": "", "HOME": str(tmp_path), "CLAUDE_CONFIG_DIR": str(tmp_path)}, timeout=10)
     assert response.returncode == 1
@@ -65,7 +65,7 @@ def test_invalid_pipe_input_fails_without_native_execution_or_secret_output(tmp_
 @pytest.mark.parametrize("enabled", ["mcp__pbgui__fixture", "mcp__pbgui__unknown", "Bash"])
 def test_large_catalog_keeps_permission_and_init_allowlists(monkeypatch, enabled):
     """A larger catalogue never authorizes builtins or unadvertised MCP capabilities."""
-    path = Path(__file__).resolve().parents[1] / "runtime/claude_agent/worker.py"
+    path = Path(__file__).resolve().parents[1] / "ai/claude_agent/worker.py"
     worker = runpy.run_path(str(path))
     namespace = worker["main"].__globals__
     events = []

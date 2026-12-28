@@ -1,5 +1,3 @@
 ---
-# PB9 uses the same verified installer and live-process ownership as PB8.
-- import_playbook: master-update-pb8.yml
-  vars:
-    runtime_product: pb9
+# Compatibility entry point for Update All started before the playbook migration.
+- import_playbook: playbooks/master-update-pb9.yml

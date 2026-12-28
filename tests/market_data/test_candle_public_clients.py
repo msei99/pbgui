@@ -6,10 +6,10 @@ import threading
 
 import pytest
 
-import binance_best_1m as binance
-import bybit_best_1m as bybit
-import candle_public_clients as clients_module
-from candle_public_clients import PublicCandleClients, public_candle_client
+from backend.market import binance_best_1m as binance
+from backend.market import bybit_best_1m as bybit
+from backend.market import candle_public_clients as clients_module
+from backend.market.candle_public_clients import PublicCandleClients, public_candle_client
 
 
 @pytest.fixture
@@ -234,9 +234,9 @@ def test_pbdata_cycles_own_and_close_clients(monkeypatch, tmp_path, exchanges, e
     monkeypatch.setattr(pbdata_module, "_refresh_inventory_coin", lambda *args: None)
     monkeypatch.setattr(binance, "get_newest_day", lambda coin: "")
     monkeypatch.setattr(pbdata_module, "_queue_daily_checksum_jobs", lambda **kwargs: [])
-    monkeypatch.setattr("market_data_integrity.initial_scan_required", lambda exchange: False)
-    monkeypatch.setattr("market_data_integrity.day_is_finalized", lambda **kwargs: True)
-    monkeypatch.setattr("market_data_integrity.oldest_unfinalized_day", lambda **kwargs: None)
+    monkeypatch.setattr("backend.market.market_data_integrity.initial_scan_required", lambda exchange: False)
+    monkeypatch.setattr("backend.market.market_data_integrity.day_is_finalized", lambda **kwargs: True)
+    monkeypatch.setattr("backend.market.market_data_integrity.oldest_unfinalized_day", lambda **kwargs: None)
     monkeypatch.setattr(bybit, "get_storage_coin_dir", lambda coin: coin)
     monkeypatch.setattr(bybit, "get_day_path", lambda coin, day: tmp_path / f"{coin}-{day}.npz")
     now = pbdata_module.datetime(2026, 1, 3, 1, tzinfo=pbdata_module.timezone.utc)
