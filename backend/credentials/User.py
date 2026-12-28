@@ -10,8 +10,8 @@ from backend.credentials.api_key_state import strip_runtime_extra
 from backend.core.logging_helpers import human_log as _log
 from backend.credentials.pb7_api_keys import PB7ApiKeysConflictError, PB7ApiKeysMergeWriter, configured_pb7_keys_path, exchange_payload
 from backend.core.file_lock import advisory_file_lock
-import pbgui_purefunc
-from pbgui_purefunc import pb7dir, PBGDIR, is_pb7_installed
+from backend.core import pbgui_purefunc
+from backend.core.pbgui_purefunc import pb7dir, PBGDIR, is_pb7_installed
 from backend.core.secure_files import (
     atomic_write_private_bytes,
     ensure_private_directory,
@@ -47,7 +47,7 @@ def _serialized_exchange_save(func):
     @wraps(func)
     def wrapped(self, *args, **kwargs):
         from master.cluster_state import default_cluster_root
-        from cluster_sync_command import _materialize_api_keys
+        from backend.cluster.cluster_sync_command import _materialize_api_keys
 
         if not self.api7_path or not is_pb7_installed() or not Path(self.api7_path).parent.is_dir():
             raise ApiKeysPersistenceUnavailableError("PB7 is not installed/configured; credentials were not saved")

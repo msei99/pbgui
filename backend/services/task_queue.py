@@ -77,7 +77,7 @@ def get_job_log_path(job_id: str) -> Path:
     Files live in data/logs/jobs/ to avoid cluttering the main logs directory.
     The WebSocket server is configured to serve this subdirectory.
     """
-    from pbgui_purefunc import PBGDIR
+    from backend.core.pbgui_purefunc import PBGDIR
     return Path(PBGDIR) / "data" / "logs" / "jobs" / f"{str(job_id).strip()}.log"
 
 

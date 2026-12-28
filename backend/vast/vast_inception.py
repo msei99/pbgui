@@ -13,7 +13,7 @@ import time
 
 from backend.core.file_lock import advisory_file_lock
 from backend.core.logging_helpers import human_log
-from pbgui_purefunc import pb8dir, pb8venv, load_ini_snapshot
+from backend.core.pbgui_purefunc import pb8dir, pb8venv, load_ini_snapshot
 from backend.core.secure_files import atomic_write_private_text, read_regular_file_nofollow
 from backend.vast.vast_jobs import PROJECT
 from backend.vast.vast_provider import VastError

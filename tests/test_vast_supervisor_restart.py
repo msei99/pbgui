@@ -12,7 +12,8 @@ from backend.vast import vast_supervisor_restart as restart
     ({'pid': 42, 'created_at': 12.0, 'code_serial': '6'}, True),
     ({'pid': 42, 'created_at': 12.0, 'code_serial': '7'}, False),
     ({'pid': 42, 'created_at': 11.0, 'code_serial': '7'}, True)])
-def test_discovery_checks_startup_serial_and_exact_process(tmp_path, monkeypatch, record, expected):
+@pytest.mark.parametrize("runner", ["vast_job_runner.py", "backend/vast/vast_job_runner.py"])
+def test_discovery_checks_startup_serial_and_exact_process(runner, tmp_path, monkeypatch, record, expected):
     """Legacy, outdated and recycled process identities require a new supervisor."""
     identifier = 'a' * 32
     unit = f'pbgui-vast-{identifier}-run.service'
@@ -20,7 +21,7 @@ def test_discovery_checks_startup_serial_and_exact_process(tmp_path, monkeypatch
     state.parent.mkdir(parents=True)
     state.write_text(json.dumps({'supervisor_run': record}))
     process = SimpleNamespace(pid=42, info={'pid':42, 'create_time':12.0,
-        'cmdline':['python',str(tmp_path / 'vast_job_runner.py'),'run',identifier]})
+        'cmdline':['python',str(tmp_path / runner),'run',identifier]})
     monkeypatch.setattr(restart.psutil, 'process_iter', lambda *_: [process])
     read = Path.read_text
     monkeypatch.setattr(Path, 'read_text', lambda p,*a,**k: '0::/user.slice/'+unit if str(p)=='/proc/42/cgroup' else read(p,*a,**k))
@@ -34,7 +35,7 @@ def test_discovery_checks_startup_serial_and_exact_process(tmp_path, monkeypatch
 
 def test_restart_button_lists_legacy_supervisor_and_schedules_before_api(monkeypatch):
     """Confirmed restart includes verified cloud units and never sends rental commands."""
-    import PBApiServer as api
+    from backend.services import PBApiServer as api
 
     unit = 'pbgui-vast-' + 'a'*32 + '-run.service'
     row = {'unit':unit,'label':'Vast run supervisor aaaaaaaa','service':'VastSupervisor'}
@@ -70,7 +71,7 @@ def test_restart_button_lists_legacy_supervisor_and_schedules_before_api(monkeyp
 ])
 def test_vast_restart_activity_reads_only_local_job_state(monkeypatch, rows, expected):
     """Restart context distinguishes idle, queued, active and closed rentals."""
-    import PBApiServer as api
+    from backend.services import PBApiServer as api
     from backend.vast import vast_queue
 
     monkeypatch.setattr(vast_queue, 'CloudQueue', lambda: SimpleNamespace(store=SimpleNamespace(list=lambda: rows)))

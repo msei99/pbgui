@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+from pathlib import Path
 import psutil
 from backend.services.linux_process_identity import identity_fields, process_record_matches, ProcessIdentityUncertain
 
@@ -40,7 +41,14 @@ def inspect_optimizer_process(record, markers, python_flags=(), *, process_api=p
         command = command[:1] + command[1 + len(flags):]
         checks['argument_count'] = len(command) == 10
         for name, (index, expected) in markers.items():
-            checks[name] = len(command) > index and command[index] == str(expected)
+            allowed = {str(expected)}
+            if name == 'runner_script':
+                path = Path(expected)
+                # Detached jobs launched before the checkout moved retain the old argv.
+                for generation in ('pb8', 'pb9'):
+                    if path.parts[-3:] == ('backend', generation, f'{generation}_optimize_runner.py'):
+                        allowed.add(str(path.parents[2] / path.name))
+            checks[name] = len(command) > index and command[index] in allowed
         failed = next((name for name, passed in checks.items() if name != identity_key and not passed), None)
         if failed:
             evidence.update(status='mismatch', reason=f'{failed}_mismatch')

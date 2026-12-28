@@ -4,7 +4,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from pbgui_purefunc import PBGDIR, PBGUI_VERSION
+from backend.core.pbgui_purefunc import PBGDIR, PBGUI_VERSION
 
 
 def _run_subprocess(command: list[str], *, timeout: int = 20, suppress_stderr: bool = True):
@@ -71,8 +71,8 @@ def _fetch_pbgui_remote_heads(repo_dir: Path) -> None:
     _run_git_in_worktree(["fetch", "origin"], repo_dir, timeout=20)
 
 
-def _read_origin_version(repo_dir: Path, ref: str = "origin/main") -> str:
-    version_text = _run_git(["show", f"{ref}:pbgui_purefunc.py"], repo_dir)
+def _read_origin_version(repo_dir: Path, ref: str = "origin/stable") -> str:
+    version_text = _run_git(["show", f"{ref}:backend/core/pbgui_purefunc.py"], repo_dir)
     if version_text:
         match = re.search(r'PBGUI_VERSION\s*=\s*["\']([^"\']+)["\']', version_text)
         if match:
@@ -81,7 +81,7 @@ def _read_origin_version(repo_dir: Path, ref: str = "origin/main") -> str:
 
 
 def _read_local_version(repo_dir: Path) -> str:
-    version_file = repo_dir / "pbgui_purefunc.py"
+    version_file = repo_dir / "backend/core/pbgui_purefunc.py"
     try:
         if version_file.exists():
             content = version_file.read_text(encoding="utf-8", errors="ignore")
@@ -102,13 +102,13 @@ def get_current_pbgui_status(repo_dir: Path | None = None) -> tuple[str, str]:
 
 def load_pbgui_origin_commit(repo_dir: Path | None = None) -> str:
     root = Path(repo_dir or PBGDIR)
-    _run_git(["fetch", "origin"], root)
-    return _run_git(["log", "-n", "1", "--pretty=format:%H", "origin/main"], root)
+    _run_git(["fetch", "--no-tags", "origin", "+refs/heads/stable:refs/remotes/origin/stable"], root)
+    return _run_git(["log", "-n", "1", "--pretty=format:%H", "origin/stable"], root)
 
 
 def load_pbgui_origin_version(repo_dir: Path | None = None) -> str:
     root = Path(repo_dir or PBGDIR)
-    _run_git(["fetch", "origin"], root)
+    _run_git(["fetch", "--no-tags", "origin", "+refs/heads/stable:refs/remotes/origin/stable"], root)
     return _read_origin_version(root)
 
 

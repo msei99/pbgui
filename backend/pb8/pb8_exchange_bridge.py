@@ -10,8 +10,8 @@ import threading
 import time
 from pathlib import Path
 
-from master_update_lock import MasterUpdateBusyError, acquire_master_runtime_lock
-from pbgui_purefunc import PBGDIR, pb8_runtime_status
+from backend.core.master_update_lock import MasterUpdateBusyError, acquire_master_runtime_lock
+from backend.core.pbgui_purefunc import PBGDIR, pb8_runtime_status
 
 
 class PB8ExchangeError(RuntimeError):

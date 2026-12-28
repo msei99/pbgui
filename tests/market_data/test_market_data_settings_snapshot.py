@@ -53,7 +53,7 @@ def real_coindata():
 @pytest.fixture
 def isolated(monkeypatch, tmp_path):
     """All reads/writes and credential stores belong to the temporary directory."""
-    import pbgui_purefunc
+    from backend.core import pbgui_purefunc
 
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(api, "PBGDIR", tmp_path)

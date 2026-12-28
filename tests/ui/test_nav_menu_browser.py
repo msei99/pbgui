@@ -88,7 +88,12 @@ def test_pb9_menu_uses_workflow_editors_without_standalone_preview(dashboard_nav
     nav = dashboard_nav
     page, prefix = nav.page, nav.prefix
     page.goto('http://nav.test' + prefix + '/api/services/main_page')
-    page.locator('.nav-group-btn[data-group="pbv9"]').click()
+    button = page.locator('.nav-group-btn[data-group="pbv9"]')
+    assert button.evaluate("el => el.firstChild.textContent.trim()") == "PBv9"
+    page.set_viewport_size({"width": 720, "height": 800})
+    assert button.evaluate("el => getComputedStyle(el, '::before').content") == '"9"'
+    page.set_viewport_size({"width": 1280, "height": 800})
+    button.click()
     # Read the rendered dropdown, not a second copy of its menu definition.
     items = page.evaluate("""() => Array.from(document.querySelector('.nav-group-btn[data-group="pbv9"]').parentElement.querySelectorAll('.nav-item')).map(item => item.dataset.page)""")
     assert items == ['v9_run', 'v9_backtest', 'v9_optimize', 'v9_strategy_explorer', 'v9_pareto_explorer']

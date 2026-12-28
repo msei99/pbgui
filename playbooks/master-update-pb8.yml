@@ -15,11 +15,11 @@
     pb8venv: "{{ install_dir }}/venv_{{ passivbot_product }}"
     pbgui_python: "{{ ansible_playbook_python }}"
     pb8_install_profile: full
-    pb8_guard_script: "{{ pb8_guard | default(pbgdir + '/pb7_guard.py') }}"
+    pb8_guard_script: "{{ pb8_guard | default(pbgdir + '/backend/pb7/pb7_guard.py') }}"
     pb8_branch_switch: "{{ (pb8_branch | default('') | string | trim | length) > 0 }}"
     pb8_target_branch: "{{ pb8_branch | default(passivbot_default_branch) }}"
     pb8_source_branch_value: "{{ pb8_source_branch | default(pb8_target_branch) }}"
-    passivbot_release_commit: "{{ lookup('file', playbook_dir + '/../' + passivbot_product + '_ref.txt') | trim }}"
+    passivbot_release_commit: "{{ lookup('file', playbook_dir + '/../setup/' + passivbot_product + '_ref.txt') | trim }}"
     pb8_target_commit: "{{ pb8_commit | default(passivbot_release_commit if not pb8_branch_switch else '', true) }}"
     pb8_remote_name_value: "{{ pb8_remote_name | default('origin') }}"
     pb8_remote_url_value: "{{ pb8_remote_url | default('') }}"
@@ -58,7 +58,7 @@
       command:
         argv:
           - "{{ pbgui_python | default(ansible_playbook_python) }}"
-          - "{{ pbgdir }}/master_update_lock.py"
+          - "{{ pbgdir }}/backend/core/master_update_lock.py"
           - --acquire-writer
           - "{{ install_dir }}"
       notify: Release {{ passivbot_label }} update writer ownership
@@ -420,7 +420,7 @@
 
     - name: Validate centrally built {{ passivbot_label }} runtime
       script:
-        cmd: "../pb8_wheels.py runtime --product {{ passivbot_product }} --bundle {{ (pb8_wheel_remote_stage.path ~ '/bundle') | quote }} --repo {{ pb8dir | quote }} --commit {{ pb8_wheel_commit.stdout | quote }} --receipt {{ (pbgdir ~ '/data/state/' ~ passivbot_product ~ '-wheel.json') | quote }}"
+        cmd: "../backend/pb8/pb8_wheels.py runtime --product {{ passivbot_product }} --bundle {{ (pb8_wheel_remote_stage.path ~ '/bundle') | quote }} --repo {{ pb8dir | quote }} --commit {{ pb8_wheel_commit.stdout | quote }} --receipt {{ (pbgdir ~ '/data/state/' ~ passivbot_product ~ '-wheel.json') | quote }}"
         executable: "{{ pb8venv }}/bin/python"
       changed_when: false
       # A valid unchanged PB9 runtime may predate wheel receipts. Re-attest
@@ -451,7 +451,7 @@
         argv:
           - "{{ pbgui_python | default(ansible_playbook_python) }}"
           - -c
-          - "import configparser,sys; from pbgui_purefunc import save_ini_section; c=configparser.ConfigParser(); c.read('pbgui.ini'); desired={'{{ passivbot_product }}dir':sys.argv[1],'{{ passivbot_product }}venv':sys.argv[2]}; changed=any(c.get('main',k,fallback='') != v for k,v in desired.items()); save_ini_section('main', desired) if changed else None; print('changed=' + str(changed).lower())"
+          - "import configparser,sys; from backend.core.pbgui_purefunc import save_ini_section; c=configparser.ConfigParser(); c.read('pbgui.ini'); desired={'{{ passivbot_product }}dir':sys.argv[1],'{{ passivbot_product }}venv':sys.argv[2]}; changed=any(c.get('main',k,fallback='') != v for k,v in desired.items()); save_ini_section('main', desired) if changed else None; print('changed=' + str(changed).lower())"
           - "{{ pb8dir }}"
           - "{{ pb8venv }}/bin/python"
       args:
@@ -493,7 +493,7 @@
   handlers:
     - name: Release PB9 live policy upgrade admission
       script:
-        cmd: "../master_update_lock.py --release-pb9-admission {{ pbgdir | quote }}"
+        cmd: "../backend/core/master_update_lock.py --release-pb9-admission {{ pbgdir | quote }}"
         executable: "{{ pbgui_python }}"
       failed_when: false
 

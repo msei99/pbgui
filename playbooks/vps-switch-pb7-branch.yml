@@ -16,7 +16,7 @@
     user: "{{ user }}"
     target_branch: "{{ pb7_branch }}"
     source_branch: "{{ pb7_source_branch | default(pb7_branch) }}"
-    pb7_ref: "{{ lookup('file', playbook_dir + '/../pb7_ref.txt') | trim }}"
+    pb7_ref: "{{ lookup('file', playbook_dir + '/../setup/pb7_ref.txt') | trim }}"
     use_pinned_ref: "{{ pb7_use_pin | default(false) | bool }}"
     target_commit: "{{ pb7_ref if use_pinned_ref else (pb7_commit | default('')) }}"
     remote_name: "{{ pb7_remote_name | default('origin') }}"
@@ -112,7 +112,7 @@
       command:
         argv:
           - "{{ install_dir }}/venv_pbgui/bin/python"
-          - "{{ pbgdir }}/pb7_guard.py"
+          - "{{ pbgdir }}/backend/pb7/pb7_guard.py"
           - --repo
           - "{{ pb7dir }}"
           - --ref
@@ -141,7 +141,7 @@
       command:
         argv:
           - "{{ install_dir }}/venv_pbgui/bin/python"
-          - "{{ pbgdir }}/pb7_guard.py"
+          - "{{ pbgdir }}/backend/pb7/pb7_guard.py"
           - --repo
           - "{{ pb7dir }}"
           - --ref

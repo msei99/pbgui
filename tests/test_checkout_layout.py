@@ -12,27 +12,17 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_old_controller_queries_use_packaged_implementations():
-    """Pre-2.19 SSH snippets must work from the checkout with one copy of each class."""
-    import credential_store
-    import database_lock
-    import db_maintenance
-    import pb9_versions
-    import pbcoindata_controller
-    import pbcoindata_lifecycle
-    from backend.credentials import credential_store as store
-    from backend.database import database_lock as lock, db_maintenance as maintenance
-    from backend.pb9 import pb9_versions as versions
-    from backend.services import pbcoindata_controller as controller, pbcoindata_lifecycle as lifecycle
-
-    assert credential_store.CredentialStore is store.CredentialStore
-    assert pb9_versions.stored_selection is versions.stored_selection
-    assert pbcoindata_controller.controller_metadata is controller.controller_metadata
-    assert pbcoindata_lifecycle.lifecycle_decision is lifecycle.lifecycle_decision
-    for name in ("acquire_database_lock", "recovery_record"):
-        assert getattr(database_lock, name) is getattr(lock, name)
-    for name in ("check_remote_capability", "remote_main", "probe", "OnlineCleanup", "request_cancel", "clear_cancel"):
-        assert getattr(db_maintenance, name) is getattr(maintenance, name)
+def test_checkout_has_only_public_entry_files():
+    """No Python launches, playbooks or package manifests belong in the root."""
+    assert (ROOT / 'install.sh').is_file()
+    assert (ROOT / 'README.md').is_file()
+    if (ROOT / ".git").exists():
+        tracked = subprocess.check_output(
+            ["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z"],
+            cwd=ROOT, text=True,
+        )
+        files = {name for name in tracked.split("\0") if name and "/" not in name and (ROOT / name).is_file()}
+        assert files <= {"install.sh", "README.md", "LICENSE", ".gitignore", ".gitattributes"}
 
 
 def test_package_roots_do_not_move_runtime_files():
@@ -40,7 +30,7 @@ def test_package_roots_do_not_move_runtime_files():
     from backend.core import logging_helpers
     from backend.vps import vps_manager_core
     from backend.vast import vast_jobs
-    from pbgui_purefunc import PBGDIR, pbgui_ini_path, pbgui_auth_secrets_path
+    from backend.core.pbgui_purefunc import PBGDIR, pbgui_ini_path, pbgui_auth_secrets_path
 
     assert ROOT == PBGDIR == logging_helpers.PBGDIR == vps_manager_core.PBGDIR == vast_jobs.PROJECT
     assert pbgui_ini_path() == ROOT / "pbgui.ini"
@@ -112,17 +102,16 @@ def test_local_web_installer_delegates_without_changing_arguments(tmp_path):
     assert result.stdout.splitlines() == ["--cli", "one argument"]
 
 
-def test_recovery_compatibility_command_dispatches_without_touching_data(monkeypatch):
-    """The documented CLI must run the actual recovery action and preserve exit status."""
-    import runpy
+def test_recovery_cli_uses_checkout_root(monkeypatch, tmp_path):
+    """Exercise recovery on a temporary tree, never on the working checkout."""
     from backend.database import db_maintenance
 
     calls = []
+    monkeypatch.setattr(db_maintenance, "__file__", str(tmp_path / "backend/database/db_maintenance.py"))
     monkeypatch.setattr(sys, "argv", ["db_maintenance.py", "recover"])
-    monkeypatch.setattr(db_maintenance, "main", lambda: calls.append(sys.argv[1]) or 7)
-    with pytest.raises(SystemExit) as result:
-        runpy.run_path(str(ROOT / "db_maintenance.py"), run_name="__main__")
-    assert (result.value.code, calls) == (7, ["recover"])
+    monkeypatch.setattr(db_maintenance, "recover", lambda root: calls.append(root) or {"recovered": False})
+    assert db_maintenance.main() == 0
+    assert calls == [tmp_path]
 
 
 def test_legacy_pb9_version_command_still_emits_json(tmp_path):
@@ -131,20 +120,7 @@ def test_legacy_pb9_version_command_still_emits_json(tmp_path):
 
     pin = "a" * 40
     response = subprocess.run(
-        [sys.executable, "-I", "-B", ROOT / "pb9_versions.py", "select", "--root", tmp_path, "--pin", pin],
+        [sys.executable, "-I", "-B", ROOT / "backend/pb9/pb9_versions.py", "select", "--root", tmp_path, "--pin", pin],
         cwd=tmp_path, check=True, timeout=10, text=True, capture_output=True,
     )
     assert json.loads(response.stdout)["commit"] == pin
-
-
-def test_previous_supervisor_can_finish_after_checkout():
-    """Long-lived guard processes resolve these callbacks only when a rental ends."""
-    from vast_calibration import finalize_calibration_result
-    from vast_queue import CloudQueue, worker_step
-    from vast_worker_capabilities import multi_day_guard
-    from backend.vast import vast_calibration, vast_queue, vast_worker_capabilities
-
-    assert finalize_calibration_result is vast_calibration.finalize_calibration_result
-    assert CloudQueue is vast_queue.CloudQueue
-    assert worker_step is vast_queue.worker_step
-    assert multi_day_guard is vast_worker_capabilities.multi_day_guard

@@ -9,7 +9,9 @@ from pathlib import Path
 import pytest
 
 from master.cluster_ssh_keys import (
+    build_authorized_key_line,
     ensure_cluster_ssh_key,
+    migrate_cluster_commands,
     install_authorized_cluster_key,
     remove_authorized_cluster_key,
 )
@@ -91,3 +93,20 @@ def test_remove_authorized_cluster_key_removes_only_exact_forced_entry(tmp_path:
     assert result["changed"] is True
     assert authorized_keys.read_text(encoding="utf-8").splitlines() == [similar, unrelated]
     assert stat.S_IMODE(authorized_keys.stat().st_mode) == 0o600
+
+def test_only_exact_legacy_peer_commands_move(tmp_path: Path) -> None:
+    """Preserve unrelated keys, custom restrictions, other checkouts and raw line endings."""
+    keys = tmp_path / "authorized_keys"
+    root = tmp_path / "my checkout"
+    new = build_authorized_key_line(root, NODE_ID, PUBLIC_KEY).encode()
+    old = new.replace(b"/backend/cluster/", b"/")
+    other = old.replace(b"my checkout", b"other checkout")
+    unchanged = b"# unchecked bytes: \xff\n" + other + b"\n" + b'from="10.0.0.1",' + old + b"\n"
+    keys.write_bytes(unchanged + old + b"\r\n")
+    assert migrate_cluster_commands(root, keys)
+    assert keys.read_bytes() == unchanged + new + b"\r\n"
+    assert stat.S_IMODE(keys.stat().st_mode) == 0o600
+    assert not migrate_cluster_commands(root, keys)
+    link = tmp_path / "linked"
+    link.symlink_to(keys)
+    assert not migrate_cluster_commands(root, link)

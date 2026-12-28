@@ -8,7 +8,7 @@ import pytest
 
 from backend.credentials import User
 from backend.credentials import api_key_state
-import cluster_sync_command as sync
+from backend.cluster import cluster_sync_command as sync
 from api import api_keys
 from master import cluster_state
 from backend.credentials.pb7_api_keys import PB7ApiKeysMergeWriter, PB7ApiKeysConflictError

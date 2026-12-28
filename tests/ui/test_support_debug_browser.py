@@ -20,7 +20,7 @@ def test_universal_debug_menu_preview_download_and_restore(width, prefix, tmp_pa
               'logs':{'service.log':['failure']}}
     from starlette.requests import Request
     from api.support_debug import main_page
-    from pbgui_purefunc import PBGUI_VERSION, PBGUI_SERIAL
+    from backend.core.pbgui_purefunc import PBGUI_VERSION, PBGUI_SERIAL
     html = main_page(Request({'type':'http','root_path':prefix,'path':'/api/debug/main_page','headers':[]}), object()).body.decode()
     errors, posts = [], []
     attachments = []

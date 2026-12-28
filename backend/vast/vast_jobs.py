@@ -1135,7 +1135,7 @@ class JobStore:
                    "--property=Restart=on-failure", "--property=RestartSec=10", "--property=UMask=0077",
                    "--property=StandardOutput=append:" + str(log_root / (identifier + "-" + mode + ".log")),
                    "--property=StandardError=inherit", "--working-directory=" + str(PROJECT),
-                   sys.executable, str(PROJECT / "vast_job_runner.py"), mode, identifier]
+                   sys.executable, str(PROJECT / "backend/vast/vast_job_runner.py"), mode, identifier]
         try:
             active = subprocess.run(["systemctl", "--user", "is-active", "--quiet", unit],
                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)

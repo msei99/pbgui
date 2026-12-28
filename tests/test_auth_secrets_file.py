@@ -6,7 +6,7 @@ import pytest
 from fastapi import HTTPException, Response
 
 from api import auth
-from pbgui_auth_store import _LEGACY_DEFAULT, verify_password
+from backend.credentials.pbgui_auth_store import _LEGACY_DEFAULT, verify_password
 
 
 @pytest.fixture

@@ -9,7 +9,7 @@ from datetime import datetime
 from backend.credentials.User import Users, User
 from backend.market.Exchange import Exchange, _resolve_ccxt_symbol_from_mapping
 from ccxt.base.errors import BadSymbol
-from pbgui_purefunc import PBGDIR
+from backend.core.pbgui_purefunc import PBGDIR
 from backend.core.logging_helpers import human_log as _human_log
 
 SERVICE = "Database"
@@ -20,7 +20,7 @@ import threading
 from functools import wraps
 from uuid import uuid4
 from backend.database.database_lock import DatabaseBusyError, acquire_database_lock
-from master_update_lock import acquire_master_runtime_lock
+from backend.core.master_update_lock import acquire_master_runtime_lock
 from backend.core.secure_files import ensure_private_directory
 from backend.core.sqlite_backup import backup_sqlite_database, restore_sqlite_backup
 

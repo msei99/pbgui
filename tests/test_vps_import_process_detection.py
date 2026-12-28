@@ -20,7 +20,7 @@ import api.vps_manager as vps_manager_api
 import master.async_monitor as monitor_mod
 import master.async_logs as async_logs
 import master.async_pool as async_pool
-import monitor_agent
+from backend.services import monitor_agent
 from master.async_monitor import INSTANCE_COLLECT_SCRIPT, CpuHistoryStore, VPSMonitor, collect_live_alerts
 from master.async_store import SystemMetrics
 from backend.vps import vps_manager_core as core
@@ -83,7 +83,7 @@ def test_vps_package_status_is_monitor_agent_only() -> None:
         "api/vps_manager.py",
         "backend/vps/vps_manager_core.py",
         "backend/vps/vps_manager_service.py",
-        "monitor_agent.py",
+        "backend/services/monitor_agent.py",
         "master/async_monitor.py",
     )
     sources = {
@@ -213,21 +213,21 @@ class _FakeSshClient:
 
 def test_import_process_line_ignores_systemd_managed_process() -> None:
     """A process row marked as systemd is not a legacy process."""
-    line = "123\t/home/mani/software/pbgui\tsystemd\tpython -u /home/mani/software/pbgui/PBRun.py"
+    line = "123\t/home/mani/software/pbgui\tsystemd\tpython -u /home/mani/software/pbgui/backend/services/PBRun.py"
 
     assert not _import_process_line_is_legacy(line, "/home/mani/software/pbgui")
 
 
 def test_import_process_line_reports_matching_legacy_process() -> None:
     """A matching process row marked as legacy is reported."""
-    line = "123\t/home/mani/software/pbgui\tlegacy\tpython -u /home/mani/software/pbgui/PBRun.py"
+    line = "123\t/home/mani/software/pbgui\tlegacy\tpython -u /home/mani/software/pbgui/backend/services/PBRun.py"
 
     assert _import_process_line_is_legacy(line, "/home/mani/software/pbgui")
 
 
 def test_import_process_line_preserves_old_three_column_rows() -> None:
     """Old probe rows without manager metadata remain legacy-compatible."""
-    line = "123\t/home/mani/software/pbgui\tpython -u /home/mani/software/pbgui/PBRun.py"
+    line = "123\t/home/mani/software/pbgui\tpython -u /home/mani/software/pbgui/backend/services/PBRun.py"
 
     assert _import_process_line_is_legacy(line, "/home/mani/software/pbgui")
 
@@ -3254,17 +3254,17 @@ def test_pbgui_code_update_playbooks_sync_systemd_units(playbook_path: str) -> N
     assert "pbgui_role_normalization.changed" in playbook
     assert "Restart remote master PBApiServer" in playbook
     assert "systemd-run --user" in playbook
-    assert "setup/setup_systemd.sh" in playbook
+    assert "setup/update.py" in reconcile_block and "systemd" in reconcile_block
     assert "--include-pbremote" not in playbook
     assert "--no-start" in playbook
     assert "failed_when: false" not in systemd_setup_block
     if playbook_path == "vps-update-pb.yml":
-        assert "setup/vps_service_control.sh restart PBCluster PBData PBCoinData PBMonitorAgent" in playbook
+        assert "service restart PBCluster PBData PBCoinData PBMonitorAgent" in playbook
         assert "Restart PBRun after PBGui-only update" in playbook
         assert "when: not (pb7_update_required | default(false) | bool)" in playbook
     else:
-        assert "setup/vps_service_control.sh restart PBCluster PBRun PBData PBCoinData PBMonitorAgent" in playbook
-    assert "setup/vps_service_control.sh restart PBCluster PBRun PBRemote PBCoinData" not in playbook
+        assert "service restart PBCluster PBRun PBData PBCoinData PBMonitorAgent" in playbook
+    assert "service restart PBCluster PBRun PBRemote PBCoinData" not in playbook
 
 
 def test_pbgui_branch_switch_playbook_retains_required_unit_probe() -> None:
@@ -3316,7 +3316,11 @@ def test_regular_updates_reconcile_requirements_before_restart_handlers(
     tasks, handlers = playbook.split("  handlers:", 1)
 
     assert "Reconcile pbgui requirements" in tasks
-    assert requirements_file in tasks
+    from setup.update import REQUIREMENTS
+    assert "setup/update.py" in tasks and "- requirements" in tasks
+    role = "master" if playbook_path.startswith("master-") else "slave"
+    assert REQUIREMENTS[role] == "setup/" + requirements_file
+    assert tasks.index("Reconcile pbgui requirements") < tasks.index("- migrate") < tasks.index("Schedule PBGui restart")
     assert "Schedule PBGui restart after successful update" in tasks
     assert "Install pbgui requirements" not in handlers
     assert tasks.index("Reconcile pbgui requirements") < tasks.index("Schedule PBGui restart after successful update")
@@ -3366,7 +3370,7 @@ def test_host_meta_migration_status_requires_monitor_agent_unit() -> None:
     """Remote systemd migration status includes the monitor-agent unit."""
 
     source = Path("master/async_monitor.py").read_text(encoding="utf-8")
-    agent_source = Path("monitor_agent.py").read_text(encoding="utf-8")
+    agent_source = Path("backend/services/monitor_agent.py").read_text(encoding="utf-8")
 
     assert "pbgui-monitor-agent.service" in source
     assert "required_unit_names = ['pbgui-pbcluster.service', 'pbgui-monitor-agent.service']" in source
@@ -3400,7 +3404,7 @@ def test_master_update_playbooks_repair_required_systemd_units(playbook_path: st
     assert "systemctl --user enable pbgui-api.service" not in playbook
     assert "systemctl --user enable pbgui-vps-monitor.service" not in playbook
     assert "systemctl --user start pbgui-api.service" in playbook
-    assert "setup/setup_systemd.sh" in playbook
+    assert "setup/update.py" in reconcile_block and "systemd" in reconcile_block
     assert "Check whether PBApiServer was active" in playbook
     assert "Check whether persistent VPS Monitor was active" in playbook
     assert "PBGUI_VPS_MONITOR_WAS_ACTIVE" in playbook
@@ -3458,7 +3462,8 @@ def test_master_switch_restarts_running_workers_only(
     (tmp_path / "setup").mkdir()
     helper = tmp_path / "setup/vps_service_control.sh"
     helper.symlink_to(root / "setup/vps_service_control.sh")
-    (tmp_path / "starter.py").write_text("echo PBCluster\n", encoding="utf-8")
+    (tmp_path / "backend/services").mkdir(parents=True)
+    (tmp_path / "backend/services/starter.py").write_text("echo PBCluster\n", encoding="utf-8")
     (tmp_path / "sleep").write_text("#!/bin/bash\nexit 0\n", encoding="utf-8")
     (tmp_path / "sleep").chmod(0o755)
     (tmp_path / "systemctl").write_text(
@@ -3513,11 +3518,12 @@ def test_monitor_handoff_stops_legacy_api_before_starting_daemon(playbook_path: 
     handler_marker = "Restart PBApiServer" if playbook_path.startswith("master-") else "Restart remote master PBApiServer"
     handler = playbook.split(f"- name: {handler_marker}", 1)[1]
 
-    legacy_stop = handler.index("setup/stop_legacy_api.sh")
+    switching = "switch-" in playbook_path
+    legacy_stop = handler.index("setup/stop_legacy_api.sh" if switching else 'setup/update.py" stop-api')
     monitor_start = handler.index("systemctl --user restart pbgui-vps-monitor.service")
     api_start = handler.index("systemctl --user start pbgui-api.service")
     assert legacy_stop < monitor_start < api_start
-    assert "VPSMonitorRPCClient(timeout=1)" in handler
+    assert ("VPSMonitorRPCClient(timeout=1)" if switching else 'setup/update.py" monitor-ready') in handler
     assert "Restart persistent VPS Monitor" not in playbook
 
 
@@ -4231,7 +4237,7 @@ def test_vps_inventory_sync_parses_unchanged_host_files_once(tmp_path, monkeypat
 
 def test_git_branch_remotes_use_one_git_process(monkeypatch) -> None:
     """Tracking remotes for many branches are read with one batched git call (#387)."""
-    import pbgui_purefunc
+    from backend.core import pbgui_purefunc
 
     calls: list[list[str]] = []
 
@@ -4499,6 +4505,7 @@ def test_remote_pbgui_updates_restart_active_pbdata_without_changing_autostart(p
     source = Path("playbooks", playbook_path).read_text(encoding="utf-8")
     handlers = source.split("  handlers:", 1)[1]
     assert "--no-disable-pbdata" in handlers
-    restart = next(line for line in handlers.splitlines() if "script: ../setup/vps_service_control.sh restart PBCluster" in line)
+    helper = "script: ../setup/vps_service_control.sh" if "switch-" in playbook_path else 'setup/update.py" service'
+    restart = next(line for line in handlers.splitlines() if helper + " restart PBCluster" in line)
     assert " PBData " in restart
     assert "pbdata" not in next(line for line in source.splitlines() if "pbgui_enabled_services:" in line)

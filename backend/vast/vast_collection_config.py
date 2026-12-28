@@ -1,7 +1,7 @@
 """Operator settings for bounded, incremental Vast result collection."""
 import math
 
-from pbgui_purefunc import load_ini_snapshot
+from backend.core.pbgui_purefunc import load_ini_snapshot
 from backend.vast.vast_provider import VastError
 
 SERVICE = "VastCollectionConfig"

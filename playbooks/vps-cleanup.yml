@@ -40,7 +40,7 @@
             return (
                 (path / 'pbgui.ini').is_file()
                 and (path / 'setup' / 'vps_cleanup_job.sh').is_file()
-                and (path / 'starter.py').is_file()
+                and ((path / 'backend/services/starter.py').is_file() or (path / 'starter.py').is_file())
             )
 
         for candidate in preferred:

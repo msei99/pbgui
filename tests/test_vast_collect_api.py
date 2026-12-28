@@ -368,7 +368,8 @@ def test_cancellation_after_file_commit_finishes_matching_metadata(collection, m
 
 @pytest.mark.parametrize('shared', [False, True])
 @pytest.mark.parametrize('capability,identity,expected', [(1, True, 'compatible'), (0, True, 'legacy'), (1, False, 'unknown')])
-def test_actual_writer_identity_and_capability(collection, monkeypatch, shared, capability, identity, expected):
+@pytest.mark.parametrize("runner", ["vast_job_runner.py", "backend/vast/vast_job_runner.py"])
+def test_actual_writer_identity_and_capability(runner, collection, monkeypatch, shared, capability, identity, expected):
     """Read the actual role lock and require both process identity and transaction support."""
     c = collection
     if not shared:
@@ -376,7 +377,7 @@ def test_actual_writer_identity_and_capability(collection, monkeypatch, shared, 
     key = c.lease if shared else c.identifier
     c.store.update(key, supervisor_run={'pid': os.getpid(), 'created_at': 123,
                                       'snapshot_transaction': capability})
-    script = str(Path(vast_collect.__file__).resolve().parents[2] / 'vast_job_runner.py')
+    script = str(Path(vast_collect.__file__).resolve().parents[2] / runner)
     monkeypatch.setattr(psutil, 'Process', lambda _pid: SimpleNamespace(
         create_time=lambda: 123 if identity else 124,
         cmdline=lambda: ['python', script, 'run', key]))
@@ -594,7 +595,7 @@ def test_collection_budget_override_precedence(collection, tmp_path, monkeypatch
     """INI overrides the environment; explicit budgets are not silently clamped."""
     config = tmp_path / 'pbgui.ini'
     config.write_text('[vast]\n' + (f'collect_timeout_seconds = {configured}\n' if configured else ''))
-    monkeypatch.setattr('pbgui_purefunc.pbgui_ini_path', lambda: config)
+    monkeypatch.setattr('backend.core.pbgui_purefunc.pbgui_ini_path', lambda: config)
     if environment is None:
         monkeypatch.delenv('PBGUI_COLLECT_TIMEOUT_SECONDS', raising=False)
     else:
@@ -616,7 +617,7 @@ def test_small_import_and_configured_batches(collection, tmp_path, monkeypatch, 
     c = collection
     config = tmp_path / 'pbgui.ini'
     config.write_text('[vast]\n' + (f'collect_batch_files = {batch_files}\n' if batch_files else ''))
-    monkeypatch.setattr('pbgui_purefunc.pbgui_ini_path', lambda: config)
+    monkeypatch.setattr('backend.core.pbgui_purefunc.pbgui_ini_path', lambda: config)
     native = ensure_private_directory(c.store.directory(c.identifier) / 'partial-results/optimize_results/run/pareto')
     for index in range(10):
         write_json(native / f'{index}.json', {'candidate': index})

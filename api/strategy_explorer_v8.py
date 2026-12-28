@@ -23,7 +23,7 @@ from fastapi.responses import HTMLResponse, Response
 from api.auth import SessionToken, require_auth
 from api.page_templates import render_page_urls
 from backend.core.logging_helpers import human_log as _log
-from pbgui_purefunc import PBGUI_SERIAL, PBGUI_VERSION, pb8_runtime_status
+from backend.core.pbgui_purefunc import PBGUI_SERIAL, PBGUI_VERSION, pb8_runtime_status
 from api.pb8_ohlcv_tools import (
     PB8OhlcvError,
     PB8OhlcvUnavailableError,

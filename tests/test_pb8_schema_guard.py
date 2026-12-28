@@ -7,7 +7,7 @@ import sys
 
 import pytest
 
-import pb7_guard
+from backend.pb7 import pb7_guard
 from setup.installer import core
 
 

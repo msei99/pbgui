@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from PBRun import RunV8, RunV9, PBRun
+from backend.services.PBRun import RunV8, RunV9, PBRun
 from backend.services import passivbot_account_guard as guard
 
 
@@ -86,7 +86,7 @@ def test_account_guard_rejects_enabled_pb8_but_allows_disabled(runner):
 
 def test_pb9_watcher_stays_in_own_generation(runner, monkeypatch):
     """The scanner configures only RunV9 identities with their own slot paths."""
-    import PBRun as module
+    from backend.services import PBRun as module
     manager = PBRun.__new__(PBRun)
     manager.pbgdir, manager.name = runner.pbgdir, 'node'
     manager.pb9dir, manager.pb9venv, manager.pb9_ready = runner.pb9dir, runner.pb9venv, True
@@ -115,7 +115,7 @@ def test_account_lock_rejects_symlink_parent(runner):
 
 def test_stale_native_build_blocks_launch_readiness(runner, monkeypatch):
     """No process launch is possible when the read-only Rust evidence is stale."""
-    import PBRun as module
+    from backend.services import PBRun as module
     from backend.pb9 import pb9_runtime
     monkeypatch.setattr(pb9_runtime, 'inspect_pb9_runtime', lambda *a, **k: {'detected': True})
     calls = []

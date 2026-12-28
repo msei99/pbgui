@@ -10,7 +10,7 @@ from types import SimpleNamespace
 
 import pytest
 
-import PBApiServer
+from backend.services import PBApiServer
 import api.auth as auth_api
 import api.logging as logging_api
 import api.market_data as market_data_api
@@ -114,7 +114,7 @@ def test_settings_payloads_add_apply_metadata_without_removing_existing_fields(m
         metadata_interval = 1
         mapping_interval = 24
 
-    monkeypatch.setattr("PBCoinData.CoinData", FakeCoinData)
+    monkeypatch.setattr("backend.services.PBCoinData.CoinData", FakeCoinData)
     monkeypatch.setattr(services, "_cmc_pool_payload", lambda: {"ready": False, "active_credentials": 0})
     coin = services.get_pbcoindata_settings(SimpleNamespace())
     assert {"fetch_limit", "fetch_interval", "metadata_interval", "mapping_interval", "cmc_pool"} <= set(coin)
@@ -141,7 +141,7 @@ def test_pbdata_and_coindata_save_messages_are_additive(monkeypatch) -> None:
         def save_config(self) -> None:
             return None
 
-    monkeypatch.setattr("PBCoinData.CoinData", FakeCoinData)
+    monkeypatch.setattr("backend.services.PBCoinData.CoinData", FakeCoinData)
     monkeypatch.setattr(services, "_cmc_pool_payload", lambda: {"ready": False, "active_credentials": 0})
     coin = services.save_pbcoindata_settings(services.PBCoinDataSettings(), SimpleNamespace())
     assert coin["ok"] is True

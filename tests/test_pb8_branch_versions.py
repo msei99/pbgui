@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from pbgui_purefunc import list_remote_git_branch_heads
+from backend.core.pbgui_purefunc import list_remote_git_branch_heads
 from backend.vps import vps_manager_service
 
 

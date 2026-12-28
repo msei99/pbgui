@@ -1352,6 +1352,24 @@ def test_resume_existing_supervisor_does_not_launch_duplicate(job, monkeypatch):
     assert calls[0][:4] == ['systemctl', '--user', 'is-active', '--quiet']
 
 
+def test_new_supervisor_uses_packaged_runner(job, monkeypatch):
+    """The service must launch the runner present after the checkout migration."""
+    from backend.vast import vast_jobs
+    from types import SimpleNamespace
+    store, identifier, _ = job
+    calls = []
+    monkeypatch.setattr(vast_jobs, "PROJECT", store.root)
+
+    def fake_run(args, **kwargs):
+        """Simulate a missing transient unit followed by successful creation."""
+        calls.append(args)
+        return SimpleNamespace(returncode=3 if args[0] == "systemctl" else 0)
+
+    monkeypatch.setattr(vast_jobs.subprocess, "run", fake_run)
+    store.launch_service(identifier, "guard")
+    assert calls[-1][-3:] == [str(store.root / "backend/vast/vast_job_runner.py"), "guard", identifier]
+
+
 def test_multicoin_native_job_preserves_both_sides():
     """Export multiple coins without narrowing the portfolio or modifying the source."""
     source = {'live': {'strategy_kind':'ema_anchor', 'approved_coins':{'long':['BTC','ETH'], 'short':['ETH','SOL']}},

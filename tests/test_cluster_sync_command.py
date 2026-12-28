@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-import cluster_sync_command
+from backend.cluster import cluster_sync_command
 from backend.cluster.cluster_credentials import (
     SecretContext,
     SecretRecipient,
@@ -21,7 +21,7 @@ from backend.cluster.cluster_credentials import (
     serialize_sealed_secret,
     sign_operation,
 )
-from cluster_sync_command import ClusterSyncCommandError, main, run_command
+from backend.cluster.cluster_sync_command import ClusterSyncCommandError, main, run_command
 from backend.credentials.credential_store import CredentialStore
 from master.cluster_state import (
     ClusterPaths,
@@ -1319,7 +1319,7 @@ def test_tradfi_materializes_on_master_and_vps_reports_not_recipient(
     vps_root = _credential_cluster(tmp_path / "vps", local_node=NODE_B, local_role="vps", members=members)
     pb7 = tmp_path / "pb7"
     pb7.mkdir()
-    monkeypatch.setattr("cluster_sync_command.pb7dir", lambda: str(pb7))
+    monkeypatch.setattr("backend.cluster.cluster_sync_command.pb7dir", lambda: str(pb7))
     secret_id = "tradfi_" + "2" * 32
     context = SecretContext(CLUSTER_ID, secret_id, "tradfi_profile", 1, "masters")
     source_keys = ensure_node_key_material(key_a_root)
@@ -1462,7 +1462,7 @@ def test_three_node_vps_relay_forwards_opaque_tradfi_without_decrypting(
         signer_id=NODE_A,
     )
     monkeypatch.setattr(
-        "cluster_sync_command.open_sealed_secret",
+        "backend.cluster.cluster_sync_command.open_sealed_secret",
         lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("relay must not decrypt")),
     )
 
@@ -1843,8 +1843,8 @@ def test_materialize_api_keys_preview_and_apply_writes_secret_blob(
         '{"_api_serial":1,"tradfi":{"provider":"tiingo","api_key":"vault-token"}}',
         encoding="utf-8",
     )
-    monkeypatch.setattr("cluster_sync_command.PBGDIR", str(tmp_path))
-    monkeypatch.setattr("cluster_sync_command.pb7dir", lambda: str(pb7))
+    monkeypatch.setattr("backend.cluster.cluster_sync_command.PBGDIR", str(tmp_path))
+    monkeypatch.setattr("backend.cluster.cluster_sync_command.pb7dir", lambda: str(pb7))
     raw_secret = b'{"_api_serial":7,"user":{"exchange":"binance","secret":"s"}}'
     secret_hash = "sha256:" + hashlib.sha256(raw_secret).hexdigest()
     payload_hash = "sha256:" + hashlib.sha256(b'{"redacted":true}').hexdigest()
@@ -1897,8 +1897,8 @@ def test_materialize_api_keys_clears_only_changed_hl_expiry_state(monkeypatch, t
         "changed-bybit": {"exchange": "bybit", "key": "new", "secret": "new"},
     }
     target.write_text(json.dumps(current), encoding="utf-8")
-    monkeypatch.setattr("cluster_sync_command.PBGDIR", str(tmp_path))
-    monkeypatch.setattr("cluster_sync_command.pb7dir", lambda: str(pb7))
+    monkeypatch.setattr("backend.cluster.cluster_sync_command.PBGDIR", str(tmp_path))
+    monkeypatch.setattr("backend.cluster.cluster_sync_command.pb7dir", lambda: str(pb7))
     cleared = []
     monkeypatch.setattr(
         "backend.credentials.api_key_state.clear_user_state",
@@ -1947,7 +1947,7 @@ def test_exchange_keys_without_pb7_only_use_configured_targets(tmp_path, monkeyp
     """A native-only VPS must never use the PBGui checkout as a PB7 store."""
     import configparser
     from backend.core import passivbot_runtime
-    import pbgui_purefunc
+    from backend.core import pbgui_purefunc
 
     root = _init_cluster(tmp_path, publisher=NODE_A)
     ensure_local_identity(root, role="vps", pbname="native-vps", cluster_id=CLUSTER_ID, node_id=NODE_A, created_at=100)
@@ -2004,7 +2004,7 @@ def test_pbcluster_boot_retires_verified_legacy_copy(tmp_path, monkeypatch, runt
     from backend.credentials.pb7_api_keys import PB7ApiKeysMergeWriter
     import configparser
     from backend.core import passivbot_runtime
-    import pbgui_purefunc
+    from backend.core import pbgui_purefunc
 
     gui, bot = tmp_path / "pbgui", tmp_path / runtime
     subprocess.run(["git", "init", "-q", str(gui)], check=True)
@@ -2114,9 +2114,9 @@ def test_materialize_api_keys_projects_exchange_keys_to_pb8(monkeypatch, tmp_pat
     for directory in (pbgui, pb7, pb8):
         directory.mkdir()
     (pb8 / ".git").mkdir()
-    monkeypatch.setattr("cluster_sync_command.PBGDIR", str(pbgui))
-    monkeypatch.setattr("cluster_sync_command.pb7dir", lambda: str(pb7))
-    monkeypatch.setattr("cluster_sync_command.pb8dir", lambda: str(pb8))
+    monkeypatch.setattr("backend.cluster.cluster_sync_command.PBGDIR", str(pbgui))
+    monkeypatch.setattr("backend.cluster.cluster_sync_command.pb7dir", lambda: str(pb7))
+    monkeypatch.setattr("backend.cluster.cluster_sync_command.pb8dir", lambda: str(pb8))
     raw_secret = b'{"_api_serial":3,"pb8-user":{"exchange":"bybit","secret":"s"}}'
     secret_hash = "sha256:" + hashlib.sha256(raw_secret).hexdigest()
     _write_secret_blob(root, secret_hash, raw_secret)

@@ -17,10 +17,10 @@ import pytest
 repo_root = Path(__file__).parent.parent.parent
 sys.path.insert(0, str(repo_root))
 
-pbcoindata_path = repo_root / "PBCoinData.py"
+pbcoindata_path = repo_root / "backend/services/PBCoinData.py"
 pbcoindata_spec = importlib.util.spec_from_file_location("PBCoinData", pbcoindata_path)
 pbcoindata_module = importlib.util.module_from_spec(pbcoindata_spec)
-sys.modules["PBCoinData"] = pbcoindata_module
+sys.modules["backend.services.PBCoinData"] = pbcoindata_module
 pbcoindata_spec.loader.exec_module(pbcoindata_module)
 
 market_data_api = importlib.import_module("api.market_data")

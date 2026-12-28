@@ -1,6 +1,7 @@
 """Exercise the shipped checkout tasks against disposable, offline Git repositories."""
 
 import os
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -86,6 +87,12 @@ def test_checkout_preserves_local_work(tmp_path, operation):
         if version == "second":
             (origin / ".gitignore").write_bytes(Path(".gitignore").read_bytes())
             git(origin, "add", "--force", ".gitignore")
+            # Supply a complete target for the isolated pre-merge updater.
+            from setup.update import required_paths
+            for name in required_paths():
+                (origin / name).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(name, origin / name)
+            git(origin, "add", "setup", "backend", "master")
         (origin / "code").write_text(version)
         git(origin, "add", "code")
         git(origin, "commit", "-m", version)

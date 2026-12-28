@@ -13,7 +13,7 @@ import pytest
 import yaml
 from jinja2 import Environment, StrictUndefined
 
-import pb8_wheels as wheels
+from backend.pb8 import pb8_wheels as wheels
 from backend.pb8 import pb8_live_stop
 from backend.core.passivbot_install_paths import validate_install_paths
 from backend.pb9.pb9_backtest_runtime import require_runtime_available
@@ -21,7 +21,7 @@ from setup.installer import core
 from test_master_installer_maintenance import _existing_master, _init_checkout
 from backend.vps.vps_manager_service import _pb8_remote_action_status
 from backend.vps import vps_manager_service as service_mod
-import pb7_guard
+from backend.pb7 import pb7_guard
 
 
 @pytest.mark.parametrize('scope', ['master', 'vps'])
@@ -67,7 +67,7 @@ def test_official_guard_fetches_generation_branch(tmp_path, monkeypatch, scope, 
     play = yaml.safe_load((project/"playbooks" / f'{scope}-update-pb8.yml').read_text())[0]
     render = Environment(undefined=StrictUndefined)
     context = {'pb8dir': str(checkout), 'pbgdir': str(project),
-               'pb8_guard_script': str(project/'pb7_guard.py'), 'pbgui_python': sys.executable}
+               'pb8_guard_script': str(project/'backend/pb7/pb7_guard.py'), 'pbgui_python': sys.executable}
     if product == 'pb9':
         wrapper = yaml.safe_load((project/"playbooks" / f'{scope}-update-pb9.yml').read_text())[0]
         context.update(wrapper['vars'])

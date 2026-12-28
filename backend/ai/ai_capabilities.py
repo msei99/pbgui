@@ -35,7 +35,7 @@ from backend.ai.ai_result_filters import RESULT_ACTIONS, validate_filter_patch
 from backend.ai import ai_strategy_explorer as explorer_ai
 from backend.core.file_lock import advisory_file_lock
 from backend.core.logging_helpers import human_log as _log
-from pbgui_purefunc import PBGDIR, load_ini_section
+from backend.core.pbgui_purefunc import PBGDIR, load_ini_section
 from backend.core.secure_files import atomic_write_private_bytes, atomic_write_private_text, ensure_private_directory, read_regular_file_nofollow
 
 
@@ -959,7 +959,7 @@ class AICapabilityService:
         """Read bounded local candle coverage through the native Market Data inventory."""
         from api import market_data
         from backend.market.market_data_integrity import SUPPORTED_EXCHANGES
-        from pbgui_purefunc import coin_from_symbol_code
+        from backend.core.pbgui_purefunc import coin_from_symbol_code
 
         exchanges = args.get("exchanges")
         coins = args.get("coins")
@@ -4083,7 +4083,7 @@ class AICapabilityService:
                 or any(not isinstance(item, str) or item not in {"pbgui_data", "pb7", "pb8"}
                        for item in root_ids) or len(set(root_ids)) != len(root_ids)):
             raise AICapabilityError("Python workspace roots are invalid")
-        from pbgui_purefunc import pb7dir, pb8dir
+        from backend.core.pbgui_purefunc import pb7dir, pb8dir
 
         resolved = {}
         for root_id in root_ids:
@@ -6667,11 +6667,11 @@ class AICapabilityService:
             from api.backtest_v9 import _paths
             raw = str(_paths().get("pb9dir") or "")
         elif version == "v7":
-            from pbgui_purefunc import pb7dir
+            from backend.core.pbgui_purefunc import pb7dir
 
             raw = str(pb7dir() or "")
         else:
-            from pbgui_purefunc import pb8_runtime_status
+            from backend.core.pbgui_purefunc import pb8_runtime_status
 
             raw = str(pb8_runtime_status().get("pb8dir") or "")
         if not raw:

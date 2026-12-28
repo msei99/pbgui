@@ -121,9 +121,10 @@ def writer_state(store, state, cache=None):
         try:
             process = psutil.Process(record['pid'])
             args = process.cmdline()
-            script = str(Path(__file__).resolve().parents[2] / 'vast_job_runner.py')
+            root = Path(__file__).resolve().parents[2]
+            scripts = {str(root / 'vast_job_runner.py'), str(root / 'backend/vast/vast_job_runner.py')}
             if (process.create_time() == record['created_at'] and len(args) == 4
-                    and args[1:] == [script, 'run', owner_id]):
+                    and args[1] in scripts and args[2:] == ['run', owner_id]):
                 result = 'compatible' if type(record.get('snapshot_transaction')) is int and record['snapshot_transaction'] == 1 else 'legacy'
         except (KeyError, TypeError, psutil.Error):
             pass

@@ -90,7 +90,7 @@ def test_real_push_routes_disconnect_without_registry_leaks(monkeypatch, route):
                      authenticated_push_websocket=auth.authenticated_push_websocket,
                      asyncio=asyncio, active_connections=[], dashboard_ws_clients=set(),
                      _log=Mock(), SERVICE='Test')
-    path = Path(__file__).resolve().parents[1] / 'PBApiServer.py'
+    path = Path(__file__).resolve().parents[1] / 'backend/services/PBApiServer.py'
     names = {'websocket_jobs','websocket_market_data','websocket_heatmap_watch','websocket_dashboard'}
     nodes = [n for n in ast.parse(path.read_text()).body if isinstance(n, ast.AsyncFunctionDef) and n.name in names]
     exec(compile(ast.Module(body=nodes,type_ignores=[]),str(path),'exec'),namespace)

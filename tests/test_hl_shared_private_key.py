@@ -214,7 +214,7 @@ def test_shared_update_can_atomically_rename_source(group):
 def test_real_writer_publishes_one_group_and_rotates_only_affected_runtime_revisions(group, tmp_path, monkeypatch):
     """Exercise real User.save, private writer, cluster publication and restart journal."""
     from backend.credentials import User as user_module
-    import cluster_sync_command
+    from backend.cluster import cluster_sync_command
     from backend.credentials.credential_runtime import CredentialRuntimeJournal
     from backend.credentials.pb7_api_keys import PB7ApiKeysMergeWriter
     from master.cluster_state import load_operations, default_cluster_root

@@ -104,12 +104,20 @@ def test_remote_pbgui_dependencies_follow_host_role(playbook, role, expected):
     steps = play["tasks"] + play["handlers"]
     matches = [step["pip"] for step in steps if "requirements" in step.get("pip", {})
                and "venv_pbgui" in step["pip"].get("virtualenv", "")]
-    assert len(matches) == 1
     variables = {"install_dir": "/opt/software"}
     if role is not None:
         variables["pbgui_role"] = role
     env = Environment(undefined=StrictUndefined)
-    requirements = env.from_string(matches[0]["requirements"]).render(**variables)
-    assert requirements == f"/opt/software/pbgui/{expected}"
+    if "switch" in playbook:
+        assert len(matches) == 1
+        requirements = env.from_string(matches[0]["requirements"]).render(**variables)
+    else:
+        from setup.update import REQUIREMENTS
+        task, = [step for step in steps if step.get("name") == "Reconcile pbgui requirements"]
+        args = [env.from_string(arg).render(**variables) for arg in task["command"]["argv"]]
+        assert args[:-1] == ["/opt/software/venv_pbgui/bin/python", "-I",
+                             "/opt/software/pbgui/setup/update.py", "requirements"]
+        requirements = "/opt/software/pbgui/" + REQUIREMENTS[args[-1]]
+    assert requirements == f"/opt/software/pbgui/setup/{expected}"
     if expected == "requirements.txt":
-        assert any(line.startswith("argon2-cffi==") for line in Path(expected).read_text().splitlines())
+        assert any(line.startswith("argon2-cffi==") for line in Path("setup", expected).read_text().splitlines())

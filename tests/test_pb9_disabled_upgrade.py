@@ -6,7 +6,7 @@ import psutil
 import pytest
 
 from backend.services import native_live_process
-import pb8_wheels
+from backend.pb8 import pb8_wheels
 from backend.pb9 import pb9_upgrade_guard as guard
 from backend.pb9.pb9_config_helper import incompatible_pb9_layout
 

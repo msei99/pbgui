@@ -11,7 +11,7 @@ SERVICE = 'PB9Loop'
 
 def _requests_hip3_candles(value):
     """Recognize explicit HIP-3 selectors, including dotted native scenario overrides."""
-    from PBCoinData import get_hyperliquid_hip3_alias
+    from backend.services.PBCoinData import get_hyperliquid_hip3_alias
     if isinstance(value, dict):
         for key, child in value.items():
             if (str(key).rsplit('.', 1)[-1] in {'approved_coins', 'always_include', 'coins'}

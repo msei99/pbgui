@@ -11,7 +11,7 @@ import time
 from threading import RLock
 from time import sleep
 from datetime import datetime
-from pbgui_purefunc import PBGDIR
+from backend.core.pbgui_purefunc import PBGDIR
 from backend.core.logging_helpers import human_log as _log
 
 SERVICE = "Exchange"

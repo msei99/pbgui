@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import pytest
 
 from api import v7_instances
-import monitor_agent
+from backend.services import monitor_agent
 from backend.vps import vps_manager_core
 from backend.vps import vps_manager_service
 from backend.credentials.credential_store import CredentialStore
@@ -29,7 +29,7 @@ def test_vps_manager_production_paths_do_not_handle_raw_cmc_keys() -> None:
         ROOT / "api" / "vps_manager.py",
         ROOT / "api" / "v7_instances.py",
         ROOT / "master" / "async_monitor.py",
-        ROOT / "monitor_agent.py",
+        ROOT / "backend/services/monitor_agent.py",
         ROOT / "frontend" / "vps_manager.html",
         ROOT / "frontend" / "v7_edit.html",
         ROOT / "setup" / "vps_service_control.sh",
@@ -405,7 +405,7 @@ def test_monitor_requires_every_desired_active_generation_exactly(
 def test_monitor_collectors_do_not_probe_legacy_cmc_ini_or_credits() -> None:
     """Agent and embedded/direct collectors contain no raw CMC INI probes."""
 
-    agent_source = (ROOT / "monitor_agent.py").read_text(encoding="utf-8")
+    agent_source = (ROOT / "backend/services/monitor_agent.py").read_text(encoding="utf-8")
     collector_source = (ROOT / "master" / "async_monitor.py").read_text(encoding="utf-8")
 
     for source in (agent_source, collector_source):

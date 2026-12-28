@@ -14,7 +14,7 @@ from pydantic import BaseModel
 from api.auth import SessionToken, require_auth
 from api.page_templates import render_page_urls, script_json
 from backend.core.logging_helpers import human_log as _log
-from pbgui_purefunc import PBGDIR, load_ini
+from backend.core.pbgui_purefunc import PBGDIR, load_ini
 from backend.services import storage_controller
 from backend.services.storage_controller import StorageController, StorageError, live_mounts
 from backend.services import system_stats
@@ -96,7 +96,7 @@ def get_main_page(request: Request, session: SessionToken = Depends(require_auth
     html_path = Path(__file__).parent.parent / "frontend" / "storage.html"
     html = html_path.read_text(encoding="utf-8")
     html = render_page_urls(request, html, "/api/storage")
-    from pbgui_purefunc import PBGUI_VERSION
+    from backend.core.pbgui_purefunc import PBGUI_VERSION
 
     html = html.replace('"%%VERSION%%"', script_json(PBGUI_VERSION))
     nav_js = Path(__file__).parent.parent / "frontend" / "pbgui_nav.js"

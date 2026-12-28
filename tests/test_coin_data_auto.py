@@ -186,9 +186,9 @@ def test_cmc_due_work_uses_local_key_and_stage_lock(auto_env, monkeypatch, resou
 @pytest.mark.parametrize("exchange,rows", [("bybit", []), ("hyperliquid", [{"symbol": "BTCUSDC", "quote": "USDC"}])])
 def test_real_constructor_and_snapshot_never_invoke_producers(monkeypatch, tmp_path, exchange, rows):
     """Missing mappings and absent HIP-3 records stay read-only through real setters."""
-    import pbgui_purefunc
+    from backend.core import pbgui_purefunc
 
-    spec = importlib.util.spec_from_file_location("PBCoinData_auto_snapshot", Path(__file__).resolve().parents[1] / "PBCoinData.py")
+    spec = importlib.util.spec_from_file_location("PBCoinData_auto_snapshot", Path(__file__).resolve().parents[1] / "backend/services/PBCoinData.py")
     real = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(real)
     monkeypatch.chdir(tmp_path)

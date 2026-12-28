@@ -502,4 +502,4 @@ def test_supervisor_launch_is_idempotent_and_independent(tmp_path, monkeypatch, 
     if not already_active:
         assert '--unit' in calls[-1] and 'pbgui-vast-pool' in calls[-1]
         assert '--property=Restart=on-failure' in calls[-1]
-        assert calls[-1][-1] == str(tmp_path / 'vast_pool.py')
+        assert calls[-1][-1] == str(tmp_path / 'backend/vast/vast_pool.py')

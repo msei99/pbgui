@@ -16,7 +16,7 @@ import pytest
 
 from api import pb8_ohlcv_tools
 from api import pb8_ohlcv_runtime_helper
-from master_update_lock import MasterUpdateBusyError
+from backend.core.master_update_lock import MasterUpdateBusyError
 
 
 class _Lease:

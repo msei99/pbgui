@@ -7,7 +7,7 @@ import re
 import threading
 from pathlib import Path
 
-from pbgui_purefunc import pb8dir
+from backend.core.pbgui_purefunc import pb8dir
 
 SERVICE = "PB8ParameterHelp"
 _DOCUMENTS = ("configuration.md", "optimizing.md", "metrics.md", "config.bot.md")

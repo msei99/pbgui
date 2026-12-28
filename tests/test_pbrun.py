@@ -29,14 +29,14 @@ from master.cluster_state import build_config_manifest, compute_config_manifest_
 
 # Load real PBCoinData module first, then inject into sys.modules so PBRun
 # resolves the real CoinData class (tests/conftest may preload a lightweight mock).
-pbcoindata_path = ROOT_DIR / "PBCoinData.py"
+pbcoindata_path = ROOT_DIR / "backend/services/PBCoinData.py"
 pbcoindata_spec = importlib.util.spec_from_file_location("PBCoinData", pbcoindata_path)
 PBCoinData_mod = importlib.util.module_from_spec(pbcoindata_spec)
 pbcoindata_spec.loader.exec_module(PBCoinData_mod)
-sys.modules["PBCoinData"] = PBCoinData_mod
+sys.modules["backend.services.PBCoinData"] = PBCoinData_mod
 
 # Import PBRun from real module path
-pbrun_path = ROOT_DIR / "PBRun.py"
+pbrun_path = ROOT_DIR / "backend/services/PBRun.py"
 pbrun_spec = importlib.util.spec_from_file_location("PBRun_real", pbrun_path)
 PBRun_mod = importlib.util.module_from_spec(pbrun_spec)
 pbrun_spec.loader.exec_module(PBRun_mod)
@@ -1219,11 +1219,11 @@ class TestGitVersionLoading:
         return run
 
     def test_load_versions_origin_extracts_first_version_from_each_repo(self, tmp_path, monkeypatch):
-        """load_versions_origin() should parse first matching version token from each README stream."""
+        """load_versions_origin() should read the stable version constant and first PB7 README version."""
         run = self._make_pbrun_stub(tmp_path)
 
         outputs = {
-            "origin/main:README.md": "# title\nnotes\nv9.99\nv9.98\n",
+            "origin/stable:backend/core/pbgui_purefunc.py": 'PBGUI_VERSION = "v9.99"\n',
             "origin/master:README.md": "something\n# v7.77\nnext v7.76\n",
         }
 
@@ -1275,7 +1275,7 @@ class TestLocalVersionLoading:
         return run
 
     def test_load_versions_extracts_first_match_within_first_20_lines(self, tmp_path):
-        """load_versions() should parse first matching version token in first 20 README lines."""
+        """load_versions() should ignore PBGui README examples and parse the PB7 README."""
         run = self._make_pbrun_stub(tmp_path)
 
         (Path(run.pbgdir) / "README.md").write_text(
@@ -1289,11 +1289,11 @@ class TestLocalVersionLoading:
 
         run.load_versions()
 
-        assert run.pbgui_version == "v1.23"
+        assert run.pbgui_version == PBRun_mod.pbgui_purefunc.PBGUI_VERSION
         assert run.pb7_version == "v7.89"
 
     def test_load_versions_ignores_matches_after_line_20(self, tmp_path):
-        """load_versions() should only inspect the first 20 lines of each README."""
+        """load_versions() should only inspect the first 20 lines of the PB7 README."""
         run = self._make_pbrun_stub(tmp_path)
 
         pbgui_lines = ["line" for _ in range(20)] + ["v9.99"]
@@ -1305,7 +1305,7 @@ class TestLocalVersionLoading:
 
         run.load_versions()
 
-        assert run.pbgui_version == "N/A"
+        assert run.pbgui_version == PBRun_mod.pbgui_purefunc.PBGUI_VERSION
         assert run.pb7_version == "N/A"
 
 
@@ -1562,7 +1562,7 @@ class TestDynamicIgnoreStartupGate:
         assert run.run_v7[0].start_reload_config == [False]
 
     def test_load_versions_keeps_defaults_when_files_missing_or_no_match(self, tmp_path):
-        """load_versions() should keep defaults when README is missing or contains no version token."""
+        """load_versions() should use the PBGui version even when neither README contains a version token."""
         run = TestLocalVersionLoading._make_pbrun_stub(tmp_path)
 
         (Path(run.pbgdir) / "README.md").write_text("no semantic version here\n", encoding="utf-8")
@@ -1570,7 +1570,7 @@ class TestDynamicIgnoreStartupGate:
 
         run.load_versions()
 
-        assert run.pbgui_version == "N/A"
+        assert run.pbgui_version == PBRun_mod.pbgui_purefunc.PBGUI_VERSION
         assert run.pb7_version == "N/A"
 
 

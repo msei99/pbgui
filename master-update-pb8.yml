@@ -1,3 +1,0 @@
----
-# Compatibility entry point for Update All started before the playbook migration.
-- import_playbook: playbooks/master-update-pb8.yml

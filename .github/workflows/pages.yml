@@ -12,16 +12,16 @@ concurrency:
 
 jobs:
   build:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/stable'
     runs-on: ubuntu-latest
     permissions:
       contents: read
       pages: read
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - uses: actions/configure-pages@v5
+      - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
       - name: Check the public files and logo
         run: |
           test -s site/index.html
@@ -30,7 +30,7 @@ jobs:
           test -s site/assets/cluster-sync.jpg
           test -s site/assets/take-control.jpg
           cmp frontend/pbgui.svg site/assets/pbgui.svg
-      - uses: actions/upload-pages-artifact@v4
+      - uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4
         with:
           path: site
 
@@ -46,4 +46,4 @@ jobs:
     steps:
       - name: Publish homepage
         id: publish
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4

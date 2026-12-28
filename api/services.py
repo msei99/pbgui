@@ -39,8 +39,8 @@ from backend.market.cmc_runtime import build_cmc_pool_client, read_cmc_cluster_s
 from backend.credentials.credential_store import CredentialNotFoundError, CredentialStore, credential_mutation_lock
 from backend.credentials.credential_reconciler import reconcile_pending_credentials
 from master.cluster_state import credential_lifecycle_status, default_cluster_root, read_local_identity, rebuild_materialized_state
-from master_update_lock import MasterUpdateBusyError, acquire_master_update_lock
-from pbgui_purefunc import PBGDIR, load_ini, load_ini_snapshot, save_ini, save_ini_section, update_ini
+from backend.core.master_update_lock import MasterUpdateBusyError, acquire_master_update_lock
+from backend.core.pbgui_purefunc import PBGDIR, load_ini, load_ini_snapshot, save_ini, save_ini_section, update_ini
 from backend.core.ini_settings import APPLY_GROUPS, apply_metadata, apply_metadata_for
 from backend.core.logging_helpers import human_log as _log
 from backend.core.operation_store import DurableOperationStore
@@ -99,20 +99,20 @@ _SERVICE_TRANSITION_POLL_S = 0.1
 def _get_service(name: str):
     """Instantiate and return the service object for the given name."""
     if name == "pbcluster":
-        from PBCluster import PBCluster
+        from backend.services.PBCluster import PBCluster
         return PBCluster()
     if name == "pbrun":
-        from PBRun import PBRun
+        from backend.services.PBRun import PBRun
         return PBRun()
     if name == "pbdata":
-        from PBData import PBData
+        from backend.services.PBData import PBData
         obj = PBData.__new__(PBData)
         obj.piddir = Path(f'{PBGDIR}/data/pid')
         obj.pidfile = Path(f'{PBGDIR}/data/pid/pbdata.pid')
         obj.my_pid = None
         return obj
     if name == "pbcoindata":
-        from PBCoinData import CoinData
+        from backend.services.PBCoinData import CoinData
         return CoinData()
     if name == "monitor-agent":
         raise RuntimeError("PBMonitorAgent requires the pbgui-monitor-agent.service systemd user unit.")
@@ -120,7 +120,7 @@ def _get_service(name: str):
         raise RuntimeError("VPSMonitor requires the pbgui-vps-monitor.service systemd user unit.")
     if name == "api-server":
         # Lazy import to avoid circular import (PBApiServer.py imports api/services.py)
-        mod = importlib.import_module("PBApiServer")
+        mod = importlib.import_module("backend.services.PBApiServer")
         return mod.PBApiServer()
     raise ValueError(f"Unknown service: {name}")
 
@@ -330,7 +330,7 @@ def _pid_matches_service(pid: int, name: str) -> bool:
 @lru_cache(maxsize=64)
 def _resolved_service_script(pbgdir: str, script: str) -> Path:
     """Cache canonical daemon paths separately for each PBGui installation."""
-    return (Path(pbgdir) / script).resolve(strict=False)
+    return (Path(pbgdir) / "backend/services" / script).resolve(strict=False)
 
 
 def _process_matches_service_script(process: Any, cmdline: list[Any], script: str) -> bool:
@@ -351,7 +351,7 @@ def _process_matches_service_script(process: Any, cmdline: list[Any], script: st
     expected = _resolved_service_script(str(PBGDIR), canonical_script)
     for arg in matching_args:
         candidate = arg if arg.is_absolute() else cwd / arg
-        if candidate.resolve(strict=False) == expected:
+        if candidate.resolve(strict=False) in {expected, Path(PBGDIR) / canonical_script}:
             return True
     return False
 
@@ -682,7 +682,7 @@ def _legacy_crontab_line_matches(line: str) -> bool:
     for path in candidate_paths:
         if path == target_start:
             return True
-        if path.parent == target_dir and path.name in script_names:
+        if path.parent in {target_dir, target_dir / "backend/services"} and path.name in script_names:
             return True
 
     if any(path == target_dir for path in candidate_paths):
@@ -1948,7 +1948,7 @@ def restart_api_server(session: SessionToken = Depends(require_auth)) -> Dict[st
     replacement = None
     lifecycle_transferred = False
     try:
-        api_server = importlib.import_module("PBApiServer")
+        api_server = importlib.import_module("backend.services.PBApiServer")
         try:
             leases = api_server._acquire_api_restart_leases()
         except ServiceLifecycleBusyError as exc:
@@ -2794,7 +2794,7 @@ def get_pbcoindata_key_status(session: SessionToken = Depends(require_auth)) -> 
 @router.get("/settings/pbcoindata")
 def get_pbcoindata_settings(session: SessionToken = Depends(require_auth)) -> Dict[str, Any]:
     try:
-        from PBCoinData import CoinData
+        from backend.services.PBCoinData import CoinData
         obj = CoinData()
         return {
             "fetch_limit": obj.fetch_limit,
@@ -2825,7 +2825,7 @@ def save_pbcoindata_settings(
     body: PBCoinDataSettings, session: SessionToken = Depends(require_auth)
 ) -> Dict[str, Any]:
     try:
-        from PBCoinData import CoinData
+        from backend.services.PBCoinData import CoinData
         obj = CoinData()
         obj.fetch_limit = body.fetch_limit
         obj.fetch_interval = body.fetch_interval
@@ -2864,7 +2864,7 @@ def _available_vps_hosts() -> List[str]:
 
 @router.get("/settings/api-server")
 def get_api_server_settings(session: SessionToken = Depends(require_auth)) -> Dict[str, Any]:
-    mod = importlib.import_module("PBApiServer")
+    mod = importlib.import_module("backend.services.PBApiServer")
     obj = mod.PBApiServer()
     monitor = get_monitor()
 
@@ -2953,7 +2953,7 @@ def save_api_server_settings(
                 status_code=422,
                 detail="Cannot replace and clear Telegram credentials in the same request",
             )
-        mod = importlib.import_module("PBApiServer")
+        mod = importlib.import_module("backend.services.PBApiServer")
         host = body.host.strip() if body.host else "0.0.0.0"
         port = max(1024, min(65535, body.port))
         current = mod.PBApiServer()
@@ -3314,8 +3314,8 @@ def get_main_page(
 
     html = render_page_urls(request, html, "/api/services")
 
-    from pbgui_purefunc import PBGUI_VERSION
-    from pbgui_purefunc import PBGUI_SERIAL
+    from backend.core.pbgui_purefunc import PBGUI_VERSION
+    from backend.core.pbgui_purefunc import PBGUI_SERIAL
     html = html.replace('"%%VERSION%%"', script_json(PBGUI_VERSION))
     html = html.replace("%%VERSION%%", PBGUI_VERSION)
     html = html.replace('"%%SERIAL%%"', script_json(PBGUI_SERIAL))

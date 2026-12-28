@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-import PBApiServer
+from backend.services import PBApiServer
 from backend.credentials import credential_migration
 from backend.cluster.cluster_credential_publisher import ClusterCredentialPublisher
 from backend.cluster.cluster_credentials import (
@@ -22,7 +22,7 @@ from backend.cluster.cluster_credentials import (
     serialize_sealed_secret,
     sign_operation,
 )
-from cluster_sync_command import _append_credential_migration_acks, _materialize_credentials
+from backend.cluster.cluster_sync_command import _append_credential_migration_acks, _materialize_credentials
 from backend.credentials.credential_migration import (
     CredentialMigrationBlocked,
     CredentialMigrationCoordinator,
@@ -40,7 +40,7 @@ from master.cluster_state import (
     rotate_local_node_keys,
     write_operation,
 )
-import pbgui_purefunc
+from backend.core import pbgui_purefunc
 
 
 REMOTE_NODE_ID = "pbgui-node-22222222-2222-4222-8222-222222222222"
@@ -1650,7 +1650,7 @@ def test_remote_candidates_relay_import_accept_and_cleanup_without_plaintext(
     _write_ini(vps_root, f"[main]\nrole = vps\npb7dir = {vps_pb7}\n[coinmarketcap]\napi_key = remote-cmc-secret")
     _write_ini(master_root, f"[main]\nrole = master\npb7dir = {master_pb7}")
     monkeypatch.setattr("backend.credentials.credential_reconciler.pb7dir", lambda: str(master_pb7))
-    monkeypatch.setattr("cluster_sync_command.pb7dir", lambda: str(master_pb7))
+    monkeypatch.setattr("backend.cluster.cluster_sync_command.pb7dir", lambda: str(master_pb7))
 
     freeze = append_operation(
         master_cluster,

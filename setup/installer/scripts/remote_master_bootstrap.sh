@@ -293,33 +293,33 @@ info "Verifying selected source-bound runtime wheels..."
 for product in "${RUNTIME_PRODUCTS[@]}"; do
   ref_key="${product^^}_REF"; bundle_key="${product^^}_BUNDLE_PATH"
   ref="${!ref_key}"; bundle="${!bundle_key}"
-  run_as_user "python3.12 '$INSTALL_DIR/pbgui/pb8_wheels.py' verify --product '$product' --bundle '$bundle' --commit '$ref'"
+  run_as_user "python3.12 '$INSTALL_DIR/pbgui/backend/pb8/pb8_wheels.py' verify --product '$product' --bundle '$bundle' --commit '$ref'"
 done
 PB8_UPDATE_OWNER="$INSTALL_DIR/.pbgui-pb8-update-active"
-run_as_user "python3 '$INSTALL_DIR/pbgui/master_update_lock.py' --acquire-writer '$INSTALL_DIR'"
+run_as_user "python3 '$INSTALL_DIR/pbgui/backend/core/master_update_lock.py' --acquire-writer '$INSTALL_DIR'"
 trap 'run_as_user "rmdir '\''$PB8_UPDATE_OWNER'\'' 2>/dev/null || true"; rm -rf "$WHEEL_STAGE_ROOT"' EXIT
 validate_fresh_master_targets
 for product in "${RUNTIME_PRODUCTS[@]}"; do
   ref_key="${product^^}_REF"; ref="${!ref_key}"
   major="${product#pb}"
   if [[ -d "$INSTALL_DIR/$product/.git" ]]; then
-    run_as_user "python3 '$INSTALL_DIR/pbgui/pb7_guard.py' --repo '$INSTALL_DIR/$product' --ref '$ref' --expected-major '$major' --fetch-url https://github.com/enarjord/passivbot.git"
+    run_as_user "python3 '$INSTALL_DIR/pbgui/backend/pb7/pb7_guard.py' --repo '$INSTALL_DIR/$product' --ref '$ref' --expected-major '$major' --fetch-url https://github.com/enarjord/passivbot.git"
     if [[ "$product" == pb7 ]]; then
       run_as_user "PBGUI_DIR='$INSTALL_DIR/pbgui' PBGUI_PYTHON='$INSTALL_DIR/venv_pbgui/bin/python' PBGUI_USER='$TARGET_USER' bash '$INSTALL_DIR/pbgui/setup/vps_service_control.sh' stop PBRun"
-      run_as_user "python3 '$INSTALL_DIR/pbgui/pb7_guard.py' --repo '$INSTALL_DIR/pb7' --ref '$ref' --expected-major 7 --stop-processes --venv '$INSTALL_DIR/venv_pb7'"
+      run_as_user "python3 '$INSTALL_DIR/pbgui/backend/pb7/pb7_guard.py' --repo '$INSTALL_DIR/pb7' --ref '$ref' --expected-major 7 --stop-processes --venv '$INSTALL_DIR/venv_pb7'"
     fi
   else
     if [[ -e "$INSTALL_DIR/$product" ]]; then
       err "$product target exists but is not a Git checkout"; exit 1
     fi
     run_as_user "git clone --no-checkout https://github.com/enarjord/passivbot.git '$INSTALL_DIR/$product'"
-    run_as_user "python3 '$INSTALL_DIR/pbgui/pb7_guard.py' --repo '$INSTALL_DIR/$product' --ref '$ref' --expected-major '$major' --fetch-url https://github.com/enarjord/passivbot.git"
+    run_as_user "python3 '$INSTALL_DIR/pbgui/backend/pb7/pb7_guard.py' --repo '$INSTALL_DIR/$product' --ref '$ref' --expected-major '$major' --fetch-url https://github.com/enarjord/passivbot.git"
   fi
   if [[ "$product" != pb7 ]]; then
     run_as_user "umask 077; mkdir -p '$INSTALL_DIR/pbgui/data/locks'; : > '$INSTALL_DIR/pbgui/data/locks/$product-runtime-invalid'"
-    run_as_user "python3 '$INSTALL_DIR/pbgui/master_update_lock.py' --barrier '$INSTALL_DIR/pbgui' --timeout 120"
+    run_as_user "python3 '$INSTALL_DIR/pbgui/backend/core/master_update_lock.py' --barrier '$INSTALL_DIR/pbgui' --timeout 120"
   fi
-  run_as_user "python3 '$INSTALL_DIR/pbgui/pb7_guard.py' --repo '$INSTALL_DIR/$product' --ref '$ref' --expected-major '$major' --checkout"
+  run_as_user "python3 '$INSTALL_DIR/pbgui/backend/pb7/pb7_guard.py' --repo '$INSTALL_DIR/$product' --ref '$ref' --expected-major '$major' --checkout"
 done
 if [[ -n "$UPLOADED_SETUP_SYSTEMD_PATH" && -f "$UPLOADED_SETUP_SYSTEMD_PATH" ]]; then
   info "Installing local systemd setup helper into PBGui checkout..."
@@ -327,8 +327,8 @@ if [[ -n "$UPLOADED_SETUP_SYSTEMD_PATH" && -f "$UPLOADED_SETUP_SYSTEMD_PATH" ]];
 fi
 
 info "Creating Python virtualenvs..."
-PBGUI_REQUIREMENTS="$INSTALL_DIR/pbgui/requirements.txt"
-[[ -f "$PBGUI_REQUIREMENTS" ]] || PBGUI_REQUIREMENTS="$INSTALL_DIR/pbgui/requirements_vps.txt"
+PBGUI_REQUIREMENTS="$INSTALL_DIR/pbgui/setup/requirements.txt"
+[[ -f "$PBGUI_REQUIREMENTS" ]] || PBGUI_REQUIREMENTS="$INSTALL_DIR/pbgui/setup/requirements_vps.txt"
 for product in "${RUNTIME_PRODUCTS[@]}"; do
   run_as_user "python3.12 -m venv '$INSTALL_DIR/venv_$product'"
   run_as_user "'$INSTALL_DIR/venv_$product/bin/python' -m pip install --upgrade pip"
@@ -344,7 +344,7 @@ info "Installing verified selected runtime wheels..."
 for product in "${RUNTIME_PRODUCTS[@]}"; do
   ref_key="${product^^}_REF"; bundle_key="${product^^}_BUNDLE_PATH"
   ref="${!ref_key}"; bundle="${!bundle_key}"
-  run_as_user "python3.12 '$INSTALL_DIR/pbgui/pb8_wheels.py' cache --product '$product' --bundle '$bundle' --cache '$INSTALL_DIR/pbgui/data/cache/$product-wheels'"
+  run_as_user "python3.12 '$INSTALL_DIR/pbgui/backend/pb8/pb8_wheels.py' cache --product '$product' --bundle '$bundle' --cache '$INSTALL_DIR/pbgui/data/cache/$product-wheels'"
   run_as_user "cd '$INSTALL_DIR/pbgui' && '$INSTALL_DIR/venv_pbgui/bin/python' -c 'import sys; from pathlib import Path; from setup.installer.core import install_uploaded_master_runtime; install_uploaded_master_runtime(sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3]), sys.argv[4], print)' '$product' '$INSTALL_DIR' '$bundle' '$ref'"
 done
 
@@ -383,7 +383,7 @@ from pathlib import Path
 import sys
 root = Path(sys.argv[1])
 sys.path.insert(0, str(root))
-from pbgui_auth_store import install_password
+from backend.credentials.pbgui_auth_store import install_password
 install_password(root, sys.stdin.buffer.read().decode("utf-8"))
 ' "$INSTALL_DIR/pbgui"
 unset PBG_PASSWORD PBGUI_PASSWORD

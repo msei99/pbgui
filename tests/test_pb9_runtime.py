@@ -231,7 +231,7 @@ def test_inspection_never_executes_source_interpreter_or_cli(layout, monkeypatch
 
 def test_wrapper_reads_only_allowlisted_paths_from_one_snapshot(layout, monkeypatch):
     """The INI wrapper never requests credentials or serializes other settings."""
-    import pbgui_purefunc
+    from backend.core import pbgui_purefunc
 
     calls = []
     values = {"pb9dir": str(layout.source), "pb9venv": str(layout.python)}
@@ -252,7 +252,7 @@ def test_wrapper_reads_only_allowlisted_paths_from_one_snapshot(layout, monkeypa
 
 def test_v9_ini_keys_leave_pb8_status_unchanged(layout, tmp_path, monkeypatch):
     """Existing PB8 inspection ignores the new, unconnected INI keys."""
-    import pbgui_purefunc
+    from backend.core import pbgui_purefunc
 
     layout.schema.write_text('CONFIG_SCHEMA_VERSION = "v8.6.0"\n', encoding="utf-8")
     layout.rust.with_name(layout.rust.name + ".rust-src-sha256").write_text("stamp\n", encoding="utf-8")
@@ -271,7 +271,7 @@ def test_v9_ini_keys_leave_pb8_status_unchanged(layout, tmp_path, monkeypatch):
 @pytest.fixture
 def settings_path(tmp_path, monkeypatch):
     """Redirect every writer to isolated INI data and prohibit subprocesses."""
-    import pbgui_purefunc
+    from backend.core import pbgui_purefunc
 
     path = tmp_path / "settings.ini"
     path.write_text("[main]\npbname = fixture-host\n\n[custom]\nkeep = original\n", encoding="utf-8")
@@ -289,7 +289,7 @@ def settings_path(tmp_path, monkeypatch):
 
 def test_save_paths_preserves_python_symlink_and_foreign_settings(layout, settings_path):
     """A valid pair round-trips atomically without following the executable leaf."""
-    import pbgui_purefunc
+    from backend.core import pbgui_purefunc
 
     layout.python.unlink()
     layout.python.symlink_to(sys.executable)
@@ -313,7 +313,7 @@ def test_save_paths_preserves_python_symlink_and_foreign_settings(layout, settin
 ])
 def test_rejected_save_leaves_entire_ini_byte_identical(layout, settings_path, failure, code):
     """Validation cannot partially replace prior values or unrelated settings."""
-    import pbgui_purefunc
+    from backend.core import pbgui_purefunc
 
     source, python = layout.source, layout.python
     if failure == "source_overlap":
@@ -341,7 +341,7 @@ def test_rejected_save_leaves_entire_ini_byte_identical(layout, settings_path, f
 @pytest.mark.parametrize("empty", ["", None])
 def test_two_empty_paths_remove_only_v9_settings(settings_path, monkeypatch, empty):
     """Explicit clearing does not inspect old paths or remove foreign sections."""
-    import pbgui_purefunc
+    from backend.core import pbgui_purefunc
 
     pbgui_purefunc.save_ini_section("main", {"pb9dir": "/old", "pb9venv": "/old/env/bin/python"})
 
@@ -360,7 +360,7 @@ def test_two_empty_paths_remove_only_v9_settings(settings_path, monkeypatch, emp
 
 def test_save_checks_other_slots_from_current_transaction(layout, settings_path, monkeypatch):
     """A slot change just before lock acquisition cannot evade separation checks."""
-    import pbgui_purefunc
+    from backend.core import pbgui_purefunc
 
     original_update = pbgui_purefunc.update_ini
 
@@ -381,7 +381,7 @@ def test_save_checks_other_slots_from_current_transaction(layout, settings_path,
 
 def test_saving_pb9_paths_leaves_existing_pb8_status_unchanged(layout, settings_path, tmp_path):
     """The new writer preserves both PB8 paths and all derived status fields."""
-    import pbgui_purefunc
+    from backend.core import pbgui_purefunc
 
     pb8_source = tmp_path / "pb8"
     pb8_venv = tmp_path / "venv_pb8"

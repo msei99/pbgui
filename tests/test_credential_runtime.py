@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import pytest
 import psutil
 
-import PBRun as pbrun
+from backend.services import PBRun as pbrun
 from backend.credentials import credential_runtime as runtime
 from backend.credentials.credential_runtime import CredentialRuntimeJournal
 from backend.credentials.pb7_api_keys import PB7ApiKeysMergeWriter

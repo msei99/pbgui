@@ -50,7 +50,7 @@ def _storage_ex(exchange: str) -> str:
 
 def _get_missing_lag_minutes(exchange: str) -> int:
     try:
-        from pbgui_purefunc import load_ini
+        from backend.core.pbgui_purefunc import load_ini
         ex = str(exchange).lower().strip()
         if ex in ("binanceusdm", "binance"):
             sec = int(str(load_ini("binance_data", "latest_1m_interval_seconds") or "3600").strip())

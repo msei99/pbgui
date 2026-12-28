@@ -14,8 +14,8 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from master_update_lock import MasterUpdateBusyError, acquire_master_runtime_lock
-from pbgui_purefunc import PBGDIR, pb8_runtime_status
+from backend.core.master_update_lock import MasterUpdateBusyError, acquire_master_runtime_lock
+from backend.core.pbgui_purefunc import PBGDIR, pb8_runtime_status
 from backend.pb8.pb8_config import PB8ConfigurationError, PB8RuntimeBusyError, _runtime_fingerprint
 from backend.core.logging_helpers import human_log as _log
 

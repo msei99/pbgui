@@ -44,7 +44,7 @@ def stop_managed_live_processes(pbgdir: Path, pb8dir: Path, pb8_python: Path, *,
         return []
     if runner_class is None:
         sys.path.insert(0, str(pbgdir))
-        from PBRun import RunV8, RunV9
+        from backend.services.PBRun import RunV8, RunV9
         runner_class = RunV9 if runtime == 'pb9' else RunV8
 
     stopped: list[int] = []

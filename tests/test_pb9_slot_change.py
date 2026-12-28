@@ -11,7 +11,7 @@ from fastapi import HTTPException
 
 import api.auth as auth
 from backend.pb9 import pb9_runtime
-import pbgui_purefunc
+from backend.core import pbgui_purefunc
 
 
 @pytest.fixture

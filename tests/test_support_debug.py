@@ -135,7 +135,7 @@ def test_api_owner_validation_and_mount_rendering(client):
     from starlette.requests import Request
     page = api.main_page(Request({'type':'http','root_path':'/nested','path':'/api/debug/main_page','headers':[]}), object()).body.decode()
     assert '"/nested/api/debug"' in page and 'src="/nested/app/js/support_debug.js?v=5"' in page
-    from pbgui_purefunc import PBGUI_VERSION, PBGUI_SERIAL
+    from backend.core.pbgui_purefunc import PBGUI_VERSION, PBGUI_SERIAL
     assert 'window.PBGUI_VERSION = ' + json.dumps(PBGUI_VERSION) in page
     assert 'window.PBGUI_SERIAL = ' + json.dumps(PBGUI_SERIAL) in page
     assert '%%' not in page

@@ -6,7 +6,7 @@ import subprocess
 
 import pytest
 
-import pb7_guard
+from backend.pb7 import pb7_guard
 from setup.installer import core
 
 
@@ -269,8 +269,11 @@ def test_pb7_update_playbooks_preflight_and_use_exact_pin(playbook_path: str) ->
         assert "maturin" not in source
         return
 
-    assert "lookup('file', playbook_dir + '/../pb7_ref.txt')" in source
-    assert "pb7_guard.py" in source
+    assert "lookup('file', playbook_dir + '/../setup/pb7_ref.txt')" in source
+    if playbook_path in {"master-update-pb.yml", "vps-update-pb.yml"}:
+        assert "setup/update.py" in source and "- pb7-guard" in source
+    else:
+        assert "pb7_guard.py" in source
     assert "--ref" in source
     assert "--expected-major" in source
     assert "--fetch-url" in source
@@ -334,7 +337,7 @@ def test_pb7_upstream_shortcut_resolves_the_release_pin(playbook_path: str) -> N
     """The upstream shortcut must resolve the PB7 release pin instead of PB8 master."""
     source = Path("playbooks", playbook_path).read_text(encoding="utf-8")
 
-    assert "lookup('file', playbook_dir + '/../pb7_ref.txt')" in source
+    assert "lookup('file', playbook_dir + '/../setup/pb7_ref.txt')" in source
     assert "pb7_use_pin | default(false) | bool" in source
     assert "pb7_ref if use_pinned_ref" in source
     assert "Validate pinned PB7 commit when requested" in source

@@ -27,7 +27,7 @@ from typing import Any, Optional
 import asyncssh
 
 from backend.services.MonitorConfig import MonitorConfig
-from pbgui_purefunc import IniSnapshot, PBGDIR, load_ini, load_ini_snapshot, save_ini, update_ini
+from backend.core.pbgui_purefunc import IniSnapshot, PBGDIR, load_ini, load_ini_snapshot, save_ini, update_ini
 from backend.core.logging_helpers import human_log as _log
 from backend.services.pbcoindata_lifecycle import metadata_expected
 from backend.core.ini_watcher import IniWatcher
@@ -3418,7 +3418,9 @@ def run_with_result(cmd, timeout=10, env=None):
 
 
 def read_pbgui_version(root):
-    version_file = Path(root) / 'pbgui_purefunc.py'
+    version_file = Path(root) / 'backend/core/pbgui_purefunc.py'
+    if not version_file.is_file():
+        version_file = Path(root) / 'pbgui_purefunc.py'
     try:
         if version_file.exists():
             content = version_file.read_text(encoding='utf-8', errors='ignore')
@@ -3858,7 +3860,10 @@ def credential_metadata():
         if PBGDIR not in sys.path:
             sys.path.insert(0, PBGDIR)
         from backend.market.cmc_pool import CmcPoolClient
-        from credential_store import CredentialStore
+        if (Path(PBGDIR) / 'backend/credentials/credential_store.py').is_file():
+            from backend.credentials.credential_store import CredentialStore
+        else:
+            from credential_store import CredentialStore
         from master.cluster_state import default_cluster_root, local_cmc_credential_readiness, read_local_identity, read_materialized_state
         cluster_root = default_cluster_root(Path(PBGDIR))
         materialized = read_materialized_state(cluster_root)
@@ -3931,11 +3936,17 @@ pbdata_configured = pbdata_required()
 credentials = credential_metadata()
 try:
     sys.path.insert(0, PBGDIR)
-    from pbcoindata_lifecycle import lifecycle_decision
+    if (Path(PBGDIR) / 'backend/services/pbcoindata_lifecycle.py').is_file():
+        from backend.services.pbcoindata_lifecycle import lifecycle_decision
+    else:
+        from pbcoindata_lifecycle import lifecycle_decision
     cached_lifecycle = os.environ.get('PBGUI_PBCOINDATA_LIFECYCLE')
     coindata_lifecycle = json.loads(cached_lifecycle) if cached_lifecycle else lifecycle_decision(Path(PBGDIR), credentials['credential_active'], config=cfg)
     if not cached_lifecycle:
-        from pbcoindata_controller import controller_metadata
+        if (Path(PBGDIR) / 'backend/services/pbcoindata_controller.py').is_file():
+            from backend.services.pbcoindata_controller import controller_metadata
+        else:
+            from pbcoindata_controller import controller_metadata
         coindata_lifecycle.update(controller_metadata(Path(PBGDIR)))
 except Exception:
     coindata_lifecycle = None
@@ -4028,7 +4039,10 @@ if pb8_python:
     result['pb8py'] = pb8_python
 try:
     sys.path.insert(0, PBGDIR)
-    from pb_wheel_status import wheel_installed
+    if (Path(PBGDIR) / 'backend/core/pb_wheel_status.py').is_file():
+        from backend.core.pb_wheel_status import wheel_installed
+    else:
+        from pb_wheel_status import wheel_installed
     result['pb7wheel'] = wheel_installed(Path(PBGDIR), 'pb7', Path(pb7dir), Path(pb7venv)) if pb7dir and pb7venv else False
     result['pb8wheel'] = wheel_installed(Path(PBGDIR), 'pb8', Path(pb8dir), Path(pb8venv)) if pb8dir and pb8venv else False
 except Exception:
@@ -4063,7 +4077,10 @@ try:
 except ImportError:
     result['pb9layout'] = 'unknown'
 try:
-    from pb9_versions import stored_selection
+    if (Path(PBGDIR) / 'backend/pb9/pb9_versions.py').is_file():
+        from backend.pb9.pb9_versions import stored_selection
+    else:
+        from pb9_versions import stored_selection
     pb9_preference = Path(PBGDIR) / 'data/state/pb9-target.json'
     if pb9_preference.exists() or pb9_preference.is_symlink():
         result['pb9_target'] = stored_selection(Path(PBGDIR), '0' * 40)
@@ -4081,7 +4098,10 @@ elif result['pb9installed'] and result['pb9layout'] == 'unknown':
     result['pb9reason'] = 'PB9 is installed; config-layout compatibility has not been confirmed.'
 if pb9dir and pb9venv:
     try:
-        from pb_wheel_status import wheel_installed
+        if (Path(PBGDIR) / 'backend/core/pb_wheel_status.py').is_file():
+            from backend.core.pb_wheel_status import wheel_installed
+        else:
+            from pb_wheel_status import wheel_installed
         result['pb9wheel'] = wheel_installed(Path(PBGDIR), 'pb9', Path(pb9dir), Path(pb9venv))
     except (ImportError, OSError, ValueError):
         pass  # An older host has no PB9 wheel verifier; no receipt is claimed.
@@ -7039,26 +7059,14 @@ class VPSMonitor:
             if not venv_check or venv_check.exit_status != 0:
                 continue
             venv_type = (venv_check.stdout or "").strip() if venv_check else "system"
-            if venv_type == "venv_pbgui":
-                start_cmd = (
-                    f"cd {base_shell} && "
-                    f"source {venv_shell} && "
-                    f"nohup python -u starter.py -r {service_name} "
-                    f"> /dev/null 2>&1 &"
-                )
-            elif venv_type == "dotvenv":
-                start_cmd = (
-                    f"cd {base_shell} && "
-                    f"source {dotvenv_shell} && "
-                    f"nohup python -u starter.py -r {service_name} "
-                    f"> /dev/null 2>&1 &"
-                )
-            else:
-                start_cmd = (
-                    f"cd {base_shell} && "
-                    f"nohup python3 -u starter.py -r {service_name} "
-                    f"> /dev/null 2>&1 &"
-                )
+            activate = {"venv_pbgui": venv_shell, "dotvenv": dotvenv_shell}.get(venv_type)
+            interpreter = "python" if activate else "python3"
+            start_cmd = (
+                f"cd {base_shell} || exit 1; "
+                + (f"source {activate} || exit 1; " if activate else "")
+                + "starter=backend/services/starter.py; [ -f \"$starter\" ] || starter=starter.py; "
+                + f'nohup {interpreter} -u "$starter" -r {service_name} > /dev/null 2>&1 &'
+            )
             break
         if not start_cmd:
             return False

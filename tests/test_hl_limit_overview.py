@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi import HTTPException
 
-import monitor_agent
+from backend.services import monitor_agent
 from api import vps, vps_manager
 
 

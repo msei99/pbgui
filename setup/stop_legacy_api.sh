@@ -20,7 +20,7 @@ if [[ -z "$pbgui_dir" || "$pbgui_dir" != /* ]]; then
   exit 2
 fi
 pbgui_dir="$(realpath -- "$pbgui_dir")"
-api_script="$pbgui_dir/PBApiServer.py"
+api_script="$pbgui_dir/backend/services/PBApiServer.py"
 pidfile="$pbgui_dir/data/pid/api_server.pid"
 
 declare -a legacy_pids=()
@@ -40,7 +40,7 @@ for proc_dir in /proc/[0-9]*; do
     process_cwd="$(readlink -f -- "$proc_dir/cwd" 2>/dev/null || true)"
     resolved_script="$(readlink -f -- "$process_cwd/$script_arg" 2>/dev/null || true)"
   fi
-  if [[ "$resolved_script" == "$api_script" ]]; then
+  if [[ "$resolved_script" == "$api_script" || "$resolved_script" == "$pbgui_dir/PBApiServer.py" ]]; then
     legacy_pids+=("$pid")
   fi
 done

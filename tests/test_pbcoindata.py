@@ -48,7 +48,7 @@ import threading
 import pytest
 
 from backend.credentials.credential_store import CredentialStore
-import pbgui_purefunc
+from backend.core import pbgui_purefunc
 from backend.core.ini_watcher import IniWatcher
 
 # Ensure project root is on path
@@ -57,7 +57,7 @@ if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
 # Import CoinData from the real module using importlib to avoid mock module interference
-pbcoindata_path = ROOT_DIR / "PBCoinData.py"
+pbcoindata_path = ROOT_DIR / "backend/services/PBCoinData.py"
 spec = importlib.util.spec_from_file_location("PBCoinData_real", pbcoindata_path)
 PBCoinData_mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(PBCoinData_mod)
@@ -215,7 +215,7 @@ def test_legacy_cleanup_does_not_create_missing_ini(tmp_path, monkeypatch):
 @pytest.fixture
 def tmp_workdir(tmp_path, monkeypatch):
     """Set up a temporary working directory with minimal pbgui.ini."""
-    import pbgui_purefunc
+    from backend.core import pbgui_purefunc
 
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(pbgui_purefunc, "pbgui_ini_path", lambda: tmp_path / "pbgui.ini")
@@ -891,7 +891,7 @@ class TestConfig:
 
     def test_save_config_preserves_concurrent_unrelated_key(self, coindata, tmp_workdir):
         """save_config serializes with an unrelated shared INI transaction."""
-        import pbgui_purefunc
+        from backend.core import pbgui_purefunc
         import threading
 
         barrier = threading.Barrier(2)
@@ -1227,7 +1227,7 @@ class TestMappingQueryFunctions:
     def test_hip3_editor_status_preserves_mapping_identity(self, coindata, tmp_workdir, monkeypatch, dex, ticker, style):
         """Picker entries and subsequent status checks share the real active mapping identity."""
         import api.editor_market_data as editor
-        import PBCoinData
+        from backend.services import PBCoinData
 
         canonical = f"{dex.upper()}-{ticker}"
         coindata.save_exchange_mapping("hyperliquid", [{
@@ -1247,7 +1247,7 @@ class TestMappingQueryFunctions:
     def test_hip3_editor_status_rejects_unconfirmed_aliases_and_keeps_standard_coins(self, coindata, tmp_workdir, monkeypatch):
         """DEX collisions and missing/conflicting context cannot authorize a different ticker."""
         import api.editor_market_data as editor
-        import PBCoinData
+        from backend.services import PBCoinData
 
         def hip3(prefix, ticker, **extra):
             """Build one synthetic active row with a numeric exchange market ID."""
@@ -1283,7 +1283,7 @@ class TestMappingQueryFunctions:
     def test_hip3_editor_symbols_use_real_active_filter(self, coindata, tmp_workdir, monkeypatch):
         """The actual editor provider includes all active DEXes and excludes invalid markets."""
         import api.editor_market_data as editor
-        import PBCoinData
+        from backend.services import PBCoinData
 
         rows = [{"coin": f"{dex.upper()}-FOOUSD", "symbol": str(i), "quote": "USDC", "swap": True,
                  "linear": True, "active": True, "open_interest": 100, "is_hip3": True, "dex": dex}

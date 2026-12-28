@@ -1,4 +1,4 @@
-from pbgui_purefunc import load_ini_snapshot, save_ini_section
+from backend.core.pbgui_purefunc import load_ini_snapshot, save_ini_section
 
 class MonitorConfig():
     def __init__(self):

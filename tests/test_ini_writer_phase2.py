@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 import threading
 
-import pbgui_purefunc
+from backend.core import pbgui_purefunc
 
 
 def _isolate_ini(monkeypatch, path: Path) -> None:

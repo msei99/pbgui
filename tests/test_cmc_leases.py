@@ -12,7 +12,7 @@ import pytest
 
 from backend.market import cmc_leases
 from backend.cluster.cluster_credentials import ensure_node_key_material
-from cluster_sync_command import ClusterSyncCommandError, run_command
+from backend.cluster.cluster_sync_command import ClusterSyncCommandError, run_command
 from backend.market.cmc_leases import CmcLeaseAuthority, CmcLeaseError, CmcLeaseProvider, ClusterMailbox
 from backend.market.cmc_pool import CmcPoolClient
 from backend.credentials.credential_store import CredentialStore

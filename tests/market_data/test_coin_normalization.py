@@ -37,7 +37,7 @@ and data storage.
 import pytest
 from unittest.mock import patch
 
-from pbgui_purefunc import coin_from_symbol_code
+from backend.core.pbgui_purefunc import coin_from_symbol_code
 from backend.market.hyperliquid_aws import _normalize_archive_coin
 from backend.market import market_data as market_data_mod
 

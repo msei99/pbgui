@@ -50,7 +50,7 @@ from backend.market.market_data import (
     normalize_market_data_coin_dir,
 )
 from backend.market.market_data_sources import SOURCE_CODE_API, update_source_index_for_day
-from PBCoinData import get_symbol_for_coin as _get_binance_symbol
+from backend.services.PBCoinData import get_symbol_for_coin as _get_binance_symbol
 
 # ---------------------------------------------------------------------------
 # Constants

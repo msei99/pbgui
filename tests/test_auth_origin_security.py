@@ -408,7 +408,7 @@ def test_login_then_password_rotation_accepts_valid_bearer_without_origin(securi
         })
         assert response.status_code == 200
         assert "HttpOnly" in response.headers["set-cookie"]
-    from pbgui_auth_store import verify_password
+    from backend.credentials.pbgui_auth_store import verify_password
     written = auth._write_auth_secrets_toml.call_args.args[0]
     assert written["auth_mode"] == "password" and "password" not in written
     assert verify_password(written["password_hash"], "replacement")
@@ -489,7 +489,7 @@ def test_cross_origin_logout_cannot_close_an_active_browser_socket(security_app)
 def test_server_installs_guard_outside_cors_and_all_browser_sockets_use_auth():
     """Check real server wiring without importing modules that inspect production INI/runtime state."""
     root = Path(__file__).resolve().parents[1]
-    source = (root / "PBApiServer.py").read_text(encoding="utf-8")
+    source = (root / "backend/services/PBApiServer.py").read_text(encoding="utf-8")
     tree = ast.parse(source)
     registrations = [
         node.value.args[0].id for node in tree.body
@@ -504,7 +504,7 @@ def test_server_installs_guard_outside_cors_and_all_browser_sockets_use_auth():
                               and node.name == "redirect_unauthenticated_page")
     assert guard.lineno > logging_middleware.end_lineno
     sockets = []
-    for path in [root / "PBApiServer.py", *(root / "api").glob("*.py")]:
+    for path in [root / "backend/services/PBApiServer.py", *(root / "api").glob("*.py")]:
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             if isinstance(node, ast.AsyncFunctionDef) and any(
                 isinstance(decorator, ast.Call) and isinstance(decorator.func, ast.Attribute)

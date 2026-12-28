@@ -8,7 +8,7 @@
     pbgui_python: "{{ install_dir }}/venv_pbgui/bin/python"
     pb7dir: "{{ install_dir }}/pb7"
     pb7venv: "{{ install_dir }}/venv_pb7"
-    pb7_ref: "{{ lookup('file', playbook_dir + '/../pb7_ref.txt') | trim }}"
+    pb7_ref: "{{ lookup('file', playbook_dir + '/../setup/pb7_ref.txt') | trim }}"
     pb7_install_profile: live
     pb7_install_min_free_bytes: "{{ pb7_min_free_bytes | default(536870912) | int }}"
 
@@ -80,7 +80,7 @@
       command:
         argv:
           - "{{ pbgui_python }}"
-          - "{{ pbgdir }}/pb7_guard.py"
+          - "{{ pbgdir }}/backend/pb7/pb7_guard.py"
           - --repo
           - "{{ pb7dir }}"
           - --ref
@@ -108,7 +108,7 @@
       command:
         argv:
           - "{{ pbgui_python }}"
-          - "{{ pbgdir }}/pb7_guard.py"
+          - "{{ pbgdir }}/backend/pb7/pb7_guard.py"
           - --repo
           - "{{ pb7dir }}"
           - --ref
@@ -125,7 +125,7 @@
       command:
         argv:
           - "{{ pbgui_python }}"
-          - "{{ pbgdir }}/pb7_guard.py"
+          - "{{ pbgdir }}/backend/pb7/pb7_guard.py"
           - --repo
           - "{{ pb7dir }}"
           - --ref

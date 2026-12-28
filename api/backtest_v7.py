@@ -101,7 +101,7 @@ from backend.backtest.backtest_result_index import invalidate_result as invalida
 from backend.core.logging_helpers import human_log as _log
 from backend.optimize.pareto_preset_generator import OPTIMIZE_PRESET_DIRECTIONS, build_optimize_preset
 from backend.pb7.pb7_config import load_pb7_config, prepare_pb7_config_dict, save_pb7_config
-from pbgui_purefunc import PBGDIR, load_ini, load_ini_section, load_ini_snapshot, save_ini, save_ini_section, pb7dir, pb7venv
+from backend.core.pbgui_purefunc import PBGDIR, load_ini, load_ini_section, load_ini_snapshot, save_ini, save_ini_section, pb7dir, pb7venv
 from backend.core.ini_settings import apply_metadata
 from backend.core.file_lock import advisory_file_lock
 from backend.core.secure_files import atomic_write_private_text
@@ -2997,7 +2997,7 @@ def main_page(
 
     html = render_page_urls(request, html, "/api/backtest-v7")
 
-    from pbgui_purefunc import PBGUI_VERSION, PBGUI_SERIAL
+    from backend.core.pbgui_purefunc import PBGUI_VERSION, PBGUI_SERIAL
     html = html.replace('"%%VERSION%%"', script_json(PBGUI_VERSION))
     html = html.replace("%%VERSION%%", PBGUI_VERSION)
     html = html.replace('"%%SERIAL%%"', script_json(PBGUI_SERIAL))

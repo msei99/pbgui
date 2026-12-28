@@ -21,7 +21,7 @@ def release_commit(product: str) -> str:
     """Read a bounded public source pin without following links or guessing a branch."""
     if product not in {'pb8', 'pb9'}:
         raise ValueError('Unsupported Passivbot release product')
-    path = Path(__file__).resolve().parents[2] / (product + '_ref.txt')
+    path = Path(__file__).resolve().parents[2] / 'setup' / (product + '_ref.txt')
     if path.is_symlink() or path.stat().st_size > 128:
         raise ValueError('Invalid Passivbot release pin file')
     with path.open(encoding='ascii') as handle:

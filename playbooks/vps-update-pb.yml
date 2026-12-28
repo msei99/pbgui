@@ -15,7 +15,7 @@
     # ansible_become_password: "{{ user_pw }}"
     # user_pw: "{{ user_pw }}"
     install_dir: "{{ install_dir | default(ansible_facts['env']['HOME'] + '/software') }}"
-    pb7_ref: "{{ lookup('file', playbook_dir + '/../pb7_ref.txt') | trim }}"
+    pb7_ref: "{{ lookup('file', playbook_dir + '/../setup/pb7_ref.txt') | trim }}"
     pbgdir: "{{ install_dir }}/pbgui"
     pbgui_python: "{{ install_dir }}/venv_pbgui/bin/python"
     pb7dir: "{{ install_dir }}/pb7"
@@ -43,14 +43,27 @@
         update_refspec: "+refs/heads/{{ current_pbgui_branch.stdout }}:refs/remotes/origin/{{ current_pbgui_branch.stdout }}"
 
     - name: Reconcile pbgui requirements
-      pip:
-        virtualenv: "{{ install_dir }}/venv_pbgui"
-        requirements: "{{ install_dir }}/pbgui/{{ 'requirements.txt' if (pbgui_role | default('') | string | lower) == 'master' else 'requirements_vps.txt' }}"
-        extra_args: --no-cache-dir --upgrade pip
+      command:
+        argv:
+          - "{{ install_dir }}/venv_pbgui/bin/python"
+          - -I
+          - "{{ install_dir }}/pbgui/setup/update.py"
+          - requirements
+          - "{{ 'master' if (pbgui_role | default('') | string | lower) == 'master' else 'slave' }}"
       environment:
         PIP_NO_CACHE_DIR: "1"
         PIP_DISABLE_PIP_VERSION_CHECK: "1"
       register: pbgui_requirements
+      changed_when: "'Successfully installed' in ((pbgui_requirements.stdout | default('')) + (pbgui_requirements.stderr | default('')))"
+
+    - name: Run pending PBGui migrations before scheduling restarts
+      command:
+        argv:
+          - "{{ install_dir }}/venv_pbgui/bin/python"
+          - -I
+          - "{{ install_dir }}/pbgui/setup/update.py"
+          - migrate
+      changed_when: false
 
     - name: Normalize PBGui runtime role to master or slave
       ini_file:
@@ -78,7 +91,10 @@
 
     - name: Reconcile PBGui systemd user services
       command:
-        argv: "{{ ['/bin/bash', install_dir + '/pbgui/setup/setup_systemd.sh', '--user', user, '--pbgui-dir', install_dir + '/pbgui', '--python', install_dir + '/venv_pbgui/bin/python', '--no-disable-pbdata', '--enable', pbgui_enabled_services | join(',')] + (['--no-start'] if (pbgui_role | default('') | string | lower) == 'master' else []) + ([] if pbgui_credential_capability_known else ['--no-disable-excluded']) }}"
+        argv: "{{ ['python3', '-I', install_dir + '/pbgui/setup/update.py', 'systemd', '--user', user, '--pbgui-dir', install_dir + '/pbgui', '--python', install_dir + '/venv_pbgui/bin/python', '--no-disable-pbdata', '--enable', pbgui_enabled_services | join(',')] + (['--no-start'] if (pbgui_role | default('') | string | lower) == 'master' else []) + ([] if pbgui_credential_capability_known else ['--no-disable-excluded']) }}"
+      environment:
+        PBGUI_MIGRATE_BRANCH: "1"
+      notify: restart pbgui
       register: systemd_reconcile_result
       changed_when: "'changed=true' in (systemd_reconcile_result.stdout | default(''))"
 
@@ -96,7 +112,8 @@
       when: (pbgui_role | default('') | string | lower) == 'master'
 
     - name: Recover and verify master monitor-agent without touching PBApiServer
-      script: ../setup/vps_service_control.sh start PBMonitorAgent
+      command: >-
+        python3 -I "{{ install_dir }}/pbgui/setup/update.py" service start PBMonitorAgent
       environment:
         PBGUI_DIR: "{{ install_dir }}/pbgui"
         PBGUI_PYTHON: "{{ install_dir }}/venv_pbgui/bin/python"
@@ -115,7 +132,9 @@
       command:
         argv:
           - "{{ install_dir }}/venv_pbgui/bin/python"
-          - "{{ install_dir }}/pbgui/pb7_guard.py"
+          - -I
+          - "{{ install_dir }}/pbgui/setup/update.py"
+          - pb7-guard
           - --repo
           - "{{ install_dir }}/pb7"
           - --ref
@@ -135,7 +154,8 @@
         pb7_update_required: "{{ not (pb7_wheel_match.runtime_current | bool) }}"
 
     - name: Stop PBRun before changing PB7 checkout
-      script: ../setup/vps_service_control.sh stop PBRun
+      command: >-
+        python3 -I "{{ install_dir }}/pbgui/setup/update.py" service stop PBRun
       environment:
         PBGUI_DIR: "{{ install_dir }}/pbgui"
         PBGUI_PYTHON: "{{ install_dir }}/venv_pbgui/bin/python"
@@ -148,7 +168,9 @@
       command:
         argv:
           - "{{ install_dir }}/venv_pbgui/bin/python"
-          - "{{ install_dir }}/pbgui/pb7_guard.py"
+          - -I
+          - "{{ install_dir }}/pbgui/setup/update.py"
+          - pb7-guard
           - --repo
           - "{{ install_dir }}/pb7"
           - --ref
@@ -165,7 +187,9 @@
       command:
         argv:
           - "{{ install_dir }}/venv_pbgui/bin/python"
-          - "{{ install_dir }}/pbgui/pb7_guard.py"
+          - -I
+          - "{{ install_dir }}/pbgui/setup/update.py"
+          - pb7-guard
           - --repo
           - "{{ install_dir }}/pb7"
           - --ref
@@ -188,7 +212,8 @@
 
   handlers:
     - name: Recover PBRun after PB7 update
-      script: ../setup/vps_service_control.sh start PBRun
+      command: >-
+        python3 -I "{{ install_dir }}/pbgui/setup/update.py" service start PBRun
       environment:
         PBGUI_DIR: "{{ pbgdir }}"
         PBGUI_PYTHON: "{{ pbgui_python }}"
@@ -204,7 +229,9 @@
       command:
         argv:
           - "{{ install_dir }}/venv_pbgui/bin/python"
-          - "{{ install_dir }}/pbgui/cluster_ssh_setup.py"
+          - -I
+          - "{{ install_dir }}/pbgui/setup/update.py"
+          - cluster
           - ensure-local
           - --pbgdir
           - "{{ install_dir }}/pbgui"
@@ -216,7 +243,9 @@
       command:
         argv:
           - "{{ install_dir }}/venv_pbgui/bin/python"
-          - "{{ install_dir }}/pbgui/cluster_ssh_setup.py"
+          - -I
+          - "{{ install_dir }}/pbgui/setup/update.py"
+          - cluster
           - install-authorized-key
           - --pbgdir
           - "{{ install_dir }}/pbgui"
@@ -231,13 +260,14 @@
 
     - name: Sync PBGui systemd user services
       command:
-        argv: "{{ ['/bin/bash', install_dir + '/pbgui/setup/setup_systemd.sh', '--user', user, '--pbgui-dir', install_dir + '/pbgui', '--python', install_dir + '/venv_pbgui/bin/python', '--no-disable-pbdata', '--enable', pbgui_enabled_services | join(','), '--no-start'] + ([] if pbgui_credential_capability_known else ['--no-disable-excluded']) }}"
+        argv: "{{ ['python3', '-I', install_dir + '/pbgui/setup/update.py', 'systemd', '--user', user, '--pbgui-dir', install_dir + '/pbgui', '--python', install_dir + '/venv_pbgui/bin/python', '--no-disable-pbdata', '--enable', pbgui_enabled_services | join(','), '--no-start'] + ([] if pbgui_credential_capability_known else ['--no-disable-excluded']) }}"
       register: systemd_setup_result
       changed_when: "'changed=true' in (systemd_setup_result.stdout | default(''))"
       listen: "restart pbgui"
 
     - name: Restart PBCluster, PBData, PBCoinData and PBMonitorAgent
-      script: ../setup/vps_service_control.sh restart PBCluster PBData PBCoinData PBMonitorAgent
+      command: >-
+        python3 -I "{{ install_dir }}/pbgui/setup/update.py" service restart PBCluster PBData PBCoinData PBMonitorAgent
       environment:
         PBGUI_DIR: "{{ install_dir }}/pbgui"
         PBGUI_PYTHON: "{{ install_dir }}/venv_pbgui/bin/python"
@@ -251,7 +281,8 @@
       listen: "restart pbgui"
 
     - name: Restart PBRun after PBGui-only update
-      script: ../setup/vps_service_control.sh restart PBRun
+      command: >-
+        python3 -I "{{ install_dir }}/pbgui/setup/update.py" service restart PBRun
       environment:
         PBGUI_DIR: "{{ install_dir }}/pbgui"
         PBGUI_PYTHON: "{{ install_dir }}/venv_pbgui/bin/python"
@@ -275,12 +306,12 @@
           sleep 1
           cd "$PBGUI_DIR"
           systemctl --user stop pbgui-api.service >/dev/null 2>&1 || true
-          /bin/bash "$PBGUI_DIR/setup/stop_legacy_api.sh" --pbgui-dir "$PBGUI_DIR"
+          "$PBGUI_PYTHON" -I "$PBGUI_DIR/setup/update.py" stop-api --pbgui-dir "$PBGUI_DIR"
           systemctl --user enable pbgui-vps-monitor.service
           systemctl --user restart pbgui-vps-monitor.service
           monitor_ready=0
           for _ in $(seq 1 30); do
-            if "$PBGUI_PYTHON" -c "from master.vps_monitor_client import VPSMonitorRPCClient; VPSMonitorRPCClient(timeout=1).call(\"hello\")"; then
+            if "$PBGUI_PYTHON" -I "$PBGUI_DIR/setup/update.py" monitor-ready; then
               monitor_ready=1
               break
             fi
@@ -332,3 +363,10 @@
         path: "{{ pb7_wheel_remote_stage.path }}"
         state: absent
       when: pb7_wheel_remote_stage is defined and pb7_wheel_remote_stage.path is defined
+
+  post_tasks:
+    - name: Confirm successful PBGui update after restart handlers
+      command:
+        argv: [python3, -I, "{{ install_dir }}/pbgui/setup/update.py", finish, "{{ pbgui_repo.stdout }}"]
+      changed_when: false
+      when: pbgui_repo.changed | default(false)

@@ -51,8 +51,8 @@ from master.cluster_state import (
 )
 from master.cluster_sync_worker import push_v7_activation
 from backend.pb7.pb7_config import load_pb7_config, prepare_pb7_config_dict, save_pb7_config, strip_pbgui_param_status
-import pbgui_purefunc
-from pbgui_purefunc import PBGDIR
+from backend.core import pbgui_purefunc
+from backend.core.pbgui_purefunc import PBGDIR
 
 SERVICE = "V7Instances"
 LEGACY_V7_API_SSH_SYNC_DISABLED = True
@@ -2473,8 +2473,8 @@ def get_main_page(
     html = html.replace("%%RUN_LABEL%%", "PBv7")
     html = html.replace('"%%MASTER_NAME%%"', script_json(_get_master_hostname()))
 
-    from pbgui_purefunc import PBGUI_VERSION
-    from pbgui_purefunc import PBGUI_SERIAL
+    from backend.core.pbgui_purefunc import PBGUI_VERSION
+    from backend.core.pbgui_purefunc import PBGUI_SERIAL
     html = html.replace('"%%VERSION%%"', script_json(PBGUI_VERSION))
     html = html.replace("%%VERSION%%", PBGUI_VERSION)
     html = html.replace('"%%SERIAL%%"', script_json(PBGUI_SERIAL))
@@ -2511,8 +2511,8 @@ def get_edit_page(
     html = html.replace("%%RUN_LABEL%%", "PBv7")
     html = html.replace('"%%MASTER_NAME%%"', script_json(_get_master_hostname()))
 
-    from pbgui_purefunc import PBGUI_VERSION
-    from pbgui_purefunc import PBGUI_SERIAL
+    from backend.core.pbgui_purefunc import PBGUI_VERSION
+    from backend.core.pbgui_purefunc import PBGUI_SERIAL
     html = html.replace('"%%VERSION%%"', script_json(PBGUI_VERSION))
     html = html.replace("%%VERSION%%", PBGUI_VERSION)
     html = html.replace('"%%SERIAL%%"', script_json(PBGUI_SERIAL))

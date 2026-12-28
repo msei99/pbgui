@@ -10,7 +10,7 @@ import pandas as pd
 from api import backtest_price
 from api import market_data as api_market_data
 from backend.market import market_data
-import PBCoinData
+from backend.services import PBCoinData
 
 
 def test_price_payload_resolves_normalized_coin_to_storage_directory(tmp_path, monkeypatch) -> None:
@@ -50,6 +50,6 @@ def test_storage_coin_resolution_uses_exchange_symbol_mapping(tmp_path, monkeypa
     exchange_root = tmp_path / "binanceusdm"
     (exchange_root / "1m" / "1000PEPE_USDT:USDT").mkdir(parents=True)
     monkeypatch.setattr(market_data, "get_exchange_raw_root_dir", lambda _exchange: exchange_root)
-    monkeypatch.setattr(sys.modules["PBCoinData"], "get_symbol_for_coin", lambda _coin, _exchange: "1000PEPEUSDT")
+    monkeypatch.setattr(sys.modules["backend.services.PBCoinData"], "get_symbol_for_coin", lambda _coin, _exchange: "1000PEPEUSDT")
 
     assert backtest_price._storage_coin_dir("binanceusdm", "PEPE") == "1000PEPE_USDT:USDT"

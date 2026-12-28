@@ -309,7 +309,7 @@ class VPSStore:
 
     def load_ui_settings(self):
         """Load UI settings from pbgui.ini."""
-        from pbgui_purefunc import load_ini
+        from backend.core.pbgui_purefunc import load_ini
         for key in ("compact",):
             val = load_ini("vps_monitor_ui", key)
             if val:

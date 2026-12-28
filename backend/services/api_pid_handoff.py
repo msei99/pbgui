@@ -230,7 +230,7 @@ def spawn_api_replacement(
     """Spawn a direct API replacement without altering current PID ownership."""
     pbgui_dir = Path(pbgui_dir)
     pid_file = pbgui_dir / "data" / "pid" / "api_server.pid"
-    api_script = pbgui_dir / "PBApiServer.py"
+    api_script = pbgui_dir / "backend/services/PBApiServer.py"
     old_identity = snapshot_api_owner(pid_file, api_script, expected_old_pid)
     token = secrets.token_urlsafe(32)
     read_fd, write_fd = os.pipe()

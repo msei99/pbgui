@@ -26,7 +26,7 @@ from fastapi.responses import HTMLResponse
 
 from api.auth import SessionToken, authenticate_websocket, require_auth
 from backend.services.MonitorConfig import MonitorConfig
-from pbgui_purefunc import load_ini, save_ini
+from backend.core.pbgui_purefunc import load_ini, save_ini
 from backend.core.logging_helpers import human_log as _log
 from master.async_monitor import VPSMonitor
 from master.async_logs import (
@@ -581,8 +581,8 @@ def get_main_page(
 
     html = render_page_urls(request, html, "/api/vps")
 
-    from pbgui_purefunc import PBGUI_VERSION
-    from pbgui_purefunc import PBGUI_SERIAL
+    from backend.core.pbgui_purefunc import PBGUI_VERSION
+    from backend.core.pbgui_purefunc import PBGUI_SERIAL
     html = html.replace('"%%VERSION%%"', script_json(PBGUI_VERSION))
     html = html.replace("%%VERSION%%", PBGUI_VERSION)
     html = html.replace('"%%SERIAL%%"', script_json(PBGUI_SERIAL))
@@ -970,7 +970,7 @@ async def _local_kill_instance(name: str, pb_version: str) -> dict:
     try:
         from pathlib import Path
 
-        from PBRun import PBRun, RunV7, RunV8, RunV9
+        from backend.services.PBRun import PBRun, RunV7, RunV8, RunV9
         name = str(name or "").strip()
         if (not name or len(name) > 255 or name in {".", ".."}
                 or "/" in name or "\\" in name or "\x00" in name

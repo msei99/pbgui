@@ -12,9 +12,9 @@ from fastapi import HTTPException
 from starlette.requests import Request
 from starlette.responses import Response
 
-import PBApiServer
+from backend.services import PBApiServer
 import api.auth as auth
-import pbgui_purefunc
+from backend.core import pbgui_purefunc
 
 
 def _ready_pb8(tmp_path: Path, *, stamped: bool = True) -> tuple[Path, Path]:

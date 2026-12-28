@@ -21,7 +21,7 @@ import pytest
 # ---------------------------------------------------------------------------
 # PB7 path setup - add pb7/src to sys.path so we can import load_markets
 # ---------------------------------------------------------------------------
-# PBGui imports - insert project root at front to bypass tests/PBCoinData.py mock
+# PBGui imports - insert project root at front to bypass tests/backend/services/PBCoinData.py mock
 PBGUI_ROOT = Path(__file__).resolve().parents[2]
 PB7_ROOT = Path(os.environ.get("PB7_ROOT", PBGUI_ROOT.parent / "pb7")).expanduser().resolve()
 PB7_SRC = PB7_ROOT / "src"
@@ -34,7 +34,7 @@ pytestmark = pytest.mark.external_pb7
 _saved_modules = {k: v for k, v in sys.modules.items() if "PBCoinData" in k}
 for k in _saved_modules:
     del sys.modules[k]
-import PBCoinData as _real_pbcoindata
+from backend.services import PBCoinData as _real_pbcoindata
 compute_coin_name = _real_pbcoindata.compute_coin_name
 remove_powers_of_ten = _real_pbcoindata.remove_powers_of_ten
 # Restore any previously loaded mocks

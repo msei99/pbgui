@@ -22,7 +22,7 @@
     pb7_install_profile: full
     target_branch: "{{ pb7_branch }}"
     source_branch: "{{ pb7_source_branch | default(pb7_branch) }}"
-    pb7_ref: "{{ lookup('file', playbook_dir + '/../pb7_ref.txt') | trim }}"
+    pb7_ref: "{{ lookup('file', playbook_dir + '/../setup/pb7_ref.txt') | trim }}"
     use_pinned_ref: "{{ pb7_use_pin | default(false) | bool }}"
     target_commit: "{{ pb7_ref if use_pinned_ref else (pb7_commit | default('')) }}"
     remote_name: "{{ pb7_remote_name | default('origin') }}"
@@ -100,7 +100,7 @@
       command:
         argv:
           - python3
-          - "{{ pbgdir }}/pb7_guard.py"
+          - "{{ pbgdir }}/backend/pb7/pb7_guard.py"
           - --repo
           - "{{ pb7dir }}"
           - --ref
@@ -120,7 +120,7 @@
       command:
         argv:
           - "{{ pbgui_python | default(ansible_playbook_python) }}"
-          - "{{ pbgdir }}/starter.py"
+          - "{{ pbgdir }}/backend/services/starter.py"
           - --stop
           - PBRun
       changed_when: true
@@ -130,7 +130,7 @@
       command:
         argv:
           - python3
-          - "{{ pbgdir }}/pb7_guard.py"
+          - "{{ pbgdir }}/backend/pb7/pb7_guard.py"
           - --repo
           - "{{ pb7dir }}"
           - --ref
@@ -169,7 +169,7 @@
   handlers:
     - name: Recover PBRun after PB7 branch switch
       command:
-        argv: ["{{ pbgui_python }}", "{{ pbgdir }}/starter.py", -s, PBRun]
+        argv: ["{{ pbgui_python }}", "{{ pbgdir }}/backend/services/starter.py", -s, PBRun]
       args:
         chdir: "{{ pbgdir }}"
 

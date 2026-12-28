@@ -11,11 +11,11 @@ import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
-import pbgui_purefunc
+from backend.core import pbgui_purefunc
 from backend.core import sqlite_backup
 from api import dashboard, dashboards
 from backend.database.database_lock import DatabaseBusyError, acquire_database_lock
-from master_update_lock import MasterUpdateBusyError, acquire_master_update_lock
+from backend.core.master_update_lock import MasterUpdateBusyError, acquire_master_update_lock
 
 
 @pytest.fixture(autouse=True)

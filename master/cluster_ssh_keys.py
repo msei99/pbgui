@@ -19,8 +19,9 @@ from pathlib import Path
 from typing import Any
 
 from backend.core.file_lock import advisory_file_lock
+from backend.core.secure_files import atomic_write_private_bytes, read_regular_file_nofollow
 from master.cluster_state import default_cluster_root, ensure_local_identity, read_local_identity
-from pbgui_purefunc import PBGDIR, load_ini_snapshot
+from backend.core.pbgui_purefunc import PBGDIR, load_ini_snapshot
 
 KEY_DIR_NAME = "ssh"
 KEY_BASENAME = "pbgui_cluster_ed25519"
@@ -182,7 +183,45 @@ def forced_command(pbgdir: str, source_node_id: str) -> str:
     """Return the forced command installed in authorized_keys."""
 
     source_node = _validate_source_node_id(source_node_id)
-    return f"{shlex.quote(str(Path(pbgdir).resolve() / 'cluster_sync_forced_command.sh'))} {source_node}"
+    return f"{shlex.quote(str(Path(pbgdir).resolve() / 'backend/cluster/cluster_sync_forced_command.sh'))} {source_node}"
+
+
+def migrate_cluster_commands(pbgdir: Path, authorized_keys: Path) -> bool:
+    """Move only exact, PBGui-generated peer commands belonging to this checkout."""
+    if not authorized_keys.is_file() or authorized_keys.is_symlink() or authorized_keys.parent.is_symlink():
+        return False
+    old = shlex.quote(str(pbgdir.resolve() / "cluster_sync_forced_command.sh"))
+    marker = KEY_COMMENT_PREFIX.encode("ascii")
+    with advisory_file_lock(authorized_keys):
+        def read_keys() -> bytes:
+            """Reject links and unexpected file types without logging key contents."""
+            return read_regular_file_nofollow(authorized_keys, authorized_keys.parent, require_single_link=True)
+
+        original = read_keys()
+        lines = original.splitlines(keepends=True)
+        for index, line in enumerate(lines):
+            if marker not in line or b"/cluster_sync_forced_command.sh" not in line:
+                continue
+            body = line.rstrip(b"\r\n")
+            fields = body.rsplit(b" ", 3)
+            if len(fields) != 4 or not fields[-1].startswith(marker):
+                continue
+            try:
+                node = _validate_source_node_id(fields[-1][len(marker):].decode("ascii"))
+                key = b" ".join(fields[1:3]).decode("ascii")
+                current = build_authorized_key_line(pbgdir, node, key)
+            except (UnicodeError, ClusterSSHKeyError):
+                continue
+            previous = current.replace(forced_command(str(pbgdir), node), f"{old} {node}", 1)
+            if previous.encode() == body:
+                lines[index] = current.encode() + line[len(body):]
+        updated = b"".join(lines)
+        if updated == original:
+            return False
+        if read_keys() != original:
+            raise ClusterSSHKeyError("Cluster SSH configuration changed during migration")
+        atomic_write_private_bytes(authorized_keys, updated)
+        return True
 
 
 def public_key_fingerprint(public_key: str) -> str:

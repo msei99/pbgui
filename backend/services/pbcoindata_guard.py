@@ -296,14 +296,14 @@ def foreign_publication(root, pid, *, details=None):
             raise ValueError("Referenced process namespace is unconfirmed")
     root = Path(root).resolve()
     cwd = Path(details["cwd"]).resolve()
-    script = (root / "PBCoinData.py").resolve()
+    script = (root / "backend/services/PBCoinData.py").resolve()
     try:
         script_info = script.stat()
     except FileNotFoundError:
         script_info = None
     for arg in argv:
         candidate = (Path(arg) if Path(arg).is_absolute() else cwd / arg).resolve()
-        if candidate == script:
+        if candidate in {script, root / "PBCoinData.py"}:
             return False
         if script_info is not None:
             try:

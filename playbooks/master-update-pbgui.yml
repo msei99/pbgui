@@ -37,25 +37,31 @@
       command:
         argv:
           - "{{ pbgui_python | default(ansible_playbook_python) }}"
-          - -m
-          - pip
-          - install
-          - --upgrade
-          - pip
-          - -r
-          - "{{ pbgdir }}/requirements.txt"
+          - -I
+          - "{{ pbgdir }}/setup/update.py"
+          - requirements
+          - master
       when: pbgdir != ""
       register: pbgui_requirements
       changed_when: "'Successfully installed' in ((pbgui_requirements.stdout | default('')) + (pbgui_requirements.stderr | default('')))"
+
+    - name: Run pending PBGui migrations before scheduling restarts
+      command:
+        argv:
+          - "{{ pbgui_python | default(ansible_playbook_python) }}"
+          - -I
+          - "{{ pbgdir }}/setup/update.py"
+          - migrate
+      changed_when: false
+      when: pbgdir != ""
 
     - name: Migrate missing legacy master role
       command:
         argv:
           - "{{ pbgui_python | default(ansible_playbook_python) }}"
-          - -c
-          - "from pbgui_purefunc import load_ini, save_ini; role=load_ini('main', 'role').strip(); changed=not role; save_ini('main', 'role', 'master') if changed else None; print('changed=' + str(changed).lower())"
-      args:
-        chdir: "{{ pbgdir }}"
+          - -I
+          - "{{ pbgdir }}/setup/update.py"
+          - master-role
       when: pbgdir != ""
       register: legacy_master_role
       changed_when: "'changed=true' in (legacy_master_role.stdout | default(''))"
@@ -69,8 +75,10 @@
     - name: Reconcile PBGui systemd user services
       command:
         argv:
-          - /bin/bash
-          - "{{ pbgdir }}/setup/setup_systemd.sh"
+          - python3
+          - -I
+          - "{{ pbgdir }}/setup/update.py"
+          - systemd
           - --pbgui-dir
           - "{{ pbgdir }}"
           - --python
@@ -120,7 +128,8 @@
       failed_when: false
 
     - name: Recover and verify monitor-agent without touching PBApiServer
-      script: ../setup/vps_service_control.sh start PBMonitorAgent
+      command: >-
+        python3 -I "{{ pbgdir }}/setup/update.py" service start PBMonitorAgent
       environment:
         PBGUI_DIR: "{{ pbgdir }}"
         PBGUI_PYTHON: "{{ pbgui_python | default(ansible_playbook_python) }}"
@@ -137,8 +146,10 @@
     - name: Sync PBGui systemd user services
       command:
         argv:
-          - /bin/bash
-          - "{{ pbgdir }}/setup/setup_systemd.sh"
+          - python3
+          - -I
+          - "{{ pbgdir }}/setup/update.py"
+          - systemd
           - --pbgui-dir
           - "{{ pbgdir }}"
           - --python
@@ -149,7 +160,8 @@
       listen: "restart pbgui"
 
     - name: Restart PBCluster, PBRun, PBData, PBCoinData and PBMonitorAgent
-      script: ../setup/vps_service_control.sh restart PBCluster PBRun PBData PBCoinData PBMonitorAgent
+      command: >-
+        python3 -I "{{ pbgdir }}/setup/update.py" service restart PBCluster PBRun PBData PBCoinData PBMonitorAgent
       environment:
         PBGUI_DIR: "{{ pbgdir }}"
         PBGUI_PYTHON: "{{ pbgui_python | default(ansible_playbook_python) }}"
@@ -189,12 +201,12 @@
           done
           cd "$PBGUI_DIR"
           systemctl --user stop pbgui-api.service >/dev/null 2>&1 || true
-          /bin/bash "$PBGUI_DIR/setup/stop_legacy_api.sh" --pbgui-dir "$PBGUI_DIR"
+          "$PBGUI_PYTHON" -I "$PBGUI_DIR/setup/update.py" stop-api --pbgui-dir "$PBGUI_DIR"
           if [ "$PBGUI_VPS_MONITOR_WAS_ACTIVE" = "1" ]; then
             systemctl --user restart pbgui-vps-monitor.service
             monitor_ready=0
             for _ in $(seq 1 30); do
-              if "$PBGUI_PYTHON" -c "from master.vps_monitor_client import VPSMonitorRPCClient; VPSMonitorRPCClient(timeout=1).call(\"hello\")"; then
+              if "$PBGUI_PYTHON" -I "$PBGUI_DIR/setup/update.py" monitor-ready; then
                 monitor_ready=1
                 break
               fi
@@ -234,3 +246,10 @@
       changed_when: true
       listen: "restart pbgui"
       when: (api_server_before.rc | default(1)) == 0
+
+  post_tasks:
+    - name: Confirm successful PBGui update after restart handlers
+      command:
+        argv: [python3, -I, "{{ pbgdir }}/setup/update.py", finish, "{{ pbgui_repo.stdout }}"]
+      changed_when: false
+      when: pbgui_repo.changed | default(false)

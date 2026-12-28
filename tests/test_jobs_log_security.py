@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 @pytest.fixture
 def job_logs(tmp_path, monkeypatch):
     """Load the real route body and decorator without importing task workers."""
-    monkeypatch.setitem(sys.modules, "pbgui_purefunc", SimpleNamespace(PBGDIR=tmp_path))
+    monkeypatch.setitem(sys.modules, "backend.core.pbgui_purefunc", SimpleNamespace(PBGDIR=tmp_path))
     source = Path(__file__).resolve().parents[1] / "api" / "jobs.py"
     tree = ast.parse(source.read_text(encoding="utf-8"))
     body = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "get_job_log"]

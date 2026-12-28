@@ -298,7 +298,7 @@ def test_separate_multiplier_markets_and_ignored_aliases_remain_distinct(monkeyp
 
 def test_dynamic_ignore_uses_the_same_mapping_aliases(monkeypatch):
     """The dynamic filter output resolves through the same canonical mapping as config lists."""
-    import PBCoinData
+    from backend.services import PBCoinData
 
     class FakeCoinData:
         """In-memory dynamic approval source."""

@@ -55,7 +55,7 @@ from pathlib import Path
 from types import SimpleNamespace
 settings = json.loads(Path(sys.argv[2]).read_text())
 sys.path.insert(0, sys.argv[1])
-import pbgui_purefunc
+from backend.core import pbgui_purefunc
 pbgui_purefunc.PBGDIR = settings["root"]
 from backend.core import logging_helpers
 logging_helpers.LOG_ROOT = Path(settings["root"]) / "logs"

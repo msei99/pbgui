@@ -27,7 +27,7 @@ from contextlib import ExitStack, closing
 from pathlib import Path
 
 from backend.database.database_lock import DatabaseBusyError, acquire_database_lock, recovery_record
-from master_update_lock import MasterUpdateLease, acquire_master_runtime_lock
+from backend.core.master_update_lock import MasterUpdateLease, acquire_master_runtime_lock
 from backend.core.secure_files import atomic_write_private_text, ensure_private_directory, read_regular_file_nofollow
 from backend.core.sqlite_backup import backup_sqlite_database, restore_sqlite_backup, validate_sqlite_snapshot
 
@@ -165,7 +165,7 @@ class PBDataControl:
             argv = process.cmdline()
             cwd = Path(process.cwd()).resolve()
             scripts = [Path(arg) if Path(arg).is_absolute() else cwd / arg for arg in argv[1:] if arg.endswith("PBData.py")]
-            if not scripts or not any(path.resolve() == self.root / "PBData.py" for path in scripts):
+            if not scripts or not any(path.resolve() in {self.root / "backend/services/PBData.py", self.root / "PBData.py"} for path in scripts):
                 raise DatabaseBusyError("PBData PID identity does not match this installation")
             return process
         except psutil.NoSuchProcess:
@@ -223,7 +223,7 @@ class PBDataControl:
             raise DatabaseBusyError("Databases are consistent but PBData restart failed; retry recovery")
         elif marker == "legacy":
             # The existing launcher owns detached legacy daemons and validates its PID.
-            from PBData import PBData
+            from backend.services.PBData import PBData
 
             # Use the existing PID-checked launcher, not the resource-heavy constructor.
             pbdata = PBData.__new__(PBData)
@@ -631,7 +631,7 @@ def check_remote_capability() -> None:
     """Reject old checkouts and API processes started before the installed guards."""
     try:
         from backend.database.Database import DB_MAINTENANCE_PROTOCOL as database_protocol
-        from PBData import DB_MAINTENANCE_PROTOCOL as pbdata_protocol
+        from backend.services.PBData import DB_MAINTENANCE_PROTOCOL as pbdata_protocol
     except ImportError as exc:
         raise DatabaseBusyError("Update and restart remote PBGui/PBData before database maintenance; writer guards are missing") from exc
 
@@ -650,8 +650,8 @@ def check_remote_capability() -> None:
             args = process.cmdline()[1:]
             scripts = [Path(arg) if Path(arg).is_absolute() else cwd / arg
                        for arg in args if Path(arg).name == "PBApiServer.py"]
-            is_api = any(path.resolve() == root / "PBApiServer.py" for path in scripts)
-            is_api = is_api or (cwd == root and any(arg in {"PBApiServer", "PBApiServer:app"} for arg in args))
+            is_api = any(path.resolve() in {root / "backend/services/PBApiServer.py", root / "PBApiServer.py"} for path in scripts)
+            is_api = is_api or (cwd == root and any(arg in {"PBApiServer", "PBApiServer:app", "backend.services.PBApiServer", "backend.services.PBApiServer:app"} for arg in args))
             if is_api and process.create_time() < installed:
                 raise DatabaseBusyError("Restart the updated remote PBGui API before database maintenance; its writer guards are not loaded")
         except psutil.NoSuchProcess:

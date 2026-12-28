@@ -69,8 +69,8 @@ from backend.market.market_data_tradfi import (
     upsert_tradfi_map_entry,
 )
 from backend.market.market_data_sources import SOURCE_CODE_API, remove_days_from_index, update_source_index_for_day
-from pbgui_purefunc import coin_from_symbol_code
-from pbgui_purefunc import load_ini, update_ini
+from backend.core.pbgui_purefunc import coin_from_symbol_code
+from backend.core.pbgui_purefunc import load_ini, update_ini
 from backend.core.ini_settings import apply_metadata
 from backend.market.tradfi_sync import auto_map_tradfi, fetch_tiingo_meta, fetch_xyz_spec
 from backend.core.file_lock import advisory_file_lock
@@ -180,7 +180,7 @@ def get_main_page(
 
     html = render_page_urls(request, html, "/api/market-data")
 
-    from pbgui_purefunc import PBGUI_SERIAL, PBGUI_VERSION
+    from backend.core.pbgui_purefunc import PBGUI_SERIAL, PBGUI_VERSION
 
     html = html.replace('"%%VERSION%%"', script_json(PBGUI_VERSION))
     html = html.replace("%%VERSION%%", PBGUI_VERSION)
@@ -1965,7 +1965,7 @@ def _queue_copy_data_job_response(
     job_path = Path(job.path)
     try:
         subprocess.Popen(
-            [sys.executable, str(Path(__file__).resolve().parents[1] / "task_worker.py"), "--run-job", str(job_path)],
+            [sys.executable, str(Path(__file__).resolve().parents[1] / "backend/services/task_worker.py"), "--run-job", str(job_path)],
             cwd=str(Path(__file__).resolve().parents[1]),
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
@@ -3825,7 +3825,7 @@ def queue_best_1m_job(
         job_path = Path(job.path)
         try:
             subprocess.Popen(
-                [sys.executable, str(Path(__file__).resolve().parents[1] / "task_worker.py"), "--run-job", str(job_path)],
+                [sys.executable, str(Path(__file__).resolve().parents[1] / "backend/services/task_worker.py"), "--run-job", str(job_path)],
                 cwd=str(Path(__file__).resolve().parents[1]),
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,

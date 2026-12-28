@@ -14,7 +14,7 @@
 
 - name: Probe {{ passivbot_label | default('PB8') }} binary compatibility before changes
   script:
-    cmd: ../pb8_wheels.py probe
+    cmd: ../backend/pb8/pb8_wheels.py probe
     executable: "{{ (pb8venv ~ '/bin/python') if pb8_wheel_python.stat.exists else 'python3.12' }}"
   register: pb8_wheel_target
   changed_when: false
@@ -25,7 +25,7 @@
 
 - name: Resolve immutable {{ passivbot_label | default('PB8') }} wheel source commit on controller
   command:
-    argv: ["{{ ansible_playbook_python }}", "{{ playbook_dir }}/../pb8_wheels.py", resolve, "--url={{ pb8_wheel_source_url }}", "--branch={{ pb8_source_branch_value if pb8_branch_switch else (passivbot_default_branch | default('master')) }}"]
+    argv: ["{{ ansible_playbook_python }}", "{{ playbook_dir }}/../backend/pb8/pb8_wheels.py", resolve, "--url={{ pb8_wheel_source_url }}", "--branch={{ pb8_source_branch_value if pb8_branch_switch else (passivbot_default_branch | default('master')) }}"]
   delegate_to: localhost
   vars:
     ansible_python_interpreter: "{{ ansible_playbook_python }}"
@@ -78,7 +78,7 @@
 
 - name: Fetch selected {{ passivbot_label | default('PB8') }} source on the controller
   command:
-    argv: ["{{ ansible_playbook_python }}", "{{ playbook_dir }}/../pb8_wheels.py", source, "--url={{ pb8_wheel_source_url }}", "--commit={{ pb8_wheel_commit.stdout }}", "--archive={{ pb8_wheel_master_stage.path }}/source.tar"]
+    argv: ["{{ ansible_playbook_python }}", "{{ playbook_dir }}/../backend/pb8/pb8_wheels.py", source, "--url={{ pb8_wheel_source_url }}", "--commit={{ pb8_wheel_commit.stdout }}", "--archive={{ pb8_wheel_master_stage.path }}/source.tar"]
   delegate_to: localhost
   vars:
     ansible_python_interpreter: "{{ ansible_playbook_python }}"
@@ -93,7 +93,7 @@
 
 - name: Extract selected source for target GPU profile detection
   script:
-    cmd: "../pb8_wheels.py extract --archive {{ (pb8_wheel_remote_stage.path ~ '/source.tar') | quote }} --repo {{ (pb8_wheel_remote_stage.path ~ '/source') | quote }}"
+    cmd: "../backend/pb8/pb8_wheels.py extract --archive {{ (pb8_wheel_remote_stage.path ~ '/source.tar') | quote }} --repo {{ (pb8_wheel_remote_stage.path ~ '/source') | quote }}"
     executable: "{{ pbgui_python }}"
   when: pb8_install_profile == 'full'
   changed_when: false
@@ -120,7 +120,7 @@
   command:
     argv:
       - "{{ ansible_playbook_python }}"
-      - "{{ playbook_dir }}/../pb8_wheels.py"
+      - "{{ playbook_dir }}/../backend/pb8/pb8_wheels.py"
       - build
       - --product
       - "{{ passivbot_product | default('pb8') }}"
@@ -153,13 +153,13 @@
 
 - name: Verify transferred {{ passivbot_label | default('PB8') }} artifacts before changing the live runtime
   script:
-    cmd: "../pb8_wheels.py verify --product {{ passivbot_product | default('pb8') }} --bundle {{ (pb8_wheel_remote_stage.path ~ '/bundle') | quote }} --commit {{ pb8_wheel_commit.stdout | quote }}"
+    cmd: "../backend/pb8/pb8_wheels.py verify --product {{ passivbot_product | default('pb8') }} --bundle {{ (pb8_wheel_remote_stage.path ~ '/bundle') | quote }} --commit {{ pb8_wheel_commit.stdout | quote }}"
     executable: "{{ pbgui_python }}"
   changed_when: false
 
 - name: Compare prepared {{ passivbot_label | default('PB8') }} wheels with the installed runtime
   script:
-    cmd: "../pb_wheel_status.py {{ pbgdir | quote }} --matches-bundle {{ passivbot_product | default('pb8') }} --repo {{ pb8dir | quote }} --python {{ (pb8venv ~ '/bin/python') | quote }} --bundle {{ (pb8_wheel_remote_stage.path ~ '/bundle') | quote }} --commit {{ pb8_wheel_commit.stdout | quote }} --extras {{ (pb8_wheel_extras | replace('[', '') | replace(']', '')) | quote }}"
+    cmd: "../backend/core/pb_wheel_status.py {{ pbgdir | quote }} --matches-bundle {{ passivbot_product | default('pb8') }} --repo {{ pb8dir | quote }} --python {{ (pb8venv ~ '/bin/python') | quote }} --bundle {{ (pb8_wheel_remote_stage.path ~ '/bundle') | quote }} --commit {{ pb8_wheel_commit.stdout | quote }} --extras {{ (pb8_wheel_extras | replace('[', '') | replace(']', '')) | quote }}"
     executable: "{{ pbgui_python | default(ansible_playbook_python) }}"
   register: pb8_wheel_comparison
   changed_when: false
@@ -175,7 +175,7 @@
 
 - name: Retire unneeded VPS Rust tools before {{ passivbot_label | default('PB8') }} capacity check
   script:
-    cmd: "../pb_wheel_status.py {{ pbgdir | quote }} --prepare-product {{ passivbot_product | default('pb8') }} --bundle {{ (pb8_wheel_remote_stage.path ~ '/bundle') | quote }} --commit {{ pb8_wheel_commit.stdout | quote }}"
+    cmd: "../backend/core/pb_wheel_status.py {{ pbgdir | quote }} --prepare-product {{ passivbot_product | default('pb8') }} --bundle {{ (pb8_wheel_remote_stage.path ~ '/bundle') | quote }} --commit {{ pb8_wheel_commit.stdout | quote }}"
     executable: "{{ pbgui_python }}"
   register: pb8_prepared_rust_cleanup
   changed_when: "(pb8_prepared_rust_cleanup.stdout | from_json).cleaned | default(false)"
@@ -185,7 +185,7 @@
 
 - name: Seed reusable wheel cache on target masters
   script:
-    cmd: "../pb8_wheels.py cache --product {{ passivbot_product | default('pb8') }} --bundle {{ (pb8_wheel_remote_stage.path ~ '/bundle') | quote }} --cache {{ (pbgdir ~ '/data/cache/pb8-wheels') | quote }}"
+    cmd: "../backend/pb8/pb8_wheels.py cache --product {{ passivbot_product | default('pb8') }} --bundle {{ (pb8_wheel_remote_stage.path ~ '/bundle') | quote }} --cache {{ (pbgdir ~ '/data/cache/pb8-wheels') | quote }}"
     executable: "{{ pbgui_python }}"
   when:
     - pb8_install_profile == 'full'
@@ -210,14 +210,14 @@
 
 - name: Check unpacked binary installation capacity before runtime changes
   script:
-    cmd: "../pb8_wheels.py capacity --product {{ passivbot_product | default('pb8') }} --bundle {{ (pb8_wheel_remote_stage.path ~ '/bundle') | quote }} --repo {{ pb8dir | quote }}"
+    cmd: "../backend/pb8/pb8_wheels.py capacity --product {{ passivbot_product | default('pb8') }} --bundle {{ (pb8_wheel_remote_stage.path ~ '/bundle') | quote }} --repo {{ pb8dir | quote }}"
     executable: "{{ pbgui_python }}"
   changed_when: false
   when: not pb8_wheel_match.runtime_current | bool
 
 - name: Check {{ passivbot_label | default('PB8') }} receipt path before runtime changes
   script:
-    cmd: "../pb8_wheels.py receipt --receipt {{ (pbgdir ~ '/data/state/' ~ (passivbot_product | default('pb8')) ~ '-wheel.json') | quote }}"
+    cmd: "../backend/pb8/pb8_wheels.py receipt --receipt {{ (pbgdir ~ '/data/state/' ~ (passivbot_product | default('pb8')) ~ '-wheel.json') | quote }}"
     executable: "{{ pbgui_python }}"
   changed_when: false
   when: not pb8_wheel_match.runtime_current | bool
@@ -230,9 +230,9 @@
   loop:
     - backend/pb9/pb9_upgrade_guard.py
     - backend/pb9/pb9_config_helper.py
-    - pb8_wheels.py
+    - backend/pb8/pb8_wheels.py
     - backend/core/file_lock.py
-    - master_update_lock.py
+    - backend/core/master_update_lock.py
     - backend/services/native_live_process.py
   when:
     - passivbot_product | default('pb8') == 'pb9'

@@ -27,7 +27,7 @@ def guarded_classes(tmp_path):
                  "Exchange": Mock(side_effect=AssertionError("No network factory may run"))}
     future = ast.parse("from __future__ import annotations").body
     exec(compile(ast.Module(body=future + body, type_ignores=[]), "Database.py", "exec"), namespace)
-    tree = ast.parse((root / "PBData.py").read_text())
+    tree = ast.parse((root / "backend/services/PBData.py").read_text())
     cls = next(node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == "PBData")
     cls.body = [node for node in cls.body if isinstance(node, ast.FunctionDef) and node.name in {"__init__", "run"}]
     exec(compile(ast.Module(body=future + [cls], type_ignores=[]), "PBData.py", "exec"), namespace)

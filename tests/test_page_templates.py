@@ -97,7 +97,7 @@ def test_websocket_origin_is_browser_derived_and_uses_mount_prefix():
 @pytest.fixture
 def versioned_page_client(tmp_path, monkeypatch):
     """Serve actual page handlers with isolated metadata and result roots."""
-    import pbgui_purefunc
+    from backend.core import pbgui_purefunc
     from api import dashboard, optimize_v7, optimize_v8, pareto_explorer, v7_instances, v8_instances, vps, vps_manager
     from api.auth import require_auth
 

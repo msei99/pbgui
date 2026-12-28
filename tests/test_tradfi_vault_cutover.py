@@ -17,7 +17,7 @@ from backend.credentials.credential_store import CredentialStore
 def isolated_tradfi_publisher(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     """Keep real snapshot, identity, vault, and PB7 writes inside the test root."""
 
-    import cluster_sync_command
+    from backend.cluster import cluster_sync_command
     from backend.credentials import credential_reconciler
     from api import api_keys
 

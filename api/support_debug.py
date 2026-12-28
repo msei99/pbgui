@@ -17,7 +17,7 @@ from api.page_templates import render_page_urls, script_json
 from backend.ai.ai_chat import AIChatError, get_ai_chat_service, owner_key
 from backend.support.support_issue_ai import IssueDraftRequest, draft_for_request
 from backend.core.logging_helpers import human_log as _log
-from pbgui_purefunc import PBGDIR, pb7dir, pb8dir
+from backend.core.pbgui_purefunc import PBGDIR, pb7dir, pb8dir
 from backend.support.support_debug import collect, text
 from backend.support.support_debug_crypto import MAX_REPORT_BYTES, encrypt_report
 
@@ -111,7 +111,7 @@ def main_page(request: Request, session: SessionToken = Depends(require_auth)):
     """Render the shared-shell support page using mounted same-origin URLs."""
     root = Path(__file__).resolve().parent.parent
     html = (root / 'frontend/support_debug.html').read_text()
-    from pbgui_purefunc import PBGUI_VERSION, PBGUI_SERIAL
+    from backend.core.pbgui_purefunc import PBGUI_VERSION, PBGUI_SERIAL
     html = html.replace('"%%VERSION%%"', script_json(PBGUI_VERSION))
     html = html.replace('"%%SERIAL%%"', script_json(PBGUI_SERIAL))
     html = render_page_urls(request, html, '/api/debug')

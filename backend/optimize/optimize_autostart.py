@@ -11,7 +11,7 @@ import psutil
 from backend.services.linux_process_identity import (capture_identity_fields, identity_fields, process_record_matches, ProcessIdentityUncertain)
 
 from backend.core.file_lock import advisory_file_lock
-from pbgui_purefunc import PBGDIR
+from backend.core.pbgui_purefunc import PBGDIR
 from backend.core.secure_files import atomic_write_private_text, ensure_private_directory
 
 _PENDING_TTL_SECONDS = 120.0

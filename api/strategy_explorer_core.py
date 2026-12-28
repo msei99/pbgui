@@ -21,7 +21,7 @@ import pandas as pd
 
 from backend.market.Exchange import V7
 from backend.pb7.pb7_config import load_pb7_config
-from pbgui_purefunc import PBGDIR, pb7dir, pb7venv
+from backend.core.pbgui_purefunc import PBGDIR, pb7dir, pb7venv
 from backend.optimize.strategy_explorer_types import (
     BotParams,
     EmaBands,
@@ -313,7 +313,7 @@ def _get_coindata_active_coins(exchange: str) -> list[str]:
     if not exchange or exchange not in _supported_strategy_exchanges():
         return []
     try:
-        from PBCoinData import CoinData
+        from backend.services.PBCoinData import CoinData
 
         coindata = CoinData()
         approved, ignored = coindata.filter_mapping(

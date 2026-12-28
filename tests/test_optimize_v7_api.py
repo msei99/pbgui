@@ -22,7 +22,7 @@ import json
 
 import pytest
 
-import pbgui_purefunc
+from backend.core import pbgui_purefunc
 from api import optimize_v7
 
 

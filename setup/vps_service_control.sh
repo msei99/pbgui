@@ -6,7 +6,7 @@ usage() {
 Usage: vps_service_control.sh start|stop|restart PBRun [PBCluster] [PBData] [PBCoinData] [PBMonitorAgent]
 
 Controls VPS PBGui services. Uses systemd user units when all requested units
-exist and the user manager is available; otherwise falls back to starter.py.
+exist and the user manager is available; otherwise falls back to backend/services/starter.py.
 
 Environment:
   PBGUI_DIR      Remote PBGui directory. Default: current working directory.
@@ -82,11 +82,11 @@ unit_for() {
 
 script_for() {
   case "$1" in
-    PBRun) printf '%s\n' 'PBRun.py' ;;
-    PBCluster) printf '%s\n' 'PBCluster.py' ;;
-    PBData) printf '%s\n' 'PBData.py' ;;
-    PBCoinData) printf '%s\n' 'PBCoinData.py' ;;
-    PBMonitorAgent) printf '%s\n' 'monitor_agent.py' ;;
+    PBRun) printf '%s\n' 'backend/services/PBRun.py' ;;
+    PBCluster) printf '%s\n' 'backend/services/PBCluster.py' ;;
+    PBData) printf '%s\n' 'backend/services/PBData.py' ;;
+    PBCoinData) printf '%s\n' 'backend/services/PBCoinData.py' ;;
+    PBMonitorAgent) printf '%s\n' 'backend/services/monitor_agent.py' ;;
     *) return 1 ;;
   esac
 }
@@ -122,8 +122,8 @@ disable_optional_service() {
     run_as_service_user systemctl --user daemon-reload >/dev/null 2>&1 || true
   fi
 
-  if [[ -x "$python_bin" && -f "$pbgui_dir/starter.py" ]]; then
-    (cd "$pbgui_dir" && run_as_service_user "$python_bin" "$pbgui_dir/starter.py" -k "$service") >/dev/null 2>&1 || true
+  if [[ -x "$python_bin" && -f "$pbgui_dir/backend/services/starter.py" ]]; then
+    (cd "$pbgui_dir" && run_as_service_user "$python_bin" "$pbgui_dir/backend/services/starter.py" -k "$service") >/dev/null 2>&1 || true
   fi
 }
 
@@ -261,23 +261,23 @@ fi
 
 for service in "${active_services[@]}"; do
   if [[ "$service" == "PBMonitorAgent" ]]; then
-    echo "PBMonitorAgent requires pbgui-monitor-agent.service; legacy starter.py fallback is not supported." >&2
+    echo "PBMonitorAgent requires pbgui-monitor-agent.service; legacy backend/services/starter.py fallback is not supported." >&2
     exit 1
   fi
 done
 
-echo "Using legacy starter.py fallback for: ${active_services[*]}"
+echo "Using legacy backend/services/starter.py fallback for: ${active_services[*]}"
 if [[ ! -x "$python_bin" ]]; then
   printf 'PBGui Python not executable: %s\n' "$python_bin" >&2
   exit 1
 fi
-if [[ ! -f "$pbgui_dir/starter.py" ]]; then
-  printf 'starter.py not found: %s\n' "$pbgui_dir/starter.py" >&2
+if [[ ! -f "$pbgui_dir/backend/services/starter.py" ]]; then
+  printf 'backend/services/starter.py not found: %s\n' "$pbgui_dir/backend/services/starter.py" >&2
   exit 1
 fi
 
 cd "$pbgui_dir"
-run_as_service_user "$python_bin" "$pbgui_dir/starter.py" "$(flag_for)" "${active_services[@]}"
+run_as_service_user "$python_bin" "$pbgui_dir/backend/services/starter.py" "$(flag_for)" "${active_services[@]}"
 
 if [[ "$action" != "stop" ]]; then
   missing=0

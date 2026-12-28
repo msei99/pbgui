@@ -15,7 +15,7 @@ from types import SimpleNamespace
 from backend.pb8 import pb8_config
 from backend.pb8 import pb8_config_helper
 import pytest
-from master_update_lock import MasterUpdateBusyError
+from backend.core.master_update_lock import MasterUpdateBusyError
 from backend.core.config_dates import normalize_backtest_dates, parse_config_date
 
 
@@ -825,7 +825,7 @@ def test_local_pb81_runtime_migrates_v80_without_mutating_source(
     tmp_path, legacy_distance, expected_activation, expected_distance
 ) -> None:
     """The installed PB8.1 loader must migrate v8.0 in memory and save canonically."""
-    from pbgui_purefunc import pb8_runtime_status
+    from backend.core.pbgui_purefunc import pb8_runtime_status
 
     runtime = pb8_runtime_status()
     assert runtime.get("ready") is True

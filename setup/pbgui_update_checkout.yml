@@ -1,7 +1,10 @@
 ---
 - name: Require a named PBGui branch
   ansible.builtin.assert:
-    that: update_branch not in ['', 'HEAD']
+    that:
+      - update_branch not in ['', 'HEAD']
+      - update_branch is match('^[A-Za-z0-9][A-Za-z0-9._/-]*$')
+      - update_refspec == '+refs/heads/' ~ update_branch ~ ':refs/remotes/origin/' ~ update_branch
     fail_msg: Select a PBGui branch before updating.
 
 - name: Check for local work before fetching
@@ -30,9 +33,11 @@
 - name: Recheck PBGui changes after the network operation
   ansible.builtin.import_tasks: pbgui_clean_checkout.yml
 
-- name: Fast-forward PBGui without resetting or stashing local work
+- name: Run the updater from the verified PBGui target
   ansible.builtin.command:
-    argv: [git, merge, --ff-only, --no-autostash, --no-overwrite-ignore, "refs/remotes/origin/{{ update_branch }}"]
+    argv: [python3, -I, -S, "-", "{{ update_branch }}"]
+    stdin: "{{ lookup('ansible.builtin.file', playbook_dir + '/../setup/upgrade/bootstrap.py') }}"
     chdir: "{{ checkout_dir }}"
   register: pbgui_repo
-  when: not ansible_check_mode and pbgui_distance.stdout.split()[1] != '0'
+  changed_when: (pbgui_repo.stdout | default('') | length) > 0
+  when: not ansible_check_mode

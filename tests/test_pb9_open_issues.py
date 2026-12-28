@@ -377,7 +377,7 @@ def test_embedded_monitor_survives_real_shell_argument_quoting():
 
 def test_running_bundle_update_preserves_open_log_inode(cluster, monkeypatch):
     """A remote config update remains possible while PBRun owns the running process."""
-    import cluster_sync_command as sync
+    from backend.cluster import cluster_sync_command as sync
     _upsert(cluster)
     sync.run_command(cluster, NODE_A, 'materialize-v9')
     target = cluster.parent / 'run_v9/fixture'

@@ -98,7 +98,7 @@ def _read_json(path: Path) -> dict | list | None:
 
 def _norm_coin(c: str) -> str:
     """Normalize spelling only; market aliases must come from the mapping."""
-    from PBCoinData import _normalize_hyperliquid_hip3_alias
+    from backend.services.PBCoinData import _normalize_hyperliquid_hip3_alias
 
     u = c.strip().upper()
     return _normalize_hyperliquid_hip3_alias(u) or u
@@ -206,7 +206,7 @@ def _extract_bot_params(config: dict) -> dict:
 def _apply_dynamic_ignore(config: dict, exchange: str, available_coins: set[str],
                           aliases: dict[str, str] | None = None) -> tuple[set[str], set[str], set[str]]:
     """If dynamic_ignore is enabled, filter mapping and override approved_coins."""
-    from PBCoinData import CoinData
+    from backend.services.PBCoinData import CoinData
 
     pbgui = config.get("pbgui", {})
     if not pbgui.get("dynamic_ignore", False):
@@ -229,7 +229,7 @@ def _apply_dynamic_ignore(config: dict, exchange: str, available_coins: set[str]
 
 def _calculate(config: dict, exchange: str) -> dict:
     """Run the balance calculation and return results."""
-    from PBCoinData import compute_coin_name, _normalize_hyperliquid_hip3_alias
+    from backend.services.PBCoinData import compute_coin_name, _normalize_hyperliquid_hip3_alias
 
     bot_params = _extract_bot_params(config)
     mapping = _load_mapping(exchange)
@@ -546,8 +546,8 @@ def get_main_page(
     html = html.replace('"%%INIT_EXCHANGE%%"', script_json(exchange))
     html = html.replace('"%%EXCHANGES%%"', script_json(EXCHANGES))
 
-    from pbgui_purefunc import PBGUI_VERSION
-    from pbgui_purefunc import PBGUI_SERIAL
+    from backend.core.pbgui_purefunc import PBGUI_VERSION
+    from backend.core.pbgui_purefunc import PBGUI_SERIAL
     html = html.replace('"%%VERSION%%"', script_json(PBGUI_VERSION))
     html = html.replace("%%VERSION%%", PBGUI_VERSION)
     html = html.replace('"%%SERIAL%%"', script_json(PBGUI_SERIAL))

@@ -4,7 +4,7 @@ import sqlite3
 from contextlib import closing
 from datetime import date, timedelta
 
-from pbgui_purefunc import PBGDIR
+from backend.core.pbgui_purefunc import PBGDIR
 
 SERVICE = "DashboardLiveCompare"
 DAY = 86_400_000

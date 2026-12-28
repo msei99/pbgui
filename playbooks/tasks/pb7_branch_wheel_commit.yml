@@ -13,7 +13,7 @@
 
 - name: Resolve selected PB7 branch head on controller
   command:
-    argv: ["{{ ansible_playbook_python }}", "{{ playbook_dir }}/../pb8_wheels.py", resolve, "--url={{ pb7_wheel_source_url }}", "--branch={{ source_branch }}"]
+    argv: ["{{ ansible_playbook_python }}", "{{ playbook_dir }}/../backend/pb8/pb8_wheels.py", resolve, "--url={{ pb7_wheel_source_url }}", "--branch={{ source_branch }}"]
   delegate_to: localhost
   vars:
     ansible_python_interpreter: "{{ ansible_playbook_python }}"

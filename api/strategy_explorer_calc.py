@@ -11,7 +11,7 @@ from typing import Any, Callable
 import numpy as np
 import pandas as pd
 
-from pbgui_purefunc import PBGDIR, pb7dir
+from backend.core.pbgui_purefunc import PBGDIR, pb7dir
 from backend.pb7.pb7_config import prepare_pb7_config_dict
 from api.strategy_explorer_errors import StrategyExplorerConfigurationError, is_configuration_rejection
 from backend.optimize.strategy_explorer_types import BotParams, Order, Position, Side

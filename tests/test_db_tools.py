@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 
 from backend.database import Database as database_mod
-from PBData import PBData
+from backend.services.PBData import PBData
 from api import db_tools
 from master import async_pool as async_pool_mod
 from backend.services import task_worker
@@ -1322,7 +1322,7 @@ def test_db_tools_shutdown_cancels_and_awaits_owned_tasks(monkeypatch: pytest.Mo
 
 def test_api_lifespan_awaits_db_tools_and_cluster_shutdown() -> None:
     """FastAPI shutdown invokes both newly tracked module lifecycles."""
-    source = Path("PBApiServer.py").read_text(encoding="utf-8")
+    source = Path("backend/services/PBApiServer.py").read_text(encoding="utf-8")
 
     assert '("cluster", cluster_shutdown)' in source
     assert '("db-tools", db_tools_shutdown)' in source

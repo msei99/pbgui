@@ -15,7 +15,7 @@ from typing import Callable
 from backend.core.file_lock import advisory_file_lock
 from backend.backtest.backtest_result_metadata import _file_signature, cached_payloads, result_signature as metadata_result_signature
 from backend.core.logging_helpers import human_log as _log
-from pbgui_purefunc import PBGDIR, PBGUI_VERSION
+from backend.core.pbgui_purefunc import PBGDIR, PBGUI_VERSION
 from backend.core.secure_files import ensure_private_directory
 
 

@@ -63,7 +63,7 @@ preserve unsaved entries in both setup panels. Reload restores the selected
 Overview, Setup or Password section, but does not persist unsaved field values.
 Welcome always describes the host serving this page, not the selected VPS host.
 
-If experimental PB9 paths have already been configured separately, changed PB7/PB8
+If PB9 paths have already been configured separately, changed PB7/PB8
 source paths must not overlap the reserved PB9 source tree, and their interpreters
 must not reuse its environment. A conflict rejects the entire save; the existing
 settings and your form entries remain available for correction. Unchanged paths
@@ -91,7 +91,7 @@ An empty password by itself is rejected. Every password or authentication-mode c
 
 ## Forgot your password?
 
-Select **Forgot password?** on the login page for instructions. Sign in to the master locally or via SSH as the installation owner. In the PBGui directory, run `./pbgui.sh reset-password` and enter a new password twice. Both entries stay hidden. You can also use this command if the login file is missing or damaged.
+Select **Forgot password?** on the login page for instructions. Sign in to the master locally or via SSH as the installation owner. In the PBGui directory, run `./setup/pbgui.sh reset-password` and enter a new password twice. Both entries stay hidden. You can also use this command if the login file is missing or damaged.
 
 The reset enables password authentication, revokes all browser and API sessions and closes connected WebSockets at the next session check. Sign in again with the new password. No restart is needed.
 

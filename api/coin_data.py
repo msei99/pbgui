@@ -31,7 +31,7 @@ from pydantic import BaseModel, Field
 from api.auth import SessionToken, require_auth
 from api.page_templates import render_page_urls, script_json
 from backend.market.Exchange import V7
-from PBCoinData import CoinData, compute_coin_name
+from backend.services.PBCoinData import CoinData, compute_coin_name
 from backend.core.logging_helpers import human_log as _log
 from backend.core.file_lock import advisory_file_lock
 from backend.core.secure_files import atomic_write_private_text
@@ -1133,7 +1133,7 @@ def get_main_page(
 
     html = render_page_urls(request, html, "/api/coin-data")
 
-    from pbgui_purefunc import PBGUI_SERIAL, PBGUI_VERSION
+    from backend.core.pbgui_purefunc import PBGUI_SERIAL, PBGUI_VERSION
 
     html = html.replace('"%%VERSION%%"', script_json(PBGUI_VERSION))
     html = html.replace("%%VERSION%%", PBGUI_VERSION)

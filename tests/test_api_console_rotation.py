@@ -6,7 +6,7 @@ import sys
 import threading
 import time
 
-import PBApiServer
+from backend.services import PBApiServer
 from backend.core import logging_helpers
 
 

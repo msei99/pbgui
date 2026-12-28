@@ -11,7 +11,7 @@ import pytest
 from fastapi import HTTPException
 from fastapi.routing import APIRoute
 
-import PBApiServer
+from backend.services import PBApiServer
 from backend.credentials import credential_process_registry
 from api.auth import require_auth
 

@@ -46,7 +46,7 @@ from backend.pb9.pb9_result_helpers import load_equity_arrays, summarize_native_
 from backend.pb9.pb9_result_records import InvalidPB9ResultRecord, result_config_view
 from backend.pb7.pb7_config import load_pb7_config, save_pb7_config
 from backend.pb9.pb9_config_storage import PB9FileContext
-from pbgui_purefunc import PBGDIR, PBGUI_VERSION, PBGUI_SERIAL, load_ini_section, save_ini_section
+from backend.core.pbgui_purefunc import PBGDIR, PBGUI_VERSION, PBGUI_SERIAL, load_ini_section, save_ini_section
 from backend.core.secure_files import atomic_write_private_text, ensure_private_directory
 from backend.services.queue_scan_index import QueueScanIndex, queue_row_is_dynamic
 
@@ -468,7 +468,7 @@ def _start(job, cancel, automatic=False, *, loop_id=None):
                 policy = _queue_settings()
                 if cancel.is_set() or automatic and not policy['autostart']:
                     raise HTTPException(409, "PB9 automatic queue is paused")
-                runner = Path(__file__).resolve().parents[1] / 'pb9_backtest_runner.py'
+                runner = Path(__file__).resolve().parents[1] / 'backend/pb9/pb9_backtest_runner.py'
                 if not claim_backtest_slot('v9', job, policy['cpu'], command_markers=[str(runner), str(snapshot)]):
                     raise _QueueCapacityUnavailable(409, "All shared backtest slots are occupied")
                 claimed = True
@@ -1269,7 +1269,7 @@ def _queue_policy_lock():
 
 def _queue_settings_stamp():
     """Bind the small display-only policy view to current INI identity and reader."""
-    from pbgui_purefunc import pbgui_ini_path
+    from backend.core.pbgui_purefunc import pbgui_ini_path
     path = Path(pbgui_ini_path())
     try:
         value = path.stat()

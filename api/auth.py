@@ -25,7 +25,7 @@ from starlette.websockets import WebSocketState
 
 from backend.core.logging_helpers import human_log as _log
 from backend.core.ini_settings import apply_metadata_for
-from pbgui_purefunc import (
+from backend.core.pbgui_purefunc import (
     PBGDIR,
     PBGUI_SERIAL,
     PBGUI_VERSION,
@@ -36,7 +36,7 @@ from pbgui_purefunc import (
     save_ini_section,
 )
 from backend.core.secure_files import atomic_write_private_text, ensure_private_directory
-from pbgui_auth_store import auth_transaction, load_settings, password_settings, session_ids, verify_password, write_settings
+from backend.credentials.pbgui_auth_store import auth_transaction, load_settings, password_settings, session_ids, verify_password, write_settings
 from argon2.exceptions import HashingError, InvalidHashError
 
 router = APIRouter()

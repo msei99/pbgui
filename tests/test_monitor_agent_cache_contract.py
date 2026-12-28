@@ -19,7 +19,7 @@ from typing import Any
 import pytest
 
 from backend.core import logging_helpers
-import monitor_agent
+from backend.services import monitor_agent
 import master.async_monitor as monitor_mod
 from master.async_monitor import MonitorAgentPayloadError, VPSMonitor
 from master.async_pool import AsyncSSHPool, ConnectionAttemptResult
@@ -2391,7 +2391,7 @@ def test_unrelated_monitor_processes_need_no_root_resolution(monkeypatch, tmp_pa
 
 def test_pb9_process_identity_is_separate_from_pb8(tmp_path, monkeypatch):
     """An exact native9 command/cwd resolves to runtime9, never to the PB8 slot."""
-    import monitor_agent as agent
+    from backend.services import monitor_agent as agent
     monkeypatch.setattr(agent, 'PBGDIR', tmp_path)
     proc = tmp_path / 'fake-proc'
     proc.mkdir()

@@ -12,7 +12,7 @@ from typing import Optional
 import uuid
 
 from backend.core.file_lock import advisory_file_lock
-from pbgui_purefunc import load_ini_snapshot, update_ini
+from backend.core.pbgui_purefunc import load_ini_snapshot, update_ini
 
 
 PBGDIR = Path(__file__).resolve().parents[2]

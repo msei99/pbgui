@@ -4,7 +4,7 @@
   gather_facts: false
   force_handlers: true
   vars:
-    pb7_ref: "{{ lookup('file', playbook_dir + '/../pb7_ref.txt') | trim }}"
+    pb7_ref: "{{ lookup('file', playbook_dir + '/../setup/pb7_ref.txt') | trim }}"
     pb7_install_profile: full
 
   tasks:
@@ -17,7 +17,7 @@
       command:
         argv:
           - "{{ pbgui_python | default(ansible_playbook_python) }}"
-          - "{{ pbgdir }}/pb7_guard.py"
+          - "{{ pbgdir }}/backend/pb7/pb7_guard.py"
           - --repo
           - "{{ pb7dir }}"
           - --ref
@@ -33,7 +33,7 @@
 
     - name: Stop PBRun before changing PB7 checkout
       command:
-        argv: ["{{ pbgui_python | default(ansible_playbook_python) }}", "{{ pbgdir }}/starter.py", --stop, PBRun]
+        argv: ["{{ pbgui_python | default(ansible_playbook_python) }}", "{{ pbgdir }}/backend/services/starter.py", --stop, PBRun]
       changed_when: true
       notify: Recover PBRun after PB7 update
       when: not pb7_wheel_match.runtime_current | bool
@@ -42,7 +42,7 @@
       command:
         argv:
           - "{{ pbgui_python | default(ansible_playbook_python) }}"
-          - "{{ pbgdir }}/pb7_guard.py"
+          - "{{ pbgdir }}/backend/pb7/pb7_guard.py"
           - --repo
           - "{{ pb7dir }}"
           - --ref
@@ -59,7 +59,7 @@
       command:
         argv:
           - "{{ pbgui_python | default(ansible_playbook_python) }}"
-          - "{{ pbgdir }}/pb7_guard.py"
+          - "{{ pbgdir }}/backend/pb7/pb7_guard.py"
           - --repo
           - "{{ pb7dir }}"
           - --ref
@@ -76,7 +76,7 @@
   handlers:
     - name: Recover PBRun after PB7 update
       command:
-        argv: ["{{ pbgui_python | default(ansible_playbook_python) }}", "{{ pbgdir }}/starter.py", -s, PBRun]
+        argv: ["{{ pbgui_python | default(ansible_playbook_python) }}", "{{ pbgdir }}/backend/services/starter.py", -s, PBRun]
       args:
         chdir: "{{ pbgdir }}"
 

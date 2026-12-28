@@ -14,7 +14,7 @@ from types import SimpleNamespace
 import psutil
 import pytest
 
-import monitor_agent as agent
+from backend.services import monitor_agent as agent
 from backend.services import pbcoindata_lifecycle as lifecycle
 from backend.services import pbcoindata_controller as legacy_controller
 from backend.services import pbcoindata_process as legacy_process
@@ -519,7 +519,7 @@ def test_same_pid_is_systemd_and_different_pid_is_legacy(monkeypatch):
 
 def test_daemon_wrapper_keeps_unknown_active(tmp_path, monkeypatch):
     """The compatibility wrapper cannot turn failed scans into idle."""
-    spec = importlib.util.spec_from_file_location("PBCoinData_lifecycle_test", Path(__file__).resolve().parents[1] / "PBCoinData.py")
+    spec = importlib.util.spec_from_file_location("PBCoinData_lifecycle_test", Path(__file__).resolve().parents[1] / "backend/services/PBCoinData.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     monkeypatch.chdir(tmp_path)
@@ -530,7 +530,7 @@ def test_daemon_wrapper_keeps_unknown_active(tmp_path, monkeypatch):
 @pytest.mark.parametrize("error_type", [PermissionError, UnicodeDecodeError, configparser.MissingSectionHeaderError])
 def test_daemon_wrapper_ini_errors_are_unknown_and_redacted(tmp_path, monkeypatch, error_type):
     """INI read failures keep demand active and never log exception contents."""
-    spec = importlib.util.spec_from_file_location("PBCoinData_ini_error_test", Path(__file__).resolve().parents[1] / "PBCoinData.py")
+    spec = importlib.util.spec_from_file_location("PBCoinData_ini_error_test", Path(__file__).resolve().parents[1] / "backend/services/PBCoinData.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     monkeypatch.chdir(tmp_path)
@@ -559,7 +559,7 @@ def test_real_daemon_corrupt_ini_waits_with_backoff_and_recovers(tmp_path, monke
     """Run actual reload/role/wrapper paths through corrupt INI retries and repair."""
     from backend.credentials import credential_process_registry
 
-    spec = importlib.util.spec_from_file_location("PBCoinData_corrupt_ini_test", Path(__file__).resolve().parents[1] / "PBCoinData.py")
+    spec = importlib.util.spec_from_file_location("PBCoinData_corrupt_ini_test", Path(__file__).resolve().parents[1] / "backend/services/PBCoinData.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     coin_data_class = module.CoinData
@@ -630,7 +630,7 @@ def test_real_daemon_runtime_symlink_loop_waits_and_recovers(tmp_path, monkeypat
     """A broken runtime path reaches main's wait and can recover without restart."""
     from backend.credentials import credential_process_registry
 
-    spec = importlib.util.spec_from_file_location("PBCoinData_runtime_path_test", Path(__file__).resolve().parents[1] / "PBCoinData.py")
+    spec = importlib.util.spec_from_file_location("PBCoinData_runtime_path_test", Path(__file__).resolve().parents[1] / "backend/services/PBCoinData.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     coin_data_class = module.CoinData
@@ -700,7 +700,7 @@ def test_real_daemon_cycle_preserves_non_master_idle(tmp_path, monkeypatch, role
     """Exercise main's cycle: non-masters idle only on proof, masters always work."""
     from backend.credentials import credential_process_registry
 
-    spec = importlib.util.spec_from_file_location("PBCoinData_cycle_test", Path(__file__).resolve().parents[1] / "PBCoinData.py")
+    spec = importlib.util.spec_from_file_location("PBCoinData_cycle_test", Path(__file__).resolve().parents[1] / "backend/services/PBCoinData.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     coin_data_class = module.CoinData
@@ -1174,7 +1174,8 @@ def guarded_idle(tmp_path, monkeypatch):
     from backend.services import pbcoindata_process as process
     from backend.services.process_identity import ProcessIdentity
     (tmp_path / 'pbgui.ini').write_text('[main]\nrole=slave\n[vps_monitor]\nauto_restart=true\n')
-    (tmp_path / 'PBCoinData.py').write_text('# synthetic guarded service\n')
+    (tmp_path / 'backend/services').mkdir(parents=True, exist_ok=True)
+    (tmp_path / 'backend/services/PBCoinData.py').write_text('# synthetic guarded service\n')
     (tmp_path / 'backend/services/pbcoindata_guard.py').parent.mkdir(parents=True, exist_ok=True)
     (tmp_path / 'backend/services/pbcoindata_guard.py').write_text('# isolated guarded entry dependency\n')
     (tmp_path / 'backend/core/secure_files.py').parent.mkdir(parents=True, exist_ok=True)
@@ -1304,7 +1305,7 @@ def test_structural_start_permissions_veto_unload(guarded_idle, monkeypatch, fau
     """Current permissions and missing entry dependencies are observable structural vetoes."""
     state, process = guarded_idle, guarded_idle.process
     original = process.os.access
-    blocked = {'interpreter': str(process.sys.executable), 'script': str(state.root / 'PBCoinData.py'), 'helper': str(state.root / 'backend/services/pbcoindata_guard.py')}.get(fault)
+    blocked = {'interpreter': str(process.sys.executable), 'script': str(state.root / 'backend/services/PBCoinData.py'), 'helper': str(state.root / 'backend/services/pbcoindata_guard.py')}.get(fault)
     if fault == 'missing-helper': (state.root / 'backend/services/pbcoindata_guard.py').unlink()
     monkeypatch.setattr(process.os, 'access', lambda path, mode: False if str(path) == blocked else original(path, mode))
     assert not process.unload_preflight(state.root, policy(), state.actual, manager='legacy', recovery={'recovery_ready': True})['allowed']
@@ -1356,7 +1357,7 @@ def systemd_owner(guarded_idle,monkeypatch):
     import sys
     state=guarded_idle
     group='/user.slice/user@1000.service/app.slice/pbgui-pbcoindata.service'
-    value={'Id':manager.UNIT,'LoadState':'loaded','ActiveState':'active','SubState':'running','MainPID':str(state.actual['pid']),'ControlGroup':group,'Job':'','ExecStart':'{ path='+sys.executable+' ; argv[]='+sys.executable+' -u '+str(state.root/'PBCoinData.py')+' ; ignore_errors=no ; start_time=[n/a] ; }','WorkingDirectory':str(state.root),'Result':'success','StartLimitIntervalUSec':'10s','StartLimitBurst':'5'}
+    value={'Id':manager.UNIT,'LoadState':'loaded','ActiveState':'active','SubState':'running','MainPID':str(state.actual['pid']),'ControlGroup':group,'Job':'','ExecStart':'{ path='+sys.executable+' ; argv[]='+sys.executable+' -u '+str(state.root/'backend/services/PBCoinData.py')+' ; ignore_errors=no ; start_time=[n/a] ; }','WorkingDirectory':str(state.root),'Result':'success','StartLimitIntervalUSec':'10s','StartLimitBurst':'5'}
     monkeypatch.setattr(manager,'_target_groups',lambda *a:group)
     original_query=manager._query_unit
     monkeypatch.setattr(manager,'_query_unit',lambda *a,**k:dict(value))

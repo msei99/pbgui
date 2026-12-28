@@ -11,7 +11,7 @@ For a master that runs backtests and optimizations, plan for 8 CPU cores and 32 
 [Inspect the installer script](../setup/master_installer.sh) or start it from the terminal.
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/msei99/pbgui/refs/heads/main/setup/master_installer.sh)
+bash <(curl -fsSL https://raw.githubusercontent.com/msei99/pbgui/refs/heads/stable/setup/master_installer.sh)
 ```
 
 Use the exact local URL printed in the terminal. The browser wizard usually opens at `http://127.0.0.1:8088/`. Keep the terminal open and use the same browser session to see progress and retrieve the login details. Other local users can start their own installer sessions, so only run the wizard on a trusted machine.
@@ -19,7 +19,7 @@ Use the exact local URL printed in the terminal. The browser wizard usually open
 For terminal prompts, run the same installer with `--cli`.
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/msei99/pbgui/refs/heads/main/setup/master_installer.sh) --cli
+bash <(curl -fsSL https://raw.githubusercontent.com/msei99/pbgui/refs/heads/stable/setup/master_installer.sh) --cli
 ```
 
 The old root `install.sh` has been retired. Replace that URL in saved commands. The new installer is interactive and uses systemd user services.
@@ -45,6 +45,8 @@ PBGUI_INSTALLER_BRANCH=test-installer bash <(curl -fsSL https://raw.githubuserco
 
 ## Updates
 
+To upgrade a master on `main` from v2.18.3, open **VPS Manager → Master → Update PBGui**. The update switches the checkout to `stable` and preserves local settings and data. Update the master first, then run **Update PBGui** for the managed VPS hosts. Check each host's branch and service status after the restart. Local code changes or conflicting branches stop the migration for review.
+
 Run the same installer to manage an existing local master. Check the selected maintenance action and installation directory before proceeding. **Local Master Uninstall** removes checkouts, environments and services under the selected parent.
 
 When the web installer detects an existing master, it preselects **Update PBGui and installed bots**. Review the local versions and paths before starting. A commit count shows how far a checkout is past its last version tag. If no local version tag is available, the installer shows the commit ID. Select **Update PB8** or **Update PB9** to update just that bot. Reloading the tab preserves your selection.
@@ -62,7 +64,7 @@ systemctl --user status pbgui-api.service
 journalctl --user -u pbgui-api.service -n 100 --no-pager
 ```
 
-To restart the API, run `systemctl --user restart pbgui-api.service`. For a manual development session, run `python PBApiServer.py` from the checkout with the PBGui virtual environment activated.
+To restart the API, run `systemctl --user restart pbgui-api.service`. For a manual development session, run `python backend/services/PBApiServer.py` from the checkout with the PBGui virtual environment activated.
 
 | Service | Purpose |
 | --- | --- |
@@ -76,7 +78,7 @@ To restart the API, run `systemctl --user restart pbgui-api.service`. For a manu
 Sign in locally or over SSH as the Linux user who owns the installation. In an interactive terminal, run this command from the PBGui checkout and enter the new password twice.
 
 ```bash
-./pbgui.sh reset-password
+./setup/pbgui.sh reset-password
 ```
 
 ## Hosting and support

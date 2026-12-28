@@ -35,7 +35,7 @@ def isolate_test_logs(tmp_path, monkeypatch):
 @pytest.fixture(autouse=True)
 def isolate_restart_display_owner(monkeypatch):
     """Give each API test its own read worker and join its executor at teardown."""
-    server = sys.modules.get("PBApiServer")
+    server = sys.modules.get("backend.services.PBApiServer")
     if server is None:
         yield
         return
@@ -57,7 +57,7 @@ def isolate_restart_display_owner(monkeypatch):
 def skip_production_startup_migrations(monkeypatch):
     """Prevent ordinary lifespan tests from touching runtime migration state."""
     monkeypatch.setenv("PBGUI_SKIP_STARTUP_MIGRATIONS", "1")
-    api_server = sys.modules.get("PBApiServer")
+    api_server = sys.modules.get("backend.services.PBApiServer")
     if api_server is not None:
         monkeypatch.setattr(
             api_server,
@@ -117,7 +117,7 @@ class _MockCoinData:
 def _ensure_pbcointdata_contract():
     """Ensure the active PBCoinData test module exposes commonly imported names."""
     try:
-        import PBCoinData
+        from backend.services import PBCoinData
     except ImportError:
         return
     fallbacks = {

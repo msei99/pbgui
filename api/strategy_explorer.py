@@ -21,7 +21,7 @@ from api.strategy_explorer_sim import simulation_modes
 from api.strategy_explorer_errors import StrategyExplorerConfigurationError, safe_failure_reason
 from backend.core.logging_helpers import human_log as _log
 from backend.pb7.pb7_config import PB7ConfigurationError
-from pbgui_purefunc import PBGUI_SERIAL, PBGUI_VERSION
+from backend.core.pbgui_purefunc import PBGUI_SERIAL, PBGUI_VERSION
 
 SERVICE = "StrategyExplorer"
 

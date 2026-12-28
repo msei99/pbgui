@@ -397,7 +397,8 @@ def test_full_service_control_starter_fallback(tmp_path, tool, target_uid):
         box.tool(tool)
     app = tmp_path / 'pbgui'
     app.mkdir()
-    starter = app / 'starter.py'
+    starter = app / 'backend/services/starter.py'
+    starter.parent.mkdir(parents=True)
     starter.write_text('# Synthetic marker; the probe never executes Python source.\n')
     box.env.update(PBGUI_USER='alias', PBGUI_DIR=str(app), PBGUI_PYTHON=str(box.bin / 'probe'))
     result = box.run('setup/vps_service_control.sh', ['start', 'PBCluster'])

@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-import PBApiServer
+from backend.services import PBApiServer
 from api import loop_optimizer_v8
 from backend.loops.pb8_loop_controller import LoopController, LoopRestartPending
 

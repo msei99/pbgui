@@ -50,8 +50,8 @@ from master.cluster_state import default_cluster_root, ensure_local_identity, re
 from backend.credentials.pb7_api_keys import (
     PB7ApiKeysConflictError, PB7ApiKeysMergeWriter, configured_pb7_keys_path, project_active_tradfi_profiles,
 )
-import pbgui_purefunc
-from pbgui_purefunc import PBGDIR as _PBGDIR
+from backend.core import pbgui_purefunc
+from backend.core.pbgui_purefunc import PBGDIR as _PBGDIR
 
 SERVICE = "ApiKeys"
 _SHARED_KEY_PREVIEW_SECRET = os.urandom(32)
@@ -1027,8 +1027,8 @@ def get_main_page(
 
     html = render_page_urls(request, html, "/api/api-keys")
 
-    from pbgui_purefunc import PBGUI_VERSION
-    from pbgui_purefunc import PBGUI_SERIAL
+    from backend.core.pbgui_purefunc import PBGUI_VERSION
+    from backend.core.pbgui_purefunc import PBGUI_SERIAL
     html = html.replace('"%%VERSION%%"',  script_json(PBGUI_VERSION))
     html = html.replace('%%VERSION%%',    PBGUI_VERSION)
     html = html.replace('"%%SERIAL%%"',   script_json(PBGUI_SERIAL))
@@ -1139,7 +1139,7 @@ def list_backups(
     pointing at the live api-keys.json file (no Restore, but diffable).
     """
     from datetime import datetime
-    from pbgui_purefunc import is_pb7_installed, pb7dir
+    from backend.core.pbgui_purefunc import is_pb7_installed, pb7dir
 
     backup_dir = _Path(_PBGDIR) / "data" / "api-keys"
     backups: list[BackupEntry] = []
@@ -1214,7 +1214,7 @@ def restore_backup(
     date = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
     restored_to = []
 
-    from pbgui_purefunc import is_pb7_installed, pb7dir
+    from backend.core.pbgui_purefunc import is_pb7_installed, pb7dir
 
     if is_pb7_backup:
         target_path = configured_pb7_keys_path(pb7dir(), _PBGDIR)
@@ -1268,7 +1268,7 @@ def diff_backups(
 
     def read_lines(filename: str) -> list:
         if filename in _CURRENT_SENTINELS:
-            from pbgui_purefunc import pb7dir
+            from backend.core.pbgui_purefunc import pb7dir
             live = configured_pb7_keys_path(pb7dir(), _PBGDIR)
             if live is None or not live.exists():
                 raise HTTPException(status_code=404, detail=f"Live api-keys.json not found for {filename}")
@@ -1559,7 +1559,7 @@ def _update_user_transaction(name: str, data: UserCreateUpdate) -> UserDetail:
             # A write can raise after replacement but before publication starts.
             root = default_cluster_root(_Path(_PBGDIR))
             if (root.parent / "credentials" / "exchange_publication.pending").exists():
-                from cluster_sync_command import _materialize_api_keys
+                from backend.cluster.cluster_sync_command import _materialize_api_keys
 
                 try:
                     _materialize_api_keys(root, write=True)
@@ -2013,7 +2013,7 @@ def get_hl_expiry_config(
     session: SessionToken = Depends(require_auth),
 ) -> HLExpiryConfigResponse:
     """Get HL expiry Telegram warning config and whether it is explicitly set."""
-    from pbgui_purefunc import load_ini
+    from backend.core.pbgui_purefunc import load_ini
     days_str = load_ini("hl_expiry", "telegram_warning_days")
     days = 7
     configured = False
@@ -2034,7 +2034,7 @@ def update_hl_expiry_config(
     session: SessionToken = Depends(require_auth),
 ) -> HLExpiryConfigResponse:
     """Update HL expiry Telegram warning config."""
-    from pbgui_purefunc import save_ini
+    from backend.core.pbgui_purefunc import save_ini
     if config.telegram_warning_days < 1:
         raise HTTPException(status_code=400, detail="Warning days must be >= 1")
     save_ini("hl_expiry", "telegram_warning_days", str(config.telegram_warning_days))

@@ -142,7 +142,7 @@ async function main() {
       b.nodes['pbgui-guide-btn'].click();
       assert.equal(b.assets.at(-1).src, expected + '/app/js/shared_help_overlay.js?v=12');
       b.assets.at(-1).onerror();
-      assert.equal(c.location.href, origin + expected + '/app/help.html?v=1805');
+      assert.equal(c.location.href, origin + expected + '/app/help.html?v=1806');
     }
   }
 
@@ -223,7 +223,7 @@ async function main() {
     b.nodes['pbgui-guide-btn'].click();
     assert.equal(b.assets.at(-1).src, prefix + '/app/js/shared_help_overlay.js?v=12');
     b.assets.at(-1).onerror();
-    assert.equal(c.location.href, app + '/app/help.html?v=1805');
+    assert.equal(c.location.href, app + '/app/help.html?v=1806');
     b.nodes['pbgui-ai-btn'].click();
     assert.ok(b.assets.some(item => item.rel === 'stylesheet' && item.href === prefix + '/app/css/ai_drawer.css?v=31'));
     assert.ok(b.assets.some(item => item.rel === 'preload' && item.href === prefix + '/app/js/ai_drawer.js?v=129'));

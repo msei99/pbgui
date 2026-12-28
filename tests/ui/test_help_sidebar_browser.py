@@ -244,7 +244,7 @@ def test_information_menu_opens_new_help_page_with_real_navigation(prefix, schem
                       <script>window.PBGUI_NAV_CONFIG={{current:'welcome',authenticated:true,apiBase:'{prefix}/api'}};</script>
                       <script src="{prefix}/app/pbgui_nav.js?v=test"></script>''')
                 elif path == prefix + '/app/help.html':
-                    assert parse_qs(url.query).get('v') == ['1805']
+                    assert parse_qs(url.query).get('v') == ['1806']
                     route.fulfill(body=html, content_type='text/html')
                 elif path == prefix + '/app/pbgui.svg':
                     route.fulfill(body=(ROOT / 'frontend/pbgui.svg').read_bytes(), content_type='image/svg+xml')
@@ -285,6 +285,12 @@ def test_information_menu_opens_new_help_page_with_real_navigation(prefix, schem
                 assert page.locator('#nav-logo').evaluate('(e) => e.scrollWidth <= e.clientWidth')
             assert page.evaluate('API_BASE') == prefix + '/api'
             assert page.evaluate('WS_BASE') == ws_base
+            # The mocked session check reveals AI. Wait for that layout change and
+            # the mobile-to-desktop button transitions before sending mouse input.
+            browser_api.expect(page.locator('#pbgui-ai-btn')).to_be_visible()
+            page.evaluate("""() => Promise.all(document.querySelector('#nav-right')
+                .getAnimations({subtree: true}).filter(a => a instanceof CSSTransition)
+                .map(a => a.finished.catch(() => undefined)))""")
             page.locator('#pbgui-notify-btn').click()
             browser_api.expect(page.locator('#pbgui-notify-panel')).to_be_visible()
             page.wait_for_function('Array.from(window.__pbguiSockets.values()).some(socket => socket.readyState === 1)')

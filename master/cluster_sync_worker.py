@@ -22,7 +22,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
-from cluster_sync_command import (
+from backend.cluster.cluster_sync_command import (
     ClusterSyncCommandError,
     MAX_BLOB_COVERAGE_HASHES,
     MAX_CONFIG_BLOB_BYTES,
@@ -95,7 +95,7 @@ from master.cluster_checkpoint import (
     retention_preview,
     verify_checkpoint_commit_proof,
 )
-from pbgui_purefunc import PBGDIR
+from backend.core.pbgui_purefunc import PBGDIR
 
 SERVICE = "PBCluster"
 STATUS_SCHEMA_VERSION = 1
@@ -2691,6 +2691,6 @@ def _remote_cluster_command(remote_pbgui_dir: str, local_node_id: str, command_t
         "elif [ -x \"$parent/venv_pbgui312/bin/python\" ]; then py=\"$parent/venv_pbgui312/bin/python\"; "
         "elif [ -x \"$base/.venv/bin/python\" ]; then py=\"$base/.venv/bin/python\"; "
         "else py=python3; fi; "
-        "\"$py\" \"$base/cluster_sync_command.py\" --cluster-root \"$base/data/cluster\" "
+        "script=\"$base/backend/cluster/cluster_sync_command.py\"; [ -f \"$script\" ] || script=\"$base/cluster_sync_command.py\"; \"$py\" \"$script\" --cluster-root \"$base/data/cluster\" "
         f"--remote-node {local_node} --allow-join {command_text}"
     )

@@ -194,10 +194,10 @@ pbrun = """
     pbgui=~/software/pbgui          #path to pbgui installation
     source ${venv}/bin/activate
     cd ${pbgui}
-    python PBRun.py
+    python backend/services/PBRun.py
     # python PBShare.py
-    # python PBData.py
-    # python PBCoinData.py
+    # python backend/services/PBData.py
+    # python backend/services/PBCoinData.py
 
     Run "chmod 755 start.sh" and change the path to your needs
     Run "crontab -e" and add the @reboot with your path
@@ -284,10 +284,10 @@ pbdata = """
     pbgui=~/software/pbgui          #path to pbgui installation
     source ${venv}/bin/activate
     cd ${pbgui}
-    # python PBRun.py
+    # python backend/services/PBRun.py
     # python PBShare.py
-    python PBData.py
-    # python PBCoinData.py
+    python backend/services/PBData.py
+    # python backend/services/PBCoinData.py
 
     Run "chmod 755 start.sh" and change the path to your needs
     Run "crontab -e" and add the @reboot with your path
@@ -315,10 +315,10 @@ pbcoindata = """
     pbgui=~/software/pbgui          #path to pbgui installation
     source ${venv}/bin/activate
     cd ${pbgui}
-    # python PBRun.py
+    # python backend/services/PBRun.py
     # python PBShare.py
-    # python PBData.py
-    python PBCoinData.py
+    # python backend/services/PBData.py
+    python backend/services/PBCoinData.py
 
     Run "chmod 755 start.sh" and change the path to your needs
     Run "crontab -e" and add the @reboot with your path
@@ -1665,7 +1665,7 @@ install_pbgui_venv = """
     What it does:
     - Installs python3.12-venv (requires sudo)
     - Creates/updates: ~/software/venv_pbgui312
-    - Installs dependencies from: <pbgui>/requirements.txt
+    - Installs dependencies from: <pbgui>/setup/requirements.txt
 
     Notes:
     - requirements.txt is the default (Python 3.12)
@@ -1720,7 +1720,7 @@ What it does:
 - Stops PBRun + PBCoinData
 - Installs python3.12-venv (sudo)
 - Deletes and recreates: ~/software/venv_pbgui
-- Installs dependencies from: <pbgui>/requirements_vps.txt
+- Installs dependencies from: <pbgui>/setup/requirements_vps.txt
 - Starts PBRun + PBCoinData
 
 Note:

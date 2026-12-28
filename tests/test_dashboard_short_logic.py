@@ -40,7 +40,7 @@ DASHBOARD_REQUEST_FRAGMENTS = [
 
 def test_dashboard_pages_use_cookie_auth_without_rendering_session_token(monkeypatch, tmp_path) -> None:
     """Dashboard HTML should never expose or require the browser session token."""
-    import pbgui_purefunc
+    from backend.core import pbgui_purefunc
     from starlette.requests import Request
 
     monkeypatch.setattr(pbgui_purefunc, "PBGDIR", tmp_path)

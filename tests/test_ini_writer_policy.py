@@ -8,7 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 ALLOWED_WRITERS = {
-    Path("pbgui_purefunc.py"),
+    Path("backend/core/pbgui_purefunc.py"),
     Path("setup/installer/core.py"),
 }
 EXCLUDED_ROOTS = {"tests", "setup", "scripts", "data", ".git", ".venv", "venv"}

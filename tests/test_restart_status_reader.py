@@ -164,7 +164,7 @@ def test_orphaned_error_is_logged_once_and_next_read_retries(monkeypatch):
 
 def test_http_and_sse_routes_share_worker_without_caching_auth(monkeypatch):
     """Real REST and SSE handlers join one inspection and add auth independently."""
-    import PBApiServer as server
+    from backend.services import PBApiServer as server
     entered, release = threading.Event(), threading.Event()
     calls = []
 

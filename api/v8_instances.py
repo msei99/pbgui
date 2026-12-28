@@ -71,8 +71,8 @@ from backend.pb8.pb8_config import (
     save_prepared_pb8_config,
     validate_pb8_override_bundle,
 )
-import pbgui_purefunc
-from pbgui_purefunc import PBGDIR
+from backend.core import pbgui_purefunc
+from backend.core.pbgui_purefunc import PBGDIR
 from backend.core.secure_files import atomic_write_private_text, ensure_private_directory_tree, secure_private_file
 
 
@@ -1432,7 +1432,7 @@ def _enrich_v8_runtime(instances: list[dict[str, Any]]) -> list[dict[str, Any]]:
         runtime_status = {}
         local_runtime_ready = False
     if local_runtime_ready:
-        from PBRun import RunV8
+        from backend.services.PBRun import RunV8
 
         for instance in instances:
             if str(instance.get("enabled_on") or "") != master_name:
@@ -2138,7 +2138,7 @@ def _assert_v8_instance_stopped(name: str, target: Path) -> None:
     """Verify exact local identity and fresh observations on relevant remote hosts."""
     try:
         import psutil
-        from PBRun import RunV8
+        from backend.services.PBRun import RunV8
 
         runner = RunV8()
         runner.user = name

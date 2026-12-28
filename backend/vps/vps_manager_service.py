@@ -40,13 +40,13 @@ from master.async_monitor import (
 )
 from master.cluster_state import ClusterStateError, credential_lifecycle_status, default_cluster_root, local_cmc_credential_readiness, normalize_node_sync_mode, read_local_identity, rebuild_materialized_state, validate_cluster_ssh_target
 from backend.services.MonitorConfig import MonitorConfig
-from PBCoinData import CoinData
-from pb7_guard import PB7_PINNED_COMMIT
+from backend.services.PBCoinData import CoinData
+from backend.pb7.pb7_guard import PB7_PINNED_COMMIT
 from backend.core.passivbot_runtime import RUNTIME_PROFILES, release_commit
 from backend.pb9.pb9_versions import validate_selection, resolve_selection, stored_selection
 from backend.pb7.pb7_release import get_current_pb7_status, load_more_pb7_commits, read_local_pb7_version
 from backend.services.pbgui_release import load_more_pbgui_commits
-from pbgui_purefunc import PBGUI_VERSION, get_git_branch_remote, get_git_branch_remotes, get_git_remote_url, list_git_remotes, list_remote_git_branch_commits, list_remote_git_branch_heads, list_remote_git_branches, load_ini, load_ini_section, pb7dir as configured_pb7dir, pb8dir as configured_pb8dir, pb8venv as configured_pb8venv, save_ini, save_ini_section
+from backend.core.pbgui_purefunc import PBGUI_VERSION, get_git_branch_remote, get_git_branch_remotes, get_git_remote_url, list_git_remotes, list_remote_git_branch_commits, list_remote_git_branch_heads, list_remote_git_branches, load_ini, load_ini_section, pb7dir as configured_pb7dir, pb8dir as configured_pb8dir, pb8venv as configured_pb8venv, save_ini, save_ini_section
 from backend.vps.vps_manager_core import (
     MASTER_COMMANDS, VPS_COMMANDS, PBGDIR, VPS, VPSManager, _install_dir_from_remote_pbgui_dir, _normalize_vps_install_dir,
     _strict_ssh_client, _validate_vps_hostname, _validated_firewall, _valid_ipv4_or_cidr, strip_ansi,

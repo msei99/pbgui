@@ -17,10 +17,10 @@ import paramiko
 
 from backend.core.file_lock import advisory_file_lock
 from backend.core.logging_helpers import append_managed_transcript_line, human_log as _log, rotate_managed_log_before_open
-from master_update_lock import acquire_master_update_lock, recover_orphaned_pb8_update_writer
+from backend.core.master_update_lock import acquire_master_update_lock, recover_orphaned_pb8_update_writer
 from backend.core.passivbot_runtime import RUNTIME_PROFILES
 from master.cluster_ssh_keys import ensure_local_cluster_ssh_material
-from pbgui_purefunc import load_ini, pb7dir, pb7venv, save_ini
+from backend.core.pbgui_purefunc import load_ini, pb7dir, pb7venv, save_ini
 from backend.services.vps_inventory_store import delete_inventory_path, mutate_inventory_json, write_inventory_json, write_versioned_inventory_json
 
 PBGDIR = Path(__file__).resolve().parents[2]

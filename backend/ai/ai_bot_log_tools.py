@@ -39,7 +39,7 @@ def _belongs(path, name, version):
 def _inventory(name, version):
     """Discover all monitor-advertised hosts plus configured local bot logs."""
     from api import vps
-    import pbgui_purefunc
+    from backend.core import pbgui_purefunc
     entries = []
     store = getattr(getattr(vps, "_monitor", None), "store", None)
     hosts = getattr(store, "bot_logs", {}) or {}

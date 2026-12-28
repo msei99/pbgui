@@ -172,7 +172,7 @@ def main_page(request: Request, session: SessionToken = Depends(require_auth)) -
     from api.page_templates import render_page_urls
     html = render_page_urls(request,html,'/api/ai')
 
-    from pbgui_purefunc import PBGUI_SERIAL, PBGUI_VERSION
+    from backend.core.pbgui_purefunc import PBGUI_SERIAL, PBGUI_VERSION
 
     html = html.replace('"%%VERSION%%"', json.dumps(PBGUI_VERSION))
     html = html.replace('"%%SERIAL%%"', json.dumps(PBGUI_SERIAL))

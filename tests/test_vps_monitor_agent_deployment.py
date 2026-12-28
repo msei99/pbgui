@@ -260,7 +260,7 @@ def test_setup_systemd_first_run_then_idempotent_second_run(tmp_path: Path) -> N
     for unit_name, script_name in expected_scripts.items():
         unit_source = (unit_dir / unit_name).read_text(encoding="utf-8")
         assert f"WorkingDirectory={pbgui_dir}" in unit_source
-        assert f"ExecStart={python_bin} -u {pbgui_dir}/{script_name}" in unit_source
+        assert f"ExecStart={python_bin} -u {pbgui_dir}/backend/services/{script_name}" in unit_source
     api_source = (unit_dir / "pbgui-api.service").read_text(encoding="utf-8")
     assert f"ExecStartPre=/bin/bash {pbgui_dir}/setup/stop_legacy_api.sh --pbgui-dir {pbgui_dir}" in api_source
     assert "After=pbgui-vps-monitor.service" in api_source
@@ -585,7 +585,7 @@ def test_update_playbooks_unconditionally_reconcile_monitor_agent(playbook_name:
     tasks, handlers = source.split("  handlers:", 1)
     reconcile = tasks.split("- name: Reconcile PBGui systemd user services", 1)[1]
     reconcile = reconcile.split("\n    - name:", 1)[0]
-    assert "setup/setup_systemd.sh" in reconcile
+    assert "setup/update.py" in reconcile and "systemd" in reconcile
     assert "monitor-agent" in tasks
     if playbook_name.startswith("master-"):
         assert "--preserve-state" in reconcile
@@ -751,7 +751,7 @@ def test_authorized_keys_purge_is_locked_atomic_and_preserves_metadata(tmp_path:
     ssh_dir.mkdir(parents=True)
     authorized_keys = ssh_dir / "authorized_keys"
     pbgui_dir = "/srv/custom;safe/pbgui"
-    removed = f'command="{pbgui_dir}/cluster_sync_forced_command.sh" ssh-ed25519 AAAA pbgui-cluster:node'
+    removed = f'command="{pbgui_dir}/backend/cluster/cluster_sync_forced_command.sh" ssh-ed25519 AAAA pbgui-cluster:node'
     kept = "ssh-ed25519 BBBB unrelated"
     authorized_keys.write_text(f"{removed}\n{kept}\n", encoding="utf-8")
     authorized_keys.chmod(0o640)
@@ -789,9 +789,9 @@ def test_authorized_keys_purge_is_locked_atomic_and_preserves_metadata(tmp_path:
 @pytest.mark.parametrize(
     "relative_pattern",
     [
-        "pbgui/PBData.py",
+        "pbgui/backend/services/PBData.py",
         "pbgui/PBRemote.py",
-        "pbgui/monitor_agent.py",
+        "pbgui/backend/services/monitor_agent.py",
         "venv_pbgui312/bin/python",
     ],
 )

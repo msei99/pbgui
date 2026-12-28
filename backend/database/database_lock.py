@@ -6,7 +6,7 @@ import os
 import re
 from pathlib import Path
 
-from master_update_lock import MasterUpdateLease
+from backend.core.master_update_lock import MasterUpdateLease
 from backend.core.secure_files import PRIVATE_FILE_MODE, ensure_private_directory, read_regular_file_nofollow
 
 SERVICE = "DatabaseLock"

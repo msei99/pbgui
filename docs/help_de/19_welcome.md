@@ -64,7 +64,7 @@ Setup-Bereichen. Ein Browser-Neuladen stellt Overview, Setup oder Password wiede
 her, speichert aber keine ungespeicherten Feldwerte. Welcome beschreibt immer den
 Host, der diese Seite bereitstellt, nicht den ausgewählten VPS-Host.
 
-Wenn experimentelle PB9-Pfade bereits separat konfiguriert wurden, duerfen
+Wenn PB9-Pfade bereits separat konfiguriert wurden, duerfen
 geaenderte PB7/PB8-Quellpfade den reservierten PB9-Quellbaum nicht ueberlappen.
 Die Interpreter duerfen dessen Umgebung nicht gemeinsam verwenden. Ein Konflikt
 lehnt den gesamten Speichervorgang ab; bisherige Einstellungen und Formulareingaben
@@ -93,7 +93,7 @@ Ein leeres Passwort allein wird abgelehnt. Jeder Passwort- oder Auth-Modus-Wechs
 
 ## Passwort vergessen?
 
-Auf der Anmeldeseite zeigt **Forgot password?** die Anleitung an. Melde dich lokal oder per SSH als Eigentümer der Installation am Master an. Führe im PBGui-Verzeichnis `./pbgui.sh reset-password` aus und gib das neue Passwort zweimal ein. Beide Eingaben bleiben unsichtbar. Das funktioniert auch bei fehlender oder beschädigter Anmeldedatei.
+Auf der Anmeldeseite zeigt **Forgot password?** die Anleitung an. Melde dich lokal oder per SSH als Eigentümer der Installation am Master an. Führe im PBGui-Verzeichnis `./setup/pbgui.sh reset-password` aus und gib das neue Passwort zweimal ein. Beide Eingaben bleiben unsichtbar. Das funktioniert auch bei fehlender oder beschädigter Anmeldedatei.
 
 Der Reset aktiviert den Passwortschutz und widerruft alle Browser- und API-Sitzungen. Offene WebSockets schließen bei der nächsten Sitzungsprüfung. Melde dich mit dem neuen Passwort an. Ein Neustart ist nicht nötig.
 

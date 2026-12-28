@@ -17,8 +17,8 @@ def stamp(day):
 @pytest.fixture
 def local_data(tmp_path, monkeypatch):
     """Provide isolated listings, native first candles and local market history."""
-    import PBCoinData
-    import pbgui_purefunc
+    from backend.services import PBCoinData
+    from backend.core import pbgui_purefunc
 
     class FixtureData:
         """Use synthetic cached swap markets only."""

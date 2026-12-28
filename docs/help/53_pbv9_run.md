@@ -8,7 +8,7 @@ not block PB9 editing. Deferred Cluster changes reconcile automatically when
 the updater releases admission. An orphaned update owner is recovered only
 after its age/process checks; a marker without an owner cannot block edits.
 
-PB9 is optional and experimental. Updating PBGui does not install or start PB9.
+PB9 is optional. Updating PBGui does not install or start PB9.
 Before saving an enabled PB9 instance in an existing Cluster, update PBGui and
 its running Cluster processes on every active state replica and wait for their
 PB9 capability confirmation. This applies to instances assigned to the local

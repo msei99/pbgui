@@ -23,7 +23,7 @@ def normalize_exchanges(values: Any) -> list[str]:
 
 def symbols(exchange: str) -> list[str]:
     """Return active normalized perp symbols for one exchange."""
-    from PBCoinData import CoinData
+    from backend.services.PBCoinData import CoinData
 
     approved, ignored = CoinData().filter_mapping(
         exchange=exchange,
@@ -41,7 +41,7 @@ def symbols(exchange: str) -> list[str]:
 
 def tags(exchange: str) -> list[str]:
     """Return current CoinData tags for one exchange."""
-    from PBCoinData import CoinData
+    from backend.services.PBCoinData import CoinData
 
     return CoinData().get_mapping_tags(exchange=exchange, use_cache=True)
 
@@ -57,7 +57,7 @@ def filter_symbols(
     """Apply the common PBGui coin filters for an editor preview."""
     import re
     from fastapi import HTTPException
-    from PBCoinData import CoinData
+    from backend.services.PBCoinData import CoinData
 
     if not re.fullmatch(r"[a-z0-9_-]{1,64}", exchange):
         raise HTTPException(422, "Invalid exchange")
@@ -76,7 +76,7 @@ def filter_symbols(
 
 def classify_coins(exchanges: list[str], coins: list[str]) -> dict[str, dict]:
     """Resolve selected coin names against current exchange mappings."""
-    from PBCoinData import (
+    from backend.services.PBCoinData import (
         CoinData, build_symbol_mappings, normalize_symbol,
         _hip3_qualified_base, _normalize_hyperliquid_hip3_alias,
     )
@@ -258,7 +258,7 @@ def _first_candles(runtime, exchange):
     """Read only venue-specific first candles, with exact symbol binding for PB8/9."""
     import json
     from pathlib import Path
-    from pbgui_purefunc import load_ini
+    from backend.core.pbgui_purefunc import load_ini
     from backend.core.secure_files import read_regular_file_nofollow
 
     configured = load_ini("main", runtime + "dir")
@@ -297,8 +297,8 @@ def _listing_dates(runtime, exchange, identities):
     from contextlib import closing
     import sqlite3
     import time
-    from PBCoinData import CoinData
-    from pbgui_purefunc import PBGDIR
+    from backend.services.PBCoinData import CoinData
+    from backend.core.pbgui_purefunc import PBGDIR
 
     venue = "binanceusdm" if exchange == "binance" else exchange
     candles = _first_candles(runtime, venue)

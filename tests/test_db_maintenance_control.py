@@ -56,7 +56,7 @@ def test_already_stopped_writer_has_no_restart_side_effect(tmp_path, monkeypatch
 def test_wrong_legacy_pid_identity_is_never_signalled(tmp_path, monkeypatch):
     """A PID file cannot authorize stopping a process from another installation."""
     atomic_write_private_text(tmp_path / "data" / "pid" / "pbdata.pid", "12345")
-    process = Mock(cmdline=Mock(return_value=["python", "/other/PBData.py"]),
+    process = Mock(cmdline=Mock(return_value=["python", "/other/backend/services/PBData.py"]),
                    cwd=Mock(return_value=str(tmp_path)))
     monkeypatch.setattr(psutil, "Process", Mock(return_value=process))
     control = maintenance.PBDataControl(tmp_path)

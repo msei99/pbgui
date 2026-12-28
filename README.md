@@ -6,14 +6,14 @@
 
 **A self-hosted web interface for [Passivbot](https://github.com/enarjord/passivbot) 7, 8 and 9.** Backtest a strategy, compare configurations and manage bots across your servers from one browser.
 
-[Homepage](https://msei99.github.io/pbgui/) · [Install PBGui](#installation) · [Watch the trailer](https://youtu.be/9VCqC_e9tpA) · [Guides](docs/help/00_overview.md) · [Deutsch](docs/help_de/00_overview.md) · [Release notes](CHANGELOG.md)
+[Homepage](https://msei99.github.io/pbgui/) · [Install PBGui](#installation) · [Watch the trailer](https://youtu.be/9VCqC_e9tpA) · [Guides](docs/help/00_overview.md) · [Deutsch](docs/help_de/00_overview.md) · [Release notes](releases/CHANGELOG.md)
 
 ## Installation
 
 Run the master installer on a trusted Linux computer. Choose a local installation or a fresh remote VPS, then select the Passivbot versions you need.
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/msei99/pbgui/refs/heads/main/setup/master_installer.sh)
+bash <(curl -fsSL https://raw.githubusercontent.com/msei99/pbgui/refs/heads/stable/setup/master_installer.sh)
 ```
 
 From an existing checkout, run `./install.sh` to open the same installer.

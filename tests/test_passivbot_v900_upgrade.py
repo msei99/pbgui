@@ -10,7 +10,7 @@ import yaml
 from backend.core import passivbot_runtime
 from backend.pb9 import pb9_config_helper as helper
 from backend.pb9 import pb9_upgrade_guard as guard
-from master_update_lock import MasterUpdateBusyError, require_runtime_update_idle
+from backend.core.master_update_lock import MasterUpdateBusyError, require_runtime_update_idle
 from backend.vps.vps_manager_core import _runtime_profile_after_update
 from backend.vps.vps_manager_service import VPSManagerService
 
@@ -54,7 +54,7 @@ def test_bad_pin_does_not_break_unrelated_overview_cards(monkeypatch):
 ])
 def test_upgrade_exception_cannot_change_policy_or_clear_protection(modes, policy_change, allowed):
     """The narrow emergency path cannot become a general write bypass."""
-    from master_update_lock import safe_pb9_mode_change
+    from backend.core.master_update_lock import safe_pb9_mode_change
     before = {'live': {'modes': {'long': None, 'short': None}}, 'bot': {'global': {'value': 1}}}
     after = deepcopy(before)
     after['live']['modes'] = modes
@@ -96,7 +96,7 @@ def test_pb8_update_owner_does_not_block_pb9_controls(tmp_path):
 
 def test_orphan_marker_without_owner_does_not_block_edits(tmp_path):
     """A dead handler's standalone marker cannot lock the Run page indefinitely."""
-    from master_update_lock import pb9_update_active
+    from backend.core.master_update_lock import pb9_update_active
     root = tmp_path / 'pbgui'
     marker = root / 'data/locks/pb9-live-upgrade-active'
     marker.parent.mkdir(parents=True)
@@ -108,7 +108,7 @@ def test_expired_orphan_releases_admission_and_wakes_cluster(tmp_path, monkeypat
     """Recovery verifies the conservative lease/process check and wakes pending reconciliation."""
     import os
     import time
-    import master_update_lock as locks
+    from backend.core import master_update_lock as locks
     root = tmp_path / 'pbgui'
     marker = root / 'data/locks/pb9-live-upgrade-active'
     marker.parent.mkdir(parents=True)
@@ -147,7 +147,7 @@ def test_validator_timeout_reaps_child_and_closes_pipes(monkeypatch):
 
 def test_upgrade_rejection_preserves_live_source(tmp_path, monkeypatch):
     """A target-native rejection happens in staging and never changes the live bundle."""
-    import pb8_wheels
+    from backend.pb8 import pb8_wheels
     root = tmp_path / 'pbgui'
     instance = root / 'data/run_v9/account'
     instance.mkdir(parents=True)

@@ -20,7 +20,7 @@ from starlette.websockets import WebSocketState
 import toml
 
 from api import auth
-import pbgui_auth_store as store
+from backend.credentials import pbgui_auth_store as store
 
 
 @pytest.fixture

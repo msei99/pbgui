@@ -28,12 +28,12 @@ def _upload_in_progress(root, state):
 def stale_supervisors(root, current_serial):
     """Read process identity and startup serial; never start, stop, or modify a job."""
     root = Path(root).resolve()
-    script = str(root / 'vast_job_runner.py')
+    scripts = {str(root / 'vast_job_runner.py'), str(root / 'backend/vast/vast_job_runner.py')}
     result = []
     for process in psutil.process_iter(['pid', 'cmdline', 'create_time']):
         try:
             args = process.info.get('cmdline') or []
-            if len(args) != 4 or args[1] != script:
+            if len(args) != 4 or args[1] not in scripts:
                 continue
             mode, identifier = args[2:]
             unit = f'pbgui-vast-{identifier}-{mode}.service'

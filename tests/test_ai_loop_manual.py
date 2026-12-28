@@ -16,7 +16,7 @@ def checkout(tmp_path, monkeypatch):
     docs.mkdir(parents=True)
     for name in ['optimizing', 'metrics', 'config.bot']:
         (docs / (name + '.md')).write_text('# ' + name + '\nOriginal explanation: ' + name)
-    monkeypatch.setattr('pbgui_purefunc.pb8dir', lambda: str(root))
+    monkeypatch.setattr('backend.core.pbgui_purefunc.pb8dir', lambda: str(root))
     return root
 
 

@@ -294,7 +294,7 @@ def launch_pool(queue: CloudQueue) -> None:
                 '--property=Restart=on-failure', '--property=RestartSec=10', '--property=UMask=0077',
                 '--property=StandardOutput=append:' + str(log_root / 'pool.log'),
                 '--property=StandardError=inherit', '--working-directory=' + str(PROJECT),
-                sys.executable, str(PROJECT / 'vast_pool.py')],
+                sys.executable, str(PROJECT / 'backend/vast/vast_pool.py')],
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
         except (OSError, subprocess.TimeoutExpired):
             raise VastError('GPU pool supervisor could not be started', 503) from None

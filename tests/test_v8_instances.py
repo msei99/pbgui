@@ -19,7 +19,7 @@ from backend.core.secure_files import atomic_write_private_text
 @pytest.fixture(autouse=True)
 def isolated_local_runtime(tmp_path, monkeypatch):
     """Keep the whole CRUD test module away from local settings and real processes."""
-    import PBRun
+    from backend.services import PBRun
     from backend.pb8 import pb8_config
 
     monkeypatch.setattr(v8_instances, "PBGDIR", str(tmp_path))
@@ -281,7 +281,7 @@ def test_pb8_coin_filter_projects_namespaced_hyperliquid_aliases(monkeypatch) ->
 
 def test_editor_market_data_uses_default_ratio_view_but_rejects_positive_market_cap(monkeypatch) -> None:
     """Editor filtering keeps unknown ratios by default while positive market cap stays active."""
-    import PBCoinData
+    from backend.services import PBCoinData
     from api import editor_market_data
 
     class FakeCoinData:
@@ -1271,7 +1271,7 @@ def test_frontend_and_server_register_the_complete_pb8_live_surface() -> None:
     list_adapter_source = Path("frontend/js/run_list_adapter.js").read_text(encoding="utf-8")
     api_source = Path("api/v8_instances.py").read_text(encoding="utf-8")
     nav_source = Path("frontend/pbgui_nav.js").read_text(encoding="utf-8")
-    server_source = Path("PBApiServer.py").read_text(encoding="utf-8")
+    server_source = Path("backend/services/PBApiServer.py").read_text(encoding="utf-8")
 
     assert "Authorization" not in run_source
     assert "%%TOKEN%%" not in run_source

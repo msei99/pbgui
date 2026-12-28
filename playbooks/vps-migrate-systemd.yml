@@ -65,8 +65,8 @@
 
     - name: copy systemd-aware starter helper
       copy:
-        src: ../starter.py
-        dest: "{{ pbgui_dir }}/starter.py"
+        src: ../backend/services/starter.py
+        dest: "{{ pbgui_dir }}/backend/services/starter.py"
         mode: "0644"
 
     - name: preinstall PBGui systemd user units without starting services

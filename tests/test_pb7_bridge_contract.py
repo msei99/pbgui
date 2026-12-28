@@ -35,7 +35,7 @@ from api.archive_helpers import (
     update_archive_scores_and_readme,
 )
 from api import pb7_bridge
-from pbgui_purefunc import pb7_suite_preflight_errors
+from backend.core.pbgui_purefunc import pb7_suite_preflight_errors
 
 
 ROOT = Path(__file__).resolve().parents[1]

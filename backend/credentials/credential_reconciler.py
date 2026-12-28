@@ -10,7 +10,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from backend.cluster.cluster_credential_publisher import ClusterCredentialPublisher
-from cluster_sync_command import (
+from backend.cluster.cluster_sync_command import (
     _append_credential_migration_acks,
     _append_tradfi_projection_ack,
 )
@@ -18,7 +18,7 @@ from backend.credentials.credential_store import CredentialStore, credential_mut
 from backend.market.cmc_pool import CmcPoolClient
 from master.cluster_state import default_cluster_root, rebuild_materialized_state
 from backend.credentials.pb7_api_keys import configured_pb7_keys_path, project_active_tradfi_profiles
-from pbgui_purefunc import PBGDIR, pb7dir
+from backend.core.pbgui_purefunc import PBGDIR, pb7dir
 
 
 SERVICE = "CredentialReconciler"

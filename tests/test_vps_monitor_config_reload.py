@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import master.async_monitor as monitor_mod
 from master.async_monitor import VPSMonitor
-from pbgui_purefunc import load_ini_snapshot
+from backend.core.pbgui_purefunc import load_ini_snapshot
 
 
 class FakePool:

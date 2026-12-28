@@ -143,7 +143,10 @@ def _disabled_stopped_instances(pbgdir: Path, metadata: dict) -> set[str]:
 
 def _confirm_snapshot(pbgdir: Path, root: Path, configs: dict, disabled: set[str]) -> None:
     """Recheck assignments and source bytes after staging, retaining emergency mode changes."""
-    from master_update_lock import safe_pb9_mode_change
+    if __package__:
+        from backend.core.master_update_lock import safe_pb9_mode_change
+    else:
+        from master_update_lock import safe_pb9_mode_change
 
     metadata = {}
     with _live_lock(root):
@@ -188,7 +191,10 @@ def _live_lock(root):
 def validate_target(pbgdir: Path, bundle: Path, archive: Path, commit: str, helper: Path, *,
                     runtime_python=None, preserved_disabled: list | None = None) -> int:
     """Stage a complete target runtime privately; never install over a running slot."""
-    from pb8_wheels import unpack_source, verify_bundle
+    if __package__:
+        from backend.pb8.pb8_wheels import unpack_source, verify_bundle
+    else:
+        from pb8_wheels import unpack_source, verify_bundle
 
     manifest = verify_bundle(bundle, commit, product='pb9')
     root = pbgdir / 'data' / 'run_v9'

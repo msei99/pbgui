@@ -14,8 +14,8 @@ Check the trailer, both installer modes and the copy button on narrow and wide s
 
 ## Publish
 
-1. After the workflow is on `main`, choose **Settings → Pages → Build and deployment → Source → GitHub Actions** in the repository.
-2. Open **Actions → Publish PBGui homepage → Run workflow**. Choose `main`. Repeat this step after changing the website.
+1. After the workflow is on `stable`, choose **Settings → Pages → Build and deployment → Source → GitHub Actions** in the repository.
+2. Open **Actions → Publish PBGui homepage → Run workflow**. Choose `stable`. Repeat this step after changing the website.
 3. Check the deployment URL shown by the **deploy** job. Confirm the stylesheet, logo, trailer poster and installer commands load under `/pbgui/`.
 
 The [workflow](../.github/workflows/pages.yml) runs only when started manually. If the logo changes, copy `frontend/pbgui.svg` to `site/assets/pbgui.svg` and update the asset version in `site/index.html`. The workflow checks that the two copies match.

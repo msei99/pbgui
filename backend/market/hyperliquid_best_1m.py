@@ -49,7 +49,7 @@ from backend.market.market_data_sources import (
     update_source_index_for_day,
 )
 from backend.market.Exchange import Exchange
-from PBCoinData import get_symbol_for_coin as _get_symbol_for_coin
+from backend.services.PBCoinData import get_symbol_for_coin as _get_symbol_for_coin
 
 # Enable detailed timing logs for performance analysis
 # Set environment variable PBGUI_TIMING_LOGS=1 to enable, or change this constant

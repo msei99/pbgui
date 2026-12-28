@@ -18,7 +18,7 @@ ROOT_DIR = Path(__file__).parent.parent.resolve()
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
-pbrun_spec = importlib.util.spec_from_file_location("PBRun_pb8_tests", ROOT_DIR / "PBRun.py")
+pbrun_spec = importlib.util.spec_from_file_location("PBRun_pb8_tests", ROOT_DIR / "backend/services/PBRun.py")
 pbrun = importlib.util.module_from_spec(pbrun_spec)
 assert pbrun_spec.loader is not None
 pbrun_spec.loader.exec_module(pbrun)
@@ -718,7 +718,7 @@ def test_monitor_agent_requires_pbrun_for_local_pb8_assignment(
 ) -> None:
     """PB8-only hosts keep the shared PBRun systemd service expected."""
 
-    import monitor_agent
+    from backend.services import monitor_agent
 
     instance = _write_pb8_instance(tmp_path)
     monkeypatch.setattr(monitor_agent, "PBGDIR", tmp_path)
@@ -741,7 +741,7 @@ def test_pb8_only_setup_enables_pbrun_and_unit_allows_managed_shutdown() -> None
     assert "'pbgui-pbrun.service'" in playbook
     assert "['pbgui-pbcluster.service', 'pbgui-monitor-agent.service', 'pbgui-pbrun.service']" in playbook
     assert "KillSignal=SIGTERM" in systemd_setup
-    assert 'write_unit "pbgui-pbrun.service" "PBGui PBRun Service" "PBRun.py" "" "process"' in systemd_setup
+    assert 'write_unit "pbgui-pbrun.service" "PBGui PBRun Service" "backend/services/PBRun.py" "" "process"' in systemd_setup
     assert "TimeoutStopSec=30" in systemd_setup
     assert "Detect {{ passivbot_label }}-only support in installed PBRun" in pb8_update
     assert "Disable incompatible PBRun on {{ passivbot_label }}-only hosts" in pb8_update

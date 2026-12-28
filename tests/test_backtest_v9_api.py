@@ -1131,7 +1131,7 @@ def test_invalid_optional_reference_does_not_hide_native_results(native):
 def test_queue_policy_view_reuses_only_display_data_and_tracks_external_edits(native, monkeypatch):
     """UI reads share a small policy view; execution reads and restored-mtime edits stay fresh."""
     import os
-    import pbgui_purefunc as pure
+    from backend.core import pbgui_purefunc as pure
     _, _, root = native
     path = root / 'view.ini'
     path.write_text('[backtest_v9]\nautostart = True\ncpu = 1\n')
@@ -1162,7 +1162,7 @@ def test_queue_policy_view_reuses_only_display_data_and_tracks_external_edits(na
 
 def test_queue_policy_defaults_and_separate_atomic_persistence(native, monkeypatch):
     """PB9 starts disabled and its locked INI writes preserve legacy queue settings."""
-    import pbgui_purefunc as pure
+    from backend.core import pbgui_purefunc as pure
     _, _, root = native
     path = root / 'test.ini'
     path.write_text('[backtest_v7]\nautostart = True\ncpu = 3\n')

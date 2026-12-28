@@ -8,10 +8,10 @@ from types import SimpleNamespace
 
 import pytest
 
-import PBData as pbdata_module
-from PBData import PBData, PBDataConfigError, PBDataRuntimeConfig, _bounded_shutdown_step
+from backend.services import PBData as pbdata_module
+from backend.services.PBData import PBData, PBDataConfigError, PBDataRuntimeConfig, _bounded_shutdown_step
 from backend.core.ini_watcher import IniWatcher
-from pbgui_purefunc import load_ini_snapshot
+from backend.core.pbgui_purefunc import load_ini_snapshot
 
 
 def test_bybit_daily_finalization_opens_at_0015_utc() -> None:
@@ -353,7 +353,7 @@ def test_market_data_status_publish_only_sends_changed_sections(monkeypatch) -> 
 
 def test_market_data_status_does_not_embed_raw_fetch_results() -> None:
     """Per-coin monitoring must not accumulate potentially huge fetch result payloads."""
-    source = Path("PBData.py").read_text(encoding="utf-8")
+    source = Path("backend/services/PBData.py").read_text(encoding="utf-8")
 
     assert 'coin_status["api_result"]' not in source
 

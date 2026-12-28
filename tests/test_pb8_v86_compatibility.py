@@ -188,7 +188,7 @@ def test_editor_migration_reports_removed_hsl_leaves_without_marking_header(monk
 @pytest.mark.parametrize("policy", ["threshold", "always", "never"])
 def test_installed_pb8_v86_native_migration_is_read_only(tmp_path, mode, policy):
     """Exercise installed PB8 code with synthetic configs only, never runtime data."""
-    from pbgui_purefunc import pb8dir, pb8venv
+    from backend.core.pbgui_purefunc import pb8dir, pb8venv
 
     directory, python = pb8dir(), pb8venv()
     helper = Path(pb8_config_helper.__file__).resolve()

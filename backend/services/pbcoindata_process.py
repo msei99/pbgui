@@ -303,7 +303,7 @@ def pid_path(root):
     return Path(root).resolve() / "data" / "pid" / "pbcoindata.pid"
 
 
-def inspect_pid(root, pid, expected=None, *, script="PBCoinData.py"):
+def inspect_pid(root, pid, expected=None, *, script="backend/services/PBCoinData.py"):
     """Distinguish confirmed exit, foreign ownership and inaccessible identity."""
     try:
         if type(pid) is not int or pid <= 1:
@@ -327,7 +327,7 @@ def inspect_pid(root, pid, expected=None, *, script="PBCoinData.py"):
         owned = (uids.real == os.getuid() and uids.effective == os.getuid() and cwd == root
                  and argv and re.fullmatch(r"python(?:\d+(?:\.\d+)*)?", Path(argv[0]).name)
                  and len(arguments) == 1 and not any(ord(c) < 32 for c in arguments[0])
-                 and (cwd / arguments[0]).resolve() == (root / script).resolve())
+                 and (cwd / arguments[0]).resolve() in {(root / script).resolve(), root / Path(script).name})
         if not owned:
             return {"status": "foreign", "pid": pid, "error": "PID is not this checkout's exact Python service"}
         if not identities_match(current, ProcessIdentity(pid, float(process.create_time()))):
@@ -379,7 +379,7 @@ def _publication_state(root, record):
             args = argv[1:]
             if args[:1] == ["-u"]:
                 args = args[1:]
-            if args and (cwd / args[0]).resolve() == (Path(root) / "PBCoinData.py").resolve():
+            if args and (cwd / args[0]).resolve() in {Path(root) / "PBCoinData.py", Path(root) / "backend/services/PBCoinData.py"}:
                 return False
             uids = process.uids()
             return guard_protocol.foreign_publication(root, pid, details={"argv": argv, "cwd": cwd,
@@ -724,7 +724,7 @@ def _start_path_ready(root, *, check_interpreter=True):
     root = Path(root).resolve()
     return ((not check_interpreter or (Path(sys.executable).is_file() and os.access(sys.executable, os.X_OK)))
             and all((root / name).is_file() and os.access(root / name, os.R_OK)
-                    for name in ("PBCoinData.py", "backend/services/pbcoindata_guard.py", "backend/core/secure_files.py")))
+                    for name in ("backend/services/PBCoinData.py", "backend/services/pbcoindata_guard.py", "backend/core/secure_files.py")))
 
 
 def restart_preflight(root):
@@ -757,7 +757,7 @@ def _systemd_entry(root, value):
         args = args[1:]
     if (not interpreter.is_absolute() or not interpreter.is_file() or not os.access(interpreter, os.X_OK)
             or not argv or Path(argv[0]).resolve() != interpreter.resolve() or len(args) != 1
-            or (root / args[0]).resolve() != root / "PBCoinData.py"):
+            or (root / args[0]).resolve() != root / "backend/services/PBCoinData.py"):
         raise ProcessStateError("PBCoinData effective systemd interpreter/script is unconfirmed")
     return interpreter
 
@@ -1062,7 +1062,7 @@ def unload_preflight(root, decision, state, *, manager, recovery, restart_check=
         if (decision.get("role") != "slave" or decision.get("demand") != "IDLE"
                 or not recovery.get("recovery_ready")):
             raise ProcessStateError("Explicit slave IDLE and verified recovery ownership are required")
-        from pbgui_purefunc import load_ini_snapshot
+        from backend.core.pbgui_purefunc import load_ini_snapshot
         from backend.services.pbcoindata_controller import enabled
         cfg = load_ini_snapshot(Path(root) / "pbgui.ini").parser
         if cfg.get("main", "role", fallback="").strip().lower() != "slave" or not enabled(cfg):
@@ -1321,7 +1321,7 @@ def start(root, *, automatic=False, authorization=None):
         identity = None
         confirmed = False
         try:
-            child = subprocess.Popen([sys.executable, "-u", str(root / "PBCoinData.py")], cwd=root,
+            child = subprocess.Popen([sys.executable, "-u", str(root / "backend/services/PBCoinData.py")], cwd=root,
                                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                      close_fds=True, start_new_session=True,
                                      env={**os.environ, "PBGUI_COINDATA_LAUNCH_TOKEN": launch["token"]})

@@ -41,7 +41,7 @@ from backend.ai import ai_pb9_direct
 from backend.ai.ai_chat_images import ChatImageStore
 from backend.core.file_lock import advisory_file_lock
 from backend.core.logging_helpers import human_log as _log
-from pbgui_purefunc import PBGDIR
+from backend.core.pbgui_purefunc import PBGDIR
 from backend.core.secure_files import (
     atomic_write_private_text,
     ensure_private_directory,

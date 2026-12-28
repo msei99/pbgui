@@ -12,7 +12,7 @@ import time
 
 import pytest
 
-import pbgui_purefunc
+from backend.core import pbgui_purefunc
 
 
 def _process_write(path: str, key: str, value: str) -> None:

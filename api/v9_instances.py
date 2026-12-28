@@ -54,7 +54,7 @@ from backend.services.live_bundle_files import (
     read_json as _read_json,
     read_pb9_bundle as _read_bundle,
 )
-from master_update_lock import MasterUpdateBusyError, pb9_update_active, require_runtime_update_idle, safe_pb9_mode_change
+from backend.core.master_update_lock import MasterUpdateBusyError, pb9_update_active, require_runtime_update_idle, safe_pb9_mode_change
 from backend.core.logging_helpers import human_log as _log
 from backend.pb9.pb9_config import (
     MAX_DOCUMENT_BYTES,
@@ -63,8 +63,8 @@ from backend.pb9.pb9_config import (
     load_pb9_template,
 )
 from backend.pb9.pb9_runtime import inspect_pb9_runtime
-import pbgui_purefunc
-from pbgui_purefunc import PBGDIR
+from backend.core import pbgui_purefunc
+from backend.core.pbgui_purefunc import PBGDIR
 from backend.core.secure_files import atomic_write_private_text, ensure_private_directory_tree
 
 
@@ -422,7 +422,7 @@ def _runner(name: str, paths: dict[str, str] | None = None, master: str | None =
     if not pb9dir or not pb9venv:
         return None
     try:
-        from PBRun import RunV9
+        from backend.services.PBRun import RunV9
     except ImportError:
         return None
     runner = RunV9()

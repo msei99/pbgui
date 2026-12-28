@@ -10,9 +10,9 @@ import threading
 
 import pytest
 
-import cluster_sync_command
+from backend.cluster import cluster_sync_command
 import master.cluster_sync_worker as cluster_sync_worker
-from cluster_sync_command import run_command
+from backend.cluster.cluster_sync_command import run_command
 from backend.core.file_lock import advisory_file_lock
 from master.cluster_state import (
     PB8_OPERATION_CAPABILITY,

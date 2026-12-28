@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-PBGUI_INSTALLER_BRANCH="${PBGUI_INSTALLER_BRANCH:-main}"
+PBGUI_INSTALLER_BRANCH="${PBGUI_INSTALLER_BRANCH:-stable}"
 REPO_ARCHIVE_URL="${PBGUI_INSTALLER_ARCHIVE_URL:-https://github.com/msei99/pbgui/archive/refs/heads/${PBGUI_INSTALLER_BRANCH}.tar.gz}"
 WORK_PARENT="${PBGUI_INSTALLER_WORKDIR:-${TMPDIR:-/tmp}}"
 mkdir -p -- "$WORK_PARENT"

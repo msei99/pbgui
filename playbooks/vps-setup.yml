@@ -24,7 +24,7 @@
     firewall: "{{ firewall }}"
     firewall_ssh_port: "{{ firewall_ssh_port }}"
     firewall_ssh_ips: "{{ firewall_ssh_ips }}"
-    pb7_ref: "{{ lookup('file', playbook_dir + '/../pb7_ref.txt') | trim }}"
+    pb7_ref: "{{ lookup('file', playbook_dir + '/../setup/pb7_ref.txt') | trim }}"
     install_pb7: "{{ 'pb7' in (runtime_profile | default('pb7') | string | lower).split('_') }}"
     install_pb8: "{{ 'pb8' in (runtime_profile | default('pb7') | string | lower).split('_') }}"
     install_pb9: "{{ 'pb9' in (runtime_profile | default('pb7') | string | lower).split('_') }}"
@@ -251,14 +251,14 @@
       git:
         repo: https://github.com/msei99/pbgui.git
         dest: "{{ install_dir }}/pbgui"
-        version: main
+        version: stable
         update: no
 
     - name: create python3.12 venv for pbgui
       pip:
         virtualenv_command: python3.12 -m venv
         virtualenv: "{{ install_dir }}/venv_pbgui"
-        requirements: "{{ install_dir }}/pbgui/requirements_vps.txt"
+        requirements: "{{ install_dir }}/pbgui/setup/requirements_vps.txt"
         extra_args: --no-cache-dir --upgrade pip
       environment:
         PIP_NO_CACHE_DIR: "1"
@@ -273,7 +273,7 @@
       command:
         argv:
           - "{{ install_dir }}/venv_pbgui/bin/python"
-          - "{{ install_dir }}/pbgui/cluster_ssh_setup.py"
+          - "{{ install_dir }}/pbgui/backend/cluster/cluster_ssh_setup.py"
           - ensure-local
           - --pbgdir
           - "{{ install_dir }}/pbgui"
@@ -284,7 +284,7 @@
       command:
         argv:
           - "{{ install_dir }}/venv_pbgui/bin/python"
-          - "{{ install_dir }}/pbgui/cluster_ssh_setup.py"
+          - "{{ install_dir }}/pbgui/backend/cluster/cluster_ssh_setup.py"
           - install-authorized-key
           - --pbgdir
           - "{{ install_dir }}/pbgui"

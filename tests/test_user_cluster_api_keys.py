@@ -19,7 +19,7 @@ from master.cluster_state import default_cluster_root, load_operations, read_loc
 def isolated_api_key_paths(tmp_path, monkeypatch):
     """Keep legacy tests and newly synchronous projection away from runtime data."""
     from backend.credentials import api_key_state
-    import cluster_sync_command
+    from backend.cluster import cluster_sync_command
     from api import api_keys
 
     monkeypatch.setattr(user_module, "PBGDIR", str(tmp_path))

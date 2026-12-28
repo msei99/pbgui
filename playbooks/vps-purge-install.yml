@@ -111,6 +111,8 @@
 
         install = Path(os.environ['PBGUI_PURGE_INSTALL_DIR']).resolve()
         patterns = [
+            *(str(install / 'pbgui' / 'backend/services' / name) for name in (
+                'PBApiServer.py', 'VPSMonitor.py', 'PBCluster.py', 'PBRun.py', 'PBData.py', 'PBCoinData.py', 'monitor_agent.py')),
             str(install / 'pbgui' / 'PBApiServer.py'),
             str(install / 'pbgui' / 'PBCluster.py'),
             str(install / 'pbgui' / 'PBRun.py'),
@@ -215,9 +217,9 @@
                 lines = handle.read().splitlines()
             kept = []
             removed = 0
-            marker = f"{pbgui_dir}/cluster_sync_forced_command.sh"
+            markers = (f"{pbgui_dir}/backend/cluster/cluster_sync_forced_command.sh", f"{pbgui_dir}/cluster_sync_forced_command.sh")
             for line in lines:
-                if marker in line and 'pbgui-cluster:' in line:
+                if any(marker in line for marker in markers) and 'pbgui-cluster:' in line:
                     removed += 1
                     continue
                 kept.append(line)

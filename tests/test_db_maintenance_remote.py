@@ -239,11 +239,12 @@ def test_capability_check_rejects_missing_protocol(monkeypatch):
         maintenance.check_remote_capability()
 
 
-def test_capability_check_rejects_old_running_api(tmp_path, monkeypatch):
+@pytest.mark.parametrize("script", ["PBApiServer.py", "backend/services/PBApiServer.py"])
+def test_capability_check_rejects_old_running_api(tmp_path, monkeypatch, script):
     """Updated files alone do not prove a running API loaded the writer guards."""
     import psutil
 
-    for name in ("backend.database.Database", "PBData"):
+    for name in ("backend.database.Database", "backend.services.PBData"):
         module = ModuleType(name)
         module.DB_MAINTENANCE_PROTOCOL = maintenance.PROTOCOL
         monkeypatch.setitem(sys.modules, name, module)
@@ -253,7 +254,7 @@ def test_capability_check_rejects_old_running_api(tmp_path, monkeypatch):
         path.write_text("temporary protocol fixture")
     process = SimpleNamespace(pid=os.getpid() + 1, info={"uids": SimpleNamespace(real=os.getuid())},
                               cwd=lambda: str(tmp_path / "other-cwd"),
-                              cmdline=lambda: ["python", str(tmp_path / "PBApiServer.py")], create_time=lambda: 0)
+                              cmdline=lambda: ["python", str(tmp_path / script)], create_time=lambda: 0)
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(psutil, "process_iter", lambda attributes: iter([process]))
     with pytest.raises(DatabaseBusyError, match="Restart the updated remote PBGui API"):

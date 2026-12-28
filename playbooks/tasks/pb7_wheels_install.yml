@@ -55,7 +55,7 @@
 
     - name: Validate centrally built PB7 runtime
       script:
-        cmd: "{{ ((pb7_controller_dir | default(playbook_dir + '/..')) ~ '/pb8_wheels.py') | quote }} runtime --product pb7 --bundle {{ (pb7_wheel_remote_stage.path ~ '/bundle') | quote }} --repo {{ pb7dir | quote }} --commit {{ (pb7_wheel_source_commit | default(pb7_ref)) | quote }} --receipt {{ (pbgdir ~ '/data/state/pb7-wheel.json') | quote }}"
+        cmd: "{{ ((pb7_controller_dir | default(playbook_dir + '/..')) ~ '/backend/pb8/pb8_wheels.py') | quote }} runtime --product pb7 --bundle {{ (pb7_wheel_remote_stage.path ~ '/bundle') | quote }} --repo {{ pb7dir | quote }} --commit {{ (pb7_wheel_source_commit | default(pb7_ref)) | quote }} --receipt {{ (pbgdir ~ '/data/state/pb7-wheel.json') | quote }}"
         executable: "{{ pb7venv }}/bin/python"
       changed_when: false
 
@@ -69,7 +69,7 @@
         argv:
           - "{{ pbgui_python | default(ansible_playbook_python) }}"
           - -c
-          - "import configparser,sys; from pbgui_purefunc import save_ini_section; c=configparser.ConfigParser(); c.read('pbgui.ini'); desired={'pb7dir':sys.argv[1],'pb7venv':sys.argv[2]}; changed=any(c.get('main',k,fallback='') != v for k,v in desired.items()); save_ini_section('main', desired) if changed else None; print('changed=' + str(changed).lower())"
+          - "import configparser,sys; from backend.core.pbgui_purefunc import save_ini_section; c=configparser.ConfigParser(); c.read('pbgui.ini'); desired={'pb7dir':sys.argv[1],'pb7venv':sys.argv[2]}; changed=any(c.get('main',k,fallback='') != v for k,v in desired.items()); save_ini_section('main', desired) if changed else None; print('changed=' + str(changed).lower())"
           - "{{ pb7dir }}"
           - "{{ pb7venv }}/bin/python"
       args:
@@ -79,7 +79,7 @@
 
     - name: Remove unused Rust build tools on verified VPS
       script:
-        cmd: "{{ ((pb7_controller_dir | default(playbook_dir + '/..')) ~ '/pb_wheel_status.py') | quote }} {{ pbgdir | quote }}"
+        cmd: "{{ ((pb7_controller_dir | default(playbook_dir + '/..')) ~ '/backend/core/pb_wheel_status.py') | quote }} {{ pbgdir | quote }}"
         executable: "{{ pbgui_python | default(ansible_playbook_python) }}"
       register: pb7_rust_cleanup
       changed_when: "(pb7_rust_cleanup.stdout | from_json).cleaned | default(false)"

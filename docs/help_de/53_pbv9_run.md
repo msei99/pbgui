@@ -8,7 +8,7 @@ PB9-Bearbeitung. Ausstehende Cluster-Änderungen werden nach Freigabe automatisc
 abgeglichen. Ein verwaister Update-Eigentümer wird erst nach Alters- und
 Prozessprüfung entfernt; ein Marker ohne Eigentümer blockiert keine Änderungen.
 
-PB9 ist optional und experimentell. Ein PBGui-Update installiert oder startet
+PB9 ist optional. Ein PBGui-Update installiert oder startet
 PB9 nicht. Aktualisiere vor dem Speichern einer aktivierten PB9-Instanz im
 bestehenden Cluster PBGui und die laufenden Cluster-Prozesse aller aktiven
 Zustandsreplikate und warte auf deren PB9-Fähigkeitsbestätigung. Das gilt auch

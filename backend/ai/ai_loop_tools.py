@@ -180,7 +180,7 @@ class AILoopTools:
             rows = await self.caps._to_thread_uncancellable(runtime._controller.store.list, owner)
         rows = sorted(rows, key=lambda row: row.get('created_at', 0), reverse=True)[:100]
         summaries = await self.caps._to_thread_uncancellable(self.checked, self._summaries, rows, owner, bool(args.get('loop_id')), offset, limit)
-        from pbgui_purefunc import PBGUI_VERSION
+        from backend.core.pbgui_purefunc import PBGUI_VERSION
         return {'runs': summaries, 'pbgui_version': PBGUI_VERSION, 'runtime': self.profile.version,
                 'pending_proposals': await self._pending(owner, conversation_id)}
 

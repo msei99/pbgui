@@ -15,7 +15,7 @@ MAX_DOCUMENTS = 64
 
 def installed_manual(runtime='v8'):
     """Read only current top-level Markdown manuals from the configured checkout."""
-    from pbgui_purefunc import pb8dir
+    from backend.core.pbgui_purefunc import pb8dir
     from backend.loops.pb8_loop_evidence import LoopAIPause, sha
     from backend.loops.loop_runtime import LoopRuntime
     profile = LoopRuntime(runtime)

@@ -9,7 +9,7 @@ import pytest
 
 
 ROOT = Path(__file__).resolve().parents[1]
-EXCLUDED_PARTS = {".local", ".gitnexus", ".local-work", "tests", "data", "pb7", "upstream", "vendor", "generated", ".git", ".venv", "venv"}
+EXCLUDED_PARTS = {".local", ".gitnexus", ".local-work", "tests", "data", "upstream", "vendor", "generated", ".git", ".venv", "venv"}
 DOCUMENTED_SCRIPT_DIRS = {
     "scripts": "One-off maintenance and diagnostic scripts are human-facing CLIs.",
     "tools": "Developer audit and comparison tools intentionally report to stdout.",
@@ -19,8 +19,8 @@ PRINT_ALLOWLIST = {
     "setup/vast_gpu_benchmark/verify_native_pipeline.py": "Explicit offline worker-verification CLI prints a fixed non-secret completion message; synthetic diagnostics stay in its owned temporary directory.",
     "setup/vast_gpu_benchmark/verify_native_preparation.py": "Explicit image-verification CLI prints a fixed completion message after synthetic replay and source/Rust checks, without runtime credentials.",
     "setup/vast_gpu_benchmark/verify_pb8_current.py": "Offline worker-verification CLI emits only source fingerprints and synthetic verification results as JSON from its explicit main entry point.",
-    "pb8_wheels.py": "Offline wheel-build CLI prints its non-secret result for the invoking playbook.",
-    "pb_wheel_status.py": "Runtime wheel-status CLI prints its non-secret receipt result for the invoking playbook.",
+    "backend/pb8/pb8_wheels.py": "Offline wheel-build CLI prints its non-secret result for the invoking playbook.",
+    "backend/core/pb_wheel_status.py": "Runtime wheel-status CLI prints its non-secret receipt result for the invoking playbook.",
     "tools/code_impact.py": "Offline developer CLI emits the reviewed AST impact inventory as JSON on stdout.",
     "scripts/stress_inventory_cache_init.py": "Temporary-database concurrency stress CLI reports isolated trial results without production data.",
     "backend/support/support_debug_crypto.py": "The operator-only decryption CLI prints a fixed completion message, never report contents or key material.",
@@ -36,8 +36,8 @@ PRINT_ALLOWLIST = {
     "setup/vast_gpu_benchmark/probe_hsl_terminal_balance.py": "Disposable CUDA boundary probe emits non-secret synthetic results as JSON.",
     "setup/vast_gpu_benchmark/verify_hsl_terminal_balance.py": "Offline artifact verification CLI reports its comparison result.",
     "setup/vast_gpu_benchmark/store_pull_key.py": "Credential storage CLI reports completion without secrets.",
-    "pb7_guard.py": "PB7 guard is a human-facing install/update safety CLI.",
-    "starter.py": "Starter is the human-facing service-control CLI.",
+    "backend/pb7/pb7_guard.py": "PB7 guard is a human-facing install/update safety CLI.",
+    "backend/services/starter.py": "Starter is the human-facing service-control CLI.",
     "backend/market/reprocess_tradfi_splits.py": "Maintenance CLI prints progress and its final report.",
     "setup/installer/cli.py": "Installer CLI output is its user interface.",
     "setup/installer/web.py": "Installer subprocess output is forwarded to its transcript.",
@@ -78,24 +78,24 @@ APPEND_ALLOWLIST = {
     "setup/vast_gpu_benchmark/cloud_worker.py": "Worker lock and dedicated optimizer subprocess transcript.",
     "setup/vast_gpu_benchmark/rental.py": "Advisory rental ownership lock, not a log sink.",
     "setup/vast_gpu_benchmark/cleanup.py": "Advisory cleanup ownership lock, not a log sink.",
-    "PBApiServer.py": "Managed API console transcript.",
+    "backend/services/PBApiServer.py": "Managed API console transcript.",
     "backend/core/file_lock.py": "Advisory lock file, not a log sink.",
     "backend/core/logging_helpers.py": "Central logging fallback and lock implementation.",
     "backend/market/hyperliquid_best_1m.py": "Pipeline advisory lock file, not a log sink.",
     "backend/market/market_data_sources.py": "Pipeline advisory lock file, not a log sink.",
     "backend/services/task_worker_ownership.py": "Resident worker lifetime lock file, not a log sink.",
-    "PBRun.py": "Dedicated bot stderr transcript.",
+    "backend/services/PBRun.py": "Dedicated bot stderr transcript.",
     "backend/vps/vps_manager_core.py": "User-visible VPS task transcripts.",
     "backend/services/task_worker.py": "Dedicated worker protocol/task transcript.",
     "api/optimize_v7.py": "Dedicated optimization job transcript.",
     "api/ohlcv_preload_worker.py": "Detached child owns one canonical managed preload descriptor.",
 }
 LOGGING_CALL_ALLOWLIST = {
-    "PBApiServer.py": "Bridges third-party logger records into human_log.",
+    "backend/services/PBApiServer.py": "Bridges third-party logger records into human_log.",
 }
 HUMAN_LOG_SERVICE_MODULES = {
     "backend/database/Database.py", "backend/market/Exchange.py", "backend/optimize/ParetoDataLoader.py", "backend/vps/vps_manager_core.py",
-    "PBRun.py", "PBCoinData.py", "PBData.py", "backend/market/market_data.py", "backend/market/binance_best_1m.py",
+    "backend/services/PBRun.py", "backend/services/PBCoinData.py", "backend/services/PBData.py", "backend/market/market_data.py", "backend/market/binance_best_1m.py",
     "backend/market/hyperliquid_aws.py", "backend/market/tradfi_sync.py", "api/live.py",
 }
 TIER_3_SERVICES = {
@@ -120,7 +120,7 @@ def _production_trees(*, include_documented_scripts=False):
     """Yield parsed production modules while excluding documented script trees."""
     for directory, subdirs, files in os.walk(ROOT, followlinks=False):
         # Prune before traversing: ignored research/runtime trees are not product code.
-        subdirs[:] = [name for name in subdirs if name not in EXCLUDED_PARTS
+        subdirs[:] = [name for name in subdirs if name not in EXCLUDED_PARTS and not (Path(directory) == ROOT and name == "pb7")
                       and not (Path(directory) == ROOT and not include_documented_scripts
                                and name in DOCUMENTED_SCRIPT_DIRS)]
         for name in files:

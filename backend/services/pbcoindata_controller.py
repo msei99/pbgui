@@ -8,7 +8,7 @@ from pathlib import Path
 from backend.core.logging_helpers import human_log as _log
 from backend.services.pbcoindata_lifecycle import ACTIVE, IDLE, lifecycle_decision
 from backend.services import pbcoindata_process as processes
-from pbgui_purefunc import load_ini_snapshot
+from backend.core.pbgui_purefunc import load_ini_snapshot
 from backend.services.process_identity import ProcessIdentity
 from backend.services.service_lifecycle_lock import ServiceLifecycleBusyError
 
@@ -31,7 +31,7 @@ def controller_metadata(root):
             path = Path(root).resolve() / "data/locks/pbcoindata-controller.lock"
             data = json.loads(path.read_text())
             owner = data["owner"]
-            script = {"pbrun": "PBRun.py", "monitor-agent": "monitor_agent.py"}.get(owner)
+            script = {"pbrun": "backend/services/PBRun.py", "monitor-agent": "backend/services/monitor_agent.py"}.get(owner)
             if script and data.get("protocol") == processes.guard_protocol.PROTOCOL:
                 state = processes.inspect_pid(root, int(data["pid"]), ProcessIdentity(int(data["pid"]), float(data["create_time"])), script=script)
                 if state["status"] == "running":

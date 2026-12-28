@@ -64,7 +64,7 @@ from backend.ai.ai_chat import AIChatError, get_ai_chat_service, owner_key
 from backend.core.logging_helpers import human_log as _log
 
 
-from pbgui_purefunc import PBGDIR
+from backend.core.pbgui_purefunc import PBGDIR
 
 
 from backend.loops.pb8_loop_controller import LoopController, owned_thread

@@ -29,7 +29,7 @@ from backend.credentials.credential_store import CredentialStore
 
 # Import real PBCoinData module directly (bypassing mock in tests/)
 # This is needed because the test validates actual normalization and CMC matching
-pbcoindata_path = Path(__file__).parent.parent.parent / "PBCoinData.py"
+pbcoindata_path = Path(__file__).parent.parent.parent / "backend/services/PBCoinData.py"
 spec = importlib.util.spec_from_file_location("PBCoinData_real", pbcoindata_path)
 PBCoinData = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(PBCoinData)

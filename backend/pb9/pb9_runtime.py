@@ -265,7 +265,7 @@ def inspect_pb9_runtime(pb9dir: str | Path | None, pb9venv: str | Path | None,
 
 def pb9_runtime_status() -> dict:
     """Read one INI snapshot and inspect only allowlisted non-secret path settings."""
-    from pbgui_purefunc import load_ini_snapshot
+    from backend.core.pbgui_purefunc import load_ini_snapshot
 
     try:
         snapshot = load_ini_snapshot()
@@ -327,7 +327,7 @@ def save_pb9_runtime_paths(pb9dir: str | Path | None, pb9venv: str | Path | None
     Interpreter symlink targets remain unresolved. No interpreter is executed.
     This synchronous operation must be offloaded by any future async caller.
     """
-    from pbgui_purefunc import update_ini
+    from backend.core.pbgui_purefunc import update_ini
 
     clear = all(value is None or (isinstance(value, str) and not value.strip())
                 for value in (pb9dir, pb9venv))

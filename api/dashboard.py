@@ -24,7 +24,7 @@ from pydantic import BaseModel
 
 from api.auth import SessionToken, require_auth
 from backend.core.logging_helpers import human_log as _log
-from pbgui_purefunc import PBGDIR
+from backend.core.pbgui_purefunc import PBGDIR
 
 SERVICE = "Dashboard"
 
@@ -2196,7 +2196,7 @@ def get_main_page(
 
     html = html.replace('"%%CURRENT%%"',       _script_json(current))
 
-    from pbgui_purefunc import PBGDIR, PBGUI_SERIAL, PBGUI_VERSION
+    from backend.core.pbgui_purefunc import PBGDIR, PBGUI_SERIAL, PBGUI_VERSION
 
     try:
         dashboards_dir = _P(PBGDIR) / "data" / "dashboards"
@@ -2683,7 +2683,7 @@ def get_income_backups(
 ):
     """Return the latest 10 DB backups for the restore picker."""
     from pathlib import Path as _P
-    from pbgui_purefunc import PBGDIR
+    from backend.core.pbgui_purefunc import PBGDIR
     backups_dir = _P(f"{PBGDIR}/data/backup/db")
     result = []
     if backups_dir.exists():
@@ -2709,9 +2709,9 @@ def restore_income_backup(
     session: SessionToken = Depends(require_auth),
 ):
     """Restore a validated snapshot atomically without stopping live DB writers."""
-    from pbgui_purefunc import PBGDIR
+    from backend.core.pbgui_purefunc import PBGDIR
     from backend.database.database_lock import DatabaseBusyError, acquire_database_lock
-    from master_update_lock import MasterUpdateBusyError, acquire_master_runtime_lock
+    from backend.core.master_update_lock import MasterUpdateBusyError, acquire_master_runtime_lock
     from backend.core.sqlite_backup import InvalidBackupError, RestoreBusyError, restore_sqlite_backup
 
     try:
@@ -2746,7 +2746,7 @@ def restore_income_backup(
 def _pbdata_stop() -> bool:
     """Stop PBData if running. Returns True if it was running."""
     try:
-        from PBData import PBData
+        from backend.services.PBData import PBData
         pb = PBData()
         if pb.is_running():
             pb.stop()
@@ -2759,7 +2759,7 @@ def _pbdata_stop() -> bool:
 def _pbdata_start():
     """Start PBData."""
     try:
-        from PBData import PBData
+        from backend.services.PBData import PBData
         pb = PBData()
         pb.run()
     except Exception:

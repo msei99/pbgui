@@ -14,7 +14,7 @@ import time
 import pytest
 
 ROOT_DIR = Path(__file__).parent.parent.resolve()
-MODULE_SPEC = importlib.util.spec_from_file_location("PBCoinData_concurrency_real", ROOT_DIR / "PBCoinData.py")
+MODULE_SPEC = importlib.util.spec_from_file_location("PBCoinData_concurrency_real", ROOT_DIR / "backend/services/PBCoinData.py")
 PBCoinData = importlib.util.module_from_spec(MODULE_SPEC)
 MODULE_SPEC.loader.exec_module(PBCoinData)
 CoinData = PBCoinData.CoinData

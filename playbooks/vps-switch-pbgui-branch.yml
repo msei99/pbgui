@@ -89,7 +89,7 @@
 
     - name: Check whether target branch supports persistent VPS monitoring
       stat:
-        path: "{{ pbgdir }}/VPSMonitor.py"
+        path: "{{ pbgdir }}/backend/services/VPSMonitor.py"
       register: vps_monitor_entrypoint
 
     - name: Check required PBGui systemd units
@@ -101,7 +101,7 @@
         fi
         unit_dir="${target_home:-$HOME}/.config/systemd/user"
         units="pbgui-pbcluster.service pbgui-pbrun.service pbgui-monitor-agent.service"
-        if [ -f "{{ pbgdir }}/VPSMonitor.py" ] && [ "{{ pbgui_role | default('') | string | lower }}" = master ]; then
+        if [ -f "{{ pbgdir }}/backend/services/VPSMonitor.py" ] && [ "{{ pbgui_role | default('') | string | lower }}" = master ]; then
           units="pbgui-vps-monitor.service $units"
         fi
         for unit in $units; do
@@ -119,7 +119,7 @@
     - name: Install pbgui requirements
       pip:
         virtualenv: "{{ install_dir }}/venv_pbgui"
-        requirements: "{{ install_dir }}/pbgui/{{ 'requirements.txt' if (pbgui_role | default('') | string | lower) == 'master' else 'requirements_vps.txt' }}"
+        requirements: "{{ install_dir }}/pbgui/setup/{{ 'requirements.txt' if (pbgui_role | default('') | string | lower) == 'master' else 'requirements_vps.txt' }}"
         extra_args: --no-cache-dir --upgrade pip
       environment:
         PIP_NO_CACHE_DIR: "1"
@@ -136,7 +136,7 @@
       command:
         argv:
           - "{{ install_dir }}/venv_pbgui/bin/python"
-          - "{{ install_dir }}/pbgui/cluster_ssh_setup.py"
+          - "{{ install_dir }}/pbgui/backend/cluster/cluster_ssh_setup.py"
           - ensure-local
           - --pbgdir
           - "{{ install_dir }}/pbgui"
@@ -148,7 +148,7 @@
       command:
         argv:
           - "{{ install_dir }}/venv_pbgui/bin/python"
-          - "{{ install_dir }}/pbgui/cluster_ssh_setup.py"
+          - "{{ install_dir }}/pbgui/backend/cluster/cluster_ssh_setup.py"
           - install-authorized-key
           - --pbgdir
           - "{{ install_dir }}/pbgui"
@@ -214,7 +214,7 @@
           cd "$PBGUI_DIR"
           systemctl --user stop pbgui-api.service >/dev/null 2>&1 || true
           /bin/bash "$PBGUI_DIR/setup/stop_legacy_api.sh" --pbgui-dir "$PBGUI_DIR"
-          if [ -f "$PBGUI_DIR/VPSMonitor.py" ]; then
+          if [ -f "$PBGUI_DIR/backend/services/VPSMonitor.py" ]; then
             systemctl --user enable pbgui-vps-monitor.service
             systemctl --user restart pbgui-vps-monitor.service
             monitor_ready=0

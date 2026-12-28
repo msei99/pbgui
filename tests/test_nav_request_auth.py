@@ -18,7 +18,7 @@ def bridge(monkeypatch):
     socket = AsyncMock()
     session = auth.SessionToken(token='valid', user_id='test', created_at=1, expires_at=9999999999)
     monkeypatch.setattr(auth, 'validate_token', lambda token: session if token == 'valid' else None)
-    path = Path(__file__).resolve().parents[1] / 'PBApiServer.py'
+    path = Path(__file__).resolve().parents[1] / 'backend/services/PBApiServer.py'
     tree = ast.parse(path.read_text())
     node = next(n for n in tree.body if isinstance(n, ast.AsyncFunctionDef) and n.name == 'nav_request')
     namespace = dict(app=app, Request=Request, WebSocket=WebSocket, Depends=Depends,

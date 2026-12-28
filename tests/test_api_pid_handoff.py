@@ -11,7 +11,7 @@ import pytest
 
 from backend.services import api_pid_handoff
 import api.services as services
-import PBApiServer
+from backend.services import PBApiServer
 from backend.services.process_identity import ProcessIdentity
 
 
@@ -86,7 +86,7 @@ def test_successful_spawn_declares_expected_old_pid(monkeypatch, tmp_path: Path)
 
     replacement = api_pid_handoff.spawn_api_replacement("python", tmp_path, 111)
 
-    assert calls[0][0] == ["python", str(tmp_path / "PBApiServer.py")]
+    assert calls[0][0] == ["python", str(tmp_path / "backend/services/PBApiServer.py")]
     assert calls[0][1]["env"][api_pid_handoff.API_RESTART_EXPECTED_PID_ENV] == "111"
     assert calls[0][1]["env"][api_pid_handoff.API_RESTART_EXPECTED_CREATE_TIME_ENV] == "1.000000000"
     assert calls[0][1]["env"][api_pid_handoff.API_RESTART_ACK_TOKEN_ENV] == replacement.token

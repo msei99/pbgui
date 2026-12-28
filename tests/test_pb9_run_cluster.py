@@ -7,7 +7,7 @@ import sys
 
 import pytest
 
-import cluster_sync_command as sync
+from backend.cluster import cluster_sync_command as sync
 from master.cluster_state import (
     ClusterStateError, append_operation, ensure_local_identity, rebuild_materialized_state,
     validate_operation, load_operations, PB9_OPERATION_CAPABILITY,
@@ -19,8 +19,8 @@ from tests.test_pb8_cluster_sync import _write_manifest, CLUSTER_ID, NODE_A
 @pytest.mark.parametrize('configured', [True, False])
 def test_pb9_materialization_reads_real_ini_snapshot(tmp_path, monkeypatch, configured):
     """Use the actual snapshot contract so unsupported get keywords cannot be hidden."""
-    from pbgui_purefunc import load_ini_snapshot
-    import pbgui_purefunc
+    from backend.core.pbgui_purefunc import load_ini_snapshot
+    from backend.core import pbgui_purefunc
     app = tmp_path / 'pbgui'
     app.mkdir()
     bot = tmp_path / 'pb9'
@@ -78,7 +78,7 @@ def test_runtime_upgrade_defers_policy_then_reconciles_automatically(cluster, mo
     marker = pbgdir / 'data/locks/pb9-live-upgrade-active'
     marker.parent.mkdir(parents=True, exist_ok=True)
     marker.touch()
-    import master_update_lock
+    from backend.core import master_update_lock
     monkeypatch.setattr(master_update_lock, 'pb9_update_active', lambda _root: marker.exists())
     pending = sync._materialize_pb8_configs(cluster, write=True, runtime='pb9')
     assert pending['ok'] is True and pending['materialization_pending'] is True
@@ -187,7 +187,7 @@ class RejectWebImports(importlib.abc.MetaPathFinder):
             raise ModuleNotFoundError('Web API import forbidden in VPS worker: ' + fullname)
 
 sys.meta_path.insert(0, RejectWebImports())
-import cluster_sync_command as sync
+from backend.cluster import cluster_sync_command as sync
 from tests.test_pb9_run_cluster import _upsert, NODE_A
 root = Path(sys.argv[1])
 sync._pb8_materialization_blockers = lambda *args, **kwargs: []
@@ -202,7 +202,7 @@ if sys.argv[2] == 'True':
         gui['note'] = ''
         native['live']['modes'] = {'long':'graceful_stop', 'short':'graceful_stop'}
     _upsert(root, version=2, parent=1, change=control)
-    import master_update_lock
+    from backend.core import master_update_lock
     master_update_lock.pb9_update_active = lambda path: True
     result = sync.run_command(root, NODE_A, 'materialize-v9')
     assert not result['materialization_pending']

@@ -100,7 +100,7 @@ from backend.market.market_data_integrity import (
     validation_to_dict,
 )
 from backend.core.github_archive import publish_release_asset, release_asset_url
-import pbgui_purefunc
+from backend.core import pbgui_purefunc
 from backend.services.task_queue import (
     _task_queue_lock,
     ensure_task_dirs,
@@ -1300,7 +1300,7 @@ def start_pending_job(job_id: str) -> tuple[bool, str]:
 
     try:
         subprocess.Popen(
-            [sys.executable, str(Path(__file__).resolve().parents[2] / "task_worker.py"), "--run-job", str(running_path)],
+            [sys.executable, str(Path(__file__).resolve().parents[2] / "backend/services/task_worker.py"), "--run-job", str(running_path)],
             cwd=str(Path(__file__).resolve().parents[2]),
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,

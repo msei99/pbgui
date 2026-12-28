@@ -12,7 +12,7 @@ from pathlib import Path
 @lru_cache(maxsize=1)
 def _hip3_module():
     """Use the real pure HIP-3 helpers without constructing CoinData."""
-    spec = importlib.util.spec_from_file_location("hip3_test_helpers", Path(__file__).resolve().parents[1] / "PBCoinData.py")
+    spec = importlib.util.spec_from_file_location("hip3_test_helpers", Path(__file__).resolve().parents[1] / "backend/services/PBCoinData.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module

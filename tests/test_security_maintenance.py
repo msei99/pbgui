@@ -134,7 +134,7 @@ def test_pending_limits_preserve_edits(monkeypatch):
 ])
 def test_configured_cors(value, expected):
     """Read only the isolated server helper without starting the real API."""
-    tree = ast.parse((ROOT / "PBApiServer.py").read_text())
+    tree = ast.parse((ROOT / "backend/services/PBApiServer.py").read_text())
     helper = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "_configured_cors")
     env = {"load_ini": lambda *_: value, "_log": Mock(), "SERVICE": "fixture"}
     exec(compile(ast.Module(body=[helper], type_ignores=[]), "cors-fixture", "exec"), env)

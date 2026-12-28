@@ -6,7 +6,7 @@ import stat
 import pytest
 
 from backend.database.database_lock import DatabaseBusyError, acquire_database_lock
-from master_update_lock import acquire_master_update_lock
+from backend.core.master_update_lock import acquire_master_update_lock
 
 
 def _database_lock_owner(root, exclusive, ready, release, fail):

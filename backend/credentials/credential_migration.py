@@ -28,7 +28,7 @@ from backend.cluster.cluster_credentials import (
     seal_secret,
     serialize_sealed_secret,
 )
-from cluster_sync_command import _append_credential_migration_acks
+from backend.cluster.cluster_sync_command import _append_credential_migration_acks
 from backend.credentials.credential_store import CredentialStore
 from backend.core.file_lock import advisory_file_lock
 from master.cluster_state import (
@@ -2029,7 +2029,7 @@ def _materialize_candidate(
 ) -> tuple[str, int]:
     """Authenticate, decrypt, and stage one candidate without exposing its value."""
 
-    from cluster_sync_command import _open_with_local_key_history
+    from backend.cluster.cluster_sync_command import _open_with_local_key_history
 
     candidate_id = str(candidate["candidate_id"])
     kind = str(candidate["candidate_kind"])

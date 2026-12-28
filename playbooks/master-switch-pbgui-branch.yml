@@ -104,10 +104,10 @@
         fi
         unit_dir="${target_home:-$HOME}/.config/systemd/user"
         required_units="pbgui-api.service"
-        if [ -f "{{ pbgdir }}/VPSMonitor.py" ]; then
+        if [ -f "{{ pbgdir }}/backend/services/VPSMonitor.py" ]; then
           required_units="pbgui-vps-monitor.service $required_units"
         fi
-        starter_help="$({{ pbgui_python | default(ansible_playbook_python) }} "{{ pbgdir }}/starter.py" -h 2>&1 || true)"
+        starter_help="$({{ pbgui_python | default(ansible_playbook_python) }} "{{ pbgdir }}/backend/services/starter.py" -h 2>&1 || true)"
         if printf '%s' "$starter_help" | grep -q 'PBCluster'; then
           required_units="$required_units pbgui-pbcluster.service pbgui-pbcoindata.service pbgui-monitor-agent.service"
         fi
@@ -142,7 +142,7 @@
           - --upgrade
           - pip
           - -r
-          - "{{ pbgdir }}/requirements.txt"
+          - "{{ pbgdir }}/setup/requirements.txt"
       listen: "restart pbgui"
 
     - name: Sync PBGui systemd user services
@@ -150,11 +150,11 @@
         set -euo pipefail
         setup_script="{{ pbgdir }}/setup/setup_systemd.sh"
         enable_services="api,pbrun,pbdata,pbcoindata"
-        starter_help="$({{ pbgui_python | default(ansible_playbook_python) }} "{{ pbgdir }}/starter.py" -h 2>&1 || true)"
+        starter_help="$({{ pbgui_python | default(ansible_playbook_python) }} "{{ pbgdir }}/backend/services/starter.py" -h 2>&1 || true)"
         if printf '%s' "$starter_help" | grep -q 'PBCluster'; then
           enable_services="api,pbcluster,pbcoindata,monitor-agent"
         fi
-        if [ -f "{{ pbgdir }}/VPSMonitor.py" ] && /bin/bash "$setup_script" --help 2>&1 | grep -q 'vps-monitor'; then
+        if [ -f "{{ pbgdir }}/backend/services/VPSMonitor.py" ] && /bin/bash "$setup_script" --help 2>&1 | grep -q 'vps-monitor'; then
           enable_services="vps-monitor,$enable_services"
         else
           systemctl --user stop pbgui-vps-monitor.service >/dev/null 2>&1 || true
@@ -177,7 +177,7 @@
     - name: Restart PBGui services for target branch
       shell: |
         set -euo pipefail
-        starter_help="$({{ pbgui_python | default(ansible_playbook_python) }} "{{ pbgdir }}/starter.py" -h 2>&1 || true)"
+        starter_help="$({{ pbgui_python | default(ansible_playbook_python) }} "{{ pbgdir }}/backend/services/starter.py" -h 2>&1 || true)"
         if printf '%s' "$starter_help" | grep -q 'PBCluster'; then
           services=(PBCluster PBCoinData PBMonitorAgent)
           if systemctl --user is-active --quiet pbgui-pbrun.service; then
@@ -193,7 +193,7 @@
           services=(PBRun PBRemote PBCoinData)
         fi
         cd "{{ pbgdir }}"
-        "{{ pbgui_python | default(ansible_playbook_python) }}" "{{ pbgdir }}/starter.py" -r "${services[@]}"
+        "{{ pbgui_python | default(ansible_playbook_python) }}" "{{ pbgdir }}/backend/services/starter.py" -r "${services[@]}"
       args:
         executable: /bin/bash
       environment:
@@ -218,7 +218,7 @@
           cd "$PBGUI_DIR"
           systemctl --user stop pbgui-api.service >/dev/null 2>&1 || true
           /bin/bash "$PBGUI_DIR/setup/stop_legacy_api.sh" --pbgui-dir "$PBGUI_DIR"
-          if [ -f "$PBGUI_DIR/VPSMonitor.py" ]; then
+          if [ -f "$PBGUI_DIR/backend/services/VPSMonitor.py" ]; then
             systemctl --user enable pbgui-vps-monitor.service
             systemctl --user restart pbgui-vps-monitor.service
             monitor_ready=0

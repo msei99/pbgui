@@ -1617,7 +1617,7 @@ def _render_cmc_services_page(prefix, monkeypatch):
     pure = ModuleType('pbgui_purefunc')
     pure.PBGUI_VERSION = 'test'
     pure.PBGUI_SERIAL = 'test'
-    monkeypatch.setitem(sys.modules, 'pbgui_purefunc', pure)
+    monkeypatch.setitem(sys.modules, 'backend.core.pbgui_purefunc', pure)
     namespace = dict(__file__=str(path), Path=Path, HTMLResponse=HTMLResponse,
                      render_page_urls=render_page_urls, script_json=script_json)
     module = ast.fix_missing_locations(ast.Module(body=[node], type_ignores=[]))

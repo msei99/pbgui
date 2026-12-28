@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from backend.core.logging_helpers import human_log as _log
-from pbgui_purefunc import PBGDIR, pb7dir, pb8dir
+from backend.core.pbgui_purefunc import PBGDIR, pb7dir, pb8dir
 from backend.core.passivbot_runtime import release_commit
 from backend.core.secure_files import atomic_write_private_text, ensure_private_directory
 

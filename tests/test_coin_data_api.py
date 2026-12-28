@@ -25,12 +25,12 @@ def test_state_get_preserves_migrated_files_with_real_coindata(monkeypatch, tmp_
     """Eight HTTP reads use real construction/bootstrap without republishing either file."""
     from backend.market import cmc_runtime
     from backend.credentials import credential_rolling_bootstrap as rolling
-    import pbgui_purefunc
+    from backend.core import pbgui_purefunc
 
     # conftest deliberately imports a fallback PBCoinData; load production code
     # explicitly so this test cannot accidentally bypass the offending constructor.
     spec = importlib.util.spec_from_file_location(
-        "PBCoinData_state_regression", Path(__file__).resolve().parents[1] / "PBCoinData.py"
+        "PBCoinData_state_regression", Path(__file__).resolve().parents[1] / "backend/services/PBCoinData.py"
     )
     real_coindata = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(real_coindata)

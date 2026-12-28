@@ -421,7 +421,7 @@ def test_store_and_queue_start_never_rent_from_partial_inventory(inventory, monk
 
 def test_restart_activity_remains_unknown(inventory, monkeypatch):
     """The existing restart error path never presents partial inventory as idle."""
-    import PBApiServer
+    from backend.services import PBApiServer
     queue, *_ = inventory
     monkeypatch.setattr('backend.vast.vast_queue.CloudQueue', lambda: queue)
     assert PBApiServer._vast_restart_activity() == {

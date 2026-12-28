@@ -14,7 +14,7 @@ import pytest
 import yaml
 
 from installer_template_helpers import pb8_playbook_source
-import pb8_wheels as wheels
+from backend.pb8 import pb8_wheels as wheels
 
 COMMIT = 'a' * 40
 TARGET = {'system': 'Linux', 'machine': 'x86_64', 'python': [3, 12], 'libc': ['glibc', '2.35']}

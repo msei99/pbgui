@@ -14,8 +14,8 @@ from pathlib import Path
 import pytest
 
 import api.services as services
-import PBApiServer
-from PBCluster import PBCluster
+from backend.services import PBApiServer
+from backend.services.PBCluster import PBCluster
 from backend.services.process_identity import ExactProcessSignalError
 from backend.services.process_identity import ProcessIdentity, write_process_identity
 from backend.services.service_lifecycle_lock import ServiceLifecycleBusyError, acquire_service_lifecycle_lock
@@ -98,7 +98,8 @@ from backend.services import pbcoindata_process as process
 process.register_current(os.getcwd())
 barrier('ready')
 '''.replace('REPO',repr(str(repo)))
-    (state.root/'PBCoinData.py').write_text(script)
+    (state.root/'backend/services').mkdir(parents=True, exist_ok=True)
+    (state.root/'backend/services/PBCoinData.py').write_text(script)
     for name in ('backend/services/pbcoindata_guard.py','backend/core/secure_files.py'):
         (state.root/name).parent.mkdir(parents=True, exist_ok=True)
         (state.root/name).write_text('# isolated entry marker\n')
@@ -122,13 +123,13 @@ barrier('ready')
                 'SubState':'running' if pid else 'dead','MainPID':str(pid),'ControlGroup':group if pid else '',
                 'Job':'','Result':'success','InvocationID':state.invocation,'WorkingDirectory':str(state.root),
                 'StartLimitBurst':'5','StartLimitIntervalUSec':'10s',
-                'ExecStart':'{ path='+sys.executable+' ; argv[]='+sys.executable+' -u '+str(state.root/'PBCoinData.py')+' ; ignore_errors=no ; }'}
+                'ExecStart':'{ path='+sys.executable+' ; argv[]='+sys.executable+' -u '+str(state.root/'backend/services/PBCoinData.py')+' ; ignore_errors=no ; }'}
     def command(action):
         """Only this fixture's own temporary child is started or stopped."""
         state.commands.append(action)
         if action in {'start','enable'}:
             state.invocation = f'{len(state.commands):032x}'
-            state.child = subprocess.Popen([sys.executable,'-u',str(state.root/'PBCoinData.py')],cwd=state.root,
+            state.child = subprocess.Popen([sys.executable,'-u',str(state.root/'backend/services/PBCoinData.py')],cwd=state.root,
                 stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
             state.children.append(state.child)
             state.active = 'active'
@@ -198,7 +199,7 @@ class TestReadOnlySystemdGuard:
     @pytest.mark.parametrize('entry',['api','starter'])
     def test_restart_accepts_scheduler_state_changes(self,guard_barriers,monkeypatch,capsys,entry):
         """Real restart retires the old lifetime and reaches a new ready one across R/S samples."""
-        import starter
+        from backend.services import starter
         guard=coindata_process.guard_protocol
         state=guard_barriers
         state.command('start')
@@ -270,7 +271,7 @@ class TestReadOnlySystemdGuard:
     @pytest.mark.parametrize('entry,action',[('api','start'),('api','enable'),('api','restart'),('starter','start'),('starter','restart')])
     def test_real_barriers_reach_ready_without_observer_flock(self, guard_barriers, monkeypatch, entry, action):
         """The actual API observes every early phase and only succeeds at real ready."""
-        import starter
+        from backend.services import starter
         state = guard_barriers
         if action=='restart':
             state.command('start')
@@ -600,11 +601,11 @@ def systemd_readiness(tmp_path, monkeypatch):
     from types import SimpleNamespace
     import psutil
     from backend.services import pbcoindata_manager as manager
-    import starter
+    from backend.services import starter
     state = SimpleNamespace(root=tmp_path, clock=0.0, pid=0, ready=False, active='inactive',
                             mode='ready', commands=[], budgets=[], processes={}, fault=None, invocation='0'*32)
     native_process = psutil.Process
-    for name in ('PBCoinData.py', 'backend/services/pbcoindata_guard.py', 'backend/core/secure_files.py'):
+    for name in ('backend/services/PBCoinData.py', 'backend/services/pbcoindata_guard.py', 'backend/core/secure_files.py'):
         (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / name).write_text('# isolated guarded entry\n')
     group = '/user.slice/user-1000.slice/user@1000.service/app.slice/' + coindata_process.UNIT
@@ -662,7 +663,7 @@ def systemd_readiness(tmp_path, monkeypatch):
                  'SubState': 'running' if state.active == 'active' else 'dead', 'MainPID': str(state.pid),
                  'ControlGroup': group if state.pid else '', 'Job': '', 'Result': 'success', 'InvocationID':state.invocation,
                  'WorkingDirectory': str(tmp_path), 'StartLimitBurst': '5', 'StartLimitIntervalUSec': '10s',
-                 'ExecStart': '{ path=' + sys.executable + ' ; argv[]=' + sys.executable + ' -u ' + str(tmp_path / 'PBCoinData.py') + ' ; ignore_errors=no ; }'}
+                 'ExecStart': '{ path=' + sys.executable + ' ; argv[]=' + sys.executable + ' -u ' + str(tmp_path / 'backend/services/PBCoinData.py') + ' ; ignore_errors=no ; }'}
         if state.fault == 'unit': value['Id'] = 'other.service'
         if state.fault == 'cgroup': value['ControlGroup'] = group + '/foreign.service'
         if state.fault == 'entry': value['WorkingDirectory'] = str(tmp_path / 'other')
@@ -745,7 +746,7 @@ def test_systemd_singleton_fence_precedes_any_command(systemd_readiness, action)
 @pytest.mark.parametrize('mode', ['delayed','timeout','failed','unit','cgroup','guard','reuse','snapshot','entry','denied'])
 def test_systemd_shared_readiness_is_bounded(systemd_readiness, monkeypatch, entry, mode):
     """Both entry points wait for true readiness and stop on failed or changed evidence."""
-    import starter
+    from backend.services import starter
     state = systemd_readiness
     state.mode = mode
     def invoke():
@@ -863,7 +864,7 @@ def test_retained_zombie_service_sequence(retained_zombie,monkeypatch,entry):
     """Actual handlers see stopped despite ready/Z, then start and restart guarded replacements."""
     import signal
     import psutil
-    import starter
+    from backend.services import starter
     state=retained_zombie;signals=[];following=[]
     original=coindata_process.signal_exact_process
     def send(identity,signum):
@@ -916,7 +917,7 @@ def manual_exit_transition(tmp_path, monkeypatch):
     import psutil
     state = SimpleNamespace(root=tmp_path, phase='running', finish='gone', created=123.0,
                             clock=0.0, assignment='original', signals=[], starts=[], cleaned=[], following=[])
-    for name in ('PBCoinData.py', 'backend/services/pbcoindata_guard.py', 'backend/core/secure_files.py'):
+    for name in ('backend/services/PBCoinData.py', 'backend/services/pbcoindata_guard.py', 'backend/core/secure_files.py'):
         (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / name).write_text('# isolated start prerequisite\n')
     class Process:
@@ -935,7 +936,7 @@ def manual_exit_transition(tmp_path, monkeypatch):
             return SimpleNamespace(real=coindata_process.os.getuid(), effective=coindata_process.os.getuid())
         def cmdline(self):
             """Drop argv only after the authorized TERM."""
-            return [] if state.phase == 'empty' else ['python', '-u', str(tmp_path / 'PBCoinData.py')]
+            return [] if state.phase == 'empty' else ['python', '-u', str(tmp_path / 'backend/services/PBCoinData.py')]
         def cwd(self):
             """Return only this temporary checkout."""
             return str(tmp_path)
@@ -987,7 +988,7 @@ def manual_exit_transition(tmp_path, monkeypatch):
 def test_manual_exit_transition_results(manual_exit_transition, monkeypatch, capsys, entry, action, finish):
     """API/Starter wait past empty argv, or refuse unsafe escalation and replacement starts."""
     import signal
-    import starter
+    from backend.services import starter
     state = manual_exit_transition
     state.finish = finish
     if entry == 'api':
@@ -1030,7 +1031,8 @@ def test_service_lifecycle_lock_is_reentrant(tmp_path: Path) -> None:
 @pytest.mark.parametrize("action", ["start", "stop", "restart"])
 def test_manual_coindata_api_action_ignores_held_controller_lease(tmp_path, monkeypatch, action):
     """Election ownership never blocks explicit serialized API service actions."""
-    (tmp_path / "PBCoinData.py").write_text("# synthetic guarded start path\n")
+    (tmp_path / "backend/services").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "backend/services/PBCoinData.py").write_text("# synthetic guarded start path\n")
     (tmp_path / "backend/services/pbcoindata_guard.py").parent.mkdir(parents=True, exist_ok=True)
     (tmp_path / "backend/services/pbcoindata_guard.py").write_text("# synthetic guard\n")
     (tmp_path / "backend/core/secure_files.py").parent.mkdir(parents=True, exist_ok=True)
@@ -1073,9 +1075,10 @@ def test_manual_coindata_api_action_ignores_held_controller_lease(tmp_path, monk
 
 def test_starter_serializes_entire_manual_coindata_restart(tmp_path, monkeypatch):
     """Starter uses action locks and the atomic wrapper, never election or stop/start gaps."""
-    import starter
+    from backend.services import starter
     calls = []
-    (tmp_path / "PBCoinData.py").write_text("# synthetic guarded start path\n")
+    (tmp_path / "backend/services").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "backend/services/PBCoinData.py").write_text("# synthetic guarded start path\n")
     (tmp_path / "backend/services/pbcoindata_guard.py").parent.mkdir(parents=True, exist_ok=True)
     (tmp_path / "backend/services/pbcoindata_guard.py").write_text("# synthetic guard\n")
     (tmp_path / "backend/core/secure_files.py").parent.mkdir(parents=True, exist_ok=True)
@@ -1131,7 +1134,7 @@ def test_coindata_api_manager_guard_prevents_legacy_fallback(tmp_path, monkeypat
 @pytest.mark.parametrize("missing", [False, True])
 def test_starter_uses_positive_offline_proof_without_user_bus(tmp_path, monkeypatch, missing):
     """An unavailable bus is usable only after the separate complete evidence check."""
-    import starter
+    from backend.services import starter
     from backend.services import pbcoindata_manager as manager
     calls = []
     monkeypatch.chdir(tmp_path)
@@ -1157,8 +1160,8 @@ def test_starter_uses_positive_offline_proof_without_user_bus(tmp_path, monkeypa
 @pytest.mark.parametrize("failure", ["no-bus", "missing-command", "action-error"])
 def test_starter_coindata_failure_preserves_following_service(tmp_path, monkeypatch, capsys, flag, failure):
     """One failed CoinData action cannot suppress another explicitly requested service."""
-    import starter
-    for name in ('PBCoinData.py', 'backend/services/pbcoindata_guard.py', 'backend/core/secure_files.py'):
+    from backend.services import starter
+    for name in ('backend/services/PBCoinData.py', 'backend/services/pbcoindata_guard.py', 'backend/core/secure_files.py'):
         (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / name).write_text('# isolated entry dependency\n')
     calls = []
@@ -1430,7 +1433,7 @@ def test_pbcluster_stop_rejects_unrelated_pid(monkeypatch, tmp_path: Path) -> No
     service.pidfile.parent.mkdir(parents=True)
     service.pidfile.write_text("424242\n", encoding="utf-8")
     monkeypatch.setattr(service, "_process_identity", lambda _pid: None)
-    monkeypatch.setattr("PBCluster.signal_exact_process", lambda *_args: (_ for _ in ()).throw(AssertionError("must not signal")))
+    monkeypatch.setattr("backend.services.PBCluster.signal_exact_process", lambda *_args: (_ for _ in ()).throw(AssertionError("must not signal")))
 
     service.stop()
 
@@ -1444,7 +1447,7 @@ def test_pbcluster_stop_rejects_same_pid_with_reused_creation_time(monkeypatch, 
     service.pidfile.write_text("4242\n", encoding="utf-8")
     write_process_identity(service.pidfile, ProcessIdentity(4242, 10.0))
     monkeypatch.setattr(service, "_process_identity", lambda _pid: ProcessIdentity(4242, 11.0))
-    monkeypatch.setattr("PBCluster.signal_exact_process", lambda *_args: (_ for _ in ()).throw(AssertionError("must not signal")))
+    monkeypatch.setattr("backend.services.PBCluster.signal_exact_process", lambda *_args: (_ for _ in ()).throw(AssertionError("must not signal")))
 
     service.stop()
 
@@ -1512,7 +1515,7 @@ def test_pbcluster_foreground_suppresses_duplicate(monkeypatch, tmp_path: Path) 
     service = PBCluster(tmp_path)
     service.pidfile.parent.mkdir(parents=True)
     service.pidfile.write_text("12345\n", encoding="utf-8")
-    monkeypatch.setattr("PBCluster._log", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr("backend.services.PBCluster._log", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(service, "_pid_matches", lambda pid: pid == 12345)
     monkeypatch.setattr(
         service.worker,
@@ -1614,7 +1617,7 @@ def test_systemd_migration_lock_contention_is_http_409(
 @pytest.mark.parametrize('entry', ['api', 'starter'])
 def test_manual_restart_requires_new_start_authorization(tmp_path, monkeypatch, entry):
     """A permitted stop cannot authorize an unsafe following start, even with a held lease."""
-    import starter
+    from backend.services import starter
     from backend.services import pbcoindata_manager as manager
     calls, state = [], {'running': True}
     monkeypatch.setattr(coindata_process, 'manager_state', lambda root: {'manager': 'unknown', 'reason': 'synthetic missing tools'})
@@ -1668,9 +1671,9 @@ def test_coindata_status_keeps_unknown_after_manual_success(tmp_path, monkeypatc
 @pytest.mark.parametrize('entry', ['api', 'starter'])
 def test_restart_later_start_refusal_reports_confirmed_stopped(tmp_path, monkeypatch, capsys, entry):
     """A new obstacle after a successful preflight is reported as a failed stopped restart."""
-    import starter
+    from backend.services import starter
     state, calls = {'running': True}, []
-    for name in ('PBCoinData.py', 'backend/services/pbcoindata_guard.py', 'backend/core/secure_files.py'):
+    for name in ('backend/services/PBCoinData.py', 'backend/services/pbcoindata_guard.py', 'backend/core/secure_files.py'):
         (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / name).write_text('# isolated entry dependency\n')
     monkeypatch.setattr(coindata_process, 'manager_state', lambda root: {'manager': 'unknown'})
@@ -1702,15 +1705,15 @@ def test_restart_later_start_refusal_reports_confirmed_stopped(tmp_path, monkeyp
 @pytest.mark.parametrize('fault', ['missing-helper', 'unreadable-script'])
 def test_systemd_restart_preflight_preserves_running_on_entry_failure(tmp_path, monkeypatch, entry, fault):
     """Confirmed systemd routing still checks known entry blockers before any stop."""
-    import starter
-    for name in ('PBCoinData.py', 'backend/services/pbcoindata_guard.py', 'backend/core/secure_files.py'):
+    from backend.services import starter
+    for name in ('backend/services/PBCoinData.py', 'backend/services/pbcoindata_guard.py', 'backend/core/secure_files.py'):
         (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / name).write_text('# isolated dependency\n')
     monkeypatch.setattr(coindata_process, 'manager_state', lambda root: {'manager': 'systemd'})
     if fault == 'missing-helper': (tmp_path / 'backend/services/pbcoindata_guard.py').unlink()
     original = coindata_process.os.access
     if fault == 'unreadable-script':
-        monkeypatch.setattr(coindata_process.os, 'access', lambda path, mode: False if Path(path) == tmp_path / 'PBCoinData.py' else original(path, mode))
+        monkeypatch.setattr(coindata_process.os, 'access', lambda path, mode: False if Path(path) == tmp_path / 'backend/services/PBCoinData.py' else original(path, mode))
     if entry == 'api':
         monkeypatch.setattr(services, 'PBGDIR', tmp_path)
         monkeypatch.setattr(services, '_optional_service_blocker', lambda *a: '')

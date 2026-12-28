@@ -6,7 +6,7 @@ import threading
 import pytest
 from fastapi import HTTPException
 
-import PBApiServer as server
+from backend.services import PBApiServer as server
 
 
 class Lease:

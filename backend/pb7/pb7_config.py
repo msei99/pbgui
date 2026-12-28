@@ -40,7 +40,7 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
-from pbgui_purefunc import pb7_runtime_status
+from backend.core.pbgui_purefunc import pb7_runtime_status
 
 
 class PB7ConfigurationError(RuntimeError):

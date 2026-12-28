@@ -33,7 +33,7 @@ import asyncio
 import threading
 from pathlib import Path
 
-from pbgui_purefunc import IniSignature, PBGDIR
+from backend.core.pbgui_purefunc import IniSignature, PBGDIR
 
 # Default check interval for mtime polling (seconds).
 # One stat() syscall every 0.5s is essentially zero overhead.

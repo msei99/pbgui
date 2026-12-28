@@ -36,7 +36,7 @@ def test_external_actions_are_pinned_to_full_commit_shas() -> None:
     """External actions must not execute code from mutable branches or tags."""
     for path in sorted(WORKFLOWS_DIR.glob("*.y*ml")):
         source = path.read_text(encoding="utf-8")
-        for reference in re.findall(r"^\s*uses:\s*([^\s#]+)", source, flags=re.MULTILINE):
+        for reference in re.findall(r"^\s*(?:-\s+)?uses:\s*([^\s#]+)", source, flags=re.MULTILINE):
             if reference.startswith(("./", "docker://")):
                 continue
             action, separator, revision = reference.rpartition("@")
@@ -55,7 +55,7 @@ def test_telegram_commit_feed_has_no_external_action() -> None:
     assert "write" not in permissions
     assert "toJSON(github)" not in source
     assert "EverythingSuckz/github-telegram-notify" not in source
-    assert "branches:\n      - '**'" in source
+    assert "branches:\n      - stable" in source
     assert "workflow_dispatch:" in source
 
 

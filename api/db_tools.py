@@ -29,8 +29,8 @@ from api.auth import SessionToken, require_auth
 from api.page_templates import render_page_urls, script_json
 from backend.core.logging_helpers import human_log as _log
 from master.async_pool import remote_path_join
-import pbgui_purefunc
-from pbgui_purefunc import PBGDIR
+from backend.core import pbgui_purefunc
+from backend.core.pbgui_purefunc import PBGDIR
 from backend.services.task_queue import enqueue_running_job, force_fail_job, get_task_state_dir, is_pid_running, list_jobs, retry_failed_job
 
 SERVICE = "DbTools"
@@ -665,7 +665,11 @@ async def _run_remote_python(target: str, script: str, args: list[str], timeout:
     pbgui_dir = _remote_pbgui_dir(target)
     if script in {_REMOTE_SYNC_APPLY_SCRIPT, _REMOTE_DELETE_SCRIPT, _REMOTE_COPY_SCRIPT}:
         script = (
-            "from pathlib import Path\nfrom database_lock import acquire_database_lock\n"
+            "from pathlib import Path\n"
+            "if not Path('database_lock.py').is_file() or Path('backend/database/database_lock.py').is_file():\n"
+            "    from backend.database.database_lock import acquire_database_lock\n"
+            "else:\n"
+            "    from database_lock import acquire_database_lock\n"
             "with acquire_database_lock(Path.cwd()):\n"
             f"    exec({script!r})\n"
         )
@@ -1550,7 +1554,7 @@ def _task_jobs_by_id() -> dict[str, dict[str, Any]]:
 def _start_db_sync_worker(job_path: str) -> None:
     """Launch one detached DB Sync worker that survives FastAPI restarts."""
     subprocess.Popen(
-        [sys.executable, str(Path(PBGDIR) / "task_worker.py"), "--run-job", str(job_path)],
+        [sys.executable, str(Path(PBGDIR) / "backend/services/task_worker.py"), "--run-job", str(job_path)],
         cwd=str(PBGDIR),
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
@@ -2802,7 +2806,7 @@ def _pbdata_stop_local() -> str:
             stopped = subprocess.run(["systemctl", "--user", "stop", "pbgui-pbdata.service"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             return "systemd" if stopped.returncode == 0 else "none"
 
-        from PBData import PBData
+        from backend.services.PBData import PBData
 
         pb = PBData()
         if pb.is_running():
@@ -2823,7 +2827,7 @@ def _pbdata_start_local(marker: str) -> None:
                 _log(SERVICE, "local PBData systemd start failed", level="WARNING")
             return
 
-        from PBData import PBData
+        from backend.services.PBData import PBData
 
         PBData().run()
     except Exception as exc:
@@ -2838,7 +2842,7 @@ if command -v systemctl >/dev/null 2>&1 && systemctl --user is-active --quiet pb
   systemctl --user stop pbgui-pbdata.service && printf systemd
 elif [ -f data/pid/pbdata.pid ] && kill -0 "$(cat data/pid/pbdata.pid 2>/dev/null)" 2>/dev/null; then
   python3 - <<'PY'
-from PBData import PBData
+from backend.services.PBData import PBData
 PBData().stop()
 PY
   printf legacy
@@ -2861,7 +2865,11 @@ async def _pbdata_start_remote(target: str, marker: str) -> None:
     if marker == "systemd":
         cmd = "systemctl --user start pbgui-pbdata.service"
     else:
-        cmd = f"cd {shlex.quote(pbgui_dir)} && nohup python3 -u PBData.py >/dev/null 2>&1 &"
+        cmd = (
+            f"cd {shlex.quote(pbgui_dir)} || exit 1; "
+            'script=backend/services/PBData.py; [ -f "$script" ] || script=PBData.py; '
+            'nohup python3 -u "$script" >/dev/null 2>&1 &'
+        )
     result = await _pool().run(target, cmd, timeout=15)
     if not result or result.returncode != 0:
         _log(SERVICE, f"remote PBData start failed on {target}", level="WARNING")
@@ -2919,7 +2927,7 @@ async def _install_db_bundle(
 async def _maintain_target(target: str, request: dict, operation=None) -> dict:
     """Drain an owned local/remote worker on cancellation; retain uncertain remote outcomes."""
     from backend.database.database_lock import DatabaseBusyError
-    from master_update_lock import MasterUpdateBusyError
+    from backend.core.master_update_lock import MasterUpdateBusyError
     from backend.database.db_maintenance import run
 
     request = {**request, "id": uuid.uuid4().hex}
@@ -2956,7 +2964,7 @@ async def _maintain_target(target: str, request: dict, operation=None) -> dict:
                 raise HTTPException(status_code=409, detail="Invalid remote recovery receipt; preserve it for repair")
             previous_paths = previous.get("staged", {})
             previous_cancel_id = previous.get("cancel_id", previous["id"])
-        probe = "try:\n    from db_maintenance import check_remote_capability\nexcept ImportError:\n    raise RuntimeError('Update and restart remote PBGui/PBData before database maintenance; recovery guards are missing') from None\ncheck_remote_capability()\nprint('{}')"
+        probe = "try:\n    from pathlib import Path\n    if Path('backend/database/db_maintenance.py').is_file():\n        from backend.database.db_maintenance import check_remote_capability\n    else:\n        from db_maintenance import check_remote_capability\nexcept ImportError:\n    raise RuntimeError('Update and restart remote PBGui/PBData before database maintenance; recovery guards are missing') from None\ncheck_remote_capability()\nprint('{}')"
         if request["kind"] == "cleanup":
             probe = probe.replace("import check_remote_capability", "import check_remote_capability, OnlineCleanup")
         try:
@@ -2971,7 +2979,7 @@ async def _maintain_target(target: str, request: dict, operation=None) -> dict:
                                                      "staged": remote_paths or previous_paths,
                                                      "cancel_id": previous_cancel_id or request["id"]}, indent=4))
         _sync_directory(directory)
-        script = "import json, sys\nfrom pathlib import Path\nfrom db_maintenance import remote_main\nfrom database_lock import recovery_record\ntry:\n    result = remote_main(json.loads(sys.argv[1]))\nexcept Exception as exc:\n    result = {'maintenance_error': str(exc), 'recovery_pending': recovery_record(Path.cwd()) is not None}\nprint(json.dumps(result))"
+        script = "import json, sys\nfrom pathlib import Path\nif Path('backend/database/db_maintenance.py').is_file():\n    from backend.database.db_maintenance import remote_main\n    from backend.database.database_lock import recovery_record\nelse:\n    from db_maintenance import remote_main\n    from database_lock import recovery_record\ntry:\n    result = remote_main(json.loads(sys.argv[1]))\nexcept Exception as exc:\n    result = {'maintenance_error': str(exc), 'recovery_pending': recovery_record(Path.cwd()) is not None}\nprint(json.dumps(result))"
         result = await _run_remote_python(target, script, [json.dumps(request)], timeout=900, retry=False)
         if result.get("maintenance_error"):
             if result.get("recovery_pending") is False:
@@ -2991,7 +2999,7 @@ async def _maintain_target(target: str, request: dict, operation=None) -> dict:
                 interrupted = True
                 cancelled.set()
                 if target != "local" and cancel_task is None:
-                    script = "import sys\nfrom pathlib import Path\nfrom db_maintenance import request_cancel\nrequest_cancel(Path.cwd(), sys.argv[1])\nprint('{}')"
+                    script = "import sys\nfrom pathlib import Path\nif Path('backend/database/db_maintenance.py').is_file():\n    from backend.database.db_maintenance import request_cancel\nelse:\n    from db_maintenance import request_cancel\nrequest_cancel(Path.cwd(), sys.argv[1])\nprint('{}')"
                     cancel_task = asyncio.create_task(_run_remote_python(target, script, [request["id"]]))
             except Exception:
                 break
@@ -3026,7 +3034,7 @@ async def _maintain_target(target: str, request: dict, operation=None) -> dict:
                 if remote_paths or previous_paths:
                     await _remove_remote_snapshots(target, remote_paths or previous_paths)
                 if cancel_task is not None or previous_cancel_id:
-                    script = "import sys\nfrom pathlib import Path\nfrom db_maintenance import clear_cancel\nclear_cancel(Path.cwd(), sys.argv[1])\nprint('{}')"
+                    script = "import sys\nfrom pathlib import Path\nif Path('backend/database/db_maintenance.py').is_file():\n    from backend.database.db_maintenance import clear_cancel\nelse:\n    from db_maintenance import clear_cancel\nclear_cancel(Path.cwd(), sys.argv[1])\nprint('{}')"
                     await _run_remote_python(target, script, [previous_cancel_id or request["id"]])
                 if marker is not None:
                     from backend.database.db_maintenance import _sync_directory
@@ -3071,7 +3079,7 @@ async def _assert_maintenance_available(target: str, *, recovery=False, online_c
     """Return useful HTTP 409 before queueing; worker-side admission closes the race."""
     from backend.database.db_maintenance import probe
     from backend.database.database_lock import DatabaseBusyError
-    from master_update_lock import MasterUpdateBusyError
+    from backend.core.master_update_lock import MasterUpdateBusyError
 
     try:
         if target == "local":
@@ -3082,7 +3090,7 @@ async def _assert_maintenance_available(target: str, *, recovery=False, online_c
             receipt = Path(PBGDIR) / "data" / "locks" / f"db-tools-remote-{sha256(target.encode()).hexdigest()}.json"
             if not recovery and (receipt.exists() or receipt.is_symlink()):
                 raise DatabaseBusyError("Remote outcome unresolved; recover this target before new maintenance")
-            script = "from pathlib import Path\ntry:\n    from db_maintenance import check_remote_capability, probe\nexcept ImportError:\n    raise RuntimeError('Update and restart remote PBGui/PBData; recovery guards are missing') from None\ncheck_remote_capability()\nprobe(Path.cwd(), recovery=" + repr(recovery) + ")\nprint('{}')"
+            script = "from pathlib import Path\ntry:\n    if Path('backend/database/db_maintenance.py').is_file():\n        from backend.database.db_maintenance import check_remote_capability, probe\n    else:\n        from db_maintenance import check_remote_capability, probe\nexcept ImportError:\n    raise RuntimeError('Update and restart remote PBGui/PBData; recovery guards are missing') from None\ncheck_remote_capability()\nprobe(Path.cwd(), recovery=" + repr(recovery) + ")\nprint('{}')"
             if online_cleanup:
                 script = script.replace("import check_remote_capability, probe", "import check_remote_capability, probe, OnlineCleanup")
                 script = script.replace("probe(Path.cwd(), recovery=False)", "probe(Path.cwd(), online_cleanup=True)")
@@ -3158,7 +3166,7 @@ def get_main_page(request: Request, session: SessionToken = Depends(require_auth
     html_path = Path(__file__).parent.parent / "frontend" / "db_tools.html"
     html = html_path.read_text(encoding="utf-8")
     html = render_page_urls(request, html, "/api/db-tools")
-    from pbgui_purefunc import PBGUI_SERIAL, PBGUI_VERSION
+    from backend.core.pbgui_purefunc import PBGUI_SERIAL, PBGUI_VERSION
 
     html = html.replace('"%%VERSION%%"', script_json(PBGUI_VERSION))
     html = html.replace("%%VERSION%%", PBGUI_VERSION)

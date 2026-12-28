@@ -10,7 +10,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from pbgui_purefunc import PBGDIR
+from backend.core.pbgui_purefunc import PBGDIR
 from backend.support.support_diagnosis import EvidenceRead, EvidenceWorkspace
 from backend.support.support_debug import Collector, collect, scrub
 from backend.core.logging_helpers import _redact_text

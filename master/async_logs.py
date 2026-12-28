@@ -26,7 +26,7 @@ from backend.core.file_lock import advisory_file_lock
 from backend.core.secure_files import private_directory_at
 from master.async_pool import AsyncSSHPool, remote_path_join, remote_shell_path
 from backend.core.logging_helpers import canonical_log_lock_target, human_log as _log
-from pbgui_purefunc import pb7dir, pb8dir
+from backend.core.pbgui_purefunc import pb7dir, pb8dir
 
 SERVICE = "VPSMonitor"
 
@@ -271,7 +271,7 @@ def local_pb8_logs_dir() -> Path:
 
 def local_pb9_logs_dir() -> Path:
     """Use the explicitly configured local PB9 source, with no PB7/PB8 fallback."""
-    from pbgui_purefunc import load_ini_snapshot
+    from backend.core.pbgui_purefunc import load_ini_snapshot
 
     snapshot = load_ini_snapshot()
     value = snapshot.get("main", "pb9dir") if snapshot.has_option("main", "pb9dir") else ""

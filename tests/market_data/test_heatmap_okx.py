@@ -170,7 +170,7 @@ def test_okx_1m_overview_uses_source_index(monkeypatch) -> None:
         "backend.market.market_data_sources.get_daily_source_counts_for_range",
         fake_counts,
     )
-    monkeypatch.setattr("pbgui_purefunc.load_ini", fake_load_ini)
+    monkeypatch.setattr("backend.core.pbgui_purefunc.load_ini", fake_load_ini)
 
     payload = heatmap.get_heatmap_overview(exchange="okx", dataset="1m", coin="BTC")
 
@@ -201,7 +201,7 @@ def test_okx_missing_lag_uses_custom_interval(monkeypatch) -> None:
         calls.append((section, key))
         return "900"
 
-    monkeypatch.setattr("pbgui_purefunc.load_ini", fake_load_ini)
+    monkeypatch.setattr("backend.core.pbgui_purefunc.load_ini", fake_load_ini)
 
     assert heatmap._get_missing_lag_minutes("okx") == 15
     assert calls == [("okx_data", "latest_1m_interval_seconds")]

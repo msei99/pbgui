@@ -177,7 +177,7 @@ def _legacy_parent(root, state, main_pid, deadline):
             raise ValueError("Legacy ancestry lifetime changed")
         if current != state["pid"] and value[8] is not None and Path(value[7]).resolve() == root:
             script = (root / value[8]).resolve()
-            if script.parent == root and script.name in {"PBRun.py", "PBApiServer.py", "starter.py", "monitor_agent.py"}:
+            if script.parent in {root, root / "backend/services"} and script.name in {"PBRun.py", "PBApiServer.py", "starter.py", "monitor_agent.py"}:
                 supported = True
         chain.append(value)
         if current == main_pid and current != state["pid"]:
@@ -274,7 +274,7 @@ def systemd_idle_evidence(root, state, deadline, *, observation=None):
         args = args[1:]
     if (not interpreter.is_absolute() or not interpreter.is_file() or not os.access(interpreter, os.X_OK)
             or not argv or Path(argv[0]).resolve() != interpreter.resolve()
-            or len(args) != 1 or (root / args[0]).resolve() != (root / "PBCoinData.py").resolve()
+            or len(args) != 1 or (root / args[0]).resolve() != (root / "backend/services/PBCoinData.py").resolve()
             or Path(psutil.Process(identity.pid).exe()).resolve() != interpreter.resolve()):
         raise ValueError("Effective guarded systemd interpreter/script is unavailable")
     if (_target_groups(identity.pid, deadline) != group

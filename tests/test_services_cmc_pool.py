@@ -318,7 +318,7 @@ def test_pbcoindata_settings_return_pool_summary_without_legacy_key(monkeypatch:
         metadata_interval = 1
         mapping_interval = 24
 
-    monkeypatch.setattr("PBCoinData.CoinData", FakeCoinData)
+    monkeypatch.setattr("backend.services.PBCoinData.CoinData", FakeCoinData)
     monkeypatch.setattr(services, "_cmc_pool_payload", lambda: {"ready": True, "active_credentials": 1})
 
     payload = services.get_pbcoindata_settings(SimpleNamespace())

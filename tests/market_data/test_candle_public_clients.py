@@ -218,8 +218,8 @@ def test_installed_bybit_dispatches_only_linear_market_metadata(monkeypatch):
 @pytest.mark.parametrize("exchange", ["bybit", "binance"])
 def test_pbdata_cycles_own_and_close_clients(monkeypatch, tmp_path, exchanges, exchange):
     """Actual daemon loops share one owner per cycle, then close before waiting or cancellation."""
-    import PBData as pbdata_module
-    from PBData import PBData
+    from backend.services import PBData as pbdata_module
+    from backend.services.PBData import PBData
 
     owner = PBData.__new__(PBData)
     setattr(owner, f"_{exchange}_latest_1m_enabled", True)

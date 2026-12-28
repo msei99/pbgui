@@ -20,7 +20,7 @@ from pydantic import BaseModel, Field, StrictStr
 from api.auth import SessionToken, require_auth
 from api.page_templates import render_page_urls
 from backend.core.logging_helpers import human_log as _log
-from pbgui_purefunc import PBGDIR, PBGUI_SERIAL, PBGUI_VERSION
+from backend.core.pbgui_purefunc import PBGDIR, PBGUI_SERIAL, PBGUI_VERSION
 from backend.dashboard.profit_sweep import ProfitSweepStore, calculate_sweep, default_policy, round_transfer_amount
 from backend.dashboard.profit_sweep_exchanges import OVERVIEW_TARGET_CACHE, collect_readonly_snapshot, readonly_capability
 from backend.dashboard.profit_sweep_overview import OverviewService, overview_row, load_refresh_minutes, save_refresh_minutes

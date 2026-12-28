@@ -25,7 +25,7 @@ from typing import Optional
 
 import asyncssh
 
-from pbgui_purefunc import PBGDIR
+from backend.core.pbgui_purefunc import PBGDIR
 from backend.core.logging_helpers import human_log as _log
 from backend.services.vps_inventory_store import patch_versioned_inventory_json
 
@@ -863,7 +863,7 @@ class AsyncSSHPool:
         cmd = (
             f'base={base_expr}; '
             f'test -d "$base" && '
-            f'test -f "$base/starter.py" && '
+            '{ test -f "$base/backend/services/starter.py" || test -f "$base/starter.py"; } && '
             f'test -d "$base/data/logs" && '
             f'echo yes || echo no'
         )

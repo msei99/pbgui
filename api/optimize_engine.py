@@ -37,11 +37,11 @@ from api.pb8_ohlcv_tools import PB8OhlcvUnavailableError, build_pb8_ohlcv_prefli
 from backend.core.file_lock import advisory_file_lock
 from backend.optimize.optimizer_workload import estimate_snapshot
 from backend.core.logging_helpers import append_managed_transcript_line, human_log as _log, rotate_managed_log_before_open
-from master_update_lock import MasterUpdateBusyError, acquire_master_runtime_lock
+from backend.core.master_update_lock import MasterUpdateBusyError, acquire_master_runtime_lock
 from backend.optimize.optimize_autostart import claim_autostart, publish_autostart_process, release_autostart
 from api.v8_migration_context import apply_legacy_churn_gate, extract_legacy_churn_gate, postprocess_v7_migration, sanitize_optimize_migration_source
 from backend.pb8.pb8_config import PB8ConfigurationError, cache_prepared_pb8_config, get_pb8_optimize_metadata, get_pb8_exchange_metadata, interrupt_pb8_migration_helper, load_pb8_config, load_pb8_editor_config, preview_pb8_hsl_migration, migrate_pb7_config, prepare_pb8_migration_helper_startup, prepare_pb8_config, shutdown_pb8_migration_helper, start_pb8_migration_helper, validate_pb8_override_bundle, validate_pb8_optimizer_overrides, validate_pb8_optimize_preflight
-from pbgui_purefunc import PBGDIR, PBGUI_SERIAL, PBGUI_VERSION, load_ini_section, pb7dir, pb8_runtime_status, save_ini_section
+from backend.core.pbgui_purefunc import PBGDIR, PBGUI_SERIAL, PBGUI_VERSION, load_ini_section, pb7dir, pb8_runtime_status, save_ini_section
 from backend.optimize.scenario_templates import ScenarioTemplateError, generate_scenario_template, list_scenario_templates
 from backend.core.secure_files import atomic_write_private_text, ensure_private_directory, ensure_private_directory_tree, read_regular_file_nofollow
 from backend.optimize.scenario_windows import VALIDATION_PLAN_FILENAME, build_validation_plan, validation_holdouts
@@ -281,7 +281,7 @@ class OptimizeWorker:
                 log_path = self.engine._safe_path(self.engine._log_dir() / f'{filename}.log', self.engine._log_dir())
                 self.engine.ensure_private_directory(self.engine._log_dir())
                 self.engine.rotate_managed_log_before_open(log_path, self.engine.profile.text('optimizes_v8'))
-                command = [str(runtime[self.engine.profile.text('pb8venv')]), *self.engine._runner_python_flags(), str(self.engine.Path(self.engine.PBGDIR) / self.engine.profile.text('pb8_optimize_runner.py')), 'optimize', str(self.engine._state_file(filename)), str(self.engine._pid_file(filename)), str(self.engine._ready_file(filename)), str(runtime['cli_file']), str(runtime[self.engine.profile.text('pb8dir')]), str(self.engine._launch_config_file(filename).resolve()), str(self.engine._launch_options_file(filename).resolve())]
+                command = [str(runtime[self.engine.profile.text('pb8venv')]), *self.engine._runner_python_flags(), str(self.engine.Path(self.engine.PBGDIR) / self.engine.profile.text('backend/pb8/pb8_optimize_runner.py')), 'optimize', str(self.engine._state_file(filename)), str(self.engine._pid_file(filename)), str(self.engine._ready_file(filename)), str(runtime['cli_file']), str(runtime[self.engine.profile.text('pb8dir')]), str(self.engine._launch_config_file(filename).resolve()), str(self.engine._launch_options_file(filename).resolve())]
                 process = self.engine._launch_optimizer_runner(filename, command, self.engine.Path(runtime[self.engine.profile.text('pb8dir')]), log_path)
                 try:
                     record = None
@@ -1120,7 +1120,7 @@ class OptimizeEngine:
         """Inspect exact runner markers without returning command-line values."""
         from backend.optimize.optimizer_process_identity import inspect_optimizer_process
         markers = {
-            'runner_script': (1, self.Path(self.PBGDIR) / self.profile.text('pb8_optimize_runner.py')),
+            'runner_script': (1, self.Path(self.PBGDIR) / self.profile.text('backend/pb8/pb8_optimize_runner.py')),
             'operation': (2, 'optimize'),
             'state_file': (3, self._state_file(filename)),
             'ownership_file': (4, self._pid_file(filename)),
@@ -3327,7 +3327,7 @@ class OptimizeEngine:
         try:
             try:
                 record = launcher(filename, None, True)
-                self.publish_autostart_process(self.profile.text('v8'), filename, record['pid'], record['create_time'], [str(self.Path(self.PBGDIR) / self.profile.text('pb8_optimize_runner.py')), str(self._launch_config_file(filename).resolve())], identity=record)
+                self.publish_autostart_process(self.profile.text('v8'), filename, record['pid'], record['create_time'], [str(self.Path(self.PBGDIR) / self.profile.text('backend/pb8/pb8_optimize_runner.py')), str(self._launch_config_file(filename).resolve())], identity=record)
             except Exception as exc:
                 self.release_autostart(self.profile.text('v8'), filename)
                 transient = self._record_launch_failure(filename, exc)

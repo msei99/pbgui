@@ -268,7 +268,7 @@ def get_job_log(job_id: str, lines: int = 500, session: SessionToken = Depends(r
     """
     from collections import deque
     from pathlib import Path
-    from pbgui_purefunc import PBGDIR
+    from backend.core.pbgui_purefunc import PBGDIR
     
     if (
         not job_id

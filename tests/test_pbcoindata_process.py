@@ -416,7 +416,7 @@ def test_exact_ownership_and_denial_are_distinct(owned, fault):
     elif fault == "cwd":
         owned.cwd = owned.root / "other"
     elif fault == "script":
-        owned.argv[-1] = str(owned.root / "other/PBCoinData.py")
+        owned.argv[-1] = str(owned.root / "other/backend/services/PBCoinData.py")
     elif fault == "argument":
         owned.argv.insert(2, "foreign.py")
     elif fault == "creation":
@@ -553,7 +553,8 @@ def test_concurrent_starts_stop_and_reaping_use_only_synthetic_daemon(tmp_path, 
         assert state["identity"] == identities[pid]
         return "/isolated-test.scope"
 
-    script = tmp_path / "PBCoinData.py"
+    script = tmp_path / "backend/services/PBCoinData.py"
+    script.parent.mkdir(parents=True, exist_ok=True)
     script.write_text(f"import sys, signal, threading\nsys.path.insert(0, {str(ROOT)!r})\nfrom backend.services.pbcoindata_process import register_current, clear_owned_files\nfrom backend.services.pbcoindata_guard import acquire_daemon\nlease = acquire_daemon('.')\nstop = threading.Event()\nsignal.signal(signal.SIGTERM, lambda *args: stop.set())\nidentity = register_current('.')\ntry:\n stop.wait(30)\nfinally:\n clear_owned_files('.', identity)\n lease.release()\n")
     monkeypatch.setattr(subject, "manager_state", lambda root: {"manager": "legacy", "reason": "synthetic legacy"})
     monkeypatch.setattr(subject.subprocess, "Popen", spawn)
@@ -609,7 +610,7 @@ def test_start_timeout_cleans_only_verified_child(tmp_path, monkeypatch):
 def test_daemon_partial_initialization_and_signals_retain_lifetime_guard(tmp_path, monkeypatch, failure, signum):
     """The real main cleans resources even if initialization fails, without real signals."""
     from backend.credentials import credential_process_registry
-    spec = importlib.util.spec_from_file_location("coindata_daemon_cleanup", ROOT / "PBCoinData.py")
+    spec = importlib.util.spec_from_file_location("coindata_daemon_cleanup", ROOT / "backend/services/PBCoinData.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     monkeypatch.chdir(tmp_path)
@@ -675,7 +676,8 @@ def manual_view(offline_manager, monkeypatch):
     state = offline_manager
     manager = state.module
     state.process = 'sleep'  # A visible unrelated process with no Python script operand.
-    (state.root / 'PBCoinData.py').write_text('# synthetic service\n')
+    (state.root / 'backend/services').mkdir(parents=True, exist_ok=True)
+    (state.root / 'backend/services/PBCoinData.py').write_text('# synthetic service\n')
     state.data['/proc/self/mountinfo'] = '1 0 0:1 / / rw - ext4 synthetic rw\n2 1 0:2 / /proc rw - proc proc rw\n'
     state.data['/proc/1/mountinfo'] = state.data['/proc/self/mountinfo']
     state.data['/proc/self/status'] = f'NSpid:\t{os.getpid()}\n'
@@ -1195,7 +1197,7 @@ class TestManualAuthorization:
                 """Represent an unpublished daemon using this exact checkout inode."""
                 def cmdline(self):
                     """Use the real synthetic script path at the script position."""
-                    return ['py_alias' if fault == 'foreign-executable-script-alias' else 'python', '-u', str(state.root / ('coin_alias.py' if fault in {'script-alias', 'foreign-executable-script-alias'} else 'PBCoinData.py'))]
+                    return ['py_alias' if fault == 'foreign-executable-script-alias' else 'python', '-u', str(state.root / ('coin_alias.py' if fault in {'script-alias', 'foreign-executable-script-alias'} else 'backend/services/PBCoinData.py'))]
                 def name(self):
                     """A foreign executable may also have an aliased kernel name."""
                     return 'py_alias' if fault == 'foreign-executable-script-alias' else 'python'
@@ -1209,9 +1211,9 @@ class TestManualAuthorization:
                     uid = os.getuid() + (fault in {'competitor-other-uid', 'foreign-executable-script-alias', 'foreign-exe-denied'})
                     return SimpleNamespace(real=uid, effective=uid)
             monkeypatch.setattr(manager.psutil, 'Process', Competitor)
-            info = (state.root / 'PBCoinData.py').stat()
+            info = (state.root / 'backend/services/PBCoinData.py').stat()
             original_stat = Path.stat
-            candidate = Path('/proc/42/root') / str(state.root / ('coin_alias.py' if fault in {'script-alias', 'foreign-executable-script-alias'} else 'PBCoinData.py')).lstrip('/')
+            candidate = Path('/proc/42/root') / str(state.root / ('coin_alias.py' if fault in {'script-alias', 'foreign-executable-script-alias'} else 'backend/services/PBCoinData.py')).lstrip('/')
             monkeypatch.setattr(Path, 'stat', lambda path, **kw: info if path == candidate else original_stat(path, **kw))
         elif fault == 'unit':
             (state.units / subject.UNIT).symlink_to('/dev/null')
@@ -1572,7 +1574,7 @@ def test_foreign_service_exclusion_requires_positive_mapping(foreign_services, m
     _publish_conflicting_reference(state.root, 801)
     if fault in {'checkout-alias', 'alias-readable-checkout'}:
         state.public_script.unlink()
-        state.public_script.symlink_to(state.root / 'PBCoinData.py')
+        state.public_script.symlink_to(state.root / 'backend/services/PBCoinData.py')
         if fault == 'alias-readable-checkout':
             state.foreign_mode = 'alias-readable'
     elif fault == 'mount-namespace':
@@ -1606,7 +1608,7 @@ def test_foreign_service_exclusion_requires_positive_mapping(foreign_services, m
 def restart_modules():
     """Import callers before synthetic foreign-process fields replace psutil discovery."""
     import api.services as services
-    import starter
+    from backend.services import starter
     return services, starter
 
 
@@ -1694,7 +1696,7 @@ def test_native_profiles_do_not_hide_script_launchers(foreign_services, fault):
     elif fault == 'script-operand':
         state.argv_override = ['/sbin/agetty', '-o', '-p -- \\u', '--noclear', 'tty1', 'alias.py']
     elif fault == 'checkout-operand':
-        state.argv_override = ['/sbin/agetty', str(state.root / 'PBCoinData.py')]
+        state.argv_override = ['/sbin/agetty', str(state.root / 'backend/services/PBCoinData.py')]
     else:
         state.sshd_argv += ['unexpected-payload']
     with pytest.raises(subject.ProcessStateError):
@@ -1771,8 +1773,8 @@ class TestGuardProtocol:
     def test_early_entry_library_import_and_import_failure(self, tmp_path):
         """The actual entry blocks before psutil; a library import remains guard-free."""
         import ast
-        tree = ast.parse((ROOT / 'PBCoinData.py').read_text())
-        early = ast.unparse(tree.body[0])
+        tree = ast.parse((ROOT / 'backend/services/PBCoinData.py').read_text())
+        early = ast.unparse(tree.body[1])
         # The import hook is installed before executing the actual unchanged entry.
         program = f'''import sys, importlib.abc
 sys.path.insert(0, {str(ROOT)!r})
@@ -1795,7 +1797,7 @@ import psutil
         assert result.returncode != 0 and 'guard-before-psutil' in result.stdout
         lease = subject.FileLease(tmp_path, 'singleton', 'after-exit')
         lease.release()
-        library = subprocess.run([sys.executable, '-c', f"import sys;sys.path.insert(0,{str(ROOT)!r});import PBCoinData;from backend.services.pbcoindata_guard import FileLease;FileLease('.', 'singleton', 'library-probe').release()"], cwd=tmp_path, capture_output=True, text=True, timeout=20)
+        library = subprocess.run([sys.executable, '-c', f"import sys;sys.path.insert(0,{str(ROOT)!r});from backend.services import PBCoinData;from backend.services.pbcoindata_guard import FileLease;FileLease('.', 'singleton', 'library-probe').release()"], cwd=tmp_path, capture_output=True, text=True, timeout=20)
         assert library.returncode == 0, library.stderr
 
     def test_guard_survives_main_return_and_fork_child_closes_copy(self, tmp_path):
@@ -1884,7 +1886,8 @@ identity = register_current('.')
 try: stop.wait(20)
 finally: clear_owned_files('.',identity)
 '''
-        (tmp_path / 'PBCoinData.py').write_text(script)
+        (tmp_path / 'backend/services').mkdir(parents=True, exist_ok=True)
+        (tmp_path / 'backend/services/PBCoinData.py').write_text(script)
         monkeypatch.setattr(subject, 'manager_state', lambda root: {'manager': 'legacy', 'reason': 'synthetic'})
         try:
             subject.start(tmp_path)
@@ -1905,7 +1908,7 @@ finally: clear_owned_files('.',identity)
                 child.wait(timeout=5)
             subject.reap_children()
         subject._write_launch(tmp_path, {'version': 1, 'token': 'a'*32, 'pid': None, 'create_time': None})
-        result = subprocess.run([sys.executable, str(tmp_path / 'PBCoinData.py')], cwd=tmp_path, capture_output=True, text=True, timeout=10)
+        result = subprocess.run([sys.executable, str(tmp_path / 'backend/services/PBCoinData.py')], cwd=tmp_path, capture_output=True, text=True, timeout=10)
         assert result.returncode != 0 and 'Unresolved PBCoinData launch' in result.stderr
 
 
@@ -1935,7 +1938,7 @@ def test_missing_transition_limits_idle_not_manual_authorization(manual_view, mo
 @pytest.mark.parametrize('basis', ['legacy-cleanup', 'clean-boot'])
 def test_operator_transition_is_explicit_local_and_scope_bound(tmp_path, monkeypatch, basis):
     """Only the dedicated operator command records an attested completed transition."""
-    import starter
+    from backend.services import starter
     from backend.services import pbcoindata_guard as guard
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(sys, 'argv', ['starter.py', '--confirm-coindata-guard-transition', '--transition-basis', basis, 'PBCoinData'])
@@ -1986,7 +1989,8 @@ class TestRetiredPublication:
                 held = guard.acquire_daemon(tmp_path)
                 assert held.fd is not None
             else:
-                (tmp_path / 'PBCoinData.py').write_text(f"import sys,signal,threading\nsys.path.insert(0,{str(ROOT)!r})\nfrom backend.services.pbcoindata_guard import acquire_daemon\nguard=acquire_daemon('.')\nfrom backend.services.pbcoindata_process import register_current,clear_owned_files\nevent=threading.Event()\nsignal.signal(signal.SIGTERM,lambda *a:event.set())\nidentity=register_current('.')\ntry:event.wait(20)\nfinally:clear_owned_files('.',identity)\n")
+                (tmp_path / 'backend/services').mkdir(parents=True, exist_ok=True)
+                (tmp_path / 'backend/services/PBCoinData.py').write_text(f"import sys,signal,threading\nsys.path.insert(0,{str(ROOT)!r})\nfrom backend.services.pbcoindata_guard import acquire_daemon\nguard=acquire_daemon('.')\nfrom backend.services.pbcoindata_process import register_current,clear_owned_files\nevent=threading.Event()\nsignal.signal(signal.SIGTERM,lambda *a:event.set())\nidentity=register_current('.')\ntry:event.wait(20)\nfinally:clear_owned_files('.',identity)\n")
                 monkeypatch.setattr(subject, 'manager_state', lambda root: {'manager': 'legacy'})
                 subject.start(tmp_path)
                 assert subject.snapshot(tmp_path)['status'] == 'running'
@@ -2085,7 +2089,9 @@ def test_boot_retirement_cannot_release_pending_launch(tmp_path):
 def test_numeric_only_does_not_hide_checkout_alias_or_denial(tmp_path, monkeypatch, fault):
     """A free guard and a noncanonical argv0 are never enough to exclude a referenced daemon."""
     from backend.services import pbcoindata_guard as guard
-    script = tmp_path/'PBCoinData.py';script.write_text('import time\ntime.sleep(30)\n')
+    script = tmp_path/'backend/services/PBCoinData.py'
+    script.parent.mkdir(parents=True)
+    script.write_text('import time\ntime.sleep(30)\n')
     alias = tmp_path/'other.py'
     if fault == 'hardlink': os.link(script, alias)
     else: alias.symlink_to(script)
@@ -2203,7 +2209,7 @@ def parent_cgroup_target(manual_view, monkeypatch):
             return self.created
         def cmdline(self):
             """Use the supported parent script or an explicit unrelated wrapper."""
-            if self.pid==42:return ['python',str(state.root/'PBCoinData.py')]
+            if self.pid==42:return ['python',str(state.root/'backend/services/PBCoinData.py')]
             return ['python',str(state.root/state.parent_script)] if state.parent_script else ['bash','-c','python PBCoinData.py & wait']
         def exe(self):
             """Resolve Python from kernel executable evidence."""
@@ -2655,7 +2661,7 @@ signal.signal(signal.SIGTERM,lambda *a:event.set())
 try:event.wait(15)
 finally:clear_owned_files('.',identity)
 '''
-    (tmp_path/'PBCoinData.py').write_text(script)
+    (tmp_path/'backend/services/PBCoinData.py').write_text(script)
     parent_script = f'''import os,sys,json
 sys.path.insert(0,{str(ROOT)!r})
 from backend.services.pbcoindata_guard import FileLease
@@ -2663,7 +2669,7 @@ lease=FileLease('.','controller','pbrun')
 child=os.fork()
 if child==0:
  if {bool(getattr(request,'param',False))!r}:os.environ['PBGUI_TEST_RETAIN_THREAD']='1'
- os.execl(sys.executable,sys.executable,'-u','PBCoinData.py')
+ os.execl(sys.executable,sys.executable,'-u','backend/services/PBCoinData.py')
 print(json.dumps({{'parent':os.getpid(),'child':child}}),flush=True)
 try:
  for command in sys.stdin:

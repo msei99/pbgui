@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-import monitor_agent
+from backend.services import monitor_agent
 
 
 def namespace(monkeypatch, cache=None, clock=100.0):
@@ -198,7 +198,7 @@ def test_malformed_cache_entries_are_not_certified(monkeypatch, tmp_path, entry)
 def test_pb9_host_metadata_distinguishes_installed_from_compatible(tmp_path, monkeypatch, layout, marker):
     """Identical v9 package/schema labels cannot make retired risk source look ready."""
     import configparser
-    import pb_wheel_status
+    from backend.core import pb_wheel_status
     repo = tmp_path / 'pb9'; defaults = repo / 'src/config/bot_defaults.py'
     defaults.parent.mkdir(parents=True)
     if layout != 'unknown':

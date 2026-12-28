@@ -2553,7 +2553,7 @@ def test_vault_main_perps_completes_after_leg_one(
 def test_pb_api_server_registers_all_profit_sweep_hooks() -> None:
     """PBApiServer must wire the router, lifecycle, blocker, and income hint."""
 
-    source = (ROOT / "PBApiServer.py").read_text(encoding="utf-8")
+    source = (ROOT / "backend/services/PBApiServer.py").read_text(encoding="utf-8")
 
     assert "router as profit_sweep_router" in source
     assert "startup as profit_sweep_startup" in source

@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import psutil
 import pytest
 
-import PBRun as pbrun
+from backend.services import PBRun as pbrun
 
 
 def _runner(tmp_path, generation=8):

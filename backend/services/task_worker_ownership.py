@@ -134,6 +134,11 @@ class TaskWorkerOwnership:
     def __init__(self, tasks_root: Path, worker_script: Path) -> None:
         self.tasks_root = Path(tasks_root).expanduser().resolve(strict=False)
         self.worker_script = Path(worker_script).expanduser().resolve(strict=False)
+        self.worker_scripts = {self.worker_script}
+        self.worker_cwd = self.worker_script.parent
+        if self.worker_script.parts[-3:] == ("backend", "services", "task_worker.py"):
+            self.worker_cwd = self.worker_script.parents[2]
+            self.worker_scripts.add(self.worker_cwd / "task_worker.py")
         self.pid_path = self.tasks_root / "worker.pid"
         self.owner_path = self.tasks_root / "worker.owner.json"
         self.owner_lock_target = self.tasks_root / ".worker-owner"
@@ -425,7 +430,7 @@ class TaskWorkerOwnership:
         )
 
     def _owner_is_live(self, owner: WorkerOwner) -> bool:
-        if owner.script != str(self.worker_script) or owner.state not in {"starting", "ready"}:
+        if Path(owner.script) not in self.worker_scripts or owner.state not in {"starting", "ready"}:
             return False
         identity = self._read_process_identity(owner.pid)
         return bool(
@@ -446,7 +451,7 @@ class TaskWorkerOwnership:
                 continue
             if not candidate.is_absolute():
                 candidate = Path(identity.cwd) / candidate
-            return candidate.resolve(strict=False) == self.worker_script
+            return candidate.resolve(strict=False) in self.worker_scripts
         return False
 
     @staticmethod
@@ -481,7 +486,7 @@ def _default_manager() -> TaskWorkerOwnership:
 
     return TaskWorkerOwnership(
         get_tasks_root_dir(),
-        Path(__file__).resolve().parents[2] / "task_worker.py",
+        Path(__file__).resolve().parents[2] / "backend/services/task_worker.py",
     )
 
 
@@ -540,7 +545,7 @@ def ensure_task_worker_started(
         environment[OWNER_ENV] = owner_id
         process = popen_factory(
             command,
-            cwd=str(manager.worker_script.parent),
+            cwd=str(manager.worker_cwd),
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             close_fds=True,

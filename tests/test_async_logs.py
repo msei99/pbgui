@@ -14,7 +14,7 @@ from types import SimpleNamespace
 import pytest
 
 import api.vps as vps_api
-import PBRun as pbrun_module
+from backend.services import PBRun as pbrun_module
 from master import async_logs
 
 

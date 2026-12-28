@@ -13,7 +13,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from master_update_lock import (
+from backend.core.master_update_lock import (
     MasterUpdateBusyError,
     acquire_master_update_lock,
     acquire_pb8_update_writer,
@@ -327,7 +327,7 @@ def test_gui_recovery_removes_only_old_empty_pb8_writer_without_active_process(
     """GUI retries recover crash remnants but preserve recent, populated, or active locks."""
     owner = tmp_path / ".pbgui-pb8-update-active"
     owner.mkdir()
-    monkeypatch.setattr("master_update_lock._pb8_update_process_active", lambda _root: False)
+    monkeypatch.setattr("backend.core.master_update_lock._pb8_update_process_active", lambda _root: False)
 
     assert recover_orphaned_pb8_update_writer(tmp_path, min_age=300) is False
     old = time.time() - 600
@@ -336,9 +336,9 @@ def test_gui_recovery_removes_only_old_empty_pb8_writer_without_active_process(
     assert recover_orphaned_pb8_update_writer(tmp_path, min_age=300) is False
     (owner / "unexpected").unlink()
     os.utime(owner, (old, old))
-    monkeypatch.setattr("master_update_lock._pb8_update_process_active", lambda _root: True)
+    monkeypatch.setattr("backend.core.master_update_lock._pb8_update_process_active", lambda _root: True)
     assert recover_orphaned_pb8_update_writer(tmp_path, min_age=300) is False
-    monkeypatch.setattr("master_update_lock._pb8_update_process_active", lambda _root: False)
+    monkeypatch.setattr("backend.core.master_update_lock._pb8_update_process_active", lambda _root: False)
 
     assert recover_orphaned_pb8_update_writer(tmp_path, min_age=300) is True
     assert not owner.exists()

@@ -59,7 +59,7 @@ def test_sqlite_helpers_use_sync_lock_timeout(tmp_path, monkeypatch, operation):
 @pytest.mark.parametrize("hosts", [["local"], ["remote-a"], ["local", "remote-a"], []])
 def test_pb8_delete_checks_running_hosts_before_any_mutation(tmp_path, monkeypatch, hosts):
     """A running PB8 bundle is never backed up, tombstoned, or removed."""
-    import PBRun
+    from backend.services import PBRun
     from master.async_store import VPSStore
 
     monkeypatch.setattr(v8_instances, "PBGDIR", str(tmp_path))
@@ -171,7 +171,7 @@ def test_local_kill_does_not_require_startable_config(tmp_path, monkeypatch, ver
     constructors = SimpleNamespace(PBRun=Mock(return_value=supervisor),
                                    RunV7=Mock(return_value=runner), RunV8=Mock(return_value=runner),
                                    RunV9=Mock())
-    monkeypatch.setitem(sys.modules, "PBRun", constructors)
+    monkeypatch.setitem(sys.modules, "backend.services.PBRun", constructors)
     result = asyncio.run(vps._local_kill_instance("alice", version))
     assert result["success"] is running
     assert result["pid"] == (4321 if running else None)
@@ -187,7 +187,7 @@ def test_local_kill_does_not_require_startable_config(tmp_path, monkeypatch, ver
 def test_local_kill_retains_identifier_validation(monkeypatch, name, version):
     """Invalid commands never construct a supervisor or inspect real processes."""
     constructors = SimpleNamespace(PBRun=Mock(), RunV7=Mock(), RunV8=Mock(), RunV9=Mock())
-    monkeypatch.setitem(sys.modules, "PBRun", constructors)
+    monkeypatch.setitem(sys.modules, "backend.services.PBRun", constructors)
     assert asyncio.run(vps._local_kill_instance(name, version))["success"] is False
     constructors.PBRun.assert_not_called()
     constructors.RunV7.assert_not_called()

@@ -56,8 +56,8 @@ def test_catalog_rejects_untrusted_exchange_paths(tmp_path, exchanges):
 
 def test_pb9_credential_projection_uses_separate_verified_slot(tmp_path, monkeypatch):
     """PB9 receives its own projection only after static source verification."""
-    import cluster_sync_command as sync
-    import pbgui_purefunc
+    from backend.cluster import cluster_sync_command as sync
+    from backend.core import pbgui_purefunc
     from backend.core import passivbot_runtime
     root = tmp_path / 'pbgui'
     source = root / 'data/passivbot_v9'
@@ -83,7 +83,7 @@ def test_pb9_credential_projection_uses_separate_verified_slot(tmp_path, monkeyp
 def test_shared_log_panel_keeps_pb9_paths_separate(tmp_path, monkeypatch):
     """Logical PB9 log aliases resolve only into PB9 sources and live bundles."""
     from master import async_logs
-    import pbgui_purefunc
+    from backend.core import pbgui_purefunc
     snapshot = configparser.ConfigParser()
     snapshot['main'] = {'pb9dir': str(tmp_path / 'native9')}
     monkeypatch.setattr(pbgui_purefunc, 'load_ini_snapshot', lambda: snapshot)

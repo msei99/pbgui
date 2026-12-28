@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-import PBRun as module
+from backend.services import PBRun as module
 from backend.pb9 import pb9_config
 from backend.core.file_lock import advisory_file_lock
 from tests.test_pbrun_v9 import runner

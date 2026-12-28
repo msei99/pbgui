@@ -16,7 +16,7 @@ import pytest
 from fastapi import HTTPException
 
 from backend.database import database_lock
-import master_update_lock
+from backend.core import master_update_lock
 from backend.core import sqlite_backup as backup
 from backend.database import db_maintenance
 

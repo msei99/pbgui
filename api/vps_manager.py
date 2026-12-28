@@ -711,8 +711,8 @@ def get_main_page(
 
     html = render_page_urls(request, html, "/api/vps-manager")
 
-    from pbgui_purefunc import PBGUI_VERSION
-    from pbgui_purefunc import PBGUI_SERIAL
+    from backend.core.pbgui_purefunc import PBGUI_VERSION
+    from backend.core.pbgui_purefunc import PBGUI_SERIAL
 
     html = html.replace('"%%VERSION%%"', script_json(PBGUI_VERSION))
     html = html.replace("%%VERSION%%", PBGUI_VERSION)
@@ -735,7 +735,7 @@ def get_hl_limits_page(
     del session
     html_path = Path(__file__).resolve().parent.parent / "frontend" / "hl_limits.html"
     html = html_path.read_text(encoding="utf-8")
-    from pbgui_purefunc import PBGUI_VERSION, PBGUI_SERIAL
+    from backend.core.pbgui_purefunc import PBGUI_VERSION, PBGUI_SERIAL
 
     nav_js = html_path.parent / "pbgui_nav.js"
     nav_hash = str(int(nav_js.stat().st_mtime)) if nav_js.exists() else PBGUI_VERSION

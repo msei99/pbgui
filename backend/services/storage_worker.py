@@ -333,7 +333,7 @@ def main(argv: list[str]) -> int:
     signal.signal(signal.SIGTERM, _handle_stop)
     signal.signal(signal.SIGINT, _handle_stop)
     _lower_priority()
-    from pbgui_purefunc import PBGDIR
+    from backend.core.pbgui_purefunc import PBGDIR
 
     return run(Path(argv[1]), Path(PBGDIR))
 

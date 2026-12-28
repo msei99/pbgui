@@ -138,7 +138,7 @@ class TestIniWatcher:
 
     def test_default_path(self):
         """Default ini_path points to PBGDIR/pbgui.ini."""
-        from pbgui_purefunc import PBGDIR
+        from backend.core.pbgui_purefunc import PBGDIR
         w = IniWatcher()
         assert w._ini_path == Path(f'{PBGDIR}/pbgui.ini')
 

@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-import pb_wheel_status as status
+from backend.core import pb_wheel_status as status
 
 
 COMMIT = "a" * 40

@@ -169,6 +169,13 @@ if [[ "$RUNNING_AS_ROOT" == true && "$TARGET_UID" -ne 0 ]]; then
 fi
 
 unit_dir="$TARGET_HOME/.config/systemd/user"
+
+# The first transition is driven by the v2.18.3 playbook. Newer
+# controllers also run migrations before scheduling restart handlers.
+if [[ -f "$PBGUI_DIR/setup/update.py" ]]; then
+  "${USER_SWITCH[@]}" env HOME="$TARGET_HOME" "$PYTHON_BIN" -I -B "$PBGUI_DIR/setup/update.py" migrate
+fi
+
 wants_dir="$unit_dir/default.target.wants"
 mkdir -p "$unit_dir" "$wants_dir"
 if [[ "$RUNNING_AS_ROOT" == true ]]; then
@@ -254,13 +261,13 @@ EOF
 }
 
 declare -A unit_changed
-write_unit "pbgui-vps-monitor.service" "PBGui VPS Monitor" "VPSMonitor.py"
-write_unit "pbgui-api.service" "PBGui API Server" "PBApiServer.py" "ExecStartPre=/bin/bash $PBGUI_DIR/setup/stop_legacy_api.sh --pbgui-dir $PBGUI_DIR" "mixed" "After=pbgui-vps-monitor.service"
-write_unit "pbgui-pbcluster.service" "PBGui PBCluster Service" "PBCluster.py"
-write_unit "pbgui-pbrun.service" "PBGui PBRun Service" "PBRun.py" "" "process"
-write_unit "pbgui-pbdata.service" "PBGui PBData Service" "PBData.py"
-write_unit "pbgui-pbcoindata.service" "PBGui PBCoinData Service" "PBCoinData.py"
-write_unit "pbgui-monitor-agent.service" "PBGui Monitor Agent" "monitor_agent.py"
+write_unit "pbgui-vps-monitor.service" "PBGui VPS Monitor" "backend/services/VPSMonitor.py"
+write_unit "pbgui-api.service" "PBGui API Server" "backend/services/PBApiServer.py" "ExecStartPre=/bin/bash $PBGUI_DIR/setup/stop_legacy_api.sh --pbgui-dir $PBGUI_DIR" "mixed" "After=pbgui-vps-monitor.service"
+write_unit "pbgui-pbcluster.service" "PBGui PBCluster Service" "backend/services/PBCluster.py"
+write_unit "pbgui-pbrun.service" "PBGui PBRun Service" "backend/services/PBRun.py" "" "process"
+write_unit "pbgui-pbdata.service" "PBGui PBData Service" "backend/services/PBData.py"
+write_unit "pbgui-pbcoindata.service" "PBGui PBCoinData Service" "backend/services/PBCoinData.py"
+write_unit "pbgui-monitor-agent.service" "PBGui Monitor Agent" "backend/services/monitor_agent.py"
 
 if [[ "$RUNNING_AS_ROOT" == true ]]; then
   loginctl enable-linger "$TARGET_USER" >/dev/null 2>&1 || warn "Could not enable linger for $TARGET_USER."
@@ -374,6 +381,13 @@ remove_obsolete_unit() {
 
 if [[ "$PRESERVE_STATE" != true ]]; then
   remove_obsolete_unit "pbgui-pbremote.service"
+fi
+
+# Keep the running supervisors. Their next systemd restart needs the new path.
+if [[ -d "$PBGUI_DIR/data/vast" ]] && compgen -G "/run/user/$uid/systemd/transient/pbgui-vast-*.service" >/dev/null; then
+  vast_reload="$("${USER_SWITCH[@]}" env HOME="$TARGET_HOME" XDG_RUNTIME_DIR="/run/user/$uid" \
+    "$PYTHON_BIN" -I -S "$PBGUI_DIR/setup/upgrade/vast_units.py")"
+  if [[ "$vast_reload" == reload ]]; then UNIT_FILES_CHANGED=true; fi
 fi
 
 reload_needed="$UNIT_FILES_CHANGED"

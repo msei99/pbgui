@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from backend.services import pbgui_help
-from pbgui_purefunc import pb7dir
+from backend.core.pbgui_purefunc import pb7dir
 from backend.pb7.pb7_config import PB7ConfigurationError
 from backend.core.logging_helpers import human_log as _log
 

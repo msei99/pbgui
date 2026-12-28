@@ -78,7 +78,7 @@ def test_workspace_approval_and_cleanup(tmp_path, monkeypatch):
     source = src / "passivbot.py"
     source.write_bytes(b"sample_source")
     (src / "unlisted.py").write_text("private fixture")
-    monkeypatch.setattr("pbgui_purefunc.pb7dir", lambda: str(root))
+    monkeypatch.setattr("backend.core.pbgui_purefunc.pb7dir", lambda: str(root))
     monkeypatch.setattr(ai, "PBGDIR", tmp_path)
     monkeypatch.setattr(ai, "_BWRAP_PATH", Path(sys.executable))
     monkeypatch.setattr(Service, "_python_analysis_seccomp_fd", staticmethod(lambda: os.open(os.devnull, os.O_RDONLY)))

@@ -94,7 +94,7 @@ class StorageContext:
     @classmethod
     def from_settings(cls, pbgui: Path | None = None, **kwargs: Any) -> "StorageContext":
         """Build a context from pbgui.ini path settings."""
-        from pbgui_purefunc import PBGDIR, load_ini
+        from backend.core.pbgui_purefunc import PBGDIR, load_ini
 
         def _dir(key: str) -> Path | None:
             value = str(load_ini("main", key) or "").strip()

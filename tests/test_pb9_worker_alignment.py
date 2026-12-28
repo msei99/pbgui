@@ -164,7 +164,8 @@ def test_final_native_plan_rechecks_source_against_a_racing_update(admission, mo
 def test_release_pin_rejects_invalid_values(tmp_path, monkeypatch, value):
     """The public pin cannot become a branch name, shell fragment or unbounded input."""
     monkeypatch.setattr(passivbot_runtime, '__file__', str(tmp_path / 'backend/core/passivbot_runtime.py'))
-    (tmp_path / 'pb9_ref.txt').write_text(value)
+    (tmp_path / 'setup').mkdir()
+    (tmp_path / 'setup/pb9_ref.txt').write_text(value)
     with pytest.raises(ValueError):
         passivbot_runtime.pb9_release_commit()
 
@@ -174,7 +175,8 @@ def test_release_pin_rejects_symlinks_and_accepts_a_full_hash(tmp_path, monkeypa
     monkeypatch.setattr(passivbot_runtime, '__file__', str(tmp_path / 'backend/core/passivbot_runtime.py'))
     other = tmp_path / 'other.txt'
     other.write_text('a' * 40)
-    pin = tmp_path / 'pb9_ref.txt'
+    (tmp_path / 'setup').mkdir()
+    pin = tmp_path / 'setup/pb9_ref.txt'
     pin.symlink_to(other)
     with pytest.raises(ValueError, match='Invalid'):
         passivbot_runtime.pb9_release_commit()

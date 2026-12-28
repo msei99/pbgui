@@ -15,7 +15,7 @@ import httpx
 import pytest
 import uvicorn
 
-import PBApiServer as server_module
+from backend.services import PBApiServer as server_module
 from api.auth import BrowserOriginMiddleware
 from api.read_stream_lifecycle import ReadStreamMiddleware, ReadStreamOwner
 
@@ -26,7 +26,7 @@ def test_managed_entrypoint_exits_nonzero_on_real_lifespan_startup_failure(tmp_p
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 import uvicorn
-from PBApiServer import _run_api_server
+from backend.services.PBApiServer import _run_api_server
 @asynccontextmanager
 async def lifespan(app):
     raise RuntimeError("isolated startup failure")

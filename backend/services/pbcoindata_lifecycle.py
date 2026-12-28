@@ -11,7 +11,7 @@ import psutil
 
 from backend.core.logging_helpers import human_log as _log
 from backend.pb7.pb7_config import load_pb7_consumer_metadata
-from pbgui_purefunc import load_ini_snapshot
+from backend.core.pbgui_purefunc import load_ini_snapshot
 
 SERVICE = "PBCoinData"
 POLICY_VERSION = 1

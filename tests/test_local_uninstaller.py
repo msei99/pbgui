@@ -23,7 +23,7 @@ from starlette.websockets import WebSocketState
 
 from api import api_keys, auth, dashboards
 from backend.market import market_data
-import pbgui_purefunc
+from backend.core import pbgui_purefunc
 from backend.core.secure_files import harden_sensitive_paths
 from setup.installer import core
 from setup.installer import web
@@ -62,7 +62,7 @@ def _write_unit(home: Path, unit: str, pbgui_dir: Path) -> Path:
 
 def test_extract_pbgui_dir_from_unit_text_uses_working_directory() -> None:
     """The unit parser detects the checkout path from WorkingDirectory."""
-    unit_text = "[Service]\nWorkingDirectory=/srv/one/pbgui\nExecStart=/venv/bin/python -u /srv/one/pbgui/PBRun.py\n"
+    unit_text = "[Service]\nWorkingDirectory=/srv/one/pbgui\nExecStart=/venv/bin/python -u /srv/one/pbgui/backend/services/PBRun.py\n"
 
     assert core._extract_pbgui_dir_from_unit_text(unit_text) == Path("/srv/one/pbgui")
 
@@ -157,7 +157,7 @@ def test_remote_installer_restricts_pbgui_credentials() -> None:
     script = Path("setup/installer/scripts/remote_master_bootstrap.sh").read_text(encoding="utf-8")
 
     assert 'chmod 600 "$INSTALL_DIR/pbgui/pbgui.ini"' in script
-    assert "from pbgui_auth_store import install_password" in script
+    assert "from backend.credentials.pbgui_auth_store import install_password" in script
     assert "install_password(root, sys.stdin.buffer.read()" in script
     assert "PBG_PASSWORD_ENV" not in script
 
@@ -250,11 +250,11 @@ def test_local_installer_writes_owner_only_credentials(tmp_path: Path) -> None:
     python = tmp_path / "venv_pbgui/bin/python"
     # Reuse only the test interpreter, with all installation data under tmp_path.
     python.parent.parent.symlink_to(Path(sys.prefix), target_is_directory=True)
-    for module in ("pbgui_auth_store.py", "backend/core/secure_files.py", "backend/core/file_lock.py"):
+    for module in ("backend/credentials/pbgui_auth_store.py", "backend/core/secure_files.py", "backend/core/file_lock.py"):
         (pbgui_dir / module).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(module, pbgui_dir / module)
     core._write_auth_secret(config, pbgui_dir)
-    from pbgui_auth_store import load_settings
+    from backend.credentials.pbgui_auth_store import load_settings
     settings = load_settings(pbgui_dir / "data/auth/secrets.toml")
     assert "password" not in settings
     assert auth.verify_password(settings["password_hash"], config.pbgui_password)
@@ -716,7 +716,7 @@ def test_welcome_requires_explicit_no_login_confirmation() -> None:
 def test_global_nav_shows_non_dismissible_no_login_status() -> None:
     """Every standalone page can show the persistent authentication-disabled pill."""
     nav_source = Path("frontend/pbgui_nav.js").read_text(encoding="utf-8")
-    server_source = Path("PBApiServer.py").read_text(encoding="utf-8")
+    server_source = Path("backend/services/PBApiServer.py").read_text(encoding="utf-8")
 
     assert 'id="pbgui-auth-mode-pill"' in nav_source
     assert "NO LOGIN" in nav_source
@@ -992,7 +992,7 @@ def test_session_tokens_are_absent_from_browser_and_backend_urls() -> None:
     assert 'id="help-ovl"' not in help_source
 
     auth_source = Path("api/auth.py").read_text(encoding="utf-8")
-    websocket_sources = [Path("PBApiServer.py"), *Path("api").glob("*.py")]
+    websocket_sources = [Path("backend/services/PBApiServer.py"), *Path("api").glob("*.py")]
     assert "token: Optional[str] = Query" not in auth_source
     assert all(
         "websocket.query_params.get(\"token\"" not in path.read_text(encoding="utf-8")

@@ -21,17 +21,10 @@ Start PBGui from the checkout root as described in the [README](../README.md). T
 ## Working with the new paths
 
 - Put shared Python code in the appropriate `backend` package. If a local script imports a moved module, use its full package path. For example, change `import market_data` to `from backend.market import market_data`. The HTTP API remains in `api.market_data`.
-- Run Ansible playbooks by their new paths, for example `playbooks/master-update-pb8.yml`. Two root playbooks and two files under the old `tasks/` directory forward calls made by updaters that started before the checkout changed. Edit the implementations in `playbooks/`.
-- Keep paths used by service managers, standalone workers, installers and release checks stable. Root entry points are also used by controllers running older versions. See the compatibility notes below.
-- Keep runtime data outside the packages. Resolve paths from the checkout root even when the calling module is nested.
-
-
-## Python packages and upgrades
-
-New application modules go in a domain package under `backend/`. Use absolute imports
-such as `from backend.core.logging_helpers import human_log`. The checkout root still owns
-`pbgui.ini`, `data/`, the Passivbot release pins and the version declaration in
-`pbgui_purefunc.py`. Never place runtime data inside a package.
+- Start the web installer with `./install.sh`. Dependencies, bot release pins and the settings template live under `setup/`. Tests use `tests/requirements.txt` and `tests/pytest.ini`.
+- Run playbooks from `playbooks/`. Service scripts live under `backend/services/`. Keep their working directory at the checkout root.
+- Preserve existing runtime paths. In particular, `pbgui.ini` and `data/` belong to the local installation. Never add them to Git.
+- The running PBGui version comes from `backend/core/pbgui_purefunc.py`. See the [release procedure](RELEASING.md) and [release notes](../releases/CHANGELOG.md).
 
 | Package | Responsibilities |
 | --- | --- |
@@ -42,16 +35,29 @@ such as `from backend.core.logging_helpers import human_log`. The checkout root 
 | `market`, `backtest`, `optimize`, `loops` | Market data, results and research workflows |
 | `dashboard`, `ai`, `support`, `vast` | Dashboards, AI tools, diagnostic reports and cloud jobs |
 
-### Why some files stay at the root
+### Updates from v2.18.3
 
-- An update starts on the old checkout. Its playbooks still use `requirements.txt`,
-  `requirements_vps.txt`, the PB release pins, wheel tools and SSH setup commands after the switch.
-- Systemd units, SSH forced commands and process ownership checks rely on exact paths.
-  Detached backtests, optimizers and Vast supervisors must survive both upgrades and rollbacks.
-- Older masters send short Python programs to remote hosts. The top-level compatibility
-  modules for credential, Coin Data, PB9 and database queries expose the names these programs need.
-- The PB9 upgrade validator and cloud workers receive a flat set of standalone files.
-  Update their staging lists and test the isolated copy whenever a dependency changes.
+The old updater reads root files after fetching code. A dedicated commit on the
+legacy branch supplies those files just long enough for that update. During
+systemd reconciliation the checkout moves to the clean parent commit on
+`stable`. The next update follows `stable`. The bridge stays on the legacy branch.
+See [installation](installation.md#updates) for the rollout order.
 
-Run `./install.sh` from a checkout or use the public installer URL in the README.
-The test requirements are in `tests/requirements.txt`.
+### How normal PBGui updates survive layout changes
+
+The installed controller fetches the selected branch and runs the target commit's
+`setup/update.py apply` from a temporary directory. Only the updater is extracted.
+It checks the target files before a fast-forward. The same entry point in the new
+checkout selects role-specific requirements, migrations and service launchers.
+Keep its commands stable when moving those files.
+
+`refs/pbgui/previous` retains the previous code revision. It cannot restore data
+or Python packages. `refs/pbgui/pending` lets a retry repeat the service handoff
+after an interruption. The controller clears it after the restart handlers
+complete or schedule a deferred restart.
+
+`data/upgrade/migrations.json` records completed steps in order under a lock.
+A retry resumes with the first unfinished step. If history is damaged or newer
+than the selected code, check the installed version and restore the matching
+history from backup before retrying. Do not delete it to force an update.
+See the [release checklist](RELEASING.md#upgrade-compatibility).

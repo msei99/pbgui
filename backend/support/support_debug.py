@@ -452,9 +452,9 @@ def collect(root, owner, routes, *, loop_id=None, runtime_roots=None):
     if collector.safe(serial_file):
         value = serial_file.read_text()[:20].strip()
         current_serial = int(value) if value.isdigit() else None
-    running_module = sys.modules.get('PBApiServer') or sys.modules.get('__main__')
+    running_module = sys.modules.get('backend.services.PBApiServer') or sys.modules.get('__main__')
     startup_serial = getattr(running_module, '_startup_serial', None)
-    from pbgui_purefunc import PBGUI_VERSION
+    from backend.core.pbgui_purefunc import PBGUI_VERSION
     return {'format': 'pbgui-support-debug-v1', 'created_at': time.time(),
             'system': {'pbgui_version': PBGUI_VERSION, 'git_revision': git_revision(root),
                        'python': platform.python_version(), 'os': platform.system(),

@@ -12,7 +12,7 @@ from unittest.mock import Mock
 import pytest
 
 import api.services as services
-import PBApiServer
+from backend.services import PBApiServer
 
 
 @pytest.fixture(autouse=True)
@@ -225,7 +225,7 @@ def test_services_restart_uses_shared_pbapi_migration_blocker(monkeypatch) -> No
 
 def test_websocket_protocol_documentation_matches_payload_envelopes() -> None:
     """OpenAPI and guides document the message envelopes emitted by active sockets."""
-    source = Path("PBApiServer.py").read_text(encoding="utf-8")
+    source = Path("backend/services/PBApiServer.py").read_text(encoding="utf-8")
     guide = Path("docs/help/28_pbapiserver_service.md").read_text(encoding="utf-8")
     guide_de = Path("docs/help_de/28_pbapiserver_service.md").read_text(encoding="utf-8")
 
@@ -1258,7 +1258,7 @@ def test_lifespan_startup_failure_still_runs_all_shutdown_hooks(monkeypatch, tmp
     for name in (
         "auth_shutdown", "live_shutdown", "dashboard_shutdown", "heatmap_shutdown",
         "pareto_explorer_shutdown", "coin_data_shutdown", "market_data_shutdown", "vps_manager_shutdown",
-        "cluster_shutdown", "db_tools_shutdown", "bt7_shutdown", "opt7_shutdown",
+        "cluster_shutdown", "db_tools_shutdown", "bt7_shutdown", "bt8_shutdown", "bt9_shutdown", "opt7_shutdown", "opt8_shutdown",
     ):
         monkeypatch.setattr(PBApiServer, name, lambda name=name: fake_shutdown(name))
 
@@ -1279,7 +1279,7 @@ def test_lifespan_startup_failure_still_runs_all_shutdown_hooks(monkeypatch, tmp
     for name in (
         "auth_shutdown", "live_shutdown", "dashboard_shutdown", "heatmap_shutdown",
         "pareto_explorer_shutdown", "coin_data_shutdown", "market_data_shutdown", "vps_manager_shutdown",
-        "cluster_shutdown", "db_tools_shutdown", "bt7_shutdown", "opt7_shutdown",
+        "cluster_shutdown", "db_tools_shutdown", "bt7_shutdown", "bt8_shutdown", "bt9_shutdown", "opt7_shutdown", "opt8_shutdown",
     ):
         assert name in calls
 

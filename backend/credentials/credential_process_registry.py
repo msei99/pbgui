@@ -41,6 +41,13 @@ RELEVANT_PROCESS_SCRIPTS = {
 
 # The same command can still be running under its pre-upgrade path.
 _PACKAGED_SCRIPTS = {
+    "PBApiServer.py": "backend/services/PBApiServer.py",
+    "PBCluster.py": "backend/services/PBCluster.py",
+    "PBCoinData.py": "backend/services/PBCoinData.py",
+    "PBData.py": "backend/services/PBData.py",
+    "PBRun.py": "backend/services/PBRun.py",
+    "monitor_agent.py": "backend/services/monitor_agent.py",
+
     "tradfi_sync.py": "backend/market/tradfi_sync.py",
     "hyperliquid_best_1m.py": "backend/market/hyperliquid_best_1m.py",
     "reprocess_tradfi_splits.py": "backend/market/reprocess_tradfi_splits.py",
@@ -214,6 +221,8 @@ def _service_for_process(
             app_dir = Path(os.path.abspath(Path(args[index + 1]).expanduser()))
         elif argument.startswith("--app-dir="):
             app_dir = Path(os.path.abspath(Path(argument.split("=", 1)[1]).expanduser()))
+    if "backend.services.PBApiServer:app" in args and app_dir == root and (root / "backend/services/PBApiServer.py").is_file():
+        return "PBApiServer"
     if "PBApiServer:app" in args and app_dir == root and (root / "PBApiServer.py").is_file():
         return "PBApiServer"
     for index, argument in enumerate(args):

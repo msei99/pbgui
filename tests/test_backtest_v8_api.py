@@ -19,7 +19,7 @@ from starlette.requests import Request
 
 from backend.backtest import backtest_result_index
 from api import backtest_v8
-from master_update_lock import acquire_master_update_lock
+from backend.core.master_update_lock import acquire_master_update_lock
 
 
 @pytest.mark.parametrize('name,argument', [
@@ -1661,7 +1661,7 @@ def test_linux_backtest_uses_separate_transient_systemd_unit(tmp_path, monkeypat
     monkeypatch.setattr(backtest_v8.subprocess, "run", fake_run)
     log_path = logs / "persistent-job.log"
     log_path.parent.mkdir(parents=True)
-    command = ["/venv/bin/python", "/pbgui/pb8_backtest_runner.py", "backtest"]
+    command = ["/venv/bin/python", "/pbgui/backend/pb8/pb8_backtest_runner.py", "backtest"]
 
     process = backtest_v8._launch_backtest_runner("persistent-job", command, Path("/pb8"), log_path)
 

@@ -52,7 +52,7 @@ from api.pb8_ohlcv_tools import (
 )
 from backend.core.file_lock import advisory_file_lock
 from backend.core.logging_helpers import human_log as _log, rotate_managed_log_before_open
-from master_update_lock import MasterUpdateBusyError, acquire_master_runtime_lock
+from backend.core.master_update_lock import MasterUpdateBusyError, acquire_master_runtime_lock
 from backend.backtest.backtest_autostart import BacktestQueueWorker, claim_backtest_slot, publish_backtest_process, release_backtest_slot
 from backend.backtest.backtest_result_index import attach_result_resources, invalidate_result as invalidate_result_index, load_indexed_results, _SUMMARY_SCHEMA_VERSION
 from backend.backtest.backtest_result_discovery import ResultDiscoveryUnavailable, ResultDiscoveryWorker, discover_result_paths
@@ -84,7 +84,7 @@ from backend.pb8.pb8_config import (
     validate_pb8_optimizer_overrides,
     save_prepared_pb8_config,
 )
-from pbgui_purefunc import (
+from backend.core.pbgui_purefunc import (
     PBGDIR,
     PBGUI_SERIAL,
     PBGUI_VERSION,
@@ -1090,8 +1090,8 @@ def _process_matches(filename: str, record: dict) -> bool:
         process = psutil.Process(int(record["pid"]))
         command = process.cmdline()
         snapshot = str(_snapshot_file(filename).resolve())
-        runner = str(Path(PBGDIR) / "pb8_backtest_runner.py")
-        return runner in command and "backtest" in command and snapshot in command and process_record_matches(record, process)
+        runner = str(Path(PBGDIR) / "backend/pb8/pb8_backtest_runner.py")
+        return (runner in command or str(Path(PBGDIR) / "pb8_backtest_runner.py") in command) and "backtest" in command and snapshot in command and process_record_matches(record, process)
     except ProcessIdentityUncertain as exc:
         _log(SERVICE, 'Backtest ownership uncertain; retaining record', level='WARNING')
         raise HTTPException(409, 'Backtest process ownership cannot be verified safely; record retained') from exc
@@ -2084,7 +2084,7 @@ class BacktestV8Worker(BacktestQueueWorker):
                     from backend.loops.pb8_loop_store import authorize_native_job
                     authorize_native_job(Path(PBGDIR), data, loop_id)
                     limit = _cpu_limit(load_ini_section(_QUEUE_SETTINGS_SECTION))
-                    markers = [str(Path(PBGDIR) / "pb8_backtest_runner.py"), str(_snapshot_file(filename).resolve())]
+                    markers = [str(Path(PBGDIR) / "backend/pb8/pb8_backtest_runner.py"), str(_snapshot_file(filename).resolve())]
                     if not claim_backtest_slot("v8", filename, limit, command_markers=markers):
                         raise HTTPException(409, "All shared backtest slots are occupied")
                     try:
@@ -2162,7 +2162,7 @@ class BacktestV8Worker(BacktestQueueWorker):
             _launch_ready_file(filename).unlink(missing_ok=True)
             atomic_write_json(queue_file, data)
 
-            runner = str(Path(PBGDIR) / "pb8_backtest_runner.py")
+            runner = str(Path(PBGDIR) / "backend/pb8/pb8_backtest_runner.py")
             command = [
                 str(runtime["pb8venv"]),
                 runner,

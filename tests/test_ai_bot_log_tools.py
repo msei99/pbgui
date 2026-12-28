@@ -13,7 +13,7 @@ from backend.ai.ai_capabilities import AICapabilityError, AICapabilityService
 def inventory(tmp_path, monkeypatch):
     """Use only isolated native log paths and an in-memory monitor."""
     from api import vps, v8_instances
-    import pbgui_purefunc
+    from backend.core import pbgui_purefunc
     runtime = tmp_path / "pb8"
     (runtime / "logs").mkdir(parents=True)
     monkeypatch.setattr(pbgui_purefunc, "pb8dir", lambda: str(runtime))

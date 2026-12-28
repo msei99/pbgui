@@ -11,7 +11,7 @@ from starlette.requests import Request
 from starlette.responses import Response
 
 from backend.database import Database as database_mod
-import PBApiServer
+from backend.services import PBApiServer
 from backend.core import logging_helpers
 
 

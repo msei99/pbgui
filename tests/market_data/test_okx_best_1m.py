@@ -826,7 +826,7 @@ def test_bitget_market_data_dispatch_tables_include_bitget() -> None:
 def test_bitget_heatmap_lag_uses_bitget_ini_section(monkeypatch) -> None:
     """Bitget heatmap lag reads bitget_data instead of pbdata defaults."""
 
-    import pbgui_purefunc
+    from backend.core import pbgui_purefunc
     from api import heatmap
 
     def fake_load_ini(section, key):

@@ -15,9 +15,9 @@ from pathlib import Path
 
 from backend.core.logging_helpers import human_log as _log
 from backend.core.file_lock import advisory_file_lock
-from master_update_lock import MasterUpdateBusyError, acquire_master_runtime_lock
-from pbgui_purefunc import pb8_runtime_status
-from pbgui_purefunc import PBGDIR
+from backend.core.master_update_lock import MasterUpdateBusyError, acquire_master_runtime_lock
+from backend.core.pbgui_purefunc import pb8_runtime_status
+from backend.core.pbgui_purefunc import PBGDIR
 from backend.core.secure_files import read_regular_file_nofollow
 
 

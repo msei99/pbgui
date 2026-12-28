@@ -20,7 +20,7 @@ from pathlib import Path
 import psutil
 from backend.services.linux_process_identity import capture_identity_fields
 
-from master_update_lock import MasterUpdateBusyError, acquire_master_runtime_lock
+from backend.core.master_update_lock import MasterUpdateBusyError, acquire_master_runtime_lock
 from backend.core.secure_files import atomic_write_private_text
 from backend.core.logging_helpers import human_log as _log, _redact_text
 

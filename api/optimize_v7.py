@@ -54,7 +54,7 @@ from api.pb7_ohlcv_tools import (
 from backend.core.logging_helpers import human_log as _log
 from backend.optimize.optimize_autostart import claim_autostart, publish_autostart_process, release_autostart
 from backend.pb7.pb7_config import load_pb7_config, prepare_pb7_config_dict, save_pb7_config
-from pbgui_purefunc import PBGDIR, load_ini_section, pb7_suite_preflight_errors, pb7dir, pb7venv, save_ini_section
+from backend.core.pbgui_purefunc import PBGDIR, load_ini_section, pb7_suite_preflight_errors, pb7dir, pb7venv, save_ini_section
 
 SERVICE = "OptimizeQueueAPI"
 
@@ -2616,7 +2616,7 @@ def main_page(
     html = render_page_urls(request, html, "/api/optimize-v7")
     html = html.replace("%%LIMITS_META%%", json.dumps(get_optimize_limits_meta_payload()))
 
-    from pbgui_purefunc import PBGUI_SERIAL, PBGUI_VERSION
+    from backend.core.pbgui_purefunc import PBGUI_SERIAL, PBGUI_VERSION
     html = html.replace('"%%VERSION%%"', script_json(PBGUI_VERSION))
     html = html.replace("%%VERSION%%", PBGUI_VERSION)
     html = html.replace('"%%SERIAL%%"', script_json(PBGUI_SERIAL))

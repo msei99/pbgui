@@ -30,10 +30,10 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from api.auth import SessionToken, require_auth
 from api.vps import get_monitor, get_monitor_state_snapshot
-import pbgui_purefunc
+from backend.core import pbgui_purefunc
 from backend.cluster.cluster_credential_publisher import ClusterCredentialPublisher, CredentialPublicationError
 from backend.cluster.cluster_credentials import ensure_node_key_material
-from cluster_sync_command import _materialize_credentials, _materialize_v7_configs
+from backend.cluster.cluster_sync_command import _materialize_credentials, _materialize_v7_configs
 from backend.credentials.credential_store import CredentialStore, credential_mutation_lock
 from backend.core.file_lock import advisory_file_lock
 from backend.core.logging_helpers import human_log as _log
@@ -88,7 +88,7 @@ from master.cluster_checkpoint import (
 )
 from backend.pb7.pb7_config import load_pb7_config
 from backend.pb8.pb8_config import load_pb8_config
-from pbgui_purefunc import PBGDIR
+from backend.core.pbgui_purefunc import PBGDIR
 from backend.core.operation_store import DurableOperationStore
 
 SERVICE = "Cluster"
@@ -1508,7 +1508,7 @@ def _cluster_remote_command(remote_pbgui_dir: str | None, local_node_id: str, co
         "elif [ -x \"$parent/venv_pbgui312/bin/python\" ]; then py=\"$parent/venv_pbgui312/bin/python\"; "
         "elif [ -x \"$base/.venv/bin/python\" ]; then py=\"$base/.venv/bin/python\"; "
         "else py=python3; fi; "
-        "\"$py\" \"$base/cluster_sync_command.py\" --cluster-root \"$base/data/cluster\" "
+        "script=\"$base/backend/cluster/cluster_sync_command.py\"; [ -f \"$script\" ] || script=\"$base/cluster_sync_command.py\"; \"$py\" \"$script\" --cluster-root \"$base/data/cluster\" "
         f"--remote-node {local_node} --allow-join {command_text}"
     )
 
@@ -1641,7 +1641,7 @@ def _cluster_ssh_setup_command(remote_pbgui_dir: str | None, args: list[str]) ->
         "elif [ -x \"$parent/venv_pbgui312/bin/python\" ]; then py=\"$parent/venv_pbgui312/bin/python\"; "
         "elif [ -x \"$base/.venv/bin/python\" ]; then py=\"$base/.venv/bin/python\"; "
         "else py=python3; fi; "
-        f"\"$py\" \"$base/cluster_ssh_setup.py\" {quoted_args}"
+        f"script=\"$base/backend/cluster/cluster_ssh_setup.py\"; [ -f \"$script\" ] || script=\"$base/cluster_ssh_setup.py\"; \"$py\" \"$script\" {quoted_args}"
     )
 
 
@@ -1712,6 +1712,8 @@ def _remote_pbrun_service_command(remote_pbgui_dir: str | None, action: str) -> 
         "XDG_RUNTIME_DIR=\"${XDG_RUNTIME_DIR:-/run/user/$(id -u)}\" systemctl --user show-environment >/dev/null 2>&1 && "
         "[ -f \"$HOME/.config/systemd/user/pbgui-pbrun.service\" ]; then "
         f"XDG_RUNTIME_DIR=\"${{XDG_RUNTIME_DIR:-/run/user/$(id -u)}}\" systemctl --user {normalized} pbgui-pbrun.service; "
+        "elif [ -f \"$base/backend/services/starter.py\" ]; then "
+        f"cd \"$base\" && \"$py\" \"$base/backend/services/starter.py\" {starter_flag} PBRun; "
         "elif [ -f \"$base/starter.py\" ]; then "
         f"cd \"$base\" && \"$py\" \"$base/starter.py\" {starter_flag} PBRun; "
         "else echo 'PBRun service control helper not found' >&2; exit 1; fi"
@@ -5805,7 +5807,7 @@ async def get_credential_runtime(node_id: str, session: SessionToken = Depends(r
     if not node:
         raise HTTPException(status_code=404, detail="Cluster node not found")
     if node_id == snapshot["identity"].get("node_id"):
-        from cluster_sync_command import _credential_runtime_status
+        from backend.cluster.cluster_sync_command import _credential_runtime_status
         return _credential_runtime_status(_cluster_root())
     return await _run_remote_materialize_command(node, snapshot["identity"], "credential-runtime-status")
 
@@ -6549,7 +6551,7 @@ def get_main_page(
 
     html = render_page_urls(request, html, "/api/cluster")
 
-    from pbgui_purefunc import PBGUI_SERIAL, PBGUI_VERSION
+    from backend.core.pbgui_purefunc import PBGUI_SERIAL, PBGUI_VERSION
 
     html = html.replace('"%%VERSION%%"', json.dumps(PBGUI_VERSION))
     html = html.replace("%%VERSION%%", PBGUI_VERSION)

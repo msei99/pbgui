@@ -5,7 +5,7 @@ import json
 import pytest
 from fastapi import HTTPException
 from api import dashboards
-import pbgui_purefunc
+from backend.core import pbgui_purefunc
 
 
 @pytest.mark.parametrize('target', ['', 'alice', 'bob'])

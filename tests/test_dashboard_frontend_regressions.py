@@ -17,7 +17,7 @@ def test_dashboard_main_page_list_route(monkeypatch, tmp_path, root_path, names,
     from fastapi import FastAPI, HTTPException
     from fastapi.testclient import TestClient
 
-    import pbgui_purefunc
+    from backend.core import pbgui_purefunc
     from api import dashboard, dashboards
 
     monkeypatch.setattr(pbgui_purefunc, "PBGDIR", tmp_path)
@@ -100,7 +100,7 @@ def test_dashboard_page_ignores_api_base(monkeypatch, tmp_path, page, api_base, 
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
-    import pbgui_purefunc
+    from backend.core import pbgui_purefunc
     from api import dashboard
 
     monkeypatch.setattr(pbgui_purefunc, "PBGDIR", tmp_path)

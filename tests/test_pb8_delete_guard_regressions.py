@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 from fastapi import HTTPException
 
-import PBRun
+from backend.services import PBRun
 from backend.pb8 import pb8_config
 from api import v8_instances
 from master.async_monitor import VPSMonitor

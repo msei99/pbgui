@@ -17,13 +17,13 @@ from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
 from backend.database import Database as database_mod
-import PBApiServer
-import pbgui_purefunc
+from backend.services import PBApiServer
+from backend.core import pbgui_purefunc
 from backend.core import sqlite_backup
 from backend.database import db_maintenance
 from api import cluster, coin_data, dashboard, db_tools, pareto_explorer, vps_manager
 from backend.database.database_lock import DatabaseBusyError, acquire_database_lock
-from master_update_lock import (
+from backend.core.master_update_lock import (
     MasterUpdateBusyError,
     acquire_master_runtime_lock,
     acquire_master_update_lock,

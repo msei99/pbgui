@@ -71,7 +71,7 @@ def test_protective_modes_remain_available_during_pb9_upgrade(run_api):
     marker = state.root / 'data/locks/pb9-live-upgrade-active'
     marker.parent.mkdir(parents=True, exist_ok=True)
     marker.touch()
-    from master_update_lock import MasterUpdateBusyError
+    from backend.core.master_update_lock import MasterUpdateBusyError
 
     def busy(_root):
         """Simulate an owned updater without using another test's install parent."""

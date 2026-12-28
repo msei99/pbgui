@@ -310,8 +310,8 @@ def test_restart_rejects_new_read_requests_without_running_them():
 def test_api_restart_allows_runtime_readers_but_excludes_source_updates(tmp_path, monkeypatch):
     """A readonly helper cannot block restart; a real source writer still must."""
     import os
-    import PBApiServer as server
-    from master_update_lock import (MasterUpdateBusyError, acquire_master_runtime_lock,
+    from backend.services import PBApiServer as server
+    from backend.core.master_update_lock import (MasterUpdateBusyError, acquire_master_runtime_lock,
                                     acquire_master_update_lock)
     monkeypatch.setattr(server, 'PBGDIR', str(tmp_path))
     reader = acquire_master_runtime_lock(tmp_path)
@@ -341,7 +341,7 @@ def test_api_restart_allows_runtime_readers_but_excludes_source_updates(tmp_path
 @pytest.mark.parametrize("schedule_ok", [True, False])
 def test_systemd_restart_closes_read_streams_on_owner_loop(monkeypatch, schedule_ok):
     """Both API restart entry points drain on the server loop and reopen on failure."""
-    import PBApiServer as server
+    from backend.services import PBApiServer as server
 
     async def scenario():
         owner = ReadStreamOwner()
@@ -375,15 +375,15 @@ def test_script_entrypoint_and_lazy_service_import_share_live_state(tmp_path):
     import ast
     import subprocess
     import sys
-    source_path = Path(__file__).resolve().parents[1] / 'PBApiServer.py'
+    source_path = Path(__file__).resolve().parents[1] / 'backend/services/PBApiServer.py'
     tree = ast.parse(source_path.read_text())
     guards = [node for node in tree.body if isinstance(node, ast.If)
-              and 'sys.modules["PBApiServer"] =' in ast.unparse(node).replace("'", '"')]
+              and 'sys.modules["backend.services.PBApiServer"] =' in ast.unparse(node).replace("'", '"')]
     assert len(guards) == 1
     script = tmp_path / 'entrypoint.py'
     script.write_text('import sys, importlib\n' + ast.unparse(guards[0]) +
                       "\n_read_stream_owner = object()\n" +
-                      "service = importlib.import_module('PBApiServer')\n" +
+                      "service = importlib.import_module('backend.services.PBApiServer')\n" +
                       "assert service is sys.modules['__main__']\n" +
                       "assert service._read_stream_owner is _read_stream_owner\n")
     result = subprocess.run([sys.executable, str(script)], cwd=tmp_path,
@@ -394,7 +394,7 @@ def test_script_entrypoint_and_lazy_service_import_share_live_state(tmp_path):
 @pytest.mark.parametrize('reason', ['', 'An API-owned operation is running'])
 def test_restart_status_does_not_run_mutable_admission_inspection(monkeypatch, reason):
     """Status polling cannot strand an action-preparation worker during shutdown."""
-    import PBApiServer as server
+    from backend.services import PBApiServer as server
 
     async def unexpected():
         """Fail if passive polling repeats the action's persisted admission checks."""

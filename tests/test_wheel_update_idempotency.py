@@ -12,7 +12,7 @@ import zipfile
 import pytest
 import yaml
 
-import pb_wheel_status as status
+from backend.core import pb_wheel_status as status
 from setup.installer import core
 
 COMMIT = 'a' * 40
@@ -273,7 +273,7 @@ def test_entire_unchanged_update_skips_before_reading_missing_task_results(tmp_p
     for task in play['tasks'][start + 1:]:
         marker = 'SAVE_PREFERENCE' if task.get('include_tasks') == 'tasks/pb9_version_save.yml' else 'UNEXPECTED_EXECUTION'
         script = task.get('script')
-        if isinstance(script, dict) and script.get('cmd', '').startswith('../pb8_wheels.py runtime '):
+        if isinstance(script, dict) and script.get('cmd', '').startswith('../backend/pb8/pb8_wheels.py runtime '):
             assert task.get('changed_when') is False
             marker = 'ATTEST_RUNTIME'
         action = {'name': task['name'], 'debug': {'msg': marker},

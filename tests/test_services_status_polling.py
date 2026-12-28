@@ -50,12 +50,13 @@ def test_daemon_script_path_identity(monkeypatch, tmp_path, script_cache, kind) 
     """Only paths resolving to this installation's canonical script match."""
     root = tmp_path / "install"
     root.mkdir()
-    script = root / "PBRun.py"
+    script = root / "backend/services/PBRun.py"
+    script.parent.mkdir(parents=True)
     script.write_text("# isolated daemon fixture\n", encoding="utf-8")
     other = tmp_path / "other"
     other.mkdir()
     if kind == "relative":
-        argument = "./PBRun.py"
+        argument = "./backend/services/PBRun.py"
     elif kind == "absolute":
         argument = str(script)
     elif kind == "symlink":
@@ -76,7 +77,8 @@ def test_script_cache_reuses_paths_and_tracks_installation(monkeypatch, tmp_path
     roots = [tmp_path / "first", tmp_path / "second"]
     for root in roots:
         root.mkdir()
-        (root / "PBRun.py").write_text("# fixture\n", encoding="utf-8")
+        (root / "backend/services").mkdir(parents=True)
+        (root / "backend/services/PBRun.py").write_text("# fixture\n", encoding="utf-8")
     original_resolve = Path.resolve
     resolutions = []
 
@@ -91,9 +93,9 @@ def test_script_cache_reuses_paths_and_tracks_installation(monkeypatch, tmp_path
         process = SimpleNamespace(cwd=lambda: str(root / "subdir"))
         for _ in range(2):
             assert services._process_matches_service_script(
-                process, ["python", "../PBRun.py"], "PBRun.py"
+                process, ["python", "../backend/services/PBRun.py"], "PBRun.py"
             )
-        assert resolutions.count(root / "PBRun.py") == 1
+        assert resolutions.count(root / "backend/services/PBRun.py") == 1
     assert services._resolved_service_script.cache_info().misses == 2
     assert services._resolved_service_script.cache_info().hits == 2
     process = SimpleNamespace(cwd=lambda: str(roots[0]))

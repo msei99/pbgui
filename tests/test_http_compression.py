@@ -121,7 +121,7 @@ def server(tmp_path, monkeypatch):
         "unauthenticated_page_redirect": auth.unauthenticated_page_redirect,
         "frontend_dir": frontend,
     }
-    tree = ast.parse((ROOT / "PBApiServer.py").read_text())
+    tree = ast.parse((ROOT / "backend/services/PBApiServer.py").read_text())
     selected = []
     for node in tree.body:
         if isinstance(node, ast.Expr) and isinstance(node.value, ast.Call):
@@ -132,7 +132,7 @@ def server(tmp_path, monkeypatch):
             selected.append(node)
         elif isinstance(node, ast.If) and "app.mount('/app'" in ast.unparse(node):
             selected.append(node)
-    exec(compile(ast.Module(body=selected, type_ignores=[]), str(ROOT / "PBApiServer.py"), "exec"), namespace)
+    exec(compile(ast.Module(body=selected, type_ignores=[]), str(ROOT / "backend/services/PBApiServer.py"), "exec"), namespace)
     assert [middleware.cls.__name__ for middleware in app.user_middleware] == [
         "ReadStreamMiddleware", "BrowserOriginMiddleware", "BaseHTTPMiddleware",
         "HTTPCompressionMiddleware", "CORSMiddleware",
@@ -439,7 +439,7 @@ def test_direct_html_links_target_explicit_static_entries(server):
     """Source links cannot silently introduce a destination blocked by the mount."""
     mount = next(route for route in server.app.routes if getattr(route, "path", None) == "/app")
     references = set()
-    paths = [ROOT / "PBApiServer.py"]
+    paths = [ROOT / "backend/services/PBApiServer.py"]
     paths += list((ROOT / "frontend").rglob("*.html"))
     paths += [path for path in (ROOT / "frontend").rglob("*.js") if "vendor" not in path.parts]
     paths += list((ROOT / "api").glob("*.py"))

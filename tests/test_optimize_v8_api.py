@@ -965,7 +965,7 @@ def test_linux_optimizer_uses_separate_transient_systemd_unit(optimize_v8_roots,
     monkeypatch.setattr(optimize_v8, "which", lambda _name: "/usr/bin/systemd-run")
     monkeypatch.setattr(optimize_v8.subprocess, "run", fake_run)
     log_path = optimize_v8._log_dir() / "persistent-job.log"
-    command = ["/venv/bin/python", "/pbgui/pb8_optimize_runner.py", "optimize"]
+    command = ["/venv/bin/python", "/pbgui/backend/pb8/pb8_optimize_runner.py", "optimize"]
 
     process = optimize_v8._launch_optimizer_runner("persistent-job", command, Path("/pb8"), log_path)
 
@@ -2386,7 +2386,7 @@ def test_global_autostart_claim_blocks_only_other_automatic_claims(tmp_path, mon
     "command",
     [
         ["/venv/bin/python", "-u", "/pb7/src/optimize.py", "/tmp/config.json"],
-        ["/venv/bin/python", "/pbgui/pb8_optimize_runner.py", "optimize", "/tmp/state"],
+        ["/venv/bin/python", "/pbgui/backend/pb8/pb8_optimize_runner.py", "optimize", "/tmp/state"],
         ["/venv/bin/passivbot", "optimize", "/tmp/config.json"],
     ],
 )

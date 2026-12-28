@@ -21,13 +21,13 @@ import time
 from typing import Callable
 from urllib.request import urlopen
 
-from pb7_guard import (
+from backend.pb7.pb7_guard import (
     PB7_PINNED_COMMIT,
     fetch_passivbot_ref,
     stop_passivbot_processes,
     verify_passivbot_major,
 )
-from master_update_lock import (
+from backend.core.master_update_lock import (
     acquire_master_update_lock,
     acquire_pb8_update_writer,
     release_pb8_update_writer,
@@ -36,7 +36,7 @@ from master_update_lock import (
 from backend.core.secure_files import atomic_write_private_text, ensure_private_directory
 from backend.pb8.pb8_gpu_install import pb8_gpu_extras
 from backend.core.passivbot_runtime import RUNTIME_PROFILES, release_commit
-import pb8_wheels
+from backend.pb8 import pb8_wheels
 
 from .ssh import SSHConnection
 
@@ -519,12 +519,12 @@ def _prepare_master_wheel(
     archive = stage / f"{product}-source.tar"
     bundle = stage / f"{product}-bundle"
     _run_command(
-        [python312, _installer_root() / "pb8_wheels.py", "source", "--commit", commit,
+        [python312, _installer_root() / "backend/pb8/pb8_wheels.py", "source", "--commit", commit,
          "--archive", archive], log,
     )
     log(f"Preparing verified {product.upper()} wheels for {commit[:12]}...")
     output = _run_streaming_command(
-        [python312, _installer_root() / "pb8_wheels.py", "build", "--product", product,
+        [python312, _installer_root() / "backend/pb8/pb8_wheels.py", "build", "--product", product,
          "--archive", archive, "--commit", commit, "--target", json.dumps(target),
          "--cache", cache, "--bundle", bundle], log,
     )
@@ -540,7 +540,7 @@ def _prepare_master_wheel(
     if manifest is None:
         raise RuntimeError(f"{product.upper()} wheel builder returned no manifest")
     _run_command(
-        [python312, _installer_root() / "pb8_wheels.py", "verify", "--product", product,
+        [python312, _installer_root() / "backend/pb8/pb8_wheels.py", "verify", "--product", product,
          "--bundle", bundle, "--commit", commit], log,
     )
     return commit, bundle, manifest
@@ -552,10 +552,10 @@ def _install_master_wheel(
 ) -> None:
     """Install binary dependencies and both wheels, then validate the runtime."""
     python = venv / "bin" / "python"
-    wheel_tool = pbgui_dir / "pb8_wheels.py"
+    wheel_tool = pbgui_dir / "backend/pb8/pb8_wheels.py"
     receipt = pbgui_dir / "data" / "state" / f"{product}-wheel.json"
     extras = "full" if product == "pb7" else pb8_gpu_extras(repo)
-    from pb_wheel_status import matching_wheel_installation
+    from backend.core.pb_wheel_status import matching_wheel_installation
     comparison = (matching_wheel_installation(pbgui_dir, product, repo, python, bundle, commit, extras)
                   if python.is_file() else {'wheels_match': False, 'runtime_current': False})
     if comparison['runtime_current']:
@@ -826,7 +826,7 @@ def _write_auth_secret(config: LocalMasterConfig, pbgui_dir: Path) -> None:
     python = pbgui_dir.parent / "venv_pbgui/bin/python"
     subprocess.run(
         [str(python), "-Es", "-c",
-         "from pathlib import Path; import sys; from pbgui_auth_store import install_password; "
+         "from pathlib import Path; import sys; from backend.credentials.pbgui_auth_store import install_password; "
          "install_password(Path.cwd(), sys.stdin.buffer.read().decode('utf-8'))"],
         cwd=pbgui_dir, input=config.pbgui_password.encode("utf-8"),
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True, timeout=60,
@@ -882,6 +882,8 @@ def _pbgui_dir_from_unit_path(value: str) -> Path | None:
         return None
     if path.name == "pbgui":
         return path
+    if path.name in PBGUI_SERVICE_SCRIPTS and path.parts[-4:-1] == ("pbgui", "backend", "services"):
+        return path.parents[2]
     if path.name in PBGUI_SERVICE_SCRIPTS and path.parent.name == "pbgui":
         return path.parent
     return None
@@ -1327,9 +1329,9 @@ def run_local_master_maintenance(
                 variables.update(pb7dir=str(status["pb7_dir"]), pb7venv=str(status["pb7_venv"]))
             run_playbook(root / "playbooks" / ("master-update-pb.yml" if has_pb7 else "master-update-pbgui.yml"),
                          variables, "update-pbgui")
-            pb8_guard = pbgui_dir / "pb7_guard.py"
+            pb8_guard = pbgui_dir / "backend/pb7/pb7_guard.py"
         else:
-            pb8_guard = root / "pb7_guard.py"
+            pb8_guard = root / "backend/pb7/pb7_guard.py"
 
         products = ["pb9"] if config.action == "local-pb9" else ["pb8"]
         if config.action == "local-update-all":
@@ -1446,9 +1448,9 @@ def _run_local_master_install_impl(config: LocalMasterConfig, log: LogCallback, 
         _run_command([python312, "-m", "venv", venv], log)
         _run_command([venv / "bin" / "python", "-m", "pip", "install", "--upgrade", "pip"], log)
 
-    pbgui_requirements = pbgui_dir / "requirements.txt"
+    pbgui_requirements = pbgui_dir / "setup/requirements.txt"
     if not pbgui_requirements.exists():
-        pbgui_requirements = pbgui_dir / "requirements_vps.txt"
+        pbgui_requirements = pbgui_dir / "setup/requirements_vps.txt"
     _run_command([python312, "-m", "venv", pbgui_venv], log)
     _run_command([pbgui_venv / "bin" / "python", "-m", "pip", "install", "--upgrade", "pip"], log)
     _run_command([pbgui_venv / "bin" / "python", "-m", "pip", "install", "-r", pbgui_requirements], log)
