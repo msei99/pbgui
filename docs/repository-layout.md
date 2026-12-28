@@ -14,8 +14,9 @@ Start PBGui from the checkout root as described in the [README](../README.md). T
 | [resources/support/](../resources/support/) | Public recipient key for encrypted support reports |
 | [tools/](../tools/) | Development checks and diagnostic scripts |
 | [tests/](../tests/README.md) | Offline tests and instructions for optional integration tests |
-| [docs/](./) | Architecture, guides, investigations, historical patches and legacy examples |
-| [releases/](../releases/) | Release notes and changes queued for the next release |
+| [docs/](./) | Architecture, guides, investigations and historical patches |
+| [site/](../site/) | Static homepage for [GitHub Pages](github-pages.md) |
+| [releases/](../releases/) | Three months of release notes and changes queued for the next release |
 
 ## Working with the new paths
 

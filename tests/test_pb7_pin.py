@@ -315,10 +315,9 @@ def test_pb7_rebuilds_stop_supervisor_and_processes_before_dependencies(playbook
 
 
 def test_fresh_install_paths_use_the_pb7_pin_and_guard() -> None:
-    """Fresh local, remote, legacy, and VPS installs cannot follow master."""
+    """Fresh local, remote, and VPS installs cannot follow master."""
     core_source = Path("setup/installer/core.py").read_text(encoding="utf-8")
     remote_source = Path("setup/installer/scripts/remote_master_bootstrap.sh").read_text(encoding="utf-8")
-    legacy_source = Path("install.sh").read_text(encoding="utf-8")
     vps_source = Path("playbooks", "vps-setup.yml").read_text(encoding="utf-8")
 
     assert 'PB7_PINNED_COMMIT if product == "pb7" else release_commit(product)' in core_source
@@ -326,9 +325,6 @@ def test_fresh_install_paths_use_the_pb7_pin_and_guard() -> None:
     assert 'payload[f"{product}_ref"] = commit' in core_source
     assert "--ref '$ref' --expected-major '$major' --checkout" in remote_source
     assert "pb7_guard.py" in remote_source
-    assert f'PB7_REF="{PINNED_COMMIT}"' in legacy_source
-    assert "pb7_ref.txt" not in legacy_source
-    assert 'git -C pb7 checkout --detach "$PB7_REF"' in legacy_source
     assert "import_playbook: vps-update-pb7.yml" in vps_source
     assert "Fetch and verify pinned Passivbot v7" in Path("playbooks", "vps-update-pb7.yml").read_text(encoding="utf-8")
 

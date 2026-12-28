@@ -21,6 +21,7 @@
 - During development, add entries to `releases/unreleased.md`.
 - When releasing, move those notes into `releases/vX.YY.md`.
 - Update `CHANGELOG.md` so the newest released version is linked near the top.
+- Keep a rolling three-month window in the checkout. Subtract three calendar months from the release date, keeping the cutoff day. Use the tag date from `git tag --format='%(creatordate:short) %(refname:short)'` or the note's first commit date for untagged versions. Remove older versioned notes and their index entries together. Keep `unreleased.md`, Git tags and published GitHub releases. Check relative links before publishing.
 
 ### 3) Commit + tag + push
 

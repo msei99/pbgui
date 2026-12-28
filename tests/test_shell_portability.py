@@ -206,14 +206,14 @@ def test_shell_lf_and_windows_git_conversion(tmp_path):
         assert result.stdout == content
         assert _run(['/bin/bash', '-n', str(file)]).returncode == 0
 
-    for path in ('install.sh', 'setup/nested/example.sh'):
+    for path in ('pbgui.sh', 'setup/master_installer.sh', 'setup/nested/example.sh'):
         normalized = _run(['git', '-c', 'core.autocrlf=true', 'hash-object', f'--path={path}', '--stdin'],
                           env=env, input='#!/bin/bash\r\nexit 0\r\n')
         expected = _run(['git', 'hash-object', '--stdin'], env=env, input='#!/bin/bash\nexit 0\n')
         assert normalized.stdout == expected.stdout
 
 
-@pytest.mark.parametrize('path', ['install.sh', 'setup/setup_openvpn.sh', 'setup/setup_firewall.sh',
+@pytest.mark.parametrize('path', ['setup/setup_openvpn.sh', 'setup/setup_firewall.sh',
                                  'setup/setup_totp.sh', 'setup/setup_swap.sh'])
 @pytest.mark.parametrize('uid,sudo', [(0, False), (0, True), (1000, True), (1000, False)])
 def test_privilege_prefix_and_shell_contexts(tmp_path, path, uid, sudo):
@@ -246,11 +246,11 @@ value="$("${SUDO[@]}" cat "$HOME/pipe")"
         assert any(c[0] == 'sudo' for c in calls) == bool(uid)
 
 
-@pytest.mark.parametrize('path', ['install.sh', 'setup/master_vps_init.sh'])
 @pytest.mark.parametrize('os_id,fallback,expected', [('ubuntu', False, 0), ('debian', True, 1),
                                                   ('', True, 0), ('', False, 1)])
-def test_os_detection_without_lsb_release(tmp_path, path, os_id, fallback, expected):
+def test_os_detection_without_lsb_release(tmp_path, os_id, fallback, expected):
     """Test actual OS code against temporary metadata, never /etc overrides."""
+    path = 'setup/master_vps_init.sh'
     box = Sandbox(tmp_path)
     box.os_release.write_text(f'ID={os_id}\n')
     if fallback:
