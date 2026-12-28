@@ -1,5 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# Compatibility with the previous master's already-loaded Update PBGui playbook.
+migrate="${PBGUI_MIGRATE_BRANCH:-0}"
+for arg in "$@"; do
+  if [[ "$arg" == --preserve-state ]]; then migrate=1; fi
+done
+if [[ "$migrate" == 1 ]]; then
+  here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+  python3 -I -S "$here/upgrade/switch_branch.py" refactor/v2.19.0 refactor/v2.19.0-clean e8103e3b7a485c48420e00fdf24c522fc1eb816c
+  echo "changed=true"
+  exec /bin/bash "$here/setup_systemd.sh" "$@"
+fi
+#!/usr/bin/env bash
+set -euo pipefail
 
 TARGET_USER="${USER:-}"
 PBGUI_DIR=""
