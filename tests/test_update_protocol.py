@@ -11,7 +11,7 @@ import tempfile
 import unittest
 
 from setup import update
-from setup.upgrade.prepare_bridge import prepare
+from setup.upgrade.prepare_bridge import LEGACY_TARGETS, prepare
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -46,7 +46,8 @@ class TestUpdateProtocol(unittest.TestCase):
 
     def copy_release(self):
         """Stage the real target entry point with an inert systemd command."""
-        for name in update.required_paths() | {"setup/upgrade/bootstrap.py", "setup/upgrade/switch_branch.py", ".gitignore"}:
+        for name in update.required_paths() | {*LEGACY_TARGETS, "setup/upgrade/bootstrap.py",
+                                               "setup/upgrade/switch_branch.py", ".gitignore"}:
             target = self.origin / name
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(ROOT / name, target)
@@ -212,6 +213,11 @@ class TestUpdateProtocol(unittest.TestCase):
             self.git(self.repo, "merge", "--ff-only", "--no-overwrite-ignore", "origin/main")
             subprocess.run(["bash", "setup/setup_systemd.sh", "--preserve-state"],
                            cwd=self.repo, env=self.env, timeout=15, check=True)
+            self.assertEqual(self.git(self.repo, "branch", "--show-current"), "main")
+            self.assertTrue((self.repo / "pb7_ref.txt").is_file())
+            self.assertTrue((self.repo / "master_update_lock.py").is_file())
+            self.assertEqual(self.invoke("setup/upgrade/bootstrap.py", "main"), "")
+            self.invoke("setup/update.py", "systemd", "--preserve-state")
         else:
             self.assertEqual(self.upgrade(), target)
         self.assertEqual(self.git(self.repo, "rev-parse", "HEAD"), target)

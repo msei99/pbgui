@@ -45,7 +45,9 @@ PBGUI_INSTALLER_BRANCH=test-installer bash <(curl -fsSL https://raw.githubuserco
 
 ## Updates
 
-To upgrade a master on `main` from v2.18.3, open **VPS Manager → Master → Update PBGui**. Use the standalone **Update PBGui** button for the first upgrade. The combined buttons in v2.18.3 still expect bot tools in the old locations. The update switches the checkout to `stable` and preserves local settings and data. Update the master first, then run **Update PBGui** for the managed VPS hosts. Check each host's branch and service status after the restart. Local code changes or conflicting branches stop the migration for review.
+On v2.18.3, keep the existing `main` selection. In **VPS Manager → Master**, choose **Update PBGui** to leave bots unchanged or a combined update to also update the selected bot. The web installer's **Update PBGui and installed bots** action also uses the existing branch. The old **PBGui Versions** screen can install the latest `main` directly. Selecting `stable` directly from v2.18.3 skips the files that its updater needs.
+
+The first update installs the release on `main`. A later regular PBGui update from the new controller switches to `stable` automatically. No extra update is needed to use the release. Check the version and services after the restart. Update managed VPS hosts from the updated master. Local code changes or conflicting branches stop the migration for review.
 
 Run the same installer to manage an existing local master. Check the selected maintenance action and installation directory before proceeding. **Local Master Uninstall** removes checkouts, environments and services under the selected parent.
 

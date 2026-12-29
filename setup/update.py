@@ -94,6 +94,10 @@ def main(action: str, *args: str) -> None:
     os.chdir(ROOT)
     sys.path.insert(0, str(ROOT))
     if action in SHELL:
+        if action == "systemd" and "--preserve-state" in args:
+            # A packaged master can finish its entire play on stable. Legacy
+            # masters invoke setup_systemd.sh directly with the same argument.
+            os.environ["PBGUI_MIGRATE_BRANCH"] = "1"
         os.execv("/bin/bash", ["/bin/bash", str(ROOT / SHELL[action]), *args])
     elif action in PYTHON:
         os.execv(sys.executable, [sys.executable, "-I", str(ROOT / PYTHON[action]), *args])

@@ -37,11 +37,13 @@ Start PBGui from the checkout root as described in the [README](../README.md). T
 
 ### Updates from v2.18.3
 
-The old updater reads root files after fetching code. A dedicated commit on the
-legacy branch supplies those files just long enough for that update. During
-systemd reconciliation the checkout moves to the clean parent commit on
-`stable`. The next update follows `stable`. The bridge stays on the legacy branch.
-See [installation](installation.md#updates) for the rollout order.
+Old combined playbooks still read root paths after systemd setup, including
+in a second play. The compatibility commit on `main` keeps those paths for
+the whole run. It contains the release from `stable` plus the old entry points.
+Only the packaged updater asks systemd setup to switch to the verified first
+parent on `stable`. This can happen on the first VPS update from a new master
+or on the next regular update of a master upgraded from v2.18.3.
+See [installation](installation.md#updates) for the available update paths.
 
 ### How normal PBGui updates survive layout changes
 

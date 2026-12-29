@@ -30,24 +30,36 @@
 - Run `python3 -m unittest discover -s tests -p test_update_protocol.py -v` in a full clone with release tags. Confirm that the two previous releases ran without skips. Also run `python -m pytest tests/test_pbgui_update_protection.py tests/test_release_bridge.py` in the PBGui environment for checkout and bridge changes.
 - Verify the expected commit, API and previously running services on the approved test installation. Offline fixtures simulate services. Completion of a deferred restart request alone does not confirm API health.
 
-### One-time branch transition for v2.19.0
+### 3) Commit, tag and publish stable with the legacy update branch
 
-Rehearse on `refactor/v2.19.0` and `refactor/v2.19.0-clean` first. Confirm a real master update and a second update on the clean branch before releasing. Obtain separate approval for publishing the release and changing GitHub's default branch.
-
-1. Prepare and validate the clean release commit on `stable`. It must descend from the current `main` tip. Tag only this clean commit.
-2. In a disposable clone of that commit on `stable`, create a local `main` at exactly the same commit. Run `python setup/upgrade/prepare_bridge.py /path/to/clone` from the clean repository. Inspect the generated files and commit them on the clone's `main`. Never merge this compatibility commit into `stable`.
-3. Rehearse the old v2.18.3 master playbook against these exact commits in an isolated clone, with package installation and services mocked. Check preserved data, the seven service paths, and the next update. Verify the bridge's first parent equals the release commit.
-4. Publish both branches and the release tag atomically without force, then set the GitHub default branch to `stable`. Verify the installer, Pages and release links. Keep `main` at the bridge so users who skipped the release can still update. Their first click lands on v2.19.0, subsequent updates follow `stable`.
-5. After the master upgrade, verify one VPS and manibot01 with separate operator permission. Record service health and the actual checkout for each host.
-
-### 3) Commit + tag + push for subsequent stable releases
+While supporting v2.18.3, publish a matching `main` with every release. The first click from an old controller must install the current release even if the user skips several releases. Keep compatibility files out of `stable`. Tag only the tested release on `stable`.
 
 ```bash
 git add releases/ backend/core/pbgui_purefunc.py api/serial.txt README.md
 git commit -m "Release vX.YY"
 git tag vX.YY
-git push --atomic origin stable refs/tags/vX.YY
 ```
+
+In a **disposable full clone** with the tested local `stable`, the release tag and the current published `origin/main`, start the new bridge at the release. Keep the previous bridge as second parent so older checkouts can fast-forward. Never merge the bridge into `stable`.
+
+```bash
+git switch -c main stable
+git merge --no-ff --no-commit -s ours origin/main
+python /path/to/clean-stable/setup/upgrade/prepare_bridge.py "$PWD"
+git add --all
+git diff --cached --stat
+git commit -m "Support legacy PBGui updates to vX.YY"
+test "$(git rev-parse main^1)" = "$(git rev-parse stable)"
+test "$(git rev-parse main^2)" = "$(git rev-parse origin/main)"
+```
+
+Inspect the compatibility files and rehearse the v2.18.3 standalone, combined PB7 and PB8 updates, version selection on `main`, and subsequent packaged updates in isolated clones. Mock package builds, installs and services. Verify preserved data, the seven service paths, and that only the packaged updater leaves `main`. With publication approval, push from the verified clone to the official remote in a single transaction.
+
+```bash
+git push --atomic origin stable main refs/tags/vX.YY
+```
+
+Check both tips, the release tag, installer, Pages and release links. Keep `stable` as the default branch. Host updates require separate operator permission.
 
 ### 4) (Optional) GitHub Release
 

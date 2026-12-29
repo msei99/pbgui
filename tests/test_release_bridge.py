@@ -4,11 +4,12 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 
 import pytest
 import yaml
 
-from setup.upgrade.prepare_bridge import prepare
+from setup.upgrade.prepare_bridge import LEGACY_TARGETS, prepare
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -34,22 +35,31 @@ def release(tmp_path, monkeypatch):
     git(origin, "add", ".")
     git(origin, "commit", "-m", "previous")
     git(tmp_path, "clone", "--depth=1", "--single-branch", origin.as_uri(), str(clone))
+    git(origin, "commit", "--allow-empty", "-m", "previous bridge")
+    previous_bridge = git(origin, "rev-parse", "HEAD")
+    git(origin, "switch", "-c", "stable", "HEAD^")
     (clone / "pbgui.ini").write_text("[main]\nrole=master\n")
     (clone / "data").mkdir()
     (clone / "data/test").write_text("untouched")
     shutil.copytree(ROOT / "setup/upgrade", origin / "setup/upgrade", ignore=shutil.ignore_patterns("__pycache__"))
     shutil.copy2(ROOT / "setup/pbgui_legacy_streamlit.py", origin / "setup")
+    shutil.copy2(ROOT / "setup/update.py", origin / "setup")
     (origin / "backend/core").mkdir(parents=True)
+    for name in (*LEGACY_TARGETS, "backend/core/passivbot_runtime.py"):
+        (origin / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(ROOT / name, origin / name)
     (origin / "backend/core/pbgui_purefunc.py").write_text('PBGUI_VERSION = "v2.19.0"\n')
     (origin / "requirements.txt").rename(origin / "setup/requirements.txt")
     (origin / "setup/requirements_vps.txt").write_text("# vps\n")
     (origin / "setup/setup_systemd.sh").write_text('#!/bin/bash\nprintf "setup %s\\n" "$*"\n')
     git(origin, "add", "-A")
     git(origin, "commit", "-m", "stable")
-    git(origin, "branch", "stable")
+    git(origin, "switch", "-C", "main")
+    git(origin, "merge", "--no-ff", "--no-commit", "-s", "ours", previous_bridge)
     prepare(origin, "main", "stable")
     git(origin, "add", "-A")
     git(origin, "commit", "-m", "legacy migration")
+    assert git(origin, "rev-parse", "HEAD^2") == previous_bridge
     git(clone, "fetch", "--no-tags", "origin", "+refs/heads/main:refs/remotes/origin/main")
     git(clone, "merge", "--ff-only", "--no-autostash", "--no-overwrite-ignore", "origin/main")
     return origin, clone
@@ -61,13 +71,41 @@ def reconcile(clone, *, vps=False):
     env = {"PATH": os.environ["PATH"], "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
     if vps:
         env["PBGUI_MIGRATE_BRANCH"] = "1"
-    return subprocess.run(["bash", "setup/setup_systemd.sh", *args], cwd=clone, env=env,
+    return subprocess.run([sys.executable, "-I", "setup/update.py", "systemd", *args], cwd=clone, env=env,
                           text=True, capture_output=True, timeout=15)
+
+
+@pytest.mark.parametrize("args", [
+    ["--preserve-state"], ["--user", "fixture"], ["--enable", "api", "--no-start"],
+])
+def test_legacy_play_retains_runtime_paths(release, args):
+    """Old combined plays and version switches still need files after both systemd calls."""
+    _, clone = release
+    for _ in range(2):
+        subprocess.run(["bash", "setup/setup_systemd.sh", *args], cwd=clone, check=True,
+                       env={"PATH": os.environ["PATH"]}, timeout=15)
+    assert git(clone, "branch", "--show-current") == "main"
+    for product in ("pb7", "pb8", "pb9"):
+        pin = f"{product}_ref.txt"
+        assert (clone / pin).read_bytes() == (ROOT / "setup" / pin).read_bytes()
+    for name in ("starter", "VPSMonitor", "PBRun", "cluster_ssh_setup", "pb7_guard",
+                 "passivbot_install_paths", "master_update_lock", "pb8_live_stop",
+                 "pb8_wheels", "pb_wheel_status"):
+        script = clone / f"{name}.py"
+        assert script.is_symlink() and script.is_file()
+        assert script.resolve().is_relative_to(clone / "backend")
+    assert "save_ini_section" in (clone / "pbgui_purefunc.py").read_text()
+    subprocess.run([sys.executable, "-I", "-B", "pb7_guard.py", "--help"], cwd=clone,
+                   check=True, capture_output=True, timeout=15)
+    assert not git(clone, "status", "--porcelain")
+    assert reconcile(clone).returncode == 0
+    assert git(clone, "branch", "--show-current") == "stable"
+    assert not any((clone / Path(path).name).is_symlink() for path in LEGACY_TARGETS)
 
 
 @pytest.mark.parametrize("vps", [False, True])
 def test_upgrade_and_next_update(release, vps):
-    """The old master and a new controller on an old VPS both leave main."""
+    """A packaged master or VPS controller can safely leave main."""
     origin, clone = release
     assert 'PBGUI_VERSION = "v2.19.0"' in (clone / "pbgui_purefunc.py").read_text()
     result = reconcile(clone, vps=vps)
@@ -111,9 +149,9 @@ def test_migration_preserves_local_work(release, conflict):
     elif conflict == "wrong-tip":
         git(clone, "commit", "--allow-empty", "-m", "unpublished")
     else:
-        (clone / ("private" if conflict == "untracked" else "starter.py")).write_text("local edit")
+        (clone / ("private" if conflict == "untracked" else "pbgui_purefunc.py")).write_text("local edit")
         if conflict == "staged":
-            git(clone, "add", "starter.py")
+            git(clone, "add", "pbgui_purefunc.py")
     status = git(clone, "status", "--porcelain")
     refs = git(clone, "show-ref")
     assert reconcile(clone).returncode != 0

@@ -5,6 +5,17 @@ from pathlib import Path
 import re
 import subprocess
 
+# These paths are still read *after* systemd setup by already-loaded plays.
+# Keep a single implementation of each script and one source for each pin.
+LEGACY_TARGETS = (
+    "backend/services/starter.py", "backend/services/VPSMonitor.py",
+    "backend/services/PBRun.py", "backend/cluster/cluster_ssh_setup.py",
+    "backend/core/master_update_lock.py", "backend/core/passivbot_install_paths.py",
+    "backend/core/pb_wheel_status.py", "backend/pb7/pb7_guard.py",
+    "backend/pb8/pb8_live_stop.py", "backend/pb8/pb8_wheels.py",
+    "setup/pb7_ref.txt", "setup/pb8_ref.txt", "setup/pb9_ref.txt",
+)
+
 
 def prepare(root: Path, source: str, target: str) -> None:
     """Write only the compatibility layer, without committing or publishing."""
@@ -25,6 +36,11 @@ def prepare(root: Path, source: str, target: str) -> None:
     revision = git("rev-parse", "HEAD")
     if revision != git("rev-parse", f"refs/heads/{target}"):
         raise ValueError("The bridge must start at the tested target commit")
+    for relative in LEGACY_TARGETS:
+        path = root / relative
+        if not path.is_file() or path.resolve() != path:
+            raise ValueError(f"Missing or linked compatibility target: {relative}")
+        git("ls-files", "--error-unmatch", "--", relative)
     for name in ("requirements.txt", "requirements_vps.txt"):
         if not (root / "setup" / name).is_file():
             raise ValueError("Missing packaged requirements")
@@ -37,21 +53,16 @@ def prepare(root: Path, source: str, target: str) -> None:
         raise ValueError("Missing packaged PBGui release version")
     with (root / "pbgui_purefunc.py").open("x") as output:
         output.write(version.group(0) + "\n")
-        output.write("from backend.core.pbgui_purefunc import load_ini, save_ini\n")
-    for name in ("starter", "VPSMonitor", "cluster_ssh_setup"):
-        domain = "cluster" if name == "cluster_ssh_setup" else "services"
-        with (root / f"{name}.py").open("x") as output:
-            output.write(f'import runpy\nif __name__ == "__main__":\n    runpy.run_module("backend.{domain}.{name}", run_name="__main__")\n')
+        output.write("from backend.core.pbgui_purefunc import load_ini, save_ini, save_ini_section\n")
+    for relative in LEGACY_TARGETS:
+        (root / Path(relative).name).symlink_to(relative)
     script = root / "setup/setup_systemd.sh"
     original = script.read_text()
     prefix = f'''#!/usr/bin/env bash
 set -euo pipefail
-# Compatibility with the previous master's already-loaded Update PBGui playbook.
-migrate="${{PBGUI_MIGRATE_BRANCH:-0}}"
-for arg in "$@"; do
-  if [[ "$arg" == --preserve-state ]]; then migrate=1; fi
-done
-if [[ "$migrate" == 1 ]]; then
+# A legacy play may still need root paths, even with --preserve-state.
+# Only a controller using the packaged update protocol can leave the bridge.
+if [[ "${{PBGUI_MIGRATE_BRANCH:-0}}" == 1 ]]; then
   here="$(cd -- "$(dirname -- "${{BASH_SOURCE[0]}}")" && pwd -P)"
   python3 -I -S "$here/upgrade/switch_branch.py" {source} {target} {revision}
   echo "changed=true"
