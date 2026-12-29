@@ -6,6 +6,8 @@
 
 **A self-hosted web interface for [Passivbot](https://github.com/enarjord/passivbot) 7, 8 and 9.** Backtest a strategy, compare configurations and manage bots across your servers from one browser.
 
+⚠️ **Use at your own risk.**
+
 [Homepage](https://msei99.github.io/pbgui/) · [Install PBGui](#installation) · [Watch the trailer](https://youtu.be/9VCqC_e9tpA) · [Guides](docs/help/00_overview.md) · [Deutsch](docs/help_de/00_overview.md) · [Release notes](releases/CHANGELOG.md)
 
 ## Installation
