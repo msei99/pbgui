@@ -1,6 +1,5 @@
 # Unreleased
 
-- Added the MIT license for PBGui to the repository root.
 - The navigation and English and German guides now refer to PB9 without the experimental label. Compact navigation shows the number 9.
 
 - **Update PBGui** now checks the target release before switching code and remembers completed migrations. Retry an interrupted update with the same button. Offline upgrade checks cover skipped releases and changes to service paths.
