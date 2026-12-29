@@ -1,5 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# A legacy play may still need root paths, even with --preserve-state.
+# Only a controller using the packaged update protocol can leave the bridge.
+if [[ "${PBGUI_MIGRATE_BRANCH:-0}" == 1 ]]; then
+  here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+  python3 -I -S "$here/upgrade/switch_branch.py" main stable 6e0ed1d8d859e835c40f45765b108a4bbb73d6c4
+  echo "changed=true"
+  exec /bin/bash "$here/setup_systemd.sh" "$@"
+fi
+#!/usr/bin/env bash
+set -euo pipefail
 
 TARGET_USER="${USER:-}"
 PBGUI_DIR=""
