@@ -1,0 +1,293 @@
+{
+    "schema_version": 1,
+    "generated_at": "2026-12-29T10:34:26.618746+00:00",
+    "accounts": [
+        {
+            "name": "manicpt",
+            "provider": "binance",
+            "identifier": "5294814363880493825",
+            "url": "https://www.binance.com/en/copy-trading/lead-details/5294814363880493825",
+            "group": "available_history",
+            "period": "90D",
+            "source_status": "verified",
+            "metrics": {
+                "roi_pct": 55.2988873,
+                "drawdown_pct": 12.059617,
+                "pnl_usdt": 276.49443651,
+                "sharpe": 5.57259367
+            },
+            "verified_at": "2026-12-29T10:34:26.618746+00:00"
+        },
+        {
+            "name": "NeonQuantum",
+            "provider": "bybit",
+            "identifier": "rTDYjGCX3dovHsb1Z29zxw==",
+            "url": "https://www.bybit.com/en/copyTrade/trade-center/detail?leaderMark=rTDYjGCX3dovHsb1Z29zxw%3D%3D",
+            "group": "classic",
+            "period": "90D",
+            "source_status": "verified",
+            "metrics": {
+                "roi_pct": 40.3,
+                "drawdown_pct": 19.76,
+                "pnl_usdt": 24.23327566,
+                "sharpe": 0.8134
+            },
+            "verified_at": "2026-12-29T10:34:26.618746+00:00"
+        },
+        {
+            "name": "manicptlowrisk3",
+            "provider": "bybit",
+            "identifier": "dfgxB7g/cKRFvDDVz0r4Iw==",
+            "url": "https://www.bybit.com/en/copyTrade/trade-center/detail?leaderMark=dfgxB7g%2FcKRFvDDVz0r4Iw%3D%3D",
+            "group": "classic",
+            "period": "90D",
+            "source_status": "verified",
+            "metrics": {
+                "roi_pct": 20.69,
+                "drawdown_pct": 4.68,
+                "pnl_usdt": 216.29964924,
+                "sharpe": 1.2171
+            },
+            "verified_at": "2026-12-29T10:34:26.618746+00:00"
+        },
+        {
+            "name": "manicptpro_v3",
+            "provider": "bybit",
+            "identifier": "F3DU+4T3PswrrDrNrtcnhQ==",
+            "url": "https://www.bybit.com/en/copyTrade/trade-center/detail?leaderMark=F3DU%2B4T3PswrrDrNrtcnhQ%3D%3D",
+            "group": "classic",
+            "period": "90D",
+            "source_status": "verified",
+            "metrics": {
+                "roi_pct": 14.14,
+                "drawdown_pct": 7.32,
+                "pnl_usdt": 39.40170409,
+                "sharpe": 0.5853
+            },
+            "verified_at": "2026-12-29T10:34:26.618746+00:00"
+        },
+        {
+            "name": "manicptlowrisk",
+            "provider": "bybit",
+            "identifier": "JwT+a21FcgJXHhs6+qVxZw==",
+            "url": "https://www.bybit.com/en/copyTrade/trade-center/detail?leaderMark=JwT%2Ba21FcgJXHhs6%2BqVxZw%3D%3D",
+            "group": "classic",
+            "period": "90D",
+            "source_status": "verified",
+            "metrics": {
+                "roi_pct": 8.81,
+                "drawdown_pct": 0.15,
+                "pnl_usdt": 50.06620606,
+                "sharpe": 1.9569
+            },
+            "verified_at": "2026-12-29T10:34:26.618746+00:00"
+        },
+        {
+            "name": "tik_v7",
+            "provider": "bybit",
+            "identifier": "O/EzbFwThyHIImxkcE/otA==",
+            "url": "https://www.bybit.com/en/copyTrade/trade-center/detail?leaderMark=O%2FEzbFwThyHIImxkcE%2FotA%3D%3D",
+            "group": "classic",
+            "period": "90D",
+            "source_status": "verified",
+            "metrics": {
+                "roi_pct": 8.13,
+                "drawdown_pct": 2.29,
+                "pnl_usdt": 99.31264571,
+                "sharpe": 1.4352
+            },
+            "verified_at": "2026-12-29T10:34:26.618746+00:00"
+        },
+        {
+            "name": "manicptmedrisk1",
+            "provider": "bybit",
+            "identifier": "GtKsjrBOTNMEW5eBiacLlg==",
+            "url": "https://www.bybit.com/en/copyTrade/trade-center/detail?leaderMark=GtKsjrBOTNMEW5eBiacLlg%3D%3D",
+            "group": "classic",
+            "period": "90D",
+            "source_status": "verified",
+            "metrics": {
+                "roi_pct": 6.2,
+                "drawdown_pct": 1.37,
+                "pnl_usdt": 111.22622044,
+                "sharpe": 0.9755
+            },
+            "verified_at": "2026-12-29T10:34:26.618746+00:00"
+        },
+        {
+            "name": "manicptlowrisk2",
+            "provider": "bybit",
+            "identifier": "jGPes4W1lsptyz6Lxmwkxg==",
+            "url": "https://www.bybit.com/en/copyTrade/trade-center/detail?leaderMark=jGPes4W1lsptyz6Lxmwkxg%3D%3D",
+            "group": "classic",
+            "period": "90D",
+            "source_status": "verified",
+            "metrics": {
+                "roi_pct": 5.87,
+                "drawdown_pct": 0.97,
+                "pnl_usdt": 367.86075007,
+                "sharpe": 1.2315
+            },
+            "verified_at": "2026-12-29T10:34:26.618746+00:00"
+        },
+        {
+            "name": "HYPErQuantum",
+            "provider": "bybit",
+            "identifier": "EOoAZdiSUT1TNjg4m6wZeA==",
+            "url": "https://www.bybit.com/en/copyTrade/trade-center/detail?leaderMark=EOoAZdiSUT1TNjg4m6wZeA%3D%3D",
+            "group": "classic",
+            "period": "90D",
+            "source_status": "verified",
+            "metrics": {
+                "roi_pct": 3.62,
+                "drawdown_pct": 13.36,
+                "pnl_usdt": 2.68903848,
+                "sharpe": 0.178
+            },
+            "verified_at": "2026-12-29T10:34:26.618746+00:00"
+        },
+        {
+            "name": "manicptlowriskmeme",
+            "provider": "bybit",
+            "identifier": "PrsQHCFB0tArPlphYHqtpw==",
+            "url": "https://www.bybit.com/en/copyTrade/trade-center/detail?leaderMark=PrsQHCFB0tArPlphYHqtpw%3D%3D",
+            "group": "classic",
+            "period": "90D",
+            "source_status": "verified",
+            "metrics": {
+                "roi_pct": 0.75,
+                "drawdown_pct": 10.23,
+                "pnl_usdt": 7.21461877,
+                "sharpe": 0.0513
+            },
+            "verified_at": "2026-12-29T10:34:26.618746+00:00"
+        },
+        {
+            "name": "manicptdoge_v2",
+            "provider": "bybit",
+            "identifier": "AX3ZUA9GPN5N7lAbKnXyPg==",
+            "url": "https://www.bybit.com/en/copyTrade/trade-center/detail?leaderMark=AX3ZUA9GPN5N7lAbKnXyPg%3D%3D",
+            "group": "classic",
+            "period": "90D",
+            "source_status": "verified",
+            "metrics": {
+                "roi_pct": -2.07,
+                "drawdown_pct": 11.7,
+                "pnl_usdt": -8.15656798,
+                "sharpe": -0.1548
+            },
+            "verified_at": "2026-12-29T10:34:26.618746+00:00"
+        },
+        {
+            "name": "manicptdogeonly",
+            "provider": "bybit",
+            "identifier": "I/nebBoyDPMX/EQVI28s/A==",
+            "url": "https://www.bybit.com/en/copyTrade/trade-center/detail?leaderMark=I%2FnebBoyDPMX%2FEQVI28s%2FA%3D%3D",
+            "group": "classic",
+            "period": "90D",
+            "source_status": "verified",
+            "metrics": {
+                "roi_pct": -2.77,
+                "drawdown_pct": 21.2,
+                "pnl_usdt": -42.0208242,
+                "sharpe": -0.1023
+            },
+            "verified_at": "2026-12-29T10:34:26.618746+00:00"
+        },
+        {
+            "name": "Gucky_1coin_1dot5x",
+            "provider": "bybit",
+            "identifier": "QwFr8jmLq5v3OAHyK+Tq+A==",
+            "url": "https://www.bybit.com/en/copyTrade/trade-center/detail?leaderMark=QwFr8jmLq5v3OAHyK%2BTq%2BA%3D%3D",
+            "group": "classic",
+            "period": "90D",
+            "source_status": "verified",
+            "metrics": {
+                "roi_pct": -3.74,
+                "drawdown_pct": 7.73,
+                "pnl_usdt": -16.02496445,
+                "sharpe": -0.5768
+            },
+            "verified_at": "2026-12-29T10:34:26.618746+00:00"
+        },
+        {
+            "name": "manicptlowrisk4",
+            "provider": "bybit",
+            "identifier": "NuBWIMC8MpHPkTmuyot+DA==",
+            "url": "https://www.bybit.com/en/copyTrade/trade-center/detail?leaderMark=NuBWIMC8MpHPkTmuyot%2BDA%3D%3D",
+            "group": "classic",
+            "period": "90D",
+            "source_status": "verified",
+            "metrics": {
+                "roi_pct": -6.51,
+                "drawdown_pct": 15.38,
+                "pnl_usdt": -124.06524321,
+                "sharpe": -0.493
+            },
+            "verified_at": "2026-12-29T10:34:26.618746+00:00"
+        },
+        {
+            "name": "manicptv7hr",
+            "provider": "bybit",
+            "identifier": "oOfgSuKtHCMCUQI0C2ZuEg==",
+            "url": "https://www.bybit.com/en/copyTrade/trade-center/detail?leaderMark=oOfgSuKtHCMCUQI0C2ZuEg%3D%3D",
+            "group": "classic",
+            "period": "90D",
+            "source_status": "verified",
+            "metrics": {
+                "roi_pct": -16.97,
+                "drawdown_pct": 21.46,
+                "pnl_usdt": -165.18010945,
+                "sharpe": -0.8046
+            },
+            "verified_at": "2026-12-29T10:34:26.618746+00:00"
+        },
+        {
+            "name": "manicptpro_v2",
+            "provider": "bybit",
+            "identifier": "NKycKBWkPiUmDnaU8ydiDA==",
+            "url": "https://www.bybit.com/en/copyTrade/trade-center/detail?leaderMark=NKycKBWkPiUmDnaU8ydiDA%3D%3D",
+            "group": "classic",
+            "period": "90D",
+            "source_status": "verified",
+            "metrics": {
+                "roi_pct": -29.2,
+                "drawdown_pct": 29.62,
+                "pnl_usdt": -161.58680363,
+                "sharpe": -0.8381
+            },
+            "verified_at": "2026-12-29T10:34:26.618746+00:00"
+        },
+        {
+            "name": "manicptsolana",
+            "provider": "bybit",
+            "identifier": "ciOb3vGv0dp8JKJp4WTmeg==",
+            "url": "https://www.bybit.com/en/copyTrade/trade-center/detail?leaderMark=ciOb3vGv0dp8JKJp4WTmeg%3D%3D",
+            "group": "classic",
+            "period": "90D",
+            "source_status": "verified",
+            "metrics": {
+                "roi_pct": -58.41,
+                "drawdown_pct": 73.86,
+                "pnl_usdt": -1014.50439162,
+                "sharpe": -0.659
+            },
+            "verified_at": "2026-12-29T10:34:26.618746+00:00"
+        },
+        {
+            "name": "manicptpro",
+            "provider": "bybit_pro",
+            "identifier": "f_bafee847-7949-4bce-a54b-f1ccb2f17a70",
+            "url": "https://www.bybit.com/en/copyPro/fund/profile?id=f_bafee847-7949-4bce-a54b-f1ccb2f17a70",
+            "group": "pro",
+            "period": "90D",
+            "source_status": "verified",
+            "metrics": {
+                "roi_pct": -4.03,
+                "drawdown_pct": 10.61,
+                "sharpe": -0.2903
+            },
+            "verified_at": "2026-12-29T10:34:26.618746+00:00"
+        }
+    ]
+}

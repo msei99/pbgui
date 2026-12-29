@@ -81,4 +81,4 @@ Sign in locally or over SSH as the Linux user who owns the installation. In an i
 
 ## Hosting and support
 
-The maintainer shares [IONOS](https://aklam.io/CBA3zSaZ) and [netcup](https://www.netcup.com/server/vps-lite?ref=390177) referral links, [a Bybit referral](https://www.bybit.com/invite?ref=XZAJLZ) and [copy trading statistics](https://manicpt.streamlit.app/). These are optional. You can also [support the project on Ko-fi](https://ko-fi.com/Y8Y216Q3QS).
+The [Support PBGui page](https://msei99.github.io/pbgui/support.html) brings together optional Ko-fi support, server and service referral links, the free config archive, and a neutral list of public trading accounts. Trading figures are checked daily and include their verification timestamps. Donations and referral use are entirely optional; configurations remain free to download.

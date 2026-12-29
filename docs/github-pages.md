@@ -16,9 +16,51 @@ Check the trailer, both installer modes and the copy button on narrow and wide s
 
 1. After the workflow is on `main`, choose **Settings → Pages → Build and deployment → Source → GitHub Actions** in the repository.
 2. Open **Actions → Publish PBGui homepage → Run workflow**. Choose `main`. Repeat this step after changing the website.
-3. Check the deployment URL shown by the **deploy** job. Confirm the stylesheet, logo, trailer poster and installer commands load under `/pbgui/`.
+3. Check the deployment URL shown by the **deploy** job. Confirm the stylesheet, logo, trailer poster, installer commands and `support.html#trading` load under `/pbgui/`.
 
-The [workflow](../.github/workflows/pages.yml) runs only when started manually. If the logo changes, copy `frontend/pbgui.svg` to `site/assets/pbgui.svg` and update the asset version in `site/index.html`. The workflow checks that the two copies match.
+The [workflow](../.github/workflows/pages.yml) runs manually and daily at 06:17 UTC. If the logo changes, copy `frontend/pbgui.svg` to `site/assets/pbgui.svg` and update the asset version in `site/index.html`. The workflow checks that the two copies match.
+
+## Support page and daily trading snapshot
+
+`site/support.html` retains the public homepage's existing visual shell; the
+application sidebar and Guide shell do not apply to this independent static site.
+It lists voluntary Ko-fi support, the five existing referral offers, the free
+`pbconfigs` archive, 16 Bybit Classic accounts, Binance `manicpt` and Bybit Pro
+`manicptpro`. No private accounts, credentials, positions or configurations are
+read or exported. RackNerd, Contabo, API-Service and the retired Streamlit
+statistics app are not included. Hyperliquid offers await public owner links.
+
+The sole account registry is `site/data/trading-accounts.json`. To generate a new
+public snapshot explicitly, run `python -m tools.update_public_trading`. It uses
+the verified public GET interfaces below with four bounded workers and normalizes
+only allowlisted metrics. Each result retains its successful `verified_at` time.
+Failed accounts retain their previous verified metrics; unknown accounts remain
+unknown rather than becoming zero. Errors never expose raw responses or cookies.
+
+Before each Pages deployment, the workflow attempts to restore the snapshot
+artifact from the previous successful `pages.yml` run on `main`, falling back to
+the committed baseline. It fetches current figures, uploads the public snapshot
+artifact and deploys static files without making automatic commits. One workflow
+concurrency group serializes deployments. No PBGui API restart or live bot action
+is involved. GitHub schedules can be delayed or disabled after repository inactivity;
+visible timestamps remain authoritative.
+
+Within each group, current rows sort by unrounded 90-day ROI descending. Failed
+or more-than-48-hour-old rows appear after current rows and carry age labels.
+Binance's full 90-day history has not been confirmed (58 days on 2026-12-29), so
+it remains in an available-history group. Bybit Pro is a separate product group.
+Do not silently extrapolate a full history from calendar time. Provider formulas
+can differ; order is not a recommendation. Public links disclose potential
+referral rewards and trading profit sharing.
+
+The browser fetches only same-origin published JSON, checks again on return and
+every five minutes, cancels pending work on exit and preserves the hash, focused
+account link and table scroll position across updates. No external player,
+exchange script, tracking code or manual refresh control is embedded. Check both
+pages at 320/390/768/1440 pixels, hash restoration, numerical ordering and stale
+values using `tests/ui/test_public_homepage.py`.
+
+Ready-to-use Telegram and YouTube text is in [support-promotion.md](support-promotion.md).
 
 [GitHub Pages workflow documentation](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages)
 
@@ -93,4 +135,7 @@ cross-checked with its visible statistics. They are website interfaces, not a
 guaranteed stable developer API. The official Bybit recommendation endpoint
 `/v5/copy-trade/recommend-leader-list` also worked, but returned other traders
 and did not filter by the supplied `leaderMark`; it cannot rank these accounts.
-GitHub-hosted access, scheduled collection and deployment remain unverified.
+GitHub-hosted access for all three providers was verified by
+[run 52501017644](https://github.com/msei99/pbgui/actions/runs/52501017644).
+Scheduled collection and homepage delivery are implemented in `pages.yml`;
+their published result must be verified after deployment.

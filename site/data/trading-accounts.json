@@ -1,0 +1,92 @@
+[
+    {
+        "name": "HYPErQuantum",
+        "provider": "bybit",
+        "identifier": "EOoAZdiSUT1TNjg4m6wZeA=="
+    },
+    {
+        "name": "NeonQuantum",
+        "provider": "bybit",
+        "identifier": "rTDYjGCX3dovHsb1Z29zxw=="
+    },
+    {
+        "name": "manicptlowrisk3",
+        "provider": "bybit",
+        "identifier": "dfgxB7g/cKRFvDDVz0r4Iw=="
+    },
+    {
+        "name": "manicptlowrisk",
+        "provider": "bybit",
+        "identifier": "JwT+a21FcgJXHhs6+qVxZw=="
+    },
+    {
+        "name": "tik_v7",
+        "provider": "bybit",
+        "identifier": "O/EzbFwThyHIImxkcE/otA=="
+    },
+    {
+        "name": "manicptmedrisk1",
+        "provider": "bybit",
+        "identifier": "GtKsjrBOTNMEW5eBiacLlg=="
+    },
+    {
+        "name": "manicptlowrisk2",
+        "provider": "bybit",
+        "identifier": "jGPes4W1lsptyz6Lxmwkxg=="
+    },
+    {
+        "name": "manicptlowriskmeme",
+        "provider": "bybit",
+        "identifier": "PrsQHCFB0tArPlphYHqtpw=="
+    },
+    {
+        "name": "manicptdoge_v2",
+        "provider": "bybit",
+        "identifier": "AX3ZUA9GPN5N7lAbKnXyPg=="
+    },
+    {
+        "name": "manicptdogeonly",
+        "provider": "bybit",
+        "identifier": "I/nebBoyDPMX/EQVI28s/A=="
+    },
+    {
+        "name": "manicptpro_v3",
+        "provider": "bybit",
+        "identifier": "F3DU+4T3PswrrDrNrtcnhQ=="
+    },
+    {
+        "name": "manicptv7hr",
+        "provider": "bybit",
+        "identifier": "oOfgSuKtHCMCUQI0C2ZuEg=="
+    },
+    {
+        "name": "manicptlowrisk4",
+        "provider": "bybit",
+        "identifier": "NuBWIMC8MpHPkTmuyot+DA=="
+    },
+    {
+        "name": "Gucky_1coin_1dot5x",
+        "provider": "bybit",
+        "identifier": "QwFr8jmLq5v3OAHyK+Tq+A=="
+    },
+    {
+        "name": "manicptpro_v2",
+        "provider": "bybit",
+        "identifier": "NKycKBWkPiUmDnaU8ydiDA=="
+    },
+    {
+        "name": "manicptsolana",
+        "provider": "bybit",
+        "identifier": "ciOb3vGv0dp8JKJp4WTmeg=="
+    },
+    {
+        "name": "manicpt",
+        "provider": "binance",
+        "identifier": "5294814363880493825"
+    },
+    {
+        "name": "manicptpro",
+        "provider": "bybit_pro",
+        "identifier": "f_bafee847-7949-4bce-a54b-f1ccb2f17a70"
+    }
+]

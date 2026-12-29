@@ -2,6 +2,8 @@ name: Publish PBGui homepage
 
 on:
   workflow_dispatch:
+  schedule:
+    - cron: '17 6 * * *'
 
 permissions:
   contents: read
@@ -14,19 +16,42 @@ jobs:
   build:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
       pages: read
+      actions: read
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - uses: actions/configure-pages@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Restore the last successfully published trading snapshot
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          previous_run=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow pages.yml --branch main --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty') || previous_run=''
+          if [ -n "$previous_run" ]; then
+            gh run download "$previous_run" --repo "$GITHUB_REPOSITORY" --name public-trading-snapshot --dir "$RUNNER_TEMP/previous-trading" || echo 'No previous trading artifact; using committed baseline.'
+          fi
+      - name: Update public trading figures
+        run: python -m tools.update_public_trading --previous "$RUNNER_TEMP/previous-trading/trading-performance.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: public-trading-snapshot
+          path: site/data/trading-performance.json
+          retention-days: 90
       - name: Check the public files and logo
         run: |
           test -s site/index.html
           test -s site/style.css
           test -s site/site.js
+          test -s site/support.html
+          test -s site/support.js
+          test -s site/data/trading-performance.json
           test -s site/assets/cluster-sync.jpg
           test -s site/assets/take-control.jpg
           cmp frontend/pbgui.svg site/assets/pbgui.svg
