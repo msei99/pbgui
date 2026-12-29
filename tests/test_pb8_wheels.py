@@ -255,7 +255,7 @@ def test_receipt_preflight_creates_private_state_before_runtime_changes(tmp_path
         state.chmod(0o775)
     receipt = data / 'state' / f'{product}-wheel.json'
     result = subprocess.run(
-        [sys.executable, 'pb8_wheels.py', 'receipt', '--receipt', str(receipt)],
+        [sys.executable, wheels.__file__, 'receipt', '--receipt', str(receipt)],
         capture_output=True, text=True, check=True,
     )
     assert json.loads(result.stdout)['ready'] is True

@@ -311,7 +311,14 @@ def test_inline_chips_keyboard_overflow_and_selection(result_page):
     assert page.evaluate('getSelectedResults()') == before
     page.set_viewport_size({'width':3000, 'height':900})
     expect(more).to_be_hidden()
+    # Wait for the resized toolbar, then verify the first removal before
+    # clicking the replacement chips rendered by drawChips().
+    expect(page.locator('.result-filter-chip:not([hidden])')).to_have_count(9)
+    page.evaluate('() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done())))')
     page.locator('[aria-label="Remove Last 2 days"]').click()
+    expect(toggle).to_have_text('Filters (8)')
+    expect(page.locator('[aria-label="Remove Last 2 days"]')).to_have_count(0)
+    expect(page.locator('.result-filter-chip:not([hidden])')).to_have_count(8)
     page.locator('[aria-label="Remove Combined / full range"]').click()
     expect(toggle).to_have_text('Filters (7)')
     page.reload()

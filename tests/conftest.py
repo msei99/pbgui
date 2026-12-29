@@ -311,3 +311,15 @@ def pb7_config_runtime(tmp_path, monkeypatch):
 
     monkeypatch.setattr(bridge, "_import_pb7_module", import_module)
     return runtime
+
+
+@pytest.fixture
+def worker_image_imports(monkeypatch):
+    """Expose the four flat helper names shipped in the native worker image."""
+    from backend.optimize import optimize_cli
+    from backend.pb9 import pb9_optimize_options
+    from backend.vast import vast_native_calibration, vast_native_pipeline
+
+    monkeypatch.setattr(sys, "path", sys.path.copy())
+    for module in (optimize_cli, pb9_optimize_options, vast_native_calibration, vast_native_pipeline):
+        monkeypatch.setitem(sys.modules, module.__name__.rsplit(".", 1)[-1], module)

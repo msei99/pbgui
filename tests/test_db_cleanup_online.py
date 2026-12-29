@@ -431,20 +431,26 @@ def test_large_cleanup_allows_continuous_writer(tmp_path, tools):
 
 
 @pytest.mark.parametrize("preflight", [True, False])
-def test_old_remote_has_clear_online_cleanup_error(tmp_path, tools, monkeypatch, preflight):
+@pytest.mark.parametrize("packaged", [False, True])
+def test_old_remote_has_clear_online_cleanup_error(tmp_path, tools, monkeypatch, preflight, packaged):
     """Both remote entry points translate a missing cleanup capability clearly."""
     import builtins
     from types import ModuleType
     from fastapi import HTTPException
 
-    old_module = ModuleType("db_maintenance")
+    monkeypatch.chdir(tmp_path)
+    if packaged:
+        location = tmp_path / "backend/database/db_maintenance.py"
+        location.parent.mkdir(parents=True, exist_ok=True)
+        location.touch()
+    old_module = ModuleType("backend.database.db_maintenance" if packaged else "db_maintenance")
     old_module.check_remote_capability = lambda: None
     old_module.probe = lambda *args, **kwargs: None
     original_import = builtins.__import__
 
     def old_import(name, *args, **kwargs):
         """Model an old remote module without touching files or real hosts."""
-        return old_module if name == "db_maintenance" else original_import(name, *args, **kwargs)
+        return old_module if name == old_module.__name__ else original_import(name, *args, **kwargs)
 
     async def rpc(target, script, args, **kwargs):
         """Run only the generated capability check against the old module."""

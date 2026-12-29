@@ -28,7 +28,10 @@ def _open_archive(backtest, version="v9", own=True, count=1):
     expect(page.locator("#cfg-name")).to_have_value("fixture")
     page.locator('#sidebar-editor button[onclick="closeEditor()"]').click()
     page.locator('#sidebar [data-panel="archive"]').click()
-    page.locator("#archive-list-container tbody tr").dblclick()
+    # Wait for the named row and target its text cell after the panel switch.
+    archive = page.locator('#archive-list-container tbody tr[data-name] td:first-child')
+    expect(archive).to_have_text(name)
+    archive.dblclick()
     expect(page.locator("#archive-results-table tbody tr[data-path]")).to_have_count(count)
     return page
 

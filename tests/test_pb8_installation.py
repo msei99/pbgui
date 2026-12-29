@@ -163,10 +163,29 @@ def test_master_updates_migrate_missing_legacy_master_role(playbook_path: str) -
 
     task = source.split("- name: Migrate missing legacy master role", 1)[1]
     task = task.split("\n    - name:", 1)[0]
-    assert "role=load_ini('main', 'role').strip()" in task
-    assert "changed=not role" in task
-    assert "save_ini('main', 'role', 'master') if changed else None" in task
+    assert '"{{ pbgdir }}/setup/update.py"' in task
+    assert "- master-role" in task
     assert "'changed=true' in (legacy_master_role.stdout | default(''))" in task
+
+
+@pytest.mark.parametrize("initial", ["", "  ", "master", "slave"])
+def test_master_role_upgrade_preserves_explicit_selection(tmp_path, monkeypatch, capsys, initial):
+    """Exercise the entry point against a private INI and verify a second run is inert."""
+    import sys
+    from backend.core import pbgui_purefunc
+    from setup import update
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "path", sys.path.copy())
+    monkeypatch.setattr(update, "ROOT", tmp_path)
+    ini = tmp_path / "pbgui.ini"
+    monkeypatch.setattr(pbgui_purefunc, "pbgui_ini_path", lambda: ini)
+    ini.write_text("[main]\n" + (f"role = {initial}\n" if initial else ""))
+    update.main("master-role")
+    assert capsys.readouterr().out == ("" if initial.strip() else "changed=true\n")
+    assert pbgui_purefunc.load_ini("main", "role") == (initial.strip() or "master")
+    update.main("master-role")
+    assert not capsys.readouterr().out
 
 
 @pytest.mark.parametrize("playbook_path", ["master-update-pb8.yml", "vps-update-pb8.yml"])

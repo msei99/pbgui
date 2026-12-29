@@ -41,6 +41,8 @@ def test_fresh_master_wheel_install_uses_offline_binaries_and_receipt(
         bundle, {"python_wheel": "passivbot-7-cp312.whl", "rust_wheel": "passivbot_rust-7-cp312.whl"},
         lambda _line: None,
     )
+    # A bot-only install can target a checkout from before the package move.
+    assert commands[0][1] == str(core._installer_root() / "backend/pb8/pb8_wheels.py")
     operations = [" ".join(command) for command in commands]
     assert next(i for i, value in enumerate(operations) if "pip download" in value) < next(
         i for i, value in enumerate(operations) if " capacity " in value

@@ -30,7 +30,13 @@ def prepare(root: Path, source: str, target: str) -> None:
             raise ValueError("Missing packaged requirements")
         with (root / name).open("x") as output:
             output.write(f"-r setup/{name}\n")
+    # Installed 2.18.x controllers parse the literal without importing this module.
+    version = re.search(r'^PBGUI_VERSION = "(v[0-9]+\.[0-9]+\.[0-9]+)"$',
+                        (root / "backend/core/pbgui_purefunc.py").read_text(), re.MULTILINE)
+    if not version:
+        raise ValueError("Missing packaged PBGui release version")
     with (root / "pbgui_purefunc.py").open("x") as output:
+        output.write(version.group(0) + "\n")
         output.write("from backend.core.pbgui_purefunc import load_ini, save_ini\n")
     for name in ("starter", "VPSMonitor", "cluster_ssh_setup"):
         domain = "cluster" if name == "cluster_ssh_setup" else "services"

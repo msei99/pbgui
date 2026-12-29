@@ -29,16 +29,7 @@ sys.path.insert(0, str(PBGUI_ROOT))
 
 pytestmark = pytest.mark.external_pb7
 
-# Import from real PBCoinData (not the tests/ mock)
-# Force fresh import from project root
-_saved_modules = {k: v for k, v in sys.modules.items() if "PBCoinData" in k}
-for k in _saved_modules:
-    del sys.modules[k]
-from backend.services import PBCoinData as _real_pbcoindata
-compute_coin_name = _real_pbcoindata.compute_coin_name
-remove_powers_of_ten = _real_pbcoindata.remove_powers_of_ten
-# Restore any previously loaded mocks
-sys.modules.update(_saved_modules)
+from backend.services.PBCoinData import compute_coin_name, remove_powers_of_ten
 
 
 # ---------------------------------------------------------------------------

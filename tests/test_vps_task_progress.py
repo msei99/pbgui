@@ -152,12 +152,21 @@ def test_update_process_paths_cover_old_and_new_checkouts(tmp_path, monkeypatch)
 
 @pytest.mark.parametrize('product', ['pb8', 'pb9'])
 def test_previous_installer_can_finish_update_all(product):
-    """Older installers invoke a root playbook after updating PBGui itself."""
+    """2.18.3 resolves playbooks/ first and passes its pre-migration guard path."""
+    from jinja2 import Environment, StrictUndefined
+
     root = Path(__file__).resolve().parents[1]
-    legacy = root / f'master-update-{product}.yml'
-    target = root / 'playbooks' / legacy.name
-    assert yaml.safe_load(legacy.read_text()) == [{'import_playbook': f'playbooks/{legacy.name}'}]
-    assert target.is_file()
+    directory = root / 'playbooks'
+    play, = yaml.safe_load((directory / f'master-update-{product}.yml').read_text())
+    if product == 'pb9':
+        assert play['vars']['runtime_product'] == product
+        play, = yaml.safe_load((directory / play['import_playbook']).read_text())
+    guard = Environment(undefined=StrictUndefined).from_string(play['vars']['pb8_guard_script'])
+    expected = root / 'backend/pb7/pb7_guard.py'
+    assert expected.is_file()
+    assert guard.render(pbgdir=str(root), pb8_guard=str(root / 'pb7_guard.py')) == str(expected)
+    assert guard.render(pbgdir=str(root)) == str(expected)
+    assert guard.render(pbgdir=str(root), pb8_guard='/installer/guard.py') == '/installer/guard.py'
 
 
 @pytest.mark.parametrize('step', ['prepare', 'install'])

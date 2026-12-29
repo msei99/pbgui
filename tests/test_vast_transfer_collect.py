@@ -255,7 +255,7 @@ def test_partial_snapshot_skips_existing_pareto_files(tmp_path, monkeypatch):
     assert pareto_paths == {'optimize_results/run/pareto/b.json', 'optimize_results/run/pareto/c.json'}
 
 
-def test_native_final_snapshot_roundtrips_launch_and_session_metadata(tmp_path, monkeypatch):
+def test_native_final_snapshot_roundtrips_launch_and_session_metadata(worker_image_imports, tmp_path, monkeypatch):
     """The actual worker archive passes the shared importer with native provenance intact."""
     from setup.vast_gpu_benchmark import cloud_worker
     from backend.pb9.pb9_optimize_options import OPTIONS_FILENAME

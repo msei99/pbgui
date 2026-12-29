@@ -22,7 +22,7 @@ For terminal prompts, run the same installer with `--cli`.
 bash <(curl -fsSL https://raw.githubusercontent.com/msei99/pbgui/refs/heads/stable/setup/master_installer.sh) --cli
 ```
 
-The old root `install.sh` has been retired. Replace that URL in saved commands. The new installer is interactive and uses systemd user services.
+From a local checkout, run `./install.sh` to open the same web installer. For a direct download, use the URL above.
 
 ### Local master
 
@@ -45,7 +45,7 @@ PBGUI_INSTALLER_BRANCH=test-installer bash <(curl -fsSL https://raw.githubuserco
 
 ## Updates
 
-To upgrade a master on `main` from v2.18.3, open **VPS Manager → Master → Update PBGui**. The update switches the checkout to `stable` and preserves local settings and data. Update the master first, then run **Update PBGui** for the managed VPS hosts. Check each host's branch and service status after the restart. Local code changes or conflicting branches stop the migration for review.
+To upgrade a master on `main` from v2.18.3, open **VPS Manager → Master → Update PBGui**. Use the standalone **Update PBGui** button for the first upgrade. The combined buttons in v2.18.3 still expect bot tools in the old locations. The update switches the checkout to `stable` and preserves local settings and data. Update the master first, then run **Update PBGui** for the managed VPS hosts. Check each host's branch and service status after the restart. Local code changes or conflicting branches stop the migration for review.
 
 Run the same installer to manage an existing local master. Check the selected maintenance action and installation directory before proceeding. **Local Master Uninstall** removes checkouts, environments and services under the selected parent.
 
@@ -83,4 +83,4 @@ Sign in locally or over SSH as the Linux user who owns the installation. In an i
 
 ## Hosting and support
 
-The maintainer shares [IONOS](https://aklam.io/CBA3zSaZ) and [netcup](https://www.netcup.com/server/vps-lite?ref=390177) referral links, [a Bybit referral](https://www.bybit.com/invite?ref=XZAJLZ) and [copy trading statistics](https://manicpt.streamlit.app/). These are optional. You can also [support the project on Ko-fi](https://ko-fi.com/Y8Y216Q3QS).
+The [Support PBGui page](https://msei99.github.io/pbgui/support.html) brings together optional Ko-fi support, server and service referral links, the free config archive, and a neutral list of public trading accounts. Trading figures are checked daily and include their verification timestamps. Donations and referral use are entirely optional; configurations remain free to download.

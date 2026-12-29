@@ -618,15 +618,9 @@ def run_calibration(config: dict, hardware: dict, environment: dict, plan: dict)
         # SSH starts the control script from /work/pbgui, while generation-
         # specific helpers are immutable files baked into the native image.
         sys.path.insert(0, '/opt/pbgui')
-        if __package__:
-            from backend.vast.vast_native_calibration import native_calibration_progress, NativeCohortReader
-        else:
-            from vast_native_calibration import native_calibration_progress, NativeCohortReader
+        from vast_native_calibration import native_calibration_progress, NativeCohortReader
         if pipeline:
-            if __package__:
-                from backend.vast.vast_native_pipeline import (validate_plan, pipeline_decision, NativePipelineReader)
-            else:
-                from vast_native_pipeline import (validate_plan, pipeline_decision, NativePipelineReader)
+            from vast_native_pipeline import (validate_plan, pipeline_decision, NativePipelineReader)
     if pipeline:
         validate_plan(plan)
     elif protocol in (4, 5):
@@ -819,10 +813,7 @@ def run_calibration(config: dict, hardware: dict, environment: dict, plan: dict)
                 recommendation = previous_population
                 stop_reason = failure_reason
         if protocol == 7 and not cancelled and not case_valid and stop_reason in {'vram_limit', 'case_timeout'}:
-            if __package__:
-                from backend.vast.vast_native_pipeline import failed_case
-            else:
-                from vast_native_pipeline import failed_case
+            from vast_native_pipeline import failed_case
             cases[case_key] = failed_case(chosen_case, stop_reason, process.returncode)
             write_record(ROOT / 'calibration-result.json', {
                 'schema': 1, 'protocol': protocol, 'status': 'running', 'hardware': hardware,
@@ -869,14 +860,8 @@ def optimizer_command(config_path=None):
     if os.environ.get('PBGUI_WORKER_RUNTIME', 'pb8') != 'pb9':
         return command
     sys.path.insert(0, '/opt/pbgui')
-    if __package__:
-        from backend.optimize.optimize_cli import optimizer_argv
-    else:
-        from optimize_cli import optimizer_argv
-    if __package__:
-        from backend.pb9.pb9_optimize_options import MAX_OPTIONS_BYTES, stage_manifest, validate_options
-    else:
-        from pb9_optimize_options import MAX_OPTIONS_BYTES, stage_manifest, validate_options
+    from optimize_cli import optimizer_argv
+    from pb9_optimize_options import MAX_OPTIONS_BYTES, stage_manifest, validate_options
     path = safe_path(ROOT/'input', 'launch_options.json')
     if not path.is_file() or path.stat().st_size > MAX_OPTIONS_BYTES:
         raise ValueError('Native launch options are missing or oversized')
@@ -1031,10 +1016,7 @@ def snapshot(final: bool) -> dict:
             candidates += list(source_root.glob("optimize_results/*/checkpoint.pkl"))
             if os.environ.get('PBGUI_WORKER_RUNTIME', 'pb8') == 'pb9':
                 sys.path.insert(0, '/opt/pbgui')
-                if __package__:
-                    from backend.pb9.pb9_optimize_options import OPTIONS_FILENAME, validate_options
-                else:
-                    from pb9_optimize_options import OPTIONS_FILENAME, validate_options
+                from pb9_optimize_options import OPTIONS_FILENAME, validate_options
                 options_path = safe_path(ROOT/'input', 'launch_options.json')
                 options = validate_options(json.loads(options_path.read_text()))
                 for directory in source_root.glob('optimize_results/*'):

@@ -552,7 +552,7 @@ def _install_master_wheel(
 ) -> None:
     """Install binary dependencies and both wheels, then validate the runtime."""
     python = venv / "bin" / "python"
-    wheel_tool = pbgui_dir / "backend/pb8/pb8_wheels.py"
+    wheel_tool = _installer_root() / "backend/pb8/pb8_wheels.py"
     receipt = pbgui_dir / "data" / "state" / f"{product}-wheel.json"
     extras = "full" if product == "pb7" else pb8_gpu_extras(repo)
     from backend.core.pb_wheel_status import matching_wheel_installation

@@ -530,8 +530,11 @@ def test_orders_viewport_survives_updates(history_before_second_pan):
             # Continuing follow must preserve fractional offsets. Returning from
             # historical panning is tested separately and still restores its margin.
             inner.evaluate('''() => {
-                const ts=ordersTest.chart.timeScale(), range=ts.getVisibleLogicalRange();
-                ts.setVisibleLogicalRange({from:range.from+.125,to:range.to+.125});
+                // Moving the fitted left edge by 0.125 can itself request history
+                // (from < 20). Test fractional follow safely inside the dataset.
+                const ts=ordersTest.chart.timeScale();
+                const to=ordersTest.series.data().length-1+8.125;
+                ts.setVisibleLogicalRange({from:to-75,to});
             }''')
             settle()
             base = bounds()

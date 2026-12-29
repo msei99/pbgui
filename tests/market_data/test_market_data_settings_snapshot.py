@@ -43,7 +43,7 @@ def file_signature(path):
 @pytest.fixture
 def real_coindata():
     """Load real pure filters regardless of other tests' PBCoinData module doubles."""
-    source = Path(__file__).resolve().parents[2] / "PBCoinData.py"
+    source = Path(__file__).resolve().parents[2] / "backend/services/PBCoinData.py"
     spec = importlib.util.spec_from_file_location("snapshot_real_coindata", source)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

@@ -29,8 +29,17 @@ def switch(root: Path, source: str, target: str, revision: str) -> None:
             git("rev-parse", "HEAD") != git("rev-parse", f"refs/remotes/origin/{source}") or
             git("rev-parse", "HEAD^1") != revision):
         raise RuntimeError("Unexpected migration source. Check the local PBGui branch.")
-    if git("status", "--porcelain", "--ignore-submodules=none"):
-        raise RuntimeError("PBGui migration blocked by local changes.")
+    status = git("status", "--porcelain=v1", "-z", "--untracked-files=normal", "--ignore-submodules=none")
+    if status:
+        # Recheck the same exact untracked artefacts accepted by the controller.
+        # Do not ignore arbitrary files, tracked edits, links or directories.
+        from runpy import run_path
+        entries = set(status.rstrip("\0").split("\0"))
+        if entries - {"?? start_streamlit.sh", "?? streamlit.log", "?? nohup.out"}:
+            raise RuntimeError("PBGui migration blocked by local changes.")
+        legacy = run_path(str(root / "setup/pbgui_legacy_streamlit.py"))["is_legacy_streamlit_file"]
+        if not all(legacy(root / item[3:]) for item in entries):
+            raise RuntimeError("PBGui migration blocked by local changes.")
     existing = git("for-each-ref", "--format=%(objectname)", f"refs/heads/{target}")
     if existing and existing != revision:
         git("merge-base", "--is-ancestor", existing, revision)

@@ -130,7 +130,7 @@ def test_workload_identity_preserves_policy_and_data_but_excludes_test_axes():
 
 @pytest.mark.parametrize('stop_tail', [False, True, 'invalid'])
 @pytest.mark.parametrize('protocol', [6, 7])
-def test_worker_runs_same_matrix_without_cuda_or_runtime_data(tmp_path,monkeypatch,stop_tail,protocol):
+def test_worker_runs_same_matrix_without_cuda_or_runtime_data(worker_image_imports, tmp_path,monkeypatch,stop_tail,protocol):
     """Exercise shared production process ownership, stopping and independent knobs."""
     from setup.vast_gpu_benchmark import cloud_worker as w
     from backend.vast import vast_native_pipeline as pipeline

@@ -92,8 +92,9 @@ def environment(tmp_path, monkeypatch):
         'dispatch_at': now - 10})
     queue.update(gpu_preferences=prefs)
     monkeypatch.setattr(JobStore, 'launch_service', lambda *_: None)
-    for module in ('vast_queue', 'vast_jobs', 'vast_job_runner'):
-        monkeypatch.setattr(module + '.PROJECT', tmp_path)
+    from backend.vast import vast_job_runner, vast_jobs, vast_queue
+    for module in (vast_queue, vast_jobs, vast_job_runner):
+        monkeypatch.setattr(module, 'PROJECT', tmp_path)
     return loops, queue, row, Backend(queue)
 
 

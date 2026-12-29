@@ -27,13 +27,7 @@ if str(ROOT_DIR) not in sys.path:
 from master.cluster_state import build_config_manifest, compute_config_manifest_hash, default_cluster_root, ensure_local_identity
 
 
-# Load real PBCoinData module first, then inject into sys.modules so PBRun
-# resolves the real CoinData class (tests/conftest may preload a lightweight mock).
-pbcoindata_path = ROOT_DIR / "backend/services/PBCoinData.py"
-pbcoindata_spec = importlib.util.spec_from_file_location("PBCoinData", pbcoindata_path)
-PBCoinData_mod = importlib.util.module_from_spec(pbcoindata_spec)
-pbcoindata_spec.loader.exec_module(PBCoinData_mod)
-sys.modules["backend.services.PBCoinData"] = PBCoinData_mod
+from backend.services import PBCoinData as PBCoinData_mod
 
 # Import PBRun from real module path
 pbrun_path = ROOT_DIR / "backend/services/PBRun.py"

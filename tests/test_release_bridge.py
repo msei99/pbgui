@@ -38,6 +38,9 @@ def release(tmp_path, monkeypatch):
     (clone / "data").mkdir()
     (clone / "data/test").write_text("untouched")
     shutil.copytree(ROOT / "setup/upgrade", origin / "setup/upgrade", ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copy2(ROOT / "setup/pbgui_legacy_streamlit.py", origin / "setup")
+    (origin / "backend/core").mkdir(parents=True)
+    (origin / "backend/core/pbgui_purefunc.py").write_text('PBGUI_VERSION = "v2.19.0"\n')
     (origin / "requirements.txt").rename(origin / "setup/requirements.txt")
     (origin / "setup/requirements_vps.txt").write_text("# vps\n")
     (origin / "setup/setup_systemd.sh").write_text('#!/bin/bash\nprintf "setup %s\\n" "$*"\n')
@@ -66,6 +69,7 @@ def reconcile(clone, *, vps=False):
 def test_upgrade_and_next_update(release, vps):
     """The old master and a new controller on an old VPS both leave main."""
     origin, clone = release
+    assert 'PBGUI_VERSION = "v2.19.0"' in (clone / "pbgui_purefunc.py").read_text()
     result = reconcile(clone, vps=vps)
     assert result.returncode == 0, result.stderr
     assert result.stdout.count("setup ") == 1
@@ -82,6 +86,18 @@ def test_upgrade_and_next_update(release, vps):
     assert git(clone, "rev-parse", "--abbrev-ref", "@{upstream}") == "origin/stable"
     git(clone, "merge", "--ff-only", "origin/stable")
     assert git(clone, "rev-parse", "HEAD") == git(origin, "rev-parse", "stable")
+
+
+@pytest.mark.parametrize("valid", [True, False])
+def test_streamlit_log_checked_on_handoff(release, valid):
+    """A genuine untracked log survives the handoff. A namesake blocks it."""
+    _, clone = release
+    log = clone / "nohup.out"
+    content = "You can now view your Streamlit app in your browser.\nURL: http://localhost:8501" if valid else "unrelated"
+    log.write_text(content)
+    assert (reconcile(clone, vps=True).returncode == 0) is valid
+    assert git(clone, "branch", "--show-current") == ("stable" if valid else "main")
+    assert log.read_text() == content
 
 
 @pytest.mark.parametrize("conflict", ["worktree", "staged", "untracked", "branch", "wrong-tip", "tracking"])

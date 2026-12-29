@@ -88,7 +88,7 @@ def test_result_recorder_preserves_native_launch_provenance(tmp_path):
         finish()
 
 
-def test_cloud_worker_uses_same_native_argv_and_only_packaged_paths(tmp_path, monkeypatch):
+def test_cloud_worker_uses_same_native_argv_and_only_packaged_paths(worker_image_imports, tmp_path, monkeypatch):
     """The independent worker shares all CLI flags without ever seeing a host seed path."""
     from setup.vast_gpu_benchmark import cloud_worker
     monkeypatch.setattr(cloud_worker, 'ROOT', tmp_path)
@@ -118,7 +118,7 @@ def test_cloud_worker_uses_same_native_argv_and_only_packaged_paths(tmp_path, mo
     assert cloud_worker.optimizer_command()[1:] == ['/opt/passivbot/src/optimize.py', str(folder/'optimize.json')]
 
 
-def test_native_cloud_cli_preserves_optimizer_module_identity(tmp_path, monkeypatch):
+def test_native_cloud_cli_preserves_optimizer_module_identity(worker_image_imports, tmp_path, monkeypatch):
     """Exercise the module-identity contract used for native prepared-config reuse."""
     from setup.vast_gpu_benchmark import cloud_worker
     binary = tmp_path/'bin'; binary.mkdir()

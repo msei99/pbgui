@@ -2,7 +2,7 @@
 
 import re
 
-from backend.pb7.pb7_config import PB7ConfigurationError
+from backend.pb7 import pb7_config
 from backend.optimize.strategy_explorer_types import BotParams
 
 SERVICE = "StrategyExplorer"
@@ -25,7 +25,7 @@ def safe_failure_reason(error: Exception) -> str:
     if isinstance(error, StrategyExplorerConfigurationError):
         return str(error)
     text = str(error)[:16384]
-    if isinstance(error, PB7ConfigurationError):
+    if isinstance(error, pb7_config.PB7ConfigurationError):
         reason = "PB7 configuration runtime unavailable. Check the configured PB7 path and environment."
     elif "legacy flat strategy field" in text:
         reason = "Legacy flat strategy fields are incompatible with the configured strategy."
@@ -69,7 +69,7 @@ def is_configuration_rejection(error: Exception) -> bool:
     while trace is not None:
         frames.append(trace.tb_frame)
         trace = trace.tb_next
-    wrapper_frames = [frame for frame in frames if frame.f_globals.get("__name__") == "pb7_config"]
+    wrapper_frames = [frame for frame in frames if frame.f_globals is vars(pb7_config)]
     if not wrapper_frames:
         return True
     upstream_codes = {

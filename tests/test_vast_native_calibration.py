@@ -174,7 +174,7 @@ def test_profiles_do_not_cross_runtime_boundaries(tmp_path):
     assert len(profiles.list()) == 2
 
 
-def test_native_worker_controller_measures_and_stops_fresh_processes(tmp_path, monkeypatch):
+def test_native_worker_controller_measures_and_stops_fresh_processes(worker_image_imports, tmp_path, monkeypatch):
     """Exercise the actual case loop without CUDA, network, rentals or user data."""
     import time
     from pathlib import Path

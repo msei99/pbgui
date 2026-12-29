@@ -15,6 +15,8 @@ DOCUMENTED_SCRIPT_DIRS = {
     "tools": "Developer audit and comparison tools intentionally report to stdout.",
 }
 PRINT_ALLOWLIST = {
+    "tools/probe_public_performance.py": "Manual Pages CLI reports public provider names, probe states and success.",
+    "tools/update_public_trading.py": "Scheduled Pages CLI reports aggregate coverage and snapshot warnings.",
     "backend/pb9/pb9_versions.py": "Standalone version-selection CLI returns validated version metadata as JSON to the installer.",
     "setup/vast_gpu_benchmark/verify_native_pipeline.py": "Explicit offline worker-verification CLI prints a fixed non-secret completion message; synthetic diagnostics stay in its owned temporary directory.",
     "setup/vast_gpu_benchmark/verify_native_preparation.py": "Explicit image-verification CLI prints a fixed completion message after synthetic replay and source/Rust checks, without runtime credentials.",

@@ -6,6 +6,7 @@ This index covers the last three months. Browse [all GitHub releases](https://gi
 
 ## December 2026
 
+- 2026-12-30 · [v2.19.0](v2.19.0.md)
 - 2026-12-28 · [v2.18.3](v2.18.3.md) · [v2.18.2](v2.18.2.md) · [v2.18.1](v2.18.1.md)
 - 2026-12-27 · [v2.18.0](v2.18.0.md)
 - 2026-12-25 · [v2.17.1](v2.17.1.md) · [v2.17.0](v2.17.0.md)
@@ -60,8 +61,3 @@ This index covers the last three months. Browse [all GitHub releases](https://gi
 - 2026-10-06 · [v2.08.5](v2.08.5.md)
 - 2026-10-04 · [v2.08.4](v2.08.4.md) · [v2.08.3](v2.08.3.md)
 - 2026-10-03 · [v2.08.2](v2.08.2.md) · [v2.08.1](v2.08.1.md)
-
-## September 2026
-
-- 2026-09-29 · [v2.07.3](v2.07.3.md) · [v2.07.2](v2.07.2.md)
-- 2026-09-28 · [v2.07.1](v2.07.1.md) · [v2.07](v2.07.md)

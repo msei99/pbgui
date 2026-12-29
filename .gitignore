@@ -40,6 +40,8 @@ tools/bench_msgpack_decode.py
 tools/*
 !tools/code_impact.py
 !tools/probe_bybit_data.py
+!tools/probe_public_performance.py
+!tools/update_public_trading.py
 
 # Copilot instructions (keep local edits out of commits)
 .github/copilot-instructions.md

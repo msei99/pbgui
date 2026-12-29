@@ -28,9 +28,9 @@ def installation(tmp_path, monkeypatch):
     """Use temporary auth, token and executable paths, with no service dependencies."""
     root = tmp_path / "pbgui"
     root.mkdir()
-    for file in ("pbgui.sh", "pbgui_auth_store.py", "backend/core/secure_files.py", "backend/core/file_lock.py"):
+    for file in ("setup/pbgui.sh", "backend/credentials/pbgui_auth_store.py", "backend/core/secure_files.py", "backend/core/file_lock.py"):
         (root / file).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(Path(store.__file__).parent / file, root / file)
+        shutil.copy2(Path(store.__file__).resolve().parents[2] / file, root / file)
     (tmp_path / "venv_pbgui").symlink_to(sys.prefix, target_is_directory=True)
     path = root / "data/auth/secrets.toml"
     monkeypatch.setattr(auth, "PBGDIR", root)
@@ -47,7 +47,7 @@ def _terminal(root, first, second):
     """Run the real shell command on a private PTY, checking both hidden prompts."""
     master, slave = pty.openpty()
     try:
-        with subprocess.Popen([root / "pbgui.sh", "reset-password"], cwd=root.parent,
+        with subprocess.Popen([root / "setup/pbgui.sh", "reset-password"], cwd=root.parent,
                               stdin=slave, stdout=slave, stderr=slave, start_new_session=True) as proc:
             try:
                 output = b""
@@ -110,7 +110,7 @@ def test_cancel_or_mismatch_leaves_state_untouched(installation):
     token = auth.generate_token("fixture")
     assert _terminal(root, "one-fixture", "two-fixture") != 0
     for args in (["reset-password"], ["reset-password", "extra"]):
-        result = subprocess.run([root / "pbgui.sh", *args], input=b"fixture\nfixture\n",
+        result = subprocess.run([root / "setup/pbgui.sh", *args], input=b"fixture\nfixture\n",
                                 capture_output=True, timeout=10)
         assert result.returncode and b"fixture" not in result.stdout + result.stderr
     assert path.read_bytes() == original

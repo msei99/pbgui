@@ -15,7 +15,10 @@
     pb8venv: "{{ install_dir }}/venv_{{ passivbot_product }}"
     pbgui_python: "{{ ansible_playbook_python }}"
     pb8_install_profile: full
-    pb8_guard_script: "{{ pb8_guard | default(pbgdir + '/backend/pb7/pb7_guard.py') }}"
+    # Update All in the installed 2.18.3 wizard passes the former absolute path.
+    pb8_guard_script: >-
+      {{ pb8_guard if pb8_guard is defined and pb8_guard != pbgdir + '/pb7_guard.py'
+         else pbgdir + '/backend/pb7/pb7_guard.py' }}
     pb8_branch_switch: "{{ (pb8_branch | default('') | string | trim | length) > 0 }}"
     pb8_target_branch: "{{ pb8_branch | default(passivbot_default_branch) }}"
     pb8_source_branch_value: "{{ pb8_source_branch | default(pb8_target_branch) }}"

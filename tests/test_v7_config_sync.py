@@ -92,7 +92,7 @@ def test_legacy_worker_modules_are_not_present() -> None:
 def test_api_startup_does_not_create_legacy_sync_workers() -> None:
     """Ensure PBApiServer does not initialize deleted sync workers."""
 
-    source = _read("PBApiServer.py")
+    source = _read("backend/services/PBApiServer.py")
     forbidden = [
         "FileSyncWorker",
         "V7ConfigSyncWorker",

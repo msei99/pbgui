@@ -180,7 +180,7 @@ def test_verified_new_worker_selects_wide_protocol_for_shared_controls(monkeypat
 
 
 @pytest.mark.parametrize('failure', ['vram_limit', 'case_timeout', 'unknown_error', 'host_memory', 'late_crash', 'late_invalid_evidence', 'timeout_crash'])
-def test_worker_records_only_resource_failures_and_keeps_process_ownership(tmp_path, monkeypatch, failure):
+def test_worker_records_only_resource_failures_and_keeps_process_ownership(worker_image_imports, tmp_path, monkeypatch, failure):
     """The production controller continues only classified failed wide cases."""
     from setup.vast_gpu_benchmark import cloud_worker as worker
     from backend.vast import vast_native_pipeline as pipeline
