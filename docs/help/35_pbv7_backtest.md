@@ -2,6 +2,8 @@
 
 ## AI Migration
 
+For a V7 result, choose **Minimum coin age** before requesting review. **Keep days per exchange** applies the configured number of days separately on each exchange. V7 measured coin age globally. **Use 0 days for V7 coverage** disables the age filter on the migrated config. The original stays unchanged.
+
 **Backtest exchanges** lets you select multiple exchanges. With no explicit selection, Run uses the account exchange and Results uses the selected result. Each selected exchange gets a fresh original and every variant over its own full local history. Two exchanges and ten variants mean up to 22 backtests under one approval. A variant only ranks after all comparisons finish. The lowest average matching score wins, with equal weight per exchange. Chat shows that same winner against each original. Saved configs use the first selected exchange for backtest settings. The live account stays unchanged.
 
 Select a single result in **Results** and choose **AI Migration**. PB7 can target PB8 or PB9. PB8 can target PB9. PB7 uses the official PB8 converter first. Resolve any manual review items such as HSL before continuing. Choose a standalone source with one exchange and no coin overrides.

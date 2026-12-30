@@ -2987,7 +2987,7 @@ def _normalized_v7_run(raw, directory):
     return candidate
 
 
-def _convert_v7(body, *, study_source=None, infer_result_fees=True, run_preview=None):
+def _convert_v7(body, *, study_source=None, infer_result_fees=True, run_preview=None, study_coin_age=None):
     """Use the same official migration and review gates for drafts and AI studies.
 
     Studies that retest the original must not pin the fees of its old venue on the candidate only.
@@ -3063,12 +3063,18 @@ def _convert_v7(body, *, study_source=None, infer_result_fees=True, run_preview=
             if isinstance(config, dict) and legacy_churn_plan is not None:
                 config = prepare_pb8_config(apply_legacy_churn_gate(config, legacy_churn_plan))
             if isinstance(config, dict):
+                # Only a choice bound to a result study resolves PBGui's extra age decision.
+                age_chosen = (study_source is not None and source_type == "backtest_result"
+                              and study_coin_age in ("keep", "zero"))
                 config, report = postprocess_v7_migration(
                     migration_payload,
                     config,
                     report,
-                    require_minimum_coin_age_review=source_type in {"backtest_config", "backtest_result"},
+                    require_minimum_coin_age_review=(
+                        source_type in {"backtest_config", "backtest_result"} and not age_chosen),
                 )
+                if age_chosen and study_coin_age == "zero":
+                    config.setdefault("live", {})["minimum_coin_age_days"] = 0.0
                 enable_overrides = (config.get("optimize") or {}).get("enable_overrides")
                 if enable_overrides:
                     validate_pb8_optimizer_overrides(config, base_config_path=str(output.resolve()))

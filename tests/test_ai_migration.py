@@ -32,7 +32,7 @@ def test_owner_bound_options(tmp_path):
     assert migration.consume(service, 'one', token) == request()
     with pytest.raises(HTTPException):
         migration.consume(service, 'one', token)
-    for patch in [dict(version='v9',target='v9'),dict(exchanges=[]),dict(exchanges=['bybit','bybit']),dict(exchanges=['../x']),
+    for patch in [dict(coin_age='keep'),dict(version='v9',target='v9'),dict(exchanges=[]),dict(exchanges=['bybit','bybit']),dict(exchanges=['../x']),
                   dict(exchanges=['bybit'],exchange='binance'),dict(exchange='../x'),dict(exchange=['bybit']),dict(version='v8'),dict(max_backtests=2),dict(run=False),dict(create_run=1),dict(target='v7')]:
         with pytest.raises(HTTPException):
             migration.register(service,'one',dict(request(),**patch))
@@ -77,6 +77,9 @@ def test_one_approval(tmp_path, monkeypatch, version, target, run, exchange):
         source['backtest']['suite'] = {'enabled':False,'scenarios':[]}
         source['optimize'] = {'bounds':{'long_filter_volatility_drop_pct':[0,1],
                                         'short_filter_volatility_drop_pct':[0,1], 'keep':[1,2]}}
+        if not run:
+            options['coin_age'] = 'zero' if exchange else 'keep'
+            source['live']['minimum_coin_age_days'] = 30
         (directory/'config.json').write_text(json.dumps(source))
     original = (directory/'config.json').read_bytes()
     jobs, saves, copies = [], [], []
@@ -144,6 +147,11 @@ def test_one_approval(tmp_path, monkeypatch, version, target, run, exchange):
             response = await service.dispatch(owner,chat,'propose_ai_migration',token)
             proposal = service.proposals[response['proposal_id']]
             assert proposal.preview['create_run'] is run
+            if version == 'v7' and not run:
+                days = 0.0 if exchange else 30
+                assert f'Minimum coin age per exchange: {days} days' in proposal.preview['method']
+                if target == 'v8':
+                    assert proposal.config['source']['live']['minimum_coin_age_days'] == days
             assert proposal.config['source']['backtest']['end_date'] == ('2025-01-02' if retest else '2020-01-01')
             assert proposal.preview['exchanges'] == (exchange if multi else [exchange or 'bybit'])
             assert proposal.preview['reference_job'] is retest

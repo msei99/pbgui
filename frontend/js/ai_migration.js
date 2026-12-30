@@ -16,6 +16,11 @@
       <label>Output<select name="output"><option value="test">Backtest only</option><option value="run">Backtest + Create Run (disabled)</option></select></label>
       <label>Max. variants per exchange<input name="limit" type="number" min="1" max="20" value="20" required></label>
       <label>Save best configs<input name="save" type="number" min="1" max="3" value="3" required></label>
+      ${version === 'v7' && !run ? `<label>Minimum coin age<select name="coinAge" required>
+        <option value="">Choose how to compare…</option>
+        <option value="keep">Keep days per exchange</option>
+        <option value="zero">Use 0 days for V7 coverage</option>
+      </select></label>` : ''}
       <label>Focus period<select name="focus"><option>7</option><option>14</option><option>28</option><option selected>60</option><option>90</option></select> days</label>
       <label>Additional instructions<textarea name="instructions" maxlength="800" rows="3"></textarea></label>
       <div class="description"></div>
@@ -114,6 +119,7 @@
         resolve(dialog.returnValue === 'review' && selection ? {selection, options: {
           version, run, ...(markets.size ? {exchanges: Array.from(markets)} : {}), target: fields.target.value, create_run: run && fields.output.value === 'run',
           max_backtests: +fields.limit.value, save_top: +fields.save.value,
+          ...(fields.coinAge ? {coin_age: fields.coinAge.value} : {}),
           focus_days: +fields.focus.value, instructions: fields.instructions.value.trim()
         }} : null);
       };
@@ -143,6 +149,7 @@
         ' for this ' + version + ' to ' + options.target + ' migration. Use only this proposal. ' +
         'Wait for review and automatic completion. Compare the same overall winner against each original separately by exchange. Report equity, returns, drawdown, HSL and the last ' +
         options.focus_days + ' days. List saved names and Run status. Never activate or edit an existing bot. ' +
+        'Reply in English throughout this migration, including errors and the final report, unless the user requests another language. ' +
         options.instructions);
     } catch (error) {
       await window.PBGuiDialogs.alert({title:'AI Migration', message:error.message, level:'error'});

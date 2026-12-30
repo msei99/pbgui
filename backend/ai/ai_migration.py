@@ -29,7 +29,8 @@ def register(service, owner, body):
             or len(set(exchanges)) != len(exchanges)
             or ('exchanges' in body and ('exchange' in body or not exchanges))
             or body.get('exchange', '') not in ('', *BACKTEST_EXCHANGES)
-            or set(body) - {'exchange', 'exchanges'} != {'version','target','run','create_run','source','max_backtests','save_top','focus_days','instructions'}
+            or ('coin_age' in body and (version != 'v7' or run or body['coin_age'] not in ('keep', 'zero')))
+            or set(body) - {'exchange', 'exchanges', 'coin_age'} != {'version','target','run','create_run','source','max_backtests','save_top','focus_days','instructions'}
             or (version, target) not in (('v7','v8'), ('v7','v9'), ('v8','v9'))
             or type(run) is not bool or type(create) is not bool or (create and not run)
             or not isinstance(source, str) or not 1 <= len(source) <= 4096 or re.search(r'[\x00-\x1f]', source)
@@ -237,7 +238,12 @@ def prepare(service, request):
                                        source_name=name, source_path=value, target_name='AI_migration',
                                        allow_manual_review_output=legacy_run),
                                    study_source=raw, infer_result_fees=not retest,
-                                   run_preview=conversion if legacy_run else None)
+                                   run_preview=conversion if legacy_run else None,
+                                   study_coin_age=request.get('coin_age'))
+        if request.get('coin_age'):
+            days = document.get('live', {}).get('minimum_coin_age_days')
+            notices.append(f'Minimum coin age per exchange: {days} days.' if days is not None
+                           else 'Using the default minimum coin age.')
         if legacy_run:
             raw = conversion['original']
             if conversion['review']:

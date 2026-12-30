@@ -2,6 +2,8 @@
 
 ## AI Migration
 
+Wähle bei einem V7-Ergebnis vor der Freigabe das Mindestalter unter **Minimum coin age**. **Keep days per exchange** wendet die konfigurierten Tage auf jede Börse einzeln an. V7 bestimmte das Alter eines Coins global. **Use 0 days for V7 coverage** deaktiviert den Altersfilter in der migrierten Konfiguration. Das Original bleibt unverändert.
+
 **Backtest exchanges** erlaubt mehrere Börsen. Ohne Auswahl verwendet Run die Kontobörse und Results das gewählte Ergebnis. Pro ausgewählter Börse laufen das Original und alle Varianten über die dort lokal verfügbare Historie. Zwei Börsen und zehn Varianten ergeben bis zu 22 Backtests mit einer Freigabe. Erst nach allen Vergleichen zählt die Variante. Der kleinste mittlere Abweichungswert gewinnt, jede Börse zählt gleich. Der Chat zeigt denselben Gewinner je Börse neben dem Original. Gespeicherte Configs übernehmen die Backtest-Einstellungen der zuerst gewählten Börse. Das Live-Konto bleibt unverändert.
 
 Wähle in **Results** ein einzelnes Ergebnis und **AI Migration**. Aus PB7 kannst du nach PB8 oder PB9 wechseln, aus PB8 nach PB9. PB7 verwendet zuerst den offiziellen PB8-Konverter. Offene Prüfpunkte wie HSL müssen zuerst manuell geklärt werden. Unterstützt werden Einzeltests mit einer Börse ohne Coin-Overrides.
