@@ -1165,6 +1165,10 @@ html, body {
   window.addEventListener('pbgui:ai-action-completed', function (event) {
     var result = event && event.detail && typeof event.detail === 'object' ? event.detail : {};
     if (result.action !== 'create_dashboard' && result.action !== 'save_dashboard_layout') return;
+    if (Array.isArray(result.dashboard_names)) {
+      if (!editMode && !viewDirty && result.dashboard_names.includes(currentDash)) loadView(currentDash, true);
+      return;
+    }
     var name = String(result.name || '').trim();
     if (!name) return;
     var previousDashboard = currentDash;

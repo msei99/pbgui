@@ -1644,6 +1644,7 @@
     }
     if (preview.action === 'start_optimize_queue') return 'Local PBGui host · ' + String(preview.job_count || 0) + ' exact queued PB8 optimizer jobs - starts immediately';
     if (preview.action === 'create_dashboard') return 'Create from template ' + String(preview.template || '');
+    if (preview.bulk_add_strategy_chart) return preview.changed_count + ' Strategy Charts · ' + preview.skipped.length + ' skipped';
     if (preview.action === 'save_dashboard_layout') return String((preview.layout || {}).rows || 0) + ' rows x ' + String((preview.layout || {}).columns || 0) + ' columns - ' + String(preview.changed_count || 0) + ' changes';
     return String(preview.changed_count || 0) + ' changes' + (preview.may_start_immediately ? ' - may start immediately' : '');
   }
@@ -1748,6 +1749,19 @@
 
   function buildProposalDiff(preview) {
     var diff = el('div', 'pai-diff');
+    if (preview.bulk_add_strategy_chart) {
+      preview.changes.forEach(function (change) {
+        var c = change.after;
+        diff.appendChild(el('div', 'pai-change-card added', c.name + ' · Row ' + c.row +
+          (c.added_row ? ' (new)' : '') + ', column ' + c.column + ' · PB' + c.version +
+          ' · ' + c.bot + ' · ' + c.side + ' · ' + c.interval));
+      });
+      if (preview.skipped.length) diff.appendChild(el('h4', '', 'Skipped'));
+      preview.skipped.forEach(function (item) {
+        diff.appendChild(el('div', 'pai-proposal-detail', item.name + ' · ' + item.reason));
+      });
+      return diff;
+    }
     var groups = new Map();
     (preview.changes || []).forEach(function (change) {
       var rendered = buildChangeCard(change);

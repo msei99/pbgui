@@ -29,8 +29,10 @@ testInput.on('end', async () => {
         let sessionPayload = {auth: {authenticated: true, password_required: false}};
         let sessionError = false;
         let pauseFetch = null;
+        let logoutButton = null;
         const context = vm.createContext({
             URL,
+            document: {getElementById: id => id === 'pbgui-logout-btn' ? logoutButton : null},
             API_ORIGIN: 'https://pbgui.test', API_BASE: 'https://pbgui.test/api',
             PBGUI_VERSION: 'test', PBGUI_SERIAL: 'test',
             state: {bootstrap: null},
@@ -60,6 +62,16 @@ testInput.on('end', async () => {
         }
         context.syncNavConfig();
         assert.equal('token' in context.window.PBGUI_NAV_CONFIG, false);
+        assert.equal(context.window.PBGUI_NAV_CONFIG.authenticated, false);
+        context.state.bootstrap = {auth: {authenticated: true, password_required: true}};
+        context.syncNavConfig();
+        assert.equal(context.window.PBGUI_NAV_CONFIG.authenticated, true);
+        logoutButton = {style: {}};
+        context.syncNavConfig();
+        assert.equal(logoutButton.style.display, 'inline-flex');
+        context.state.bootstrap = null;
+        context.syncNavConfig();
+        assert.equal(logoutButton.style.display, 'none');
         context.initWelcomeHelp();
         context.window.PBGUI_HELP_OPENER();
         assert.deepEqual(helpCalls, [['welcome']]);

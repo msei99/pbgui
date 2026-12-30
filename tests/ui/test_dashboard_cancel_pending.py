@@ -15,7 +15,7 @@ def test_cancel_orders_pending_writes_and_delete(failure):
     cancel=source[source.index('  async function doCancel()'):source.index('  /* ── Listen for messages from parent')]
     script='const failure=%s;\n' % str(failure).lower()+sync+cancel+r'''
 const assert=browserAssert;
-let cancelling=false,syncInFlight=Promise.resolve(),syncTimer=null,state={draft:'changed'},ORIG_NAME='saved';
+let saving=false,cancelling=false,syncInFlight=Promise.resolve(),syncTimer=null,state={draft:'changed'},ORIG_NAME='saved';
 const requests=[],messages=[],statuses=[];
 const window={parent:{postMessage:message=>messages.push(message)}},location={origin:'http://local'};
 function setStatus(message){statuses.push(message);}

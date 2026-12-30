@@ -225,6 +225,12 @@ Der Exchange-User muss genau einer lokalen PB7- oder PB8-Instanz zugeordnet sein
 
 Panic, Graceful Stop und Take Profit Only sind Passivbot-Config-/Sync-Aktionen. Sie senden keine direkten Exchange-Orders. **Market close amount** verwenden, wenn PBGui explizit eine direkte reduce-only Market-Order senden soll.
 
+### Strategy Chart
+
+Wähle den Bot im Editor und speichere das Dashboard. Das Diagramm erkennt die Strategie automatisch. In der Ansicht kannst du Coin und Zeitintervall wechseln. Die Auswahl für Long und Short erscheint, wenn beide Seiten aktiv sind.
+
+Grüne B und rote S markieren ausgeführte Käufe und Verkäufe. Die Zähler beziehen sich auf den sichtbaren Ausschnitt. Einstiegsstufen und mögliche nächste Ordergrößen beziehen sich auf die aktuelle Position. ≈ kennzeichnet Schätzwerte. Historische Linien beruhen auf der aktuellen Konfiguration und den verfügbaren Daten. Sie können daher von früheren Orders abweichen.
+
 ### 📝 ORDERS
 
 Ein **Candlestick-Chart** mit eingeblendeten Order-Markierungen (Entries, Take-Profits, DCA-Orders) für die im Positions-Widget ausgewählte Position.

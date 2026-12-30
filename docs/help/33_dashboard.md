@@ -225,6 +225,12 @@ The Exchange user must resolve to exactly one local PB7 or PB8 instance. If the 
 
 Panic, Graceful Stop and Take Profit Only are Passivbot config/sync actions. They do not submit direct exchange orders. Use **Market close amount** when you explicitly want PBGui to send a direct reduce-only market order.
 
+### Strategy Chart
+
+Choose the bot in edit mode and save the dashboard. The chart detects the strategy. In the live view, select a coin and timeframe. The side selector appears when both long and short are enabled.
+
+Green B and red S markers show executions. The visible counts follow the chart window. Position steps and projected order sizes refer to the current position. Values marked ≈ are estimates. Historical levels use the current configuration and available history, so they can differ from past orders.
+
 ### 📝 ORDERS
 
 A **candlestick chart** with overlaid order markers (entries, take-profits, DCA orders) for the position selected in the linked Positions widget.

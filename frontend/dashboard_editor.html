@@ -10,7 +10,44 @@
 <title>Dashboard Editor</title>
 <script src="/app/plotly.min.js?v=1"></script>
 <script src="/app/vendor/lightweight-charts.standalone.production.js?v=1"></script>
+<script src="/app/dashboard_ema_anchor.js?v=19"></script>
 <style>
+.anchor-card { display:flex; flex-direction:column; flex:1; min-height:0; gap:6px; padding:8px; background:#0b1720; color:#dce6ed; font-size:13px; }
+.anchor-bar { display:flex; flex-wrap:wrap; align-items:center; gap:6px 12px; font-variant-numeric:tabular-nums; }
+.anchor-bar :is(select,input,button) { min-width:0; max-width:16ch; background:#172737; color:inherit; border:1px solid #33475a; border-radius:5px; padding:4px; font:inherit; }
+.anchor-bar select { max-width:24ch; }
+.anchor-bar button { cursor:pointer; }
+.anchor-bar .anchor-expand { margin-left:auto; font-size:19px; line-height:1; min-width:30px; }
+.anchor-card:fullscreen, .anchor-card.anchor-expanded { box-sizing:border-box; width:100vw; height:100vh; }
+.anchor-card.anchor-expanded { position:fixed; inset:0; z-index:99999; }
+.anchor-bar .do-tf-bar { display:flex; align-items:center; flex-wrap:wrap; gap:4px; }
+.anchor-bar .do-tf-btn { padding:2px 7px; font-size:12px; color:#a0b5c4; }
+.anchor-bar .do-tf-active { background:#1679b8; color:white; border-color:#2696da; }
+/* Keep the fullscreen canvas out of the dashboard cell's intrinsic size. */
+.anchor-plot { flex:1; min-height:100px; min-width:0; position:relative; contain:size; overflow:hidden; }
+.anchor-band-label { color:#b19aff; }
+.anchor-bar .anchor-band-label { cursor:help; }
+.anchor-band-label::before { content:""; display:inline-block; width:16px; height:8px; margin-right:5px;
+  background:#b19aff38; border-block:1px solid #b19aff; }
+.anchor-freshness { color:#a0b5c4; font-size:12px; white-space:nowrap; }
+.anchor-freshness[data-state="pending"] { color:#facc15; }
+.anchor-freshness[data-state="error"] { color:#ff8a70; }
+.anchor-stale .anchor-estimate { opacity:.65; }
+.anchor-exposure { width:56px; height:9px; margin-left:6px; vertical-align:middle; }
+.anchor-strategy { color:#c9baff; }
+.anchor-level { display:inline-flex; align-items:center; gap:5px; }
+.anchor-level::before { content:""; width:16px; border-top:2px solid currentColor; }
+.anchor-level.threshold::before { border-top-style:dashed; }
+.anchor-level.extreme::before { border-top-style:dotted; }
+.anchor-trade-key b { display:inline-grid; place-items:center; width:17px; height:17px; color:white; border-radius:50%; font:bold 11px Arial,sans-serif; }
+.anchor-buy { background:#00c800; }
+.anchor-sell { background:#dc0000; }
+.anchor-fills { position:absolute; z-index:4; top:6px; padding:6px 10px; border-radius:5px;
+  background:#101d2bf2; pointer-events:none; font-size:12px; font-variant-numeric:tabular-nums; }
+.anchor-note { color:#a0b5c4; font-size:12px; }
+.anchor-note a { color:inherit; text-decoration:none; }
+.anchor-note a:hover { text-decoration:underline; }
+
 :root {
     --fs-xs: 11px;
     --fs-sm: 13px;
@@ -497,7 +534,7 @@ body.view-mode .editor-cell.auto-height .cell-inline-preview { min-height: 0 !im
   var STANDALONE = %%STANDALONE%%;      /* 0 = embedded frame, 1 = standalone page */
 
   /* ── constants ── */
-  var TYPES   = ['NONE','PNL','ADG','P+L','INCOME','TOP','BALANCE','POSITIONS','ORDERS'];
+  var TYPES   = ['NONE','PNL','ADG','P+L','INCOME','TOP','BALANCE','POSITIONS','ORDERS','EMA_ANCHOR'];
   var PERIODS = ['TODAY','YESTERDAY','THIS_WEEK','LAST_WEEK','LAST_WEEK_NOW',
                  'THIS_MONTH','LAST_MONTH','LAST_MONTH_NOW',
                  'LAST_7_DAYS','LAST_30_DAYS','LAST_90_DAYS','LAST_180_DAYS','LAST_365_DAYS',
@@ -533,6 +570,7 @@ body.view-mode .editor-cell.auto-height .cell-inline-preview { min-height: 0 !im
     TOP:       { icon: '\ud83c\udfc6', color: '#fbd38d', label: 'Top' },
     BALANCE:   { icon: '\u2696\ufe0f', color: '#81e6d9', label: 'Balance' },
     POSITIONS: { icon: '\ud83d\udccb', color: '#bee3f8', label: 'Positions' },
+    EMA_ANCHOR: { icon: '∿', color: '#b2a1ff', label: 'Strategy Chart' },
     ORDERS:    { icon: '\ud83d\udcdd', color: '#c4b5fd', label: 'Orders' }
   };
 
@@ -593,7 +631,7 @@ body.view-mode .editor-cell.auto-height .cell-inline-preview { min-height: 0 !im
   }
 
   function scheduleSync() {
-    if (cancelling) return;
+    if (cancelling || saving) return;
     clearTimeout(syncTimer);
     syncTimer = setTimeout(doSync, 400);
   }
@@ -604,7 +642,7 @@ body.view-mode .editor-cell.auto-height .cell-inline-preview { min-height: 0 !im
     var payload = {};
     Object.keys(state).forEach(function (k) { payload[k] = state[k]; });
     syncInFlight = syncInFlight.then(function () {
-      if (cancelling) return;
+      if (cancelling || saving) return;
       return apiFetch('/dashboard/pending_full?name=' + encodeURIComponent(ORIG_NAME), {
       method: 'POST',
       body: JSON.stringify(payload)
@@ -631,7 +669,8 @@ body.view-mode .editor-cell.auto-height .cell-inline-preview { min-height: 0 !im
     apiFetch('/dashboards/' + encodeURIComponent(ORIG_NAME), {
       method: 'POST',
       body: JSON.stringify(payload)
-    }).then(function () {
+    }).then(function (response) {
+      if (!response.ok) return;
       try { window.parent.postMessage({ type: 'pbgui_view_saved' }, location.origin); } catch (_) {}
     }).catch(function () { /* stay dirty on error */ });
   }
@@ -974,7 +1013,13 @@ body.view-mode .editor-cell.auto-height .cell-inline-preview { min-height: 0 !im
     if (cell) {
       var ipDiv = cell.querySelector('.cell-inline-preview');
       if (ipDiv) {
-        if (type === 'BALANCE') {
+        if (ipDiv.disposeAnchor) ipDiv.disposeAnchor();
+        if (type === 'EMA_ANCHOR') {
+          ipDiv.disposeAnchor = window.buildAnchorChart(ipDiv, {
+            state, pos, apiFetch, el, makeSelect, persistCardControlChange, viewOnly: VIEW_ONLY,
+            onDelete: _makeDeleteCb(r, c), attachDrag: () => _attachViewDrag(ipDiv, r, c)
+          });
+        } else if (type === 'BALANCE') {
           buildBalanceInline(ipDiv, r, c);
         } else if (type === 'TOP') {
           buildTopInline(ipDiv, r, c);
@@ -2259,6 +2304,9 @@ body.view-mode .editor-cell.auto-height .cell-inline-preview { min-height: 0 !im
   }
 
   function buildGrid() {
+    gridEl.querySelectorAll('.cell-inline-preview').forEach(function (div) {
+      if (div.disposeAnchor) div.disposeAnchor();
+    });
     gridEl.innerHTML = '';
     var rows = state.rows || 1;
     var cols = state.cols || 1;
@@ -2734,7 +2782,8 @@ body.view-mode .editor-cell.auto-height .cell-inline-preview { min-height: 0 !im
           state = d.config;
           state.rows = Math.max(1, Math.min(10, parseInt(state.rows, 10)  || 1));
           state.cols = Math.max(1, Math.min(2, parseInt(state.cols, 10)  || 1));
-          if (!state.name) state.name = ORIG_NAME;
+          /* Copies and legacy drafts may still carry the template's name. */
+          if (ORIG_NAME) state.name = ORIG_NAME;
         } else {
           state = { name: ORIG_NAME, rows: 1, cols: 1 };
         }
@@ -2758,28 +2807,34 @@ body.view-mode .editor-cell.auto-height .cell-inline-preview { min-height: 0 !im
   init();
 
   /* ── Save / Cancel — callable from sidebar messages ── */
-  function doSave() {
+  var saving = false;
+  async function doSave() {
+    if (saving || cancelling) return;
     closeAllUsersDropdowns();
     var name = (state.name || '').trim();
     if (!name) { setStatus('Please enter a dashboard name.', 'error'); return; }
-    setStatus('saving\u2026', '');
-    var payload = {};
-    Object.keys(state).forEach(function (k) { payload[k] = state[k]; });
-    apiFetch('/dashboards/' + encodeURIComponent(name), {
-      method: 'POST',
-      body: JSON.stringify(payload)
-    }).then(function (r) {
-      if (r.ok) {
-        setStatus('saved', 'saved');
-        window.parent.postMessage({ type: 'pbgui_editor_saved', name: name }, location.origin);
-      } else {
-        setStatus('error', 'error');
-      }
-    }).catch(function () { setStatus('offline', 'error'); });
+    saving = true;
+    clearTimeout(syncTimer);
+    setStatus('saving…', '');
+    try {
+      await syncInFlight;
+      var response = await apiFetch('/dashboards/' + encodeURIComponent(name), {
+        method: 'POST',
+        body: JSON.stringify(state)
+      });
+      if (!response.ok) throw new Error('Save failed (' + response.status + ')');
+      var discarded = await apiFetch('/dashboard/pending_full?name=' + encodeURIComponent(ORIG_NAME), {method: 'DELETE'});
+      if (!discarded.ok) throw new Error('Saved, but could not clear draft. Please retry.');
+      setStatus('saved', 'saved');
+      window.parent.postMessage({ type: 'pbgui_editor_saved', name: name }, location.origin);
+    } catch (error) {
+      saving = false;
+      setStatus(error.message || 'Save failed', 'error');
+    }
   }
 
   async function doCancel() {
-    if (cancelling) return;
+    if (cancelling || saving) return;
     cancelling = true;
     clearTimeout(syncTimer);
     try {

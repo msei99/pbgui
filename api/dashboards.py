@@ -221,6 +221,8 @@ def dashboards_from_template(
         if not _valid_name(free_name):
             raise HTTPException(status_code=400, detail="Invalid dashboard name")
         config = json.loads(json.dumps(template_config))
+        if "name" in config:
+            config["name"] = free_name
         if target_user:
             for key in config:
                 if _USER_KEY_RE.match(key):
@@ -255,6 +257,9 @@ def dashboards_from_template(
             continue
 
         config = json.loads(json.dumps(template_config))  # deep copy
+
+        if "name" in config:
+            config["name"] = dash_name
 
         # Replace all user selections with this single user
         for key in list(config.keys()):
@@ -293,6 +298,8 @@ def get_dashboard(
         raise HTTPException(status_code=404, detail=f"Dashboard '{name}' not found")
     with f.open() as fh:
         config: dict[str, Any] = json.load(fh)
+    if "name" in config:
+        config["name"] = name
     return {"name": name, "config": config}
 
 
@@ -310,6 +317,8 @@ def save_dashboard(
     if not _valid_name(name):
         raise HTTPException(status_code=400, detail="Invalid dashboard name")
     _validate_grid_dimensions(payload)
+    if "name" in payload:
+        payload = {**payload, "name": name}
     f = _dashboard_file(name)
     # Atomic write: tmp → rename
     tmp = f.with_suffix(".tmp")

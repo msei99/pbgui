@@ -123,7 +123,7 @@ def test_pb9_per_exchange_approval_detail():
 def test_nav_lazy_loads_the_versioned_global_ai_drawer() -> None:
     """Every authenticated top-level page should receive one isolated drawer loader."""
     assert 'id="pbgui-ai-btn"' in NAV
-    assert "/app/js/ai_drawer.js?v=129" in NAV
+    assert "/app/js/ai_drawer.js?v=130" in NAV
     assert "/app/js/ai_usage.js?v=3" in NAV
     assert "/app/js/jev_transfer_preview.js?v=2" in NAV
     assert "jev_preview_id: jevPreviewId || null" in DRAWER
@@ -131,7 +131,7 @@ def test_nav_lazy_loads_the_versioned_global_ai_drawer() -> None:
     assert "/app/css/ai_drawer.css?v=31" in NAV
     assert "/app/js/pbgui_dialogs.js?v=12" in NAV
     loader = NAV.split("function loadAIDrawer", 1)[1].split("var pendingAIAction", 1)[0]
-    assert loader.index("pbgui_dialogs.js?v=12") < loader.index("ai_drawer.js?v=129")
+    assert loader.index("pbgui_dialogs.js?v=12") < loader.index("ai_drawer.js?v=130")
     assert "registerPageContext" in NAV
     assert "collectAIContext" in NAV
 
@@ -480,5 +480,24 @@ def test_pb9_drafts_open_independent_private_editors():
     dispatchUiActions('chat',[],false);
     assert.equal(root.querySelectorAll('button').length,0);
     """.replace('FUNCTIONS', functions)
+    completed = run_javascript(['-e', script], cwd=ROOT, text=True, capture_output=True, check=False)
+    assert completed.returncode == 0, completed.stderr or completed.stdout
+
+
+def test_strategy_chart_review_lists_targets_and_skips():
+    detail = DRAWER[DRAWER.index('  function proposalDetail('):DRAWER.index('  function proposalReviewText(')]
+    diff = DRAWER[DRAWER.index('  function buildProposalDiff('):DRAWER.index('  function buildReviewOverlay(')]
+    script = detail + diff + """
+    function el(tag, cls, text) {
+      return {text, children:[], appendChild(child) {this.children.push(child.text);}};
+    }
+    const preview = {action:'save_dashboard_layout',bulk_add_strategy_chart:true,changed_count:1,
+      changes:[{after:{name:'A',row:3,column:2,version:8,bot:'alice',side:'long',interval:'1m'}}],
+      skipped:[{name:'B',reason:'Multiple or ALL users'}]};
+    browserAssert.ok(proposalDetail(preview).includes('1 skipped'));
+    const text = buildProposalDiff(preview).children.join(' ');
+    for (const expected of ['A · Row 3, column 2', 'PB8 · alice', 'long · 1m', 'B · Multiple or ALL users'])
+      browserAssert.ok(text.includes(expected));
+    """
     completed = run_javascript(['-e', script], cwd=ROOT, text=True, capture_output=True, check=False)
     assert completed.returncode == 0, completed.stderr or completed.stdout

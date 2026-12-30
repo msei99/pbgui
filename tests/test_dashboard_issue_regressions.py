@@ -134,7 +134,7 @@ def test_template_creation_revalidates_persisted_grid(client, tmp_path, bulk, ro
     """Simple and bulk creation must not propagate invalid existing templates."""
     template_dir = tmp_path / "data" / "dashboards" / "templates"
     template_dir.mkdir(parents=True)
-    payload = {"rows": rows, "cols": 2, "dashboard_balance_users_1_1": ["old"]}
+    payload = {"name": "source", "rows": rows, "cols": 2, "dashboard_balance_users_1_1": ["old"]}
     (template_dir / "source.json").write_text(json.dumps(payload))
     request = {"template": "source"}
     request.update({"prefix": "copy", "users": ["alice"]} if bulk else {"name": "copy"})
@@ -144,6 +144,7 @@ def test_template_creation_revalidates_persisted_grid(client, tmp_path, bulk, ro
     assert saved.exists() == bool(rows)
     if rows:
         config = json.loads(saved.read_text())
+        assert config["name"] == saved.stem
         assert config["rows"] == rows
         assert config["dashboard_balance_users_1_1"] == (["alice"] if bulk else ["old"])
 
@@ -419,3 +420,13 @@ def test_orders_default_live_mode_falls_back_after_connection_failure(client, mo
     assert result["orders"] == [{"price": 110, "amount": 2, "side": "sell"}]
     assert result["orders_source"] == "db"
     assert result["current_price"] == 105
+
+
+def test_dashboard_copy_name_follows_file(client, tmp_path):
+    path = tmp_path / "data" / "dashboards" / "copy.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    legacy = {"name": "original", "rows": 1, "cols": 1, "dashboard_type_1_1": "EMA_ANCHOR"}
+    path.write_text(json.dumps(legacy))
+    assert client.get("/api/dashboards/copy").json()["config"]["name"] == "copy"
+    assert client.post("/api/dashboards/copy", json=legacy).status_code == 200
+    assert json.loads(path.read_text()) == {**legacy, "name": "copy"}

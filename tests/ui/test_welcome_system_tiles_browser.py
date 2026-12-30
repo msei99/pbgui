@@ -122,6 +122,29 @@ def test_guest_sees_no_tiles(welcome):
     assert control["runtime_calls"] == 0
 
 
+def test_welcome_logout_follows_session_and_returns_to_login(welcome):
+    """The shared door works when Welcome receives session data after the nav loads."""
+    page, control, errors = welcome
+    control["authenticated"] = False
+    page.goto("http://welcome.test/api/auth/main_page")
+    page.wait_for_function("document.getElementById('summary-auth').textContent === 'Guest'")
+    door = page.locator("#pbgui-logout-btn")
+    assert not door.is_visible()
+    page.evaluate("render({auth: {authenticated: true, password_required: false, auth_mode: 'disabled'}, setup: {}})")
+    assert not door.is_visible()
+    control["authenticated"] = True
+    page.evaluate("() => loadBootstrap()")
+    assert door.is_visible()
+    page.evaluate("render({auth: {authenticated: false, password_required: true}, setup: {}})")
+    assert not door.is_visible()
+    page.evaluate("() => loadBootstrap()")
+    with page.expect_request("http://welcome.test/api/auth/logout") as logout:
+        door.click()
+    assert logout.value.method == "POST"
+    page.wait_for_url("http://welcome.test/")
+    assert not errors
+
+
 def test_pb9_only_master_shows_unused_runtimes_as_optional(welcome):
     """Summary, sidebar, status and issues follow the current PB9 selection."""
     page, control, errors = welcome

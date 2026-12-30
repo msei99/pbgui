@@ -14,6 +14,7 @@ import threading
 import time as _time
 import urllib.request
 from copy import deepcopy
+from functools import lru_cache
 from datetime import datetime
 from pathlib import Path
 from typing import Any, List
@@ -3105,6 +3106,449 @@ def get_candles_data(
         _log(SERVICE, "Candle reconciliation failed", level="WARNING",
              meta={"exception_type": type(exc).__name__})
         raise HTTPException(status_code=502, detail="Candle data unavailable") from None
+
+
+# ---------------------------------------------------------------- /ema_anchor
+
+@router.get("/ema_anchor_instances")
+def ema_anchor_instances(session: SessionToken = Depends(require_auth)):
+    from backend.dashboard.ema_anchor import enabled_sides, instances, strategy_kind
+    users = set(_get_users().list())
+    return [{"version": v, "user": u, "sides": enabled_sides(cfg, v), "strategy": strategy_kind(cfg, v)}
+            for v, u, cfg in instances(Path(PBGDIR) / "data") if u in users]
+
+
+def _anchor_instance(user, version, side):
+    from backend.dashboard.ema_anchor import enabled_sides, instances
+
+    account = _get_users().find_user(user)
+    matches = [cfg for v, u, cfg in instances(Path(PBGDIR) / "data")
+               if v == version and u == user]
+    if not account or len(matches) != 1 or side not in enabled_sides(matches[0], version):
+        raise HTTPException(400, "Select a unique chart instance and side.")
+    return account, matches[0]
+
+
+@router.get("/ema_anchor_coins")
+def ema_anchor_coins(user: str, version: int, side: str, session: SessionToken = Depends(require_auth)):
+    account, config = _anchor_instance(user, version, side)
+    bot = config["bot"]
+    universe = config["live"] if version != 9 else {
+        **bot.get("global", {}).get("universe", {}),
+        **bot[side].get("universe", {}),
+    }
+
+    def coins(key):
+        values = universe.get(key, [])
+        if isinstance(values, dict):
+            values = values.get(side, [])
+        return values if isinstance(values, list) else []
+
+    def base(symbol):
+        for quote in ("USDT", "USDC"):
+            if symbol.endswith(quote):
+                return symbol[:-len(quote)]
+        return symbol
+
+    ignored = {base(_dashboard_symbol_from_ccxt(s)) for s in coins("ignored_coins")}
+    approved = {}
+    for raw in coins("approved_coins"):
+        symbol = _dashboard_symbol_from_ccxt(raw)
+        coin = base(symbol)
+        if coin and coin not in ignored:
+            approved[coin] = symbol
+
+    db = _get_db()
+    positions, orders, opposite = {}, {}, set()
+    for row in db.fetch_positions(account) or []:
+        symbol = _dashboard_symbol_from_ccxt(row[1])
+        if not symbol or not row[3]:
+            continue
+        if _db_position_side(row) == side:
+            positions[base(symbol)] = symbol
+        else:
+            opposite.add(symbol)
+    # DB orders only carry buy/sell. Avoid mistaking an opposite-side
+    # position's closing order for a new entry.
+    entry = "buy" if side == "long" else "sell"
+    for row in db.fetch_orders(account) or []:
+        symbol = _dashboard_symbol_from_ccxt(row[1])
+        coin = base(symbol)
+        if (coin and str(row[5]).lower() == entry and symbol not in opposite
+                and coin not in ignored and (not approved or coin in approved)):
+            orders[coin] = symbol
+
+    choices = {}
+    for source, symbols in (("Position", positions), ("Order", orders), ("Approved", approved)):
+        for coin, symbol in symbols.items():
+            choices.setdefault(coin, {"coin": coin, "symbol": symbol, "source": source})
+    return list(choices.values())
+
+
+# Retain only closed minutes, independently of the Orders chart's live candle.
+_anchor_history = {}
+_anchor_lock = threading.Lock()
+
+
+@lru_cache(maxsize=8)
+def _anchor_local_markets(path, mtime_ns):
+    """Cache only chart fields. Some CCXT market files are tens of MB."""
+    fields = ("symbol", "base", "precision", "contractSize", "limits", "swap")
+    with path.open(encoding="utf-8") as file:
+        markets = json.load(file)
+    return {name: {k: market[k] for k in fields if k in market}
+            for name, market in markets.items() if market.get("swap")}
+
+
+def _anchor_seed(exchange_id, symbol, directory, end):
+    from backend.dashboard.ema_anchor import local_tail
+
+    with _anchor_lock:
+        cached = _anchor_history.get((exchange_id, symbol), [])
+    rows = [row for row in cached if end - 5000 * 60000 <= row[0] < end]
+    if directory and (not rows or rows[-1][0] < end - 60000):
+        tail = local_tail(directory, end)
+        if tail and (not rows or tail[-1][0] > rows[-1][0]):
+            return tail
+    return rows
+
+
+def _anchor_candles(exchange, symbol, directory=None):
+    end = int(_time.time() // 60) * 60000
+    start = end - 5000 * 60000
+    key = (exchange.id, symbol)
+    rows = _anchor_seed(exchange.id, symbol, directory, end)
+    # Some venues cap a page below 500. Start with a recent page in that
+    # case and bound the history to ten pages to keep the chart current.
+    since = rows[-1][0] + 60000 if rows else start
+    for page in range(12):
+        if since >= end:
+            break
+        batch = exchange.fetch_ohlcv(symbol, "futures", timeframe="1m", since=since,
+                                     limit=min(500, (end - since) // 60000))
+        fresh = [list(row[:5]) for row in batch or [] if since <= row[0] < end]
+        if not fresh:
+            break
+        if page == 0 and len(fresh) < 500 and end - since > 12 * len(fresh) * 60000:
+            # A stale seed cannot bridge this gap within the request budget.
+            # Restart near the present without stitching across the missing interval.
+            rows = []
+            since = end - 10 * len(fresh) * 60000
+            continue
+        rows.extend(fresh)
+        since = rows[-1][0] + 60000
+    if not rows or rows[-1][0] < end - 120000:
+        raise HTTPException(503, "Recent 1m candles unavailable.")
+    if any(b[0] - a[0] != 60000 for a, b in zip(rows, rows[1:])):
+        raise HTTPException(503, "Gap in 1m candle history.")
+    with _anchor_lock:
+        if len(_anchor_history) >= 32 and key not in _anchor_history:
+            _anchor_history.pop(next(iter(_anchor_history)))
+        _anchor_history[key] = rows
+    return rows
+
+
+def _anchor_inventory(exchange, account, market, config, version, side):
+    from backend.dashboard.anchor_inventory import budget, fill_events
+
+    limit, override = budget(config, version, side)
+    db = _get_db()
+    symbol = market["symbol"]
+    hyper = exchange.id == "hyperliquid"
+    params = {"user": account.wallet_address} if hyper else {}
+    cap = {"bybit": 100, "binance": 1000, "hyperliquid": 2000}.get(exchange.id, 100)
+
+    def read_positions():
+        if hyper:
+            state = _hyperliquid_user_state(account)
+            return _hyperliquid_live_positions_for_user(account, db, detailed=False, state=state), state
+        return _live_positions_for_user(account, db, detailed=False), None
+
+    def signature(rows):
+        # Mark prices vary continuously. Only actual inventory changes matter.
+        return sorted((r["symbol"], r["side"], r["size"], r.get("entry")) for r in rows if r["size"])
+
+    rows, state = read_positions()
+    for _ in range(2):
+        now = int(_time.time() * 1000)
+        since = now - 6 * 86400000
+        window_start = since if exchange.id == "bybit" else None
+        balance = override or (_hyperliquid_live_balance_for_user(account, state=state)[0]
+                               if hyper else float(exchange.fetch_balance("swap")))
+        trades = exchange.instance.fetch_my_trades(symbol, window_start, cap, params)
+        if not isinstance(trades, list):
+            raise ValueError("Trade history unavailable")
+        previous = signature(rows)
+        rows, state = read_positions()
+        if previous == signature(rows):
+            break
+    else:
+        raise ValueError("Position changed during trade refresh")
+
+    positions = {"long": 0., "short": 0.}
+    entry = None
+    for row in rows:
+        if row["symbol"] == _dashboard_symbol_from_ccxt(symbol):
+            positions[row["side"]] += abs(row["size"])
+            if row["side"] == side:
+                entry = row.get("entry")
+
+    # A capped newest-first response can split a millisecond. Discard that
+    # whole timestamp and fetch it as part of the preceding complete window.
+    if len(trades) >= cap:
+        boundary = min(int(t["timestamp"]) for t in trades)
+        trades = [t for t in trades if int(t["timestamp"]) > boundary]
+        since = boundary + 1
+    elif window_start is not None and len(trades) < cap:
+        since = window_start
+    elif trades:
+        earliest = min(int(t["timestamp"]) for t in trades)
+        since = earliest if exchange.id == "binance" else max(since, earliest)
+    else:
+        # No time range was guaranteed by the venue. Use just the last point.
+        since = now // 60000 * 60000 - 1
+    size, events = fill_events(trades, market, side, positions)
+    samples = []
+    if not override:
+        if not math.isfinite(balance) or balance <= 0:
+            raise ValueError("Wallet balance unavailable")
+        samples.append((now, balance))
+    leg = [row for row in rows if row["side"] == side and row["size"]]
+    side_cost = (sum(abs(row["size"]) * row["entry"] for row in leg)
+                 if all(row.get("entry", 0) and row["entry"] > 0 for row in leg) else None)
+    return dict(size=size, entry=entry, events=events, since=since, limit=limit, override=override,
+                samples=samples, side_cost=side_cost)
+
+
+def _anchor_with_balances(inventory, user):
+    """Match wallet snapshots to the final fill window, including cached prefixes."""
+    if inventory.get("override") or not inventory.get("samples"):
+        return inventory
+    now, balance = inventory["samples"][-1]
+    with _get_db()._connect() as conn:
+        samples = conn.execute(
+            "SELECT timestamp, balance FROM balance_snapshots WHERE user=? AND balance>0 "
+            "AND timestamp BETWEEN COALESCE((SELECT MAX(timestamp) FROM balance_snapshots "
+            "WHERE user=? AND timestamp<=? AND balance>0), ?) AND ? ORDER BY timestamp",
+            (user, user, inventory["since"], inventory["since"], now),
+        ).fetchall()
+    return {**inventory, "samples": [(t, amount) for t, amount in samples] + [(now, balance)]}
+
+
+# Retain a small, account-specific trade snapshot across scroll requests.
+# Historical queries can then rewind from the same position without polling it again.
+_anchor_snapshots = {}
+
+
+def _anchor_page_inventory(exchange, account, market, config, version, side, before, minutes):
+    from backend.dashboard.anchor_inventory import fill_events
+
+    from backend.dashboard.ema_anchor import strategy_kind
+    key = (id(exchange), account.name, market["symbol"], side, version,
+           strategy_kind(config, version) if config else None)
+    with _anchor_lock:
+        snapshot = _anchor_snapshots.get(key)
+    if not before or not snapshot or _time.time() - snapshot[0] > 180:
+        inventory = _anchor_inventory(exchange, account, market, config, version, side)
+        if snapshot and exchange.id in ("binance", "bybit"):
+            previous_time, previous = snapshot
+            boundary = inventory["since"]
+            if previous["since"] < boundary <= previous_time * 1000:
+                prefix = [row for row in previous["events"] if row[0] < boundary]
+                if len(prefix) + len(inventory["events"]) <= 12000:
+                    inventory["events"] = prefix + inventory["events"]
+                    inventory["since"] = previous["since"]
+        snapshot = (_time.time(), inventory)
+        with _anchor_lock:
+            if len(_anchor_snapshots) >= 32 and key not in _anchor_snapshots:
+                _anchor_snapshots.pop(next(iter(_anchor_snapshots)))
+            _anchor_snapshots[key] = snapshot
+    created, inventory = snapshot
+    if exchange.id not in ("binance", "bybit"):
+        return _anchor_with_balances(inventory, account.name)
+    # Exchanges return only recent trades by default. Walk backwards in bounded
+    # windows without using a partial page as proof of inventory coverage.
+    end = before or int(created * 1000)
+    start = end - min(1500 * minutes, 365 * 1440) * 60000
+    cap = 100 if exchange.id == "bybit" else 1000
+    # Keep a bounded request budget. Halve dense windows from their newest
+    # end, then reuse the successful span instead of retrying six days each time.
+    max_span = 6 * 86400000
+    span = max_span
+    cursor = None
+    pending = {}
+    for _ in range(16):
+        until = inventory["since"]
+        if until <= start:
+            break
+        since = until - span
+        try:
+            query = {"endTime": until - 1}
+            if cursor:
+                query["cursor"] = cursor
+            trades = exchange.instance.fetch_my_trades(market["symbol"], since, cap, query)
+            if not isinstance(trades, list) or any(
+                    not since <= int(t["timestamp"]) < until for t in trades):
+                raise ValueError("Unverified trade window")
+            # Bybit can return more than a page within one millisecond.
+            # Follow its cursor for that timestamp and commit only a complete set.
+            if exchange.id == "bybit" and (cursor or len(trades) >= cap):
+                next_cursor = next((t["info"]["nextPageCursor"] for t in trades
+                                    if (t.get("info") or {}).get("nextPageCursor")), None)
+                if span == 1 and (cursor or next_cursor):
+                    for t in trades:
+                        trade_id = t.get("id") or (t.get("info") or {}).get("execId")
+                        if not trade_id:
+                            raise ValueError("Missing Bybit execution ID")
+                        pending[trade_id] = t
+                    if next_cursor:
+                        if next_cursor == cursor:
+                            break
+                        cursor = next_cursor
+                        continue
+                    trades = list(pending.values())
+                    pending.clear()
+                    cursor = None
+                elif len(trades) >= cap:
+                    # Bybit returns newest executions first. Re-query the
+                    # complete suffix, keeping the oldest millisecond separate.
+                    if span == 1:
+                        break
+                    span = max(1, min(span // 2, until - 1 - min(int(t["timestamp"]) for t in trades)))
+                    continue
+            elif len(trades) >= cap:
+                if span == 1:
+                    break
+                span = max(1, span // 2)
+                continue
+            _, older = fill_events(trades, market, side, {"long": 0., "short": 0.})
+        except Exception as exc:
+            _log(SERVICE, "Strategy Chart earlier trades unavailable", level="WARNING",
+                 meta={"exception_type": type(exc).__name__})
+            break
+        events = inventory["events"]
+        if len(older) + len(events) > 12000:
+            break
+        inventory = {**inventory, "events": older + events, "since": since}
+        if span == 1:
+            span = max_span
+        elif len(trades) < cap // 3:
+            span = min(max_span, span * 2)
+        with _anchor_lock:
+            if _anchor_snapshots.get(key) is snapshot:
+                snapshot = (created, inventory)
+                _anchor_snapshots[key] = snapshot
+    inventory = _anchor_with_balances(inventory, account.name)
+    if inventory["since"] > start:
+        return {**inventory, "history_warning": "Partial trade history · Earlier fills unavailable"}
+    return inventory
+
+
+@router.get("/ema_anchor")
+def ema_anchor(user: str, version: int, symbol: str, side: str = "long", timeframe: str = "1m",
+               before: int | None = None, session: SessionToken = Depends(require_auth), local_only: bool = False):
+    import subprocess
+    from backend.core.pbgui_purefunc import load_ini
+    from backend.dashboard import ema_anchor as anchor
+    from backend.dashboard.anchor_inventory import execution_markers
+    from backend.market.market_data import get_exchange_raw_root_dir
+
+    if timeframe not in anchor.TIMEFRAMES:
+        raise HTTPException(400, "Unsupported chart timeframe.")
+
+    if before is not None and not (0 < before <= int(_time.time()) and before % 60 == 0):
+        raise HTTPException(400, "Invalid history cursor.")
+    before_ms = before * 1000 if before is not None else None
+    account, config = _anchor_instance(user, version, side)
+    python = load_ini("main", f"pb{version}venv")
+    if not python or not Path(python).is_file():
+        raise HTTPException(503, f"Configure the PB{version} Python runtime.")
+    try:
+        exchange = None if local_only else _get_exchange(account)
+        exchange_id = account.exchange.lower() if local_only else exchange.id
+        name = symbol.strip().upper()
+        if "/" not in name and not name.endswith(("USDT", "USDC")):
+            name += "USDC" if exchange_id == "hyperliquid" else "USDT"
+        if local_only:
+            path = Path(PBGDIR) / "data" / "coindata" / exchange_id / "ccxt_markets.json"
+            market = _anchor_local_markets(path, path.stat().st_mtime_ns).get(_symbol_to_ccxt(name))
+            if not market:
+                return {"points": []}
+        else:
+            exchange.instance.load_markets()
+            market = exchange.instance.market(_symbol_to_ccxt(name))
+        if not market.get("swap"):
+            raise HTTPException(400, "Select a perpetual contract.")
+        step = float(market["precision"]["price"])
+        strategy = anchor.strategy_kind(config, version)
+        params = anchor.parameters(config, version, side, market["base"], market)
+        directory = get_exchange_raw_root_dir(exchange_id) / "1m" / market["symbol"].replace("/", "_")
+        if before_ms:
+            with _anchor_lock:
+                candles = _anchor_history.get((exchange_id, market["symbol"]), [])
+        elif local_only:
+            candles = _anchor_seed(exchange_id, market["symbol"], directory, int(_time.time() // 60) * 60000)
+            if not candles:
+                return {"points": []}
+        else:
+            candles = _anchor_candles(exchange, market["symbol"], directory)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        _log(SERVICE, "Strategy Chart inputs unavailable", level="WARNING", meta={"exception_type": type(exc).__name__})
+        raise HTTPException(400, "Check the symbol and strategy settings. Coin overrides are unsupported.") from exc
+    inventory = None
+    if not local_only:
+        try:
+            inventory = _anchor_page_inventory(exchange, account, market, config, version, side,
+                                               before_ms, anchor.TIMEFRAMES[timeframe])
+        except Exception as exc:
+            _log(SERVICE, "Strategy Chart inventory unavailable", level="WARNING",
+                 meta={"exception_type": type(exc).__name__})
+    try:
+        payload = dict(version=version, strategy=strategy, params=params, side=side, step=step, candles=candles,
+                       directory=str(directory), timeframe=timeframe, inventory=inventory, before=before_ms)
+        result = subprocess.run([python, "-I", anchor.__file__], input=json.dumps(payload),
+                                capture_output=True, text=True, check=True, timeout=15)
+        data = json.loads(result.stdout)
+        if not data["points"]:
+            return {"points": [], "fills": [], "has_more": False, "symbol": market["symbol"]}
+        if local_only:
+            data.pop("targets", None)
+            return {**data, "symbol": market["symbol"], "fills": [], "local_only": True, "has_more": False}
+        width = anchor.TIMEFRAMES[timeframe] * 60000
+        origin = data["points"][0]["time"] * 1000
+        fills = execution_markers(inventory, side, max(origin, data["first_minute"] * 1000),
+                                  (data["last_minute"] + 60) * 1000, width, origin)
+        targets = data.pop("targets", {})
+        for fill in fills:
+            prices = targets.get(str(fill["timestamp"] // 60000))
+            if prices:
+                index = 0 if fill["side"] == "buy" else 1
+                fill["neutral_target"] = prices[index]
+                if len(prices) == 4:
+                    fill["inventory_target"] = prices[index + 2]
+        if inventory is None:
+            data["history_warning"] = "Trade history unavailable"
+        elif inventory.get("history_warning"):
+            data["history_warning"] = inventory["history_warning"]
+        projection = data.pop("projection", None)
+        if strategy != "ema_anchor" and inventory and not before_ms:
+            from backend.dashboard.anchor_inventory import cycle_summary
+            direction = 1 if side == "long" else -1
+            entries, opened = cycle_summary(inventory, direction)
+            data["preview"] = dict(entries=entries, opened=opened, unit=market["base"],
+                                   size=max(0., direction * inventory["size"]), **(projection or {}))
+        if strategy == "ema_anchor" and inventory and not before_ms:
+            from backend.dashboard.anchor_inventory import anchor_preview
+            try:
+                data["preview"] = anchor_preview(inventory, config, version, side, market, data["points"][-1])
+            except (KeyError, TypeError, ValueError, ArithmeticError) as exc:
+                _log(SERVICE, "EMA Anchor sizing unavailable", level="WARNING",
+                     meta={"exception_type": type(exc).__name__})
+        return {**data, "symbol": market["symbol"], "fills": fills}
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        raise HTTPException(503, f"Check the PB{version} Rust module and strategy parameters.") from exc
 
 
 # ---------------------------------------------------------------- /orders_data

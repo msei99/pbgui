@@ -1,5 +1,7 @@
 # Welcome & Login
 
+After signing in with a password, select the **Logout** door next to **About** at the top right of Welcome. This ends the current browser session and returns you to the login page. The button is hidden for guests and in No-Login mode.
+
 The **Welcome** page is the standalone entry point for PBGui. It gives you the first login, basic setup, and the minimum runtime checks before you move into the rest of the application.
 
 ## What the page is for

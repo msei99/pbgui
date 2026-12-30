@@ -1049,13 +1049,19 @@
         };
 
         function syncNavConfig() {
+            var auth = (state.bootstrap && state.bootstrap.auth) || {};
+            var canLogout = auth.authenticated === true && auth.password_required !== false;
             window.PBGUI_NAV_CONFIG = {
                 subtitle: "WELCOME",
                 current: "/",
+                authenticated: canLogout,
                 apiBase: API_BASE,
                 version: PBGUI_VERSION,
                 serial: PBGUI_SERIAL
             };
+            // Bootstrap may finish after the shared navigation has already been built.
+            var logout = document.getElementById("pbgui-logout-btn");
+            if (logout) logout.style.display = canLogout ? "inline-flex" : "none";
         }
 
         function initWelcomeHelp() {

@@ -707,12 +707,14 @@ async function ppl() {
                     return {ok: true, json: async () => ({sum_period: query.get('sum_period'),
                         bars: labels[query.get('sum_period')].map(period => ({period, profits: 10 + revision, losses: -2}))})};
                 }
+                if (url === '/api/dashboard/pending_full?name=portfolio' && options.method === 'DELETE') return {ok:true};
                 assert.equal(url, '/api/dashboards/portfolio');
                 saved = JSON.parse(options.body);
                 return {ok: true};
             };
             const ctx = vm.createContext({window, document, Plotly, location, encodeURIComponent,
                 state: JSON.parse(JSON.stringify(saved)), _buildGen: {}, API_BASE: '/api',
+                saving: false, cancelling: false, syncTimer: null, syncInFlight: Promise.resolve(),
                 VIEW_ONLY: viewOnly, ORIG_NAME: 'portfolio', PERIODS_TOP: ['CUSTOM'],
                 setTimeout() {}, clearTimeout() {}, setInterval() {}, clearInterval() {},
                 fetch, apiFetch: (url, opts) => fetch('/api' + url, opts),
@@ -916,7 +918,7 @@ async function messages() {
             replies.push(message.type);
         };
         const editor = vm.createContext({window, location, state: {name: 'saved'}, ORIG_NAME: 'old',
-            VIEW_ONLY: true, cancelling: false, syncInFlight: Promise.resolve(), syncTimer: null, clearTimeout, closeAllUsersDropdowns() {}, setStatus() {},
+            VIEW_ONLY: true, saving: false, cancelling: false, syncInFlight: Promise.resolve(), syncTimer: null, clearTimeout, closeAllUsersDropdowns() {}, setStatus() {},
             apiFetch(url, opts) { saves.push({url, opts}); return Promise.resolve({ok: true}); }
         });
         for (const name of ['doSave', 'doCancel', 'saveViewLayout', 'markViewDirty']) {
@@ -936,12 +938,15 @@ async function messages() {
         assert.equal(saves.length, 0, 'untrusted messages cannot save');
         assert.equal(replies.length, 0, 'untrusted messages cannot cancel');
         for (const type of ['pbgui_trigger_save', 'pbgui_trigger_cancel', 'pbgui_trigger_view_save']) {
+            // Successful save and cancel each end the editor session.
+            editor.saving = editor.cancelling = false;
             window.dispatch('message', {data: {type}, origin: location.origin, source: window.parent});
+            await tick();
         }
         editor.markViewDirty();
         await tick();
-        assert.deepEqual(saves.map(s => s.url), ['/dashboards/saved', '/dashboards/old', '/dashboard/pending_full?name=old']);
-        assert.deepEqual(saves.map(s => s.opts.method), ['POST', 'POST', 'DELETE']);
+        assert.deepEqual(saves.map(s => s.url), ['/dashboards/saved', '/dashboard/pending_full?name=old', '/dashboard/pending_full?name=old', '/dashboards/old']);
+        assert.deepEqual(saves.map(s => s.opts.method), ['POST', 'DELETE', 'DELETE', 'POST']);
         assert.deepEqual(replies.sort(), ['pbgui_editor_cancelled', 'pbgui_editor_saved', 'pbgui_view_dirty', 'pbgui_view_saved']);
     }
 

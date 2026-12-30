@@ -1,5 +1,7 @@
 # Welcome & Login
 
+Nach der Anmeldung mit Passwort findest du auf der Welcome-Seite oben rechts neben **About** das Türsymbol **Logout**. Ein Klick beendet die aktuelle Browsersitzung und öffnet die Anmeldeseite. Für Gäste und im No-Login-Modus ist der Knopf ausgeblendet.
+
 Die **Welcome**-Seite ist der Standalone-Einstieg in PBGui. Hier erledigst du den ersten Login, die Grundkonfiguration und die wichtigsten Laufzeitprüfungen, bevor du in die restliche Anwendung wechselst.
 
 ## Wofür die Seite da ist

@@ -2955,6 +2955,9 @@ class AICapabilityService:
                     raw_last_n = config.get(f"dashboard_income_last_{suffix}")
                     cell["last_n"] = int(raw_last_n) if raw_last_n not in (None, "") else 0
                     cell["minimum_income"] = float(config.get(f"dashboard_income_filter_{suffix}") or 0)
+                if widget == "EMA_ANCHOR":
+                    from backend.ai import ai_dashboard_charts
+                    cell.update(ai_dashboard_charts.read(config, suffix))
                 if widget == "ORDERS":
                     link = str(config.get(f"dashboard_orders_{suffix}") or "")
                     match = re.fullmatch(r"view_orders_(\d+)_(\d+)", link)
@@ -2973,7 +2976,9 @@ class AICapabilityService:
         name = self._name(args.get("name"))
         config = dashboards.get_dashboard(name, session=object()).get("config") or {}
         result = self._dashboard_layout_projection(name, config)
-        result["widget_types"] = ["NONE", "BALANCE", "PNL", "ADG", "P+L", "INCOME", "TOP", "POSITIONS", "ORDERS"]
+        from backend.ai import ai_dashboard_charts
+        result["strategy_instances"] = ai_dashboard_charts.instances()
+        result["widget_types"] = ["NONE", "BALANCE", "PNL", "ADG", "P+L", "INCOME", "TOP", "POSITIONS", "ORDERS", "EMA_ANCHOR"]
         result["periods"] = ["TODAY", "YESTERDAY", "THIS_WEEK", "LAST_WEEK", "THIS_MONTH", "LAST_MONTH", "LAST_7_DAYS", "LAST_30_DAYS", "LAST_90_DAYS", "LAST_180_DAYS", "LAST_365_DAYS", "THIS_YEAR", "LAST_YEAR", "ALL_TIME"]
         result["available_users"] = dashboards.list_users(session=object()).get("users", [])[:500]
         return result
@@ -3002,7 +3007,7 @@ class AICapabilityService:
         cells = args.get("cells") or []
         if not isinstance(cells, list) or len(cells) > 20:
             raise AICapabilityError("Invalid dashboard cell updates")
-        allowed_types = {"NONE", "BALANCE", "PNL", "ADG", "P+L", "INCOME", "TOP", "POSITIONS", "ORDERS"}
+        allowed_types = {"NONE", "BALANCE", "PNL", "ADG", "P+L", "INCOME", "TOP", "POSITIONS", "ORDERS", "EMA_ANCHOR"}
         allowed_periods = {"TODAY", "YESTERDAY", "THIS_WEEK", "LAST_WEEK", "LAST_WEEK_NOW", "THIS_MONTH", "LAST_MONTH", "LAST_MONTH_NOW", "LAST_7_DAYS", "LAST_30_DAYS", "LAST_90_DAYS", "LAST_180_DAYS", "LAST_365_DAYS", "THIS_QUARTER", "LAST_QUARTER", "LAST_QUARTER_NOW", "THIS_YEAR", "LAST_YEAR", "LAST_YEAR_NOW", "ALL_TIME"}
         available_users = set(dashboards.list_users(session=object()).get("users", []))
         prefixes = {"BALANCE": "balance", "POSITIONS": "positions", "PNL": "pnl", "ADG": "adg", "P+L": "ppl", "INCOME": "income", "TOP": "top_symbols"}
@@ -3051,7 +3056,12 @@ class AICapabilityService:
             if widget == "INCOME":
                 prepared.setdefault(f"dashboard_income_last_{suffix}", 0)
                 prepared.setdefault(f"dashboard_income_filter_{suffix}", 0)
-            if "users" in cell:
+            if widget == "EMA_ANCHOR":
+                from backend.ai import ai_dashboard_charts
+                ai_dashboard_charts.write(prepared, suffix, cell, ai_dashboard_charts.instances())
+            elif any(k in cell for k in ("bot", "version", "side", "interval", "coin", "fit")):
+                raise AICapabilityError("Strategy Chart fields require EMA_ANCHOR")
+            elif "users" in cell:
                 users = cell.get("users")
                 if not isinstance(users, list) or not users or len(users) > 100:
                     raise AICapabilityError("Dashboard widget users are invalid")
@@ -3066,7 +3076,7 @@ class AICapabilityService:
                 if widget not in {"PNL", "ADG", "P+L", "INCOME", "TOP"} or period not in allowed_periods:
                     raise AICapabilityError("Dashboard widget period is invalid")
                 prepared[f"dashboard_{prefix}_period_{suffix}"] = period
-            if "mode" in cell:
+            if "mode" in cell and widget != "EMA_ANCHOR":
                 mode = str(cell.get("mode") or "").lower()
                 if widget not in {"PNL", "ADG"} or mode not in {"bar", "line"}:
                     raise AICapabilityError("Dashboard widget mode is invalid")
@@ -3131,6 +3141,9 @@ class AICapabilityService:
         self, owner: str, conversation_id: str, args: dict[str, Any]
     ) -> dict[str, Any]:
         """Propose creating or editing a dashboard through semantic cell operations."""
+        if args.get("bulk_add_strategy_chart") or "dashboard_names" in args:
+            from backend.ai import ai_dashboard_charts
+            return await ai_dashboard_charts.propose(self, owner, conversation_id, args)
         name, current, prepared, expected_digest = self._prepare_dashboard_layout(args)
         before_layout = self._dashboard_layout_projection(name, current or {})
         after_layout = self._dashboard_layout_projection(name, prepared)
@@ -5016,6 +5029,9 @@ class AICapabilityService:
         from api import dashboards
 
         payload = proposal.config or {}
+        if "chart_targets" in payload:
+            from backend.ai import ai_dashboard_charts
+            return ai_dashboard_charts.execute(cls, proposal)
         prepared = payload.get("dashboard") if isinstance(payload.get("dashboard"), dict) else None
         if prepared is None:
             raise AICapabilityError("Dashboard proposal is invalid")
@@ -5724,6 +5740,7 @@ class AICapabilityService:
 
     def _tool_specs(self) -> list[dict[str, Any]]:
         """Return the dynamic model-visible capability catalog."""
+        from backend.ai import ai_dashboard_charts
         from backend.ai.ai_jev import research_jev_question_schema
         from backend.ai.ai_loop_tools import tool_specs as loop_tool_specs
         from backend.ai.ai_vps_deploy import TOOL as deploy_tool
@@ -6371,10 +6388,12 @@ class AICapabilityService:
             },
             {
                 "name": "propose_dashboard_layout",
-                "description": "Propose creating or editing a dashboard with semantic cell operations. Supports layout, widget placement, users, periods, chart modes, widget options, heights, and Orders-to-Positions links. Never writes without approval.",
+                "description": "Propose creating or editing a dashboard with semantic cell operations. Supports layout, widget placement, users, periods, chart modes, widget options, heights, and Orders-to-Positions links. For single edits supply name, create and cells. Strategy Chart (EMA_ANCHOR) uses bot and integer version from get_dashboard_layout.strategy_instances. For one review across all single-bot dashboards pass only bulk_add_strategy_chart=true, optionally dashboard_names to restrict the scope. Never writes without approval.",
                 "schema": self._object_schema(
                     {
                         "name": {"type": "string", "maxLength": 128},
+                        "bulk_add_strategy_chart": {"type": "boolean"},
+                        "dashboard_names": {"type": "array", "minItems": 1, "items": {"type": "string"}},
                         "create": {"type": "boolean"},
                         "rows": {"type": "integer", "minimum": 1, "maximum": 10},
                         "columns": {"type": "integer", "minimum": 1, "maximum": 2},
@@ -6386,10 +6405,16 @@ class AICapabilityService:
                                 "properties": {
                                     "row": {"type": "integer", "minimum": 1, "maximum": 10},
                                     "column": {"type": "integer", "minimum": 1, "maximum": 2},
-                                    "type": {"type": "string", "enum": ["NONE", "BALANCE", "PNL", "ADG", "P+L", "INCOME", "TOP", "POSITIONS", "ORDERS"]},
+                                    "type": {"type": "string", "enum": ["NONE", "BALANCE", "PNL", "ADG", "P+L", "INCOME", "TOP", "POSITIONS", "ORDERS", "EMA_ANCHOR"]},
+                                    "bot": {"type": "string", "maxLength": 128},
+                                    "version": {"type": "integer", "enum": [7, 8, 9]},
+                                    "side": {"type": "string", "enum": ["long", "short"]},
+                                    "interval": {"type": "string", "enum": ai_dashboard_charts.INTERVALS},
+                                    "coin": {"type": "string", "maxLength": 64},
+                                    "fit": {"type": "string", "enum": ai_dashboard_charts.FITS},
                                     "users": {"type": "array", "minItems": 1, "maxItems": 100, "items": {"type": "string", "maxLength": 128}},
                                     "period": {"type": "string", "maxLength": 32},
-                                    "mode": {"type": "string", "enum": ["bar", "line"]},
+                                    "mode": {"type": "string", "enum": ["bar", "line", *ai_dashboard_charts.MODES]},
                                     "sum_period": {"type": "string", "enum": ["DAY", "WEEK", "MONTH", "YEAR", "ALL_TIME"]},
                                     "top_n": {"type": "integer", "minimum": 1, "maximum": 100},
                                     "last_n": {
@@ -6408,7 +6433,7 @@ class AICapabilityService:
                             },
                         },
                     },
-                    ["name", "create", "cells"],
+                    [],
                 ),
                 "effect": "write",
             },
