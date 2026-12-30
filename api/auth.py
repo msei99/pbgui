@@ -467,7 +467,14 @@ def _bootstrap_payload(session: SessionToken | None = None) -> dict:
     auth_state = _password_state()
     setup = pb7_runtime_status()
     pb8_setup = pb8_runtime_status()
-    pb8_setup["required"] = bool(setup.get("master"))
+    # The installer can provision a master with PB9 alone. Check only slot
+    # selection here, never inspect or return PB9 artifacts before login.
+    master = bool(setup.get("master"))
+    pb9_master = master and any(load_ini("main", key).strip() for key in ("pb9dir", "pb9venv"))
+    setup["pb7_required"] = not pb9_master or bool(setup.get("pb7dir") or setup.get("pb7venv"))
+    pb8_setup["required"] = master and (
+        not pb9_master or bool(pb8_setup.get("configured") or pb8_setup.get("installation_incomplete"))
+    )
     setup["pb8"] = pb8_setup
     return {
         "version": PBGUI_VERSION,

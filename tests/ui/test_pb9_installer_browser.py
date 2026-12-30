@@ -117,9 +117,10 @@ def test_pb9_installer_mode_uses_separate_status_and_payload(tmp_path, monkeypat
 
 
 @pytest.mark.parametrize('mode', ['local', 'remote'])
-@pytest.mark.parametrize('profile', ['pb9', 'pb8_pb9', 'pb7_pb8_pb9'])
+@pytest.mark.parametrize('profile', [None, 'pb9', 'pb7_pb8', 'pb8_pb9', 'pb7_pb8_pb9'])
 def test_fresh_master_runtime_selection_survives_reload_and_submits(tmp_path, monkeypatch, mode, profile):
-    """Real installer controls preview and submit PB9 profiles without starting a job."""
+    """Preview and submit the PB9 default or a remembered choice without starting a job."""
+    expected = profile or 'pb9'
     status = {'installed': False}
     monkeypatch.setattr(web, 'local_prerequisite_status', lambda: {'missing': []})
     monkeypatch.setattr(web, 'inspect_local_master_install', lambda _: dict(status))
@@ -155,14 +156,16 @@ def test_fresh_master_runtime_selection_survives_reload_and_submits(tmp_path, mo
             page.goto('http://installer.test/')
             assert page.locator('#install-mode').input_value() == 'local'
             page.locator('#install-mode').select_option(mode)
-            page.locator('#runtime-profile').select_option(profile)
+            assert page.locator('#runtime-profile').input_value() == 'pb9'
+            if profile is not None:
+                page.locator('#runtime-profile').select_option(profile)
             page.goto('http://installer.test/')
-            assert page.locator('#runtime-profile').input_value() == profile
+            assert page.locator('#runtime-profile').input_value() == expected
             assert page.locator('#install-mode').input_value() == mode
             preview = page.locator('#install-preview').inner_text()
-            assert '/pb9' in preview and '/venv_pb9' in preview
-            assert ('/pb7' in preview) == ('pb7' in profile)
-            assert ('/pb8' in preview) == ('pb8' in profile)
+            for product in ('pb7', 'pb8', 'pb9'):
+                assert (f'/{product}' in preview) == (product in expected)
+                assert (f'/venv_{product}' in preview) == (product in expected)
             if mode == 'remote':
                 page.locator('#remote-host').fill('192.0.2.2')
                 page.locator('#ssh-password').fill('fixture')
@@ -172,7 +175,7 @@ def test_fresh_master_runtime_selection_survives_reload_and_submits(tmp_path, mo
             page.get_by_role('button', name='Install Remote Master' if mode == 'remote' else 'Fresh/Reinstall Local Master', exact=True).click()
             page.wait_for_function("currentJobId === 'fixture'")
             assert len(submitted) == 1
-            assert submitted[0]['runtime_profile'] == profile
+            assert submitted[0]['runtime_profile'] == expected
             assert submitted[0]['install_mode'] == mode
             assert not errors
         finally:

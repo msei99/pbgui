@@ -24,9 +24,11 @@ bash <(curl -fsSL https://raw.githubusercontent.com/msei99/pbgui/refs/heads/stab
 
 From a local checkout, run `./install.sh` to open the same web installer. For a direct download, use the URL above.
 
+For a fresh local or remote master, the web installer and CLI default to **PB9 only**. Choose a different **Bot runtimes** profile if you also need PB7 or PB8. The web installer remembers an explicit selection when you reload the same tab. Updating an existing master keeps its configured runtimes.
+
 ### Local master
 
-Choose **Local Master Install**, select a parent directory such as `~/software`, then select PB7, PB8, PB9 or a combination. PBGui and each selected runtime have separate checkouts and virtual environments.
+Choose **Fresh/Reinstall Local Master** and select a parent directory such as `~/software`. Check the installation preview before starting. PBGui and each selected runtime have separate checkouts and virtual environments.
 
 Save the generated password. After installation, open PBGui at `http://127.0.0.1:8000/` unless you changed the address. See [first login](help/19_welcome.md) and [API keys](help/20_api_keys.md).
 
@@ -47,7 +49,7 @@ PBGUI_INSTALLER_BRANCH=test-installer bash <(curl -fsSL https://raw.githubuserco
 
 On v2.18.3, keep the existing `main` selection. In **VPS Manager → Master**, choose **Update PBGui** to leave bots unchanged or a combined update to also update the selected bot. The web installer's **Update PBGui and installed bots** action also uses the existing branch. The old **PBGui Versions** screen can install the latest `main` directly. Selecting `stable` directly from v2.18.3 skips the files that its updater needs.
 
-The first update installs the release on `main`. A later regular PBGui update from the new controller switches to `stable` automatically. No extra update is needed to use the release. Check the version and services after the restart. Update managed VPS hosts from the updated master. Local code changes or conflicting branches stop the migration for review.
+The first update installs v2.19.1 on `main`. That branch stays at v2.19.1 for compatibility. Run a regular PBGui update from the new controller to switch to `stable`. Check the branch and version. If you still see v2.19.1 on `stable`, run **Update PBGui** again to get the latest release. Check the version and services after the restart. Update managed VPS hosts from the updated master. Local code changes or conflicting branches stop the migration for review.
 
 Run the same installer to manage an existing local master. Check the selected maintenance action and installation directory before proceeding. **Local Master Uninstall** removes checkouts, environments and services under the selected parent.
 

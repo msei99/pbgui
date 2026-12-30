@@ -7,6 +7,7 @@ from pathlib import Path
 import tempfile
 
 from .core import (
+    DEFAULT_RUNTIME_PROFILE,
     LocalMasterConfig,
     LocalMasterMaintenanceConfig,
     run_local_master_maintenance,
@@ -42,13 +43,13 @@ def _ask_runtime_profile() -> str:
     """Prompt for one supported combination without silently accepting typos."""
     choices = sorted(RUNTIME_PROFILES, key=lambda value: (len(value), value))
     while True:
-        profile = _ask("Bot runtimes (" + ", ".join(choices) + ")", "pb7_pb8").lower()
+        profile = _ask("Bot runtimes (" + ", ".join(choices) + ")", DEFAULT_RUNTIME_PROFILE).lower()
         if profile in RUNTIME_PROFILES:
             return profile
         print("Select one of the runtime profiles above.")
 
 
-def _print_install_preview(install_dir: str, runtime_profile: str = "pb7_pb8") -> None:
+def _print_install_preview(install_dir: str, runtime_profile: str = DEFAULT_RUNTIME_PROFILE) -> None:
     """Print only the selected install targets."""
     install_parent = install_dir.rstrip("/")
     print(f"PBGui: {install_parent}/pbgui")

@@ -8,6 +8,7 @@ from pathlib import Path
 import sys
 from types import SimpleNamespace
 
+import pytest
 from fastapi import HTTPException
 from starlette.requests import Request
 from starlette.responses import Response
@@ -135,6 +136,7 @@ def test_pb8_runtime_status_rejects_incomplete_update_marker(tmp_path: Path, mon
     status = pbgui_purefunc.pb8_runtime_status()
 
     assert status["ready"] is False
+    assert status["installation_incomplete"] is True
     assert any("did not complete" in error for error in status["errors"])
 
 
@@ -145,6 +147,7 @@ def test_bootstrap_adds_nested_pb8_status_without_changing_pb7_fields(monkeypatc
         "_password_state",
         lambda: {"mode": "password", "required": True, "missing": False, "error": None, "security_warnings": []},
     )
+    monkeypatch.setattr(auth, "load_ini", lambda section, key: "")
     monkeypatch.setattr(auth, "pb7_runtime_status", lambda: {"ready": True, "master": True, "pb7dir": "/pb7"})
     monkeypatch.setattr(auth, "pb8_runtime_status", lambda: {"ready": True, "pb8dir": "/pb8"})
 
@@ -153,6 +156,33 @@ def test_bootstrap_adds_nested_pb8_status_without_changing_pb7_fields(monkeypatc
     assert setup["pb7dir"] == "/pb7"
     assert setup["ready"] is True
     assert setup["pb8"] == {"ready": True, "pb8dir": "/pb8", "required": True}
+
+
+@pytest.mark.parametrize(
+    "master,paths,pb7,pb8,required",
+    [
+        (True, {"pb9dir": "/pb9", "pb9venv": "/python9"}, {}, {}, (False, False)),
+        (True, {"pb9dir": "/pb9"}, {"pb7venv": "/python7"}, {}, (True, False)),
+        (True, {"pb9venv": "/python9"}, {}, {"configured": True}, (False, True)),
+        (True, {"pb9dir": "/pb9"}, {}, {"installation_incomplete": True}, (False, True)),
+        (True, {}, {}, {}, (True, True)),
+        (False, {"pb9dir": "/pb9"}, {}, {}, (True, False)),
+    ],
+)
+def test_welcome_runtime_requirements(monkeypatch, master, paths, pb7, pb8, required):
+    """Only unused slots on a PB9 master become optional, even before login."""
+    monkeypatch.setattr(auth, "_password_state", lambda: {
+        "mode": "password", "required": True, "missing": False, "error": None, "security_warnings": [],
+    })
+    monkeypatch.setattr(auth, "load_ini", lambda section, key: paths.get(key, ""))
+    monkeypatch.setattr(auth, "pb7_runtime_status", lambda: {"master": master, "ready": False, **pb7})
+    monkeypatch.setattr(auth, "pb8_runtime_status", lambda: {"configured": False, "ready": False, **pb8})
+
+    setup = auth._bootstrap_payload()["setup"]
+
+    assert (setup["pb7_required"], setup["pb8"]["required"]) == required
+    assert setup["ready"] is False and setup["pb8"]["ready"] is False
+    assert "pb9dir" not in setup and "pb9venv" not in setup
 
 
 def test_pb8_only_setup_save_applies_on_next_operation(monkeypatch) -> None:

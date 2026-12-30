@@ -52,7 +52,7 @@ RESULT_PATH="${RESULT_PATH:-/tmp/pbgui_remote_master_result.json}"
 LOCAL_PUBLIC_KEY="${LOCAL_PUBLIC_KEY:-}"
 UPLOADED_SETUP_SYSTEMD_PATH="${UPLOADED_SETUP_SYSTEMD_PATH:-}"
 INSTALLER_BRANCH="${INSTALLER_BRANCH:-}"
-RUNTIME_PROFILE="${RUNTIME_PROFILE:-pb7_pb8}"
+RUNTIME_PROFILE="${RUNTIME_PROFILE:-pb9}"
 case "$RUNTIME_PROFILE" in
   pb7|pb8|pb9|pb7_pb8|pb7_pb9|pb8_pb9|pb7_pb8_pb9) ;;
   *) err "Invalid runtime profile"; exit 1 ;;

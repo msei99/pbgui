@@ -73,9 +73,13 @@ The role is picked up by fresh operation cycles after saving. Changes to the
 PB7 path, PB7 interpreter, or bot name require the PBRun service to restart;
 the save confirmation reports the required apply timing.
 PB8 path changes apply to the next PB8 operation and do not require an API or
-PBRun restart. PB8 is expected on Masters and remains optional on unconfigured
-Slaves. Welcome performs static artifact checks; the installer additionally
-executes the PB8 CLI and validates the Rust import during installation.
+PBRun restart. Welcome checks the files on disk. The installer also runs the
+PB8 CLI and validates the Rust import when installing PB8.
+
+On a Master configured for PB9, Welcome marks unused PB7 and PB8 runtimes as
+**optional**. If you set even one path for either version, Welcome checks it
+and reports missing components. A failed PB8 update remains visible. Masters
+without PB9 still expect PB7 and PB8. PB8 remains optional on Slaves.
 
 ## Password section
 
@@ -101,12 +105,10 @@ PBGui stores an Argon2id hash. The first read after upgrading converts existing 
 
 1. Open the Welcome page.
 2. Log in with the current PBGui password.
-3. Set the **Passivbot V7 path**.
-4. Set the **Passivbot V7 python interpreter**.
-5. Choose the correct **Role**.
-6. On a Master, set the PBv8 path and interpreter or install PB8 with the Master Installer.
-7. Save the setup.
-8. Re-check **Runtime Status** until the required runtimes are ready.
+3. Check that **Role** matches this host. Choose **Master** for the main installation.
+4. For a new Master, we recommend installing PB9 alone. Check **Runtime Status** for **PB9 detected**. Leave the PB7 and PB8 fields empty.
+5. If PB9 is missing, check the source and Python interpreter under **Passivbot V9 Setup**. Save any corrections with **Save PB9 Paths**.
+6. If you also use PB7 or PB8, enter the source path and interpreter for each installed version. Use **Save Setup** for these settings and role changes.
 
 ## Troubleshooting
 

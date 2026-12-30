@@ -34,12 +34,13 @@ def backtest():
             path = url.path
             if url.hostname != 'backtest9.test':
                 state.unexpected.append(route.request.url); route.abort()
-            elif path in ('/api/backtest-v9/main_page', '/api/v9/main_page'):
+            elif path in ('/api/backtest-v9/main_page', '/api/v9/main_page') or path == getattr(state, 'compare_page', None):
+                version = path.split('/')[2].removeprefix('backtest-')
                 source = (ROOT / 'frontend' / ('v7_run.html' if path == '/api/v9/main_page' else 'v7_backtest.html')).read_text()
-                values = {'API_BASE':'/api/backtest-v9', 'WS_BASE':'ws://backtest9.test',
+                values = {'API_BASE':'/api/backtest-' + version, 'WS_BASE':'ws://backtest9.test',
                           'VERSION':'test', 'SERIAL':'1', 'MASTER_NAME':'fixture', 'NAV_HASH':'test', 'BASE_PREFIX':'',
-                          'BACKTEST_VERSION':'v9', 'BACKTEST_LABEL':'V9', 'BACKTEST_SUBTITLE':'PBv9 BACKTEST',
-                          'BACKTEST_NAV_CURRENT':'v9_backtest', 'RUN_VERSION':'v9', 'RUN_LABEL':'PB9'}
+                          'BACKTEST_VERSION':version, 'BACKTEST_LABEL':version.upper(), 'BACKTEST_SUBTITLE':f'PB{version} BACKTEST',
+                          'BACKTEST_NAV_CURRENT':version + '_backtest', 'RUN_VERSION':'v9', 'RUN_LABEL':'PB9'}
                 for key, value in values.items():
                     source = source.replace('"%%'+key+'%%"',json.dumps(value)).replace('%%'+key+'%%',value)
                 route.fulfill(content_type='text/html',body=source)
@@ -158,13 +159,17 @@ def backtest():
             elif path.endswith('/results'):
                 route.fulfill(json={'results':[],'pagination':{'has_more':False,'total':0}})
             elif '/api/backtest-v7/' in path or '/api/backtest-v8/' in path or '/api/v7/' in path or '/api/v8/' in path:
-                state.unexpected.append(path); route.abort()
+                if getattr(state, 'compare_page', None) and route.request.method == 'GET':
+                    route.fulfill(json={})
+                else:
+                    state.unexpected.append(path); route.abort()
             elif path == '/api/help/index':
                 route.fulfill(json=[{'file':'35_pbv7_backtest','title':'PB7 Backtest'},
                                     {'file':'42_pbv8_backtest','title':'PB8 Backtest'},
                                     {'file':'54_pbv9_backtest','title':'PB9 Backtest'}])
             elif path == '/api/help/content':
-                title = 'PB9 Backtest' if parse_qs(url.query).get('file') == ['54_pbv9_backtest'] else 'Wrong version guide'
+                title = {'54_pbv9_backtest':'PB9 Backtest', '42_pbv8_backtest':'PB8 Backtest',
+                         '35_pbv7_backtest':'PB7 Backtest'}.get(parse_qs(url.query).get('file', [''])[0], 'Wrong version guide')
                 route.fulfill(json={'content':'# '+title+'\nNative isolated test guide.'})
             else:
                 route.fulfill(json={})
@@ -1016,6 +1021,51 @@ def test_source_reference_opens_existing_compare_and_survives_reload(backtest):
     expect(page.locator('#results-list tr.selected')).to_have_count(2)
     assert page.locator('#compare-chart-div').count()==0
     assert backtest.errors==[] and backtest.unexpected==[]
+
+
+@pytest.mark.parametrize('version', ['v7', 'v8'])
+def test_compare_pb8_pb9_on_current_page(backtest, version):
+    """The real menu, AI action and manual selection use the same cross-version chart."""
+    page, calls, older, newer = _comparison_fixture(backtest, linked=False)
+    backtest.compare_page = f'/api/backtest-{version}/main_page'
+    page.locator(f'.nav-group-btn[data-group="pb{version}"]').click()
+    page.locator(f'.nav-item[data-page="{version}_backtest"]').click()
+    page.locator('#sidebar [data-panel="results"]').click()
+    picker = page.locator('#results-version-filter')
+    expect(picker).to_have_value(version)
+    picker.select_option('v9')
+    expect(page.locator('#results-list tr[data-path]')).to_have_count(1)
+    picker.select_option('both')
+    expect(page.locator('#results-list tr[data-path]')).to_have_count(2)
+    for row in [older, newer]:
+        page.locator('#results-list tr[data-path="' + row['path'] + '"]').click()
+    page.locator('#sidebar button[onclick="compareSelected()"]').click()
+    expect(page.locator('#compare-chart-div .legendtext')).to_have_count(4)
+    page.reload()
+    expect(picker).to_have_value('both')
+    expect(page.locator('#compare-chart-div .legendtext')).to_have_count(4)
+    picker.select_option(version)
+    calls.clear()
+    rows = [dict(item, path=item['path'] + str(i), result_name=f'bybit-{i}', exchange_dir='bybit')
+            for item in (older, newer) for i in range(2)]
+    for v in ('v8', 'v9'):
+        subset = [r for r in rows if r['backtest_version'] == v]
+        page.route(f'**/api/backtest-{v}/results?offset=*', lambda route, items=subset: route.fulfill(json={'results': items}))
+    selectors = [{k: row[k] for k in ('config_name', 'result_name', 'exchange_dir', 'backtest_version')} for row in rows]
+    page.evaluate("""async action => {
+        dispatchEvent(new CustomEvent('pbgui:ai-ui-action', {detail: action, cancelable: true}));
+        await action.browser_completion;
+    }""", {'type': 'backtest.compare_results', 'target': {'version': version, 'page_key': version + '_backtest'},
+           'payload': {'selectors': selectors, 'mode': 'replace'}})
+    expect(picker).to_have_value('both')
+    expect(page.locator('#results-list tr.selected')).to_have_count(4)
+    expect(page.locator('#compare-chart-div .legendtext')).to_have_count(8)
+    assert all(calls.count(f'/api/backtest-{v}/results/equity') == 2 for v in ('v8', 'v9'))
+    assert urlparse(page.url).path == backtest.compare_page
+    page.locator('#pbgui-guide-btn').click()
+    expect(page.locator('#pbgui-shared-help-box')).to_contain_text(f'PB{version[1]} Backtest')
+    page.locator('#pbgui-shared-help-close').click()
+    assert backtest.errors == [] and backtest.unexpected == []
 
 
 def test_manual_compare_includes_existing_unlinked_pb8_and_pb9_results(backtest):

@@ -357,8 +357,8 @@ def _html() -> str:
         <select name="runtime_profile" id="runtime-profile">
           <option value="pb7">PB7</option>
           <option value="pb8">PB8</option>
-          <option value="pb9">PB9</option>
-          <option value="pb7_pb8" selected>PB7 + PB8</option>
+          <option value="pb9" selected>PB9</option>
+          <option value="pb7_pb8">PB7 + PB8</option>
           <option value="pb7_pb9">PB7 + PB9</option>
           <option value="pb8_pb9">PB8 + PB9</option>
           <option value="pb7_pb8_pb9">PB7 + PB8 + PB9</option>

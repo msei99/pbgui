@@ -651,4 +651,4 @@ Select rows in Backtest **Results** and ask “Overlay my Dashboard account exam
 
 After a migration from **Run** completes, use **Create disabled Run** in the report to save the winning configuration for the original account. Confirm the account and config. Existing Runs stay unchanged. Migrations from backtest results do not offer this action.
 
-On the PB9 Results page, ask AI Chat to show the PB7 original, the PB9 winner and the live account together in **Compare**. The chart can mix PB7, PB8 and PB9. **Estimated days** flags incomplete hourly balance history. Unexplained changes are not proof of a deposit or withdrawal.
+Under **Results** on any Backtest page, ask AI Chat to show the PB7 original, the PB9 winner and the live account together in **Compare**. The chart can mix PB7, PB8 and PB9. **Estimated days** flags incomplete hourly balance history. Unexplained changes are not proof of a deposit or withdrawal.

@@ -111,7 +111,9 @@ The main view shows a table with all servers (Master + VPS) and their current st
 
 New PB9 columns appear automatically in previously saved table layouts. Existing hidden columns, sorting and selections are preserved. Running PB9 bots are included in the VPS bot count. GitHub comparisons use the monitor's background cache; opening this table does not fetch Git data.
 
-The Linux Updates dialog closes with either **×** in its header or **Close** at the bottom. A previous password-validation dialog no longer leaves its close button disabled. Normal updates include non-security kernel upgrades; new installations and package removals are listed separately in the details. Stale cached counts retain their visible stale warning.
+Click the update counts in **Overview** or the **Updates** card on a host to open **Linux Updates**. Review the packages and **Reboot after Linux update**, then click **Update Linux**. This updates only the host named in the dialog, even when other rows are selected. The reboot option starts with the sidebar setting. Changes in the dialog apply to this run only. Enter the host password if prompted.
+
+If APT has deferred all updates and has no other package changes, **Update Linux** stays disabled. Normal updates include non-security kernel upgrades. New installations and removals are listed separately. A warning marks stale package data. Use **×**, **Close** or **Escape** to leave without starting an update.
 
 Overview interactions:
 

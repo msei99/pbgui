@@ -74,10 +74,15 @@ Rollenaenderungen erfordern keine funktionsfaehige PB9-Installation.
 Die Rolle wird nach dem Speichern von neuen Arbeitszyklen uebernommen.
 Aenderungen an PB7-Pfad, PB7-Interpreter oder Bot-Namen erfordern einen Neustart
 des PBRun-Dienstes; die Speicherbestaetigung zeigt die jeweilige Apply-Semantik.
-PB8-Pfadaenderungen gelten ab der naechsten PB8-Operation und benoetigen keinen
-API- oder PBRun-Neustart. Auf Mastern wird PB8 erwartet; auf nicht konfigurierten
-Slaves bleibt PB8 optional. Welcome prueft die Artefakte statisch. Der Installer
-fuehrt waehrend der Installation zusaetzlich die PB8-CLI aus und validiert den Rust-Import.
+Änderungen an den PB8-Pfaden gelten ab der nächsten PB8-Operation ohne Neustart
+von API oder PBRun. Welcome prüft die Dateien auf dem System. Bei der Installation
+von PB8 führt der Installer zusätzlich die PB8-CLI aus und prüft den Rust-Import.
+
+Auf einem Master mit eingerichtetem PB9 zeigt Welcome ungenutzte PB7- und
+PB8-Versionen als **optional** an. Sobald du für eine Version einen Pfad
+einträgst, prüft Welcome die Einrichtung und meldet fehlende Komponenten.
+Ein fehlgeschlagenes PB8-Update bleibt sichtbar. Auf Mastern ohne PB9 werden
+weiterhin PB7 und PB8 erwartet. Auf Slaves bleibt PB8 optional.
 
 ## Bereich Password
 
@@ -103,12 +108,10 @@ PBGui speichert einen Argon2id-Hash. Beim ersten Lesen nach dem Update wird ein 
 
 1. Welcome-Seite oeffnen.
 2. Mit dem aktuellen PBGui-Passwort einloggen.
-3. Den **Passivbot V7 path** setzen.
-4. Den **Passivbot V7 python interpreter** setzen.
-5. Die richtige **Role** waehlen.
-6. Auf einem Master den PBv8-Pfad und Interpreter setzen oder PB8 mit dem Master Installer installieren.
-7. Das Setup speichern.
-8. Den **Runtime Status** erneut pruefen, bis die benoetigten Runtimes bereit sind.
+3. Prüfe unter **Role** die Rolle des Rechners. Wähle für die Hauptinstallation **Master**.
+4. Für einen neuen Master empfehlen wir, nur PB9 zu installieren. Prüfe unter **Runtime Status**, ob **PB9 detected** erscheint. Lass die Felder für PB7 und PB8 leer.
+5. Falls PB9 fehlt, prüfe unter **Passivbot V9 Setup** den Quellpfad und den Python-Interpreter. Speichere Korrekturen mit **Save PB9 Paths**.
+6. Falls du auch PB7 oder PB8 nutzt, trage für jede installierte Version Quellpfad und Interpreter ein. Speichere diese Angaben und Änderungen der Rolle mit **Save Setup**.
 
 ## Schnelle Fehlersuche
 

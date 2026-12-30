@@ -1791,8 +1791,8 @@ class AICapabilityService:
         resources = []
         for item in requested:
             match = re.fullmatch(r"pbgui://backtest/(v[789])/[0-9a-f]{32}", str(item))
-            if not match or (match[1] == "v9" and version != "v9"):
-                raise AICapabilityError("Use exact listed resources and the PB9 page for PB9 results")
+            if not match:
+                raise AICapabilityError("Use exact listed PB7, PB8 or PB9 Backtest resources")
             resources.append(self._resource_uri(item, "backtest", match[1]))
         if len(set(resources)) != len(resources):
             raise AICapabilityError("Backtest result selection contains duplicates")
@@ -6034,7 +6034,7 @@ class AICapabilityService:
             },
             {
                 "name": "select_backtest_results",
-                "description": "Open Results Compare in one call for all requested resources. A single add with no prior selection only selects the row. Never use this to prepare PB9 drafts. To mark liquidated rows without Compare use perform_page_action with select_liquidated_results. version is the open page. Mix PB7, PB8 and PB9 resources together on the PB9 page, including the original and migration winner in one replace request. PB7/PB8 pages support PB7 and PB8. To overlay requested live Dashboard accounts on current selected rows, use the page version, mode add, live_users and OMIT resources. Otherwise pass exact opaque list_backtests resources (1-20 add or 2-20 replace, 1 enough with live_users). Live uses realized balances, normalized by default.",
+                "description": "Open Results Compare in one call for all requested resources. A single add with no prior selection only selects the row. Never use this to prepare PB9 drafts. To mark liquidated rows without Compare use perform_page_action with select_liquidated_results. Set version to the currently open Backtest page. Compare any mix of PB7, PB8 and PB9 resources directly on that page without navigating away. Include the original and migration winner in one replace request. To overlay requested live Dashboard accounts on current selected rows, use the page version, mode add, live_users and OMIT resources. Otherwise pass exact opaque list_backtests resources (1-20 add or 2-20 replace, 1 enough with live_users). Live uses realized balances, normalized by default.",
                 "schema": self._object_schema(
                     {
                         "version": {"type": "string", "enum": ["v7", "v8", "v9"]},

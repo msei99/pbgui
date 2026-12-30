@@ -63,7 +63,9 @@ def welcome():
                 else:
                     route.fulfill(status=404, body="")
             elif path == "/api/auth/bootstrap":
-                route.fulfill(json=_bootstrap(control["authenticated"]))
+                payload = _bootstrap(control["authenticated"])
+                payload["setup"].update(control.get("setup", {}))
+                route.fulfill(json=payload)
             elif path == "/api/pb9/runtime":
                 control["runtime_calls"] += 1
                 route.fulfill(json=control["runtime"])
@@ -118,6 +120,55 @@ def test_guest_sees_no_tiles(welcome):
     assert page.evaluate("document.getElementById('storage-line').hidden") is True
     assert control["summary_calls"] == 0
     assert control["runtime_calls"] == 0
+
+
+def test_pb9_only_master_shows_unused_runtimes_as_optional(welcome):
+    """Summary, sidebar, status and issues follow the current PB9 selection."""
+    page, control, errors = welcome
+    control["setup"] = {
+        "ready": False, "import_ready": False, "pb7_required": False,
+        "errors": ["PB7 source missing"], "warnings": ["PB7 interpreter missing"],
+        "pb8": {"required": False, "configured": False, "errors": ["PB8 source missing"]},
+    }
+    page.goto("http://welcome.test/welcome")
+    page.wait_for_function("document.getElementById('summary-pb9').textContent === 'PB9 detected'")
+    page.wait_for_function("document.getElementById('issues').textContent.includes('Disk / is 85% full')")
+    for version, badge in [(7, "sb-ready-state"), (8, "sb-pb8-state")]:
+        assert page.locator(f"#summary-pb{version}").text_content() == f"PB{version} optional"
+        assert page.locator(f"#{badge}").text_content() == f"PB{version} optional"
+        assert f"PB{version}" not in page.locator("#issues").text_content()
+    rows = page.locator("#status-list .status-row").evaluate_all(
+        """rows => rows.filter(row => /^PB[78] /.test(row.querySelector('.status-label').textContent))
+                       .map(row => row.querySelector('.status-value').textContent)"""
+    )
+    assert rows == ["optional"] * 7
+
+    control["runtime"] = {"configured": False, "detected": False}
+    page.evaluate("loadPb9Runtime()")
+    assert page.locator("#summary-pb7").text_content() == "PB7 blocked"
+    assert page.locator("#summary-pb8").text_content() == "PB8 blocked"
+    issues = page.locator("#issues").text_content()
+    assert "PB7 source missing" in issues and "PB7 interpreter missing" in issues
+    assert "PB8 source missing" in issues
+    assert not errors
+
+
+def test_pb9_master_keeps_partial_and_failed_runtime_diagnostics(welcome):
+    """A configured PB7 path or a failed PB8 install still needs attention."""
+    page, control, errors = welcome
+    control["setup"] = {
+        "ready": False, "import_ready": False, "pb7_required": True,
+        "pb7dir": "/broken", "errors": ["PB7 source invalid"],
+        "pb8": {"required": True, "configured": False, "installation_incomplete": True,
+                "errors": ["PB8 update failed"]},
+    }
+    page.goto("http://welcome.test/welcome")
+    page.wait_for_function("document.getElementById('summary-pb9').textContent === 'PB9 detected'")
+    assert page.locator("#summary-pb7").text_content() == "PB7 blocked"
+    assert page.locator("#summary-pb8").text_content() == "PB8 blocked"
+    issues = page.locator("#issues").text_content()
+    assert "PB7 source invalid" in issues and "PB8 update failed" in issues
+    assert not errors
 
 
 def test_pb9_status_and_setup_keep_edits_and_restore_location(welcome):

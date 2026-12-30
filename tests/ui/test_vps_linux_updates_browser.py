@@ -771,6 +771,115 @@ def test_missing_pb7_is_neutral_and_live_updates_restore_diagnostics(manager):
                 expect(cells.nth(index).locator('.tag')).to_have_count(0)
 
 
+def test_linux_update_from_detail_uses_host_password_and_reboot_choice(detail_manager):
+    """Start the normal remote task for just the displayed host after password entry."""
+    page, fixture = detail_manager
+    fixture['detail']['status']['package_status'] = dict(
+        state='ok', available=True, upgrades=2, installable_updates=2, packages=[])
+    page.locator('[data-vps-action="select-vps"][data-host="test-host"]').click()
+    page.wait_for_function('store.detail && !store.detail.provisional')
+    page.locator('[data-update-reboot-toggle="test-host"]').uncheck()
+    card = page.locator('[data-role="updates-card"]')
+    card.click()
+    expect(page.locator('#alertModalTitle')).to_have_text('Linux Updates — test-host')
+    expect(page.locator('#package-update-reboot')).not_to_be_checked()
+    page.keyboard.press('Escape')
+    expect(page.locator('#alertModalOverlay')).not_to_have_class('visible')
+    assert card.evaluate('node => node === document.activeElement')
+    card.click()
+    page.locator('#package-update-reboot').check()
+    page.locator('#package-update-start').click()
+    expect(page.locator('#pw-prompt-input')).to_be_visible()
+    commands = "window.sent.map(pair => pair[1]).filter(m => m.cmd === 'run_vps_command')"
+    assert page.evaluate(commands) == []
+    page.locator('#pw-prompt-input').fill('fixture')
+    page.locator('#pw-prompt-confirm').click()
+    assert page.evaluate(commands + '.map(m => [m.hostname, m.command, m.extra_vars])') == [
+        ['test-host', 'vps-update', {'reboot': True, 'reboot_requested': True}]]
+    assert page.evaluate('store.view') == 'vps-task-log'
+
+
+def test_linux_update_from_overview_ignores_bulk_selection(manager):
+    """A remote master still uses the VPS flow, even with another selected host."""
+    page = manager
+    publish_state(page)
+    page.evaluate("""() => {
+        const row = getOverviewRows()[0];
+        row.role = 'master';
+        store.state.overview.rows.push({...row, name:'other', hostname:'other'});
+        store.state.config = {vps_deploy:{selected_hosts:['other'], reboot_requested:true}};
+        setSelectedOverviewHosts(['other']);
+    }""")
+    assert page.evaluate('getSelectedOverviewHosts()') == ['other']
+    page.locator('[data-vps-action="package-updates"][data-host="test-host"]').click()
+    page.locator('#package-update-reboot').uncheck()
+    page.locator('#package-update-start').click()
+    expect(page.locator('#pw-prompt-input')).to_be_visible()
+    assert page.evaluate('store.pendingOverviewDeploy.hostnames') == ['test-host']
+    assert page.evaluate('store.pendingOverviewDeploy.extra_vars') == {'reboot': False, 'reboot_requested': False}
+    assert page.evaluate('getSelectedOverviewHosts()') == ['other']
+
+
+def test_linux_update_local_master_respects_sudo_and_live_status(manager):
+    """The local target uses the sudo flow and never triggers a remote deployment."""
+    page = manager
+    publish_state(page)
+    page.evaluate("""() => {
+        const row = getOverviewRows()[0];
+        Object.assign(row, {nav:'master', linux_update_supported:false});
+        renderUi({forceView:true});
+    }""")
+    page.locator('[data-vps-action="package-updates"]').click()
+    start = page.locator('#package-update-start')
+    expect(start).to_be_disabled()
+    page.evaluate("() => { getOverviewRows()[0].linux_update_supported = true; renderUi(); }")
+    page.locator('#package-update-reboot').uncheck()
+    start.click()
+    expect(page.locator('#master-pw-prompt-input')).to_be_visible()
+    assert page.evaluate('store.pendingLocalSudoAction.command') == 'master-update-linux'
+    assert page.evaluate('store.pendingLocalSudoAction.extraVars') == {'reboot': False, 'reboot_requested': False}
+    assert not page.evaluate('store.pendingOverviewDeploy')
+
+
+def test_linux_update_dialog_geometry_and_target_loss(manager):
+    """Keep controls reachable and retain edits while live package data changes."""
+    page = manager
+    publish_state(page)
+    counter = page.locator('[data-vps-action="package-updates"]')
+    counter.click()
+    modal = page.locator('#alertModalBox')
+    rect = modal.bounding_box()
+    assert abs(rect['x'] * 2 + rect['width'] - 1450) <= 2
+    assert abs(rect['y'] * 2 + rect['height'] - 1000) <= 2
+    for selector, offset in [('#alertModalHead', 25), ('#alertModalResizeHandle', -50)]:
+        handle = page.locator(selector).bounding_box()
+        x, y = (handle[k] + handle[size] / 2 for k, size in [('x', 'width'), ('y', 'height')])
+        page.mouse.move(x, y)
+        page.mouse.down()
+        page.mouse.move(x + offset, y + offset, steps=3)
+        page.mouse.up()
+    moved = modal.bounding_box()
+    assert moved['x'] > rect['x'] and moved['width'] < rect['width']
+    reboot = page.locator('#package-update-reboot')
+    reboot.check()
+    body = page.locator('#alertModalBody')
+    body.evaluate('node => node.scrollTop = 90')
+    scroll = body.evaluate('node => node.scrollTop')
+    publish_state(page, security_updates=4)
+    assert modal.bounding_box() == moved
+    assert body.evaluate('node => node.scrollTop') == scroll
+    expect(reboot).to_be_checked()
+    page.locator('#alertModalClose').click()
+    page.set_viewport_size({'width': 390, 'height': 460})
+    counter.click()
+    assert page.locator('#alertModalBtnRow').evaluate('row => row.scrollWidth <= row.clientWidth')
+    start = page.locator('#package-update-start')
+    assert start.evaluate('node => node.getBoundingClientRect().bottom <= innerHeight')
+    page.evaluate("handleMessage({type:'state',data:{overview:{rows:[]},vps:[],deploys:{}}})")
+    expect(start).to_be_disabled()
+    expect(page.locator('#alertModalClose')).to_be_enabled()
+
+
 def test_linux_update_x_recovers_after_busy_password_prompt(manager):
     """The reused X button is re-enabled for package details and closes by pointer/keyboard."""
     page = manager
@@ -1075,9 +1184,12 @@ def test_all_deferred_updates_show_zero_counts_with_hover_details(manager, defer
     expect(page.locator('tr[data-overview-host="test-host"]')).not_to_contain_text('deferred')
     counts.click()
     expect(page.locator('#alertModalOverlay')).to_have_class('visible')
+    expect(page.locator('#package-update-start')).to_be_disabled()
     # Automatic incoming state restores real counts without a page reload.
-    page.locator('#alertModalClose').click()
     publish_state(page, upgrades=5, deferred_updates=0, classification_complete=True, security_updates=3)
+    expect(page.locator('#package-update-start')).to_be_enabled()
+    expect(page.locator('#alertModalBody')).to_contain_text('package-0')
+    page.locator('#alertModalClose').click()
     expect(page.locator('[data-vps-action="package-updates"]')).to_have_text('3 / 2')
 
 

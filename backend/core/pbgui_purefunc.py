@@ -566,6 +566,7 @@ def pb8_runtime_status() -> dict:
         "pb8dir": current_pb8dir,
         "pb8venv": current_pb8venv,
         "configured": bool(current_pb8dir or current_pb8venv),
+        "installation_incomplete": runtime_marked_invalid,
         "src_dir": str(src_dir) if src_dir else "",
         "version_file": str(version_file) if version_file else "",
         "version": version,
@@ -624,7 +625,7 @@ def import_passivbot_rust():
     return pbr
 
 PBGDIR = Path(__file__).resolve().parents[2]
-PBGUI_VERSION = "v2.19.1"
+PBGUI_VERSION = "v2.19.2"
 _serial_path = PBGDIR / 'api' / 'serial.txt'
 PBGUI_SERIAL = _serial_path.read_text().strip() if _serial_path.exists() else ''
 

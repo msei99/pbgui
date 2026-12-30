@@ -116,7 +116,9 @@ Die Hauptansicht zeigt eine Tabelle mit allen Servern (Master + VPS) und ihrem a
 
 Die neuen PB9-Spalten erscheinen automatisch auch in bereits gespeicherten Tabellenansichten. Bisher ausgeblendete Spalten, Sortierung und Auswahl bleiben erhalten. Laufende PB9-Bots zählen zur Bot-Anzahl des VPS. Der GitHub-Vergleich nutzt den Hintergrund-Cache des Monitors; das Öffnen der Tabelle ruft keine Git-Daten ab.
 
-Der Dialog Linux Updates lässt sich über **×** im Kopf oder **Close** unten schließen. Eine vorherige Passwortprüfung lässt den Schließen-Knopf nicht mehr gesperrt zurück. Normale Updates umfassen auch Kernel-Upgrades ohne Security-Einstufung; Neuinstallationen und Paketentfernungen stehen separat in den Details. Veraltete Cache-Werte behalten ihren sichtbaren Warnhinweis.
+Klicke in **Overview** auf die Update-Zahlen oder in der Hostansicht auf die Karte **Updates**. Prüfe im Dialog **Linux Updates** die Pakete und die Option **Reboot after Linux update**. Mit **Update Linux** aktualisierst du nur den Host im Dialogtitel, auch wenn in der Übersicht weitere Hosts ausgewählt sind. Die Neustartoption übernimmt die Einstellung aus der Seitenleiste. Änderungen im Dialog gelten nur für diesen Lauf. Gib bei Bedarf das angeforderte Passwort ein.
+
+Wenn APT alle Updates zurückgestellt hat und keine weiteren Paketänderungen plant, bleibt **Update Linux** deaktiviert. Normale Updates umfassen auch Kernel-Upgrades ohne Sicherheitseinstufung. Neuinstallationen und Entfernungen stehen separat in der Liste. Ein Hinweis kennzeichnet veraltete Paketdaten. Mit **×**, **Close** oder **Escape** verlässt du den Dialog, ohne ein Update zu starten.
 
 Interaktionen in der Übersicht:
 

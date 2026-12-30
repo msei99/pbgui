@@ -183,7 +183,7 @@ def test_linux_update_counts_open_escaped_package_details() -> None:
 
     source = HTML_PATH.read_text(encoding="utf-8")
     overview = _extract_function(source, "renderOverviewTable")
-    modal = _extract_function(source, "openPackageUpdatesModal")
+    modal = _extract_function(source, "renderPackageUpdatesReport")
     handler = _extract_function(source, "handleVpsManagerAction")
 
     assert "data-vps-action='package-updates'" in overview
@@ -200,37 +200,26 @@ def test_linux_update_counts_open_escaped_package_details() -> None:
 
     functions = "\n\n".join(
         _extract_function(source, name)
-        for name in ("esc", "openPackageUpdatesModal")
+        for name in ("esc", "renderPackageUpdatesReport")
     )
     script = textwrap.dedent(
         f"""
         const assert = browserAssert;
-        const nodes = {{
-          alertModalTitle: {{textContent: ''}},
-          alertModalBody: {{className: '', innerHTML: '', scrollTop: 0}},
-          alertModalBtnRow: {{innerHTML: ''}},
-          alertModalOverlay: {{classList: {{add() {{}}}}}}
-        }};
-        global.document = {{getElementById(id) {{ return nodes[id]; }}}};
-        function resetAlertModalWindow() {{}}
-        function prepareAlertModalWindow() {{}}
         function formatAgentAge() {{ return '3h'; }}
         function levelTag(tone, label) {{ return '<span>' + esc(label) + '</span>'; }}
-        function getPackageStatusForHost() {{ return {{
+        const status = {{
           state: 'stale', available: true, upgrades: 1, urgency: 'security', age: 10800,
           security_updates: 1, kernel_updates: 0, removal_updates: 0, routine_updates: 0,
           new_installs: 0, removals: 0,
           details_complete: true, classification_complete: true,
           packages: [{{name: '<img src=x onerror=1>', installed_version: '1', candidate_version: '2<script>', source: '<b>security</b>', architecture: 'amd64', security: true, kernel: false, removed: false}}]
-        }}; }}
-        global.setTimeout = function(fn) {{ fn(); }};
+        }};
         {functions}
-        openPackageUpdatesModal('host<script>');
-        assert.equal(nodes.alertModalTitle.textContent, 'Linux Updates — host<script>');
-        assert.equal(nodes.alertModalBody.innerHTML.includes('<img src=x'), false);
-        assert.equal(nodes.alertModalBody.innerHTML.includes('<script>'), false);
-        assert.match(nodes.alertModalBody.innerHTML, /&lt;img src=x onerror=1&gt;/);
-        assert.match(nodes.alertModalBody.innerHTML, /Stale cache:/);
+        const report = renderPackageUpdatesReport(status);
+        assert.equal(report.includes('<img src=x'), false);
+        assert.equal(report.includes('<script>'), false);
+        assert.match(report, /&lt;img src=x onerror=1&gt;/);
+        assert.match(report, /Stale cache:/);
         """
     )
     result = run_javascript(["-e", script], cwd=ROOT, capture_output=True, text=True, check=False)

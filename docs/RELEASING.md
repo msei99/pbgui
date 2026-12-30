@@ -30,36 +30,22 @@
 - Run `python3 -m unittest discover -s tests -p test_update_protocol.py -v` in a full clone with release tags. Confirm that the two previous releases ran without skips. Also run `python -m pytest tests/test_pbgui_update_protection.py tests/test_release_bridge.py` in the PBGui environment for checkout and bridge changes.
 - Verify the expected commit, API and previously running services on the approved test installation. Offline fixtures simulate services. Completion of a deferred restart request alone does not confirm API health.
 
-### 3) Commit, tag and publish stable with the legacy update branch
+### 3) Commit, tag and publish stable
 
-While supporting v2.18.3, publish a matching `main` with every release. The first click from an old controller must install the current release even if the user skips several releases. Keep compatibility files out of `stable`. Tag only the tested release on `stable`.
+Publish new releases only on `stable`. Leave `main` at the v2.19.1 compatibility commit for v2.18.3 controllers. Keep its legacy entry points out of `stable`. See [Updates](installation.md#updates) for the migration steps.
+
+Review all staged changes and confirm that the tests cover the exact release tree. Verify that the remote `stable` still points to the expected base and the tag is available. With publication approval, push the tested branch and its tag in one transaction.
 
 ```bash
-git add releases/ backend/core/pbgui_purefunc.py api/serial.txt README.md
+git switch stable
+git diff --cached --check
+git diff --cached --stat
 git commit -m "Release vX.YY"
 git tag vX.YY
+git push --atomic origin refs/heads/stable refs/tags/vX.YY
 ```
 
-In a **disposable full clone** with the tested local `stable`, the release tag and the current published `origin/main`, start the new bridge at the release. Keep the previous bridge as second parent so older checkouts can fast-forward. Never merge the bridge into `stable`.
-
-```bash
-git switch -c main stable
-git merge --no-ff --no-commit -s ours origin/main
-python /path/to/clean-stable/setup/upgrade/prepare_bridge.py "$PWD"
-git add --all
-git diff --cached --stat
-git commit -m "Support legacy PBGui updates to vX.YY"
-test "$(git rev-parse main^1)" = "$(git rev-parse stable)"
-test "$(git rev-parse main^2)" = "$(git rev-parse origin/main)"
-```
-
-Inspect the compatibility files and rehearse the v2.18.3 standalone, combined PB7 and PB8 updates, version selection on `main`, and subsequent packaged updates in isolated clones. Mock package builds, installs and services. Verify preserved data, the seven service paths, and that only the packaged updater leaves `main`. With publication approval, push from the verified clone to the official remote in a single transaction.
-
-```bash
-git push --atomic origin stable main refs/tags/vX.YY
-```
-
-Check both tips, the release tag, installer, Pages and release links. Keep `stable` as the default branch. Host updates require separate operator permission.
+Check that the remote `stable` tip and tag match the tested commit and that `main` is unchanged. Verify the public installer, Pages and release links. Keep `stable` as the default branch. Host updates require separate operator permission.
 
 ### 4) (Optional) GitHub Release
 

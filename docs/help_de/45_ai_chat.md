@@ -657,4 +657,4 @@ Markiere in Backtest **Results** die gewünschten Zeilen und frage etwa „Zeich
 
 Bei einer abgeschlossenen Migration aus **Run** kannst du im Bericht mit **Create disabled Run** den gespeicherten Gewinner nachträglich als deaktivierten Bot für das ursprüngliche Konto anlegen. Bestätige Konto und Config. Bestehende Runs bleiben unverändert. Migrationen aus einem Backtest bieten diese Aktion nicht an.
 
-Auf der PB9-Ergebnisseite kannst du die KI auch bitten, das PB7-Original, den PB9-Gewinner und das Live-Konto gemeinsam in **Compare** anzuzeigen. Die KI kann dabei PB7, PB8 und PB9 kombinieren. **Estimated days** kennzeichnet Lücken in den stündlichen Kontoständen. Unerklärte Änderungen sind kein Nachweis für eine Ein- oder Auszahlung.
+Auf jeder Backtest-Seite kannst du die KI unter **Results** bitten, das PB7-Original, den PB9-Gewinner und das Live-Konto gemeinsam in **Compare** anzuzeigen. Die KI kann dabei PB7, PB8 und PB9 kombinieren. **Estimated days** kennzeichnet Lücken in den stündlichen Kontoständen. Unerklärte Änderungen sind kein Nachweis für eine Ein- oder Auszahlung.

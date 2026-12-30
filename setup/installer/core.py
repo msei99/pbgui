@@ -41,6 +41,7 @@ from backend.pb8 import pb8_wheels
 from .ssh import SSHConnection
 
 LogCallback = Callable[[str], None]
+DEFAULT_RUNTIME_PROFILE = "pb9"
 TOTP_QR_BEGIN = "__PBGUI_TOTP_QR_BEGIN__"
 TOTP_QR_END = "__PBGUI_TOTP_QR_END__"
 SAFE_INSTALL_PATH_RE = re.compile(r"^[A-Za-z0-9._~/-]+$")
@@ -249,14 +250,14 @@ class LocalMasterConfig:
     pbgui_bind_host: str = "127.0.0.1"
     pbgui_port: int = 8000
     start_services: bool = True
-    runtime_profile: str = "pb7_pb8"
+    runtime_profile: str = DEFAULT_RUNTIME_PROFILE
 
     @classmethod
     def from_mapping(cls, data: dict) -> "LocalMasterConfig":
         """Build local config from web/CLI input."""
         return cls(
             install_dir=str(data.get("install_dir") or default_local_install_dir()).strip(),
-            runtime_profile=str(data.get("runtime_profile", "pb7_pb8")).strip(),
+            runtime_profile=str(data.get("runtime_profile", DEFAULT_RUNTIME_PROFILE)).strip(),
             local_sudo_password=str(data.get("local_sudo_password") or ""),
             master_name=str(data.get("master_name") or data.get("hostname") or default_local_master_name()).strip(),
             pbgui_password=str(data.get("pbgui_password") or generate_pbgui_password()),
@@ -346,7 +347,7 @@ class RemoteMasterConfig:
     confirm_fresh_host: bool = False
     accept_unknown_host: bool = False
     accepted_host_key_fingerprint: str = ""
-    runtime_profile: str = "pb7_pb8"
+    runtime_profile: str = DEFAULT_RUNTIME_PROFILE
 
     @classmethod
     def from_mapping(cls, data: dict) -> "RemoteMasterConfig":
@@ -365,7 +366,7 @@ class RemoteMasterConfig:
         install_dir = normalize_remote_install_dir(str(data.get("install_dir") or ""), target_user)
         return cls(
             remote_host=str(data.get("remote_host") or "").strip(),
-            runtime_profile=str(data.get("runtime_profile", "pb7_pb8")).strip(),
+            runtime_profile=str(data.get("runtime_profile", DEFAULT_RUNTIME_PROFILE)).strip(),
             ssh_port=int(data.get("ssh_port") or 22),
             login_mode=login_mode,
             ssh_username=ssh_username,

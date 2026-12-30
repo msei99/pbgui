@@ -3965,6 +3965,7 @@ class VPSManagerService:
             "hostname": master_name,
             "nav": "master",
             "online": True,
+            "linux_update_supported": not _local_no_new_privileges(),
             "ssh_host_key_status": "local",
             "role": "master",
             "role_icon": "🧠",
@@ -4211,7 +4212,7 @@ class VPSManagerService:
     def _build_master_status(self, coindata_ok: bool) -> dict[str, Any]:
         summary_row = self._build_master_overview_row()
         package_status = summary_row.get("package_status") or _normalize_package_status(None)
-        local_no_new_privs = _local_no_new_privileges()
+        local_no_new_privs = summary_row.get("linux_update_supported") is False
         local_sudo_blocked_reason = "Local sudo blocked by runtime (`NoNewPrivs`)." if local_no_new_privs else ""
         pbgui_github = str(summary_row.get("pbgui_github") or "")
         pb7_github = str(summary_row.get("pb7_github") or "")

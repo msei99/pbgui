@@ -1230,7 +1230,8 @@ def test_vps_status_reports_unknown_credential_capability_explicitly() -> None:
     assert status["cmc_active_key_count"] is None
 
 
-def test_master_overview_row_is_online_without_remote_helper(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("blocked", [False, True])
+def test_master_overview_row_is_online_without_remote_helper(monkeypatch: pytest.MonkeyPatch, blocked: bool) -> None:
     """The local master overview uses monitor-agent facts without subprocess probes."""
     service = object.__new__(VPSManagerService)
     service._get_local_host_meta = lambda: {
@@ -1245,11 +1246,13 @@ def test_master_overview_row_is_online_without_remote_helper(monkeypatch: pytest
     service._build_pb8_github_status = lambda commit: ""
     monkeypatch.setattr(service_mod, "load_ini", lambda section, parameter: "")
     monkeypatch.setattr(service_mod, "PBGUI_VERSION", "v-current")
+    monkeypatch.setattr(service_mod, "_local_no_new_privileges", lambda: blocked)
     monkeypatch.setattr(service_mod.subprocess, "run", lambda *_args, **_kwargs: pytest.fail("master overview ran a subprocess"))
 
     row = service._build_master_overview_row()
 
     assert row["online"] is True
+    assert row["linux_update_supported"] is not blocked
     assert row["pbgui"] == "v-current /3.12"
     assert row["pb8"].startswith("v8.1")
     assert row["pb7_installed"] is True

@@ -195,7 +195,7 @@ Alle abgeschlossenen Backtest-Ergebnisse durchsuchen.
 
 ### Filter & Sortierung
 
-- **Version**-Dropdown — PBv7-Ergebnisse, PBv8-Ergebnisse oder beide anzeigen; auf dieser Seite ist PBv7 vorausgewählt
+- **Version**-Dropdown — Wähle PBv7, PBv8, PBv9 oder **All**. Auf dieser Seite ist PBv7 vorausgewählt.
 - **Config**-Dropdown — nach Config-Name filtern (exakte Übereinstimmung)
 - **Suchfeld** — Freitext-Filter über alle Spalten
 - **Columns** — sichtbare Result-Spalten waehlen. **Start Date** und **End Date** zeigen den mit jedem Ergebnis gespeicherten Zeitraum und sind standardmaessig sichtbar. **Defaults** stellt die Standardtabelle wieder her; **All** aktiviert zusaetzlich verfuegbare optionale Werte wie Final Equity und Equity/Balance Difference. Lokale Results und Archive speichern ihre Auswahl getrennt im Browser.
@@ -246,7 +246,7 @@ Ein Klick auf eine Zeile öffnet ein vollständiges Chart-Panel mit:
 - **Config JSON** Viewer
 
 📌 **Pin** drücken, um das Chart beim Durchsuchen anderer Ergebnisse sichtbar zu lassen.
-📈 **Compare** drücken, um mehrere Ergebnisse auf einem Chart zu überlagern. Mit **Version: Both** können PBv7- und PBv8-Ergebnisse gemeinsam ausgewählt werden; PBGui lädt jede Equity-Datei vom passenden Backend und kennzeichnet die Chart-Serien mit ihrer Version.
+📈 **Compare** drücken, um mehrere Ergebnisse auf einem Chart zu überlagern. Wähle unter **Version** die Option **All**, um PBv7-, PBv8- und PBv9-Ergebnisse gemeinsam auszuwählen. PBGui lädt jede Equity-Datei vom passenden Backend und kennzeichnet die Kurven mit ihrer Version.
 
 ### Re-Backtest Modal
 

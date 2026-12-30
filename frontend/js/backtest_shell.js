@@ -53,7 +53,7 @@
       + '<div id="panel-results" class="view-panel">'
       +   '<div id="results-fixed-top"><div id="results-toolbar">'
       +     '<label for="results-version-filter" style="font-size:var(--fs-sm);color:var(--text-dim)">Version:</label>'
-      +     '<select id="results-version-filter" aria-label="Version" class="sb-input" style="max-width:100px"><option value="v7">PBv7</option><option value="v8">PBv8</option><option value="both">Both</option></select>'
+      +     '<select id="results-version-filter" aria-label="Version" class="sb-input" style="max-width:100px"><option value="v7">PBv7</option><option value="v8">PBv8</option><option value="v9">PBv9</option><option value="both">All</option></select>'
       +     '<label for="results-config-filter" style="font-size:var(--fs-sm);color:var(--text-dim)">Config:</label>'
       +     '<select id="results-config-filter" aria-label="Config" class="sb-input" style="max-width:200px"><option value="">All configs</option></select>'
       +     '<input type="text" id="results-filter" class="sb-input" style="max-width:200px" placeholder="Search name..." aria-label="Search name">'

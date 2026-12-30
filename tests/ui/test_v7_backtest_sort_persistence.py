@@ -84,6 +84,7 @@ def test_backtest_sort_state_validates_restores_and_persists() -> None:
         "currentBacktestSortState",
         "loadStoredBacktestViewState",
         "currentBacktestViewHash",
+        "selectedResultsVersion",
         "persistBacktestViewState",
         "setSort",
         "setResSort",
@@ -137,6 +138,9 @@ def test_backtest_sort_state_validates_restores_and_persists() -> None:
           setItem: (_key, value) => {{ storedValue = value; }}
         }};
         global.window = {{ location: {{ hash: '#legacy', pathname: '/backtest', search: '?x=1' }} }};
+        global.document = {{
+          getElementById: id => id === 'results-version-filter' ? {{ value: 'both' }} : null
+        }};
         global.history = {{ replaceState: () => {{}} }};
         global.renderConfigs = () => {{}};
         global.renderResults = () => {{}};
@@ -168,6 +172,7 @@ def test_backtest_sort_state_validates_restores_and_persists() -> None:
         _resSortAsc = true;
         persistBacktestViewState();
         const persisted = JSON.parse(storedValue);
+        assert.deepEqual(persisted.resultsVersion, 'both');
         assert.deepEqual(persisted.sorts.results, {{ col: 'gain', asc: true }});
         assert.deepEqual(normalizeBacktestSortState({{ configs: {{ col: 'removed', asc: true }} }}).configs,
           {{ col: 'modified', asc: false }});

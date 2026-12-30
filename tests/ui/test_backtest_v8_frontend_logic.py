@@ -740,7 +740,7 @@ def test_v7_and_v8_share_the_same_backtest_shell() -> None:
     adapter_source = (ROOT / "frontend" / "js" / "backtest_editor_adapter.js").read_text(encoding="utf-8")
 
     assert '/app/css/backtest_shell.css?v=10' in v7_source
-    assert '/app/js/backtest_shell.js?v=8' in v7_source
+    assert '/app/js/backtest_shell.js?v=9' in v7_source
     assert '/app/js/backtest_editor_adapter.js?v=25' in v7_source
     assert "PBGuiBacktestShell.upgradeLegacy" in v7_source
     assert "PBGuiBacktestEditorAdapter.create(BACKTEST_VERSION)" in v7_source
@@ -990,7 +990,7 @@ def test_small_results_load_in_one_bounded_request_with_server_config_filter() -
         const requests = [];
         const appliedCounts = [];
         let paintFrames = 0;
-        const window = {{requestAnimationFrame(callback) {{ paintFrames += 1; setImmediate(callback); }}}};
+        const window = {{location:{{href:'http://fixture/api/backtest-v8/main_page'}}, requestAnimationFrame(callback) {{ paintFrames += 1; setImmediate(callback); }}}};
         let results = [];
         let resultsByVersion = {{v7: [], v8: []}};
         let RESULTS_PAGE_SIZE = 100;
@@ -1197,7 +1197,7 @@ def test_shared_results_compare_routes_each_version_to_its_own_api() -> None:
     shell_source = (ROOT / "frontend" / "js" / "backtest_shell.js").read_text(encoding="utf-8")
 
     assert 'id="results-version-filter"' in shell_source
-    assert '<option value="both">Both</option>' in shell_source
+    assert '<option value="v9">PBv9</option><option value="both">All</option>' in shell_source
     assert "return fetchCSV(path, 'equity', r)" in page_source
     assert "var cacheKey = version + ':' + path" in page_source
     assert "resultApiBase(result) + '/results/' + file" in page_source

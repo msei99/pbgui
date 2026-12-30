@@ -135,7 +135,7 @@ def test_new_result_load_aborts_old_generation_and_ignores_late_responses(honor_
     '''.replace('HONOR_ABORT', 'true' if honor_abort else 'false') + functions + '''
     (async()=>{
       const old=loadResults();
-      assert.equal(pending.length,2);
+      assert.deepEqual(pending.map(r=>r.base),['/api/backtest-v7','/api/backtest-v8','/api/backtest-v9']);
       const obsolete=pending.slice();
       selectedVersion='v9';
       const current=loadResults();

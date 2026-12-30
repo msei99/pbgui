@@ -2954,7 +2954,7 @@
   <div id='dialogToastContainer' role='status' aria-live='polite'></div>
 
   <div id='alertModalOverlay'>
-    <div class='modal-box' id='alertModalBox'>
+    <div class='modal-box' id='alertModalBox' role='dialog' aria-modal='true' aria-labelledby='alertModalTitle'>
       <div class='modal-head' id='alertModalHead'>
         <div>
           <div class='panel-title' id='alertModalTitle'>Notice</div>
@@ -3854,8 +3854,9 @@
       processOverviewDeployPasswordFlow();
     }
 
-    function deploySelectedVpsAction(command, commandText) {
-      const selected = getSelectedOverviewHosts();
+    function deploySelectedVpsAction(command, commandText, singleLinuxUpdate) {
+      const single = command === 'vps-update' && singleLinuxUpdate;
+      const selected = single ? [single.hostname] : getSelectedOverviewHosts();
       if (!selected.length) {
         toast('Select at least one VPS in Overview first.', 'warning');
         return;
@@ -3869,8 +3870,9 @@
       const nextCommandText = String(commandText || deployConfig.action_text || 'Deploy Settings');
       return withPb8UpdateNotice(nextCommand, selected, function () {
         const mode = String(deployConfig.mode || 'parallel');
+        const reboot = single ? single.reboot : !!deployConfig.reboot_requested;
         const extraVars = nextCommand === 'vps-update'
-          ? { reboot: !!deployConfig.reboot_requested, reboot_requested: !!deployConfig.reboot_requested }
+          ? { reboot, reboot_requested: reboot }
           : null;
         store.vpsLoggingDeployHosts = selected.slice();
         if (store.state && store.state.config) {
@@ -6505,13 +6507,13 @@
       }
       const overlay = document.getElementById('alertModalOverlay');
       const passwordInput = overlay.querySelector('#pw-prompt-input');
-      const restorePasswordFocus = passwordInput && passwordInput.promptReturnFocus;
+      const restoreFocus = passwordInput?.promptReturnFocus || overlay.querySelector('#package-update-start')?.returnFocus;
       const ownsFocus = overlay.contains(document.activeElement) || document.activeElement === document.body;
       overlay.classList.remove('visible');
       overlay.classList.remove('deploy-log-overlay');
       resetAlertModalWindow();
-      if (restorePasswordFocus && restorePasswordFocus.isConnected && ownsFocus && !hasPasswordPromptOverlayPriority()) {
-        restorePasswordFocus.focus();
+      if (restoreFocus && restoreFocus.isConnected && ownsFocus && !hasPasswordPromptOverlayPriority()) {
+        restoreFocus.focus();
       }
     }
 
@@ -6722,7 +6724,8 @@
     window.addEventListener('keydown', function (event) {
       const overlay = document.getElementById('alertModalOverlay');
       if (event.key !== 'Escape' || event.defaultPrevented || !overlay.classList.contains('visible')) return;
-      if (!overlay.querySelector('#pw-prompt-input') || !overlay.querySelector('#pw-prompt-confirm')) return;
+      if (!overlay.querySelector('#package-update-start') &&
+          (!overlay.querySelector('#pw-prompt-input') || !overlay.querySelector('#pw-prompt-confirm'))) return;
       if (hasPasswordPromptOverlayPriority()) return;
       event.preventDefault();
       event.stopImmediatePropagation();
@@ -9630,8 +9633,7 @@
       promptForMasterSudoAction(command, commandText, extraVars);
     }
 
-    function updateLinuxMasterAction() {
-      const rebootRequested = !!store.master.updateReboot;
+    function updateLinuxMasterAction(rebootRequested = !!store.master.updateReboot) {
       masterActionWithSudo('master-update-linux', 'Update Linux', {
         reboot: rebootRequested,
         reboot_requested: rebootRequested
@@ -10249,8 +10251,7 @@
       return !!ui.updateReboot;
     }
 
-    function updateLinuxVpsAction(hostname) {
-      const rebootRequested = getUpdateLinuxRebootRequested(hostname);
+    function updateLinuxVpsAction(hostname, rebootRequested = getUpdateLinuxRebootRequested(hostname)) {
       vpsActionWithPw(hostname, 'vps-update', 'Update Linux', {
         reboot: rebootRequested,
         reboot_requested: rebootRequested
@@ -10629,23 +10630,22 @@
       return false;
     }
 
-    function getPackageStatusForHost(hostname) {
-      const host = String(hostname || '').trim();
-      const row = getOverviewRows().find(function (item) {
-        return String((item || {}).hostname || '').trim() === host;
-      });
-      if (store.detail && store.detail.status) {
-        const detailHost = String(store.detail.hostname || (store.detail.status || {}).name || '').trim();
-        if (detailHost === host && (store.detail.status.package_status || (store.detail.status.summary_row || {}).package_status)) {
-          return store.detail.status.package_status || (store.detail.status.summary_row || {}).package_status || {};
-        }
+    function packageUpdateTarget(host) {
+      if (!host) return null;
+      if (store.view === 'overview') {
+        const row = getOverviewRows().find(item => item.hostname === host);
+        if (row?.nav === 'vps') return { scope: 'overview', status: row };
+        if (row?.nav === 'master') return { scope: 'master', status: row };
+        return null;
       }
-      return (row || {}).package_status || {};
+      const detail = store.detail;
+      if (!detail?.status || detail.kind !== store.view) return null;
+      const name = detail.kind === 'master' ? detail.status.name : detail.hostname;
+      if (name !== host || (detail.kind === 'vps' && store.hostname !== host)) return null;
+      return { scope: detail.kind, status: detail.status, provisional: detail.provisional };
     }
 
-    function openPackageUpdatesModal(hostname) {
-      const host = String(hostname || '').trim();
-      const status = getPackageStatusForHost(host);
+    function renderPackageUpdatesReport(status) {
       const packages = Array.isArray(status.packages) ? status.packages : [];
       const count = status.available === true ? Number.parseInt(String(status.upgrades), 10) : NaN;
       const installableValue = Number.parseInt(String(status.installable_updates), 10);
@@ -10689,12 +10689,7 @@
         ? `<div class='notice warning'><strong>Stale cache:</strong> these are last-known package details from ${esc(formatAgentAge(status.age))} ago. Refresh the agent cache before making an urgency decision.</div>`
         : '';
 
-      resetAlertModalWindow();
-      prepareAlertModalWindow(1120, 820);
-      document.getElementById('alertModalTitle').textContent = 'Linux Updates — ' + (host || 'Host');
-      const box = document.getElementById('alertModalBody');
-      box.className = 'notice modal-scroll-body';
-      box.innerHTML = `
+      return `
         <div style='display:grid;gap:14px'>
           <div class='notice ${urgencyMeta.tone}'><strong>${esc(urgencyMeta.title)}</strong><div>${esc(urgencyMeta.text)}</div></div>
           ${staleNotice}
@@ -10711,9 +10706,58 @@
           ${completeness}
           ${packageRows ? `<div class='table-wrap'><table><thead><tr><th>Package</th><th>Installed</th><th>Candidate</th><th>Source</th><th>Type</th></tr></thead><tbody>${packageRows}</tbody></table></div>` : '<div class="empty-state">No package details are present in the current agent cache.</div>'}
         </div>`;
-      document.getElementById('alertModalBtnRow').innerHTML = '<button class="btn ghost" type="button" onclick="closeAlertModal()">Close</button>';
+    }
+
+    function openPackageUpdatesModal(hostname) {
+      const host = String(hostname || '').trim();
+      const target = packageUpdateTarget(host);
+      if (!target) return;
+      const scope = target.scope;
+      resetAlertModalWindow();
+      prepareAlertModalWindow(1120, 820);
+      document.getElementById('alertModalTitle').textContent = 'Linux Updates — ' + host;
+      const box = document.getElementById('alertModalBody');
+      box.className = 'notice modal-scroll-body';
+      document.getElementById('alertModalBtnRow').innerHTML = `
+        <button class="btn ghost" type="button" onclick="closeAlertModal()">Close</button>
+        <label class="checkbox-row" style="margin-left:auto"><input type="checkbox" id="package-update-reboot"> Reboot after Linux update</label>
+        <button class="btn primary" type="button" id="package-update-start">Update Linux</button>`;
+      const reboot = document.getElementById('package-update-reboot');
+      reboot.checked = scope === 'master' ? store.master.updateReboot
+        : scope === 'overview' ? getVpsDeployConfig().reboot_requested : getUpdateLinuxRebootRequested(host);
+      const start = document.getElementById('package-update-start');
+      start.returnFocus = document.activeElement;
+      let previousReport;
+      start.syncReport = function () {
+        const current = packageUpdateTarget(host);
+        const status = current?.scope === scope ? current.status : null;
+        const packages = status?.package_status || status?.summary_row?.package_status || {};
+        const report = renderPackageUpdatesReport(packages);
+        if (report !== previousReport) {
+          const scroll = box.scrollTop;
+          box.innerHTML = report;
+          box.scrollTop = scroll;
+          previousReport = report;
+        }
+        const busy = store.pendingOverviewDeploy || store.pendingLocalSudoAction
+          || (status?.task_status || status?.summary_row?.task_status) === 'running';
+        start.disabled = reboot.disabled = !status || !!current.provisional || !!busy
+          || status.linux_update_supported === false || status.local_sudo_supported === false
+          || !(linuxUpdateCounts(packages).actions > 0);
+      };
+      start.addEventListener('click', function () {
+        start.syncReport();
+        if (start.disabled) return;
+        start.disabled = true;
+        closeAlertModal();
+        if (scope === 'master') updateLinuxMasterAction(reboot.checked);
+        else if (scope === 'overview') deploySelectedVpsAction('vps-update', 'Update Linux', { hostname: host, reboot: reboot.checked });
+        else updateLinuxVpsAction(host, reboot.checked);
+      }, { once: true });
+      start.syncReport();
+      box.scrollTop = 0;
       document.getElementById('alertModalOverlay').classList.add('visible');
-      setTimeout(function () { box.scrollTop = 0; }, 0);
+      document.getElementById('alertModalClose').focus();
     }
 
     function renderOverviewTable(rows) {
@@ -14822,6 +14866,7 @@
 
     function renderUi(options) {
       const opts = options || {};
+      document.querySelector('#alertModalOverlay.visible #package-update-start')?.syncReport();
       const sidebarActionsSignature = getSidebarActionsSignature();
       if (opts.forceSidebarActions || store.renderSignatures.sidebarActions !== sidebarActionsSignature) {
         store.renderSignatures.sidebarActions = sidebarActionsSignature;

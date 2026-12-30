@@ -14,6 +14,26 @@ from backend.core.passivbot_runtime import RUNTIME_PROFILES
 from setup.installer import cli, core
 
 
+@pytest.mark.parametrize('config_type, kwargs', [
+    (core.LocalMasterConfig, {}),
+    (core.RemoteMasterConfig, {'remote_host': 'fixture.invalid'}),
+])
+def test_fresh_master_defaults_to_pb9_only(config_type, kwargs):
+    """Both entry points default to PB9 and respect an explicit older profile."""
+    assert config_type(**kwargs).runtime_profile == 'pb9'
+    assert config_type.from_mapping(kwargs).runtime_profile == 'pb9'
+    assert config_type.from_mapping({**kwargs, 'runtime_profile': 'pb7_pb8'}).runtime_profile == 'pb7_pb8'
+
+
+def test_remote_bootstrap_defaults_to_pb9_only():
+    """Run only the shell profile assignment, without invoking any setup commands."""
+    script = Path('setup/installer/scripts/remote_master_bootstrap.sh').read_text()
+    assignment = next(line for line in script.splitlines() if line.startswith('RUNTIME_PROFILE='))
+    result = subprocess.run(['bash', '-c', assignment + '\necho "$RUNTIME_PROFILE"'],
+                            env={}, capture_output=True, text=True, check=True)
+    assert result.stdout.strip() == 'pb9'
+
+
 @pytest.mark.parametrize('profile', sorted(RUNTIME_PROFILES))
 def test_local_master_installs_only_selected_products(tmp_path, monkeypatch, profile):
     """Selection drives source pins, native installs, venvs, persisted paths and results."""
@@ -159,6 +179,16 @@ def test_remote_bootstrap_selected_commands_and_config(tmp_path, profile):
     parser.read(path)
     for product in ('pb7', 'pb8', 'pb9'):
         assert parser.has_option('main', product + 'dir') == (product in profile.split('_'))
+
+
+def test_cli_enter_and_preview_default_to_pb9_only(monkeypatch, capsys):
+    """An empty response and the default preview agree on a single PB9 runtime."""
+    monkeypatch.setattr('builtins.input', lambda prompt: '')
+    assert cli._ask_runtime_profile() == 'pb9'
+    cli._print_install_preview('/fixture')
+    output = capsys.readouterr().out
+    assert '/fixture/pb9' in output and '/fixture/venv_pb9' in output
+    assert 'pb7' not in output and 'pb8' not in output
 
 
 def test_cli_reprompts_and_previews_pb9_only(monkeypatch, capsys):

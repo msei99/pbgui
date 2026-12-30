@@ -195,7 +195,7 @@ Browse all completed backtest results.
 
 ### Filters & sort
 
-- **Version** dropdown — show PBv7 results, PBv8 results, or both; PBv7 is selected by default on this page
+- **Version** dropdown — choose PBv7, PBv8, PBv9 or **All**. This page defaults to PBv7.
 - **Config** dropdown — filter by config name (exact match)
 - **Search** text field — free-text filter on any column
 - **Columns** — choose visible result columns. **Start Date** and **End Date** show the timeframe saved with each result and are visible by default. **Defaults** restores the standard table, while **All** also enables available optional values such as Final Equity and Equity/Balance Difference. Local Results and Archive keep independent browser-local selections.
@@ -246,7 +246,7 @@ Clicking a row opens a full-featured chart panel with:
 - **Config JSON** viewer  
 
 Use **📌 Pin** to keep the chart visible while browsing other results.
-Use **📈 Compare** to overlay multiple results on one chart. With **Version: Both**, PBv7 and PBv8 results can be selected together; PBGui loads each equity file from its matching backend and labels the chart series with its version.
+Use **📈 Compare** to overlay multiple results on one chart. Set **Version** to **All** to select PBv7, PBv8 and PBv9 results together. PBGui loads each equity file from its matching backend and labels the chart series with its version.
 
 ### Re-backtest modal
 

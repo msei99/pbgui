@@ -73,13 +73,18 @@ def test_transfers_and_historical_window(ledger,tmp_path):
     assert live.live_daily('bot','1970-01-03','1970-01-03')['days'] == days[-1:]
 
 
-def test_cross_version_overlay(tmp_path,monkeypatch):
-    """Mixed resource URIs resolve in their own version and open on the PB9 page."""
-    service = AICapabilityService(tmp_path / 'ai')
-    monkeypatch.setattr(service, '_resolve_listed_resource', lambda kind,version,uri:
-                        dict(config_name='same',result_name='same',exchange_dir=version))
-    uris = ['pbgui://backtest/'+v+'/'+'a'*32 for v in ('v7','v9')]
-    action = service._select_backtest_results(dict(version='v9',resources=uris,live_users=['bot']))['ui_action']
-    assert [(s['backtest_version'],s['exchange_dir']) for s in action['payload']['selectors']] == [('v7','v7'),('v9','v9')]
+@pytest.mark.parametrize("page", ["v7", "v8", "v9"])
+def test_cross_version_overlay(tmp_path, monkeypatch, page):
+    """Keep the active page while resolving each result through its owning version."""
+    service = AICapabilityService(tmp_path / "ai")
+    monkeypatch.setattr(service, "_resolve_listed_resource", lambda kind, version, uri:
+                        dict(config_name="same", result_name="same", exchange_dir=version))
+    versions = ("v7", "v8", "v9")
+    uris = [f"pbgui://backtest/{v}/" + "a" * 32 for v in versions]
+    action = service._select_backtest_results(dict(version=page, resources=uris, live_users=["bot"]))["ui_action"]
+    assert action["target"] == {"page_key": f"{page}_backtest", "version": page}
+    assert [(s["backtest_version"], s["exchange_dir"]) for s in action["payload"]["selectors"]] == [
+        (v, v) for v in versions
+    ]
     with pytest.raises(AICapabilityError):
-        service._select_backtest_results(dict(version='v7',resources=uris))
+        service._select_backtest_results(dict(version=page, resources=[uris[0], "pbgui://backtest/v9/invalid"]))

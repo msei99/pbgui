@@ -39,7 +39,8 @@ Start PBGui from the checkout root as described in the [README](../README.md). T
 
 Old combined playbooks still read root paths after systemd setup, including
 in a second play. The compatibility commit on `main` keeps those paths for
-the whole run. It contains the release from `stable` plus the old entry points.
+the whole run. It contains v2.19.1 plus the old entry points. New releases
+are published only on `stable`.
 Only the packaged updater asks systemd setup to switch to the verified first
 parent on `stable`. This can happen on the first VPS update from a new master
 or on the next regular update of a master upgraded from v2.18.3.
