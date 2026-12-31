@@ -519,7 +519,7 @@ class AICapabilityService:
             "list_research_results", "read_research_result", "propose_research_jev_analysis",
             "propose_web_research", "propose_reviewed_config_change", "propose_pb9_optimizer_config",
             "get_pb9_ai_loop_configs", "get_pb9_ai_loop_runs", "read_pb9_ai_loop_log",
-            "get_ai_loop_configs", "get_ai_loop_runs", "read_ai_loop_log", "get_vast_preferences", "get_vast_host_action_status", "get_candle_inventory", "get_market_data_download", "get_pb9_backtest_job", "read_pb9_backtest_log", "get_vps_deploy_diagnostics", "list_bot_logs", "read_bot_log",
+            "get_ai_loop_configs", "get_ai_loop_runs", "read_ai_loop_log", "get_vast_preferences", "get_vast_host_action_status", "get_candle_inventory", "get_market_data_download", "get_pb9_backtest_job", "get_pb9_backtest_readiness", "read_pb9_backtest_log", "get_vps_deploy_diagnostics", "list_bot_logs", "read_bot_log",
         }:
             self.require_action_context(owner, conversation_id)
         args = arguments if isinstance(arguments, dict) else {}
@@ -570,6 +570,7 @@ class AICapabilityService:
             "propose_start_pb9_backtest": self._propose_start_pb9_backtest,
             "get_pb9_backtest_job": self._get_pb9_backtest_job,
             "read_pb9_backtest_log": self._read_pb9_backtest_log,
+            "get_pb9_backtest_readiness": self._get_pb9_backtest_readiness,
             "list_run_configs": lambda args: self._list_managed_configs('run', args),
             "get_run_config": lambda args: self._get_managed_config('run', args),
             "list_backtest_configs": lambda args: self._list_managed_configs('backtest', args),
@@ -964,6 +965,11 @@ class AICapabilityService:
         """Review a bounded public market-data download."""
         from backend.ai.ai_market_data_tools import propose_download
         return await propose_download(self, owner, conversation_id, args)
+
+    def _get_pb9_backtest_readiness(self, args):
+        """Read the native result-derived OHLCV plan without starting any jobs."""
+        from backend.ai.ai_market_data_tools import backtest_readiness
+        return backtest_readiness(self, args)
 
     def _read_pb9_backtest_log(self, args):
         """Read a selected result's retained log without navigating its page."""

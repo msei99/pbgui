@@ -11,6 +11,60 @@ SERVICE = 'AIChat'
 ACTIONS = {'download_market_data', 'start_backtest_queue'}
 
 
+def continuation_jobs(result):
+    """Expose only canonical native job IDs from an approved queue receipt."""
+    rows = []
+    for item in (result.get('queued') or [])[:1000]:
+        name = item.get('filename') if isinstance(item, dict) else None
+        try:
+            if isinstance(name, str) and str(UUID(name)) == name:
+                rows.append(dict(filename=name))
+        except ValueError:
+            continue
+    return rows
+
+
+def backtest_readiness(service, args):
+    """Inspect the native result-derived plan, including warmup and reference markets."""
+    from threading import Event
+    from backend.ai.ai_pb9_backtests import _source
+    from api import pb9_ohlcv_tools
+    if (set(args) - {'resource', 'exchanges', 'start_date', 'end_date'}
+            or ('start_date' in args) != ('end_date' in args)):
+        raise HTTPException(422, 'Specify a result, exchanges and optionally both dates')
+    exchanges = args.get('exchanges')
+    allowed = service._optimizer_api('v9').native.exchanges()['backtest']
+    if (not isinstance(exchanges, list) or not 1 <= len(exchanges) <= 5
+            or any(not isinstance(ex, str) or ex not in allowed for ex in exchanges)
+            or len(set(exchanges)) != len(exchanges)):
+        raise HTTPException(422, 'Select 1–5 distinct native PB9 backtest exchanges')
+    resource, _, config = _source(service, args)
+    settings = config['backtest']
+    settings['exchanges'] = list(exchanges)
+    if 'start_date' in args:
+        start, end = _date(args['start_date']), _date(args['end_date'])
+        if start > end:
+            raise HTTPException(422, 'Use ordered backtest dates')
+        settings.update(start_date=start.isoformat(), end_date=end.isoformat())
+    report = service._strip_paths(pb9_ohlcv_tools.preflight(config, Event()))
+
+    def safe(value):
+        """Redact embedded paths as well as dedicated path fields."""
+        if isinstance(value, dict):
+            return {key: safe(item) for key, item in value.items()
+                    if not str(key).lower().endswith(('_dir', '_path'))}
+        if isinstance(value, list):
+            return [safe(item) for item in value]
+        return service._path_free_error(value) if isinstance(value, str) else value
+
+    return dict(resource=resource, exchanges=exchanges, report=safe(report),
+                guidance='Check every market_data exchange/coin including BTC reference and warmup dates. '
+                'Download missing public candles through reviewed proposals, then repeat this check. '
+                'BTC reference is not a trading coin; preserve the strategy/universe. Do not assume another '
+                'exchange’s BTC store covers this venue. Ask before shortening the trading period. '
+                'This check does not download data, queue jobs or change the source configuration.')
+
+
 def read_result_log(service, args):
     """Read the exact retained PB9 log via a listed result URI, without browser actions."""
     from api import backtest_v9 as bt
@@ -145,7 +199,9 @@ def download_status(service, proposal):
     counts = {k: v for k, v in progress.items() if k in {
         'done', 'total', 'completed', 'failed', 'coins_done', 'coins_total', 'days_done', 'days_total', 'percent'
     } and type(v) in (int, float) and v == v and abs(v) < 10**12}
-    result = dict(job_id=job_id, status=status, requested=plan, progress=counts, coverage=None)
+    result = dict(job_id=job_id, status=status, requested=plan, progress=counts, coverage=None,
+                  market_type='USDT linear perpetual futures',
+                  storage_exchange='binanceusdm' if plan['exchange'] == 'binance' else plan['exchange'])
     if status in {'done', 'completed'}:
         result['coverage'] = service._get_candle_inventory(dict(exchanges=[plan['exchange']], coins=plan['coins']))
         # Other PB8 caches can be longer than the newly requested dataset.
@@ -161,7 +217,8 @@ def download_status(service, proposal):
         result['guidance'] = ('Inspect stored dates AND missing days. A successful job does not prove the requested '
                               'range is complete or the exchange has no older data. If coverage is shorter, explain '
                               'the observed bounds and ask whether to backtest that available range. Never silently '
-                              'change dates. Include strategy warmup/reference requirements. Failed downloads are '
+                              'change dates. Before queueing use get_pb9_backtest_readiness for the result and target '
+                              'exchange: include its warmup and BTC reference requirements. Failed downloads are '
                               'not evidence of listing dates; inspect errors before proposing another download.')
     elif status in {'failed', 'cancelled'}:
         result['error'] = service._path_free_error(str(job.get('error') or 'Download did not complete'))[:500]
@@ -254,7 +311,16 @@ def specs():
         return dict(type='object', properties=properties, required=required, additionalProperties=False)
     identifier = dict(type='string', pattern='^[a-f0-9]{32}$')
     day = dict(type='string', pattern=r'^\d{4}-\d{2}-\d{2}$')
-    return [dict(name='read_pb9_backtest_log', versions=['v9'],
+    return [dict(name='get_pb9_backtest_readiness', versions=['v9'],
+                 description='Read the native OHLCV Readiness report for a selected PB9 result rerun on explicit '
+                 'target exchanges and optional dates. Use before queueing and after downloads. Includes native '
+                 'warmup and BTC reference requirements per exchange. Review missing downloads through '
+                 'propose_market_data_download, then recheck. Never adds BTC to trading coins or changes dates.',
+                 schema=obj(dict(resource=dict(type='string', pattern=r'^pbgui://backtest/v9/[a-f0-9]{32}$'),
+                                 exchanges=dict(type='array', minItems=1, maxItems=5, uniqueItems=True,
+                                                items=dict(type='string')),
+                                 start_date=day, end_date=day), ['resource', 'exchanges'])),
+            dict(name='read_pb9_backtest_log', versions=['v9'],
                  description='Read a bounded, credential-redacted retained log for the exact selected local PB9 '
                  'backtest result URI from page context or list_backtests. Prefer this for log analysis in Results. '
                  'Do not navigate to Queue, open other jobs or change the selection just to read this log. '

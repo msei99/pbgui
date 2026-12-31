@@ -938,6 +938,9 @@ async def approve_proposal(
                 for key in ("proposal_id", "status", "action", "name", "version", "kind", "mode", "names", "queued_count", "template", "jev_result", "issue_url", "review_id", "publication_status")
                 if result.get(key) is not None
             }
+            if result.get('action') == 'queue_backtests' and result.get('version') == 'v9':
+                from backend.ai.ai_market_data_tools import continuation_jobs
+                continuation_result['queued'] = continuation_jobs(result)
             if result.get('action') == 'run_vast_optimizer':
                 continuation_result.update({key: result[key] for key in
                     ('job_id', 'worker_id', 'worker_status', 'rental_state', 'execution', 'ai_loop')

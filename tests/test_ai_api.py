@@ -649,6 +649,27 @@ def test_training_baseline_continuation(monkeypatch):
     assert 'never-forward' not in message and 'Do not start other jobs' in message
 
 
+def test_pb9_queue_continuation_contains_exact_startable_job(monkeypatch):
+    """Approval forwards the UUID needed by the reviewed start tool, without config paths."""
+    from unittest.mock import AsyncMock
+    from uuid import uuid4
+    job = str(uuid4())
+    receipt = dict(status='executed', action='queue_backtests', version='v9', kind='result_rerun',
+                   proposal_id='a' * 32, queued_count=1,
+                   queued=[dict(filename=job, config_snapshot='/private/config.json')])
+    chat = AsyncMock()
+    chat.watch_jobs.return_value = True
+    chat.start_turn.return_value = {'status': 'queued'}
+    monkeypatch.setattr(ai_api, 'get_ai_chat_service', lambda: chat)
+    monkeypatch.setattr(ai_api, 'get_ai_capability_service',
+                        lambda: SimpleNamespace(approve=AsyncMock(return_value=receipt)))
+    asyncio_run(ai_api.approve_proposal('a' * 32, ai_api.ProposalDecisionRequest(
+        payload_digest='sha256:' + 'b' * 64, conversation_id='c' * 32), SimpleNamespace(user_id='owner')))
+    message = chat.start_turn.await_args.args[2]
+    assert job in message and 'filename' in message
+    assert '/private' not in message and 'config_snapshot' not in message
+
+
 def test_confirmed_migration_winner_is_bound_to_current_report(monkeypatch):
     """Only a matching, confirmed offer from the owner's visible chat reaches the writer."""
     import asyncio

@@ -16,6 +16,56 @@ from backend.ai import ai_market_data_tools as tools, ai_job_followups
 OWNER, CHAT = 'a' * 32, 'b' * 32
 
 
+def test_result_readiness_checks_target_btc_and_warmup_without_mutation(tmp_path, monkeypatch):
+    """Dispatch the native report, then recheck after download; preserve HYPE-only trading."""
+    from api import pb9_ohlcv_tools
+    from backend.ai import ai_pb9_backtests
+    service = AICapabilityService(tmp_path / 'review')
+    source = dict(backtest=dict(exchanges=['bybit'], start_date='2026-01-01', end_date='2026-06-30'),
+                  bot=dict(long=dict(universe=dict(approved_coins=['HYPE']))))
+    before = copy.deepcopy(source)
+    monkeypatch.setattr(ai_pb9_backtests, '_source', lambda svc, args: (args['resource'], {}, copy.deepcopy(source)))
+    monkeypatch.setattr(service, '_optimizer_api', lambda version: SimpleNamespace(
+        native=SimpleNamespace(exchanges=lambda: dict(backtest=['bybit', 'binance']))))
+    seen, available = [], [False]
+
+    def preflight(config, cancel):
+        """Stand in for the installed native planner, not a guessed BTC policy."""
+        seen.append(copy.deepcopy(config))
+        assert not cancel.is_set()
+        return dict(market_data=dict(start_date='2025-12-25', end_date='2026-06-30',
+                                     source_dir='/private/ohlcv', exchanges=[dict(exchange='binance', coins=['BTC', 'HYPE'])]),
+                    coins=[dict(coin='BTC', purpose='BTC reference', status='ready' if available[0] else 'missing_local')])
+
+    monkeypatch.setattr(pb9_ohlcv_tools, 'preflight', preflight)
+    args = dict(resource='pbgui://backtest/v9/' + 'f' * 32, exchanges=['binance'])
+
+    async def scenario():
+        """Verify the public tool routes both reads to the current native report."""
+        first = await service.dispatch(OWNER, CHAT, 'get_pb9_backtest_readiness', args)
+        assert first['report']['coins'][0]['status'] == 'missing_local'
+        assert first['report']['market_data']['start_date'] == '2025-12-25'
+        assert 'source_dir' not in first['report']['market_data']
+        available[0] = True
+        second = await service.dispatch(OWNER, CHAT, 'get_pb9_backtest_readiness', args)
+        assert second['report']['coins'][0]['status'] == 'ready'
+        assert seen[-1]['backtest']['exchanges'] == ['binance']
+        assert seen[-1]['bot'] == before['bot']
+        assert source == before and not service.proposals
+        for changes in (dict(exchanges=['spot']), dict(start_date='2026-01-01'),
+                        dict(start_date='2026-02-01', end_date='2026-01-01')):
+            with pytest.raises(AICapabilityError):
+                await service.dispatch(OWNER, CHAT, 'get_pb9_backtest_readiness', {**args, **changes})
+    asyncio.run(scenario())
+
+
+def test_queue_continuation_exposes_only_usable_native_job_ids():
+    """The model can start an approved job without receiving private job fields."""
+    job = str(uuid4())
+    assert tools.continuation_jobs(dict(queued=[dict(filename=job, path='/private/job', config_snapshot={}),
+                                               dict(filename='../other'), dict(filename=job.upper())])) == [dict(filename=job)]
+
+
 @pytest.fixture
 def downloads(tmp_path, monkeypatch):
     """Use genuine task files in a temp root and never start workers or contact exchanges."""

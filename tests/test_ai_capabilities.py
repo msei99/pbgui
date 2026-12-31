@@ -252,6 +252,7 @@ def test_tool_catalog_separates_reads_from_proposals(tmp_path: Path) -> None:
         "propose_start_pb9_backtest",
         "get_pb9_backtest_job",
         "read_pb9_backtest_log",
+        "get_pb9_backtest_readiness",
         "get_vps_deploy_diagnostics",
         "list_bot_logs",
         "read_bot_log",

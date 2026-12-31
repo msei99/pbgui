@@ -39,8 +39,8 @@ from backend.market.hyperliquid_best_1m import (
     classify_hyperliquid_pre_donor_gap,
     improve_best_hyperliquid_1m_archive_for_coin,
 )
-from backend.market.binance_best_1m import get_current_market_inception_ms, improve_best_binance_1m_for_coin
-from backend.market.bybit_best_1m import finalize_bybit_1m_day_for_coin, get_day_path as get_bybit_day_path, improve_best_bybit_1m_for_coin
+from backend.market.binance_best_1m import get_current_market_inception_ms, improve_best_binance_1m_for_coin, _coin_dir as _binance_storage_coin_dir
+from backend.market.bybit_best_1m import finalize_bybit_1m_day_for_coin, get_day_path as get_bybit_day_path, improve_best_bybit_1m_for_coin, get_storage_coin_dir as _bybit_storage_coin_dir
 from backend.market.bitget_best_1m import (
     DAY_MS as _BITGET_DAY_MS,
     INCEPTION_DEFAULT as _BITGET_INCEPTION_DEFAULT,
@@ -2445,7 +2445,7 @@ def _run_binance_best_1m(job_path: Path, payload: dict[str, Any]) -> None:
         _append_to_job_log(job_id, f"  {coin}  done  days_checked={out.get('days_checked', 0)}  minutes_written={out.get('minutes_written', 0)}  notes={out.get('notes', [])}")
         update_progress(stage="running", last_result=out)
         try:
-            _refresh_inventory_coin("binanceusdm", "1m", coin)
+            _refresh_inventory_coin("binanceusdm", "1m", _binance_storage_coin_dir(coin))
         except Exception:
             pass
 
@@ -2565,7 +2565,7 @@ def _run_bybit_best_1m(job_path: Path, payload: dict[str, Any]) -> None:
         _append_to_job_log(job_id, f"  {coin}  done  days_checked={out.get('days_checked', 0)}  ccxt_days_fetched={out.get('ccxt_days_fetched', 0)}  minutes_written={out.get('minutes_written', 0)}  notes={out.get('notes', [])}")
         update_progress(stage="running", last_result=out)
         try:
-            _refresh_inventory_coin("bybit", "1m", coin)
+            _refresh_inventory_coin("bybit", "1m", _bybit_storage_coin_dir(coin))
         except Exception:
             pass
 
