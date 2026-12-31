@@ -3224,7 +3224,10 @@ def _anchor_candles(exchange, symbol, directory=None):
     for page in range(12):
         if since >= end:
             break
-        batch = exchange.fetch_ohlcv(symbol, "futures", timeframe="1m", since=since,
+        # Bitget excludes the requested start minute. Keep `since` as the
+        # first required candle and request one minute earlier on that venue.
+        request_since = since - 60000 if exchange.id == "bitget" else since
+        batch = exchange.fetch_ohlcv(symbol, "futures", timeframe="1m", since=request_since,
                                      limit=min(500, (end - since) // 60000))
         fresh = [list(row[:5]) for row in batch or [] if since <= row[0] < end]
         if not fresh:
@@ -3326,6 +3329,12 @@ def _anchor_with_balances(inventory, user):
         return inventory
     now, balance = inventory["samples"][-1]
     with _get_db()._connect() as conn:
+        # Older databases may not have optional hourly wallet observations.
+        # Keep the live wallet sample and fills so position replay still works.
+        if not conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='balance_snapshots'"
+        ).fetchone():
+            return inventory
         samples = conn.execute(
             "SELECT timestamp, balance FROM balance_snapshots WHERE user=? AND balance>0 "
             "AND timestamp BETWEEN COALESCE((SELECT MAX(timestamp) FROM balance_snapshots "

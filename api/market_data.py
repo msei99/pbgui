@@ -3733,12 +3733,18 @@ def queue_best_1m_job(
     from datetime import date as _date
 
     from backend.market.market_data import append_exchange_download_log
-    from backend.services.task_queue import enqueue_job, enqueue_running_job, move_job_file, update_job_file
+    from backend.services.task_queue import enqueue_job, enqueue_running_job, enqueue_unique_job, move_job_file, update_job_file
 
     exchange_clean = _normalize_settings_exchange(exchange)
     meta = _best_1m_exchange_meta(exchange_clean)
     if not meta:
         return {"success": False, "error": "Unsupported exchange for Best 1m."}
+
+    operation_id = request.get('operation_id')
+    if operation_id is not None and (not isinstance(operation_id, str)
+            or not _re.fullmatch('[a-f0-9]{32}', operation_id)
+            or exchange_clean not in {'bybit', 'binance'}):
+        return {"success": False, "error": "Invalid Best 1m operation ID or exchange."}
 
     try:
         available_coins = _get_best_1m_available_coins(exchange_clean)
@@ -3807,11 +3813,20 @@ def queue_best_1m_job(
         payload["distributed_hosts"] = distributed_hosts
     try:
         enqueue_fn = enqueue_running_job if run_immediately else enqueue_job
-        job = enqueue_fn(
-            job_type=job_type,
-            exchange=meta["queue_exchange"],
-            payload=payload,
-        )
+        if operation_id:
+            job = enqueue_unique_job(job_type=job_type, exchange=meta['queue_exchange'], payload=payload,
+                                     dedupe_key='best_1m_' + operation_id,
+                                     states=('pending', 'running', 'done', 'failed'))
+            if not job.created:
+                from backend.services.task_queue import get_job_by_id
+                existing = get_job_by_id(job.job_id)
+                if (not existing or existing.get('type') != job_type
+                        or existing.get('exchange') != meta['queue_exchange'] or existing.get('payload') != payload):
+                    raise HTTPException(409, 'Best 1m operation ID already belongs to another request')
+        else:
+            job = enqueue_fn(job_type=job_type, exchange=meta['queue_exchange'], payload=payload)
+    except HTTPException:
+        raise
     except Exception as exc:
         return {"success": False, "error": f"Failed to enqueue job: {exc}"}
 

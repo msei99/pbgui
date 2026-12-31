@@ -29,6 +29,15 @@ def review_page(request):
                 {'path': 'goals', 'kind': 'added', 'after': {'text': 'Keep exact_gain and HSL unchanged. ' * 40}}]}
         if request.param == 'loop_run':
             proposal['preview'].update(action='run_ai_loop', effect='Start the saved Loop within the reviewed limits.')
+    if getattr(request, 'param', '') in {'market_download', 'backtest_start'}:
+        conversation['analysis_only'] = False
+        proposal['preview'] = dict(action='download_market_data', name='Public 1m candles', exchange='binance',
+            coins=['HYPE'], start_date=None, end_date='2026-06-30', changed_count=1,
+            effect='Download public futures candles to this PBGui installation.',
+            changes=[dict(path='market_data.download', kind='added', after={'coins': ['HYPE']})])
+        if request.param == 'backtest_start':
+            proposal['preview'].update(action='start_backtest_queue', name='11111111-1111-4111-8111-111111111111',
+                effect='Start this exact local PB9 backtest; shared CPU slot limits still apply.')
     if getattr(request, 'param', '') == 'rebacktest':
         conversation['analysis_only'] = False
         proposal['preview'] = {
@@ -120,6 +129,27 @@ def review_page(request):
         yield page, calls
         assert not errors
         browser.close()
+
+
+@pytest.mark.parametrize('review_page', ['market_download', 'backtest_start'], indirect=True)
+@pytest.mark.parametrize('surface', ['drawer', 'page'])
+def test_public_download_and_exact_start_reviews(review_page, surface):
+    """Both chat surfaces show real scope without starting any work merely on review."""
+    page, calls = review_page
+    if surface == 'page':
+        page.locator('.nav-group-btn', has_text='Information').click()
+        page.locator('.nav-item[data-page="info_ai_chat"]').click()
+    page.locator('#pbgui-ai-btn').click()
+    page.get_by_role('button', name='Review changes', exact=True).click()
+    dialog = page.locator('.pai-review-dialog')
+    if 'Download public market data' in dialog.inner_text():
+        for text in ('binance', 'HYPE', 'All supported history', '2026-06-30', 'Existing data retained'):
+            expect(dialog).to_contain_text(text)
+    else:
+        expect(dialog).to_contain_text('Start local PB9 backtest')
+        expect(dialog).to_contain_text('shared CPU slot limits still apply')
+        expect(dialog).to_contain_text('11111111-1111-4111-8111-111111111111')
+    assert calls == []
 
 
 @pytest.mark.parametrize('review_page', ['rebacktest'], indirect=True)

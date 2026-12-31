@@ -1845,6 +1845,8 @@
     if (action === 'save_and_queue') return 'Save PB8 config and add to queue';
     if (action === 'queue') return 'Add PB8 config to optimizer queue';
     if (action === 'start_optimize_queue') return 'Start local PB8 optimizer queue jobs';
+    if (action === 'download_market_data') return 'Download public market data';
+    if (action === 'start_backtest_queue') return 'Start local PB9 backtest';
     if (action === 'queue_backtests') return version === 'v9' ? 'Queue PB9 backtests' : 'Queue PB8 backtests';
     if (action === 'create_dashboard') return 'Create PBGui dashboard';
     if (action === 'save_dashboard_layout') return 'Save PBGui dashboard layout';
@@ -1854,6 +1856,10 @@
   }
 
   function proposalDetail(preview) {
+    if (preview.action === 'download_market_data') return String(preview.exchange || '') + ' · ' +
+      (preview.coins || []).join(', ') + ' · ' + (preview.start_date || 'All supported history') +
+      ' – ' + String(preview.end_date || '') + ' · Existing data retained';
+    if (preview.action === 'start_backtest_queue') return String(preview.effect || '') + ' · ' + String(preview.name || '');
     if (preview.action === 'run_vast_optimizer' && preview.kind === 'holdout_experiment') {
       return preview.job_count + ' paid Vast.ai runs · USD ' + preview.total_budget + ' total maximum · ' +
         preview.gpu_name + ' · USD ' + preview.budget + ' per run · up to USD ' + preview.max_price_per_hour +
@@ -2188,7 +2194,7 @@
     state.resolvingProposalIds.add(proposalId);
     card.hidden = true;
     if (approve && preview.action !== 'publish_github_issue') {
-      var approvalDetail = ['save_ai_loop_config', 'run_ai_loop', 'run_vast_optimizer', 'save_vast_preferences', 'replace_ai_loop_gpu', 'vast_host_block'].includes(preview.action)
+      var approvalDetail = ['download_market_data', 'start_backtest_queue', 'save_ai_loop_config', 'run_ai_loop', 'run_vast_optimizer', 'save_vast_preferences', 'replace_ai_loop_gpu', 'vast_host_block'].includes(preview.action)
         ? String(preview.effect || '')
         : preview.action === 'reviewed_config_change'
         ? String(preview.effect || '') + '. This approval applies only to the displayed changes; it does not authorize jobs or rentals.'

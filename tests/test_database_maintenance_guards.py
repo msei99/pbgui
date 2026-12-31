@@ -12,6 +12,7 @@ import pytest
 
 from backend.database.database_lock import DatabaseBusyError, acquire_database_lock
 from backend.core.secure_files import atomic_write_private_text
+from backend.dashboard import balance_snapshots
 
 
 @pytest.fixture
@@ -23,6 +24,7 @@ def guarded_classes(tmp_path):
             and node.name in {"Database", "_guard_database_writes"}]
     namespace = {"Path": Path, "PBGDIR": tmp_path, "wraps": wraps, "threading": threading,
                  "sqlite3": sqlite3, "datetime": datetime, "_human_log": Mock(), "SERVICE": "Database",
+                 "balance_snapshots": balance_snapshots,
                  "acquire_database_lock": acquire_database_lock, "DatabaseBusyError": DatabaseBusyError,
                  "Exchange": Mock(side_effect=AssertionError("No network factory may run"))}
     future = ast.parse("from __future__ import annotations").body

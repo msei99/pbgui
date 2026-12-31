@@ -303,7 +303,7 @@
     html += '<div class="form-row cols-2">';
     ['long','short'].forEach(function(side) {
       html += '<div><div style="font-weight:600;font-size:var(--fs-sm);margin-bottom:var(--sp-sm);color:var(--' + (side === 'long' ? 'green' : 'red') + ')">' + (side === 'long' ? 'Long' : 'Short') + '</div><div id="bt9-' + side + '-fields"></div>';
-      html += '<div class="form-group"><label for="cfg-bot-' + side + '">Full Config JSON <select id="cfg-bot-' + side + '-view" aria-label="' + side + ' JSON view" style="width:auto;height:22px;min-height:22px;margin-left:auto"><option value="effective">Full Config JSON</option><option value="overrides">Overrides only</option></select></label><textarea id="cfg-bot-' + side + '" class="json-editor" rows="16"></textarea><div id="cfg-bot-' + side + '-status"></div></div></div>';
+      html += '<div class="form-group"><label for="cfg-bot-' + side + '">Full Config JSON <select id="cfg-bot-' + side + '-view" aria-label="' + side + ' JSON view" style="width:auto;margin-left:auto"><option value="effective">Full Config JSON</option><option value="overrides">Overrides only</option></select></label><textarea id="cfg-bot-' + side + '" class="json-editor" rows="16"></textarea><div id="cfg-bot-' + side + '-status"></div></div></div>';
     });
     html += '</div><div id="bt9-additional-fields"></div><div class="expander" id="exp-raw"><div class="expander-header"><span class="arrow">▶</span> Raw JSON</div><div class="expander-body"><div class="raw-json-wrap" id="cfg-raw-json-wrap"><div id="cfg-raw-json-status"></div><pre id="cfg-raw-json-highlight" class="raw-json-highlight" aria-hidden="true"></pre><textarea id="cfg-raw-json"></textarea></div></div></div>';
     return html;

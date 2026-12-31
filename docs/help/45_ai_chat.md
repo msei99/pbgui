@@ -1,5 +1,17 @@
 # AI Setup and Chat
 
+OpenCode context budgets use the bundled local token estimate, including tool schemas and an image reserve. Large schema text is not counted as one token per UTF-8 byte. Actual context/output and explicit thinking limits still apply; genuinely oversized requests remain rejected.
+
+## Download candles and start a PB9 backtest
+
+An open Backtest log contributes up to 120 currently visible lines as a credential-redacted excerpt when page context is enabled. The open log's job takes precedence over unrelated running queue items. Delayed AI comparison actions remain pending while the log is open and do not pull the page into Queue or Compare. The excerpt is evidence, not the entire log or permission to start jobs.
+
+When a local PB9 result is selected in Results, the assistant can use `read_pb9_backtest_log` to read its retained log directly. This read changes neither the panel nor the selection and does not require opening Queue. It returns a bounded redacted tail excerpt. Missing retained logs are reported for that exact result, without substituting another job.
+
+Ask the assistant to download missing public futures candles for specific coins on Bybit or Binance. Review the exchange, coins and dates before approval. Omitting the start date requests all history supported by the existing downloader; this is not a separate remote-history lookup. Existing files are retained. The real download appears in Jobs, and completion resumes the approving chat automatically. The assistant can inspect that conversation's approved job with `get_market_data_download`, including actual local date boundaries and gaps. A successful download does not guarantee complete coverage. On shorter coverage, the assistant should ask before changing the test dates; a failed download does not establish a market's listing date.
+
+For an already approved PB9 backtest, `get_pb9_backtest_job` reads its actual queue status. `propose_start_pb9_backtest` offers a separate review to start that exact job when Autostart is off. Shared CPU limits still apply. It does not change Autostart, start unrelated jobs or allow Loop-owned jobs. Existing result-based reruns preserve strategy settings while changing explicit dates or exchanges. Keep original results and use matching test periods for exchange comparisons.
+
 Click **AI** once. **Opening AI…** also appears if a model check is already loading the chat components. If an error appears, click **AI** again to retry.
 
 ## Run local PB9 tests directly

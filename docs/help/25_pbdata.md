@@ -10,6 +10,8 @@ PBData opens one **public** WebSocket per exchange and subscribes to price ticke
 
 ### Account data (REST pollers)
 
+Wallet history is recorded on the host polling the exchange, independently of database sync. Database startup creates the `balance_snapshots` table and seeds it from existing balances using their original timestamps. Successful balance updates atomically save the live balance and the latest observation per user and UTC hour. This adds no exchange requests. Earlier hours without observations cannot be recovered by this migration.
+
 All account data is fetched via REST — PBData does **not** use private WebSocket connections. Per selected user (see **Settings** tab → Users):
 
 - **Combined poller** (one per exchange, serialized per user)

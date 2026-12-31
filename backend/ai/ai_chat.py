@@ -5311,10 +5311,15 @@ class AIChatService:
             body.pop(key, None)
         context = limits.get("context")
         if type(context) is int and context > 0:
-            reserve = len(json.dumps(body, ensure_ascii=False, allow_nan=False).encode("utf-8")) + 1024
             if direct and protocol == "chat":
                 from backend.ai.ai_deepseek import input_reserve
                 reserve = input_reserve(body, estimate_catalog=True) if limits["provider"] == "deepseek" else input_reserve(body, IMAGE_TOKEN_RESERVE)
+            else:
+                from backend.ai.ai_token_budget import estimate_chat_input_tokens
+                try:
+                    reserve = estimate_chat_input_tokens(body, IMAGE_TOKEN_RESERVE) + 1024
+                except (ImportError, OSError, ValueError) as exc:
+                    raise AIChatError('Local input token estimator unavailable') from exc
             budget = min(budget, context - reserve)
         thinking = body.get("thinking") or {}
         thinking_budget = thinking.get("budget_tokens", 0)

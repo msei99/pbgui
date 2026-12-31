@@ -13,7 +13,7 @@ from backend.core.logging_helpers import human_log as _log
 
 SERVICE = "AIChat"
 _HEX = re.compile("[0-9a-f]{32}")
-_DONE = {"completed", "complete", "failed", "error", "cancelled", "unconfirmed", "stopped", "paused", "missing"}
+_DONE = {"done", "completed", "complete", "failed", "error", "cancelled", "unconfirmed", "stopped", "paused", "missing"}
 POLL_SECONDS = 5
 _MAX_WAIT = 7 * 86400
 
@@ -23,7 +23,9 @@ def subscription(proposal_id, result):
     if result.get("status") != "executed" or not _HEX.fullmatch(proposal_id):
         return None
     action = result.get("action")
-    if action == "queue_backtests":
+    if action == 'download_market_data':
+        kind, ids = 'market_data', [result.get('job_id')]
+    elif action == "queue_backtests":
         kind = "baseline" if result.get("kind") == "training_baseline" else "backtest"
         if result.get("kind") == "strategy_study":
             kind = "strategy_study"
@@ -52,7 +54,7 @@ def valid(key, item):
     if not isinstance(item, dict) or not _HEX.fullmatch(key):
         return False
     ids, kind = item.get("ids"), item.get("kind")
-    if (kind not in ("vast", "loop", "holdout_experiment", "optimizer", "backtest", "baseline", "strategy_study", ai_pb9_direct.KIND)
+    if (kind not in ("market_data", "vast", "loop", "holdout_experiment", "optimizer", "backtest", "baseline", "strategy_study", ai_pb9_direct.KIND)
             or item.get("version") not in ("v8", "v9")
             or not isinstance(item.get("created"), (int, float))
             or not math.isfinite(item["created"]) or item["created"] > time.time() + 60
@@ -66,6 +68,9 @@ def valid(key, item):
             or not isinstance(item.get("blocked", []), list) or any(job not in ids for job in item.get("blocked", []))):
         return False
     try:
+        if kind == 'market_data':
+            return (item['version'] == 'v9' and len(ids) == 1 and isinstance(ids[0], str)
+                    and bool(re.fullmatch(r'\d{1,12}-[a-f0-9]{10}', ids[0])))
         if kind == "holdout_experiment":
             from backend.ai.ai_pb9_holdouts import _input_id
             return (item["version"] == "v9" and 2 <= len(ids) <= 10
@@ -78,6 +83,10 @@ def valid(key, item):
 
 def _status(owner, item, identifier):
     """Read a single native state without listing results or contacting a cloud provider."""
+    if item['kind'] == 'market_data':
+        from backend.services.task_queue import get_job_by_id
+        row = get_job_by_id(identifier)
+        return row.get('status', 'missing') if row else 'missing'
     kind, native = item["kind"], item["version"] == "v9"
     if kind == "loop":
         from api import loop_optimizer_v8, loop_optimizer_v9
@@ -128,6 +137,9 @@ def completion(owner, key, item):
             return None
         states[identifier] = status
     guidance = {
+        'market_data': 'Read get_market_data_download with proposal_id for verified job identity and actual coverage. '
+                       'Report gaps and failures. If fewer dates are available than requested, ask whether to use '
+                       'the observed available period. Do not infer listing dates from a failed download or silently shorten dates.',
         "baseline": "Read get_pb9_training_baseline with proposal_id. Show each training window, worst metrics and requested limits.",
         "loop": "Read the owned AI Loop status and summarize its outcome or pause reason.",
         "vast": "Read get_vast_optimizer_job with version and job_id. Check the actual stop reason.",

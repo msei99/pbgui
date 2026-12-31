@@ -12,6 +12,8 @@ PBData öffnet einen **öffentlichen** WebSocket pro Exchange und abonniert Prei
 
 ### Account-Daten (REST Poller)
 
+Die Wallet-Historie entsteht auf dem Host, der die Börse abfragt, unabhängig vom Datenbank-Sync. Beim Datenbankstart wird die Tabelle `balance_snapshots` angelegt und aus vorhandenen Guthaben mit deren ursprünglichen Zeitstempeln befüllt. Erfolgreiche Guthaben-Updates speichern den aktuellen Stand und die neueste Beobachtung pro User und UTC-Stunde atomar. Dafür sind keine zusätzlichen Börsenabfragen nötig. Frühere Stunden ohne Beobachtungen lassen sich durch diese Migration nicht wiederherstellen.
+
 Alle Account-Daten werden via REST abgerufen — PBData verwendet **keine** privaten WebSocket-Verbindungen. Pro ausgewähltem User (siehe **Settings**-Tab → Users):
 
 - **Combined Poller** (einer pro Exchange, serialisiert pro User)

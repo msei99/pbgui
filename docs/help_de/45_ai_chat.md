@@ -1,5 +1,17 @@
 # AI Setup und Chat
 
+OpenCode berechnet das Kontextbudget mit der mitgelieferten lokalen Tokenschätzung, einschliesslich Werkzeugbeschreibungen und Bildreserve. Grosse Schematexte werden nicht als ein Token pro UTF-8-Byte gezählt. Die tatsächlichen Kontext-/Ausgabegrenzen und expliziten Thinking-Limits gelten weiterhin; wirklich zu grosse Anfragen werden weiter abgewiesen.
+
+## Kursdaten laden und einen PB9-Backtest starten
+
+Bei aktiviertem Seitenkontext liefert ein offenes Backtest-Log bis zu 120 aktuell sichtbare Zeilen als gegen Zugangsdaten redigierten Auszug mit. Der Auftrag des geöffneten Logs hat Vorrang vor anderen laufenden Queue-Einträgen. Verzögerte KI-Vergleichsaktionen bleiben bei offenem Log vorgemerkt und ziehen die Seite nicht in Queue oder Compare. Der Auszug ist ein Beleg, kein vollständiges Log und keine Freigabe zum Starten von Aufträgen.
+
+Ist unter Results ein lokales PB9-Ergebnis ausgewählt, kann die KI dessen gespeichertes Log mit `read_pb9_backtest_log` direkt lesen. Ansicht und Auswahl bleiben erhalten; Queue muss dafür nicht geöffnet werden. Das Werkzeug liefert einen begrenzten, redigierten Auszug vom Dateiende. Fehlende gespeicherte Logs werden für genau dieses Ergebnis gemeldet, ohne einen anderen Auftrag einzusetzen.
+
+Bitte die KI, fehlende öffentliche Futures-Kerzen für konkrete Coins auf Bybit oder Binance zu laden. Prüfe Börse, Coins und Zeitraum vor der Freigabe. Ohne Startdatum fordert der vorhandene Downloader seine gesamte unterstützte Historie an; eine separate Abfrage der Börsenhistorie findet nicht statt. Vorhandene Dateien bleiben erhalten. Der echte Download erscheint unter Jobs. Nach Abschluss wird der freigebende Chat automatisch fortgesetzt. Mit `get_market_data_download` kann die KI den freigegebenen Auftrag dieser Unterhaltung sowie tatsächliche lokale Datumsgrenzen und Lücken prüfen. Ein erfolgreicher Download garantiert keine vollständige Abdeckung. Bei kürzerer Abdeckung soll die KI vor einer Änderung des Testzeitraums nachfragen; ein fehlgeschlagener Download belegt kein Listing-Datum.
+
+Für einen bereits freigegebenen PB9-Backtest liest `get_pb9_backtest_job` den tatsächlichen Queue-Status. `propose_start_pb9_backtest` bietet bei ausgeschaltetem Autostart eine eigene Freigabe zum Start genau dieses Auftrags an. Gemeinsame CPU-Limits gelten weiterhin. Autostart wird nicht verändert; andere oder einem Loop zugeordnete Aufträge werden nicht gestartet. Vorhandene Wiederholungstests aus Ergebnissen behalten die Strategieeinstellungen bei und können explizite Zeiträume oder Börsen wechseln. Originalergebnisse behalten und für Börsenvergleiche gleiche Testzeiträume verwenden.
+
 Klicke einmal auf **AI**. **Opening AI…** erscheint auch dann, wenn eine Modellprüfung die Chat-Komponenten bereits lädt. Bei einem Ladefehler kannst du mit einem weiteren Klick auf **AI** einen neuen Versuch starten.
 
 ## Lokale PB9-Tests direkt ausführen

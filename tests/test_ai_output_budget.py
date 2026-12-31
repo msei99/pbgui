@@ -79,13 +79,59 @@ def test_every_productive_path_uses_catalog_budget(tmp_path, monkeypatch, protoc
 def test_context_and_thinking_reservations(protocol):
     """Count tools and Unicode input, and require output room beyond explicit thinking."""
     body = {'messages': [{'role': 'user', 'content': 'Ä' * 100}], 'tools': [{'name': 'read', 'description': 'x' * 300}], 'thinking': {'budget_tokens': 1000}}
-    reserve = len(json.dumps(body, ensure_ascii=False, allow_nan=False).encode('utf-8')) + 1024
+    from backend.ai.ai_token_budget import estimate_chat_input_tokens
+    from backend.ai.ai_chat import IMAGE_TOKEN_RESERVE
+    reserve = estimate_chat_input_tokens(body, IMAGE_TOKEN_RESERVE) + 1024
     budget = AIChatService._apply_opencode_output_budget(body, protocol, {'output_limit': 64000, 'context': reserve + 2000})
     assert budget == 2000
     with pytest.raises(AIChatError, match='no output room'):
         AIChatService._apply_opencode_output_budget(body, protocol, {'output_limit': 1000})
     with pytest.raises(AIChatError, match='no output room'):
         AIChatService._apply_opencode_output_budget(body, protocol, {'context': reserve})
+
+
+@pytest.mark.parametrize('protocol', ['chat', 'responses', 'messages'])
+def test_real_tool_catalog_is_not_counted_as_one_token_per_byte(tmp_path, monkeypatch, protocol):
+    """A short log question plus real tool schemas fits even when transport bytes do not."""
+    from backend.ai.ai_capabilities import AICapabilityService
+    from backend.ai.ai_token_budget import estimate_chat_input_tokens
+    from backend.ai.ai_chat import IMAGE_TOKEN_RESERVE
+    from backend.ai import ai_chat
+    from pathlib import Path
+    monkeypatch.setattr(ai_chat, 'PBGDIR', Path(__file__).resolve().parents[1])
+    service = AICapabilityService(tmp_path / 'capabilities')
+    catalog = []
+    for item in service._tool_specs():
+        tool = dict(name=item['name'], description=item['description'])
+        tool['input_schema' if protocol == 'messages' else 'parameters'] = item['schema']
+        catalog.append(dict(type='function', function=tool) if protocol == 'chat' else tool)
+    instructions = ai_chat._go_instructions('deepseek-v4.1-flash-fast', tools_enabled=True)
+    assert 'read_pb9_backtest_log' in instructions
+    body = dict(messages=[dict(role='system', content=instructions),
+                          dict(role='user', content='Untersuche das Log dieses Backtests.')], tools=catalog)
+    if protocol == 'responses':
+        body['input'] = body.pop('messages')
+    reserve = estimate_chat_input_tokens(body, IMAGE_TOKEN_RESERVE) + 1024
+    context = reserve + 8192
+    assert len(json.dumps(body, ensure_ascii=False).encode('utf-8')) > context
+    assert AIChatService._apply_opencode_output_budget(body, protocol, dict(context=context, output_limit=8192)) == 8192
+
+
+@pytest.mark.parametrize('protocol', ['chat', 'responses', 'messages'])
+def test_real_input_overflow_and_corrupt_estimator_are_rejected(monkeypatch, protocol):
+    """Fixing false positives must not remove genuine context or integrity failures."""
+    from backend.ai import ai_token_budget
+    monkeypatch.setattr(ai_token_budget, 'estimate_chat_input_tokens', lambda *a: 100000)
+    with pytest.raises(AIChatError, match='no output room'):
+        AIChatService._apply_opencode_output_budget(dict(messages=[]), protocol, dict(context=99000))
+
+    def corrupt(*args):
+        """Simulate unavailable local vocabulary without silently falling back to bytes."""
+        raise ValueError('Token vocabulary integrity check failed')
+
+    monkeypatch.setattr(ai_token_budget, 'estimate_chat_input_tokens', corrupt)
+    with pytest.raises(AIChatError, match='estimator unavailable'):
+        AIChatService._apply_opencode_output_budget(dict(messages=[]), protocol, dict(context=128000))
 
 
 @pytest.mark.parametrize('limit', [None, 0, -1, True, '64000'])

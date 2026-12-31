@@ -23,6 +23,7 @@ from backend.database.database_lock import DatabaseBusyError, acquire_database_l
 from backend.core.master_update_lock import acquire_master_runtime_lock
 from backend.core.secure_files import ensure_private_directory
 from backend.core.sqlite_backup import backup_sqlite_database, restore_sqlite_backup
+from backend.dashboard import balance_snapshots
 
 DB_MAINTENANCE_PROTOCOL = 1
 
@@ -216,6 +217,7 @@ class Database():
 
     def create_tables(self):
         sql_statements = [ 
+            balance_snapshots.SCHEMA,
             """CREATE TABLE IF NOT EXISTS history (
                     id INTEGER PRIMARY KEY,
                     symbol TEXT NOT NULL,
@@ -269,6 +271,10 @@ class Database():
                 cursor = conn.cursor()
                 for statement in sql_statements:
                     cursor.execute(statement)
+                # Preserve existing source observations when upgrading a
+                # polling host; never invent balances for earlier hours.
+                for (user,) in cursor.execute("SELECT DISTINCT user FROM balances").fetchall():
+                    cursor.execute(balance_snapshots.CAPTURE, (user,))
                 conn.commit()
                 # Bugfix old database
                 # Check if the 'side' column exists in the 'position' table
@@ -1166,29 +1172,32 @@ class Database():
                 except Exception:
                     _human_log(SERVICE, f"DB update_balance aborting: cannot coerce balance for user={balance[2]}: {payload}", level='WARNING', user=balance[2])
                     return
-            cur = conn.cursor()
-            # Preserve the rowid on every refresh. REPLACE deletes the old row
-            # and inserts another one, causing unnecessary B-tree churn.
-            cur.execute(
-                'UPDATE balances SET timestamp = ?, balance = ? WHERE user = ?',
-                (balance[0], balance[1], balance[2]),
-            )
-            if cur.rowcount == 0:
+            with conn:
+                cur = conn.cursor()
+                # Preserve the previous hour before overwriting the live row.
+                cur.execute(balance_snapshots.CAPTURE, (balance[2],))
+                # Preserve the rowid on every refresh. REPLACE deletes the old
+                # row and inserts another one, causing unnecessary B-tree churn.
                 cur.execute(
-                    'INSERT INTO balances(timestamp, balance, user) VALUES (?, ?, ?)',
-                    balance,
+                    'UPDATE balances SET timestamp = ?, balance = ? WHERE user = ?',
+                    (balance[0], balance[1], balance[2]),
                 )
-            elif cur.rowcount > 1:
-                # Legacy tables may lack UNIQUE(user). Keep one updated row.
-                user = str(balance[2])
-                cur.execute(
-                    'DELETE FROM balances WHERE user = ? AND id != '
-                    '(SELECT MAX(id) FROM balances WHERE user = ?)',
-                    (user, user),
-                )
-                _human_log(SERVICE, f"DB update_balance removed {cur.rowcount} older balances for user={user}", level='INFO', user=user)
-
-            conn.commit()
+                if cur.rowcount == 0:
+                    cur.execute(
+                        'INSERT INTO balances(timestamp, balance, user) VALUES (?, ?, ?)',
+                        balance,
+                    )
+                elif cur.rowcount > 1:
+                    # Legacy tables may lack UNIQUE(user). Keep one updated row.
+                    user = str(balance[2])
+                    cur.execute(
+                        'DELETE FROM balances WHERE user = ? AND id != '
+                        '(SELECT MAX(id) FROM balances WHERE user = ?)',
+                        (user, user),
+                    )
+                    _human_log(SERVICE, f"DB update_balance removed {cur.rowcount} older balances for user={user}", level='INFO', user=user)
+                # Live balance and its hourly observation commit atomically.
+                cur.execute(balance_snapshots.CAPTURE, (balance[2],))
         except sqlite3.Error as e:
             msg = str(e).lower()
             if 'binding parameter' in msg or 'unsupported type' in msg:

@@ -220,6 +220,25 @@ def test_native_exchange_options_include_unselected_supported_venues(backtest):
     assert not backtest.errors
 
 
+@pytest.mark.parametrize('side', ['long', 'short'])
+def test_native_json_view_select_has_room_for_its_text(backtest, side):
+    """JSON view choices fit vertically and remain usable in both editor modes."""
+    page = backtest.page
+    control = page.locator('#cfg-bot-' + side + '-view')
+    expect(control).to_be_visible()
+    for mode in ['effective', 'overrides']:
+        control.select_option(mode)
+        metrics = control.evaluate("""e => {
+            const s = getComputedStyle(e), px = v => parseFloat(v) || 0;
+            return {height:e.getBoundingClientRect().height, font:px(s.fontSize),
+                padding:px(s.paddingTop)+px(s.paddingBottom),
+                border:px(s.borderTopWidth)+px(s.borderBottomWidth), value:e.value};
+        }""")
+        assert metrics['height'] - metrics['padding'] - metrics['border'] >= metrics['font'], metrics
+        assert metrics['value'] == mode
+    assert not backtest.errors
+
+
 def test_native_handoff_roundtrip_and_queue(backtest):
     """The shared editor keeps native sparse source and queues the current dates/balance."""
     page = backtest.page
@@ -1757,6 +1776,43 @@ def test_pb9_ai_variant_comparison(backtest):
     page.reload()
     expect(page.locator('#compare-chart-div .legendtext')).to_have_count(4)
     assert backtest.errors == [] and backtest.unexpected == []
+
+
+def test_open_log_keeps_context_and_defers_background_compare(backtest):
+    """An open selected log is redacted evidence and cannot be displaced by delayed AI work."""
+    page = backtest.page
+    page.evaluate("""() => {
+      selectPanel('results');
+      const filename='11111111-1111-4111-8111-111111111111';
+      queueItems=[{filename,name:'selected_test',status:'complete'},
+                  {filename:'22222222-2222-4222-8222-222222222222',name:'other_test',status:'running'}];
+      const panel=document.getElementById('log-panel');
+      panel.classList.add('visible');
+      const terminal=document.createElement('div');
+      terminal.style.cssText='position:fixed;left:600px;top:200px;width:500px;height:160px;overflow:hidden;z-index:99999';
+      for(const text of ['Selected test completed', 'api_key=not-for-the-model']) {
+        const line=document.createElement('div');line.textContent=text;terminal.appendChild(line);
+      }
+      const hidden=document.createElement('div');hidden.className='lvp-hidden';hidden.textContent='unrelated hidden line';terminal.appendChild(hidden);
+      document.body.appendChild(terminal);
+      _btLogViewer={currentFile:backtestEditorAdapter.queueLogFile(filename),_q:()=>terminal,close:()=>terminal.remove()};
+      window.dispatchEvent(new CustomEvent('pbgui:ai-backtest-compare-request', {detail:{
+        version:'v9', source_resource:'pbgui://backtest/v9/'+'c'.repeat(32),filenames:[filename],created_at:Date.now()
+      }}));
+      maybeOpenAIQueueCompare();
+    }""")
+    assert page.evaluate('currentPanel') == 'results'
+    assert page.evaluate('!!aiQueueCompareRequest')
+    context = page.evaluate('window.PBGuiAI.collectContext()')
+    assert context['section'] == 'results'
+    assert 'Selected test completed' in context['evidence'][0]['content']
+    assert 'not-for-the-model' not in str(context) and 'unrelated hidden line' not in str(context)
+    targets = [e['name'] for e in context['entities'] if e['kind'] == 'backtest_queue_item']
+    assert targets == ['11111111-1111-4111-8111-111111111111']
+    page.evaluate('closeLogPanel(); clearAIQueueCompareRequest()')
+    assert page.evaluate('currentPanel') == 'results'
+    assert 'evidence' not in page.evaluate('window.PBGuiAI.collectContext()') or not page.evaluate('window.PBGuiAI.collectContext().evidence.length')
+    assert not backtest.errors
 
 
 def test_apply_filters_coin_age(backtest):

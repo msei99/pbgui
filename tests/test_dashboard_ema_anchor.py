@@ -51,6 +51,33 @@ def test_anchor_closed_minutes_and_refresh(monkeypatch):
         dashboard._anchor_candles(exchange, "ETH")
 
 
+@pytest.mark.parametrize("source", ["empty", "archive", "memory"])
+def test_anchor_bitget_exclusive_since(monkeypatch, source):
+    now = 10000 * 60000
+    seed = [[now - 1001 * 60000, 10, 11, 9, 10]]
+    monkeypatch.setattr(dashboard, "_time", SimpleNamespace(time=lambda: now / 1000))
+    monkeypatch.setattr(dashboard, "_anchor_history",
+                        {("bitget", "DOGE"): seed} if source == "memory" else {})
+    monkeypatch.setattr(anchor, "local_tail", lambda *args: seed if source == "archive" else [])
+    calls = []
+
+    def fetch(symbol, market, timeframe, since, limit):
+        calls.append((since, limit))
+        return [[t, 10, 11, 9, 10, 2]
+                for t in range(since + 60000, min(now + 1, since + (limit + 1) * 60000), 60000)]
+
+    exchange = SimpleNamespace(id="bitget", fetch_ohlcv=fetch)
+    rows = dashboard._anchor_candles(exchange, "DOGE", "archive")
+    start = now - (5000 if source == "empty" else 1001) * 60000
+    assert [r[0] for r in rows] == list(range(start, now, 60000))
+    assert len(calls) == (10 if source == "empty" else 2)
+    calls.clear()
+    now += 60000
+    rows = dashboard._anchor_candles(exchange, "DOGE", "archive")
+    assert rows[-1][0] == now - 60000
+    assert calls == [(now - 120000, 1)]
+
+
 def test_anchor_small_exchange_pages(monkeypatch):
     now = 10000 * 60000
     monkeypatch.setattr(dashboard, "_anchor_history", {})
@@ -568,6 +595,33 @@ def test_anchor_consistent_inventory_on_fill_during_fetch(monkeypatch, changing)
         history = dashboard._anchor_inventory(*args)
         assert history["size"] == 2
         assert cycle_summary(history, 1) == (2, 1)
+
+
+@pytest.mark.parametrize("snapshots", ["missing", "empty"])
+def test_anchor_inventory_without_balance_snapshots(monkeypatch, snapshots):
+    import sqlite3
+    import numpy as np
+
+    db = sqlite3.connect(":memory:")
+    if snapshots == "empty":
+        db.execute("CREATE TABLE balance_snapshots (user TEXT, timestamp INTEGER, balance REAL)")
+    now = 20 * 86400000
+    inventory = dict(events=[(now - 120000, 13., 0., 1.432, "entry")],
+                     size=13., entry=1.432, limit=1, samples=[(now, 1000)],
+                     override=0, since=now - 2 * 86400000)
+    monkeypatch.setattr(dashboard, "_get_db", lambda: SimpleNamespace(_connect=lambda: db))
+    monkeypatch.setattr(dashboard, "_time", SimpleNamespace(time=lambda: now / 1000))
+    monkeypatch.setattr(dashboard, "_anchor_snapshots", {})
+    monkeypatch.setattr(dashboard, "_anchor_inventory", lambda *args: inventory)
+    exchange = SimpleNamespace(id="binance")
+    history = dashboard._anchor_page_inventory(exchange, SimpleNamespace(name="test"),
+                                               dict(symbol="ICP/USDT:USDT"), {}, 7, "long", None, 1)
+    assert history == inventory
+    balances, sizes, valid = anchor.minute_state(np.array([now - 60000]), "long", history)
+    assert balances.tolist() == [1000]
+    assert sizes.tolist() == [13]
+    assert valid.tolist() == [True]
+    db.close()
 
 
 def test_balance_history_follows_cached_and_older_fills(monkeypatch):

@@ -1,5 +1,7 @@
 # PB9 Backtest
 
+With page context enabled, the AI receives up to 120 currently visible, credential-redacted lines from an open Backtest log. That log's job remains the target. Delayed AI comparisons wait while the log is open, preserving your current panel and selection. This is a bounded excerpt, not the complete log.
+
 Resizable tables initially fit their headers and contents. Scroll horizontally to reach further columns. Drag the right edge of a column header to set a custom width. PBGui remembers the width for that table in this browser. Double-click the edge or press Enter on the separator to fit the header and visible contents. With the separator focused, use Left or Right for 10 pixels, Shift with an arrow for one pixel, or Home to reset.
 
 For a local PB9 baseline, select a standalone result and tell PBGui AI which saved optimizer config supplies the training dates. Review the date-only train_ windows before approving one suite. Autostart may run it immediately. Holdout and full-range reports are excluded. The chat can read each completed window and suggest a common drawdown ceiling from the worst window plus a requested margin, subject to your cap. This leaves optimizer settings unchanged.

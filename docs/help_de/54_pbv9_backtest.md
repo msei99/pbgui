@@ -1,5 +1,7 @@
 # PB9 Backtest
 
+Bei aktiviertem Seitenkontext erhält die KI bis zu 120 aktuell sichtbare, gegen Zugangsdaten redigierte Zeilen eines offenen Backtest-Logs. Der zugehörige Auftrag bleibt das Ziel. Verzögerte KI-Vergleiche warten bei offenem Log und erhalten die aktuelle Ansicht und Auswahl. Es handelt sich um einen begrenzten Auszug, nicht um das vollständige Log.
+
 Bei Tabellen mit verstellbaren Spalten richtet sich die Breite zunächst nach Überschrift und Inhalt. Weitere Spalten erreichst du durch horizontales Scrollen. Ziehe den rechten Rand einer Spaltenüberschrift, um die Breite selbst festzulegen. PBGui merkt sich die Breite für diese Tabelle in diesem Browser. Ein Doppelklick auf den Rand oder die Eingabetaste am Trenner passt die Breite an Überschrift und sichtbare Inhalte an. Bei fokussiertem Trenner ändern die Pfeiltasten links und rechts die Breite um 10 Pixel, mit Umschalt um einen Pixel. Pos1 setzt die Spalte zurück.
 
 Wähle für einen lokalen PB9-Basistest ein einzelnes Ergebnis und nenne der KI die gespeicherte Optimizer-Config mit den Trainingsdaten. Prüfe vor der Freigabe die train_-Fenster mit reinen Datumsangaben. Bei aktivem Autostart kann die Suite sofort laufen. Holdout und Gesamtzeitraum bleiben ausgeschlossen. Die KI kann alle abgeschlossenen Fenster auswerten und aus dem höchsten Drawdown plus deinem Aufschlag eine gemeinsame Grenze bis zu deinem Höchstwert vorschlagen. Die Optimizer-Einstellungen bleiben unverändert.

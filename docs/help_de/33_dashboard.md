@@ -229,6 +229,12 @@ Panic, Graceful Stop und Take Profit Only sind Passivbot-Config-/Sync-Aktionen. 
 
 Wähle den Bot im Editor und speichere das Dashboard. Das Diagramm erkennt die Strategie automatisch. In der Ansicht kannst du Coin und Zeitintervall wechseln. Die Auswahl für Long und Short erscheint, wenn beide Seiten aktiv sind.
 
+Die Bitget-Minutenhistorie wird über Seitengrenzen hinweg lückenlos geladen. Enthält die Börsenhistorie eine echte Lücke, zeigt der Chart „Update failed“ mit der Ursache an, statt fehlende Kerzen zu überbrücken.
+
+Fehlen gespeicherte Wallet-Stände, schätzt der Chart historische Guthaben anhand des aktuellen Wallet-Guthabens und bekannter realisierter Zahlungsflüsse aus Trades. Positions- und Ausführungshistorie bleiben verfügbar; fehlende Wallet-Snapshots allein führen nicht zu Unknown bei Entry/Close.
+
+PBData speichert stündliche Wallet-Beobachtungen auf dem Host, der die Börse abfragt. Nach dem Update richtet der Datenbankstart diese Historie automatisch ein; dafür ist kein Datenbank-Sync erforderlich.
+
 Grüne B und rote S markieren ausgeführte Käufe und Verkäufe. Die Zähler beziehen sich auf den sichtbaren Ausschnitt. Einstiegsstufen und mögliche nächste Ordergrößen beziehen sich auf die aktuelle Position. ≈ kennzeichnet Schätzwerte. Historische Linien beruhen auf der aktuellen Konfiguration und den verfügbaren Daten. Sie können daher von früheren Orders abweichen.
 
 ### 📝 ORDERS

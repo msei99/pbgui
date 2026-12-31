@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import base64
+import copy
 from functools import lru_cache
 import hashlib
 import json
@@ -42,3 +43,28 @@ def estimate_input_tokens(request: dict) -> int:
     text = json.dumps(request, allow_nan=False, ensure_ascii=False, separators=(',', ':'))
     tokens = len(_proxy_encoding().encode_ordinary(text))
     return math.ceil(tokens * 1.25) + 512
+
+
+def estimate_chat_input_tokens(request: dict, image_reserve: int) -> int:
+    """Estimate chat/messages/responses input without treating image transport bytes as text."""
+    projection = copy.deepcopy(request)
+    image_tokens = 0
+
+    def project(value):
+        """Retain all text and tool content, replacing only provider image content blocks."""
+        nonlocal image_tokens
+        if isinstance(value, list):
+            for item in value:
+                project(item)
+        elif isinstance(value, dict):
+            if value.get('type') in {'image', 'image_url', 'input_image'}:
+                image_tokens += image_reserve
+                value.clear()
+                value.update(type='text', text='')
+            else:
+                for item in value.values():
+                    project(item)
+
+    for key in ('messages', 'input'):
+        project(projection.get(key))
+    return estimate_input_tokens(projection) + image_tokens

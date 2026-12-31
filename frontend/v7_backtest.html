@@ -11,7 +11,7 @@
 <link rel="stylesheet" href="/app/css/modals_shared.css?v=3">
 <script src="/app/js/backtest_shell.js?v=9"></script>
 <script src="/app/js/backtest_editor_adapter.js?v=25"></script>
-<script src="/app/js/backtest_v9_editor.js?v=31"></script>
+<script src="/app/js/backtest_v9_editor.js?v=32"></script>
 <script src="/app/js/backtest_live_compare.js?v=5"></script>
 <script src="/app/js/backtest_result_filters.js?v=6"></script>
 <script src="/app/js/backtest_v9_migration.js?v=5" defer></script>
@@ -9623,6 +9623,7 @@ function retryAIQueueCompare() {
 
 function maybeOpenAIQueueCompare() {
   if (!aiQueueCompareRequest || aiQueueCompareOpening) return;
+  if (document.getElementById('log-panel').classList.contains('visible')) return;
   var request = aiQueueCompareRequest;
   var native = request.version === 'v9';
   if (native && currentPanel !== 'queue') return;
@@ -12463,6 +12464,8 @@ window.addEventListener('pbgui:ai-ui-action', function(event) {
 window.addEventListener('pbgui:ai-backtest-compare-request', function(event) {
   var request = event && event.detail && typeof event.detail === 'object' ? event.detail : null;
   if (!storeAIQueueCompareRequest(request)) return;
+  // A delayed approval/completion must not pull the user away from a log.
+  if (document.getElementById('log-panel').classList.contains('visible')) return;
   selectPanel('queue');
   selectAIQueueCompareRows();
   maybeOpenAIQueueCompare();
@@ -12488,11 +12491,32 @@ function aiResultFilterReceipt() {
     version: selectedResultsVersion()
   };
 }
+function visibleBacktestLogEvidence() {
+  var panel = document.getElementById('log-panel');
+  if (!_btLogViewer || !panel.classList.contains('visible')) return [];
+  var terminal = _btLogViewer._q('terminal');
+  if (!terminal) return [];
+  var bounds = terminal.getBoundingClientRect();
+  var top = Math.max(0, bounds.top), bottom = Math.min(window.innerHeight, bounds.bottom);
+  var lines = Array.from(terminal.children).filter(function(line) {
+    if (line.classList.contains('lvp-hidden') || line.classList.contains('lvp-level-hidden')) return false;
+    var rect = line.getBoundingClientRect();
+    return rect.bottom > top && rect.top < bottom;
+  }).map(function(line) { return String(line.dataset.text || line.textContent || ''); }).filter(Boolean).slice(-120);
+  return lines.length ? [{kind:'log_excerpt', title:'Visible Backtest log: ' + String(_btLogViewer.currentFile || '').split('/').pop(),
+    content:lines.join('\n')}] : [];
+}
 window.PBGUI_AI_PAGE_CONTEXT = function () {
   var entities = [];
+  var logEvidence = visibleBacktestLogEvidence();
+  var logOpen = document.getElementById('log-panel').classList.contains('visible');
+  var logItem = logOpen && _btLogViewer && queueItems.find(function(item) {
+    return backtestEditorAdapter.queueLogFile(item.filename) === _btLogViewer.currentFile;
+  });
+  if (logItem) entities.push({kind:'backtest_queue_item', version:backtestEditorAdapter.version, name:logItem.filename});
   if (currentPanel !== 'results' && editingConfig && editingConfig !== '__new__') entities.push({ kind: 'backtest_config', version: backtestEditorAdapter.version, name: editingConfig });
   if (currentPanel === 'archive' && selectedArchiveName) entities.push({ kind: 'backtest_archive', version: backtestEditorAdapter.version, name: selectedArchiveName });
-  if (currentPanel === 'queue') {
+  if (currentPanel === 'queue' && !logOpen) {
     getSelectedQueue().slice(0, 8).forEach(function(filename) {
       if (queueItems.some(function(item) { return item.filename === filename; })) {
         entities.push({ kind: 'backtest_queue_item', version: backtestEditorAdapter.version, name: filename });
@@ -12510,7 +12534,7 @@ window.PBGUI_AI_PAGE_CONTEXT = function () {
     });
   }
   if (currentPanel === 'results' && entities.length < 8) entities.push({kind:'backtest_results', name:'results'});
-  if (entities.length < 8 && currentPanel !== 'results') {
+  if (entities.length < 8 && currentPanel !== 'results' && !logOpen) {
     queueItems.filter(function(item) {
       return item.status === 'running' || item.status === 'backtesting';
     }).slice(0, 8 - entities.length).forEach(function(item) {
@@ -12522,6 +12546,7 @@ window.PBGUI_AI_PAGE_CONTEXT = function () {
   }
   return {
     section: currentPanel,
+    evidence: logEvidence,
     result_filters: aiResultFilterReceipt(),
     entities: entities,
     focused_field: window.PBGuiAI.focusedField({

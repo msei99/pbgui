@@ -30,6 +30,21 @@ def test_proxy_is_local_even_on_first_load(monkeypatch):
     assert budget.estimate_jev_input_tokens({'state': 'Test', 'questions': {}}) > 512
 
 
+@pytest.mark.parametrize('part', [
+    dict(type='image_url', image_url={'url': 'data:image/png;base64,' + 'A' * 200000}),
+    dict(type='input_image', image_url='data:image/png;base64,' + 'A' * 200000),
+    dict(type='image', source=dict(type='base64', media_type='image/png', data='A' * 200000)),
+])
+def test_image_transport_is_not_text_tokens(part):
+    """Keep a fixed image reserve and retain the original request in every wire format."""
+    import copy
+    body = dict(messages=[dict(role='user', content=[dict(type='text', text='Erkläre das Bild.'), part])])
+    before = copy.deepcopy(body)
+    projected = dict(messages=[dict(role='user', content=[dict(type='text', text='Erkläre das Bild.'), dict(type='text', text='')])])
+    assert budget.estimate_chat_input_tokens(body, 4096) == budget.estimate_input_tokens(projected) + 4096
+    assert body == before
+
+
 def test_vocabulary_integrity_failure_is_not_a_byte_fallback(monkeypatch):
     """Corrupt resources stop analysis with a safe error instead of guessed byte counts."""
     monkeypatch.setattr(jev, 'estimate_jev_input_tokens', Mock(side_effect=ValueError('Corrupt vocabulary')))

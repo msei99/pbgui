@@ -229,6 +229,12 @@ Panic, Graceful Stop and Take Profit Only are Passivbot config/sync actions. The
 
 Choose the bot in edit mode and save the dashboard. The chart detects the strategy. In the live view, select a coin and timeframe. The side selector appears when both long and short are enabled.
 
+Bitget one-minute history is loaded continuously across pages. If the exchange history contains a real gap, the chart shows “Update failed” with the reason instead of drawing across missing candles.
+
+If stored wallet snapshots are unavailable, the chart uses the current wallet balance and known realized trade cash flows to estimate historical balances. Position and execution history remain available; missing wallet snapshots alone do not cause Entry/Close to show Unknown.
+
+PBData records hourly wallet observations on the exchange-polling host. After updating, database startup initializes this history automatically; a database sync is not required to enable it.
+
 Green B and red S markers show executions. The visible counts follow the chart window. Position steps and projected order sizes refer to the current position. Values marked ≈ are estimates. Historical levels use the current configuration and available history, so they can differ from past orders.
 
 ### 📝 ORDERS

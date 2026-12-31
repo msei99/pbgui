@@ -519,7 +519,7 @@ class AICapabilityService:
             "list_research_results", "read_research_result", "propose_research_jev_analysis",
             "propose_web_research", "propose_reviewed_config_change", "propose_pb9_optimizer_config",
             "get_pb9_ai_loop_configs", "get_pb9_ai_loop_runs", "read_pb9_ai_loop_log",
-            "get_ai_loop_configs", "get_ai_loop_runs", "read_ai_loop_log", "get_vast_preferences", "get_vast_host_action_status", "get_candle_inventory", "get_vps_deploy_diagnostics", "list_bot_logs", "read_bot_log",
+            "get_ai_loop_configs", "get_ai_loop_runs", "read_ai_loop_log", "get_vast_preferences", "get_vast_host_action_status", "get_candle_inventory", "get_market_data_download", "get_pb9_backtest_job", "read_pb9_backtest_log", "get_vps_deploy_diagnostics", "list_bot_logs", "read_bot_log",
         }:
             self.require_action_context(owner, conversation_id)
         args = arguments if isinstance(arguments, dict) else {}
@@ -565,6 +565,11 @@ class AICapabilityService:
             "list_optimizer_configs": self._list_optimizer_configs,
             "get_optimizer_config": self._get_optimizer_config,
             "get_candle_inventory": self._get_candle_inventory,
+            "propose_market_data_download": self._propose_market_data_download,
+            "get_market_data_download": self._get_market_data_download,
+            "propose_start_pb9_backtest": self._propose_start_pb9_backtest,
+            "get_pb9_backtest_job": self._get_pb9_backtest_job,
+            "read_pb9_backtest_log": self._read_pb9_backtest_log,
             "list_run_configs": lambda args: self._list_managed_configs('run', args),
             "get_run_config": lambda args: self._get_managed_config('run', args),
             "list_backtest_configs": lambda args: self._list_managed_configs('backtest', args),
@@ -639,7 +644,7 @@ class AICapabilityService:
             raise AICapabilityError("PBGui capability capacity is busy") from exc
         try:
             try:
-                if tool.startswith("propose_") or tool in {"get_pb9_holdout_experiment", "get_pb9_strategy_study", "get_pb9_training_baseline", "read_pbgui_support_evidence", "get_github_support_status", "get_python_analysis_result", "list_research_results", "read_research_result", "get_ai_loop_configs", "get_ai_loop_runs", "read_ai_loop_log", "get_pb9_ai_loop_configs", "get_pb9_ai_loop_runs", "read_pb9_ai_loop_log", "get_ai_loop_confirmation_preview", "get_pb9_ai_loop_confirmation_preview", "get_vast_preferences", "get_vast_host_action_status", "list_bot_logs", "read_bot_log"}:
+                if tool.startswith("propose_") or tool in {"get_pb9_backtest_job", "get_market_data_download", "get_pb9_holdout_experiment", "get_pb9_strategy_study", "get_pb9_training_baseline", "read_pbgui_support_evidence", "get_github_support_status", "get_python_analysis_result", "list_research_results", "read_research_result", "get_ai_loop_configs", "get_ai_loop_runs", "read_ai_loop_log", "get_pb9_ai_loop_configs", "get_pb9_ai_loop_runs", "read_pb9_ai_loop_log", "get_ai_loop_confirmation_preview", "get_pb9_ai_loop_confirmation_preview", "get_vast_preferences", "get_vast_host_action_status", "list_bot_logs", "read_bot_log"}:
                     result = await handler(owner, conversation_id, args)
                 elif tool in {"prepare_pb9_backtest_drafts", "list_config_drafts", "get_config_draft", "create_config_draft", "update_config_draft"}:
                     result = await self._to_thread_uncancellable(handler, owner, args)
@@ -954,6 +959,31 @@ class AICapabilityService:
             configs.append(projected)
         return {"version": version, "configs": configs, "returned": len(configs)}
 
+
+    async def _propose_market_data_download(self, owner, conversation_id, args):
+        """Review a bounded public market-data download."""
+        from backend.ai.ai_market_data_tools import propose_download
+        return await propose_download(self, owner, conversation_id, args)
+
+    def _read_pb9_backtest_log(self, args):
+        """Read a selected result's retained log without navigating its page."""
+        from backend.ai.ai_market_data_tools import read_result_log
+        return read_result_log(self, args)
+
+    async def _get_market_data_download(self, owner, conversation_id, args):
+        """Inspect only the owning conversation's approved download."""
+        from backend.ai.ai_market_data_tools import owned_download
+        return await owned_download(self, owner, conversation_id, args)
+
+    async def _propose_start_pb9_backtest(self, owner, conversation_id, args):
+        """Review the start of one previously approved native queue job."""
+        from backend.ai.ai_market_data_tools import propose_start
+        return await propose_start(self, owner, conversation_id, args)
+
+    async def _get_pb9_backtest_job(self, owner, conversation_id, args):
+        """Read status for one exact approved native backtest."""
+        from backend.ai.ai_market_data_tools import owned_backtest_status
+        return await owned_backtest_status(self, owner, conversation_id, args)
 
     def _get_candle_inventory(self, args: dict[str, Any]) -> dict[str, Any]:
         """Read bounded local candle coverage through the native Market Data inventory."""
@@ -4735,6 +4765,16 @@ class AICapabilityService:
 
     def _execute_proposal(self, proposal: ActionProposal) -> dict[str, Any]:
         """Revalidate config state and execute one already approved PB8 action."""
+        from backend.ai import ai_market_data_tools
+        if proposal.action in ai_market_data_tools.ACTIONS:
+            journal = self._load_journal(proposal.id) or self._journal_payload(proposal, phase='prepared')
+            self._write_private_json(self.journal_root / f'{proposal.id}.json', journal)
+            if proposal.action == 'download_market_data':
+                result = ai_market_data_tools.execute_download(proposal)
+            else:
+                result = ai_market_data_tools.execute_start(self, proposal, journal)
+            self._complete_journal(journal, result)
+            return result
         if proposal.action == 'vast_host_block':
             return self._execute_host_proposal(proposal)
         from backend.ai.ai_loop_tools import ACTIONS as LOOP_ACTIONS
@@ -5747,6 +5787,7 @@ class AICapabilityService:
         from backend.ai.ai_bot_log_tools import tool_specs as bot_log_tool_specs
         from backend.ai.ai_support_tools import tool_specs as support_tool_specs
         from backend.ai.ai_vast_optimizer import tool_specs as vast_optimizer_specs
+        from backend.ai.ai_market_data_tools import specs as market_data_specs
         edit = self._object_schema({
             "path": {"type": "string", "maxLength": 180},
             "value": {"anyOf": [{"type": "number"}, {"type": "string", "enum": ["initial", "all", "reentry", "disabled"]}]}
@@ -5764,6 +5805,7 @@ class AICapabilityService:
                               "description": "Optional recovery limits to compare in days. Defaults to 14, 30, 45, 60, 90."},
         }
         return self._native_optimizer_specs([
+            *market_data_specs(),
             *explorer_ai.tool_specs(),
             {'name': 'get_vast_optimizer_job', 'description': 'Read one PB8/PB9 cloud optimizer and its exact linked worker by the approval job_id. execution_phase distinguishes waiting_capacity, waiting_offer, waiting_handover, provisioning, uploading, optimizing, blocked and terminal states. optimizer_running is true only for the running optimizer; rental_state comes from its worker, while job_status is the original input state. start_error explains blocked/deferred work. Authorized waiting may reuse a compatible GPU after its guard confirms fresh per-job time/budget limits, or rent after a slot is verifiably free. It needs no repeated approval and never exceeds the rental cap. Includes PB9 feasibility and convergence. For poor results, set diagnose=true to measure limits on the active worker. Set open_log=true to open the shared GUI log.', 'schema': self._object_schema({'version': {'type': 'string', 'enum': ['v8', 'v9']}, 'job_id': {'type': 'string', 'pattern': '^[0-9a-f]{32}$'}, 'open_log': {'type': 'boolean'}, **diagnostic_fields}, ['version', 'job_id'])},
             {'name': 'list_optimizer_queue', 'description': 'Read the actual local PB8/PB9 optimizer queue for the current version. Cloud jobs use get_vast_optimizer_job; never substitute a local queue ID for a cloud job.', 'schema': self._object_schema({'version': {'type': 'string', 'enum': ['v8', 'v9']}, 'limit': {'type': 'integer', 'minimum': 1, 'maximum': 100}}, ['version'])},
