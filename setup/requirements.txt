@@ -44,3 +44,7 @@ claude-agent-sdk>=0.2.175
 # Shared AI Loop configuration-schema validation, including non-Claude providers.
 jsonschema>=4.20.0
 mcp>=2.3.0
+
+# Local AI dictation on masters. Model weights are downloaded on demand.
+faster-whisper==1.2.1
+huggingface-hub>=0.24,<1

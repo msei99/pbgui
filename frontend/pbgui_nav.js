@@ -166,10 +166,15 @@
   }
 
   function aiControlSensitive(element, label) {
+    if (element.closest('[data-view="voice"]')) return true;
     var type = String(element.type || '').toLowerCase();
     if (type === 'password' || type === 'file') return true;
     var identity = [element.id, element.name, element.autocomplete, label].join(' ');
     if (/password|passwd|secret|token|api[_ -]?key|private[_ -]?key|credential|session|cookie/i.test(identity)) return true;
+    if (cfg().current === 'system_vps_manager_fastapi' &&
+        (element.closest('#alertModalOverlay,#fileBrowserOverlay') ||
+         (element.closest('#main,#sidebar') && document.querySelector('#alertModalOverlay.visible,#pbgui-dialog-ovl.visible,#pbgui-confirm-ovl.visible')) ||
+         element.matches('[data-ai-rollout],[data-ai-update],[data-ai-op],[data-vps-action="toggle-password"]'))) return true;
     if (element.closest('#pbgui-dialog-ovl,#pbgui-confirm-ovl,#confirm-ovl,#del-dash-dialog,.backup-confirm-overlay')) return true;
     var dialog = element.closest('[role="dialog"],[aria-modal="true"]');
     if (!dialog) return false;
@@ -209,6 +214,7 @@
   }
 
   function aiEntityLimit(page, section) {
+    if (page === 'system_vps_manager_fastapi') return 256;
     return /^v[789]_optimize$/.test(page) && section === 'results' ? 256 : 8;
   }
 
@@ -486,6 +492,15 @@
         var value = _aiContextProviders[id]();
         if (!value || typeof value !== 'object') return;
         if (value.section && !context.section) context.section = aiContextText(value.section, 128);
+        if (context.page_key === 'system_vps_manager_fastapi' && Array.isArray(value.vps_status)) {
+          context.vps_status = value.vps_status.slice(0, 256).map(function (task) {
+            return {
+              host: aiContextText(task.host, 128), command: aiContextText(task.command, 64),
+              status: aiContextText(task.status, 32), run: aiContextText(task.run, 64),
+              percent: Number.isFinite(task.percent) ? Math.max(0, Math.min(100, Math.round(task.percent))) : null
+            };
+          });
+        }
         if (value.current_cloud_job && !context.current_cloud_job
             && /^[0-9a-f]{32}$/.test(String(value.current_cloud_job.job_id || ''))) {
           context.current_cloud_job = {job_id: value.current_cloud_job.job_id};
@@ -501,7 +516,7 @@
         }
         if (Array.isArray(value.entities)) {
           var limit = aiEntityLimit(context.page_key, context.section);
-          if (limit > 8) context.selected_optimizer_run_count = value.entities.length;
+          if (limit > 8 && context.page_key !== 'system_vps_manager_fastapi') context.selected_optimizer_run_count = value.entities.length;
           value.entities.slice(0, limit).forEach(function (entity) {
             var projected = aiContextEntity(entity);
             if (projected) context.entities.push(projected);
@@ -2298,7 +2313,7 @@
         ['PBGuiAIUsage', '/app/js/ai_usage.js?v=3'],
         ['PBGuiJevTransferPreview', '/app/js/jev_transfer_preview.js?v=2'],
         ['PBGuiAIModelSearch', '/app/js/ai_model_search.js?v=15'],
-        ['PBGuiAI', '/app/js/ai_drawer.js?v=130']
+        ['PBGuiAI', '/app/js/ai_drawer.js?v=134']
       ];
       function ready(name) {
         if (name === 'PBGuiAI') return typeof window.PBGuiAI.open === 'function' &&
@@ -2307,7 +2322,7 @@
         return !!window[name];
       }
       if (ready('PBGuiAI')) return Promise.resolve();
-      addAIStyle('/app/css/ai_drawer.css?v=31');
+      addAIStyle('/app/css/ai_drawer.css?v=33');
       if (!window.PBGuiAIMessageView) addAIStyle('/app/css/ai_message_view.css?v=1');
       if (!window.PBGuiAIResearch) addAIStyle('/app/css/ai_research.css?v=3');
       var missing = deps.filter(function (entry) { return !ready(entry[0]); });

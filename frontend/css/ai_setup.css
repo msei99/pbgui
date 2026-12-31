@@ -7,3 +7,16 @@
 .connection-test-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:12px;margin:14px 0}.connection-test-row button{min-height:34px}[id$="-test-result"]{white-space:pre-wrap;overflow-wrap:anywhere}[id$="-test-result"].error{color:var(--red)}
 @media(max-width:760px){.connection-test-row{grid-template-columns:1fr}}
 @media(max-width:760px){#main-content{padding:12px}.setup-grid,#github-connect-row{grid-template-columns:1fr}.provider-card{padding:12px}.provider-actions>*{flex:1}.openrouter-usage-cards{grid-template-columns:1fr}}
+[data-view="voice"] .provider-actions>input,[data-view="voice"] .provider-actions>select{flex:1;min-width:130px}
+[data-view="voice"] label:has(#voice-share_hosts){display:flex;align-items:center;gap:8px}
+#voice-share_hosts{width:16px;height:16px;flex:none;margin:0}
+#voice-local-result,#voice-openai-result{white-space:pre-wrap;overflow-wrap:anywhere}
+#voice-feedback{position:sticky;bottom:0;background:var(--bg);padding:6px 0}
+.voice-table{overflow-x:auto}
+.voice-table table{width:100%;border-collapse:collapse;text-align:left}
+.voice-table th,.voice-table td{padding:9px 8px;border-bottom:1px solid var(--border);vertical-align:middle}
+.voice-table th{font-size:12px;color:var(--muted)}
+.voice-table td:first-child{font-weight:600}
+.voice-table td:last-child{white-space:nowrap}
+.voice-table button+button{margin-left:6px}
+.voice-table progress{display:block;width:100%;accent-color:var(--accent)}

@@ -690,3 +690,23 @@ def test_only_framework_docs_can_load_their_own_bundle(security_app, path):
         "'unsafe-inline'", f"'unsafe-inline' {bundle}"
     )
     assert redirect.headers["content-security-policy"] == PAGE_POLICY
+
+
+def test_dictation_permissions_are_limited_to_app_documents(security_app):
+    security_app.app.mount("/app", StaticFiles(directory=Path(__file__).resolve().parents[1] / "frontend"))
+
+    @security_app.app.get('/api/example/main_page')
+    def app_page():
+        return Response('<html></html>', media_type='text/html')
+
+    @security_app.app.get('/api/example/main_page/other')
+    def other_page():
+        return Response('<html></html>', media_type='text/html')
+
+    with _client(security_app) as client:
+        assert 'microphone=(self)' in client.get('/app/welcome.html').headers['permissions-policy']
+        response = client.get('/api/example/main_page')
+        assert response.headers['permissions-policy'] == 'camera=(), microphone=(self), geolocation=()'
+        assert 'microphone=()' in client.get('/api/example/main_page/other').headers['permissions-policy']
+    with _client(security_app, cookie=False) as client:
+        assert 'microphone=()' in client.get('/api/example/main_page').headers['permissions-policy']

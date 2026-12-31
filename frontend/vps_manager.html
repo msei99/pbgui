@@ -4387,6 +4387,7 @@
           view: store.view,
           hostname: store.hostname || '',
           hosts: getManagedRows().map(function (row) { return row.hostname; }),
+          role: String((st.summary_row || {}).role || ''),
           pbgui_up: !!st.pbgui_update_available,
           pb7_up: !!st.pb7_update_available,
           pb7_installed: !!st.pb7_installed,
@@ -11348,7 +11349,7 @@
             <div class='field-grid'>
               ${context.sources.length > 1 ? `<div class='field'>
                 <label>Repository</label>
-                <select onfocus='store.pbguiBranchSelectInteracting = true' onmousedown='store.pbguiBranchSelectInteracting = true' onblur='store.pbguiBranchSelectInteracting = false; syncBranchViewPanel()' onchange='store.pbguiBranchSelectInteracting = false; setPbguiVersionSource(${js(scope)}, this.value)'>
+                <select data-ai-field='repository' onfocus='store.pbguiBranchSelectInteracting = true' onmousedown='store.pbguiBranchSelectInteracting = true' onblur='store.pbguiBranchSelectInteracting = false; syncBranchViewPanel()' onchange='store.pbguiBranchSelectInteracting = false; setPbguiVersionSource(${js(scope)}, this.value)'>
                   ${context.sources.map(function (item) { return `<option value='${escAttr(item.url)}'${item.url === context.source.url ? ' selected' : ''}>${esc(item.label || item.name)}</option>`; }).join('')}
                 </select>
               </div>` : ''}
@@ -11690,7 +11691,7 @@
             <div class='field-grid'>
               ${context.sources.length > 1 ? `<div class='field'>
                 <label>Repository</label>
-                <select onfocus='store.pb8BranchSelectInteracting = true' onmousedown='store.pb8BranchSelectInteracting = true' onblur='store.pb8BranchSelectInteracting = false' onchange='store.pb8BranchSelectInteracting = false; setPb8VersionSource(${js(scope)}, this.value)'>
+                <select data-ai-field='repository' onfocus='store.pb8BranchSelectInteracting = true' onmousedown='store.pb8BranchSelectInteracting = true' onblur='store.pb8BranchSelectInteracting = false' onchange='store.pb8BranchSelectInteracting = false; setPb8VersionSource(${js(scope)}, this.value)'>
                   ${context.sources.map(function (item) { return `<option value='${escAttr(item.url)}'${item.url === context.source.url ? ' selected' : ''}>${esc(item.label || item.name)}</option>`; }).join('')}
                 </select>
               </div>` : ''}
@@ -11775,12 +11776,12 @@
                 </div>
               </div>
               <div class='panel-body'>
-                ${keys.repo === 'pb7' ? `<div class='button-row'><button class='btn ghost' type='button' onclick='switchPb7ToUpstream(${js(scope)})'>Use pinned upstream PB7</button></div>` : ''}
-                ${keys.repo === 'pb8' && !isMaster ? `<div class='button-row'><button class='btn ghost' type='button' onclick='useOfficialPb8Upstream(${js(scope)})'>Use official PB8 upstream</button></div>` : ''}
+                ${keys.repo === 'pb7' ? `<div class='button-row'><button class='btn ghost' type='button' data-ai-op='pinned_upstream' onclick='switchPb7ToUpstream(${js(scope)})'>Use pinned upstream PB7</button></div>` : ''}
+                ${keys.repo === 'pb8' && !isMaster ? `<div class='button-row'><button class='btn ghost' type='button' data-ai-op='official_upstream' onclick='useOfficialPb8Upstream(${js(scope)})'>Use official PB8 upstream</button></div>` : ''}
                 <div class='field-grid'>
                   <div class='field'>
                     <label>Selected Remote</label>
-                    <select onfocus='store.${interactionField} = true' onmousedown='store.${interactionField} = true' onblur='store.${interactionField} = false; syncBranchViewPanel()' onchange='${remoteNameSetter}'>
+                    <select onfocus='store.${interactionField} = true' onmousedown='store.${interactionField} = true' onblur='store.${interactionField} = false; syncBranchViewPanel()' data-ai-field='repository' onchange='${remoteNameSetter}'>
                       ${(Array.isArray(state.known_remotes) ? state.known_remotes : []).map(function (remoteName) {
                         const selected = remoteName === selectedRemoteName ? ' selected' : '';
                         return `<option value='${escAttr(remoteName)}'${selected}>${esc(remoteName)}</option>`;
@@ -11793,7 +11794,7 @@
                   </div>
                   <div class='field'>
                     <label>Remote Branch</label>
-                    <select onfocus='store.${interactionField} = true' onmousedown='store.${interactionField} = true' onblur='store.${interactionField} = false; syncBranchViewPanel()' onchange='store.${interactionField} = false; ${manualBranchSetter}'>
+                    <select onfocus='store.${interactionField} = true' onmousedown='store.${interactionField} = true' onblur='store.${interactionField} = false; syncBranchViewPanel()' data-ai-field='remote_branch' onchange='store.${interactionField} = false; ${manualBranchSetter}'>
                       <option value=''>Use local branch target</option>
                       ${remoteBranches.map(function (branch) {
                         return `<option value='${escAttr(branch)}'${branch === manualBranch ? ' selected' : ''}>${esc(branch)}</option>`;
@@ -11802,7 +11803,7 @@
                   </div>
                   <div class='field'>
                     <label>Remote Commit</label>
-                    <select onfocus='store.${interactionField} = true' onmousedown='store.${interactionField} = true' onblur='store.${interactionField} = false; syncBranchViewPanel()' onchange='store.${interactionField} = false; ${remoteCommitSetter}'>
+                    <select onfocus='store.${interactionField} = true' onmousedown='store.${interactionField} = true' onblur='store.${interactionField} = false; syncBranchViewPanel()' data-ai-field='remote_commit' onchange='store.${interactionField} = false; ${remoteCommitSetter}'>
                       <option value='HEAD'${model.selectedRemoteCommit === 'HEAD' ? ' selected' : ''}>HEAD (latest remote)</option>
                       ${model.remoteCommits.map(function (commit) {
                         const hash = String(commit.full || '');
@@ -11827,7 +11828,7 @@
               <div class='panel-body'>
                 <div class='field'>
                   <label>${usingCustomRemote ? 'Local Branch Name' : 'Local Branch'}</label>
-                  <select onfocus='store.${interactionField} = true' onmousedown='store.${interactionField} = true' onblur='store.${interactionField} = false; syncBranchViewPanel()' onchange='store.${interactionField} = false; ${branchFieldSetter}'>
+                  <select onfocus='store.${interactionField} = true' onmousedown='store.${interactionField} = true' onblur='store.${interactionField} = false; syncBranchViewPanel()' data-ai-field='local_branch' onchange='store.${interactionField} = false; ${branchFieldSetter}'>
                     ${model.availableBranches.map(function (branch) {
                       return `<option value='${escAttr(branch)}'${branch === model.selectedBranch ? ' selected' : ''}>${esc(branch)}</option>`;
                     }).join('')}
@@ -11841,7 +11842,7 @@
               ${sourceMissing ? `<div>Selected remote does not currently provide branch <span class='code'>${esc(sourceBranch)}</span>. Choose another remote or set a different remote branch before switching.</div>` : ''}
             </div>
             <div class='button-row'>
-              <button class='btn primary' type='button' ${!derivedRemoteUrl || model.onTarget || sourceMissing ? 'disabled' : ''} onclick='triggerPb7BranchAction(${js(scope)}, ${js(keys.repo)})'>${esc(!derivedRemoteUrl ? 'Choose Remote URL' : actionLabel)}</button>
+              <button class='btn primary' type='button' ${!derivedRemoteUrl || model.onTarget || sourceMissing ? 'disabled' : ''} data-ai-op='install_selection' onclick='triggerPb7BranchAction(${js(scope)}, ${js(keys.repo)})'>${esc(!derivedRemoteUrl ? 'Choose Remote URL' : actionLabel)}</button>
             </div>
             ${renderBranchMessage({
               availableBranches: model.availableBranches,
@@ -12112,35 +12113,35 @@
           ? localSudoBlockedReason
           : (!linuxUpdateSupported ? linuxUpdateBlockedReason : '');
         html = `
-          <button class='sb-btn' type='button' onclick='selectView("overview")'>Overview</button>
+          <button class='sb-btn' type='button' data-ai-op='open_overview' onclick='selectView("overview")'>Overview</button>
           ${store.view !== 'master' ? `<button class='sb-btn' type='button' onclick='selectView("master")'>Back to Master Overview</button>` : ''}
-          <button class='sb-btn' type='button' onclick='openMasterTaskLogs()'>Task Logs</button>
-          <button class='sb-btn' type='button' onclick='openMasterHostLogs()'>Host Logs</button>
-          <button class='sb-btn' type='button' onclick='selectView("master-ufw")'>Change UFW</button>
-          <button class='sb-btn' type='button' onclick='selectView("master-pbgui-branch")'>PBGui Versions</button>
-          <button class='sb-btn' type='button' onclick='selectView("master-pb7-branch")'>PB7 Branch</button>
-          <button class='sb-btn' type='button' onclick='selectView("master-pb8-branch")'>PB8 Versions</button>
-          <button class='sb-btn' type='button' onclick='selectView("master-pb9-versions")'>PB9 Versions</button>
+          <button class='sb-btn' type='button' data-ai-op='task_logs' onclick='openMasterTaskLogs()'>Task Logs</button>
+          <button class='sb-btn' type='button' data-ai-op='host_logs' onclick='openMasterHostLogs()'>Host Logs</button>
+          <button class='sb-btn' type='button' data-ai-op='open_master-ufw' onclick='selectView("master-ufw")'>Change UFW</button>
+          <button class='sb-btn' type='button' data-ai-op='open_master-pbgui-branch' onclick='selectView("master-pbgui-branch")'>PBGui Versions</button>
+          <button class='sb-btn' type='button' data-ai-op='open_master-pb7-branch' onclick='selectView("master-pb7-branch")'>PB7 Branch</button>
+          <button class='sb-btn' type='button' data-ai-op='open_master-pb8-branch' onclick='selectView("master-pb8-branch")'>PB8 Versions</button>
+          <button class='sb-btn' type='button' data-ai-op='open_master-pb9-versions' onclick='selectView("master-pb9-versions")'>PB9 Versions</button>
           ${!statusLoaded ? `<div class='notice info' role='status'>Loading local status...</div>` : `
           <div class='sb-separator'>Tasks</div>
           <div class='sb-field'>
-            <label class='sb-toggle'><input type='checkbox' ${store.master.debug ? 'checked' : ''} onchange="setMasterBool('debug', this.checked)"> Debug</label>
+            <label class='sb-toggle'><input type='checkbox' ${store.master.debug ? 'checked' : ''} data-ai-field='debug' onchange="setMasterBool('debug', this.checked)"> Debug</label>
           </div>
-          <button class='${masterBothBtnClass} primary' type='button' onclick='runMasterWithLog("${masterCombinedCommand}", "${masterCombinedText}")'>${masterCombinedText}</button>
-          <button class='${masterPbguiBtnClass}' type='button' onclick='runMasterWithLog("master-update-pbgui", "Update PBGui")'>Update PBGui</button>
-          <button class='${masterPb7BtnClass}' type='button' onclick='runMasterWithLog("master-update-pb7", "${masterPb7ButtonText}")'>${masterPb7ButtonText}</button>
-          ${st.pb8_action_allowed ? `<button class='${masterPb8BtnClass}' type='button' title='${escAttr(masterPb8ButtonTitle)}' onclick='runMasterWithLog("master-update-pb8", "${masterPb8ButtonText}")'>${masterPb8ButtonText}</button>` : ''}
-          ${st.pb9_action_allowed ? `<button class='${pb9Model.buttonClass}' type='button' title='${escAttr(pb9Model.reason || pb9Model.sub)}' onclick='runMasterWithLog("master-update-pb9", "${pb9Model.installed ? "Update PB9" : "Install PB9"}")'>${pb9Model.installed ? 'Update PB9' : 'Install PB9'}</button>` : ''}
-          ${masterHasBothRuntimes ? `<button class='${masterPbguiPb8BtnClass}' type='button' onclick='runMasterWithLog("master-update-pbgui-pb8", "Update PBGui and PB8")'>Update PBGui and PB8</button>` : ''}
+          <button class='${masterBothBtnClass} primary' type='button' data-ai-op='${masterCombinedCommand.endsWith("pb8") ? "update_pbgui_pb8" : "update_pbgui_pb7"}' onclick='runMasterWithLog("${masterCombinedCommand}", "${masterCombinedText}")'>${masterCombinedText}</button>
+          <button class='${masterPbguiBtnClass}' type='button' data-ai-update='pbgui' onclick='runMasterWithLog("master-update-pbgui", "Update PBGui")'>Update PBGui</button>
+          <button class='${masterPb7BtnClass}' type='button' data-ai-op='${st.pb7_installed ? "update_pb7" : "install_pb7"}' onclick='runMasterWithLog("master-update-pb7", "${masterPb7ButtonText}")'>${masterPb7ButtonText}</button>
+          ${st.pb8_action_allowed ? `<button class='${masterPb8BtnClass}' type='button' title='${escAttr(masterPb8ButtonTitle)}' data-ai-op='${st.pb8_installed ? "update_pb8" : "install_pb8"}' onclick='runMasterWithLog("master-update-pb8", "${masterPb8ButtonText}")'>${masterPb8ButtonText}</button>` : ''}
+          ${st.pb9_action_allowed ? `<button class='${pb9Model.buttonClass}' type='button' title='${escAttr(pb9Model.reason || pb9Model.sub)}' data-ai-op='${pb9Model.installed ? "update_pb9" : "install_pb9"}' onclick='runMasterWithLog("master-update-pb9", "${pb9Model.installed ? "Update PB9" : "Install PB9"}")'>${pb9Model.installed ? 'Update PB9' : 'Install PB9'}</button>` : ''}
+          ${masterHasBothRuntimes ? `<button class='${masterPbguiPb8BtnClass}' type='button' data-ai-op='update_pbgui_pb8' onclick='runMasterWithLog("master-update-pbgui-pb8", "Update PBGui and PB8")'>Update PBGui and PB8</button>` : ''}
           <div class='sb-field'>
-            <label class='sb-toggle'><input type='checkbox' ${store.master.updateReboot ? 'checked' : ''} ${linuxUpdateSupported ? '' : 'disabled'} onchange="setMasterBool('updateReboot', this.checked)"> Reboot after Linux update</label>
+            <label class='sb-toggle'><input type='checkbox' ${store.master.updateReboot ? 'checked' : ''} ${linuxUpdateSupported ? '' : 'disabled'} data-ai-field='updateReboot' onchange="setMasterBool('updateReboot', this.checked)"> Reboot after Linux update</label>
           </div>
-          <button class='${masterLinuxBtnClass}' type='button' ${linuxUpdateSupported ? '' : 'disabled'} onclick='updateLinuxMasterAction()'>Update Linux</button>
-          <button class='${masterRebootBtnClass}' type='button' ${localSudoSupported ? '' : 'disabled'} onclick='rebootMasterAction()'>Reboot Master</button>
+          <button class='${masterLinuxBtnClass}' type='button' ${linuxUpdateSupported ? '' : 'disabled'} data-ai-update='linux' onclick='updateLinuxMasterAction()'>Update Linux</button>
+          <button class='${masterRebootBtnClass}' type='button' ${localSudoSupported ? '' : 'disabled'} data-ai-op='reboot' onclick='rebootMasterAction()'>Reboot Master</button>
           ${renderSidebarAgentStatus(st)}
           ${blockedTasksNotice ? `<div class='notice warning'>${esc(blockedTasksNotice)}</div>` : ''}
           <div class='sb-separator'>Tools</div>
-          <button class='sb-btn' type='button' ${localSudoSupported ? '' : 'disabled'} onclick='masterActionWithSudo("master-install-rustup", "Install or Update rustup")'>Install or Update rustup</button>
+          <button class='sb-btn' type='button' ${localSudoSupported ? '' : 'disabled'} data-ai-op='install_rustup' onclick='masterActionWithSudo("master-install-rustup", "Install or Update rustup")'>Install or Update rustup</button>
           `}
           `;
       } else if (isVpsContextView()) {
@@ -12180,7 +12181,7 @@
         const clusterNodeBtnClass = clusterNodeAction === 'error' ? 'sb-btn warning' : 'sb-btn info';
         const packageChecking = (store.packageCheckHosts || []).indexOf(selectedHost) >= 0;
         html = `
-          <button class='sb-btn' type='button' onclick='selectView("overview")'>Overview</button>
+          <button class='sb-btn' type='button' data-ai-op='open_overview' onclick='selectView("overview")'>Overview</button>
           <div class='sb-field'>
             <select class='sb-select' onfocus='store.sidebarSelectInteracting = true' onmousedown='store.sidebarSelectInteracting = true' onblur='store.sidebarSelectInteracting = false' onchange='store.sidebarSelectInteracting = false; selectSidebarVpsHost(this.value)'>
               ${managedRows.map(function (row) {
@@ -12205,19 +12206,19 @@
           <div class='sb-field'>
             <label class='sb-toggle'><input type='checkbox' ${ui.debug ? 'checked' : ''} data-vps-ui-field='debug' data-host='${escAttr(selectedHost)}'> Debug</label>
           </div>
-          <button class='${pbguiBtnClass}' type='button' data-vps-action='run-command' data-host='${escAttr(selectedHost)}' data-command='vps-update-pbgui' data-command-text='Update PBGui'>Update PBGui</button>
-          <button class='${pb7BtnClass}' type='button' title='${escAttr(st.pb7_action_reason || '')}' ${pb7ActionAllowed ? '' : 'disabled'} data-vps-action='run-command' data-host='${escAttr(selectedHost)}' data-command='vps-update-pb7' data-command-text='${pb7ButtonText}'>${pb7ButtonText}</button>
+          <button class='${pbguiBtnClass}' type='button' data-ai-update='pbgui' data-vps-action='run-command' data-host='${escAttr(selectedHost)}' data-command='vps-update-pbgui' data-command-text='Update PBGui'>Update PBGui</button>
+          <button class='${pb7BtnClass}' type='button' title='${escAttr(st.pb7_action_reason || '')}' ${pb7ActionAllowed ? '' : 'disabled'} data-ai-op='${st.pb7_installed ? "update_pb7" : "install_pb7"}' data-vps-action='run-command' data-host='${escAttr(selectedHost)}' data-command='vps-update-pb7' data-command-text='${pb7ButtonText}'>${pb7ButtonText}</button>
           ${!pb7ActionAllowed && st.pb7_action_reason ? `<div class='notice warning'>${esc(st.pb7_action_reason)}</div>` : ''}
-          ${st.pb8_action_allowed ? `<button class='${pb8BtnClass}' type='button' title='${escAttr(pb8ButtonTitle)}' data-vps-action='run-command' data-host='${escAttr(selectedHost)}' data-command='vps-update-pb8' data-command-text='${pb8ButtonText}'>${pb8ButtonText}</button>` : ''}
-          <button class='${pb9Model.buttonClass}' type='button' title='${escAttr(st.pb9_action_reason || pb9Model.reason || pb9Model.sub)}' ${st.pb9_action_allowed ? '' : 'disabled'} data-vps-action='run-command' data-host='${escAttr(selectedHost)}' data-command='vps-update-pb9' data-command-text='${pb9Model.installed ? "Update PB9" : "Install PB9"}'>${pb9Model.installed ? 'Update PB9' : 'Install PB9'}</button>
+          ${st.pb8_action_allowed ? `<button class='${pb8BtnClass}' type='button' title='${escAttr(pb8ButtonTitle)}' data-ai-op='${st.pb8_installed ? "update_pb8" : "install_pb8"}' data-vps-action='run-command' data-host='${escAttr(selectedHost)}' data-command='vps-update-pb8' data-command-text='${pb8ButtonText}'>${pb8ButtonText}</button>` : ''}
+          <button class='${pb9Model.buttonClass}' type='button' title='${escAttr(st.pb9_action_reason || pb9Model.reason || pb9Model.sub)}' ${st.pb9_action_allowed ? '' : 'disabled'} data-ai-op='${pb9Model.installed ? "update_pb9" : "install_pb9"}' data-vps-action='run-command' data-host='${escAttr(selectedHost)}' data-command='vps-update-pb9' data-command-text='${pb9Model.installed ? "Update PB9" : "Install PB9"}'>${pb9Model.installed ? 'Update PB9' : 'Install PB9'}</button>
           ${!st.pb8_action_allowed && st.pb8_action_reason ? `<div class='notice warning'>${esc(st.pb8_action_reason)}</div>` : ''}
-          <button class='${bothBtnClass}' type='button' data-vps-action='run-command' data-host='${escAttr(selectedHost)}' data-command='${combinedCommand}' data-command-text='${combinedText}'>${combinedText}</button>
-          ${hasBothRuntimes ? `<button class='${pbguiPb8BtnClass}' type='button' data-vps-action='run-command' data-host='${escAttr(selectedHost)}' data-command='vps-update-pbgui-pb8' data-command-text='Update PBGui and PB8'>Update PBGui and PB8</button>` : ''}
+          <button class='${bothBtnClass}' type='button' data-ai-op='${combinedCommand.endsWith("pb8") ? "update_pbgui_pb8" : "update_pbgui_pb7"}' data-vps-action='run-command' data-host='${escAttr(selectedHost)}' data-command='${combinedCommand}' data-command-text='${combinedText}'>${combinedText}</button>
+          ${hasBothRuntimes ? `<button class='${pbguiPb8BtnClass}' type='button' data-ai-op='update_pbgui_pb8' data-vps-action='run-command' data-host='${escAttr(selectedHost)}' data-command='vps-update-pbgui-pb8' data-command-text='Update PBGui and PB8'>Update PBGui and PB8</button>` : ''}
           <div class='sb-field'>
             <label class='sb-toggle'><input type='checkbox' data-update-reboot-toggle='${escAttr(selectedHost)}' data-vps-ui-field='updateReboot' data-host='${escAttr(selectedHost)}' ${ui.updateReboot ? 'checked' : ''}> Reboot after Linux update</label>
           </div>
           <button class='sb-btn' type='button' ${packageChecking ? 'disabled' : ''} data-vps-action='check-package' data-host='${escAttr(selectedHost)}'>${packageChecking ? 'Checking Linux Updates...' : 'Check Linux Updates'}</button>
-          <button class='${linuxUpdateBtnClass}' type='button' data-vps-action='update-linux' data-host='${escAttr(selectedHost)}'>Update Linux</button>
+          <button class='${linuxUpdateBtnClass}' type='button' data-ai-update='linux' data-vps-action='update-linux' data-host='${escAttr(selectedHost)}'>Update Linux</button>
           <button class='${rebootBtnClass}' type='button' data-vps-action='password-command' data-host='${escAttr(selectedHost)}' data-command='vps-reboot' data-command-text='Reboot VPS'>Reboot VPS</button>
           <button class='sb-btn' type='button' data-vps-action='password-command' data-host='${escAttr(selectedHost)}' data-command='vps-cleanup' data-command-text='Cleanup VPS'>Cleanup VPS</button>
           <button class='sb-btn danger' type='button' data-vps-action='purge-vps' data-host='${escAttr(selectedHost)}'>Purge VPS Install</button>
@@ -12225,8 +12226,8 @@
           ${renderSidebarAgentStatus(st)}`;
       } else if (store.view === 'add') {
         html = `
-          <button class='sb-btn' type='button' onclick='selectView("overview")'>Overview</button>
-          <button class='sb-btn info' type='button' onclick='saveAddVps()'>Save VPS</button>`;
+          <button class='sb-btn' type='button' data-ai-op='open_overview' onclick='selectView("overview")'>Overview</button>
+          <button class='sb-btn info' type='button' data-ai-op='save_vps' onclick='saveAddVps()'>Save VPS</button>`;
       } else if (store.view === 'overview' || isOverviewSettingsView() || isDeploysView()) {
         const selectedHosts = getSelectedOverviewHosts();
         const deployConfig = getVpsDeployConfig();
@@ -12240,33 +12241,33 @@
         const sequentialBtnClass = String(deployConfig.mode || 'parallel') === 'sequential' ? 'sb-btn active' : 'sb-btn';
         html = `
           <div class='sb-icon-row'>
-            <button class='sb-icon-btn' type='button' title='Add VPS' aria-label='Add VPS' onclick='selectView("add")'>+</button>
+            <button class='sb-icon-btn' type='button' title='Add VPS' aria-label='Add VPS' data-ai-op='open_add' onclick='selectView("add")'>+</button>
           </div>
-          <button class='sb-btn info' type='button' onclick='openExistingVpsImportPrompt()'>Import Existing VPS</button>
-          <button class='sb-btn info' type='button' onclick='openClusterNodesImportPrompt()'>Import Cluster Nodes</button>
-          ${store.view !== 'overview' ? `<button class='sb-btn' type='button' onclick='selectView("overview")'>Overview</button>` : ''}
-          <button class='${settingsBtnClass}' type='button' onclick='selectView("settings-vps-logging")'>Settings</button>
-          <button class='${deployHistoryBtnClass}' type='button' onclick='selectView("deploys-vps-logging")'>History</button>
+          <button class='sb-btn info' type='button' data-ai-op='import_existing' onclick='openExistingVpsImportPrompt()'>Import Existing VPS</button>
+          <button class='sb-btn info' type='button' data-ai-op='import_cluster' onclick='openClusterNodesImportPrompt()'>Import Cluster Nodes</button>
+          ${store.view !== 'overview' ? `<button class='sb-btn' type='button' data-ai-op='open_overview' onclick='selectView("overview")'>Overview</button>` : ''}
+          <button class='${settingsBtnClass}' type='button' data-ai-op='open_settings-vps-logging' onclick='selectView("settings-vps-logging")'>Settings</button>
+          <button class='${deployHistoryBtnClass}' type='button' data-ai-op='open_deploys-vps-logging' onclick='selectView("deploys-vps-logging")'>History</button>
           <div class='sb-field'>
             <div class='sb-label'>Rollout</div>
             <div class='sb-button-row'>
-              <button class='${parallelBtnClass}' type='button' onclick='setVpsDeployMode("parallel")'>Parallel</button>
-              <button class='${sequentialBtnClass}' type='button' onclick='setVpsDeployMode("sequential")'>Sequential</button>
+              <button class='${parallelBtnClass}' type='button' data-ai-op='parallel' onclick='setVpsDeployMode("parallel")'>Parallel</button>
+              <button class='${sequentialBtnClass}' type='button' data-ai-op='sequential' onclick='setVpsDeployMode("sequential")'>Sequential</button>
             </div>
           </div>
           <div class='sb-field'>
-            <label class='sb-toggle'><input type='checkbox' ${deployConfig.debug ? 'checked' : ''} onchange='setVpsDeployDebug(this.checked)'> Debug</label>
+            <label class='sb-toggle'><input type='checkbox' ${deployConfig.debug ? 'checked' : ''} data-ai-field='debug' onchange='setVpsDeployDebug(this.checked)'> Debug</label>
           </div>
-          <button class='sb-btn ok' type='button' ${disabledAttr} onclick='deploySelectedVpsAction("vps-deploy-logging", "Deploy Settings")'>Deploy Settings</button>
+          <button class='sb-btn ok' type='button' ${disabledAttr} data-ai-rollout='settings' onclick='deploySelectedVpsAction("vps-deploy-logging", "Deploy Settings")'>Deploy Settings</button>
           <button class='sb-btn' type='button' ${packageCheckDisabledAttr} onclick='checkLinuxUpdates(getSelectedOverviewHosts())'>${packageChecking ? 'Checking Linux Updates...' : 'Check Linux Updates'}</button>
           <div class='sb-field'>
-            <label class='sb-toggle'><input type='checkbox' ${deployConfig.reboot_requested ? 'checked' : ''} onchange='setVpsDeployRebootRequested(this.checked)'> Reboot after Linux update</label>
+            <label class='sb-toggle'><input type='checkbox' ${deployConfig.reboot_requested ? 'checked' : ''} data-ai-field='updateReboot' onchange='setVpsDeployRebootRequested(this.checked)'> Reboot after Linux update</label>
           </div>
-          <button class='sb-btn ok' type='button' ${disabledAttr} onclick='deploySelectedVpsAction("vps-update", "Update Linux")'>Update Linux</button>
-          <button class='sb-btn ok' type='button' ${disabledAttr} onclick='deploySelectedVpsAction("vps-update-pbgui", "Update PBGui")'>Update PBGui</button>
-          <button class='sb-btn ok' type='button' ${disabledAttr} onclick='deploySelectedVpsAction("vps-update-runtime", "Update Passivbot (PB7/PB8/PB9)")'>Update Passivbot (PB7/PB8/PB9)</button>
-          <button class='sb-btn ok' type='button' ${disabledAttr} onclick='deploySelectedVpsAction("vps-update-pbgui-runtime", "Update PBGui + Passivbot (PB7/PB8/PB9)")'>Update PBGui + Passivbot (PB7/PB8/PB9)</button>
-          <button class='sb-btn ok' type='button' ${disabledAttr} onclick='deploySelectedVpsAction("vps-cleanup", "Cleanup VPS")'>Cleanup VPS</button>`;
+          <button class='sb-btn ok' type='button' ${disabledAttr} data-ai-rollout='linux' onclick='deploySelectedVpsAction("vps-update", "Update Linux")'>Update Linux</button>
+          <button class='sb-btn ok' type='button' ${disabledAttr} data-ai-rollout='pbgui' onclick='deploySelectedVpsAction("vps-update-pbgui", "Update PBGui")'>Update PBGui</button>
+          <button class='sb-btn ok' type='button' ${disabledAttr} data-ai-rollout='passivbot' onclick='deploySelectedVpsAction("vps-update-runtime", "Update Passivbot (PB7/PB8/PB9)")'>Update Passivbot (PB7/PB8/PB9)</button>
+          <button class='sb-btn ok' type='button' ${disabledAttr} data-ai-rollout='pbgui_passivbot' onclick='deploySelectedVpsAction("vps-update-pbgui-runtime", "Update PBGui + Passivbot (PB7/PB8/PB9)")'>Update PBGui + Passivbot (PB7/PB8/PB9)</button>
+          <button class='sb-btn ok' type='button' ${disabledAttr} data-ai-rollout='cleanup' onclick='deploySelectedVpsAction("vps-cleanup", "Cleanup VPS")'>Cleanup VPS</button>`;
       } else {
         html = '';
       }
@@ -12288,14 +12289,14 @@
       const html = `
         <div class='side-group'>
           <div class='side-group-title'>Import Host</div>
-          <button class='side-button' type='button' onclick='openExistingVpsImportPrompt()'>
+          <button class='side-button' type='button' data-ai-op='import_existing' onclick='openExistingVpsImportPrompt()'>
             <div class='side-button-row'>
               <div class='side-button-title'>Import Existing VPS</div>
               <div class='tag ok'>Manual</div>
             </div>
             <div class='side-button-sub'>Probe an existing PBGui VPS over SSH, then save it without init or setup.</div>
           </button>
-          <button class='side-button' type='button' onclick='openClusterNodesImportPrompt()'>
+          <button class='side-button' type='button' data-ai-op='import_cluster' onclick='openClusterNodesImportPrompt()'>
             <div class='side-button-row'>
               <div class='side-button-title'>Import Cluster Nodes</div>
               <div class='tag ok'>Local</div>
@@ -12376,7 +12377,7 @@
                         empty_until_started: useEmptyUntilStarted
                       });
                       const commandText = String((logInfo && logInfo.command_text) || item.command_text || item.command || 'Deploy');
-                      return `<div style='display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px'><span>${esc(host)}</span><button class='table-button' type='button' ${fileAlias ? '' : 'disabled'} data-vps-action='open-deploy-file-log' data-host='${escAttr(host)}' data-file='${escAttr(fileAlias)}' data-command-text='${escAttr(commandText)}'>Open Log</button></div>`;
+                      return `<div style='display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px'><span>${esc(host)}</span><button class='table-button' type='button' ${fileAlias ? '' : 'disabled'} data-deploy-id='${escAttr(item.id)}' data-vps-action='open-deploy-file-log' data-host='${escAttr(host)}' data-file='${escAttr(fileAlias)}' data-command-text='${escAttr(commandText)}'>Open Log</button></div>`;
                     }).join('') : '-'}</td>
                   </tr>`;
               }).join('')}
@@ -12430,7 +12431,7 @@
               }).join('')}
             </div>
             <div class='button-row'>
-              <button id='save-log-btn' class='btn' type='button' onclick='saveVpsLoggingConfig()' ${store.vpsLoggingSave ? 'disabled' : ''}>${store.vpsLoggingSave ? 'Saving...' : 'Save Log Settings'}</button>
+              <button id='save-log-btn' class='btn' type='button' data-ai-op='save_logging' onclick='saveVpsLoggingConfig()' ${store.vpsLoggingSave ? 'disabled' : ''}>${store.vpsLoggingSave ? 'Saving...' : 'Save Log Settings'}</button>
             </div>
           </div>
         </div>`;
@@ -12453,7 +12454,7 @@
         extra = `
           <div class='field'>
             <label>VPS user with sudo rights</label>
-            <input type='text' value='${escAttr(form.user_sudo)}' oninput="setAddField('user_sudo', this.value)">
+            <input type='text' value='${escAttr(form.user_sudo)}' data-ai-field='user_sudo' oninput="setAddField('user_sudo', this.value)">
           </div>
           <div class='field'>
             <label>VPS sudo user password</label>
@@ -12484,7 +12485,7 @@
       return `
         <div class='field'>
           <label>Init methode</label>
-          <select onchange="setAddField('init_methode', this.value)">
+          <select data-ai-field='init_methode' onchange="setAddField('init_methode', this.value)">
             ${initMethods.map(function (method) {
               return `<option value='${escAttr(method)}'${method === form.init_methode ? ' selected' : ''}>${esc(method)}</option>`;
             }).join('')}
@@ -12664,15 +12665,15 @@
               <div id='add-init-dynamic' style='display:contents'>${renderAddInitDynamic()}</div>
               <div class='field'>
                 <label>VPS hostname</label>
-                <input type='text' value='${escAttr(form.hostname)}' oninput="setAddField('hostname', this.value)">
+                <input type='text' value='${escAttr(form.hostname)}' data-ai-field='hostname' oninput="setAddField('hostname', this.value)">
               </div>
               <div class='field'>
                 <label>VPS IPv4</label>
-                <input id='add-vps-ip' type='text' value='${escAttr(form.ip)}' oninput="setAddField('ip', this.value)" placeholder='203.0.113.10'>
+                <input id='add-vps-ip' type='text' value='${escAttr(form.ip)}' data-ai-field='ip' oninput="setAddField('ip', this.value)" placeholder='203.0.113.10'>
               </div>
               <div class='field'>
                 <label>VPS user name</label>
-                <input type='text' value='${escAttr(form.user)}' oninput="setAddField('user', this.value)">
+                <input type='text' value='${escAttr(form.user)}' data-ai-field='user' oninput="setAddField('user', this.value)">
               </div>
               <div class='field'>
                 <label>VPS user password</label>
@@ -12680,7 +12681,7 @@
               </div>
               <div class='field'>
                 <label>Passivbot Runtime</label>
-                <select onchange="setAddField('runtime_profile', this.value)">
+                <select data-ai-field='runtime_profile' onchange="setAddField('runtime_profile', this.value)">
                   <option value='pb7'${String(form.runtime_profile || 'pb7') === 'pb7' ? ' selected' : ''}>PB7</option>
                   <option value='pb8'${String(form.runtime_profile || 'pb7') === 'pb8' ? ' selected' : ''}>PB8 Live only (no PB7)</option>
                   <option value='pb7_pb8'${String(form.runtime_profile || 'pb7') === 'pb7_pb8' ? ' selected' : ''}>PB7 + PB8</option>
@@ -12693,12 +12694,12 @@
               </div>
               <div class='field'>
                 <label>Install Path</label>
-                <input type='text' value='${escAttr(form.install_dir || '')}' oninput="setAddField('install_dir', this.value)" placeholder='/home/user/software'>
+                <input type='text' value='${escAttr(form.install_dir || '')}' data-ai-field='install_dir' oninput="setAddField('install_dir', this.value)" placeholder='/home/user/software'>
                 <div class='field-help'>Parent directory for PBGui and the selected Passivbot runtime.</div>
               </div>
               <div class='field'>
                 <label>Swap Size</label>
-                <select onchange="setAddField('swap', this.value)">
+                <select data-ai-field='swap' onchange="setAddField('swap', this.value)">
                   ${swapOptions.map(function (option) {
                     return `<option value='${escAttr(option)}'${String(option) === String(form.swap || '0') ? ' selected' : ''}>${esc(option)}</option>`;
                   }).join('')}
@@ -12706,22 +12707,22 @@
               </div>
               <div class='field'>
                 <label>Firewall SSH Port</label>
-                <input type='number' value='${escAttr(form.firewall_ssh_port || 22)}' oninput="setAddField('firewall_ssh_port', this.value)">
+                <input type='number' value='${escAttr(form.firewall_ssh_port || 22)}' data-ai-field='firewall_ssh_port' oninput="setAddField('firewall_ssh_port', this.value)">
               </div>
               <div class='field span-2'>
                 <label>Allowed SSH IPs</label>
-                <input id='add-firewall-ssh-ips' type='text' value='${escAttr(form.firewall_ssh_ips)}' oninput="setAddField('firewall_ssh_ips', this.value)" placeholder='198.51.100.1, 203.0.113.7'>
+                <input id='add-firewall-ssh-ips' type='text' value='${escAttr(form.firewall_ssh_ips)}' data-ai-field='firewall_ssh_ips' oninput="setAddField('firewall_ssh_ips', this.value)" placeholder='198.51.100.1, 203.0.113.7'>
               </div>
               <div class='field'>
                 <label>&nbsp;</label>
-                <label class='checkbox-row'><input type='checkbox' ${form.firewall ? 'checked' : ''} onchange="setAddBool('firewall', this.checked)"> Enable UFW</label>
+                <label class='checkbox-row'><input type='checkbox' ${form.firewall ? 'checked' : ''} data-ai-field='firewall' onchange="setAddBool('firewall', this.checked)"> Enable UFW</label>
               </div>
             </div>
             <div id="ssh-exposure-warning" role="status" style="color:var(--warning)" hidden></div>
             <div class='button-row'>
               <label class='checkbox-row'><input type='checkbox' ${store.addDebug ? 'checked' : ''} onchange='store.addDebug = this.checked'> Debug</label>
               <button class='btn ghost' type='button' onclick='store.addForm = defaultAddForm(); store.addPublicIp = Object.assign({}, store.addPublicIp || {}, { applied: false }); store.addDebug = false; renderUi({ forceView: true });'>Reset</button>
-              <button class='btn ok' id='add-init-btn' type='button' ${canInit ? '' : 'disabled'} onclick='initAddVps()'>Initialize &amp; Setup VPS</button>
+              <button class='btn ok' id='add-init-btn' type='button' ${canInit ? '' : 'disabled'} data-ai-op='initialize_and_setup' onclick='initAddVps()'>Initialize &amp; Setup VPS</button>
             </div>
           </div>
         </div>`;
@@ -13827,7 +13828,7 @@
                 <td>${esc(rule.action || '')}</td>
                 <td>${esc(rule.from || '')}</td>
                 <td>${esc(rule.comment || '')}</td>
-                <td><label class='checkbox-row'><input type='checkbox' ${checked ? 'checked' : ''} onchange='toggleUfwDelete(${js(number)}, this.checked)'> ${sshRule ? 'Delete SSH rule' : 'Delete'}</label></td>
+                <td><label class='checkbox-row'><input type='checkbox' ${checked ? 'checked' : ''} data-ai-field='delete_rule_${number}' onchange='toggleUfwDelete(${js(number)}, this.checked)'> ${sshRule ? 'Delete SSH rule' : 'Delete'}</label></td>
               </tr>`;
             }).join('')}
           </tbody>
@@ -13847,7 +13848,7 @@
                 <td>${esc(rule.proto)}</td>
                 <td>${esc(rule.from)}</td>
                 <td>${esc(rule.comment || '')}</td>
-                <td><button class='btn danger' type='button' onclick='removeUfwPendingRule(${js(index)})'>Remove</button></td>
+                <td><button class='btn danger' type='button' data-ai-op='remove_pending_${index}' onclick='removeUfwPendingRule(${js(index)})'>Remove</button></td>
               </tr>`;
             }).join('')}
           </tbody>
@@ -13910,8 +13911,8 @@
           </div>
           <div class='panel-body stack'>
             <div class='button-row'>
-              <button class='btn' type='button' ${store.ufw.loading ? 'disabled' : ''} onclick='readUfwRules()'>${store.ufw.loading ? 'Reading...' : 'Read UFW'}</button>
-              <button class='btn ok' type='button' ${!loaded || !pending || store.ufw.applying ? 'disabled' : ''} onclick='previewApplyUfwRules()'>${store.ufw.applying ? 'Checking...' : 'Review & Apply'}</button>
+              <button class='btn' type='button' ${store.ufw.loading ? 'disabled' : ''} data-ai-op='read_rules' onclick='readUfwRules()'>${store.ufw.loading ? 'Reading...' : 'Read UFW'}</button>
+              <button class='btn ok' type='button' ${!loaded || !pending || store.ufw.applying ? 'disabled' : ''} data-ai-op='review_rules' onclick='previewApplyUfwRules()'>${store.ufw.applying ? 'Checking...' : 'Review & Apply'}</button>
             </div>
             ${store.ufw.error ? `<div class='notice error'>${esc(store.ufw.error)}</div>` : ''}
             <div class='summary-grid'>
@@ -13919,7 +13920,7 @@
               <div class='status-item'><div class='status-label'>UFW</div><div class='status-value'>${loaded ? (store.ufw.enabled ? 'active' : 'inactive') : '-'}</div><div class='status-sub'>Current loaded state</div></div>
               <div class='status-item'><div class='status-label'>SSH Client</div><div class='status-value'>${esc(store.ufw.sshClientIp || '-')}</div><div class='status-sub'>Used for lockout safety</div></div>
             </div>
-            <label class='checkbox-row'><input type='checkbox' ${store.ufw.enabled ? 'checked' : ''} ${loaded ? '' : 'disabled'} onchange='setUfwEnabled(this.checked)'> Enable UFW after apply</label>
+            <label class='checkbox-row'><input type='checkbox' ${store.ufw.enabled ? 'checked' : ''} ${loaded ? '' : 'disabled'} data-ai-field='enabled' onchange='setUfwEnabled(this.checked)'> Enable UFW after apply</label>
             ${renderUfwSafetySummary(store.ufw.safety)}
             ${renderUfwRulesTable()}
           </div>
@@ -13933,18 +13934,18 @@
           </div>
           <div class='panel-body stack'>
             <div class='button-row'>
-              <button class='btn' type='button' onclick='quickAddUfwRule("ssh-ip")'>SSH 22/tcp from IP</button>
-              <button class='btn' type='button' onclick='quickAddUfwRule("ssh-vpn")'>SSH 22/tcp from VPN</button>
-              <button class='btn' type='button' onclick='quickAddUfwRule("pbgui-vpn")'>PBGui 8000/tcp from VPN</button>
-              <button class='btn' type='button' onclick='quickAddUfwRule("openvpn")'>OpenVPN 1194/udp</button>
+              <button class='btn' type='button' data-ai-op='add_ssh-ip' onclick='quickAddUfwRule("ssh-ip")'>SSH 22/tcp from IP</button>
+              <button class='btn' type='button' data-ai-op='add_ssh-vpn' onclick='quickAddUfwRule("ssh-vpn")'>SSH 22/tcp from VPN</button>
+              <button class='btn' type='button' data-ai-op='add_pbgui-vpn' onclick='quickAddUfwRule("pbgui-vpn")'>PBGui 8000/tcp from VPN</button>
+              <button class='btn' type='button' data-ai-op='add_openvpn' onclick='quickAddUfwRule("openvpn")'>OpenVPN 1194/udp</button>
             </div>
             <div class='field-grid'>
-              <div class='field'><label>Port</label><input type='number' value='${escAttr(form.port || '22')}' oninput='setUfwFormField("port", this.value)'></div>
-              <div class='field'><label>Protocol</label><select onchange='setUfwFormField("proto", this.value)'><option value='tcp'${String(form.proto || 'tcp') === 'tcp' ? ' selected' : ''}>tcp</option><option value='udp'${String(form.proto || '') === 'udp' ? ' selected' : ''}>udp</option></select></div>
-              <div class='field'><label>From</label><input type='text' value='${escAttr(form.from || '')}' oninput='setUfwFormField("from", this.value)' placeholder='Anywhere, IP, or CIDR'></div>
-              <div class='field'><label>Comment</label><input type='text' value='${escAttr(form.comment || '')}' oninput='setUfwFormField("comment", this.value)' placeholder='Rule comment'></div>
+              <div class='field'><label>Port</label><input type='number' value='${escAttr(form.port || '22')}' data-ai-field='port' oninput='setUfwFormField("port", this.value)'></div>
+              <div class='field'><label>Protocol</label><select data-ai-field='proto' onchange='setUfwFormField("proto", this.value)'><option value='tcp'${String(form.proto || 'tcp') === 'tcp' ? ' selected' : ''}>tcp</option><option value='udp'${String(form.proto || '') === 'udp' ? ' selected' : ''}>udp</option></select></div>
+              <div class='field'><label>From</label><input type='text' value='${escAttr(form.from || '')}' data-ai-field='from' oninput='setUfwFormField("from", this.value)' placeholder='Anywhere, IP, or CIDR'></div>
+              <div class='field'><label>Comment</label><input type='text' value='${escAttr(form.comment || '')}' data-ai-field='comment' oninput='setUfwFormField("comment", this.value)' placeholder='Rule comment'></div>
             </div>
-            <div class='button-row'><button class='btn' type='button' onclick='addUfwCustomRule()'>Add Pending Rule</button></div>
+            <div class='button-row'><button class='btn' type='button' data-ai-op='add_rule' onclick='addUfwCustomRule()'>Add Pending Rule</button></div>
             ${renderUfwPendingAdds()}
           </div>
         </div>`;
@@ -15048,17 +15049,72 @@
     document.addEventListener('change', handleVpsManagerFieldEvent);
     document.addEventListener('click', handleCpuHistoryInteraction, true);
 
+    function aiHostKind(row) {
+      if (row.nav === 'master') return 'vps_local_master';
+      return row.role === 'master' ? 'vps_remote_master' : 'vps_host';
+    }
+
+    function aiHostRows() {
+      return getOverviewRows().filter(row => (row.nav === 'master' || row.nav === 'vps')
+        && row.hostname && row.hostname.length <= 128);
+    }
+
+    function aiUpdateTarget() {
+      const detail = store.detail;
+      if (!detail || detail.provisional || !detail.status || detail.kind !== store.view
+          || !store.ws || store.ws.readyState !== WebSocket.OPEN) return null;
+      const matches = aiHostRows().filter(row => row.nav === store.view &&
+        (row.nav === 'master' || (row.hostname === store.hostname && detail.hostname === row.hostname)));
+      if (matches.length !== 1) return null;
+      const row = matches[0];
+      return { kind: row.nav === 'master' ? 'local_update_target' : 'remote_update_target', name: row.hostname };
+    }
+
     window.PBGUI_AI_PAGE_CONTEXT = function () {
+      const hosts = aiHostRows();
+      const entities = [];
+      const target = aiUpdateTarget();
+      if (target) entities.push(target);
       const rows = isDeploysView() ? getDeployProgressRows() : [];
       const failed = rows.filter(row => /fail|error|unreachable/i.test(row.task_status));
       const names = items => items.map(row => row.hostname || row.name).filter(Boolean);
-      let hosts = [...new Set([...names(failed), ...(store.selectedOverviewHosts || []), ...names(rows)])].slice(0, 8);
-      if (!hosts.length && store.hostname) hosts = [store.hostname];
-      return {
-        section: store.view,
-        entities: hosts.map(function (hostname) { return { kind: 'vps_host', name: hostname }; })
-      };
+      const priority = new Set([...names(failed), ...(store.selectedOverviewHosts || []), store.hostname, ...names(rows)]);
+      for (const name of priority) {
+        if (name && !hosts.some(row => row.hostname === name)) entities.push({ kind: 'deployment_host', name });
+      }
+      hosts.sort((a, b) => Number(priority.has(b.hostname)) - Number(priority.has(a.hostname)));
+      for (const row of hosts) entities.push({ kind: aiHostKind(row), name: row.hostname });
+      return { section: store.view, entities };
     };
+
+    window.PBGUI_AI_PAGE_ACTIONS = ['vps_local_master', 'vps_remote_master', 'vps_host'].map(kind => ({
+      id: 'open_vps_host', entity_kind: kind,
+      run(name) {
+        const matches = aiHostRows().filter(row => row.hostname === name && aiHostKind(row) === kind);
+        if (matches.length !== 1) return false;
+        const local = matches[0].nav === 'master';
+        selectView(local ? 'master' : 'vps', local ? '' : name);
+        // Fetch now so the browser receipt includes the loaded target and its controls.
+        clearTimeout(store._detailTimer);
+        store._detailTimer = 0;
+        return local ? fetchMasterDetail() : fetchVpsDetail(name);
+      }
+    }));
+    for (const kind of ['local_update_target', 'remote_update_target']) {
+      for (const update of ['pbgui', 'linux']) {
+        window.PBGUI_AI_PAGE_ACTIONS.push({
+          id: 'update_' + update, entity_kind: kind,
+          run(name) {
+            const target = aiUpdateTarget();
+            if (!target || target.kind !== kind || target.name !== name) return false;
+            const button = document.querySelector('#sidebar-actions button[data-ai-update="' + update + '"]');
+            if (!button || button.disabled || (button.dataset.host || '') !== store.hostname) return false;
+            button.click();
+            return true;
+          }
+        });
+      }
+    }
     loadOverviewPrefs();
     restoreViewFromHash();
     renderUi({ forceSidebarActions: true, forceSidebarList: true, forceView: true });
@@ -15073,6 +15129,7 @@
       restoreViewFromHash();
     });
   </script>
+  <script src="/app/js/vps_manager_ai.js?v=1"></script>
   <script src="/app/js/shared_help_overlay.js?v=12"></script>
   <script src="/app/pbgui_nav.js?v=%%NAV_HASH%%"></script>
 </body>

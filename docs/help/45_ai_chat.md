@@ -247,6 +247,28 @@ New AI Loop requests create fresh definitions by default. Chat tools bind the or
 
 AI Loop reviews name each changed setting and show whether approval saves a definition or starts/replaces a run. Long text is expandable; **Save definition** starts no jobs or rentals.
 
+**Voice input** requires HTTPS or localhost. Click the microphone next to **Send**, grant microphone access and choose a language or Auto. Select your microphone and check that its level changes as you speak. A pause of about one second adds your words to the draft. Click the microphone again to finish, review the text and use **Send** or Enter. Recording stops after two minutes, when the drawer closes or when the tab becomes hidden.
+
+For hands-free sending, enable **“Send message”** during recording. Dictate your message, wait for the text to appear, then say “Send message” as a separate sentence. In German say “Nachricht senden”. The checkbox resets after each recording. Silence alone never sends a message. For important actions, check hostnames and numbers before sending manually.
+
+When numbered VPS names are similar, voice sending asks you to confirm the digits. Say “zero two” for manibot02, check the corrected draft and repeat “Send message”. For multiple targets stop recording and send manually.
+
+**AI Setup → Voice** defaults to Faster Whisper on the PBGui server. Use **Find language** to search by language name or code. For Swiss German, compare German and Auto on the same recording. Support varies by model and provider. Spoken send commands remain in English and German.
+
+**Local models** lists Base, Small, Medium, Large V3 Turbo and Large V3, along with the server CPU, CUDA availability and free disk space. **Default** marks the saved local default. **Download** fetches a model from Hugging Face. The full download size is an estimate. The bar tracks transferred model bytes and indicates gaps in progress reports. **Rescan** checks the cache again.
+
+**Delete** removes a model for all users on this server after confirmation. The dialog estimates how much space will be freed. Shared files are retained. Switch to another default with **Save defaults** before removing a saved local default. Deletion is blocked during local transcription and downloads.
+
+For **GPT-Transcribe**, store an OpenAI API key on the server with **Save key**. Use **Record → Stop** for a sample of up to 25 seconds. **Test local** and **Test GPT-Transcribe** compare the same sample without sending a chat message. Cloud tests and OpenAI dictation send audio to OpenAI and incur separate API charges. Sharing VPS names as spelling hints is optional. **Save defaults** applies changes to the next dictation. **Remove key** restores local recognition.
+
+Master installations and updates install the speech libraries automatically. Choose **Download** for your first local model under **AI Setup → Voice**. OpenAI transcription needs no local model.
+
+In **VPS Manager**, enable **Include page context** and name the host and action. For example, “Update PBGui on the local master” or “Update PBGui sequentially on node1 and node2”. The local master is separate from remote rollout targets. If several hosts have the master role, specify “local” or a hostname. For Linux updates, say whether to reboot.
+
+The AI can open versions and logs, select a branch or commit, edit setup fields, prepare firewall changes, open SSH key review, and use enabled update and reboot controls. Some actions start immediately. Enter passwords and private keys yourself and review confirmation dialogs in PBGui.
+
+Ask “Check the update status on node1” for the current snapshot. A click alone does not show whether the job started. For failures, the AI can check saved Ansible recaps and recognized error signals for a deployment or an individual remote run. Local command logs cover the latest retained execution of that command. Status checks require the page to be open and connected.
+
 For bot diagnostics, the AI can list retained current/historical log files across monitor-discovered VPS hosts and local runtime, then read actual server-side text without controlling the Log Viewer. Literal searches inspect the file beyond its visible tail. Results include file/host, returned timestamps and truncation/coverage limits; inaccessible files produce an explicit error. Deleted logs and unobserved hosts are outside the inventory. A tail, truncated results, or an empty remote search do not establish that no trades occurred throughout the bot's history. The AI must distinguish current blockers from proven historical causes.
 
 

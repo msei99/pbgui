@@ -9,10 +9,12 @@ from backend.core.secure_files import read_regular_file_nofollow
 SERVICE = "AIVpsDeploy"
 TOOL = {
     "name": "get_vps_deploy_diagnostics",
-    "description": "For VPS Manager deployments and Update Linux failures, read saved Ansible outcomes on this master. Pass hostname even if absent from page context. Defaults to latest run involving that host. Use deploy_id for a specific recent run. Never executes SSH or updates.",
+    "description": "First choice for a failed hostname in VPS Manager, including PBGui and Linux rollouts. Instead of bot logs, read saved Ansible outcomes on this master. Pass hostname even if absent from page context. Defaults to latest run involving that host. Use deploy_id for a specific recent run. For an individual remote task provide hostname, vps-* command and run_id from vps_status instead of deploy_id. For the latest local task log for a master-* command provide only command. Never executes SSH or updates.",
     "schema": {"type": "object", "additionalProperties": False, "properties": {
         "hostname": {"type": "string", "maxLength": 253},
         "deploy_id": {"type": "string", "maxLength": 40},
+        "command": {"type": "string", "maxLength": 64},
+        "run_id": {"type": "string", "maxLength": 32},
         "offset": {"type": "integer", "minimum": 0},
     }},
 }
@@ -45,8 +47,13 @@ def _host_report(root, host, meta):
     if filename != meta.get("filename"):
         return row
     row.update(command=command, run_id=run)
+    return _task_report(root, root / "data/logs/vps-manager/hosts" / host / filename, row)
+
+
+def _task_report(root, path, row):
+    """Extract only final recap counts and known failure markers from the bounded tail."""
+    host = row["hostname"]
     try:
-        path = root / "data/logs/vps-manager/hosts" / host / filename
         data = read_regular_file_nofollow(path, root, max_bytes=512 * 1024, tail=True)
     except (OSError, RuntimeError):
         return row
@@ -74,6 +81,18 @@ def query(root: Path, args: dict) -> dict:
             or host is not None and (not isinstance(host, str) or not _HOST.fullmatch(host))
             or deploy is not None and (not isinstance(deploy, str) or not _DEPLOY.fullmatch(deploy))):
         raise AICapabilityError("Invalid deploy query")
+    if "command" in args or "run_id" in args:
+        command, run = args.get("command"), args.get("run_id")
+        if deploy is not None or offset or not isinstance(command, str):
+            raise AICapabilityError("Invalid individual task query")
+        if re.fullmatch(r"master-[a-z0-9-]{1,57}", command) and host is None and run is None:
+            path = root / "data/logs/vps-manager/master" / (command + ".log")
+            row = _task_report(root, path, {"hostname": "localhost", "command": command, "status": "unavailable"})
+            return {"scope": "latest_local_command_log", "hosts": [row]}
+        if not host or not re.fullmatch(r"vps-[a-z0-9-]{1,60}", command) or not isinstance(run, str) or not re.fullmatch(r"run-[0-9]{1,24}", run):
+            raise AICapabilityError("Expected remote hostname, command and run_id")
+        row = _host_report(root, host, {"command": command, "run_id": run, "filename": f"{command}--{run}.log"})
+        return {"scope": "individual_run", "hosts": [row]}
     try:
         history = json.loads(read_regular_file_nofollow(
             root / "data/vpsmanager/vps_logging_deploy_history.json", root, max_bytes=4 * 1024 * 1024))

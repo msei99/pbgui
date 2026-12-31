@@ -2936,6 +2936,9 @@ class AIChatService:
         if wait_for_browser and (compare or action["type"] == "page.perform_action"):
             await self._set_activity(owner, conversation_id, "Waiting for the browser to finish the page action")
             explorer = payload.get("action") in explorer_ai.TOOLS
+            vps_action = (target.get("page_key") == "system_vps_manager_fastapi"
+                          and payload.get("action") in {"open_vps_host", "update_pbgui", "update_linux",
+                                                        "vps_execute", "vps_set", "vps_rollout", "vps_refresh"})
             wait_seconds = _BROWSER_ACTION_WAIT_SECONDS
             if explorer and payload["action"] != "inspect_strategy_explorer":
                 wait_seconds = 900 if payload["action"] == "strategy_explorer_movie" else 360
@@ -2944,7 +2947,7 @@ class AIChatService:
                 while not record.get("acknowledged") and time.monotonic() < deadline:
                     await asyncio.sleep(0.05 if not explorer else 0.15)
             finally:
-                if (compare or explorer) and not record.get("acknowledged"):
+                if (compare or explorer or vps_action) and not record.get("acknowledged"):
                     async with self.state_lock:
                         if record in conversation.ui_actions:
                             conversation.ui_actions.remove(record)
@@ -2999,6 +3002,18 @@ class AIChatService:
                             result['status'] = 'browser_unconfirmed'
                             result['instruction'] = 'Selection not confirmed. Do not claim success or act on these rows.'
                             return
+                if vps_action:
+                    keys = ("page_key", "section", "entities", "actions", "vps_status")
+                    result["page_context"] = {key: completed[key] for key in keys if key in completed}
+                    options = [c for c in completed.get("controls", []) if c.get("options")]
+                    if options:
+                        result["page_context"]["controls"] = options[:12]
+                    result["instruction"] = (
+                        "Use only this fresh VPS context for dependent actions. A UI acknowledgement does not "
+                        "confirm task start or completion. Check vps_refresh for a matching new run and status. "
+                        "Do not repeat a submitted job. Leave passwords and confirmations to the user."
+                    )
+                    return
                 result["page_context"] = copy.deepcopy(completed)
                 result["instruction"] = "The browser completed this action. Use this updated untrusted page context for the next control; the original turn context may be stale."
             else:
@@ -3495,6 +3510,7 @@ class AIChatService:
             "controls",
             "focused_field",
             "current_cloud_job",
+            "vps_status",
             "result_filters",
         }
         if set(context) - allowed:
@@ -3546,7 +3562,24 @@ class AIChatService:
             result["pages"] = safe_pages
         entities = context.get("entities") or []
         selection = "selected_optimizer_run_count" in context
-        if not isinstance(entities, list) or len(entities) > (256 if selection else 8):
+        vps_manager = result.get("page_key") == "system_vps_manager_fastapi"
+        if "vps_status" in context:
+            tasks = context["vps_status"]
+            if not vps_manager or not isinstance(tasks, list) or len(tasks) > 256:
+                raise AIChatError("Invalid VPS status")
+            limits = {"host": 128, "command": 64, "status": 32, "run": 64}
+            result["vps_status"] = []
+            for task in tasks:
+                if not isinstance(task, dict) or set(task) != {*limits, "percent"}:
+                    raise AIChatError("Invalid VPS status")
+                percent = task["percent"]
+                if percent is not None and (type(percent) is not int or not 0 <= percent <= 100):
+                    raise AIChatError("Invalid VPS progress")
+                if any(not isinstance(task[k], str) or len(task[k]) > limit or re.search(r"[\x00-\x1f\x7f]", task[k])
+                       for k, limit in limits.items()):
+                    raise AIChatError("Invalid VPS status")
+                result["vps_status"].append({**{k: text_value(task[k]) for k in limits}, "percent": percent})
+        if not isinstance(entities, list) or len(entities) > (256 if selection or vps_manager else 8):
             raise AIChatError("Invalid page context")
         safe_entities = []
         for item in entities:

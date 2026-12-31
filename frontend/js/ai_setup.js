@@ -3,7 +3,7 @@
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
   var params = new URL(window.location.href).searchParams;
-  var sections = ['models','chatgpt','opencode','claude-code','openrouter','deepseek','github'];
+  var sections = ['models','chatgpt','opencode','claude-code','openrouter','deepseek','voice','github'];
   var state = {section:sections.includes(params.get('section')) ? params.get('section') : 'models',
     profile:params.get('chatgpt_profile') || 'default', provider:params.get('model_provider') || '',
     model:params.get('model') || '', effort:params.get('effort') || '', speed:params.get('speed') || '',
@@ -21,7 +21,7 @@
     options=options || {};key=key || path;
     if(controllers.has(key))controllers.get(key).abort();
     var controller=new AbortController();controllers.set(key,controller);
-    var timeout=setTimeout(function(){controller.abort();},path==='/test-model' ? 185000 : 30000);
+    var timeout=setTimeout(function(){controller.abort();},path.startsWith('/voice/models/') ? 1800000 : path.startsWith('/dictation?') || path==='/test-model' ? 185000 : 30000);
     try {
       var base=debug ? window.API_BASE.replace(/\/ai\/?$/,'/debug') : window.API_BASE;
       var response=await fetch(base+path,Object.assign({credentials:'same-origin',cache:'no-store'},options,{signal:controller.signal}));
@@ -37,12 +37,12 @@
     [['model_provider',state.provider],['model',state.model],['effort',state.effort],['speed',state.speed]].forEach(function(pair){if(pair[1])url.searchParams.set(pair[0],pair[1]);else url.searchParams.delete(pair[0]);});
     url.searchParams.delete('conversation');history.replaceState(null,'',url);
   }
-  function clearSecrets() {['github-token','go-key','openrouter-key','deepseek-key','claude-code-login-code'].forEach(function(id){$(id).value='';});}
+  function clearSecrets() {['voice-key','github-token','go-key','openrouter-key','deepseek-key','claude-code-login-code'].forEach(function(id){$(id).value='';});}
   function selectSection(section) {
     state.section=sections.includes(section) ? section : 'models';
     document.querySelectorAll('[data-view]').forEach(function(node){node.hidden=node.dataset.view!==state.section;});
     document.querySelectorAll('[data-section]').forEach(function(node){node.classList.toggle('active',node.dataset.section===state.section);node.setAttribute('aria-current',node.dataset.section===state.section ? 'page' : 'false');});
-    clearSecrets();remember();
+    clearSecrets();remember();voice.select();
     if(state.section==='github')refreshGitHub().catch(report);
     if(connectionTests[state.section])loadConnectionModels(state.section);
   }
@@ -376,11 +376,263 @@
   $('claude-code-disconnect').addEventListener('click',function(){clearSecrets();mutate(function(){return api('/providers/claude-code/connection',{method:'DELETE'});},'Claude disconnected.');});
   $('claude-code-login-cancel').addEventListener('click',function(){clearSecrets();mutate(function(){return api('/providers/claude-code/login',{method:'DELETE'});},'Claude sign-in cancelled.');});
   $('claude-code-login-submit').addEventListener('click',function(){var code=$('claude-code-login-code').value.trim(),loginId=state.claudeLoginId;$('claude-code-login-code').value='';if(!code)return;mutate(function(){return api('/providers/claude-code/login-code',json('POST',{code:code,login_id:loginId}));},'Sign-in code submitted.');});
+  const voice = (function () {
+    const view = document.querySelector('[data-view="voice"]');
+    const field = id => $('voice-' + id);
+    let capture, sample, busy, hasKey, generation = 0;
+    let savedModel, inventory, pollTimer, pendingDownload;
+    const formatSize = n => n >= 1e9 ? (n / 1e9).toFixed(2) + ' GB' : (n / 1e6).toFixed(1) + ' MB';
+    const modelName = name => Array.from(field('model').options).find(o => o.value === name)?.textContent || name;
+    function languages(codes, selected) {
+      const names = new Intl.DisplayNames([navigator.language,'en'],{type:'language'});
+      const english = new Intl.DisplayNames(['en'],{type:'language'});
+      const picker = field('language');
+      picker.replaceChildren(new Option('Auto','auto'));
+      const entries = codes.filter(code => code !== 'auto').map(code => {
+        const label = names.of(code);
+        return {code,label,terms:[label,english.of(code),code].join(' ').toLowerCase()};
+      });
+      for (const entry of entries.sort((a,b) => a.label.localeCompare(b.label))) {
+        option(picker,entry.code,entry.label + ' · ' + entry.code.toUpperCase()).dataset.terms = entry.terms;
+      }
+      picker.value = selected;
+      const search = field('language-search');
+      search.value = '';
+      search.oninput = () => {
+        const term = search.value.trim().toLowerCase();
+        for (const entry of picker.options) entry.hidden = !(entry.dataset.terms || 'auto').includes(term);
+      };
+      picker.onchange = () => { search.value = ''; search.oninput(); };
+    }
+    function modelList() {
+      if (!inventory?.models) return;
+      const rows = field('rows');
+      const downloading = inventory.downloading || pendingDownload;
+      rows.replaceChildren();
+      field('hardware').textContent = [inventory.cpu,inventory.gpu,formatSize(inventory.free) + ' free'].join(' · ');
+      field('device').querySelector('[value="cuda"]').disabled = !inventory.cuda;
+      for (const item of inventory.models) {
+        const row = rows.insertRow();
+        const active = item.name === savedModel;
+        const running = item.name === downloading;
+        row.insertCell().textContent = modelName(item.name) + (active ? ' · Default' : '');
+        const status = row.insertCell();
+        status.textContent = item.unsafe ? 'Check cache' : running ? 'Downloading…' :
+          item.installed ? 'Installed' : item.present ? 'Incomplete' : 'Not installed';
+        if (running) {
+          const progress = document.createElement('progress');
+          const transfer = inventory.downloading === item.name && inventory.transfer;
+          if (transfer?.total) {
+            progress.max = transfer.total;
+            progress.value = transfer.done;
+            const percent = Math.floor(100 * transfer.done / transfer.total);
+            status.textContent = percent === 100 ? 'Finishing…' :
+              percent + '% · ' + formatSize(transfer.done) + ' / ' + formatSize(transfer.total);
+          } else {
+            status.textContent = 'Waiting for transfer data…';
+          }
+          if (transfer?.idle_seconds >= 10) status.append(' · No update for ' + transfer.idle_seconds + ' s');
+          progress.setAttribute('aria-label','Model file transfer for ' + item.name);
+          status.appendChild(progress);
+        }
+        const size = row.insertCell();
+        size.textContent = item.present ? formatSize(item.size) : '—';
+        if (item.shared) size.append(' (' + formatSize(item.shared) + ' shared)');
+        row.insertCell().textContent = '≈ ' + formatSize(item.download_bytes);
+        const actions = row.insertCell();
+        function action(label, disabled, fn) {
+          const button = document.createElement('button');
+          button.textContent = label;
+          button.disabled = !!(busy || capture || downloading || item.unsafe || disabled);
+          button.onclick = fn;
+          actions.appendChild(button);
+        }
+        if (!item.installed) action('Download',inventory.free < item.download_bytes - item.size,() => changeModel(item,false));
+        if (item.present) action('Delete',active,() => changeModel(item,true));
+      }
+    }
+    async function loadModels(token = generation) {
+      clearTimeout(pollTimer);
+      try {
+        const data = await api('/voice/models');
+        if (token !== generation) return;
+        inventory = data;
+        modelList();
+        if (data.downloading || pendingDownload) pollTimer = setTimeout(() => loadModels(token),1200);
+      } catch (error) {
+        if (token !== generation || error.name === 'AbortError') return;
+        field('hardware').textContent = error.message;
+        if (pendingDownload || inventory?.downloading) pollTimer = setTimeout(() => loadModels(token),2500);
+      }
+    }
+    async function changeModel(item, remove) {
+      const token = generation;
+      if (remove && !await window.PBGuiDialogs.confirm({
+        title:'Delete ' + modelName(item.name) + '?',
+        message:'Remove this model from the server cache for all users? Approximately ' + formatSize(item.reclaimable) +
+          ' will be freed. Shared files are kept. You can download the model again.',
+        confirmText:'Delete model'
+      })) return;
+      if (token !== generation || busy || capture) return;
+      await run(async () => {
+        if (!remove) {
+          pendingDownload = item.name;
+          modelList();
+          loadModels(token);
+        }
+        await api('/voice/models/' + encodeURIComponent(item.name),{method:remove ? 'DELETE' : 'POST'});
+        return () => field('feedback').textContent = modelName(item.name) + (remove ? ' removed.' : ' ready on server.');
+      },remove ? 'Deleting model…' : 'Downloading model…');
+      if (token !== generation) return;
+      pendingDownload = null;
+      await loadModels(token);
+    }
+    function settings() {
+      return {engine:field('engine').value, model:field('model').value, device:field('device').value,
+        language:field('language').value, share_hosts:field('share_hosts').checked};
+    }
+    function display(data) {
+      languages(data.languages || ['auto','de','en'],data.language);
+      for (const id of ['engine','model','device','language']) field(id).value = data[id];
+      field('share_hosts').checked = data.share_hosts;
+    }
+    function render() {
+      view.querySelectorAll('input,button,select').forEach(node => node.disabled = !!busy || !!capture);
+      field('record').disabled = !!busy;
+      field('record').textContent = capture ? 'Stop' : 'Record';
+      field('key-state').textContent = hasKey ? 'Key saved' : 'No key';
+      field('remove').disabled ||= !hasKey;
+      field('clear').disabled ||= !sample;
+      field('local').disabled ||= !sample;
+      field('openai').disabled ||= !hasKey || !sample;
+      modelList();
+    }
+    function clear() {
+      sample = null;
+      for (const id of ['duration','local-result','openai-result','feedback']) field(id).textContent = '';
+    }
+    function stop() {
+      const current = capture;
+      if (!current) return;
+      capture = null;
+      clearTimeout(current.timer);
+      current.stream?.getTracks().forEach(track => track.stop());
+      current.node?.disconnect();
+      current.context?.close().catch(() => {});
+      if (current.frames.length) sample = new Blob(current.frames, {type:'application/octet-stream'});
+      render();
+    }
+    async function record() {
+      if (capture) return stop();
+      clear();
+      const current = capture = {frames:[]};
+      render();
+      try {
+        const context = current.context = new AudioContext({sampleRate:16000});
+        if (context.sampleRate !== 16000) throw new Error();
+        await context.resume();
+        if (capture !== current) return;
+        const base = new URL(window.API_BASE + '/', location.origin);
+        await context.audioWorklet.addModule(new URL('../../app/js/ai_voice_worklet.js?v=1', base));
+        if (capture !== current) return;
+        const audio = {channelCount:1, noiseSuppression:true, echoCancellation:true, autoGainControl:true};
+        if (field('mic').value) audio.deviceId = {exact:field('mic').value};
+        const stream = await navigator.mediaDevices.getUserMedia({audio});
+        if (capture !== current) return stream.getTracks().forEach(track => track.stop());
+        current.stream = stream;
+        const node = current.node = new AudioWorkletNode(context,'pbgui-dictation');
+        node.port.onmessage = event => {
+          if (capture !== current) return;
+          current.frames.push(event.data);
+          field('duration').textContent = (current.frames.length / 10).toFixed(1) + ' s';
+          if (current.frames.length >= 250) stop();
+        };
+        const track = stream.getAudioTracks()[0];
+        node.onprocessorerror = track.onended = () => { if (capture === current) stop(); };
+        current.timer = setTimeout(stop, 25500);
+        context.createMediaStreamSource(stream).connect(node).connect(context.destination);
+        navigator.mediaDevices.enumerateDevices().then(devices => {
+          if (capture !== current) return;
+          const mic = field('mic');
+          mic.replaceChildren(new Option('Default microphone',''));
+          for (const item of devices) if (item.kind === 'audioinput') option(mic,item.deviceId,item.label || 'Microphone');
+          mic.value = track.getSettings?.().deviceId || '';
+        }).catch(() => {});
+      } catch (error) {
+        if (capture !== current) return;
+        stop();
+        field('feedback').textContent = 'Microphone unavailable. Check HTTPS, browser permissions and input device.';
+      }
+    }
+    async function run(task, message = '') {
+      if (busy || capture) return;
+      const token = generation;
+      busy = true;
+      render();
+      field('feedback').textContent = message;
+      try {
+        const done = await task();
+        if (generation === token) done();
+      } catch (error) {
+        if (generation === token) field('feedback').textContent = error.name === 'AbortError' ? 'Request timed out.' : error.message;
+      } finally {
+        if (generation === token) {busy = false; render();}
+      }
+    }
+    function update(path, options, message, populate) {
+      return run(async () => {
+        const data = await api('/voice' + path, options);
+        return () => {
+          hasKey = data.has_key;
+          savedModel = data.engine === 'local' ? data.model : null;
+          if (populate) display(data);
+          field('feedback').textContent = message;
+        };
+      });
+    }
+    field('connect').onclick = () => {
+      const api_key = field('key').value.trim();
+      field('key').value = '';
+      update('/key', json('PUT',{api_key}), 'Key saved. Run a cloud test to check access.');
+    };
+    field('remove').onclick = () => update('/key',{method:'DELETE'},'Key removed. Local dictation selected.',true);
+    field('save').onclick = () => update('',json('PUT',settings()),'Saved for the next chat recording.',true);
+    field('rescan').onclick = () => loadModels();
+    field('record').onclick = record;
+    field('clear').onclick = () => {clear(); render();};
+    for (const engine of ['local','openai']) field(engine).onclick = () => run(async () => {
+      const params = {...settings(), engine, test:true};
+      const result = field(engine + '-result');
+      result.textContent = '';
+      const start = performance.now();
+      const data = await api('/dictation?' + new URLSearchParams(params),{method:'POST',body:sample});
+      const label = engine === 'local' ? params.model + ' · ' + params.device : 'GPT-Transcribe';
+      return () => {
+        result.textContent = label + ' · ' + params.language + ' · ' + ((performance.now()-start)/1000).toFixed(1) + ' s — ' + (data.text || 'No speech detected');
+        field('feedback').textContent = '';
+      };
+    },'Transcribing…');
+    function close() {
+      ++generation;
+      clearTimeout(pollTimer);
+      inventory = pendingDownload = null;
+      field('rows').replaceChildren();
+      busy = false;
+      stop();
+      clear();
+      render();
+    }
+    function select() {
+      close();
+      if (state.section === 'voice') {update('',{},'',true); loadModels();}
+    }
+    return {select,close};
+  })();
   function schedule() {clearTimeout(state.timer);if(state.stopped || document.hidden)return;state.timer=setTimeout(async function(){await refreshAll();schedule();},15000);}
-  function suspend() {state.stopped=true;++state.statusGeneration;++state.modelGeneration;++state.githubGeneration;++state.testGeneration;++state.loginGeneration;Object.keys(connectionTests).forEach(function(key){var slot=connectionTests[key];++slot.generation;slot.loading=false;slot.fingerprint='';if(state.testing){$(key+'-test-result').hidden=true;}});clearTimeout(state.timer);clearTimeout(state.loginTimer);controllers.forEach(function(controller){controller.abort();});controllers.clear();state.testing=false;clearSecrets();controls();}
-  document.addEventListener('visibilitychange',function(){if(document.hidden)suspend();else {state.stopped=false;refreshAll().then(schedule);pollLogin();}});
+  function suspend() {voice.close();state.stopped=true;++state.statusGeneration;++state.modelGeneration;++state.githubGeneration;++state.testGeneration;++state.loginGeneration;Object.keys(connectionTests).forEach(function(key){var slot=connectionTests[key];++slot.generation;slot.loading=false;slot.fingerprint='';if(state.testing){$(key+'-test-result').hidden=true;}});clearTimeout(state.timer);clearTimeout(state.loginTimer);controllers.forEach(function(controller){controller.abort();});controllers.clear();state.testing=false;clearSecrets();controls();}
+  document.addEventListener('visibilitychange',function(){if(document.hidden)suspend();else {state.stopped=false;voice.select();refreshAll().then(schedule);pollLogin();}});
   window.addEventListener('pagehide',suspend);
-  window.addEventListener('pageshow',function(event){if(event.persisted){state.stopped=false;refreshAll().then(schedule);pollLogin();}});
+  window.addEventListener('pageshow',function(event){if(event.persisted){state.stopped=false;voice.select();refreshAll().then(schedule);pollLogin();}});
   window.addEventListener('popstate',function(){var current=new URL(window.location.href).searchParams;selectSection(current.get('section'));});
   if(window.PBGuiAI && window.PBGuiAI.registerPageContext)window.PBGuiAI.registerPageContext({id:'ai-setup',getContext:function(){return {section:state.section};}});
   (async function(){

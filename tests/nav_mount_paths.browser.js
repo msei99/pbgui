@@ -225,8 +225,8 @@ async function main() {
     b.assets.at(-1).onerror();
     assert.equal(c.location.href, app + '/app/help.html?v=1806');
     b.nodes['pbgui-ai-btn'].click();
-    assert.ok(b.assets.some(item => item.rel === 'stylesheet' && item.href === prefix + '/app/css/ai_drawer.css?v=31'));
-    assert.ok(b.assets.some(item => item.rel === 'preload' && item.href === prefix + '/app/js/ai_drawer.js?v=129'));
+    assert.ok(b.assets.some(item => item.rel === 'stylesheet' && item.href === prefix + '/app/css/ai_drawer.css?v=33'));
+    assert.ok(b.assets.some(item => item.rel === 'preload' && item.href === prefix + '/app/js/ai_drawer.js?v=134'));
     assert.equal(b.assets.at(-1).src, prefix + '/app/js/pbgui_dialogs.js?v=12');
     b.assets.at(-1).onload();
     // Follow the current local dependency chain before the drawer's usage module.
@@ -249,7 +249,7 @@ async function main() {
     assert.equal(b.assets.at(-1).src, prefix + '/app/js/ai_model_search.js?v=15');
     c.PBGuiAIModelSearch = {attach() {}};
     b.assets.at(-1).onload();
-    assert.equal(b.assets.at(-1).src, prefix + '/app/js/ai_drawer.js?v=129');
+    assert.equal(b.assets.at(-1).src, prefix + '/app/js/ai_drawer.js?v=134');
     b.nodes['pbgui-notify-btn'].click();
     assert.equal(b.assets.at(-1).src, prefix + '/app/js/log_viewer_panel.js?v=51');
     let viewerOptions;

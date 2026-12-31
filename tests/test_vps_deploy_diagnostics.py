@@ -260,3 +260,78 @@ def test_security_index_sync_retry(tmp_path, monkeypatch, error, allowed):
     archive = "https://archive.ubuntu.com/ubuntu"
     assert calls == [("https://security.ubuntu.com/ubuntu", "update")] + (
         [(archive, "update"), (archive, "dist-upgrade")] if allowed else [])
+
+
+def test_vps_manager_host_context_limit_is_page_specific():
+    from backend.ai.ai_chat import AIChatError, AIChatService
+
+    hosts = [{"kind": "vps_host", "name": f"host{i}"} for i in range(256)]
+    context = {"page_key": "system_vps_manager_fastapi", "entities": hosts}
+    validated = AIChatService._validate_page_context(context)
+    assert validated["entities"][-1]["name"] == "host255"
+    assert "selected_optimizer_run_count" not in validated
+    with pytest.raises(AIChatError):
+        AIChatService._validate_page_context({**context, "entities": hosts + hosts[:1]})
+    with pytest.raises(AIChatError):
+        AIChatService._validate_page_context({**context, "page_key": "other"})
+
+
+def test_vps_status_only_accepts_bounded_task_metadata():
+    from backend.ai.ai_chat import AIChatError, AIChatService
+
+    task = dict(host='node', command='vps-update', run='run-123', status='running', percent=42)
+    context = dict(page_key='system_vps_manager_fastapi', vps_status=[task])
+    assert AIChatService._validate_page_context(context)['vps_status'] == [task]
+    for invalid in [dict(log='hidden'), dict(percent=True), dict(percent=101), dict(host='x' * 129)]:
+        with pytest.raises(AIChatError):
+            AIChatService._validate_page_context(dict(context, vps_status=[{**task, **invalid}]))
+    with pytest.raises(AIChatError):
+        AIChatService._validate_page_context(dict(context, page_key='other'))
+
+
+def test_individual_task_diagnostics_are_bounded_and_scoped(tmp_path, history):
+    remote = dict(hostname='host9', command='vps-update', run_id='run-77')
+    assert query(tmp_path, remote)['hosts'][0]['http_status'] == 404
+    assert query(tmp_path, dict(remote, run_id='run-78'))['hosts'][0]['status'] == 'unavailable'
+    master = tmp_path / 'data/logs/vps-manager/master/master-update-pbgui.log'
+    master.parent.mkdir()
+    master.write_text('private content\nNo space left on device\nlocalhost : ok=1 unreachable=0 failed=1\n')
+    result = query(tmp_path, {'command': 'master-update-pbgui'})
+    assert result['scope'] == 'latest_local_command_log'
+    assert result['hosts'][0]['signals'] == ['disk_full']
+    assert result['hosts'][0]['status'] == 'failed'
+    assert 'private' not in str(result)
+    for bad in [dict(command='../master-update-pbgui'), dict(command='master-update-pbgui'),
+                dict(run_id='../run-77'), dict(deploy_id='vps-deploy-12')]:
+        with pytest.raises(ai_capabilities.AICapabilityError):
+            query(tmp_path, {**remote, **bad})
+
+
+def test_vps_refresh_returns_current_task_receipt(tmp_path):
+    """UI acknowledgement must pass the new status back to the provider."""
+    from backend.ai.ai_chat import AIChatService
+
+    async def scenario():
+        service = AIChatService(tmp_path / 'ai')
+        owner = 'a' * 32
+        try:
+            chat = await service._conversation(owner, 'opencode-go', 'model', None)
+            page = 'system_vps_manager_fastapi'
+            result = ai_capabilities.AICapabilityService._perform_page_action({
+                'page_key': page, 'action': 'vps_refresh', 'entity_kind': 'vps_manager', 'entity_name': 'status',
+            })
+            pending = asyncio.create_task(service._capture_ui_action(owner, chat.id, result, wait_for_browser=True))
+            async with asyncio.timeout(5):
+                while not chat.ui_actions and not pending.done():
+                    await asyncio.sleep(0)
+                task = dict(host='node', command='vps-update', status='running', run='run-8', percent=30)
+                await service.acknowledge_ui_action(owner, chat.id, chat.ui_actions[0]['action_id'],
+                                                    context={'page_key': page, 'vps_status': [task]})
+                await pending
+            assert result['status'] == 'browser_acknowledged'
+            assert result['page_context']['vps_status'] == [task]
+            assert not chat.ui_actions
+        finally:
+            await service.shutdown()
+
+    asyncio.run(scenario())

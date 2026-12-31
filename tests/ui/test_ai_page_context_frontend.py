@@ -225,3 +225,61 @@ def test_log_pages_register_one_generic_action_over_existing_viewers() -> None:
     assert "item.status === 'running' || item.status === 'backtesting'" in backtest
     assert "entity_kind: 'run_config'" in run_editor
     assert "return openLogPanel()" in run_editor
+
+
+def test_vps_host_actions_follow_loaded_detail_and_live_buttons() -> None:
+    """A second master, stale detail or disconnected socket must not redirect an update."""
+    source = (FRONTEND / "vps_manager.html").read_text(encoding="utf-8")
+    adapter = source[source.index("function aiHostKind"):source.index("    loadOverviewPrefs();", source.index("function aiHostKind"))]
+    limit = NAV[NAV.index("function aiEntityLimit"):NAV.index("function aiControlPageIdentity")]
+    script = limit + adapter + """
+    const assert = browserAssert;
+    const WebSocket = {OPEN:1};
+    const store = {view:'overview', hostname:'', ws:{readyState:1}};
+    const hosts = [{nav:'master', hostname:'local2', role:'master'},
+                   {nav:'vps', hostname:'remote1', role:'master'},
+                   ...Array.from({length:12}, (_, i) => ({nav:'vps', hostname:'host'+i}))];
+    function getOverviewRows() {return hosts;}
+    function isDeploysView() {return false;}
+    function selectView(view, hostname) {Object.assign(store,{view,hostname,detail:null});}
+    function fetchMasterDetail() {store.detail = {kind:'master', status:{}};}
+    function fetchVpsDetail(hostname) {store.detail = {kind:'vps', hostname, status:{}};}
+    let clicks = 0;
+    const button = {dataset:{}, click(){clicks++;}};
+    const document = {querySelector(selector) {
+      return selector.includes('data-ai-update') ? button : null;
+    }};
+    const run = (id, kind, name) => window.PBGUI_AI_PAGE_ACTIONS.find(
+      a => a.id === id && a.entity_kind === kind).run(name);
+    const context = () => window.PBGUI_AI_PAGE_CONTEXT().entities;
+    assert.equal(context().length, 14);
+    assert.equal(context()[0].kind, 'vps_local_master');
+    assert.equal(context()[1].kind, 'vps_remote_master');
+    assert.equal(aiEntityLimit('system_vps_manager_fastapi','overview'), 256);
+    assert.equal(aiEntityLimit('other','overview'), 8);
+    assert.equal(run('open_vps_host','vps_local_master','remote1'), false);
+    run('open_vps_host','vps_local_master','local2');
+    assert.equal(context()[0].kind, 'local_update_target');
+    assert.equal(run('update_pbgui','local_update_target','local2'), true);
+    run('open_vps_host','vps_host','host11');
+    assert.equal(context()[0].name, 'host11');
+    assert.equal(run('update_pbgui','local_update_target','local2'), false);
+    button.dataset.host = 'host10';
+    const update = () => run('update_linux','remote_update_target','host11');
+    assert.equal(update(), false);
+    button.dataset.host = 'host11';
+    store.detail.provisional = true;
+    assert.equal(update(), false);
+    store.detail.provisional = false;
+    store.ws.readyState = 3;
+    assert.equal(update(), false);
+    store.ws.readyState = 1;
+    button.disabled = true;
+    assert.equal(update(), false);
+    button.disabled = false;
+    assert.equal(update(), true);
+    assert.equal(clicks, 2);
+    """
+    script = "const window = {};\n" + script
+    completed = run_javascript(["-e", script], cwd=ROOT, text=True, capture_output=True, check=False)
+    assert completed.returncode == 0, completed.stderr or completed.stdout

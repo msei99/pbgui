@@ -252,6 +252,28 @@ Die AI-Loop-Prüfung benennt jede geänderte Einstellung und zeigt, ob die Freig
 
 Bei Vast.ai AI Loops erhält die KI die erlaubten GPU-Metriken des festgelegten Workers beim Einrichten und bei jeder autonomen Loop-Entscheidung. Nicht unterstützte Scoring- und Limit-Metriken werden vor einem Loop-Vorschlag, beim Queuen und bei späteren Optimizer-Änderungen abgelehnt. Exakte Metriken wie `gain_strategy_eq` bleiben für die Bewertung der exakten Vergleichs-Backtests verfügbar. Als GPU-Scoring oder GPU-Limit gibt es dafür keine automatische Weiterleitung an die CPU. Die Wahl eines Proxy-Ziels muss das eigentliche Benutzerziel erhalten und Unterschiede in Bedeutung oder Einheit erklären.
 
+**Spracheingabe** funktioniert über HTTPS oder localhost. Klicke auf das Mikrofon neben **Send**, erlaube den Zugriff und wähle eine Sprache oder Auto. Wähle das gewünschte Mikrofon und prüfe, ob sich der Pegel beim Sprechen bewegt. Nach einer Sprechpause von etwa einer Sekunde ergänzt das Diktat den Entwurf. Klicke erneut auf das Mikrofon, prüfe den Text und sende ihn mit **Send** oder Enter. Die Aufnahme endet nach maximal zwei Minuten. Beim Schließen des Chats oder Verlassen des Tabs stoppt sie ebenfalls.
+
+Für freihändiges Senden aktiviere während der Aufnahme das Kästchen **„Nachricht senden“**. Diktiere deine Nachricht, warte kurz, bis der Text erscheint, und sage danach als eigenen Satz „Nachricht senden“. Auf Englisch lautet der Befehl „Send message“. Die Option gilt nur für die laufende Aufnahme. Eine Pause allein sendet nichts. Prüfe bei wichtigen Aktionen insbesondere Hostnamen und Zahlen vor dem manuellen Senden.
+
+Bei ähnlich benannten VPS fragt PBGui vor dem Sprachversand nach den Ziffern. Sage zum Beispiel „null zwei“ für manibot02. Prüfe den korrigierten Entwurf und sage nochmals „Nachricht senden“. Für mehrere Ziele das Mikrofon stoppen und manuell senden.
+
+Unter **AI Setup → Voice** ist Faster Whisper auf dem PBGui-Server voreingestellt. Über **Find language** suchst du nach Sprachname oder Kürzel. Für Schweizerdeutsch teste **Deutsch** und **Auto** mit derselben Aufnahme. Die Unterstützung hängt von Modell und Anbieter ab. Die Sprachbefehle zum Senden bleiben auf Deutsch und Englisch verfügbar.
+
+**Local models** zeigt Base, Small, Medium, Large V3 Turbo und Large V3 sowie CPU, CUDA-Verfügbarkeit und freien Speicherplatz auf dem Server. **Default** kennzeichnet das gespeicherte lokale Standardmodell. **Download** lädt das Modell von Hugging Face. Die vollständige Downloadgröße ist geschätzt. Der Balken zeigt übertragene Modellbytes und meldet Pausen bei der Fortschrittsmessung. **Rescan** liest den Cache neu ein.
+
+**Delete** entfernt ein Modell für alle Benutzer dieses Servers nach Bestätigung. Der Dialog zeigt, wie viel Speicher voraussichtlich frei wird. Gemeinsame Dateien bleiben erhalten. Ändere vor dem Löschen eines gespeicherten Standardmodells die Auswahl mit **Save defaults**. Während einer laufenden lokalen Transkription oder eines Downloads ist das Löschen gesperrt.
+
+Für **GPT-Transcribe** einen OpenAI-API-Key mit **Save key** auf dem Server hinterlegen. **Record → Stop** nimmt bis zu 25 Sekunden auf. **Test local** und **Test GPT-Transcribe** vergleichen dieselbe Aufnahme ohne Chatversand. Beim Cloud-Test und beim Diktieren mit OpenAI wird Audio an OpenAI übertragen. Die API wird separat abgerechnet. Die VPS-Namensliste wird nur auf Wunsch als Erkennungshilfe mitgeschickt. **Save defaults** übernimmt die Einstellungen für das nächste Diktat. **Remove key** schaltet auf lokale Erkennung zurück.
+
+Installation und Updates auf dem Master installieren die Sprachbibliotheken automatisch. Lade dein erstes lokales Modell unter **AI Setup → Voice** mit **Download**. Für die OpenAI-Transkription brauchst du kein lokales Modell.
+
+Aktiviere im **VPS Manager** die Option **Include page context** und nenne Ziel und Aktion. Beispiele sind „Aktualisiere PBGui auf dem lokalen Master“ oder „Aktualisiere PBGui nacheinander auf node1 und node2“. Der lokale Master ist von Rollouts auf entfernte Hosts getrennt. Wenn mehrere Hosts die Rolle Master haben, nenne den Hostnamen oder sage „lokal“. Gib bei Linux-Updates an, ob ein Neustart gewünscht ist.
+
+Die KI kann Versionsseiten und Logs öffnen, Branch oder Commit auswählen, Einrichtungsfelder bearbeiten, Firewall-Änderungen vorbereiten, die Prüfung des SSH-Hostschlüssels öffnen und verfügbare Update- und Neustartaktionen auslösen. Manche Aktionen starten sofort. Gib Passwörter und private Schlüssel selbst ein und prüfe die Bestätigungsdialoge in PBGui.
+
+Mit „Prüfe den Update-Status auf node1“ erhältst du den aktuellen Stand. Ein Klick allein belegt keinen Start. Bei Fehlern kann die KI gespeicherte Ansible-Ergebnisse und bekannte Fehlersignale für ein Deployment oder einen einzelnen VPS-Lauf prüfen. Beim lokalen Master steht das zuletzt gespeicherte Protokoll des jeweiligen Befehls zur Verfügung. Für Statusabfragen muss die Seite geöffnet und verbunden sein.
+
 Für Bot-Diagnosen kann die KI vorhandene aktuelle und historische Logdateien auf vom Monitor erfassten VPS und im lokalen Runtime-Verzeichnis auflisten und den tatsächlichen Text direkt lesen. Dafür muss sie den Log-Viewer nicht bedienen. Wörtliche Suchen erfassen auch ältere Zeilen außerhalb des sichtbaren Ausschnitts. Ergebnisse nennen Datei/Host, zurückgegebene Zeitstempel sowie Kürzungen und Prüfgrenzen; nicht lesbare Dateien melden einen Fehler. Gelöschte Logs und nicht erfasste Hosts fehlen in der Liste. Ein Ausschnitt, gekürzte Treffer oder eine leere VPS-Suche beweisen nicht, dass während der gesamten Laufzeit keine Trades stattfanden. Die KI muss aktuelle Blockaden von belegten historischen Ursachen unterscheiden.
 
 

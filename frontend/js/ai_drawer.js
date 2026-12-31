@@ -147,6 +147,7 @@
     var provider = el('select');
     provider.id = 'pai-provider';
     provider.addEventListener('change', function () {
+      dictation?.cancel();
       state.pendingSetupSelection = null;delete window.PBGuiAI.pendingTestedSelection;
       var profile = selectedProfile();
       if (selectedProvider() === 'chatgpt' && profile !== state.profile) {
@@ -170,7 +171,7 @@
     toolbar.appendChild(modelFilter);
     var model = el('select');
     model.id = 'pai-model';
-    model.addEventListener('change', function () { state.pendingSetupSelection = null;delete window.PBGuiAI.pendingTestedSelection;state.selectionDirty = true; rebuildEfforts(); rebuildSpeeds(); persistSelection(); });
+    model.addEventListener('change', function () { dictation?.cancel(); state.pendingSetupSelection = null;delete window.PBGuiAI.pendingTestedSelection;state.selectionDirty = true; rebuildEfforts(); rebuildSpeeds(); persistSelection(); });
     toolbar.appendChild(model);
     if (window.PBGuiAIModelSearch) state.modelSearch = window.PBGuiAIModelSearch.attach(model, modelFilter, 'pbgui.ai.modelSearch');
     var effort = el('select');
@@ -269,6 +270,7 @@
     stop.hidden = true;
     stop.addEventListener('click', stopTurn);
     compose.appendChild(stop);
+    dictation = bindDictation(compose, prompt, send);
     bindComposeResize(compose, prompt);
     chat.appendChild(compose);
     body.appendChild(chat);
@@ -344,6 +346,284 @@
 
   function chatImageUrl(conversationId, image) {
     return apiBase + '/conversations/' + encodeURIComponent(conversationId) + '/images/' + encodeURIComponent(image.id);
+  }
+
+  // Speech is a draft until the user sends it or explicitly enables the spoken shortcut.
+  var dictation = null;
+  function bindDictation(compose, prompt, send) {
+    const mic = el('button', 'pai-mic');
+    mic.type = 'button';
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('aria-hidden', 'true');
+    const path = document.createElementNS(svg.namespaceURI, 'path');
+    path.setAttribute('d', 'M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0z M5 11v1a7 7 0 0 0 14 0v-1 M12 19v3 M9 22h6');
+    svg.appendChild(path);
+    mic.appendChild(svg);
+    compose.insertBefore(mic, send);
+    const options = el('div', 'pai-voice-options');
+    const status = el('span', 'pai-voice-status');
+    status.setAttribute('role', 'status');
+    const language = el('select');
+    language.setAttribute('aria-label', 'Dictation language');
+    language.add(new Option('DE', 'de'));
+    language.add(new Option('EN', 'en'));
+    language.add(new Option('Auto', 'auto'));
+    let overrideLanguage = false;
+    language.value = navigator.language.toLowerCase().startsWith('de') ? 'de' : 'en';
+    if (!language.value) language.value = 'de';
+    const label = el('label');
+    const handsFree = el('input');
+    handsFree.type = 'checkbox';
+    const hint = el('span');
+    label.append(handsFree, hint);
+    const device = el('select', 'pai-voice-device');
+    device.setAttribute('aria-label', 'Microphone');
+    device.hidden = true;
+    const level = el('meter', 'pai-voice-level');
+    level.setAttribute('aria-label', 'Microphone level');
+    level.min = -60;
+    level.max = 0;
+    level.value = -60;
+    options.append(status, language, label, device, level);
+    compose.appendChild(options);
+    let active = null;
+
+    function render() {
+      const recording = active && !active.stopping;
+      mic.setAttribute('aria-pressed', String(!!recording));
+      mic.title = recording ? 'Stop dictation' : active ? 'Cancel transcription' : 'Dictate using AI Setup → Voice';
+      mic.setAttribute('aria-label', mic.title);
+      mic.disabled = state.busy;
+      options.hidden = !active;
+      language.disabled = !!active?.pending;
+      device.disabled = !recording || !active.stream || !!active.pending;
+      if (!recording) level.value = -60;
+      hint.textContent = language.value === 'auto' ? 'DE / EN' : language.value === 'de' ? '„Nachricht senden“' : '“Send message”';
+      label.title = 'Enable spoken sending. Pause, then say only this phrase.';
+      status.textContent = active?.pending ? 'Transcribing…' : active?.stream ? 'Listening…' : 'Starting…';
+      if (active?.settings?.engine === 'openai') status.textContent += active.settings.share_hosts ? ' OpenAI + VPS names' : ' OpenAI';
+      if (active?.verifying) status.textContent += ' ' + active.hosts[0] + '? ' + (language.value === 'de' ? 'Ziffern einzeln sagen oder manuell senden.' : 'Say digits separately or send manually.');
+      if (active?.verified) status.textContent += ' ' + active.verified + ' ✓';
+      if (active?.manual) status.textContent += ' Check targets and send manually.';
+    }
+
+    function release(session) {
+      clearTimeout(session.timer);
+      session.stream?.getTracks().forEach(track => track.stop());
+      session.node?.disconnect();
+      session.context?.close().catch(() => {});
+      session.stream = session.node = session.context = null;
+    }
+
+    function cancel() {
+      if (!active) return;
+      const session = active;
+      active = null;
+      session.controller.abort();
+      release(session);
+      handsFree.checked = false;
+      render();
+      if (!state.busy) setBusy(false);
+    }
+
+    function finish(session) {
+      if (active !== session || session.stopping) return;
+      session.stopping = true;
+      release(session);
+      flush(session);
+      if (!session.pending) cancel();
+      else render();
+    }
+
+    function verifyHost(session, phrase) {
+      const words = ['null eins zwei drei vier fünf sechs sieben acht neun', 'zero one two three four five six seven eight nine'];
+      const digits = phrase.split(/[ ,.-]+/).map(word => {
+        if (/^[0-9]+$/.test(word)) return word;
+        for (const list of words) {
+          const index = list.split(' ').indexOf(word);
+          if (index >= 0) return String(index);
+        }
+        return '?';
+      }).join('');
+      const names = session.hosts;
+      const target = names.find(name => name.toLowerCase() === phrase || name.match(/[0-9]+$/)?.[0] === digits);
+      if (!target || prompt.value !== session.draft || session.stopping) return;
+      const start = session.draft.toLowerCase().lastIndexOf(names[0].toLowerCase());
+      if (start < 0) return;
+      prompt.value = session.draft = session.draft.slice(0,start) + target + session.draft.slice(start + names[0].length);
+      prompt.dispatchEvent(new Event('input',{bubbles:true}));
+      session.verifying = false;
+      session.hosts = null;
+      session.verified = target;
+    }
+    function flush(session) {
+      const frames = session.frames;
+      const voiced = session.voiced;
+      session.frames = [];
+      session.voiced = session.silence = 0;
+      if (voiced < 2) return;
+      const pcm = new Int16Array(frames.length * 1600);
+      frames.forEach((frame, i) => pcm.set(frame, i * 1600));
+      const lang = language.value;
+      const allowSend = handsFree.checked;
+      session.pending++;
+      render();
+      session.queue = session.queue.then(async () => {
+        if (active !== session) return;
+        const {engine,model,device,share_hosts} = session.settings;
+        const query = new URLSearchParams({language:lang,engine,model,device,share_hosts});
+        const data = await api('/dictation?' + query, {
+          method:'POST', headers:{'Content-Type':'application/octet-stream'}, body:pcm, signal:session.controller.signal
+        });
+        if (active !== session || session.chat !== state.current) return;
+        if (typeof data.text !== 'string') throw new Error('Dictation unavailable. Check your PBGui session.');
+        const text = data.text.trim();
+        if (!text) return;
+        const phrase = text.toLowerCase().replace(/[.!?]+$/, '');
+        const command = (lang !== 'en' && phrase === 'nachricht senden') || (lang !== 'de' && phrase === 'send message');
+        if (session.verifying && allowSend && handsFree.checked) {
+          verifyHost(session, phrase);
+          return;
+        }
+        if (allowSend && handsFree.checked && command) {
+          if (session.dictated && !session.stopping && session.pending === 1 && !session.voiced &&
+              prompt.value.trim() && prompt.value === session.draft && !document.hidden) {
+            if (session.manual) return;
+            if (session.hosts) { session.verifying = true; return; }
+            cancel();
+            if (!send.disabled) sendMessage();
+          }
+          return;
+        }
+        const separator = prompt.value && !/\s$/.test(prompt.value) ? ' ' : '';
+        const next = prompt.value + separator + text;
+        if (next.length > prompt.maxLength) throw new Error('Message is full. Dictation stopped.');
+        prompt.value = session.draft = next;
+        session.dictated = true;
+        if (data.multiple_hosts || data.single_host || data.host_choices?.length) {
+          if (session.hasTarget || data.multiple_hosts) session.manual = true;
+          session.hasTarget = true;
+          session.hosts = data.host_choices;
+        }
+        prompt.scrollTop = prompt.scrollHeight;
+        prompt.dispatchEvent(new Event('input', {bubbles:true}));
+      }).catch(error => {
+        if (active !== session) return;
+        cancel();
+        setStatus(error.message, true);
+      }).finally(() => {
+        if (active !== session) return;
+        session.pending--;
+        if (session.stopping && !session.pending) cancel();
+        else render();
+      });
+    }
+
+    function frame(session, samples) {
+      if (active !== session || session.stopping) return;
+      let power = 0;
+      for (const sample of samples) power += sample * sample;
+      session.frames.push(samples);
+      const rms = Math.sqrt(power / samples.length);
+      level.value = 20 * Math.log10(Math.max(1, rms) / 32768);
+      if (rms > 120) {
+        session.voiced++;
+        session.silence = 0;
+      } else if (!session.voiced) {
+        if (session.frames.length > 3) session.frames.shift();
+      } else session.silence++;
+      if (session.silence >= 10 || session.frames.length >= 240) flush(session);
+    }
+
+    async function listMicrophones(session, track) {
+      if (!navigator.mediaDevices.enumerateDevices) return;
+      try {
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        if (session !== active || !session.stream) return;
+        const selected = track.getSettings?.().deviceId;
+        device.replaceChildren();
+        for (const input of devices.filter(item => item.kind === 'audioinput' && item.deviceId)) {
+          device.add(new Option(input.label || 'Microphone ' + (device.length + 1), input.deviceId));
+        }
+        if (selected) device.value = selected;
+        device.hidden = !device.length;
+      } catch (_) { device.hidden = true; }
+    }
+
+    async function start() {
+      if (state.busy || state.sending || !state.open || document.hidden) return;
+      if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia || !window.AudioWorkletNode) {
+        setStatus('Dictation needs HTTPS or localhost and a browser with microphone support.', true);
+        return;
+      }
+      const session = active = {chat:state.current, frames:[], voiced:0, silence:0, pending:0,
+        controller:new AbortController(), queue:Promise.resolve()};
+      setBusy(false);
+      render();
+      try {
+        const context = session.context = new AudioContext({sampleRate:16000});
+        if (context.sampleRate !== 16000) throw new Error('Unsupported audio sampling rate');
+        await context.resume();
+        if (active !== session) return;
+        session.loadingSettings = true;
+        session.settings = await api('/voice',{signal:session.controller.signal});
+        if (!['local','openai'].includes(session.settings.engine)) throw new Error();
+        session.loadingSettings = false;
+        if (active !== session) return;
+        if (language.options.length === 3 && session.settings.languages) {
+          const labels = new Intl.DisplayNames([navigator.language,'en'],{type:'language'});
+          for (const code of session.settings.languages) {
+            if (['auto','de','en'].includes(code)) continue;
+            const entry = new Option(code.toUpperCase(),code);
+            entry.title = labels.of(code);
+            language.add(entry);
+          }
+        }
+        if (!overrideLanguage) language.value = session.settings.language;
+        await context.audioWorklet.addModule(new URL('../../app/js/ai_voice_worklet.js?v=1', apiBase + '/'));
+        if (active !== session) return;
+        const audio = {channelCount:1, noiseSuppression:true, echoCancellation:true, autoGainControl:true};
+        if (device.value) audio.deviceId = {exact:device.value};
+        const stream = await navigator.mediaDevices.getUserMedia({audio});
+        if (active !== session) { stream.getTracks().forEach(track => track.stop()); return; }
+        session.stream = stream;
+        const node = session.node = new AudioWorkletNode(context, 'pbgui-dictation');
+        node.port.onmessage = event => frame(session, event.data);
+        node.onprocessorerror = () => finish(session);
+        const track = stream.getAudioTracks()[0];
+        track.onended = () => finish(session);
+        listMicrophones(session, track);
+        context.createMediaStreamSource(stream).connect(node).connect(context.destination);
+        session.timer = setTimeout(() => finish(session), 120000);
+        render();
+      } catch (error) {
+        if (active !== session) return;
+        cancel();
+        if (session.loadingSettings) return setStatus('Voice settings unavailable.',true);
+        if (error.name === 'OverconstrainedError') device.replaceChildren();
+        setStatus(error.name === 'NotAllowedError' ? 'Allow microphone access in your browser to dictate.' :
+          'Microphone unavailable. Check the input device and browser settings.', true);
+      }
+    }
+
+    handsFree.addEventListener('change', () => {
+      if (active && !handsFree.checked) { active.verifying = false; render(); }
+    });
+    device.addEventListener('change', () => {
+      if (!active || device.disabled) return;
+      cancel();
+      start();
+    });
+    language.addEventListener('change', () => {overrideLanguage = true; render();});
+    mic.addEventListener('click', () => {
+      if (active?.stopping) cancel();
+      else if (active) finish(active);
+      else start();
+    });
+    document.addEventListener('visibilitychange', () => { if (document.hidden) cancel(); });
+    render();
+    return {cancel, render, recording:() => !!active};
   }
 
   function bindComposeResize(compose, prompt) {
@@ -561,6 +841,8 @@
   function setBusy(busy, conversation) {
     var finished = state.busy && !busy;
     state.busy = !!busy;
+    if (busy) dictation?.cancel();
+    dictation?.render();
     if (finished && state.open && selectedProvider() === 'deepseek') refreshUsage();
     var claudeBlocked = selectedProvider() === 'claude-code' && !(state.providers['claude-code'] || {}).connected;
     updateWorkingIndicator(conversation);
@@ -582,7 +864,7 @@
     meter.title = available ? 'Context: ' + usage.used_tokens.toLocaleString() + ' / ' + usage.limit_tokens.toLocaleString() + ' tokens (last reported)' : 'Context usage unavailable from this provider';
     meter.setAttribute('aria-label', meter.title);
     root.querySelector('.primary').hidden = busy;
-    root.querySelector('.primary').disabled = !busy && (state.sending || claudeBlocked || state.modelsLoading);
+    root.querySelector('.primary').disabled = !busy && (state.sending || claudeBlocked || state.modelsLoading || dictation?.recording());
     root.querySelector('.danger').hidden = !busy;
     root.querySelector('textarea').disabled = busy;
     renderChatImageDrafts();
@@ -959,7 +1241,9 @@
       delete window.PBGuiAI.compareChat;
       var available = state.conversations.some(function (item) { return item.conversation_id === requestedId; });
       var removed = !!requestedId && !available;
-      state.current = available ? requestedId : (state.conversations.length ? state.conversations[0].conversation_id : '');
+      const nextId = available ? requestedId : (state.conversations.length ? state.conversations[0].conversation_id : '');
+      if (nextId !== state.current) dictation?.cancel();
+      state.current = nextId;
       renderHistory();
       if (state.current) {
         var selectedId = state.current;
@@ -992,6 +1276,7 @@
       button.appendChild(el('small', '', meta));
       button.addEventListener('click', function () {
         state.selectionDirty = false;
+        dictation?.cancel();
         state.current = conversation.conversation_id;
         renderHistory();
         loadConversation(state.current);
@@ -1480,6 +1765,7 @@
   }
 
   async function rewindMessage(messageIndex) {
+    dictation?.cancel();
     if (!state.current) return;
     var confirmed = await confirmAction({ title: 'Rewind AI chat', message: 'Remove this message and every response after it?', confirmText: 'Rewind' });
     if (!confirmed) return;
@@ -2024,6 +2310,7 @@
   }
 
   async function newConversation(sendGeneration) {
+    dictation?.cancel();
     if (typeof sendGeneration !== 'number') sendGeneration = null;
     if (sendGeneration == null && state.pendingSetupSelection && !await applyPendingSetupSelection()) return;
     var provider = selectedProvider();
@@ -2051,6 +2338,7 @@
   }
 
   async function sendMessage(override, retryImages) {
+    if (dictation?.recording()) return;
     if (state.busy || state.sending || state.modelsLoading) return;
     if (selectedProvider() === 'claude-code' && !(state.providers['claude-code'] || {}).connected) { setStatus('Claude is not connected', true); return; }
     state.sending = true;
@@ -2204,6 +2492,7 @@
   }
 
   async function deleteConversation() {
+    dictation?.cancel();
     if (!state.current) return;
     var conversationId = state.current;
     var confirmed = await confirmAction({
@@ -2275,6 +2564,7 @@
 
   function closeDrawer() {
     if (!root) return;
+    dictation?.cancel();
     state.open = false;
     clearTimeout(state.proposalExpiryTimer);
     if (state.workTimer) clearInterval(state.workTimer);
@@ -2302,7 +2592,7 @@
     if (!model || !state.models[model]) throw new Error('Select a connected model in the PBGui AI assistant.');
     return currentSelection();
   };
-  facade.isBusy = function () { return state.busy || state.sending || state.loopPromptSending; };
+  facade.isBusy = function () { return state.busy || state.sending || state.loopPromptSending || !!dictation?.recording(); };
   facade.sendLoopPrompt = async function (message) {
     if (typeof message !== 'string' || !message.trim() || message.length > 8000) throw new Error('Invalid Loop request.');
     if (facade.isBusy()) throw new Error('Wait for the current AI turn to finish.');
@@ -2346,6 +2636,7 @@
   });
   window.addEventListener('resize', function () { if (root) applyWidth(state.drawerWidth); });
   window.addEventListener('pagehide', function () {
+    dictation?.cancel();
     if (state.workTimer) clearInterval(state.workTimer);
     state.workTimer = null;
     document.documentElement.classList.remove('pbgui-ai-drawer-pinned');

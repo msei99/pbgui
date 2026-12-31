@@ -3043,20 +3043,24 @@ def test_page_action_waits_for_browser_and_returns_new_section(tmp_path, paretos
     asyncio.run(scenario())
 
 
-def test_page_action_timeout_retains_unconfirmed_action(tmp_path, monkeypatch):
+@pytest.mark.parametrize("vps", [False, True])
+def test_page_action_timeout_retains_only_retryable_actions(tmp_path, monkeypatch, vps):
     """No browser acknowledgement must never be reported as successful execution."""
     monkeypatch.setattr('backend.ai.ai_chat._BROWSER_ACTION_WAIT_SECONDS', 0)
     async def scenario():
-        """Leave the queued action available for a later browser reconnection."""
+        """Expire VPS updates so reconnecting cannot start an old job."""
         owner = 'a' * 32
         service = AIChatService(tmp_path / 'ai')
         conversation = await service._conversation(owner, 'opencode-go', 'model', None)
         result = {'ui_action': {'type': 'page.perform_action', 'target': {'page_key': 'v8_optimize'},
                                'payload': {'action': 'activate', 'entity': {'kind': 'ui_control', 'name': 'queue'}}}}
+        if vps:
+            result["ui_action"].update(target={"page_key": "system_vps_manager_fastapi"},
+                                       payload={"action": "update_pbgui", "entity": {"kind": "local_update_target", "name": "node"}})
         await service._capture_ui_action(owner, conversation.id, result, wait_for_browser=True)
         assert result['status'] == 'browser_unconfirmed'
         assert 'page_context' not in result
-        assert len(conversation.ui_actions) == 1
+        assert len(conversation.ui_actions) == (0 if vps else 1)
         await service.shutdown()
     asyncio.run(scenario())
 

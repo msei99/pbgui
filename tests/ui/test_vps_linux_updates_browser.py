@@ -47,6 +47,8 @@ def detail_manager(request):
                 route.fulfill(status=200 if asset.is_file() else 404,
                               body=asset.read_bytes() if asset.is_file() else b'',
                               content_type='text/css' if asset.suffix == '.css' else 'text/javascript')
+            elif path == prefix + '/api/vps-manager/detail-master' and 'master' in fixture:
+                route.fulfill(json=fixture['master'])
             elif path.startswith(prefix + '/api/vps-manager/detail/'):
                 fixture['gets'].append(path)
                 if fixture['mode'] == 'hold':
@@ -1588,3 +1590,115 @@ def test_overview_last_column_scroll_and_live_updates(manager):
               document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2) === reset &&
               document.documentElement.scrollWidth <= innerWidth;
         }""")
+
+
+def test_ai_manager_actions(detail_manager):
+    """Drive the actual navigation bridge, sidebar and intercepted command socket."""
+    page, fixture = detail_manager
+    fixture['detail']['branches']['pb8']['source_options'] = [
+        {'name': 'origin', 'url': 'https://github.com/enarjord/passivbot.git', 'label': 'Official'},
+        {'name': 'fork', 'url': 'https://github.com/example/passivbot.git', 'label': 'Fork'},
+    ]
+    fixture['detail']['status'].update(pb9_action_allowed=True, pb8_action_allowed=True,
+                                     pb7_installed=True, pb7_action_allowed=True)
+    page.evaluate("""() => {
+      store.state.config = {vps_deploy:{mode:'parallel'},swap_options:['0','1']};
+      store.state.overview.rows.push({nav:'master',hostname:'local',name:'local (local)',role:'master'},
+        {nav:'vps',hostname:'other',name:'other',role:'master',task_status:'failed',
+         task_command:'vps-update',task_progress:{percent:75},task_run_id:'run-123'});
+      renderUi({forceView:true,forceSidebarActions:true});
+      window.ai = async (action,kind,name,value) => {
+        const detail = {type:'page.perform_action',target:{page_key:'system_vps_manager_fastapi'},
+          payload:{action,entity:{kind,name},value}};
+        const event = new CustomEvent('pbgui:ai-ui-action',{cancelable:true,detail});
+        window.dispatchEvent(event);
+        await detail.browser_completion;
+        return event.defaultPrevented;
+      };
+      window.aiContext = () => window.PBGuiAI.collectContext();
+    }""")
+    context = page.evaluate("aiContext()")
+    assert len(context['actions']) == 15
+    assert context['vps_status'] == [dict(host='other', command='vps-update', status='failed', run='run-123', percent=75)]
+    assert 'selected_optimizer_run_count' not in context
+    assert not page.evaluate("""ai('vps_rollout','vps_rollout','pbgui',
+      JSON.stringify({hosts:['local','other'],mode:'parallel'}))""")
+    assert not page.evaluate("""ai('vps_rollout','vps_rollout','linux',
+      JSON.stringify({hosts:['other'],mode:'parallel'}))""")
+    assert page.evaluate("ai('open_vps_host','vps_host','test-host')")
+    names = page.evaluate("aiContext().entities.map(e=>e.name)")
+    for key in ['update_pb7', 'update_pb8', 'review-host-key', 'vps-reboot', 'open_vps-setup',
+                'open_vps-pb9-versions', 'open_vps-pbgui-branch', 'open_vps-pb8-branch']:
+        assert 'test-host/vps/' + key in names
+    assert page.evaluate("ai('vps_set','vps_field','test-host/vps/updateReboot','false')")
+    assert not page.evaluate("document.querySelector('[data-update-reboot-toggle]').checked")
+    assert not page.evaluate("ai('vps_execute','vps_operation','other/vps/update_pb7')")
+    assert page.evaluate("ai('vps_execute','vps_operation','test-host/vps/open_vps-pb8-branch')")
+    assert page.evaluate("""ai('vps_set','vps_field','test-host/vps-pb8-branch/repository',
+                                'https://github.com/example/passivbot.git')""")
+    page.evaluate("""() => {
+      const ui=ensureVpsUi('test-host',store.detail);
+      handleMessage({type:'remote_branches',request_id:ui.pb8RemoteBranchesRequest,
+        remote_url:ui.pb8RemoteUrl,branches:['master','v8-feature']});
+    }""")
+    assert page.evaluate("ai('vps_execute','vps_operation','test-host/vps-pb8-branch/choose_branch/v8-feature')")
+    install = 'test-host/vps-pb8-branch/pb8-version-install/v8-feature/HEAD'
+    assert install in page.evaluate("aiContext().entities.map(e=>e.name)")
+    assert page.evaluate("ai('vps_execute','vps_operation','test-host/vps-pb8-branch/choose_branch/master')")
+    assert not page.evaluate("name=>ai('vps_execute','vps_operation',name)", install)
+    assert page.evaluate("ai('vps_execute','vps_operation','test-host/vps-pb8-branch/open_vps-setup')")
+    assert page.evaluate("ai('vps_set','vps_field','test-host/vps-setup/swap','1')")
+    assert page.evaluate("ai('vps_execute','vps_operation','test-host/vps-setup/open_overview')")
+    fixture['detail']['status']['summary_row']['role'] = 'master'
+    page.evaluate("store.state.overview.rows[0].role='master'")
+    assert page.evaluate("ai('open_vps_host','vps_remote_master','test-host')")
+    assert page.evaluate("ai('vps_execute','vps_operation','test-host/vps/open_vps-ufw')")
+    assert page.evaluate("ai('vps_set','vps_field','test-host/vps-ufw/port','8000')")
+    assert page.evaluate("store.ufw.form.port") == '8000'
+    assert page.evaluate("ai('vps_execute','vps_operation','test-host/vps-ufw/open_overview')")
+    assert page.evaluate("ai('vps_execute','vps_operation','overview/import_existing')")
+    assert page.evaluate("ai('vps_set','vps_field','overview/import/hostname','new-node')")
+    assert not page.evaluate("ai('vps_set','vps_field','overview/import/user-pw','never')")
+    page.evaluate("closeAlertModal()")
+    assert page.evaluate("ai('vps_execute','vps_operation','overview/open_add')")
+    assert page.evaluate("ai('vps_set','vps_field','add/hostname','demo-host')")
+    assert page.evaluate("store.addForm.hostname") == 'demo-host'
+    assert not page.evaluate("ai('vps_set','vps_field','add/user_pw','never')")
+    assert page.evaluate("ai('vps_execute','vps_operation','add/open_overview')")
+    page.evaluate("setSelectedOverviewHosts(['other']); openConfirmModal('Test','Test',()=>{})")
+    assert not page.evaluate("ai('open_vps_host','vps_host','test-host')")
+    assert not page.evaluate("aiContext().controls.some(c=>c.label==='Confirm')")
+    page.evaluate("closeAlertModal()")
+    assert page.evaluate("""ai('vps_rollout','vps_rollout','pbgui',
+        JSON.stringify({hosts:['test-host','other'],mode:'sequential'}))""")
+    commands = page.evaluate("sent.map(x=>x[1]).filter(x=>x.cmd==='run_vps_deploy')")
+    assert len(commands) == 1
+    assert commands[0]['hostnames'] == ['test-host','other']
+    assert commands[0]['mode'] == 'sequential'
+    assert commands[0]['command'] == 'vps-update-pbgui'
+    assert page.evaluate("store.view") == 'deploys-vps-logging'
+
+    fixture['master'] = dict(kind='master', status={'summary_row': {'role': 'master'}},
+                             progress={'command': 'master-update-pbgui', 'status': 'successful',
+                                       'last_update': 'old', 'log': 'must never be forwarded'})
+    assert page.evaluate("ai('open_vps_host','vps_local_master','local')")
+    assert page.evaluate("aiContext().vps_status[0].run") == 'old'
+    assert 'must never be forwarded' not in str(page.evaluate("aiContext()"))
+    assert not page.evaluate("ai('update_pbgui','remote_update_target','other')")
+    assert page.evaluate("ai('update_pbgui','local_update_target','local')")
+    assert not page.evaluate("ai('update_pbgui','local_update_target','local')")
+    commands = page.evaluate("sent.map(x=>x[1]).filter(x=>x.cmd==='run_master_command')")
+    assert [c['command'] for c in commands] == ['master-update-pbgui']
+    assert page.evaluate('''() => {
+      setTimeout(() => {
+        handleMessage({type:'state', data:{...store.state}});
+        handleMessage({type:'detail', data:{...store.detail,progress:{
+          command:'master-update-pbgui',status:'running',last_update:'new'}}});
+      }, 50);
+      return ai('vps_refresh','vps_manager','status');
+    }''')
+    assert page.evaluate("aiContext().vps_status[0].status") == 'running'
+    assert page.evaluate("ai('open_vps_host','vps_remote_master','test-host')")
+    assert page.evaluate("ai('vps_execute','vps_operation','test-host/vps/update_pb7')")
+    commands = page.evaluate("sent.map(x=>x[1]).filter(x=>x.cmd==='run_vps_command')")
+    assert [(c['hostname'], c['command']) for c in commands] == [('test-host','vps-update-pb7')]

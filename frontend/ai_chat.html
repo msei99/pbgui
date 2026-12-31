@@ -2,7 +2,7 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>AI Setup - PBGui</title>
 <link rel="stylesheet" href="/app/css/sidebar.css?v=6">
-<link rel="stylesheet" href="/app/css/ai_setup.css?v=5">
+<link rel="stylesheet" href="/app/css/ai_setup.css?v=7">
 <link rel="stylesheet" href="/app/css/data_tip.css?v=2">
 <link rel="stylesheet" href="/app/css/sidebar_layout.css?v=4">
 </head><body><nav id="topnav"></nav>
@@ -16,6 +16,7 @@
 <button class="sb-section" data-section="claude-code" type="button">Claude Agent</button>
 <button class="sb-section" data-section="openrouter" type="button">OpenRouter</button>
 <button class="sb-section" data-section="deepseek" type="button">DeepSeek</button>
+<button class="sb-section" data-section="voice" type="button">Voice</button>
 <button class="sb-section" data-section="github" type="button">GitHub issues</button>
 </div><div id="sidebar-resize"></div></aside>
 <main id="main-content"><h1>AI Setup</h1><div id="setup-status" role="status" aria-live="polite"></div>
@@ -119,6 +120,43 @@
 </div>
 <div class="connection-test-row"><label><span tabindex="0" data-tip="Send a fixed synthetic request using your subscription. No conversation, page data or PBGui tools are included. This consumes account usage.">Test model</span><select id="claude-code-test-model" aria-label="Claude connection test model" disabled></select></label><button id="claude-code-test" type="button" disabled>Test connection</button></div><p id="claude-code-test-result" role="status" hidden></p>
 </section></section>
+<section data-view="voice" hidden>
+<h2>Voice</h2>
+<section class="provider-card">
+<div class="provider-head"><strong>OpenAI GPT-Transcribe</strong><span id="voice-key-state" class="status"></span></div>
+<p class="provider-help">OpenAI receives audio for each cloud test and when you dictate with OpenAI selected as default. API usage is billed separately. Your <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer">OpenAI API key</a> is stored on this PBGui server for your user.</p>
+<div class="provider-actions"><input id="voice-key" type="password" aria-label="OpenAI API key" placeholder="sk-…" autocomplete="new-password" maxlength="1024"><button id="voice-connect">Save key</button><button id="voice-remove">Remove key</button></div>
+<label><input type="checkbox" id="voice-share_hosts"> Include VPS hostnames as spelling hints in OpenAI requests</label>
+</section>
+<section class="provider-card">
+<div class="provider-head"><strong>Dictation settings</strong></div>
+<div class="setup-grid">
+<label>Chat microphone<select id="voice-engine"><option value="local">Local · Faster Whisper</option><option value="openai">OpenAI · GPT-Transcribe</option></select></label>
+<div><label>Find language<input type="search" id="voice-language-search" placeholder="Name or language code" autocomplete="off"></label><label>Language<select id="voice-language"><option value="de">Deutsch</option><option value="en">English</option><option value="auto">Auto</option></select></label></div>
+<label>Local model<select id="voice-model"><option value="base">Base</option><option value="small">Small</option><option value="medium">Medium</option><option value="large-v3-turbo">Large V3 Turbo</option><option value="large-v3">Large V3</option></select></label>
+<label>Local device<select id="voice-device"><option value="cpu">CPU · INT8</option><option value="cuda">NVIDIA GPU · CUDA FP16</option></select></label>
+</div>
+<p class="provider-help">Language support varies by engine and model. For Swiss German try German or Auto. Spoken sending uses German or English commands.</p>
+<div class="provider-actions"><button class="primary" id="voice-save">Save defaults</button></div>
+</section>
+<section class="provider-card">
+<div class="provider-head"><strong>Local models</strong><button id="voice-rescan">Rescan</button></div>
+<p class="provider-help" id="voice-hardware" role="status"></p>
+<div class="voice-table"><table><thead><tr><th>Model</th><th>Status</th><th>On disk</th><th>Full download</th><th>Actions</th></tr></thead><tbody id="voice-rows"></tbody></table></div>
+<p class="provider-help">Downloads from Hugging Face use this server’s storage. Full download sizes are estimates. Progress tracks the model file. Shared files stay in the cache. To delete the default model, save another default first.</p>
+</section>
+<section class="provider-card">
+<div class="provider-head"><strong>Compare one recording</strong><span id="voice-duration"></span></div>
+<p class="provider-help">Record up to 25 seconds. Both tests use the same sample and current settings. Tests never send a chat message or change your defaults.</p>
+<p class="provider-help" lang="de">Schweizerdeutsch zum Testen · «Mach es Update vo PBGui uf manibot null zwei.»</p>
+<div class="provider-actions"><select id="voice-mic" aria-label="Test microphone"><option value="">Default microphone</option></select><button id="voice-record">Record</button><button id="voice-clear">Clear</button></div>
+<div class="setup-grid">
+<div><button id="voice-local">Test local</button><p id="voice-local-result" aria-live="polite"></p></div>
+<div><button id="voice-openai">Test GPT-Transcribe</button><p id="voice-openai-result" aria-live="polite"></p></div>
+</div>
+</section>
+<p role="status" id="voice-feedback"></p>
+</section>
 <section data-view="github" hidden><h2>GitHub issues</h2><section class="provider-card">
 <div class="provider-head"><span class="provider-name" tabindex="0" data-tip="Describe bugs or feature requests in AI Chat. The AI prepares an English issue; review it before publishing. The token is encrypted on this PBGui server and is never sent to the AI. The support dialog uses the same connection.">GitHub</span><span id="github-status" class="status">Checking</span></div>
 <div id="github-connect-row" class="setup-grid">
@@ -139,5 +177,5 @@ window.PBGUI_NAV_CONFIG = {subtitle:'AI SETUP',current:'info_ai_chat',authentica
 <script src="/app/js/ai_usage.js?v=3"></script>
 <script src="/app/js/data_tip.js?v=3"></script>
 <script src="/app/js/ai_model_search.js?v=15"></script>
-<script src="/app/js/ai_setup.js?v=25"></script>
+<script src="/app/js/ai_setup.js?v=28"></script>
 </body></html>

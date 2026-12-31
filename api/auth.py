@@ -683,16 +683,25 @@ _FASTAPI_DOC_SCRIPTS = {
 }
 
 
-def _apply_browser_security_headers(scope, message) -> None:
+def _apply_browser_security_headers(scope, message, path: str = "") -> None:
     """Protect response headers without consuming bodies or relaxing existing CSP."""
     headers = MutableHeaders(scope=message)
     headers["X-Content-Type-Options"] = "nosniff"
     if headers.get("referrer-policy") != "no-referrer":
         # Internal backtest navigation uses document.referrer.
         headers["Referrer-Policy"] = "same-origin"
-    headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
     media_type = headers.get("content-type", "").split(";", 1)[0].strip().lower()
-    if media_type not in {"text/html", "application/xhtml+xml"} and message["status"] != 304:
+    document = media_type in {"text/html", "application/xhtml+xml"} or message["status"] == 304
+    microphone = "()"
+    if document and message["status"] in {200, 304}:
+        if (path.startswith("/api/") and path.endswith("/main_page")) or (
+            path.startswith("/app/") and path.endswith(".html")
+        ):
+            request = Request(scope)
+            if _request_session_cookie_name(request) in request.cookies or SESSION_COOKIE_NAME in request.cookies:
+                microphone = "(self)"
+    headers.setdefault("Permissions-Policy", f"camera=(), microphone={microphone}, geolocation=()")
+    if not document:
         return
 
     deny = any(value.strip().upper() == "DENY" for value in headers.getlist("x-frame-options"))
@@ -726,7 +735,7 @@ class BrowserOriginMiddleware:
             async def send_protected_response(message):
                 """Include early authentication failures and cached responses."""
                 if message["type"] == "http.response.start":
-                    _apply_browser_security_headers(scope, message)
+                    _apply_browser_security_headers(scope, message, path)
                 await send(message)
 
             request = Request(scope)

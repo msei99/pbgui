@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from pathlib import Path
 import traceback
@@ -16,6 +17,7 @@ from api.auth import SessionToken, require_auth
 from backend.core.logging_helpers import human_log as _log
 from backend.ai.ai_setup import ModelTestRequest
 from backend.ai.ai_chat_images import ChatImage
+from backend.ai import ai_voice, ai_voice_setup as voice
 from backend.ai.ai_claude_code import ClaudeCodeError
 
 
@@ -190,6 +192,115 @@ async def test_model_connection(body: ModelTestRequest, request: Request, sessio
         return _json(await test_model(get_ai_chat_service(),_owner(session),body,request))
     except Exception as exc:
         raise _provider_error('test_model',exc) from exc
+
+
+async def _voice_settings(session, *args, **kwargs):
+    try:
+        data = await asyncio.to_thread(voice.public_settings, get_ai_chat_service().credentials,
+                                       _owner(session), *args, **kwargs)
+        return _json(data)
+    except voice.VoiceError as exc:
+        raise HTTPException(400, str(exc)) from None
+    except Exception:
+        raise HTTPException(503, "Voice settings unavailable.") from None
+
+
+@router.get("/voice")
+async def voice_settings(session: SessionToken = Depends(require_auth)):
+    return await _voice_settings(session)
+
+
+@router.put("/voice")
+async def save_voice(body: voice.VoiceSettings, session: SessionToken = Depends(require_auth)):
+    return await _voice_settings(session, body)
+
+
+@router.put("/voice/key")
+async def save_voice_key(body: dict, session: SessionToken = Depends(require_auth)):
+    key = body.get("api_key")
+    if not isinstance(key, str) or not key.strip():
+        raise HTTPException(400, "Enter an OpenAI API key.")
+    return await _voice_settings(session, key=key.strip())
+
+
+@router.delete("/voice/key")
+async def remove_voice_key(session: SessionToken = Depends(require_auth)):
+    return await _voice_settings(session, key="")
+
+
+@router.get("/voice/models")
+async def voice_models(session: SessionToken = Depends(require_auth)):
+    try:
+        data = await asyncio.to_thread(ai_voice.catalog.inventory)
+        return _json({**data, **ai_voice.download_status()})
+    except Exception:
+        raise HTTPException(503, "Local model cache unavailable. Check the master requirements and cache permissions.") from None
+
+
+@router.delete("/voice/models/{name}")
+async def remove_voice_model(name: str, session: SessionToken = Depends(require_auth)):
+    if name not in ai_voice.MODELS:
+        raise HTTPException(400, "Unknown voice model.")
+    try:
+        await asyncio.to_thread(voice.remove_model, get_ai_chat_service().credentials, _owner(session), name)
+    except voice.VoiceError as exc:
+        raise HTTPException(409, str(exc)) from None
+    except Exception:
+        raise HTTPException(409, "Unable to remove this model. Check cache and permissions.") from None
+    return _json({"model": name})
+
+
+@router.post("/voice/models/{name}")
+async def download_voice_model(name: str, session: SessionToken = Depends(require_auth)):
+    if name not in ai_voice.MODELS:
+        raise HTTPException(400, "Unknown voice model.")
+    try:
+        await asyncio.to_thread(ai_voice.download, name)
+    except BlockingIOError:
+        raise HTTPException(429, "Local dictation busy.") from None
+    except Exception:
+        raise HTTPException(503, "Check faster-whisper installation, disk space and Hugging Face access.") from None
+    return _json({"model": name})
+
+
+@router.post("/dictation")
+async def dictation(request: Request, language: str, engine: str = "local", model: str = "small",
+                    device: str = "cpu", share_hosts: bool = False, test: bool = False,
+                    session: SessionToken = Depends(require_auth)) -> JSONResponse:
+    """Transcribe one bounded utterance without creating a conversation or storing audio."""
+    if request.headers.get("content-type") != "application/octet-stream":
+        raise HTTPException(415, "Expected raw PCM audio")
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > ai_voice.MAX_BYTES:
+            raise HTTPException(413, "Dictation is too long")
+        body.extend(chunk)
+    try:
+        options = voice.VoiceSettings(engine=engine, language=language, device=device, model=model, share_hosts=share_hosts)
+        if len(body) < 3200 or len(body) % 2:
+            raise ValueError
+        if options.engine == "openai":
+            service = get_ai_chat_service()
+            saved, key = await asyncio.to_thread(voice.preferences, service.credentials, _owner(session))
+            if not test and (saved.engine != engine or saved.share_hosts != share_hosts):
+                raise voice.VoiceError("Voice settings changed. Restart dictation.")
+            text = await voice.openai_transcribe(service, key, bytes(body), language, share_hosts)
+        else:
+            text = await asyncio.to_thread(ai_voice.transcribe, bytes(body), language, model, device)
+        choices = await asyncio.to_thread(ai_voice.host_choices, text)
+    except voice.VoiceError as exc:
+        raise HTTPException(400, str(exc)) from None
+    except ValueError:
+        raise HTTPException(422, "Invalid dictation audio") from None
+    except BlockingIOError:
+        raise HTTPException(429, "Dictation busy. Please try again.") from None
+    except ai_voice.VoiceUnclear:
+        raise HTTPException(422, "Speech unclear. Check the microphone and repeat the phrase.") from None
+    except ai_voice.VoiceUnavailable:
+        raise HTTPException(503, "Check faster-whisper, the selected model and device under AI Setup → Voice.") from None
+    except Exception:
+        raise HTTPException(500, "Unable to transcribe audio") from None
+    return _json({"text": text, **choices})
 
 
 @router.get("/status")

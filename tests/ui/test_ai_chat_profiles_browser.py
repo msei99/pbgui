@@ -391,3 +391,108 @@ def test_setup_profiles_models_probe_github_and_restoration(prefix,width):
         expect(page.locator('.pai-support')).to_have_count(0)
         assert not errors
         browser.close()
+
+
+def test_voice_comparison_same_recording():
+    requests, errors = [], []
+    settings = dict(engine='local', language='de', model='small', device='cpu', share_hosts=False, has_key=False)
+    settings['languages'] = ['auto','de','en','fr','it','yue']
+    changes = []
+    progress = [40000000,80000000]
+    models = [dict(name=name, installed=name!='medium', present=name!='medium', size=123000000,
+                   shared=0, reclaimable=123000000, download_bytes=150000000) for name in ('base','small','medium')]
+    with sync_browser() as driver:
+        browser = driver.chromium.launch()
+        page = browser.new_page()
+        page.set_default_timeout(5500)
+        page.on('pageerror', lambda error: errors.append(str(error)))
+
+        def respond(route):
+            req = route.request
+            url = urlparse(req.url)
+            path = url.path.removeprefix('/mounted')
+            if path == '/api/ai/main_page':
+                html = (ROOT/'frontend/ai_chat.html').read_text().replace('%%API_BASE%%','/mounted/api/ai')
+                route.fulfill(content_type='text/html', body=html.replace('%%BASE_PREFIX%%','/mounted'))
+            elif path.startswith('/app/js/'):
+                asset = ROOT/'frontend'/path.removeprefix('/app/')
+                route.fulfill(body=asset.read_bytes() if asset.is_file() else b'',content_type='text/javascript')
+            elif path == '/api/ai/voice':
+                if req.method == 'PUT':
+                    settings.update(req.post_data_json)
+                route.fulfill(json=settings)
+            elif path == '/api/ai/voice/models':
+                status = dict(cpu='Test CPU', gpu='No CUDA GPU', cuda=False, free=5000000000, models=models)
+                if progress:
+                    status.update(downloading='medium',transfer=dict(done=progress.pop(0),total=160000000,idle_seconds=0))
+                route.fulfill(json=status)
+            elif path.startswith('/api/ai/voice/models/'):
+                name = path.split('/')[-1]
+                changes.append((req.method,name))
+                model = next(row for row in models if row['name'] == name)
+                model['installed'] = model['present'] = req.method == 'POST'
+                route.fulfill(json={'model':name})
+            elif path == '/api/ai/voice/key':
+                settings['has_key'] = True
+                route.fulfill(json=settings)
+            elif path == '/api/ai/dictation':
+                engine = parse_qs(url.query)['engine'][0]
+                assert parse_qs(url.query)['test'] == ['true']
+                assert {k.lower():v for k,v in req.headers.items()}['content-type'] == 'application/octet-stream'
+                requests.append((engine,req.post_data_buffer))
+                route.fulfill(json={'text':engine + ' manibot02'})
+            else:
+                route.fulfill(json={})
+
+        page.route('**/*',respond)
+        page.goto('https://pbgui.test/mounted/api/ai/main_page?section=voice')
+        page.evaluate("""() => {
+          window.AudioContext=class {
+            sampleRate=16000; async resume(){} async close(){}
+            audioWorklet={addModule:async url=>window.moduleURL=String(url)};
+            createMediaStreamSource(){return {connect:node=>node}}
+          };
+          window.AudioWorkletNode=class {constructor(){this.port=window.port={}} connect(){} disconnect(){}};
+          navigator.mediaDevices.getUserMedia=async()=>({getTracks:()=>[{stop:()=>window.stopped=true}],getAudioTracks:()=>[{}]});
+          navigator.mediaDevices.enumerateDevices=async()=>[];
+        }""")
+        expect(page.locator('#voice-hardware')).to_contain_text('Test CPU')
+        expect(page.locator('#voice-rows')).to_contain_text('Small · Default')
+        assert page.locator('#voice-rows tr:nth-child(2) button').is_disabled()
+        row = page.locator('#voice-rows tr:nth-child(3)')
+        expect(row).to_contain_text('25% · 40.0 MB')
+        expect(row).to_contain_text('50% · 80.0 MB')
+        expect(row).to_contain_text('Not installed')
+        page.locator('#voice-language-search').fill('french')
+        assert page.evaluate("document.querySelector('#voice-language option[value=fr]').hidden") is False
+        page.locator('#voice-language').select_option('fr')
+        page.locator('#voice-rows tr:nth-child(3) button').click()
+        expect(page.locator('#voice-rows tr:nth-child(3)')).to_contain_text('Installed')
+        page.locator('#voice-rows tr:first-child button').click()
+        page.get_by_role('button', name='Delete model', exact=True).click()
+        expect(page.locator('#voice-rows tr:first-child')).to_contain_text('Not installed')
+        assert changes == [('POST','medium'),('DELETE','base')]
+        page.locator('#voice-key').fill('sk-test-1234567890')
+        page.locator('#voice-connect').click()
+        expect(page.locator('#voice-key-state')).to_have_text('Key saved')
+        assert not page.locator('#voice-key').input_value()
+        page.locator('#voice-record').click()
+        page.wait_for_function('window.port?.onmessage != null')
+        assert page.evaluate('moduleURL') == 'https://pbgui.test/mounted/app/js/ai_voice_worklet.js?v=1'
+        page.evaluate('port.onmessage({data:new Int16Array(1600).fill(9)})')
+        page.locator('#voice-record').click()
+        assert page.evaluate('stopped') and not requests
+        page.locator('#voice-local').click()
+        page.locator('#voice-openai').click()
+        expect(page.locator('#voice-openai-result')).to_contain_text('openai manibot02')
+        expect(page.locator('#voice-local-result')).to_contain_text('local manibot02')
+        assert requests == [(name,bytes([9,0])*1600) for name in ('local','openai')]
+        assert settings['engine'] == 'local'
+        page.locator('#voice-engine').select_option('openai')
+        page.locator('#voice-save').click()
+        expect(page.locator('#voice-feedback')).to_contain_text('Saved')
+        assert settings['engine'] == 'openai' and settings['language'] == 'fr'
+        page.locator('#voice-clear').click()
+        assert page.locator('#voice-openai').is_disabled()
+        assert not errors
+        browser.close()
