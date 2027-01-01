@@ -2313,7 +2313,7 @@
         ['PBGuiAIUsage', '/app/js/ai_usage.js?v=3'],
         ['PBGuiJevTransferPreview', '/app/js/jev_transfer_preview.js?v=2'],
         ['PBGuiAIModelSearch', '/app/js/ai_model_search.js?v=15'],
-        ['PBGuiAI', '/app/js/ai_drawer.js?v=135']
+        ['PBGuiAI', '/app/js/ai_drawer.js?v=140']
       ];
       function ready(name) {
         if (name === 'PBGuiAI') return typeof window.PBGuiAI.open === 'function' &&
@@ -2322,7 +2322,7 @@
         return !!window[name];
       }
       if (ready('PBGuiAI')) return Promise.resolve();
-      addAIStyle('/app/css/ai_drawer.css?v=33');
+      addAIStyle('/app/css/ai_drawer.css?v=37');
       if (!window.PBGuiAIMessageView) addAIStyle('/app/css/ai_message_view.css?v=1');
       if (!window.PBGuiAIResearch) addAIStyle('/app/css/ai_research.css?v=3');
       var missing = deps.filter(function (entry) { return !ready(entry[0]); });

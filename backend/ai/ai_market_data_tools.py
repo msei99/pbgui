@@ -225,17 +225,33 @@ def download_status(service, proposal):
     return result
 
 
+async def approved_job_ids(service, owner, conversation):
+    """Recover exact queue receipts server-side; other chats and owners never contribute."""
+    async with service.state_lock:
+        service._load_proposals_for_owner(owner)
+        jobs = []
+        for proposal in service.proposals.values():
+            result = proposal.result or {}
+            if (proposal.owner != owner or proposal.conversation_id != conversation
+                    or proposal.action != 'queue_backtests' or proposal.status != 'executed'
+                    or result.get('version') != 'v9'):
+                continue
+            rows = list(result.get('queued') or [])
+            if result.get('job_id'):
+                rows.append(dict(filename=result['job_id']))
+            for row in continuation_jobs(dict(queued=rows)):
+                if row['filename'] not in jobs:
+                    jobs.append(row['filename'])
+        return jobs
+
+
 async def _source_job(service, owner, conversation, args):
-    """Resolve one exact job only from this owner's approved backtest receipt."""
-    if set(args) != {'proposal_id', 'job_id'}:
-        raise HTTPException(422, 'Specify the source proposal_id and exact job_id')
-    proposal = await service._owned_proposal(owner, args['proposal_id'])
-    result = proposal.result or {}
-    allowed = [r.get('filename') for r in result.get('queued', [])]
-    if result.get('job_id'):
-        allowed.append(result['job_id'])
-    if (proposal.conversation_id != conversation or proposal.action != 'queue_backtests'
-            or proposal.status != 'executed' or result.get('version') != 'v9' or args['job_id'] not in allowed):
+    """Resolve the exact approved job without relying on the model retaining a proposal ID."""
+    if set(args) - {'proposal_id', 'job_id'} or 'job_id' not in args:
+        raise HTTPException(422, 'Specify the exact job_id')
+    # Legacy proposal_id is only a hint. Authorization always comes from the
+    # server-owned exact job receipt in this same owner/conversation, never that hint.
+    if args['job_id'] not in await approved_job_ids(service, owner, conversation):
         raise HTTPException(404, 'Approved PB9 job not found in this conversation')
     return args['job_id']
 
@@ -267,6 +283,23 @@ async def propose_start(service, owner, conversation, args):
 async def owned_backtest_status(service, owner, conversation, args):
     """Read one approved job so the model can distinguish waiting, failure and success."""
     from api import backtest_v9 as bt
+    if not args:
+        jobs = await approved_job_ids(service, owner, conversation)
+        def read_all():
+            """Recover bounded actual statuses without listing unrelated queue jobs."""
+            rows = []
+            for identifier in jobs[-20:]:
+                try:
+                    _job_identity(service, identifier)
+                    state = bt._job_status(identifier)[0]
+                except HTTPException as exc:
+                    if exc.status_code != 404:
+                        raise
+                    state = 'missing'
+                rows.append(dict(job_id=identifier, status=state))
+            return dict(jobs=rows, total=len(jobs), truncated=len(jobs) > 20,
+                        note='These exact jobs were approved in this conversation. Use job_id alone for an exact reviewed start.')
+        return await service._to_thread_uncancellable(read_all)
     job = await _source_job(service, owner, conversation, args)
 
     def read():
@@ -342,9 +375,11 @@ def specs():
             dict(name='propose_start_pb9_backtest', effect='execute', versions=['v9'],
                  description='Propose starting one exact queued PB9 backtest from a previous approved queue_backtests '
                  'proposal in this conversation, even with Autostart OFF. Does not change Autostart or CPU limits. '
-                 'Use the queue proposal_id and job filename from its receipt. Approval required.',
-                 schema=obj(dict(proposal_id=identifier, job_id=dict(type='string', format='uuid')), ['proposal_id', 'job_id'])),
+                 'Pass the exact job_id; PBGui resolves the source approval server-side. If IDs were lost, call '
+                 'get_pb9_backtest_job with no arguments. Legacy proposal_id is optional. Approval required.',
+                 schema=obj(dict(proposal_id=identifier, job_id=dict(type='string', format='uuid')), ['job_id'])),
             dict(name='get_pb9_backtest_job', versions=['v9'],
                  description='Read exact native status and Autostart for a job from this conversation’s approved '
-                 'queue_backtests receipt. Never starts anything; pass its proposal_id and job filename.',
-                 schema=obj(dict(proposal_id=identifier, job_id=dict(type='string', format='uuid')), ['proposal_id', 'job_id']))]
+                 'queue_backtests receipt. Omit all arguments to recover the approved job IDs and actual statuses. '
+                 'Pass job_id alone for one job; legacy proposal_id is optional. Never starts anything.',
+                 schema=obj(dict(proposal_id=identifier, job_id=dict(type='string', format='uuid')), []))]

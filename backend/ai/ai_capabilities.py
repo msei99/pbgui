@@ -243,6 +243,7 @@ class ActionProposal:
     create_only: bool
     preview: dict[str, Any]
     payload_digest: str
+    approval_source: str = "manual"
     draft_id: str = ""
     draft_digest: str = ""
     created_at: float = field(default_factory=time.time)
@@ -704,12 +705,17 @@ class AICapabilityService:
         payload_digest: str,
         conversation_id: str,
         review_token: str = "",
+        *, automatic: bool = False,
     ) -> dict[str, Any]:
         """Execute exactly one approved proposal and return an idempotent result."""
         proposal = await self._owned_proposal(owner, proposal_id)
         if proposal.action != "reviewed_config_change":
             self.require_action_context(owner, proposal.conversation_id)
         async with proposal.lock:
+            if automatic:
+                from backend.ai.ai_approval_policy import automatic_allowed
+                if not automatic_allowed(proposal):
+                    raise AICapabilityError("This action requires explicit approval")
             if proposal.action == "reviewed_config_change":
                 self.reviewed_changes.consume(proposal, owner, conversation_id, payload_digest, review_token)
             else:
@@ -742,6 +748,7 @@ class AICapabilityService:
                     self._persist_proposal(proposal)
                     self._persist_history(proposal)
                     raise AICapabilityError("Proposal expired")
+                proposal.approval_source = "automatic" if automatic else "manual"
                 proposal.status = "executing"
                 with advisory_file_lock(self.lock_target):
                     durable = self._read_private_json(
@@ -862,6 +869,8 @@ class AICapabilityService:
                 raise AICapabilityError(self._safe_detail(exc.detail)) from exc
             _log(SERVICE, f"AI proposal execution failed: {type(exc).__name__}", level="ERROR")
             raise AICapabilityError("Approved PBGui action failed") from exc
+        if proposal.approval_source == 'automatic':
+            result = dict(result, approval_source='automatic')
         async with proposal.lock:
             proposal.status = result['status'] if proposal.action == 'vast_host_block' else "executed"
             proposal.result = result
@@ -5258,6 +5267,7 @@ class AICapabilityService:
             "create_only": proposal.create_only,
             "preview": proposal.preview,
             "payload_digest": proposal.payload_digest,
+            "approval_source": proposal.approval_source,
             "draft_id": proposal.draft_id,
             "draft_digest": proposal.draft_digest,
             "created_at": proposal.created_at,
@@ -5303,6 +5313,7 @@ class AICapabilityService:
                         payload.update(status=status, result=retained)
                         self._write_private_json(path, payload)
                 self.proposals[proposal_id] = ActionProposal(
+                    approval_source="automatic" if payload.get("approval_source") == "automatic" else "manual",
                     id=proposal_id,
                     owner=owner,
                     conversation_id=self._opaque_id(payload.get("conversation_id"), "conversation"),
@@ -5392,6 +5403,7 @@ class AICapabilityService:
         payload = {
             "schema_version": 1,
             "proposal_id": proposal.id,
+            "approval_source": proposal.approval_source,
             "owner": proposal.owner,
             "conversation_id": proposal.conversation_id,
             "action": proposal.action,
@@ -5418,6 +5430,7 @@ class AICapabilityService:
         return {
             "schema_version": 1,
             "proposal_id": proposal.id,
+            "approval_source": proposal.approval_source,
             "owner": proposal.owner,
             "conversation_id": proposal.conversation_id,
             "action": proposal.action,
@@ -5444,7 +5457,8 @@ class AICapabilityService:
     def _complete_journal(self, journal: dict[str, Any], result: dict[str, Any]) -> None:
         """Mark one staged action complete only after all durable effects exist."""
         journal["phase"] = "completed"
-        journal["result"] = result
+        journal["result"] = (dict(result, approval_source='automatic')
+                             if journal.get('approval_source') == 'automatic' else result)
         journal["updated_at"] = time.time()
         self._write_private_json(
             self.journal_root / f"{self._opaque_id(journal.get('proposal_id'), 'proposal')}.json",
@@ -5466,6 +5480,7 @@ class AICapabilityService:
                     continue
                 proposal = ActionProposal(
                     id=self._opaque_id(payload.get("proposal_id"), "proposal"),
+                    approval_source="automatic" if payload.get("approval_source") == "automatic" else "manual",
                     owner=self._opaque_id(payload.get("owner"), "owner"),
                     conversation_id=self._opaque_id(payload.get("conversation_id"), "conversation"),
                     action=str(payload.get("action") or ""),
@@ -5483,6 +5498,8 @@ class AICapabilityService:
                 result = self._execute_proposal(proposal)
                 if proposal.action == 'vast_host_block':
                     continue  # Host finalization is proof-aware and already persisted.
+                if proposal.approval_source == 'automatic':
+                    result = dict(result, approval_source='automatic')
                 proposal.status = result['status'] if proposal.action == 'vast_host_block' else "executed"
                 proposal.result = result
                 self._persist_proposal(proposal)

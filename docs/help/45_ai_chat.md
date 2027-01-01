@@ -686,3 +686,13 @@ Select rows in Backtest **Results** and ask “Overlay my Dashboard account exam
 After a migration from **Run** completes, use **Create disabled Run** in the report to save the winning configuration for the original account. Confirm the account and config. Existing Runs stay unchanged. Migrations from backtest results do not offer this action.
 
 Under **Results** on any Backtest page, ask AI Chat to show the PB7 original, the PB9 winner and the live account together in **Compare**. The chart can mix PB7, PB8 and PB9. **Estimated days** flags incomplete hourly balance history. Unexplained changes are not proof of a deposit or withdrawal.
+
+## Approval mode
+
+The compact **Auto: OFF / ✓ Auto: ON** button (tooltip: **Approve for me**) directly below **Send** and the microphone, beside the textarea without an extra row, is off by default (**Ask every time**). Press it to enable automatic approval; green/pressed means on. Press it again to turn it off. The button updates only after the server confirms saving. Enable **Approve for me** to authorize new public candle downloads, local backtest batches and exact starts, local optimizer queue/start actions, new local optimizer configurations, and new dashboards automatically for your PBGui user. The setting persists across chats and reloads; switch back to revoke it for subsequent actions. Existing pending proposals still require their displayed review. Automatic executions remain in Activity and action history with their approval source.
+
+Deletion, existing-config overwrites, live trading/account changes, money transfers, cloud rentals and rental settings, host control, arbitrary Python, publication and unknown action types always require manual approval. The mode grants no new transfer or trading capability. Questions about goals or shortening a test period still require your answer. The server checks actual action payloads, ownership and existing execution limits; a model cannot classify its own action as safe or enable this setting.
+
+If a model announces an approval card without creating a proposal, supported tool loops ask it once to create the real proposal or explain the blocker. An unconfirmed approval claim is not shown as an available card.
+
+**Chat settings** folds the provider, model search, model, reasoning/speed choices, usage and Include page context checkbox. The summary keeps the selected model and reasoning visible. The open state is remembered in this browser; choosing a model folds the panel. **New**, page-context chips, the message draft and the latching approval button remain accessible. **Approve for me** is highlighted even while settings are folded.

@@ -4,6 +4,7 @@
   if (document.currentScript && document.currentScript.src) apiBase = new URL('../../api/ai', document.currentScript.src).href;
   var state = {
     open: false,
+    settingsOpen: false,
     imageDrafts: {},
     imageEpochs: {},
     retryImages: {},
@@ -68,7 +69,12 @@
     var response = await fetch(apiBase + path, Object.assign({ credentials: 'same-origin', cache: 'no-store' }, options || {}));
     var data = {};
     try { data = await response.json(); } catch (_) {}
-    if (!response.ok) throw new Error(data.detail || 'AI request failed');
+    if (!response.ok) {
+      var detail = data.detail;
+      if (Array.isArray(detail)) detail = detail.map(function (item) { return item && typeof item.msg === 'string' ? item.msg : ''; }).filter(Boolean).join('; ');
+      else if (detail && typeof detail === 'object') detail = detail.message || detail.msg;
+      throw new Error(typeof detail === 'string' && detail ? detail.slice(0, 500) : 'AI request failed');
+    }
     return data;
   }
 
@@ -143,6 +149,25 @@
     head.appendChild(close);
     root.appendChild(head);
 
+    var settingsBar = el('div', 'pai-settings-bar');
+    var settingsToggle = el('button', 'pai-settings-toggle');
+    settingsToggle.type = 'button';
+    settingsToggle.setAttribute('aria-label', 'Chat settings');
+    settingsToggle.setAttribute('aria-controls', 'pai-settings-panel');
+    settingsToggle.appendChild(el('span', 'pai-settings-arrow', '\u25B6'));
+    settingsToggle.appendChild(el('span', 'pai-settings-label', 'Chat settings'));
+    settingsToggle.appendChild(el('span', 'pai-settings-summary', 'Choose a model'));
+    settingsToggle.addEventListener('click', function () { setSettingsOpen(!state.settingsOpen); });
+    settingsBar.appendChild(settingsToggle);
+    root.appendChild(settingsBar);
+    var settingsPanel = el('div', 'pai-settings-panel');
+    settingsPanel.id = 'pai-settings-panel';
+    settingsPanel.setAttribute('role', 'region');
+    settingsPanel.setAttribute('aria-label', 'Chat settings');
+    root.appendChild(settingsPanel);
+    try { state.settingsOpen = localStorage.getItem('pbgui.ai.settings.open') === 'true'; } catch (_) {}
+    setSettingsOpen(state.settingsOpen, false);
+
     var toolbar = el('div', 'pai-toolbar');
     var provider = el('select');
     provider.id = 'pai-provider';
@@ -171,7 +196,7 @@
     toolbar.appendChild(modelFilter);
     var model = el('select');
     model.id = 'pai-model';
-    model.addEventListener('change', function () { dictation?.cancel(); state.pendingSetupSelection = null;delete window.PBGuiAI.pendingTestedSelection;state.selectionDirty = true; rebuildEfforts(); rebuildSpeeds(); persistSelection(); });
+    model.addEventListener('change', function () { dictation?.cancel(); state.pendingSetupSelection = null;delete window.PBGuiAI.pendingTestedSelection;state.selectionDirty = true; rebuildEfforts(); rebuildSpeeds(); persistSelection(); setSettingsOpen(false); });
     toolbar.appendChild(model);
     if (window.PBGuiAIModelSearch) state.modelSearch = window.PBGuiAIModelSearch.attach(model, modelFilter, 'pbgui.ai.modelSearch');
     var effort = el('select');
@@ -185,19 +210,21 @@
     speed.hidden = true;
     speed.addEventListener('change', function () { state.selectionDirty = true; persistSelection(); });
     toolbar.appendChild(speed);
+    toolbar.addEventListener('change', updateSettingsSummary);
     var fresh = el('button', 'pai-new', 'New');
     fresh.type = 'button';
     fresh.addEventListener('click', newConversation);
     var providerRow = el('div', 'pai-provider-row');
-    providerRow.append(provider, fresh);
+    providerRow.appendChild(provider);
+    settingsBar.appendChild(fresh);
     toolbar.prepend(providerRow);
-    root.appendChild(toolbar);
-    var price = el('div', 'pai-usage');price.id='pai-model-cost';price.hidden=true;root.appendChild(price);
+    settingsPanel.appendChild(toolbar);
+    var price = el('div', 'pai-usage');price.id='pai-model-cost';price.hidden=true;settingsPanel.appendChild(price);
     var usage = el('div', 'pai-usage');
     usage.id = 'pai-usage';
-    root.appendChild(usage);
+    settingsPanel.appendChild(usage);
     var tokens = el('div', 'pai-usage');tokens.id='pai-token-usage';tokens.hidden=true;
-    root.appendChild(tokens);
+    settingsPanel.appendChild(tokens);
 
     var context = el('div', 'pai-context');
     var contextToggle = el('label', 'pai-context-toggle');
@@ -207,7 +234,33 @@
     include.id = 'pai-context-toggle';
     contextToggle.appendChild(include);
     contextToggle.appendChild(el('span', '', 'Include page context'));
-    context.appendChild(contextToggle);
+    var contextOptions = el('div', 'pai-settings-context');
+    contextOptions.appendChild(contextToggle);
+    settingsPanel.appendChild(contextOptions);
+    var approvalRow = el('div', 'pai-approval-mode');
+    var approvalButton = el('button', 'pai-approval-toggle', 'Auto: OFF');
+    approvalButton.type = 'button';
+    approvalButton.setAttribute('aria-label', 'Approve for me');
+    approvalButton.setAttribute('aria-pressed', 'false');
+    approvalButton.dataset.saved = 'ask';
+    approvalButton.disabled = true;
+    approvalButton.addEventListener('click', async function () {
+      var requested = approvalButton.dataset.saved === 'auto' ? 'ask' : 'auto';
+      approvalButton.disabled = true;
+      try {
+        var saved = await api('/preferences', {method: 'PUT', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({approval_mode: requested})});
+        if (saved.approval_mode !== requested) throw new Error('Approval mode was not saved. Update PBGui and restart the API.');
+        approvalButton.dataset.saved = saved.approval_mode;
+        if (approvalButton.dataset.error && root.querySelector('.pai-status').textContent === approvalButton.dataset.error) setStatus('', false);
+        delete approvalButton.dataset.error;
+      } catch (error) {
+        approvalButton.dataset.error = String(error.message || 'Could not save approval mode');
+        setStatus(approvalButton.dataset.error, true);
+      } finally { approvalButton.disabled = false; updateApprovalMode(); }
+    });
+    approvalRow.appendChild(approvalButton);
+
     context.appendChild(el('div', 'pai-context-chips'));
     root.appendChild(context);
 
@@ -271,6 +324,9 @@
     stop.addEventListener('click', stopTurn);
     compose.appendChild(stop);
     dictation = bindDictation(compose, prompt, send);
+    var composeActions = el('div', 'pai-compose-actions');
+    composeActions.append(send, compose.querySelector('.pai-mic'), stop, approvalRow);
+    compose.insertBefore(composeActions, compose.querySelector('.pai-voice-options'));
     bindComposeResize(compose, prompt);
     chat.appendChild(compose);
     body.appendChild(chat);
@@ -874,12 +930,18 @@
     root.querySelector('#pai-effort').disabled = busy || state.modelsLoading || root.querySelector('#pai-effort').hidden;
     root.querySelector('#pai-speed').disabled = busy || state.modelsLoading || root.querySelector('#pai-speed').hidden;
     root.querySelector('.pai-new').disabled = busy || claudeBlocked || state.modelsLoading;
+    updateSettingsSummary();
   }
 
   async function refreshAll() {
     try {
       state.preferencesReady = api('/preferences');
       var preferences = await state.preferencesReady;
+      var approvalButton = root.querySelector('.pai-approval-toggle');
+      approvalButton.dataset.saved = preferences.approval_mode === 'auto' ? 'auto' : 'ask';
+      approvalButton.disabled = false;
+      updateApprovalMode();
+
       if (!state.drawerPinnedDirty) state.drawerPinned = preferences.drawer_pinned === true;
       if (!state.resizing && !state.drawerWidthDirty) applyWidth(preferences.drawer_width);
       else applyDrawerLayout();
@@ -1174,6 +1236,42 @@
       setBusy(state.busy);
       setStatus(error.message, true);
     }
+  }
+
+  function setSettingsOpen(open, persist) {
+    state.settingsOpen = !!open;
+    root.querySelector('#pai-settings-panel').hidden = !state.settingsOpen;
+    root.querySelector('.pai-settings-toggle').setAttribute('aria-expanded', String(state.settingsOpen));
+    root.querySelector('.pai-settings-arrow').textContent = state.settingsOpen ? '\u25BC' : '\u25B6';
+    if (persist !== false) {
+      try { localStorage.setItem('pbgui.ai.settings.open', String(state.settingsOpen)); } catch (_) {}
+    }
+  }
+
+  function updateSettingsSummary() {
+    if (!root) return;
+    var model = root.querySelector('#pai-model');
+    var effort = root.querySelector('#pai-effort');
+    var speed = root.querySelector('#pai-speed');
+    var info = selectedModelInfo();
+    var option = model.options[model.selectedIndex];
+    var name = info.name || (option && option.textContent) || 'Choose a model';
+    name = name.replace(/\s+-\s+available$/i, '');
+    var parts = [name];
+    if (!effort.hidden && effort.options[effort.selectedIndex]) parts.push(effort.options[effort.selectedIndex].textContent);
+    if (!speed.hidden && speed.value && speed.options[speed.selectedIndex]) parts.push(speed.options[speed.selectedIndex].textContent);
+    var summary = root.querySelector('.pai-settings-summary');
+    summary.textContent = parts.join(' · ');
+    summary.title = summary.textContent;
+  }
+
+  function updateApprovalMode() {
+    var button = root.querySelector('.pai-approval-toggle');
+    var active = button.dataset.saved === 'auto';
+    button.setAttribute('aria-pressed', String(active));
+    button.textContent = active ? '\u2713 Auto: ON' : 'Auto: OFF';
+    button.title = 'Approve for me';
+    button.closest('.pai-approval-mode').classList.toggle('is-auto', active);
   }
 
   function selectedModelInfo() {

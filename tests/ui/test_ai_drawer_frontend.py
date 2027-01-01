@@ -123,15 +123,15 @@ def test_pb9_per_exchange_approval_detail():
 def test_nav_lazy_loads_the_versioned_global_ai_drawer() -> None:
     """Every authenticated top-level page should receive one isolated drawer loader."""
     assert 'id="pbgui-ai-btn"' in NAV
-    assert "/app/js/ai_drawer.js?v=135" in NAV
+    assert "/app/js/ai_drawer.js?v=140" in NAV
     assert "/app/js/ai_usage.js?v=3" in NAV
     assert "/app/js/jev_transfer_preview.js?v=2" in NAV
     assert "jev_preview_id: jevPreviewId || null" in DRAWER
     assert "PBGuiAIUsage.renderOpenRouter(container, usage)" in DRAWER
-    assert "/app/css/ai_drawer.css?v=33" in NAV
+    assert "/app/css/ai_drawer.css?v=37" in NAV
     assert "/app/js/pbgui_dialogs.js?v=12" in NAV
     loader = NAV.split("function loadAIDrawer", 1)[1].split("var pendingAIAction", 1)[0]
-    assert loader.index("pbgui_dialogs.js?v=12") < loader.index("ai_drawer.js?v=135")
+    assert loader.index("pbgui_dialogs.js?v=12") < loader.index("ai_drawer.js?v=140")
     assert "registerPageContext" in NAV
     assert "collectAIContext" in NAV
 
@@ -190,7 +190,10 @@ def test_drawer_uses_cookie_auth_persistent_history_and_detached_turns() -> None
     resize = DRAWER.split("function bindComposeResize", 1)[1].split("function collectContext", 1)[0]
     assert "var key = 'pbgui.ai.compose.height'" in resize
     assert "localStorage.setItem(key, String(Math.round(prompt.getBoundingClientRect().height)))" in resize
-    assert "localStorage" not in DRAWER.replace(resize, '')
+    # Only non-secret layout state is stored locally; model/auth preferences stay server-owned.
+    storage = DRAWER.replace(resize, '').replace("localStorage.getItem('pbgui.ai.settings.open')", '')
+    storage = storage.replace("localStorage.setItem('pbgui.ai.settings.open', String(state.settingsOpen))", '')
+    assert "localStorage" not in storage
     assert "sessionStorage" not in DRAWER
     assert "Authorization" not in DRAWER
     assert "document.cookie" not in DRAWER

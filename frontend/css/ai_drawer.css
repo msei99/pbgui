@@ -56,3 +56,34 @@
 .pai-voice-options .pai-voice-device{min-width:0;flex:1 1 60%;max-width:100%;text-overflow:ellipsis}
 .pai-voice-options .pai-voice-device[hidden]{display:none}
 .pai-voice-level{width:80px;height:14px;accent-color:#34d399}
+
+#pbgui-ai-drawer .pai-approval-mode{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+
+/* Model controls fold away; execution permission remains beside the composer. */
+#pbgui-ai-drawer .pai-settings-bar{display:flex;align-items:center;gap:6px;padding:7px 10px;border-bottom:1px solid #26364d;flex-shrink:0;min-width:0}
+#pbgui-ai-drawer .pai-settings-toggle,#pbgui-ai-drawer .pai-settings-bar .pai-new{min-height:32px;border:1px solid #26364d;border-radius:7px;background:#111a28;color:#cbd5e1;padding:5px 8px;cursor:pointer}
+#pbgui-ai-drawer .pai-settings-toggle{display:flex;align-items:center;gap:7px;flex:1;min-width:0;text-align:left}
+#pbgui-ai-drawer .pai-settings-label{flex-shrink:0;font-size:12px}
+#pbgui-ai-drawer .pai-settings-arrow{font-size:9px;flex-shrink:0;color:#8291a8}
+#pbgui-ai-drawer .pai-settings-summary{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;color:#8291a8}
+#pbgui-ai-drawer .pai-settings-toggle:hover,#pbgui-ai-drawer .pai-settings-bar .pai-new:hover{border-color:#60a5fa}
+#pbgui-ai-drawer .pai-settings-toggle:focus-visible{outline:2px solid #60a5fa;outline-offset:1px}
+#pbgui-ai-drawer .pai-settings-panel{flex:0 1 auto;min-height:0;max-height:45vh;overflow:auto}
+#pbgui-ai-drawer .pai-settings-panel[hidden]{display:none}
+#pbgui-ai-drawer .pai-settings-context{padding:7px 10px;border-bottom:1px solid #1e2b3d}
+#pbgui-ai-drawer .pai-context-chips{scrollbar-width:thin;scrollbar-color:#33465f transparent}
+#pbgui-ai-drawer .pai-compose .pai-approval-mode{grid-column:1/-1;justify-self:end;max-width:100%;gap:5px}
+@media(max-width:420px){#pbgui-ai-drawer .pai-settings-toggle{flex-wrap:wrap;column-gap:5px}#pbgui-ai-drawer .pai-settings-summary{flex-basis:100%;padding-left:14px}}
+
+/* Share the textarea's height: approvals sit inside the right action column. */
+#pbgui-ai-drawer .pai-compose{grid-template-columns:minmax(0,1fr) auto}
+#pbgui-ai-drawer .pai-compose textarea{min-height:64px}
+#pbgui-ai-drawer .pai-compose-actions{grid-column:2;grid-row:1;align-self:start;display:grid;grid-template-columns:minmax(0,1fr) 34px;gap:5px 6px;max-width:140px;min-width:0}
+#pbgui-ai-drawer .pai-compose-actions>.primary,#pbgui-ai-drawer .pai-compose-actions>.danger{grid-column:1;grid-row:1}
+#pbgui-ai-drawer .pai-compose-actions>.pai-mic{grid-column:2;grid-row:1}
+#pbgui-ai-drawer .pai-compose-actions>.pai-approval-mode{grid-column:1/-1;grid-row:2;justify-self:stretch;flex-wrap:nowrap;min-width:0;gap:3px}
+
+#pbgui-ai-drawer .pai-compose-actions .pai-approval-toggle{width:100%;height:25px;min-height:25px;padding:0 5px;font-size:10px;white-space:nowrap;color:#94a3b8;background:#0b1320;border:1px solid #334155;border-radius:6px}
+#pbgui-ai-drawer .pai-compose-actions .pai-approval-toggle[aria-pressed="true"]{color:#a7f3d0;background:rgba(52,211,153,.17);border-color:#34d399;box-shadow:inset 0 1px 3px rgba(0,0,0,.35)}
+#pbgui-ai-drawer .pai-compose-actions .pai-approval-toggle:focus-visible{outline:2px solid #60a5fa;outline-offset:1px}
+#pbgui-ai-drawer .pai-compose-actions .pai-approval-toggle:disabled{opacity:.6;cursor:wait}

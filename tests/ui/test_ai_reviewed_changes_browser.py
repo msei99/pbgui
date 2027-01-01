@@ -70,6 +70,7 @@ def review_page(request):
                                          'holdout_scenarios': [{'label': 'holdout'}]})
     pending = [proposal]
     calls, errors = [], []
+    preferences = {"approval_mode":"ask"}
     with sync_browser() as driver:
         browser = driver.chromium.launch()
         page = browser.new_page(viewport={'width': 1450, 'height': 1000})
@@ -90,6 +91,17 @@ def review_page(request):
                 route.fulfill(body=asset.read_bytes() if asset.is_file() else b'', content_type='text/css' if asset.suffix == '.css' else 'text/javascript')
             elif path.endswith('/ai/status'):
                 route.fulfill(json={'providers': {'opencode-go': {'connected': True, 'available': True}}})
+            elif path.endswith('/preferences'):
+                if route.request.method == 'PUT':
+                    headers = {k.lower():v for k,v in route.request.headers.items()}
+                    if not headers.get('content-type', '').startswith('application/json'):
+                        route.fulfill(status=422, json={'detail':[{'msg':'JSON request body required'}]})
+                        return
+                    body = route.request.post_data_json
+                    preferences.update(body)
+                    if 'approval_mode' in body:
+                        calls.append(('approval_mode', body['approval_mode']))
+                route.fulfill(json=preferences)
             elif path.endswith('/models'):
                 route.fulfill(json={'models': [{'id': 'selected-model', 'name': 'Selected model', 'tools': True}]})
             elif path.endswith('/conversations'):
@@ -250,7 +262,7 @@ def test_confirmed_review_hides_while_approval_response_is_pending(review_page, 
     expect(page.get_by_role('button', name='Review changes', exact=True)).not_to_be_visible()
     expect(page.locator('.pai-proposal')).not_to_be_visible()
     expect(page.locator('.pai-compose textarea')).to_have_value('Keep this draft')
-    assert page.locator('link[href$="/app/css/ai_drawer.css?v=33"]').count() == 1
+    assert page.locator('link[href$="/app/css/ai_drawer.css?v=37"]').count() == 1
     if outcome == 'executed':
         page.route('**/api/ai/proposals?**', lambda route: route.fulfill(json={'proposals': []}))
         pending_requests[0].fulfill(json={'status': 'executed', 'action': 'run_ai_loop'})
@@ -341,3 +353,142 @@ def test_native_saved_config_shows_actual_analysis_only_blocker(review_page):
     expect(page.locator('.pai-status')).to_contain_text('Config saved. This chat is analysis-only')
     expect(page.locator('.pai-status')).to_contain_text('Use New')
     assert [kind for kind, _ in calls] == ['review', 'approve']
+
+
+def test_approval_mode_persists_without_approving_pending_proposals(review_page):
+    """The real drawer opts in, reloads and revokes; existing cards are never clicked."""
+    page, calls = review_page
+    page.locator('#pbgui-ai-btn').click()
+    control = page.get_by_role('button', name='Approve for me', exact=True)
+    expect(control).to_be_enabled()
+    expect(control).to_have_attribute('aria-pressed', 'false')
+    expect(control).to_have_text('Auto: OFF')
+    control.click()
+    expect(control).to_be_enabled()
+    expect(control).to_have_attribute('aria-pressed', 'true')
+    expect(control).to_have_text('✓ Auto: ON')
+    expect(control).to_have_attribute('title', 'Approve for me')
+    page.reload()
+    page.locator('#pbgui-ai-btn').click()
+    expect(page.locator('.pai-approval-toggle')).to_be_enabled()
+    if page.locator('#pbgui-ai-drawer').get_attribute('aria-hidden') == 'true':
+        page.locator('#pbgui-ai-btn').click()
+    expect(page.get_by_role('button', name='Approve for me', exact=True)).to_have_attribute('aria-pressed', 'true')
+    page.get_by_role('button', name='Approve for me', exact=True).click()
+    expect(page.get_by_role('button', name='Approve for me', exact=True)).to_be_enabled()
+    expect(page.get_by_role('button', name='Approve for me', exact=True)).to_have_attribute('aria-pressed', 'false')
+    assert [item for item in calls if item[0] == 'approval_mode'] == [('approval_mode','auto'),('approval_mode','ask')]
+    assert not any(item[0] in ('approve','review') for item in calls)
+
+
+def test_chat_settings_fold_preserves_draft_and_keeps_approval_below_send(review_page):
+    """Real layout gains chat space while the permission control never folds away."""
+    page, calls = review_page
+    page.locator('#pbgui-ai-btn').click()
+    settings = page.get_by_role('button', name='Chat settings', exact=True)
+    panel = page.locator('#pai-settings-panel')
+    expect(panel).not_to_be_visible()
+    expect(page.get_by_role('button', name='Approve for me', exact=True)).to_be_visible()
+    page.locator('.pai-compose textarea').fill('Preserve this draft')
+    collapsed = page.locator('.pai-messages').bounding_box()['height']
+    settings.click()
+    expect(panel).to_be_visible()
+    expanded = page.locator('.pai-messages').bounding_box()['height']
+    assert collapsed > expanded + 60
+    expect(page.locator('#pai-provider')).to_be_visible()
+    expect(page.locator('#pai-context-toggle')).to_be_visible()
+    expect(page.get_by_role('button', name='Approve for me', exact=True)).to_be_visible()
+    page.locator('#pai-model').select_option('selected-model')
+    expect(panel).not_to_be_visible()
+    expect(page.locator('.pai-settings-summary')).to_contain_text('Selected model')
+    expect(page.locator('.pai-compose textarea')).to_have_value('Preserve this draft')
+    approval = page.get_by_role('button', name='Approve for me', exact=True).bounding_box()
+    mic = page.locator('.pai-mic').bounding_box()
+    send = page.locator('.pai-compose').get_by_role('button', name='Send', exact=True).bounding_box()
+    assert approval['y'] >= max(mic['y'] + mic['height'], send['y'] + send['height'])
+    field = page.locator('.pai-compose textarea').bounding_box()
+    assert approval['y'] + approval['height'] <= field['y'] + field['height'] + 1
+    page.get_by_role('button', name='Approve for me', exact=True).click()
+    expect(page.locator('.pai-approval-mode')).to_have_class('pai-approval-mode is-auto')
+    settings.click()
+    expect(panel).to_be_visible()
+    page.reload()
+    page.locator('#pbgui-ai-btn').click()
+    expect(page.locator('.pai-approval-toggle')).to_be_enabled()
+    if page.locator('#pbgui-ai-drawer').get_attribute('aria-hidden') == 'true':
+        page.locator('#pbgui-ai-btn').click()
+    expect(page.locator('#pai-settings-panel')).to_be_visible()
+    expect(page.get_by_role('button', name='Approve for me', exact=True)).to_have_attribute('aria-pressed', 'true')
+    assert not any(item[0] in ('review', 'approve') for item in calls)
+
+
+@pytest.mark.parametrize('width', [180, 460, 1000])
+def test_compact_settings_and_footer_fit_drawer_width(review_page, width):
+    """The new controls stay inside both narrow and wide drawers without screenshots."""
+    page, calls = review_page
+    page.locator('#pbgui-ai-btn').click()
+    page.evaluate("document.querySelector('#pbgui-ai-drawer').style.width = '" + str(width) + "px'")
+    dimensions = page.evaluate("""(() => {
+      const drawer = document.querySelector('#pbgui-ai-drawer').getBoundingClientRect();
+      return ['.pai-settings-bar', '.pai-settings-toggle', '.pai-new', '.pai-approval-mode'].map(selector => {
+        const element = document.querySelector('#pbgui-ai-drawer ' + selector);
+        const r = element.getBoundingClientRect();
+        return {selector, left:r.left-drawer.left, right:r.right-drawer.left, width:drawer.width,
+                overflow:element.scrollWidth-element.clientWidth};
+      });
+    })()""")
+    for item in dimensions:
+        assert item['left'] >= -1 and item['right'] <= item['width'] + 1, item
+        if item['selector'] in ('.pai-settings-bar', '.pai-approval-mode'):
+            assert item['overflow'] <= 1, item
+    toggle = page.get_by_role('button', name='Chat settings', exact=True)
+    toggle.press('Enter')
+    expect(page.locator('#pai-settings-panel')).to_be_visible()
+    toggle.press('Enter')
+    expect(page.locator('#pai-settings-panel')).not_to_be_visible()
+    expect(page.get_by_role('button', name='Approve for me', exact=True)).to_be_visible()
+
+
+def test_approval_toggle_failure_stays_off_and_displays_structured_error(review_page):
+    """A rejected setting never latches; validation input/secrets are not displayed."""
+    page, calls = review_page
+    page.locator('#pbgui-ai-btn').click()
+    button = page.get_by_role('button', name='Approve for me', exact=True)
+    expect(button).to_be_enabled()
+    page.route('**/api/ai/preferences', lambda route: route.fulfill(status=422,
+        json={'detail':[{'msg':'Approval mode could not be saved', 'input':'PRIVATE_INPUT'}]}))
+    button.click()
+    expect(button).to_be_enabled()
+    expect(button).to_have_attribute('aria-pressed', 'false')
+    expect(page.locator('.pai-status')).to_have_text('Approval mode could not be saved')
+    assert '[object Object]' not in page.locator('.pai-status').inner_text()
+    assert 'PRIVATE_INPUT' not in page.locator('.pai-status').inner_text()
+    assert not any(item[0] in ('review','approve') for item in calls)
+
+
+def test_approval_toggle_waits_for_save_confirmation(review_page):
+    """The permission button cannot show enabled automation before the write succeeds."""
+    page, calls = review_page
+    page.locator('#pbgui-ai-btn').click()
+    button = page.get_by_role('button', name='Approve for me', exact=True)
+    expect(button).to_be_enabled()
+    waiting = []
+
+    def save(route):
+        """Hold only the permission write and validate its real HTTP contract."""
+        if route.request.method == 'PUT' and 'approval_mode' in route.request.post_data_json:
+            assert route.request.post_data_json == {'approval_mode':'auto'}
+            assert {k.lower():v for k,v in route.request.headers.items()}['content-type'] == 'application/json'
+            waiting.append(route)
+        else:
+            route.fulfill(json={'approval_mode':'ask'})
+
+    page.route('**/api/ai/preferences', save)
+    button.click()
+    expect(button).to_be_disabled()
+    expect(button).to_have_attribute('aria-pressed', 'false')
+    assert len(waiting) == 1
+    waiting[0].fulfill(json={'approval_mode':'auto'})
+    expect(button).to_be_enabled()
+    expect(button).to_have_attribute('aria-pressed', 'true')
+    expect(page.locator('.pai-approval-mode')).to_have_class('pai-approval-mode is-auto')

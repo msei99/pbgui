@@ -242,6 +242,70 @@ def test_exact_start_approval_replay_and_owner(native_job):
     asyncio.run(scenario())
 
 
+def test_second_approved_job_is_recovered_after_first_start_and_restart(tmp_path, monkeypatch):
+    """A start receipt cannot make the original two-job queue approval disappear."""
+    from api import backtest_v9 as bt
+    service = AICapabilityService(tmp_path / 'review')
+    jobs = [str(uuid4()), str(uuid4())]
+    states, launched = {job:'queued' for job in jobs}, []
+    monkeypatch.setattr(bt, '_job_path', lambda job: tmp_path / job)
+    monkeypatch.setattr(bt, '_read', lambda path: dict(filename=path.name,
+        config_snapshot={'backtest':{}}, operation_id='original_queue', commit='c'*40, schema='v9'))
+    monkeypatch.setattr(bt, '_job_status', lambda job: (states[job], None))
+    monkeypatch.setattr(bt, '_job_lock', lambda job: nullcontext())
+    monkeypatch.setattr(bt, '_queue_settings', lambda: dict(autostart=False))
+
+    def start(job, cancel):
+        """Both launches must refer to the original, unchanged queue entries."""
+        assert job in jobs and job not in launched
+        launched.append(job)
+        states[job] = 'running'
+
+    monkeypatch.setattr(bt, '_start', start)
+
+    async def scenario():
+        try:
+            source = await service._create_custom_proposal(OWNER, CHAT, 'queue_backtests', 'pair', {}, {})
+            original = service.proposals[source['proposal_id']]
+            original.status = 'executed'
+            original.result = dict(version='v9', queued=[dict(filename=job) for job in jobs])
+            service._persist_proposal(original)
+            first = await service.dispatch(OWNER, CHAT, 'propose_start_pb9_backtest', {'job_id':jobs[0]})
+            p = service.proposals[first['proposal_id']]
+            await service.approve(OWNER, p.id, p.payload_digest, CHAT)
+            states[jobs[0]] = 'complete'
+            restored = AICapabilityService(tmp_path / 'review')
+            statuses = await restored.dispatch(OWNER, CHAT, 'get_pb9_backtest_job', {})
+            assert statuses['jobs'] == [dict(job_id=jobs[0], status='complete'), dict(job_id=jobs[1], status='queued')]
+            # Reproduce the model confusing the last start proposal with the source queue proposal.
+            second = await restored.dispatch(OWNER, CHAT, 'propose_start_pb9_backtest',
+                                             dict(job_id=jobs[1], proposal_id=p.id))
+            q = restored.proposals[second['proposal_id']]
+            await restored.reject(OWNER, q.id, q.payload_digest, CHAT)
+            # The model's former browser fallback uses the same reviewed native start,
+            # rather than emitting an unacknowledged browser click.
+            from backend.ai.ai_chat import AIChatService, Conversation
+            chat = AIChatService(tmp_path / 'chat')
+            chat.capabilities = restored
+            chat.conversations[CHAT] = Conversation(id=CHAT, owner=OWNER, provider='opencode-go', model='fixture')
+            routed = await chat._dispatch_page_capability(OWNER, CHAT, 'perform_page_action',
+                dict(page_key='v9_backtest', entity_kind='backtest_queue_item', entity_name=jobs[1], action='start'))
+            assert routed['status'] == 'awaiting_approval' and 'ui_action' not in routed
+            q = restored.proposals[routed['proposal_id']]
+            await restored.approve(OWNER, q.id, q.payload_digest, CHAT)
+            assert launched == jobs
+            assert (await restored.dispatch(OWNER, 'd'*32, 'get_pb9_backtest_job', {}))['jobs'] == []
+            with pytest.raises(AICapabilityError):
+                await restored.dispatch(OWNER, 'd'*32, 'propose_start_pb9_backtest', {'job_id':jobs[1]})
+            with pytest.raises(AICapabilityError):
+                await restored.dispatch('e'*32, CHAT, 'get_pb9_backtest_job', {'job_id':jobs[1]})
+            await restored.shutdown()
+            await chat.shutdown()
+        finally:
+            await service.shutdown()
+    asyncio.run(scenario())
+
+
 def test_launch_revalidates_snapshot_and_respects_cpu(native_job, monkeypatch):
     """Changes after review and occupied native CPU slots never bypass admission."""
     from api import backtest_v9 as bt

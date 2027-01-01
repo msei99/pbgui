@@ -2089,36 +2089,42 @@ def test_ai_drawer_preferences_are_private_persistent_merged_and_bounded(tmp_pat
         "drawer_open": False,
         "drawer_pinned": False,
         "jev_max_cost_usd": 0.01,
+        "approval_mode": "ask",
     }
     assert service.save_preferences(owner, 612) == {
         "drawer_width": 612,
         "drawer_open": False,
         "drawer_pinned": False,
         "jev_max_cost_usd": 0.01,
+        "approval_mode": "ask",
     }
     assert service.save_preferences(owner, drawer_open=True, drawer_pinned=True) == {
         "drawer_width": 612,
         "drawer_open": True,
         "drawer_pinned": True,
         "jev_max_cost_usd": 0.01,
+        "approval_mode": "ask",
     }
     assert AIChatService(tmp_path / "ai").get_preferences(owner) == {
         "drawer_width": 612,
         "drawer_open": True,
         "drawer_pinned": True,
         "jev_max_cost_usd": 0.01,
+        "approval_mode": "ask",
     }
     assert service.save_preferences(owner, 4000) == {
         "drawer_width": 4000,
         "drawer_open": True,
         "drawer_pinned": True,
         "jev_max_cost_usd": 0.01,
+        "approval_mode": "ask",
     }
     assert service.save_preferences(owner, drawer_open=False) == {
         "drawer_width": 4000,
         "drawer_open": False,
         "drawer_pinned": True,
         "jev_max_cost_usd": 0.01,
+        "approval_mode": "ask",
     }
     assert service.save_preferences(owner, jev_max_cost_usd=0.002)["jev_max_cost_usd"] == 0.002
     assert AIChatService(tmp_path / "ai").get_preferences(owner)["jev_max_cost_usd"] == 0.002

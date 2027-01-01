@@ -30,6 +30,8 @@ Top navigation (#topnav)
 - Information → AI Setup owns provider/model configuration, isolated connection tests and GitHub credentials. The global AI drawer owns conversations and issue reviews; do not place credential panels above its messages. The Setup header action opens the stable setup destination. Native support proposals use the existing chat review overlay to show exact public title/body, account, repository and encrypted-attachment destination. The final Publish issue action is the publication approval; do not add a second generic confirmation. Source investigation and English issue drafting remain in the conversation without redirecting to Debug export.
 - Embedded components, such as an internal LogViewerPanel sidebar, keep their component layout. Do not give them duplicate page-shell IDs or the global page-sidebar width.
 
+The AI drawer groups model/provider, usage and page-context controls under the collapsible **Chat settings** panel. Keep its model/reasoning summary and **New** action visible when folded, preserve the browser fold state and draft, and keep context chips outside the panel. The latching approval button belongs directly below Send/microphone inside the right action column, within the textarea height without an extra composer row, and stays visible, with automatic approval highlighted. The fold is a group of actual controls, not a replacement for field help.
+
 ### Concise UI text and on-demand help
 
 - Keep the GUI focused on controls, data and short, clear labels. Do not add long feature explanations, instructional paragraphs or permanent explanatory banners to pages, panels, forms or dialogs.

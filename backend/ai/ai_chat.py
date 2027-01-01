@@ -1518,6 +1518,7 @@ class Conversation:
     ui_actions: list[dict[str, Any]] = field(default_factory=list)
     direct_batches: list | None = None  # Only during an explicit, interactive local backtest command.
     optimizer_followup_available: bool = False  # Current interactive turn only.
+    automatic_action_count: int = 0  # Transient execution evidence; never a model-controlled setting.
     job_watches: dict = field(default_factory=dict)
     watched_proposals: list[str] = field(default_factory=list)
     research_items: list[dict[str, Any]] = field(default_factory=list)
@@ -2110,6 +2111,7 @@ class AIChatService:
             and _action_request(clean_message)
             and not bool(pending_user and pending_user.get("hidden"))
         )
+        initial_automatic_actions = conversation.automatic_action_count
         initial_ui_action_ids = {
             str(item.get("action_id") or "")
             for item in conversation.ui_actions
@@ -2228,7 +2230,7 @@ class AIChatService:
                             clean_effort,
                             conversation.service_tier,
                         )
-                    if enforce_action:
+                    if enforce_action and conversation.automatic_action_count == initial_automatic_actions:
                         proposals = await self.capabilities.list_proposals(owner, conversation.id)
                         new_proposal = any(
                             str(item.get("proposal_id") or "") not in initial_proposal_ids
@@ -2267,7 +2269,8 @@ class AIChatService:
                                 for item in conversation.ui_actions
                                 if isinstance(item, dict)
                             )
-                            if _action_reply_needs_retry(reply, progress=new_proposal or new_ui_action):
+                            if (conversation.automatic_action_count == initial_automatic_actions
+                                    and _action_reply_needs_retry(reply, progress=new_proposal or new_ui_action)):
                                 reply = _action_failure_reply(
                                     clean_message,
                                     proposal=new_proposal,
@@ -2332,6 +2335,16 @@ class AIChatService:
                             or any(a.get("type") == "chat.quick_replies" for a in conversation.ui_actions)):
                         raise AIChatError("Ambiguous local PB9 batch. No backtests submitted.")
                     return await self._submit_direct_batch(conversation, conversation.direct_batches[0])
+                if await self._unbacked_approval(owner, conversation.id, reply):
+                    from backend.ai.ai_approval_policy import CORRECTION, NO_PENDING
+                    if provider in {'claude-code', 'deepseek'}:
+                        correction_history = [*provider_history, {'role':'assistant', 'content':reply},
+                                              {'role':'user', 'content':CORRECTION}]
+                        reply = (await self._claude_chat(owner, model, correction_history, conversation.id, clean_effort)
+                                 if provider == 'claude-code' else
+                                 await self._deepseek_chat(owner, model, correction_history, conversation.id, clean_effort))
+                    if await self._unbacked_approval(owner, conversation.id, reply):
+                        reply = NO_PENDING
                 if len(reply) > _MAX_REPLY_CHARS:
                     raise AIChatError("AI provider response is too large")
                 report_id = None
@@ -2695,7 +2708,7 @@ class AIChatService:
     def _read_preferences_unlocked(self, path: Path) -> dict[str, Any]:
         """Read one preference file while the cross-process lock is held."""
         if not path.is_file() or path.is_symlink():
-            return {"drawer_width": 460, "drawer_open": False, "drawer_pinned": False, "jev_max_cost_usd": DEFAULT_JEV_BUDGET_USD}
+            return {"drawer_width": 460, "drawer_open": False, "drawer_pinned": False, "approval_mode": "ask", "jev_max_cost_usd": DEFAULT_JEV_BUDGET_USD}
         stored = {}
         try:
             raw = read_regular_file_nofollow(path, self.preference_root)
@@ -2711,6 +2724,7 @@ class AIChatService:
             if not math.isfinite(jev_budget):
                 raise ValueError("Invalid Jev budget")
         except (OSError, RuntimeError, UnicodeDecodeError, json.JSONDecodeError, TypeError, ValueError):
+            stored = {}  # Invalid preferences must never enable automatic approval.
             width = 460
             drawer_open = False
             drawer_pinned = False
@@ -2720,6 +2734,7 @@ class AIChatService:
             "drawer_width": max(180, min(100_000, width)),
             "drawer_open": drawer_open,
             "drawer_pinned": drawer_pinned,
+            "approval_mode": "auto" if stored.get("approval_mode") == "auto" else "ask",
         }
         if isinstance(stored, dict) and stored.get("selection") is not None:
             try:
@@ -2752,10 +2767,13 @@ class AIChatService:
         drawer_pinned: bool | None = None,
         jev_max_cost_usd: float | None = None,
         selection: dict[str, Any] | None = None,
+        approval_mode: str | None = None,
     ) -> dict[str, Any]:
         """Atomically save bounded owner-scoped AI UI preferences."""
-        if drawer_width is None and drawer_open is None and drawer_pinned is None and jev_max_cost_usd is None and selection is None:
+        if drawer_width is None and drawer_open is None and drawer_pinned is None and jev_max_cost_usd is None and selection is None and approval_mode is None:
             raise AIChatError("No AI preferences supplied")
+        if approval_mode is not None and (not isinstance(approval_mode, str) or approval_mode not in {"ask", "auto"}):
+            raise AIChatError("Invalid AI approval mode")
         width = None
         if drawer_width is not None:
             try:
@@ -2784,6 +2802,8 @@ class AIChatService:
                 payload["drawer_pinned"] = drawer_pinned
             if jev_max_cost_usd is not None:
                 payload["jev_max_cost_usd"] = float(jev_max_cost_usd)
+            if approval_mode is not None:
+                payload["approval_mode"] = approval_mode
             if selected is not None:
                 payload["selection"] = selected
             atomic_write_private_text(
@@ -4673,6 +4693,47 @@ class AIChatService:
                 action.get("type") == "chat.quick_replies" for action in conversation.ui_actions
             ))
 
+    async def _unbacked_approval(self, owner, conversation_id, reply):
+        """Verify claimed approval cards against current owner/conversation state."""
+        from backend.ai.ai_approval_policy import claims_pending_approval
+        if not claims_pending_approval(reply):
+            return False
+        return not bool(await self.capabilities.list_proposals(owner, conversation_id))
+
+    async def _approve_routine_action(self, owner, conversation_id, result):
+        """Use the opted-in server policy and the existing durable approval executor."""
+        if (not isinstance(result, dict) or result.get('status') != 'awaiting_approval'
+                or not result.get('proposal_id') or self.get_preferences(owner)['approval_mode'] != 'auto'):
+            return result
+        from backend.ai.ai_approval_policy import automatic_allowed
+        proposal = await self.capabilities._owned_proposal(owner, result['proposal_id'])
+        if proposal.conversation_id != conversation_id or not automatic_allowed(proposal):
+            return result
+        # Read the browser-owned setting again immediately before the mutation.
+        if self.get_preferences(owner)['approval_mode'] != 'auto':
+            return result
+        executed = await self.capabilities.approve(owner, proposal.id, proposal.payload_digest,
+                                                   conversation_id, automatic=True)
+        async with self.state_lock:
+            self._owned_conversation(owner, conversation_id).automatic_action_count += 1
+        await self._set_activity(owner, conversation_id, 'Automatically approved: ' + proposal.action)
+        from backend.ai.ai_job_followups import subscription
+        watch = subscription(proposal.id, executed)
+        if watch:
+            try:
+                await self.watch_jobs(owner, conversation_id, proposal.id, watch)
+            except Exception as exc:
+                _log(SERVICE, f'Automatic approval job notification unavailable: {type(exc).__name__}', level='WARNING')
+        from backend.ai.ai_market_data_tools import continuation_jobs
+        receipt = {key: executed[key] for key in ('proposal_id', 'status', 'action', 'version', 'kind',
+                   'queued_count', 'job_id', 'exchange', 'coins', 'name', 'names', 'compare_after_completion',
+                   'approval_source', 'ui_action') if key in executed}
+        if 'queued' in executed:
+            receipt['queued'] = continuation_jobs(executed)
+        return dict(receipt, message='Approved automatically by your Approve for me setting. '
+                    'Use this execution receipt; do not ask for approval again. '
+                    'User choices such as changing dates still require a real answer.')
+
     async def _dispatch_page_capability(self, owner, conversation_id, tool, arguments):
         """Bind all providers' optimizer actions to the authenticated page generation."""
         async with self.state_lock:
@@ -4689,7 +4750,16 @@ class AIChatService:
                 if tool not in allowed:
                     raise AICapabilityError("Direct local tests allow result inspection and one PB9 input batch only.")
         args = AICapabilityService.page_arguments(tool, arguments, context)
+        if (tool == 'perform_page_action' and args.get('page_key') == 'v9_backtest'
+                and args.get('entity_kind') == 'backtest_queue_item'
+                and str(args.get('action') or '').startswith('start')):
+            from backend.ai.ai_market_data_tools import approved_job_ids
+            if args.get('entity_name') in await approved_job_ids(self.capabilities, owner, conversation_id):
+                tool, args = 'propose_start_pb9_backtest', {'job_id': args['entity_name']}
+                if await self._waiting_for_clarification(owner, conversation_id, tool):
+                    raise AICapabilityError('Answer the pending user choice before starting a backtest')
         result = await self.capabilities.dispatch(owner, conversation_id, tool, args)
+        result = await self._approve_routine_action(owner, conversation_id, result)
         if (tool in {"get_optimizer_run_analysis", "get_vast_optimizer_job"}
                 and args.get("diagnose") is True and result.get("version") == "v9"
                 and (result.get("diagnostics") or {}).get("next_run")):
@@ -4698,6 +4768,8 @@ class AIChatService:
 
     def _capability_activity(self, name, arguments, *, result=None, done=False):
         """Describe server-known operations without exposing arbitrary tool arguments or output."""
+        if isinstance(result, dict) and result.get('approval_source') == 'automatic':
+            return 'Automatically approved and executed: ' + str(result.get('action') or name)
         from backend.ai.ai_tool_activity import SPECIAL_TOOLS, capability_activity
         if not isinstance(name, str):
             return capability_activity(name, arguments, done=done)
@@ -4811,6 +4883,7 @@ class AIChatService:
         total_result_bytes = 0
         seen_calls: set[str] = set()
         seen_requests: dict[str, dict[str, Any]] = {}
+        approval_retry = False
         round_limit = self._capability_round_limit(history)
         for round_index in range(round_limit + 1):
             final_round = round_index == round_limit or total_calls >= _MAX_CAPABILITY_CALLS
@@ -4891,6 +4964,14 @@ class AIChatService:
                     raise AIChatError("OpenCode Responses agent returned an empty response")
                 if len(text) > _MAX_REPLY_CHARS:
                     raise AIChatError("OpenCode Responses agent response is too large")
+                if await self._unbacked_approval(owner, conversation_id, text):
+                    from backend.ai.ai_approval_policy import CORRECTION, NO_PENDING
+                    if approval_retry or final_round:
+                        return NO_PENDING
+                    approval_retry = True
+                    input_items.extend([{"role": "assistant", "content": text},
+                                      {"role": "user", "content": CORRECTION}])
+                    continue
                 return text
             if final_round:
                 raise AIChatError("OpenCode Responses agent could not produce a final answer")
@@ -4993,6 +5074,7 @@ class AIChatService:
         total_result_bytes = 0
         seen_calls: set[str] = set()
         seen_requests: dict[str, dict[str, Any]] = {}
+        approval_retry = False
         round_limit = self._capability_round_limit(history)
         for round_index in range(round_limit + 1):
             final_round = round_index == round_limit or total_calls >= _MAX_CAPABILITY_CALLS
@@ -5048,6 +5130,14 @@ class AIChatService:
                     raise AIChatError("OpenCode Messages agent returned an empty response")
                 if len(text) > _MAX_REPLY_CHARS:
                     raise AIChatError("OpenCode Messages agent response is too large")
+                if await self._unbacked_approval(owner, conversation_id, text):
+                    from backend.ai.ai_approval_policy import CORRECTION, NO_PENDING
+                    if approval_retry or final_round:
+                        return NO_PENDING
+                    approval_retry = True
+                    messages.extend([{"role": "assistant", "content": text},
+                                      {"role": "user", "content": CORRECTION}])
+                    continue
                 return text
             if final_round:
                 raise AIChatError("OpenCode Messages agent could not produce a final answer")
@@ -5156,6 +5246,7 @@ class AIChatService:
         total_result_bytes = 0
         seen_calls: set[str] = set()
         seen_requests: dict[str, dict[str, Any]] = {}
+        approval_retry = False
         round_limit = self._capability_round_limit(history)
         for round_index in range(round_limit + 1):
             final_round = round_index == round_limit or total_calls >= _MAX_CAPABILITY_CALLS
@@ -5226,6 +5317,14 @@ class AIChatService:
                     raise AIChatError("OpenCode agent returned an empty response")
                 if len(text) > _MAX_REPLY_CHARS:
                     raise AIChatError("OpenCode agent response is too large")
+                if await self._unbacked_approval(owner, conversation_id, text):
+                    from backend.ai.ai_approval_policy import CORRECTION, NO_PENDING
+                    if approval_retry or final_round:
+                        return NO_PENDING
+                    approval_retry = True
+                    messages.extend([{"role": "assistant", "content": text},
+                                      {"role": "user", "content": CORRECTION}])
+                    continue
                 return text
             if final_round:
                 raise AIChatError("OpenCode agent could not produce a final answer")

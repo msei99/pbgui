@@ -101,6 +101,7 @@ class AIPreferencesRequest(BaseModel):
     drawer_pinned: bool | None = None
     jev_max_cost_usd: float | None = Field(default=None, ge=0.000001, le=1.0)
     selection: dict[str, str] | None = Field(default=None, max_length=5)
+    approval_mode: str | None = Field(default=None, pattern="^(ask|auto)$")
 
 
 class OpenRouterPrivacyRequest(BaseModel):
@@ -342,7 +343,8 @@ async def save_preferences(
         return _json(
             get_ai_chat_service().save_preferences(
                 _owner(session), body.drawer_width, body.drawer_open, body.drawer_pinned, body.jev_max_cost_usd,
-                **({"selection": body.selection} if body.selection is not None else {})
+                **({"selection": body.selection} if body.selection is not None else {}),
+                **({"approval_mode": body.approval_mode} if body.approval_mode is not None else {})
             )
         )
     except Exception as exc:
@@ -941,6 +943,12 @@ async def approve_proposal(
             if result.get('action') == 'queue_backtests' and result.get('version') == 'v9':
                 from backend.ai.ai_market_data_tools import continuation_jobs
                 continuation_result['queued'] = continuation_jobs(result)
+            if result.get('action') == 'start_backtest_queue':
+                continuation_result['job_id'] = result.get('job_id')
+                continuation_result['next_step'] = ('Call get_pb9_backtest_job with no arguments to recover '
+                    'the remaining approved jobs and their actual statuses. Use only job_id for the next '
+                    'propose_start_pb9_backtest; do not reuse the start proposal_id as a queue approval ID. '
+                    'Respect shared CPU capacity and do not create duplicate backtests.')
             if result.get('action') == 'run_vast_optimizer':
                 continuation_result.update({key: result[key] for key in
                     ('job_id', 'worker_id', 'worker_status', 'rental_state', 'execution', 'ai_loop')

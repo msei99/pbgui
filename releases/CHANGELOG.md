@@ -4,6 +4,10 @@ This index covers the last three months. Browse [all GitHub releases](https://gi
 
 [Unreleased changes](unreleased.md)
 
+## January 2027
+
+- 2027-01-01 · [v2.20.4](v2.20.4.md)
+
 ## December 2026
 
 - 2026-12-31 · [v2.20.3](v2.20.3.md) · [v2.20.2](v2.20.2.md) · [v2.20.1](v2.20.1.md) · [v2.20.0](v2.20.0.md)
