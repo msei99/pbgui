@@ -484,10 +484,63 @@ def test_unsaved_pb9_drafts_from_separate_results(tmp_path, monkeypatch):
                     fetch(token, 'alice')
             assert sources == original
             bt._drafts.clear()
-            del sources[resources[1]]['bot']['global']['risk']['unstuck']['enabled']
+            sources[resources[1]]['bot']['global']['risk']['unstuck']['enabled'] = 'invalid boolean source'
             with pytest.raises(HTTPException):
                 ai_pb9_backtests.prepare_drafts(service.capabilities, owner, args)
             assert not bt._drafts
         finally:
             await service.shutdown()
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize('reject_last', [False, True])
+def test_generic_parameters_are_natively_validated_and_only_approved_jobs_run(tmp_path, monkeypatch, reject_last):
+    """Divider and list edits use native validation, atomic proposal creation and exact approved snapshots."""
+    from backend.ai import ai_pb9_backtests as variants
+    from backend.ai.ai_capabilities import AICapabilityError
+    from api import backtest_v9 as bt
+    service = AICapabilityService(tmp_path / 'review')
+    source = copy.deepcopy(SOURCE)
+    source['backtest']['balance_sample_divider'] = 60
+    checked, queued = [], []
+    owner, chat = 'a' * 32, 'b' * 32
+    monkeypatch.setattr(variants, '_source', lambda *_: (RESOURCE, {'config_name': 'original'}, source))
+    monkeypatch.setattr(bt, '_queue_settings', lambda: {'autostart': False})
+
+    def validate(config, cancel):
+        """Native rejection of one candidate must prevent publishing/queueing any candidate."""
+        checked.append(copy.deepcopy(config))
+        if reject_last and config['backtest']['exchanges'] == ['binance']:
+            raise HTTPException(422, 'Native rejected last candidate')
+
+    def enqueue(body, cancel):
+        """Observe exactly what the already-approved native writer receives."""
+        queued.append(copy.deepcopy(body))
+        return {'filename': body['operation_id']}
+
+    monkeypatch.setattr(bt, '_native', validate)
+    monkeypatch.setattr(bt, '_enqueue', enqueue)
+    args = {'version': 'v9', 'resource': RESOURCE, 'variants': [
+        {'path': 'backtest.balance_sample_divider', 'value': 1},
+        {'path': 'backtest.exchanges', 'value': ['binance']}]}
+
+    async def run():
+        try:
+            if reject_last:
+                with pytest.raises(AICapabilityError, match='Native rejected'):
+                    await service.dispatch(owner, chat, 'propose_pb9_backtest_variants', args)
+                assert len(checked) == 2 and not queued and not service.proposals
+                return
+            result = await service.dispatch(owner, chat, 'propose_pb9_backtest_variants', args)
+            assert not queued and len(checked) == 2
+            item = service.proposals[result['proposal_id']]
+            await service.approve(owner, item.id, item.payload_digest, chat)
+            await service.approve(owner, item.id, item.payload_digest, chat)
+            assert len(queued) == 2
+            assert [body['config'] for body in queued] == checked
+            assert queued[0]['config']['backtest']['exchanges'] == SOURCE['backtest']['exchanges']
+            assert queued[1]['config']['backtest']['balance_sample_divider'] == 60
+            assert source['backtest']['balance_sample_divider'] == 60
+        finally:
+            await service.shutdown()
+    asyncio.run(run())

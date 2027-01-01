@@ -184,15 +184,23 @@ class ReviewedConfigChanges:
             candidate = copy.deepcopy(current)
             for operation in operations:
                 path = operation.get('path', '') if isinstance(operation, dict) else ''
-                native_path = version == 'v9' and isinstance(path, str) and re.fullmatch(r'/bot/(?:global|portfolio|long|short)/(?:[A-Za-z0-9_]+/){0,7}[A-Za-z0-9_]+', path)
-                if not native_path and (not isinstance(path, str) or not re.fullmatch(r'/(?:bot/(?:long|short)/[A-Za-z0-9_]+|live/(?:approved_coins|ignored_coins)(?:/(?:long|short))?)', path)):
+                if version == 'v9':
+                    if (not isinstance(operation, dict) or set(operation) != {'op', 'path', 'value'}
+                            or operation['op'] != 'replace'):
+                        raise self._error('Reviewed changes must replace explicit config parameters')
+                    from backend.ai.ai_config_parameters import replace_parameter
+                    from fastapi import HTTPException
+                    try:
+                        candidate, _ = replace_parameter(candidate, path, operation['value'],
+                            template=lambda: self.caps._optimizer_api('v9').native.metadata())
+                    except HTTPException as exc:
+                        raise self._error(str(exc.detail)) from exc
+                    continue
+                if not isinstance(path, str) or not re.fullmatch(r'/(?:bot/(?:long|short)/[A-Za-z0-9_]+|live/(?:approved_coins|ignored_coins)(?:/(?:long|short))?)', path):
                     raise self._error('Only bot long/short parameters and approved/ignored coin lists can be proposed')
                 if operation.get('op') != 'replace':
                     raise self._error('Reviewed changes must replace existing fields')
-                if native_path:
-                    self._validate_native_value(path, operation.get("value"), current)
-                else:
-                    self._validate_value(path, operation.get("value"), current)
+                self._validate_value(path, operation.get('value'), current)
                 self.caps._apply_json_patch_operation(candidate, operation)
             mode = 'save' if version in {'v8', 'v9'} and kind in {'optimizer', 'backtest'} else 'draft'
             draft = None

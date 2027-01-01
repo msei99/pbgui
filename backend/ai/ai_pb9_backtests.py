@@ -2,6 +2,7 @@
 from datetime import date
 import copy
 import math
+import json
 import re
 
 from fastapi import HTTPException
@@ -25,7 +26,7 @@ def _number(value):
     return (type(value) is int and abs(value) < 2**53) or (type(value) is float and math.isfinite(value))
 
 
-def _variant(source, change):
+def _variant(source, change, *, config_parameters=False, template=None):
     """Apply one edit or a group to an independent working copy."""
     if isinstance(change, dict) and set(change) == {'changes'}:
         edits = change['changes']
@@ -36,15 +37,30 @@ def _variant(source, change):
         for edit in edits:
             if not isinstance(edit, dict) or set(edit) != {'path', 'value'}:
                 raise HTTPException(422, 'Expected path and value')
-            config, detail = _variant(config, edit)
-            if any(row['path'] == detail['path'] for row in details):
-                raise HTTPException(422, 'Duplicate variant path')
+            config, detail = _variant(config, edit, config_parameters=config_parameters, template=template)
+            if any(row['path'] == detail['path']
+                   or row['path'].startswith(detail['path'] + '.')
+                   or detail['path'].startswith(row['path'] + '.') for row in details):
+                raise HTTPException(422, 'Duplicate or overlapping variant path')
             details.append(detail)
         group = {'changes': details}
         if any('warning' in detail for detail in details):
             group['warning'] = 'Outside optimizer bounds'
         return config, group
     path = change.get('path') if isinstance(change, dict) else None
+    if config_parameters:
+        if not isinstance(change, dict) or set(change) != {'path', 'value'}:
+            raise HTTPException(422, 'Expected path and value')
+        from backend.ai.ai_config_parameters import replace_parameter
+        config, detail = replace_parameter(source, path, change['value'], template=template)
+        keys = detail['path'].split('.')
+        bounds = _lookup(source, ['optimize', 'bounds', *keys[1:]]) if keys[0] == 'bot' else None
+        if (_number(change['value']) and isinstance(bounds, list) and len(bounds) >= 2
+                and all(map(_number, bounds[:2]))):
+            detail['optimizer_bounds'] = bounds[:2]
+            if not bounds[0] <= change['value'] <= bounds[1]:
+                detail['warning'] = 'Outside optimizer bounds. Backtest only. Search bounds remain unchanged.'
+        return config, detail
     if (not isinstance(path, str) or len(path) > 180 or not _PARAMETER.fullmatch(path)
             or set(change) != {'path', 'value'}):
         raise HTTPException(422, 'Specify an existing PB9 strategy, risk or entry cooldown path and value')
@@ -123,7 +139,8 @@ def prepare_drafts(service, owner, args):
     cancel = bt.PB9CancelSignal()
     for resource in resources:
         uri, item, source = _source(service, {'resource': resource})
-        config, detail = _variant(source, {'changes': args['changes']})
+        config, detail = _variant(source, {'changes': args['changes']}, config_parameters=True,
+                                  template=lambda: service._optimizer_api('v9').native.metadata())
         try:
             bt._native(copy.deepcopy(config), cancel)
         except bt.PB9ConfigError as exc:
@@ -153,8 +170,10 @@ def prepare(service, args):
     seen, details = set(), []
     cancel = bt.PB9CancelSignal()
     for index, change in enumerate(variants, 1):
-        config, detail = _variant(source, change)
-        identity = tuple(sorted((row['path'], row['after']) for row in detail.get('changes', [detail])))
+        config, detail = _variant(source, change, config_parameters=True,
+                                  template=lambda: service._optimizer_api('v9').native.metadata())
+        identity = json.dumps(sorted((row['path'], row['after']) for row in detail.get('changes', [detail])),
+                              sort_keys=True, allow_nan=False)
         if identity in seen:
             raise HTTPException(422, 'Duplicate PB9 backtest variant')
         seen.add(identity)
@@ -162,6 +181,8 @@ def prepare(service, args):
             bt._native(config, cancel)
         except bt.PB9ConfigError as exc:
             raise HTTPException(422, f'PB9 variant {index} failed validation ({exc.error_codes[0]})') from exc
+        detail['backtest'] = {key: copy.deepcopy(config['backtest'].get(key))
+                              for key in ('start_date', 'end_date', 'exchanges', 'starting_balance')}
         details.append(detail)
     preview = {'action': 'queue_backtests', 'version': 'v9', 'name': 'PB9_variants',
                'source_resource': resource, 'source_name': bt._name(item['config_name']),
@@ -303,7 +324,8 @@ def execute(proposal):
                 'version': 'v9', 'kind': 'training_baseline', 'job_id': response['filename'],
                 'queued_count': 1, 'compare_after_completion': False}
     for index, change in enumerate(payload['variants'], 1):
-        config, detail = _variant(payload['source'], change)
+        config, detail = _variant(payload['source'], change, config_parameters=True,
+                                  template=lambda: service._optimizer_api('v9').native.metadata())
         label = detail.get('path', 'group').split('.')[-1][:60]
         name = f'ai_{proposal.id[:12]}_{index:02d}_{label}'
         response = bt._enqueue({'name': name, 'config': config,

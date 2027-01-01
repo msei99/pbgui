@@ -345,3 +345,36 @@ def test_native_optimizer_batch_review(environment, case):
         assert result['names'] == names
         assert [api.native.load(p)['optimize']['limits'][0]['value'] for p in writes] == [.3, .35, .4, .45]
     asyncio.run(run())
+
+
+@pytest.mark.parametrize('field,value', [
+    ('backtest.balance_sample_divider', 1),
+    ('backtest.exchanges', ['binance']),
+    ('optimize.iters', 231),
+    ('optimize.scoring', ['drawdown_max_fraction_strategy_equity']),
+    ('live.account.leverage', 3),
+])
+def test_all_native_config_parameters_keep_real_review_boundary(environment, field, value):
+    """Expanded parameter coverage still cannot save without the owner's separate one-use GUI review."""
+    from backend.ai.ai_capabilities import AICapabilityError
+    caps, api, config, path, writes = environment
+
+    async def run():
+        result = await caps.dispatch(OWNER, CID, 'propose_reviewed_config_change', {
+            'kind': 'optimizer', 'version': 'v9', 'name': 'fixture',
+            'operations': [{'op': 'replace', 'path': '/' + field.replace('.', '/'), 'value': value}]})
+        item = caps.proposals[result['proposal_id']]
+        assert not writes
+        with pytest.raises(AICapabilityError, match='review'):
+            await caps.approve(OWNER, item.id, item.payload_digest, CID)
+        assert not writes
+        review = await caps.reviewed_changes.review(OWNER, item.id, CID, item.payload_digest)
+        await caps.approve(OWNER, item.id, item.payload_digest, CID, review_token=review['review_token'])
+        assert len(writes) == 1
+    asyncio.run(run())
+    saved = json.loads(path.read_text())
+    actual = saved
+    for part in field.split('.'):
+        actual = actual[part]
+    assert actual == value
+    assert saved['pbgui'] == config['pbgui']

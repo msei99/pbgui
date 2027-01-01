@@ -1291,6 +1291,7 @@ class AICapabilityService:
                 key: metadata.get(key)
                 for key in (
                     "template",
+                    "fields",
                     "strategies",
                     "strategy_specs",
                     "active_bounds",
@@ -5819,7 +5820,11 @@ class AICapabilityService:
             "changes": {"type": "array", "minItems": 1, "maxItems": 12, "items": edit}}, ["changes"])]}
         backtest_variant = copy.deepcopy(variant)
         backtest_edit = backtest_variant["anyOf"][0]
-        backtest_edit["properties"]["value"]["anyOf"].append({"type": "boolean"})
+        backtest_edit["properties"]["path"]["maxLength"] = 512
+        backtest_edit["properties"]["value"] = {"anyOf": [
+            {"type": "number"}, {"type": "boolean"}, {"type": "string"},
+            {"type": "array", "items": {}}, {"type": "object"}, {"type": "null"}]}
+        backtest_variant["anyOf"][1]["properties"]["changes"]["items"] = copy.deepcopy(backtest_edit)
         version_schema = {"type": "string", "enum": ["v7", "v8"]}
         diagnostic_fields = {
             "diagnose": {"type": "boolean", "description": "PB9 only. Read frozen settings and aggregate training evidence, including a bounded read of a running Vast job's exact results."},
@@ -5855,7 +5860,7 @@ class AICapabilityService:
             {"name": "propose_research_jev_analysis", "description": "When the user asks Jev to analyze an existing research answer, prepare an inline approval of the exact report and typed Jev questions. No PBGui actions; Jev returns data only. Use this instead of optimizer Jev tools.", "schema": self._object_schema({"research_id": {"type": "string"}, "questions": research_jev_question_schema()}, ["research_id", "questions"]), "effect": "draft"},
             {
                 "name": "propose_reviewed_config_change",
-                "description": "Only when the user explicitly asks to turn analysis into a concrete config change: propose exact replace operations for bot long/short parameters or live approved_coins/ignored_coins. This does not apply changes. PB8 Backtest/Optimizer sources can be saved only after a real user's separate GUI review; Run and PB7 Backtest sources become private validated drafts, never live saves. No queue/start/deploy/restart is possible. The chat remains analysis-only. Use this instead of ordinary mutation tools for research-derived suggestions.",
+                "description": "Only when the user explicitly asks to turn analysis into a concrete config change: propose exact replace operations. PB9 optimizer configs support all native config parameters with native validation (including backtest, optimize, bot and list values); credentials, paths, runtime metadata and schema identity stay protected. PB7/PB8 retain bot long/short parameters or live approved_coins/ignored_coins only. This does not apply changes. PB8 Backtest/Optimizer sources can be saved only after a real user's separate GUI review; Run and PB7 Backtest sources become private validated drafts, never live saves. No queue/start/deploy/restart is possible. The chat remains analysis-only. Use this instead of ordinary mutation tools for research-derived suggestions.",
                 "effect": "draft",
                 "schema": self._object_schema({
                     "kind": {"type": "string", "enum": ["run", "backtest", "optimizer"]},
@@ -6370,7 +6375,7 @@ class AICapabilityService:
             },
             {
                 "name": "prepare_pb9_backtest_drafts",
-                "description": "Prepare unsaved PB9 editor drafts from 1–12 exact standalone results with the same changes on each. Use one call for multiple exchanges. Existing numeric bot.global/long/short strategy, risk, entry_cooldown, boolean risk.unstuck.enabled and trailing_martingale.entry.ema_gate_mode only. Preserve dates and exchanges. Returns clickable private editor links in chat for 10 minutes. No save, queue, approval or Compare.",
+                "description": "Prepare unsaved PB9 editor drafts from 1–12 exact standalone results with the same changes on each. Use one call for multiple exchanges. Any native PB9 config parameter, including backtest.balance_sample_divider, bot, optimize, live, logging, monitor and inline coin overrides. Use dotted paths or JSON pointers (list indices supported); values may be numbers, booleans, strings, lists, objects or null. Read the source config and native metadata first. Missing fields must exist in the native template. Credentials, file paths, runtime metadata and schema identity are protected. Native validation is mandatory. Preserve every setting not explicitly requested. Returns clickable private editor links in chat for 10 minutes. No save, queue, approval or Compare.",
                 "schema": self._object_schema({
                     "version": {"type": "string", "enum": ["v9"]},
                     "resources": {"type": "array", "minItems": 1, "maxItems": 12, "uniqueItems": True,
@@ -6381,7 +6386,7 @@ class AICapabilityService:
             },
             {
                 "name": "propose_pb9_backtest_variants",
-                "description": "Propose independent local PB9 backtests from a listed single result. Read get_backtest_result_config first. Each variant uses {path,value} or {changes:[{path,value},...]} with up to 12 edits. Allow boolean risk.unstuck.enabled, trailing_martingale.entry.ema_gate_mode and existing numeric bot.global/long/short strategy, risk or entry_cooldown field via a full dotted path. Preserve dates, exchanges and bounds. Show out-of-bound warnings. One approval queues all variants and may autostart them. Compare with the original on completion.",
+                "description": "Propose independent local PB9 backtests from a listed single result. Read get_backtest_result_config first. Each variant uses {path,value} or {changes:[{path,value},...]} with up to 12 edits. Change any native PB9 config parameter via dotted path or JSON pointer, including backtest.balance_sample_divider, dates/exchanges, bot, optimize, live, logging, monitor and inline coin overrides. Values may be finite numbers, booleans, strings, lists, objects or null. Read native metadata for types and optional defaults. Credentials, paths, runtime metadata and schema identity are protected. Full native validation before approval; preserve all unrequested settings. Show out-of-bound warnings. One approval queues all variants and may autostart them. Compare with the original on completion.",
                 "schema": self._object_schema({
                     "version": {"type": "string", "enum": ["v9"]},
                     "resource": {"type": "string", "maxLength": 128},

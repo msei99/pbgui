@@ -26,6 +26,14 @@ Sag zum Beispiel „Erstelle für diese Bybit- und Hyperliquid-Ergebnisse Entwü
 
 Fügst du einer leeren Auswahl ein Ergebnis hinzu, markiert PBGui diese Zeile. Ab zwei Ergebnissen öffnet sich der Vergleich. Schlägt er fehl, endet die Aktion automatisch. Du kannst ohne Rewind weiterchatten.
 
+## PB9-Konfigurationsparameter ändern
+
+Frage zum Beispiel „Mach denselben Backtest mit balance_sample_divider auf 1. Lass alles andere unverändert.“ Ergebnisvarianten und private Entwürfe unterstützen native PB9-Parameter aus Backtest, Bot, Optimize, Live, Logging, Monitor und eingebetteten Coin-Overrides, einschließlich Schaltern, Texten, Listen und zulässigen null-Werten. Nur ausdrücklich angeforderte Einstellungen ändern sich. Fehlende optionale Felder müssen in der installierten nativen Vorlage existieren; andere Standardwerte werden nicht in die Quelle kopiert. Die KI kann die nativen Feldtypen über `get_optimizer_metadata`, `section: fields`, seitenweise lesen.
+
+Jeder Kandidat besteht die native Prüfung, bevor ein Entwurf oder Queue-Vorschlag entsteht. Ganzzahlparameter und null-Werte beachten zusätzlich die deklarierten nativen Typen. Zugangsdaten, Dateipfade, Schemaidentität und PBGui-Laufzeitbindungen bleiben geschützt. Das Speichern von PB9-Optimizer-Änderungen benötigt weiterhin die separate Nutzerprüfung; ein Live-Bot wird dadurch nicht ausgerollt. Automatische Strategiestudien behalten ihren freigegebenen Rahmen für Strategieänderungen.
+
+Ein anderer `balance_sample_divider` garantiert keine dichtere Ausgabe: Die getestete aktuelle PB9-Version erzeugte mit 60 und 1 identische Minutenkurven, Fills und Plots. Vor Aussagen zur Chart-Auflösung zählt die tatsächliche Ausgabe der verwendeten Version.
+
 ## Strategy Explorer
 
 Öffne **Strategy Explorer** unter **PBv7**, **PBv8** oder **PBv9**. Öffne dort **AI**, aktiviere **Include page context** und wähle ein Modell mit PBGui-Werkzeugen. Lass den Tab während der Berechnung offen.

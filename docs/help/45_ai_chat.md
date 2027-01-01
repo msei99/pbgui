@@ -26,6 +26,14 @@ Ask “Prepare Unstuck drafts for these Bybit and Hyperliquid results. Enable Un
 
 Adding a single result to an empty selection selects that row. Compare opens with two or more results. A failed comparison stops automatically. You can continue the chat without rewinding.
 
+## Change PB9 configuration parameters
+
+Ask, for example, “Rerun this backtest with balance_sample_divider set to 1. Keep everything else unchanged.” Result variants and private drafts support native PB9 parameters across backtest, bot, optimize, live, logging, monitor and inline coin overrides, including switches, text, lists and nullable values. Only explicitly requested settings change. Missing optional fields must exist in the installed native template; other defaults are not copied into the source. The AI can inspect the native field types with `get_optimizer_metadata`, `section: fields`, using pagination.
+
+Every candidate passes native validation before a draft or queue proposal is created. Whole-number and nullable parameters also retain their declared native types. Credentials, file paths, schema identity and PBGui runtime bindings remain protected. Saved PB9 optimizer edits still require the separate user review; this does not deploy a live bot. Autonomous strategy studies retain their approved strategy-only envelope.
+
+Changing `balance_sample_divider` does not guarantee denser output: the current tested PB9 version produced identical minute equity, fills and plots for 60 and 1. Check the actual runtime output before interpreting a difference in chart resolution.
+
 ## Strategy Explorer
 
 Open **Strategy Explorer** under **PBv7**, **PBv8** or **PBv9**, open **AI** in that tab and enable **Include page context**. Use a model with PBGui tools and keep the tab open while it works.
