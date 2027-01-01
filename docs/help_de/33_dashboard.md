@@ -229,6 +229,8 @@ Panic, Graceful Stop und Take Profit Only sind Passivbot-Config-/Sync-Aktionen. 
 
 Wähle den Bot im Editor und speichere das Dashboard. Das Diagramm erkennt die Strategie automatisch. In der Ansicht kannst du Coin und Zeitintervall wechseln. Die Auswahl für Long und Short erscheint, wenn beide Seiten aktiv sind.
 
+Ein lokales Kerzenarchiv ist nicht nötig. Fehlt es oder endet ein kleines Archiv, lädt der Chart ältere Kerzen im gewählten Zeitintervall direkt von der Börse, auch beim Zurückscrollen. Diese Kerzen zeigen nur Preise und deine Ausführungen. EMA-Band sowie Entry- und Close-Level benötigen Minutenkerzen. Die Zeile unter dem Chart nennt deshalb den Zeitpunkt, ab dem sie verfügbar sind.
+
 Die Bitget-Minutenhistorie wird über Seitengrenzen hinweg lückenlos geladen. Enthält die Börsenhistorie eine echte Lücke, zeigt der Chart „Update failed“ mit der Ursache an, statt fehlende Kerzen zu überbrücken.
 
 Fehlen gespeicherte Wallet-Stände, schätzt der Chart historische Guthaben anhand des aktuellen Wallet-Guthabens und bekannter realisierter Zahlungsflüsse aus Trades. Positions- und Ausführungshistorie bleiben verfügbar; fehlende Wallet-Snapshots allein führen nicht zu Unknown bei Entry/Close.

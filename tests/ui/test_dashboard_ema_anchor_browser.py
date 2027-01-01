@@ -52,7 +52,7 @@ def test_anchor_saved_widget():
                 return
             if "before" in query:
                 assert int(query["before"][0]) == points[0]["time"]
-                earlier = [dict(p, time=p["time"]-7200) for p in points]
+                earlier = [dict(time=p["time"]-7200, open=100, high=102, low=98, close=101) for p in points]
                 route.fulfill(json=dict(points=earlier, fills=[], has_more=False))
                 return
             route.fulfill(json=dict(symbol=query["symbol"][0], step=.01, base=.008, minutes=120, points=points,
@@ -138,6 +138,23 @@ def test_anchor_saved_widget():
             assert geometry["labels"] == [90, 90]
             assert geometry["paths"][:3] == [[90, 64.264], [110, 64.095], [150, 64.08]]
             assert page.locator('[aria-label="Strategy instance"]').count() == 0
+            # Exchange candles without EMA split the band and offer no band details there.
+            bands = page.evaluate("""() => {
+              let primitive, fills = 0;
+              const scale = {getVisibleLogicalRange:()=>({from:0,to:6}),
+                logicalToCoordinate:i=>50+40*i, timeToCoordinate:t=>50+40*t/60};
+              const overlay = anchorOverlay({timeScale:()=>scale}, {priceToCoordinate:y=>200-y, attachPrimitive:p=>{
+                primitive=p; p.attached({requestUpdate:()=>{}});
+              }}, {buy:'#00ff00', lower:'#0000ff'});
+              const ema = time => ({time, lower:90, upper:110});
+              overlay.update({interval_minutes:1, points:[{time:0}, ema(60), ema(120), {time:180}, {time:240},
+                ema(300), ema(360)]}, 'Neutral');
+              const context = new Proxy({fill:()=>fills++}, {get:(obj,key)=>obj[key] || (()=>{})});
+              primitive.paneViews()[0].renderer().draw({useMediaCoordinateSpace:fn=>
+                fn({context,mediaSize:{width:400,height:200}})});
+              return [fills, ...[130, 210, 290].map(x => overlay.bandAt({x, y:100})?.time ?? null)];
+            }""")
+            assert bands == [2, 120, None, 360]
             assert "PB9 · example" in page.locator(".anchor-card").inner_text()
             assert page.locator(".anchor-exposure").count() == 2
             assert "HYPE WE 0.15× / 0.5×" in page.locator(".anchor-card").inner_text()

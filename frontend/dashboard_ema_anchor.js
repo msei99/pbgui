@@ -57,18 +57,25 @@ function anchorOverlay(chart, candles, colors, onVisibleTrades) {
     ctx.save();
     ctx.lineJoin = 'round';
     // Use the same coordinates for the shaded envelope, edges and hover lookup.
+    // Exchange candles carry no EMA. Never bridge them between two replayed ranges.
+    const segments = [];
+    let open = false;
     for (let i = from; i <= to; i++) {
       for (const [minute, lower, upper] of bars[i].path) {
-        if (lower == null || upper == null) continue;
-        band.push({x:xAt(i, (minute + 1) / minutes), top:yAt(upper), bottom:yAt(lower),
-                   time:bars[i].time + minute * 60, lower, upper});
+        if (lower == null || upper == null) { open = false; continue; }
+        const sample = {x:xAt(i, (minute + 1) / minutes), top:yAt(upper), bottom:yAt(lower),
+                        time:bars[i].time + minute * 60, lower, upper, start:!open};
+        if (!open) segments.push([]);
+        open = true;
+        segments.at(-1).push(sample);
+        band.push(sample);
       }
     }
-    if (band.length) {
+    for (const part of segments) {
       ctx.beginPath();
-      ctx.moveTo(band[0].x, band[0].top);
-      for (const p of band) ctx.lineTo(p.x, p.top);
-      for (let i = band.length - 1; i >= 0; i--) ctx.lineTo(band[i].x, band[i].bottom);
+      ctx.moveTo(part[0].x, part[0].top);
+      for (const p of part) ctx.lineTo(p.x, p.top);
+      for (let i = part.length - 1; i >= 0; i--) ctx.lineTo(part[i].x, part[i].bottom);
       ctx.closePath();
       ctx.fillStyle = colors.lower + '38';
       ctx.fill();
@@ -76,8 +83,8 @@ function anchorOverlay(chart, candles, colors, onVisibleTrades) {
       ctx.lineWidth = 1;
       for (const edge of ['top', 'bottom']) {
         ctx.beginPath();
-        ctx.moveTo(band[0].x, band[0][edge]);
-        for (const p of band) ctx.lineTo(p.x, p[edge]);
+        ctx.moveTo(part[0].x, part[0][edge]);
+        for (const p of part) ctx.lineTo(p.x, p[edge]);
         ctx.stroke();
       }
     }
@@ -187,6 +194,7 @@ function anchorOverlay(chart, candles, colors, onVisibleTrades) {
       else right = mid;
     }
     const a = band[left], b = band[right];
+    if (b.start) return null;
     const fraction = (x - a.x) / (b.x - a.x);
     const edge = name => a[name] + fraction * (b[name] - a[name]);
     if (y < edge('top') - 5 || y > edge('bottom') + 5) return null;
@@ -627,7 +635,7 @@ window.buildAnchorChart = function (container, options) {
       if (!fillsByTime.has(fill.time)) fillsByTime.set(fill.time, []);
       fillsByTime.get(fill.time).push(fill);
     }
-    if (trailing) for (const bar of bars) trailByTime.set(bar.time, bar);
+    if (trailing) for (const bar of bars) if (bar.lower != null) trailByTime.set(bar.time, bar);
     overlay.update({...data, fills}, trailing ? fit.value : inventory ? mode.value : 'Neutral');
     for (const name of ['buy', 'sell']) {
       lines[name].applyOptions({lineStyle:inventory ? 2 : 0, lineWidth:inventory ? 1 : 2,
@@ -679,6 +687,12 @@ window.buildAnchorChart = function (container, options) {
     note.textContent = data.symbol + ' · ' + status + ' · ' + bars.length + ' bars · ' + data.minutes + ' calculation minutes · ' +
       new Date((data.last_minute ?? last.time)*1000).toISOString().slice(11,16) + ' UTC' +
       (data.warming ? ' · Limited warm-up history' : '');
+    // Older candles come from the exchange without the minutes that EMAs need.
+    const replayed = bars.findIndex(p => p.lower != null);
+    if (replayed > 0) {
+      const from = bars[replayed].time + (bars[replayed].path?.[0][0] || 0) * 60;
+      note.append(' · EMA and levels from ' + new Date(from*1000).toISOString().slice(0,16).replace('T',' ') + ' UTC');
+    }
     if (data.history_warning) note.append(' · ' + data.history_warning);
     note.append(' ', historyStatus, ' · ', credit);
     if (liveError) note.textContent = (data.local_only ? 'Local candles' : 'Stale') + ' · ' + liveError;

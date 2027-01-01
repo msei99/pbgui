@@ -3251,6 +3251,103 @@ def _anchor_candles(exchange, symbol, directory=None):
     return rows
 
 
+# Closed exchange candles in chart timeframes, for hosts without a 1m archive.
+_anchor_coarse = {}
+
+
+def _anchor_coarse_rows(exchange, symbol, timeframe, width, start, end):
+    """Return closed candles adjoining `end`, and whether the venue has no older ones."""
+    key = (exchange.id, symbol, timeframe)
+    with _anchor_lock:
+        rows = dict(_anchor_coarse.get(key, {}))
+    cap = {"bybit": 1000, "binance": 1000, "hyperliquid": 1000, "gateio": 1000, "okx": 300,
+           "bitget": min(1000, 90 * 86400000 // width)}.get(exchange.id, 200)
+    page, cursor, exhausted, resized = {}, end, False, False
+    for _ in range(10):
+        while cursor > start and cursor - width in rows:
+            cursor -= width
+            page[cursor] = rows[cursor]
+        if cursor <= start:
+            break
+        since = max(start, cursor - cap * width)
+        # Bitget excludes the requested start candle. Gate returns nothing for a limit of one.
+        batch = exchange.fetch_ohlcv(symbol, "futures", timeframe=timeframe,
+                                     limit=max(2, (cursor - since) // width),
+                                     since=since - width if exchange.id == "bitget" else since)
+        fresh = {int(row[0]): [float(value) for value in row[1:5]] for row in batch or []
+                 if since <= row[0] < cursor and row[0] % width == 0 and None not in row[1:5]}
+        fresh = {t: row for t, row in fresh.items() if min(row) > 0 and all(map(math.isfinite, row))}
+        rows.update(fresh)
+        if cursor - width not in fresh:
+            # Some venues cap the page from its oldest end. Retry with that size
+            # next to the cursor. Without progress this is a gap or the listing.
+            if not fresh or resized:
+                exhausted = True
+                break
+            cap, resized = len(fresh), True
+    with _anchor_lock:
+        merged = {**_anchor_coarse.pop(key, {}), **rows}
+        if len(_anchor_coarse) >= 32:
+            _anchor_coarse.pop(next(iter(_anchor_coarse)))
+        _anchor_coarse[key] = merged if len(merged) <= 5000 else page
+    return [[t, *page[t]] for t in sorted(page)], exhausted
+
+
+def _anchor_backfill(exchange, symbol, timeframe, data, before=None):
+    """Extend the 1m replay with exchange candles where local minutes end.
+
+    These bars carry prices only. EMAs and order levels need contiguous minutes.
+    """
+    from backend.dashboard.ema_anchor import TIMEFRAMES
+
+    points = data["points"]
+    if data["has_more"]:
+        return
+    minutes = TIMEFRAMES[timeframe]
+    width = minutes * 60000
+    origin = 4 * 86400000 if timeframe == "1w" else 0
+    end = points[0]["time"] * 1000 if points else before
+    supported = exchange.instance.timeframes
+    # Weeks are built from days because venues disagree on the first weekday.
+    size, source = max((size, name) for name, size in TIMEFRAMES.items()
+                       if name in supported and minutes % size == 0 and name != "1w")
+    step = size * 60000
+    # The available minutes usually begin inside the oldest candle.
+    partial = bool(points) and data["first_minute"] * 1000 > end
+    count = max(0, min(500, 365 * 1440 // minutes) - len(points))
+    data["has_more"] = True
+    repair = []
+    if partial and end + width > _time.time() * 1000:
+        # Complete a still open candle from hours, its minutes cover the rest.
+        closed = int(_time.time() * 1000) // 3600000 * 3600000
+        if minutes > 60 and closed > end:
+            repair, _ = _anchor_coarse_rows(exchange, symbol, "1h", 3600000, end, closed)
+            if not repair or repair[0][0] != end or closed < data["first_minute"] * 1000:
+                repair = []
+    elif partial:
+        count += 1
+        end += width
+    if not count:
+        rows = []
+    else:
+        rows, exhausted = _anchor_coarse_rows(exchange, symbol, source, step, end - count * width, end)
+        data["has_more"] = not exhausted
+    buckets = {}
+    for row in rows:
+        buckets.setdefault((row[0] - origin) // width * width + origin, []).append(row)
+    if buckets and rows[0][0] not in buckets:
+        buckets.pop(next(iter(buckets)))
+    bars = [dict(time=t // 1000, open=group[0][1], high=max(row[2] for row in group),
+                 low=min(row[3] for row in group), close=group[-1][4]) for t, group in buckets.items()]
+    if partial and bars and bars[-1]["time"] == points[0]["time"]:
+        repair = buckets[points[0]["time"] * 1000]
+        bars.pop()
+    if repair:
+        points[0].update(open=repair[0][1], high=max(points[0]["high"], *(row[2] for row in repair)),
+                         low=min(points[0]["low"], *(row[3] for row in repair)))
+    data["points"] = bars + points
+
+
 def _anchor_inventory(exchange, account, market, config, version, side):
     from backend.dashboard.anchor_inventory import budget, fill_events
 
@@ -3520,6 +3617,18 @@ def ema_anchor(user: str, version: int, symbol: str, side: str = "long", timefra
         result = subprocess.run([python, "-I", anchor.__file__], input=json.dumps(payload),
                                 capture_output=True, text=True, check=True, timeout=15)
         data = json.loads(result.stdout)
+        candle_warning = None
+        if not local_only:
+            try:
+                _anchor_backfill(exchange, market["symbol"], timeframe, data, before_ms)
+            except Exception as exc:
+                _log(SERVICE, "Strategy Chart exchange candles unavailable", level="WARNING",
+                     meta={"exception_type": type(exc).__name__})
+                if not data["points"]:
+                    raise HTTPException(503, "Earlier candles unavailable. Scroll to try again.") from exc
+                # Scrolling back retries the exchange.
+                data["has_more"] = True
+                candle_warning = "Earlier candles unavailable"
         if not data["points"]:
             return {"points": [], "fills": [], "has_more": False, "symbol": market["symbol"]}
         if local_only:
@@ -3527,8 +3636,11 @@ def ema_anchor(user: str, version: int, symbol: str, side: str = "long", timefra
             return {**data, "symbol": market["symbol"], "fills": [], "local_only": True, "has_more": False}
         width = anchor.TIMEFRAMES[timeframe] * 60000
         origin = data["points"][0]["time"] * 1000
-        fills = execution_markers(inventory, side, max(origin, data["first_minute"] * 1000),
-                                  (data["last_minute"] + 60) * 1000, width, origin)
+        # Pages older than the local minutes contain exchange candles only.
+        data.update(strategy=strategy, interval_minutes=anchor.TIMEFRAMES[timeframe], step=step,
+                    inventory_since=inventory["since"] if inventory else None)
+        end = (data["last_minute"] + 60) * 1000 if "last_minute" in data else before_ms
+        fills = execution_markers(inventory, side, origin, end, width, origin)
         targets = data.pop("targets", {})
         for fill in fills:
             prices = targets.get(str(fill["timestamp"] // 60000))
@@ -3541,6 +3653,8 @@ def ema_anchor(user: str, version: int, symbol: str, side: str = "long", timefra
             data["history_warning"] = "Trade history unavailable"
         elif inventory.get("history_warning"):
             data["history_warning"] = inventory["history_warning"]
+        if candle_warning:
+            data["history_warning"] = " · ".join(filter(None, [candle_warning, data.get("history_warning")]))
         projection = data.pop("projection", None)
         if strategy != "ema_anchor" and inventory and not before_ms:
             from backend.dashboard.anchor_inventory import cycle_summary

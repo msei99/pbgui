@@ -645,3 +645,144 @@ def test_balance_history_follows_cached_and_older_fills(monkeypatch):
         assert history["since"] == start
         assert anchor.minute_state(np.array([start,now-60000]), "long",history)[0].tolist() == [500,1000]
     db.close()
+
+
+def coarse_exchange(monkeypatch, now, venue="bybit", listing=0, page=1000, missing=()):
+    """A venue that serves deterministic candles and records each request."""
+    minutes = dict(anchor.TIMEFRAMES)
+    if venue == "hyperliquid":
+        minutes.pop("6h")
+    calls = []
+
+    def fetch(symbol, market, timeframe, since, limit):
+        width = minutes[timeframe] * 60000
+        calls.append((timeframe, since, limit))
+        first = max(since + (width if venue == "bitget" else 0), -(-listing // width) * width)
+        stamps = [t for t in range(first, now + 1, width) if t not in missing][:min(limit, page)]
+        return [[t, t / 1e6 + 10, t / 1e6 + 12, t / 1e6 + 9, t / 1e6 + 11, 1] for t in stamps]
+
+    monkeypatch.setattr(dashboard, "_anchor_coarse", {})
+    monkeypatch.setattr(dashboard, "_time", SimpleNamespace(time=lambda: now / 1000))
+    return SimpleNamespace(id=venue, fetch_ohlcv=fetch, instance=SimpleNamespace(timeframes=minutes)), calls
+
+
+def replayed(timeframe, now, available=5000):
+    """The worker result for a host whose 1m candles start `available` minutes ago."""
+    width = anchor.TIMEFRAMES[timeframe] * 60
+    origin = 4 * 86400 if timeframe == "1w" else 0
+    first = now // 1000 - available * 60
+    start = (first - origin) // width * width + origin
+    return dict(has_more=False, first_minute=first, points=[
+        dict(time=t, open=t / 1000 + 10.5, high=t / 1000 + 10.5, low=t / 1000 + 10.5, close=5., lower=1, upper=2)
+        for t in range(start, now // 1000, width)])
+
+
+NOW = 1798818480000  # Friday 2027-01-01 15:48 UTC
+
+
+@pytest.mark.parametrize("venue, page", [("bybit", 1000), ("bitget", 90), ("hyperliquid", 1000), ("kucoin", 150)])
+@pytest.mark.parametrize("timeframe, count", [
+    ("5m", 1001), ("1h", 500), ("6h", 500), ("12h", 500), ("1d", 365), ("1w", 52)])
+def test_exchange_candles_replace_missing_archive(monkeypatch, venue, page, timeframe, count):
+    exchange, calls = coarse_exchange(monkeypatch, NOW, venue, page=page)
+    data = replayed(timeframe, NOW)
+    replay = len(data["points"])
+    dashboard._anchor_backfill(exchange, "SOL", timeframe, data)
+    times = [p["time"] for p in data["points"]]
+    width = anchor.TIMEFRAMES[timeframe] * 60
+    assert len(times) == max(count, replay)
+    assert {b - a for a, b in zip(times, times[1:])} == {width}
+    assert data["has_more"] is True
+    assert sum("lower" in p for p in data["points"]) == replay
+    # The oldest replayed candle gets its true open, and keeps the 1m close.
+    cut = data["points"][-replay]
+    if data["first_minute"] > cut["time"]:
+        assert cut["open"] == cut["time"] / 1000 + 10
+        assert cut["low"] == cut["time"] / 1000 + 9
+        assert cut["close"] == 5
+    if timeframe == "1w":
+        assert all((t // 86400 + 3) % 7 == 0 for t in times)
+        assert {tf for tf, *_ in calls} == {"1d", "1h"}
+    assert len(calls) <= 10
+    calls.clear()
+    dashboard._anchor_backfill(exchange, "SOL", timeframe, replayed(timeframe, NOW))
+    assert calls == []
+
+
+def test_exchange_candles_scroll_to_listing(monkeypatch):
+    width = 43200000
+    listing = NOW // width * width - 700 * width
+    exchange, calls = coarse_exchange(monkeypatch, NOW, listing=listing)
+    data = replayed("12h", NOW)
+    dashboard._anchor_backfill(exchange, "SOL", "12h", data)
+    times = [p["time"] for p in data["points"]]
+    older = dict(points=[], has_more=False)
+    dashboard._anchor_backfill(exchange, "SOL", "12h", older, times[0] * 1000)
+    times = [p["time"] for p in older["points"]] + times
+    assert times == list(range(listing // 1000, NOW // 1000, 43200))
+    assert older["has_more"] is False
+    empty = dict(points=[], has_more=False)
+    dashboard._anchor_backfill(exchange, "SOL", "12h", empty, listing)
+    assert empty == dict(points=[], has_more=False)
+
+
+def test_exchange_candles_stop_at_gap(monkeypatch):
+    gap = NOW // 3600000 * 3600000 - 200 * 3600000
+    exchange, calls = coarse_exchange(monkeypatch, NOW, missing={gap})
+    data = replayed("1h", NOW)
+    dashboard._anchor_backfill(exchange, "SOL", "1h", data)
+    assert data["points"][0]["time"] == gap // 1000 + 3600
+    assert data["has_more"] is False
+    assert len(calls) <= 3
+
+
+def test_local_archive_needs_no_exchange_candles(monkeypatch):
+    exchange, calls = coarse_exchange(monkeypatch, NOW)
+    data = {**replayed("12h", NOW), "has_more": True}
+    points = list(data["points"])
+    dashboard._anchor_backfill(exchange, "SOL", "12h", data)
+    assert data["points"] == points and not calls
+
+
+@pytest.mark.parametrize("before", [None, 1767225600])
+@pytest.mark.parametrize("offline", [False, True])
+def test_chart_without_archive(tmp_path, monkeypatch, before, offline):
+    import subprocess
+    exchange, _ = coarse_exchange(monkeypatch, NOW)
+    exchange.instance.load_markets = lambda: None
+    exchange.instance.market = lambda name: dict(symbol="SOL/USDT:USDT", base="SOL", swap=True, precision={"price": .01})
+    if offline:
+        def fail(*args, **kwargs):
+            raise ConnectionError
+        exchange.fetch_ohlcv = fail
+    python = tmp_path / "python"
+    python.touch()
+    data = replayed("12h", NOW)
+    result = dict(points=[], has_more=False) if before else dict(
+        data, strategy="ema_anchor", targets={}, last_minute=NOW // 1000 - 60)
+    fill = NOW - 30 * 86400000 if not before else before * 1000 - 86400000
+    inventory = dict(size=1., events=[(fill, 1., 0., 100.)], since=0)
+    monkeypatch.setattr(dashboard, "_anchor_instance", lambda *a: (SimpleNamespace(exchange="bybit"), {}))
+    monkeypatch.setattr(dashboard, "_get_exchange", lambda account: exchange)
+    monkeypatch.setattr(dashboard, "_anchor_candles", lambda *a: [])
+    monkeypatch.setattr(dashboard, "_anchor_page_inventory", lambda *a: inventory)
+    monkeypatch.setattr("backend.core.pbgui_purefunc.load_ini", lambda *a: str(python))
+    monkeypatch.setattr(anchor, "strategy_kind", lambda *a: "ema_anchor")
+    monkeypatch.setattr(anchor, "parameters", lambda *a: {})
+    monkeypatch.setattr("backend.dashboard.anchor_inventory.anchor_preview", lambda *a: {})
+    monkeypatch.setattr(subprocess, "run", lambda *a, **kw: SimpleNamespace(stdout=json.dumps(result)))
+    args = dict(user="fixture", version=8, symbol="SOL", timeframe="12h", before=before, session=object())
+    if offline and before:
+        with pytest.raises(HTTPException, match="Earlier candles unavailable"):
+            dashboard.ema_anchor(**args)
+        return
+    chart = dashboard.ema_anchor(**args)
+    assert chart["strategy"] == "ema_anchor" and chart["has_more"] is True
+    if offline:
+        assert len(chart["points"]) == len(data["points"])
+        assert chart["history_warning"] == "Earlier candles unavailable"
+    else:
+        assert len(chart["points"]) == 500
+        assert [f["timestamp"] for f in chart["fills"]] == [fill]
+        assert chart["fills"][0]["time"] in {p["time"] for p in chart["points"]}
+        assert "history_warning" not in chart

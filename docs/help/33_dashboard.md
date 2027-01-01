@@ -229,6 +229,8 @@ Panic, Graceful Stop and Take Profit Only are Passivbot config/sync actions. The
 
 Choose the bot in edit mode and save the dashboard. The chart detects the strategy. In the live view, select a coin and timeframe. The side selector appears when both long and short are enabled.
 
+A local candle archive is optional. Without one, or where a small one ends, the chart loads earlier candles in the selected timeframe directly from the exchange, also when you scroll back. These candles show prices and your fills only. EMA band, entry and close levels need one-minute candles, so the line below the chart states from when they are available.
+
 Bitget one-minute history is loaded continuously across pages. If the exchange history contains a real gap, the chart shows “Update failed” with the reason instead of drawing across missing candles.
 
 If stored wallet snapshots are unavailable, the chart uses the current wallet balance and known realized trade cash flows to estimate historical balances. Position and execution history remain available; missing wallet snapshots alone do not cause Entry/Close to show Unknown.
