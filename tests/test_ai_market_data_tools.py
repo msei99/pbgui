@@ -16,7 +16,8 @@ from backend.ai import ai_market_data_tools as tools, ai_job_followups
 OWNER, CHAT = 'a' * 32, 'b' * 32
 
 
-def test_result_readiness_checks_target_btc_and_warmup_without_mutation(tmp_path, monkeypatch):
+@pytest.mark.parametrize('exchange', ['binance', 'binanceusdm', 'binance-usdm'])
+def test_result_readiness_checks_target_btc_and_warmup_without_mutation(tmp_path, monkeypatch, exchange):
     """Dispatch the native report, then recheck after download; preserve HYPE-only trading."""
     from api import pb9_ohlcv_tools
     from backend.ai import ai_pb9_backtests
@@ -38,7 +39,7 @@ def test_result_readiness_checks_target_btc_and_warmup_without_mutation(tmp_path
                     coins=[dict(coin='BTC', purpose='BTC reference', status='ready' if available[0] else 'missing_local')])
 
     monkeypatch.setattr(pb9_ohlcv_tools, 'preflight', preflight)
-    args = dict(resource='pbgui://backtest/v9/' + 'f' * 32, exchanges=['binance'])
+    args = dict(resource='pbgui://backtest/v9/' + 'f' * 32, exchanges=[exchange])
 
     async def scenario():
         """Verify the public tool routes both reads to the current native report."""
@@ -52,7 +53,9 @@ def test_result_readiness_checks_target_btc_and_warmup_without_mutation(tmp_path
         assert seen[-1]['backtest']['exchanges'] == ['binance']
         assert seen[-1]['bot'] == before['bot']
         assert source == before and not service.proposals
-        for changes in (dict(exchanges=['spot']), dict(start_date='2026-01-01'),
+        assert args['exchanges'] == [exchange]
+        for changes in (dict(exchanges=['spot']), dict(exchanges=['binancecoinm']),
+                        dict(exchanges=['binance', 'binanceusdm']), dict(start_date='2026-01-01'),
                         dict(start_date='2026-02-01', end_date='2026-01-01')):
             with pytest.raises(AICapabilityError):
                 await service.dispatch(OWNER, CHAT, 'get_pb9_backtest_readiness', {**args, **changes})
@@ -64,6 +67,15 @@ def test_queue_continuation_exposes_only_usable_native_job_ids():
     job = str(uuid4())
     assert tools.continuation_jobs(dict(queued=[dict(filename=job, path='/private/job', config_snapshot={}),
                                                dict(filename='../other'), dict(filename=job.upper())])) == [dict(filename=job)]
+
+
+def test_readiness_alias_does_not_enable_an_unsupported_native_venue(tmp_path, monkeypatch):
+    """Normalization cannot bypass the installed native runtime's supported exchange list."""
+    service = AICapabilityService(tmp_path / 'review')
+    monkeypatch.setattr(service, '_optimizer_api', lambda _: SimpleNamespace(
+        native=SimpleNamespace(exchanges=lambda: {'backtest': ['bybit']})))
+    with pytest.raises(HTTPException, match='native PB9 backtest exchanges'):
+        tools.backtest_readiness(service, dict(resource='pbgui://backtest/v9/'+'f'*32, exchanges=['binanceusdm']))
 
 
 @pytest.fixture
@@ -137,6 +149,39 @@ def test_download_review_replay_coverage_and_owner(downloads):
     asyncio.run(scenario())
 
 
+def test_download_id_recovery_is_read_only_durable_and_scoped(downloads):
+    """Recover server-owned IDs after a transcription error without fuzzy matching."""
+    service, queue = downloads
+
+    async def scenario():
+        args = dict(exchange='binance', coins=['HYPE'], start_date='2024-01-01', end_date='2026-06-30')
+        try:
+            approved = await service.dispatch(OWNER, CHAT, 'propose_market_data_download', args)
+            proposal = service.proposals[approved['proposal_id']]
+            receipt = await service.approve(OWNER, proposal.id, proposal.payload_digest, CHAT)
+            await service.dispatch(OWNER, CHAT, 'propose_market_data_download', args)
+            with pytest.raises(AICapabilityError, match='get_market_data_download.*recover'):
+                await service.dispatch(OWNER, CHAT, 'get_market_data_download', dict(proposal_id=proposal.id[:-1]))
+            found = await service.dispatch(OWNER, CHAT, 'get_market_data_download', {})
+            assert found['truncated'] is False
+            assert len(found['downloads']) == 1
+            assert found['downloads'][0]['proposal_id'] == proposal.id
+            assert found['downloads'][0]['job_id'] == receipt['job_id']
+            for owner, chat in [(OWNER, 'd' * 32), ('e' * 32, CHAT)]:
+                hidden = await service.dispatch(owner, chat, 'get_market_data_download', {})
+                assert hidden['downloads'] == []
+            restored = AICapabilityService(service.root)
+            restored._get_candle_inventory = service._get_candle_inventory
+            try:
+                assert await restored.dispatch(OWNER, CHAT, 'get_market_data_download', {}) == found
+            finally:
+                await restored.shutdown()
+            assert len(queue.list_jobs(states=['pending'], limit=10)) == 1
+        finally:
+            await service.shutdown()
+    asyncio.run(scenario())
+
+
 def test_download_failure_and_changed_receipt(downloads):
     """Worker failure is not a date limit; mutation of the underlying job is rejected."""
     service, queue = downloads
@@ -193,8 +238,9 @@ def native_job(tmp_path, monkeypatch):
     row = dict(filename=job, operation_id='ai_queue', config_snapshot={'backtest': {'starting_balance': 10000}},
                commit='c' * 40, schema='v9')
     state = dict(status='queued', launches=0)
-    monkeypatch.setattr(bt, '_job_path', lambda value: tmp_path / value)
-    monkeypatch.setattr(bt, '_read', lambda path: copy.deepcopy(row))
+    monkeypatch.setattr(bt, '_job_path', lambda value, suffix='.json': tmp_path / (value + suffix))
+    native_read = bt._read
+    monkeypatch.setattr(bt, '_read', lambda path: native_read(path) if path.name.endswith('.start.json') else copy.deepcopy(row))
     monkeypatch.setattr(bt, '_job_lock', lambda value: nullcontext())
     monkeypatch.setattr(bt, '_job_status', lambda value: (state['status'], None))
     monkeypatch.setattr(bt, '_queue_settings', lambda: {'autostart': False})
@@ -248,8 +294,9 @@ def test_second_approved_job_is_recovered_after_first_start_and_restart(tmp_path
     service = AICapabilityService(tmp_path / 'review')
     jobs = [str(uuid4()), str(uuid4())]
     states, launched = {job:'queued' for job in jobs}, []
-    monkeypatch.setattr(bt, '_job_path', lambda job: tmp_path / job)
-    monkeypatch.setattr(bt, '_read', lambda path: dict(filename=path.name,
+    monkeypatch.setattr(bt, '_job_path', lambda job, suffix='.json': tmp_path / (job + suffix))
+    native_read = bt._read
+    monkeypatch.setattr(bt, '_read', lambda path: native_read(path) if path.name.endswith('.start.json') else dict(filename=path.stem,
         config_snapshot={'backtest':{}}, operation_id='original_queue', commit='c'*40, schema='v9'))
     monkeypatch.setattr(bt, '_job_status', lambda job: (states[job], None))
     monkeypatch.setattr(bt, '_job_lock', lambda job: nullcontext())
@@ -311,7 +358,7 @@ def test_launch_revalidates_snapshot_and_respects_cpu(native_job, monkeypatch):
     from api import backtest_v9 as bt
     service, job, row, state = native_job
     plan = dict(job_id=job, digest=tools._job_identity(service, job))
-    proposal = SimpleNamespace(id='c' * 32, config=plan)
+    proposal = SimpleNamespace(id='c' * 32, owner=OWNER, conversation_id=CHAT, config=plan)
     row['config_snapshot']['backtest']['starting_balance'] = 1
     with pytest.raises(HTTPException, match='changed'):
         tools.execute_start(service, proposal, {})
@@ -324,12 +371,9 @@ def test_launch_revalidates_snapshot_and_respects_cpu(native_job, monkeypatch):
 
     monkeypatch.setattr(bt, '_start', busy)
     journal = {}
-    with pytest.raises(bt._QueueCapacityUnavailable):
-        tools.execute_start(service, proposal, journal)
-    assert journal['start_requested'] is False and not state['launches']
-    journal['start_requested'] = True
-    with pytest.raises(HTTPException, match='uncertain'):
-        tools.execute_start(service, proposal, journal)
+    assert tools.execute_start(service, proposal, journal)['execution_status'] == 'waiting_capacity'
+    assert not state['launches']
+    assert tools.execute_start(service, proposal, journal)['execution_status'] == 'waiting_capacity'
 
 
 def test_tools_advertised_with_effects(downloads):

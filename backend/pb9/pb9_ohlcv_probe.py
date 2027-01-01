@@ -65,12 +65,12 @@ async def check_source_window(manager, coin, start_ts, end_ts, *, offline_error,
             'note':'PB9 rejects the beginning of this source range. File presence alone does not establish native source eligibility; see the PB9 Guide.'}
 
 
-def _source_btc_bounds(root, exchange, symbol, modules):
+def _source_coin_bounds(root, exchange, coin, symbol, modules):
     """Read two boundary days using native alias/format precedence, never full history."""
     root = Path(root).resolve()
     exchange_root = root / modules['to_standard_exchange_name'](exchange) / '1m'
     files = {}
-    for name in modules['source_directory_candidates']('BTC', symbol):
+    for name in modules['source_directory_candidates'](coin, symbol):
         directory = (exchange_root / name).resolve()
         if not directory.is_relative_to(root) or not directory.is_dir():
             continue
@@ -102,6 +102,11 @@ def _source_btc_bounds(root, exchange, symbol, modules):
         stamps = frame['timestamp']
         edges.append((int(stamps.min()), int(stamps.max())))
     return edges[0][0], edges[-1][1]
+
+
+def _source_btc_bounds(root, exchange, symbol, modules):
+    """Retain the native BTC reference boundary contract."""
+    return _source_coin_bounds(root, exchange, 'BTC', symbol, modules)
 
 
 def _btc_reference_datasets(config, exchanges, modules):
@@ -254,6 +259,7 @@ def _native_modules(repo: Path) -> dict:
         return NativeOhlcvCatalog(path, read_only=True)
     modules = locals()
     modules['source_window_check'] = source_window_check
+    modules['source_coverage_bounds'] = partial(_source_coin_bounds, modules=modules)
     modules['start_date_reference_check'] = partial(constrain_btc_start_dates, modules=modules, repo=repo)
     return modules
 

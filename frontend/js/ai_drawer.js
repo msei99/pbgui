@@ -2152,6 +2152,30 @@
       });
       return diff;
     }
+    if (preview.version === 'v9' && Array.isArray(preview.variants) && preview.variants.length) {
+      if (Array.isArray(preview.changes) && preview.changes.length) {
+        diff.appendChild(buildProposalDiff({changes: preview.changes}));
+      }
+      preview.variants.forEach(function (variant, index) {
+        variant = variant || {};
+        var group = el('section', 'pai-change-group');
+        group.appendChild(el('h4', '', 'Variant ' + (index + 1)));
+        var settings = variant.backtest || {};
+        var scope = [];
+        if (Array.isArray(settings.exchanges)) scope.push(settings.exchanges.join(', '));
+        if (settings.start_date || settings.end_date) {
+          scope.push((settings.start_date || 'Source start') + ' → ' + (settings.end_date || 'Source end'));
+        }
+        if (settings.starting_balance != null) scope.push('Starting balance: ' + diffValue(settings.starting_balance));
+        if (scope.length) group.appendChild(el('div', 'pai-proposal-detail', scope.join(' · ')));
+        var changes = Array.isArray(variant.changes) ? variant.changes :
+          (typeof variant.path === 'string' ? [variant] : []);
+        group.appendChild(buildProposalDiff({changes: changes}));
+        if (variant.warning) group.appendChild(el('div', 'pai-proposal-detail', variant.warning));
+        diff.appendChild(group);
+      });
+      return diff;
+    }
     var groups = new Map();
     (preview.changes || []).forEach(function (change) {
       var rendered = buildChangeCard(change);

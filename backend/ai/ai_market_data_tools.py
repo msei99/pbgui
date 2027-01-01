@@ -1,5 +1,6 @@
 """Reviewed public candle downloads and exact owner-bound PB9 queue starts."""
 
+import copy
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 import re
@@ -24,15 +25,104 @@ def continuation_jobs(result):
     return rows
 
 
+
+def backtest_queue_receipt(result):
+    """Distinguish approved queue creation from a real, separately approved start."""
+    if (result.get('action') != 'queue_backtests' or result.get('version') != 'v9'
+            or result.get('kind') in {'training_baseline', 'strategy_study'}):
+        return result
+    from api import backtest_v9 as bt
+    from backend.core.logging_helpers import human_log as log
+    try:
+        autostart = bool(bt._queue_settings()['autostart'])
+    except Exception as exc:
+        log(SERVICE, 'Backtest queue execution policy unavailable', level='WARNING',
+            meta={'error_type': type(exc).__name__})
+        autostart = None
+    jobs = continuation_jobs(result)
+    need_start, states = [], []
+    for item in jobs:
+        job = item['filename']
+        try:
+            state = bt._job_status(job)[0]
+            intent = bt._job_path(job, '.start.json')
+            approved = intent.exists() and bt._read(intent).get('state') in {'pending', 'launched'}
+        except Exception as exc:
+            log(SERVICE, 'Backtest queue execution state unavailable', level='WARNING',
+                meta={'error_type': type(exc).__name__})
+            state, approved = 'unknown', False
+        states.append(dict(job_id=job, status=state, approved_start=approved))
+        if not autostart and state in {'queued', 'unknown'} and not approved:
+            need_start.append(job)
+    requires_start = bool(need_start)
+    status = ('queued_not_started' if requires_start else
+              'execution_state_unknown' if not states or any(row['status'] == 'unknown' for row in states) else
+              'queued_for_automatic_start' if autostart and any(row['status'] == 'queued' for row in states)
+              else 'start_authorized_or_settled')
+    instruction = (
+        'Queueing did NOT start these jobs. If the user requested execution, call '
+        'propose_start_pb9_backtest for each start_required_job_id now, using its exact job_id. '
+        'If a state is unknown, recover it with get_pb9_backtest_job first. '
+        'A queue-only request must remain queued. Do not change Autostart, create duplicate jobs, '
+        'or say completion monitoring can finish a job that has no authorized start.'
+        if requires_start else
+        'Use the actual job statuses. An automatic or approved start is pending, running or settled; '
+        'do not submit duplicate start proposals. If state is unknown, call get_pb9_backtest_job first. '
+        'Only registered completion monitoring can resume the chat after jobs settle.'
+    )
+    return dict(result, autostart=autostart, execution_status=status, start_required=requires_start,
+                start_required_job_ids=need_start, job_states=states, next_step=instruction)
+
+
+def _readiness_with_source_dates(config, cancel):
+    """Publish a local boundary-derived date only after a separate native preflight."""
+    from api import pb9_ohlcv_tools
+    report = pb9_ohlcv_tools.preflight(config, cancel)
+    coverage = report.get('configured_source_coverage') or {}
+    pairs = coverage.get('pairs') or []
+    if not coverage:
+        return report
+    candidate = dict(start_date=None, native_checked=False, status='source_bounds_unknown')
+    report = dict(report, earliest_ready_start_date=None, start_date_candidate=candidate)
+    warmup = report.get('request', {}).get('warmup_minutes')
+    if (coverage.get('truncated') or not pairs or len(pairs) > 200
+            or coverage.get('pair_count') != len(pairs) or type(warmup) is not int or warmup < 0
+            or any(type(row.get('first_timestamp_ms')) is not int or row['first_timestamp_ms'] <= 0
+                   or type(row.get('last_timestamp_ms')) is not int
+                   or row['last_timestamp_ms'] < row['first_timestamp_ms'] for row in pairs)):
+        return report
+    required = max(row['first_timestamp_ms'] for row in pairs) + warmup * 60_000
+    day = 86_400_000
+    try:
+        first = datetime.fromtimestamp(((required + day - 1) // day * day) / 1000, timezone.utc).date()
+        end = date.fromisoformat(str(report.get('request', {}).get('end_date')
+                                     or config['backtest']['end_date'])[:10])
+    except (ValueError, OverflowError, OSError, KeyError):
+        return report
+    candidate.update(start_date=first.isoformat(), status='after_requested_end' if first > end else 'unchecked')
+    if first > end:
+        return report
+    selected = copy.deepcopy(config)
+    selected['backtest']['start_date'] = first.isoformat()
+    checked = report if first.isoformat() == config['backtest'].get('start_date') else pb9_ohlcv_tools.preflight(selected, cancel)
+    ready = (checked.get('summary', {}).get('overall_status') in {'ready', 'legacy'}
+             and checked.get('start_date_validation', {}).get('valid') is not False)
+    candidate.update(native_checked=True, status='ready' if ready else 'blocked',
+                     note='One separate native check; source boundaries alone never prove gaps or eligibility.')
+    if ready:
+        report['earliest_ready_start_date'] = first.isoformat()
+    return report
+
+
 def backtest_readiness(service, args):
     """Inspect the native result-derived plan, including warmup and reference markets."""
     from threading import Event
-    from backend.ai.ai_pb9_backtests import _source
+    from backend.ai.ai_pb9_backtests import _source, canonical_backtest_exchanges
     from api import pb9_ohlcv_tools
     if (set(args) - {'resource', 'exchanges', 'start_date', 'end_date'}
             or ('start_date' in args) != ('end_date' in args)):
         raise HTTPException(422, 'Specify a result, exchanges and optionally both dates')
-    exchanges = args.get('exchanges')
+    exchanges = canonical_backtest_exchanges(args.get('exchanges'))
     allowed = service._optimizer_api('v9').native.exchanges()['backtest']
     if (not isinstance(exchanges, list) or not 1 <= len(exchanges) <= 5
             or any(not isinstance(ex, str) or ex not in allowed for ex in exchanges)
@@ -46,7 +136,23 @@ def backtest_readiness(service, args):
         if start > end:
             raise HTTPException(422, 'Use ordered backtest dates')
         settings.update(start_date=start.isoformat(), end_date=end.isoformat())
-    report = service._strip_paths(pb9_ohlcv_tools.preflight(config, Event()))
+    if len(exchanges) == 1:
+        report = _readiness_with_source_dates(config, Event())
+    else:
+        # Independent reruns require each venue, unlike native combined best-per-coin runs.
+        reports = {}
+        for exchange in exchanges:
+            candidate = copy.deepcopy(config)
+            candidate['backtest']['exchanges'] = [exchange]
+            reports[exchange] = _readiness_with_source_dates(candidate, Event())
+        ready = all(row.get('summary', {}).get('overall_status') in {'ready', 'legacy'}
+                    and row.get('start_date_validation', {}).get('valid') is not False
+                    for row in reports.values())
+        report = dict(aggregation_mode='required_exchanges', per_exchange=reports,
+                      summary=dict(overall_status='ready' if ready else 'blocked',
+                                   headline=('Every requested exchange can satisfy the request' if ready else
+                                             'At least one requested exchange is not ready')))
+    report = service._strip_paths(report)
 
     def safe(value):
         """Redact embedded paths as well as dedicated path fields."""
@@ -59,7 +165,12 @@ def backtest_readiness(service, args):
 
     return dict(resource=resource, exchanges=exchanges, report=safe(report),
                 guidance='Check every market_data exchange/coin including BTC reference and warmup dates. '
-                'Download missing public candles through reviewed proposals, then repeat this check. '
+                'A configured source can exist but begin after the requested warmup. Read its exact source bounds and '
+                'earliest_ready_start_date when present; that date was separately checked by native preflight. '
+                'Ask before changing the requested trading period, then use the exact agreed date rather than guessing. '
+                'Local bounds alone do not prove remote inception. If full remote history was already downloaded, '
+                'do not repeat the same earlier download merely because its warmup precedes available history. '
+                'Download genuinely missing public candles through reviewed proposals, then repeat this check. '
                 'BTC reference is not a trading coin; preserve the strategy/universe. Do not assume another '
                 'exchange’s BTC store covers this venue. Ask before shortening the trading period. '
                 'This check does not download data, queue jobs or change the source configuration.')
@@ -166,8 +277,24 @@ def execute_download(proposal):
 
 async def owned_download(service, owner, conversation, args):
     """Read only this conversation's approved job and actual local candle coverage."""
+    if not args:
+        async with service.state_lock:
+            service._load_proposals_for_owner(owner)
+            proposals = sorted((p for p in service.proposals.values()
+                if p.owner == owner and p.conversation_id == conversation
+                and p.action == 'download_market_data' and p.status == 'executed'
+                and p.result), key=lambda p: (p.created_at, p.id), reverse=True)
+        downloads = []
+        for proposal in proposals[:20]:
+            status = await service._to_thread_uncancellable(download_status, service, proposal)
+            downloads.append(dict(status, proposal_id=proposal.id))
+        return dict(downloads=downloads, truncated=len(proposals) > 20,
+                    guidance='Use the exact proposal_id returned here; never guess identifiers. '
+                    'These are approved downloads from this conversation only.')
     if set(args) != {'proposal_id'}:
-        raise HTTPException(422, 'Specify the download proposal_id')
+        raise HTTPException(422, 'Specify proposal_id or call get_market_data_download with {} to recover approved downloads')
+    if not isinstance(args['proposal_id'], str) or not re.fullmatch(r'[a-f0-9]{32}', args['proposal_id']):
+        raise HTTPException(422, 'Invalid proposal_id. Call get_market_data_download with {} to recover exact approved download IDs; do not guess.')
     proposal = await service._owned_proposal(owner, args['proposal_id'])
     if (proposal.conversation_id != conversation or proposal.action != 'download_market_data'
             or proposal.status != 'executed' or not proposal.result):
@@ -262,7 +389,7 @@ def _job_identity(service, job):
     row = bt._read(bt._job_path(job))
     if row.get('filename') != job or row.get('loop_id'):
         raise HTTPException(409, 'Only an independent PB9 backtest may start')
-    return service._digest({k: row.get(k) for k in ('filename', 'operation_id', 'config_snapshot', 'commit', 'schema')})
+    return bt._start_identity(row)
 
 
 async def propose_start(service, owner, conversation, args):
@@ -275,9 +402,21 @@ async def propose_start(service, owner, conversation, args):
         raise HTTPException(409, 'Only a queued PB9 job may start')
     plan = dict(job_id=job, digest=digest)
     preview = dict(action='start_backtest_queue', version='v9', name=job, job_count=1, changed_count=1,
-                   effect='Start this exact local PB9 backtest; shared CPU slot limits still apply.',
+                   effect='Start this exact local PB9 backtest, waiting for capacity if necessary; shared CPU limits apply.',
                    changes=[dict(path='backtest.start', kind='added', after=dict(job_id=job))])
     return await service._create_custom_proposal(owner, conversation, preview['action'], job, plan, preview)
+
+
+def _completed_job_results(service, job):
+    """Resolve only this exact native job's results, independent of the original config name."""
+    from api import backtest_v9 as bt
+    row = bt._read(bt._job_path(job))
+    root = bt._root('results')
+    search = bt._safe(root, bt._name(row['name']), job)
+    paths, _ = bt._result_page_paths(root, search, None, None)
+    rows = bt._summaries([Path(path) for path in paths[:20]])
+    return dict(backtests=[service._resource_projection('backtest', 'v9', item) for item in rows],
+                truncated=len(paths) > 20)
 
 
 async def owned_backtest_status(service, owner, conversation, args):
@@ -306,9 +445,14 @@ async def owned_backtest_status(service, owner, conversation, args):
         """Read validated native state without exposing snapshots or host paths."""
         _job_identity(service, job)
         state = bt._job_status(job)[0]
-        return dict(job_id=job, status=state, autostart=bool(bt._queue_settings()['autostart']),
+        results = _completed_job_results(service, job) if state == 'complete' else {}
+        intent = bt._job_path(job, '.start.json')
+        start_status = bt._read(intent).get('state') if intent.exists() else None
+        return dict(job_id=job, status=state, start_status=start_status, **results, autostart=bool(bt._queue_settings()['autostart']),
                     note='Queueing is not starting. If queued with Autostart off, propose_start_pb9_backtest '
-                         'can start this exact job after approval. Native shared CPU limits apply.')
+                         'can start this exact job after approval. A pending start_status is already authorized and waits '
+                         'for native shared CPU capacity; do not propose a duplicate start. '
+                         'Completed backtests above belong to this job; do not search by the original config name.')
 
     return await service._to_thread_uncancellable(read)
 
@@ -317,25 +461,14 @@ def execute_start(service, proposal, journal):
     """Revalidate immediately before launch, adopting an already-started exact job on replay."""
     from api import backtest_v9 as bt
     job = proposal.config['job_id']
-    with bt._job_lock(job):
-        if _job_identity(service, job) != proposal.config['digest']:
-            raise HTTPException(409, 'PB9 job changed after review')
-        state = bt._job_status(job)[0]
-        if state == 'queued':
-            if journal.get('start_requested'):
-                raise HTTPException(409, 'Previous start outcome is uncertain; inspect Queue before a new proposal')
-            journal['start_requested'] = True
-            service._write_private_json(service.journal_root / f'{proposal.id}.json', journal)
-            try:
-                bt._start(job, bt.PB9CancelSignal())
-            except bt._QueueCapacityUnavailable:
-                # Native admission proves that no process could start.
-                journal['start_requested'] = False
-                service._write_private_json(service.journal_root / f'{proposal.id}.json', journal)
-                raise
-        elif state not in {'running', 'complete'}:
-            raise HTTPException(409, 'PB9 job is no longer queued or running')
-    return dict(proposal_id=proposal.id, action='start_backtest_queue', status='executed', version='v9', job_id=job)
+    if journal.get('start_requested') and not bt._job_path(job, '.start.json').exists():
+        if bt._job_status(job)[0] == 'queued':
+            raise HTTPException(409, 'Previous start outcome is uncertain; inspect Queue')
+    authority = dict(owner=proposal.owner, conversation_id=proposal.conversation_id,
+                     proposal_id=proposal.id, digest=proposal.config['digest'])
+    state = bt._request_approved_start(job, authority, bt.PB9CancelSignal())
+    return dict(proposal_id=proposal.id, action='start_backtest_queue', status='executed',
+                execution_status=state, version='v9', job_id=job)
 
 
 def specs():
@@ -348,7 +481,8 @@ def specs():
                  description='Read the native OHLCV Readiness report for a selected PB9 result rerun on explicit '
                  'target exchanges and optional dates. Use before queueing and after downloads. Includes native '
                  'warmup and BTC reference requirements per exchange. Review missing downloads through '
-                 'propose_market_data_download, then recheck. Never adds BTC to trading coins or changes dates.',
+                 'propose_market_data_download, then recheck. Binance USDM storage aliases binanceusdm and '
+                 'binance-usdm resolve to native binance. Never adds BTC to trading coins or changes dates.',
                  schema=obj(dict(resource=dict(type='string', pattern=r'^pbgui://backtest/v9/[a-f0-9]{32}$'),
                                  exchanges=dict(type='array', minItems=1, maxItems=5, uniqueItems=True,
                                                 items=dict(type='string')),
@@ -370,12 +504,14 @@ def specs():
                                             items=dict(type='string', pattern='^[A-Z0-9][A-Z0-9_-]{0,39}$')),
                                  start_date=day, end_date=day), ['exchange', 'coins'])),
             dict(name='get_market_data_download', description='Read this conversation’s approved download status, '
-                 'safe progress and actual local coverage including gaps after completion. No downloads or date changes.',
-                 schema=obj(dict(proposal_id=identifier), ['proposal_id'])),
+                 'safe progress and actual local coverage including gaps after completion. Omit proposal_id '
+                 'to recover exact approved download IDs in this conversation. Never guess IDs. No downloads or date changes.',
+                 schema=obj(dict(proposal_id=identifier), [])),
             dict(name='propose_start_pb9_backtest', effect='execute', versions=['v9'],
                  description='Propose starting one exact queued PB9 backtest from a previous approved queue_backtests '
                  'proposal in this conversation, even with Autostart OFF. Does not change Autostart or CPU limits. '
-                 'Pass the exact job_id; PBGui resolves the source approval server-side. If IDs were lost, call '
+                 'An approved start waits durably for capacity in the native queue. Pass the exact job_id; '
+                 'PBGui resolves the source approval server-side. If IDs were lost, call '
                  'get_pb9_backtest_job with no arguments. Legacy proposal_id is optional. Approval required.',
                  schema=obj(dict(proposal_id=identifier, job_id=dict(type='string', format='uuid')), ['job_id'])),
             dict(name='get_pb9_backtest_job', versions=['v9'],

@@ -26,10 +26,14 @@ def subscription(proposal_id, result):
     if action == 'download_market_data':
         kind, ids = 'market_data', [result.get('job_id')]
     elif action == "queue_backtests":
+        if result.get('version') == 'v9' and result.get('start_required') is True:
+            return None  # A never-started job cannot trigger completion.
         kind = "baseline" if result.get("kind") == "training_baseline" else "backtest"
         if result.get("kind") == "strategy_study":
             kind = "strategy_study"
         ids = [result.get("job_id")] if kind == "baseline" else [r.get("filename") for r in result.get("queued", [])]
+    elif action == 'start_backtest_queue' and result.get('version') == 'v9':
+        kind, ids = 'backtest', [result.get('job_id')]
     elif action == "run_ai_loop":
         kind, ids = "loop", [result.get("loop_id") or result.get("id")]
     elif action == "run_vast_optimizer":
@@ -143,7 +147,9 @@ def completion(owner, key, item):
         "baseline": "Read get_pb9_training_baseline with proposal_id. Show each training window, worst metrics and requested limits.",
         "loop": "Read the owned AI Loop status and summarize its outcome or pause reason.",
         "vast": "Read get_vast_optimizer_job with version and job_id. Check the actual stop reason.",
-        "backtest": "Report the batch outcome and compare the available backtests as requested.",
+        "backtest": (("Read get_pb9_backtest_job with each exact job_id for PB9 status and completed result resources; "
+                      "do not search by the original config name. ") if item["version"] == "v9" else "")
+                    + "Report the batch outcome and compare the available backtests as requested.",
         "optimizer": "Check the optimizer results and report the actual stop reason.",
     }[item["kind"]]
     return ("PBGui automatic job notification for an earlier approved action. " + guidance

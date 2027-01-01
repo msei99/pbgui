@@ -12,6 +12,14 @@ MAX_VARIANTS = 12
 _PARAMETER = re.compile(r"bot\.(global|long|short)\.(strategy|risk|entry_cooldown)(?:\.[a-z][a-z0-9_]*){1,6}")
 
 
+def canonical_backtest_exchanges(values):
+    """Share Market Data's venue aliases; callers retain native support and duplicate checks."""
+    from api.market_data import _normalize_settings_exchange
+    if not isinstance(values, list):
+        return values
+    return [_normalize_settings_exchange(value) if isinstance(value, str) else value for value in values]
+
+
 def _lookup(node, keys):
     """Read a nested native value without creating missing overrides."""
     for key in keys:
@@ -224,7 +232,7 @@ def prepare_reruns(service, args):
     if (not isinstance(exchanges, list) or not 1 <= len(exchanges) <= 5
             or any(not isinstance(value, str) or not value.strip() for value in exchanges)):
         raise HTTPException(422, 'Select between 1 and 5 backtest exchanges')
-    exchanges = [value.strip().lower() for value in exchanges]
+    exchanges = canonical_backtest_exchanges(exchanges)
     if not isinstance(resources, list) or not 1 <= len(resources) * len(exchanges) <= _MAX_PARETO_BACKTEST_JOBS:
         raise HTTPException(422, 'Select results and exchanges for 1 to 1000 jobs')
     resources = [service._resource_uri(value, 'backtest', 'v9') for value in resources]

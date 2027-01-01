@@ -219,7 +219,7 @@ def _remove_job_files(job):
     workspace = _working_dir(job)
     if workspace.exists():
         shutil.rmtree(workspace)
-    for suffix in ('.config.json', '.pid.json', '.state.json', '.ready'):
+    for suffix in ('.config.json', '.pid.json', '.state.json', '.ready', '.start.json'):
         _job_path(job, suffix).unlink(missing_ok=True)
     release_backtest_slot('v9', job)
     _job_path(job).unlink(missing_ok=True)
@@ -389,6 +389,11 @@ def _enqueue(body, cancel, *, archive_retest=None, loop_identity=None):
 def _stop(job):
     """Stop only this exact job, preserving completed results and natural exits."""
     with _job_lock(job):
+        intent = _job_path(job, '.start.json')
+        if intent.exists():
+            request = _read(intent)
+            request['state'] = 'cancelled'
+            _write(intent, request)
         status, record = _job_status(job, strict=True)
         if status in {'complete', 'error', 'stopped'}:
             return {'ok': True}
@@ -429,6 +434,114 @@ def _stop(job):
         _write(_job_path(job, '.state.json'), {'returncode': -15, 'completed_at': time.time(), 'stopped': True})
         release_backtest_slot('v9', job)
         return {'ok': True}
+
+
+def _start_identity(item):
+    """Bind explicit start authority to immutable native job inputs."""
+    value = {key: item.get(key) for key in ('filename', 'operation_id', 'config_snapshot',
+                                           'commit', 'schema', 'snapshot_sha256')}
+    return 'sha256:' + hashlib.sha256(json.dumps(value, sort_keys=True, separators=(',', ':'),
+                                                allow_nan=False).encode()).hexdigest()
+
+
+def _pending_start_jobs():
+    """Discover durable explicit starts using the existing queue controller lifecycle."""
+    pending = set()
+    for path in _root('queue').glob('*.start.json'):
+        if _read(path).get('state') != 'pending':
+            continue
+        job = path.name.removesuffix('.start.json')
+        try:
+            with _job_lock(job, blocking=False):
+                record = _read(path)
+                if record.get('state') != 'pending':
+                    continue
+                try:
+                    item = _read(_job_path(job))
+                    state = _job_status(job)[0]
+                except HTTPException as exc:
+                    if exc.status_code != 404:
+                        raise
+                    state, item = 'missing', {}
+                if state in {'running', 'complete', 'stopped', 'error', 'missing'}:
+                    record['state'] = ('launched' if state in {'running', 'complete'}
+                                       and _start_identity(item) == record.get('authority', {}).get('digest')
+                                       else 'cancelled' if state in {'stopped', 'missing'} else 'failed')
+                    _write(path, record)
+                else:
+                    pending.add(job)
+        except BlockingIOError:
+            # A request/launcher currently owns this job; the next native cycle rechecks it.
+            continue
+    return pending
+
+
+def _request_approved_start(job, authority, cancel):
+    """Persist one owner/chat/review-bound start before native admission; replay is read-only."""
+    with _job_lock(job):
+        item = _read(_job_path(job))
+        if item.get('loop_id') or _start_identity(item) != authority.get('digest'):
+            raise HTTPException(409, 'PB9 job changed after review')
+        if any(not isinstance(authority.get(key), str) or not re.fullmatch('[a-f0-9]{32}', authority[key])
+               for key in ('owner', 'conversation_id', 'proposal_id')):
+            raise HTTPException(422, 'Invalid reviewed PB9 start identity')
+        path = _job_path(job, '.start.json')
+        if path.exists():
+            retained = _read(path)
+            if retained.get('authority') != authority:
+                raise HTTPException(409, 'PB9 start belongs to another review')
+            state = _job_status(job)[0]
+            if retained.get('state') in {'failed', 'cancelled'} or state not in {'queued', 'running', 'complete'}:
+                raise HTTPException(409, 'PB9 reviewed start is no longer actionable')
+            # A retained intent proves the request was published before any launch.
+            if state in {'running', 'complete'}:
+                return state
+            if retained.get('state') != 'pending':
+                raise HTTPException(409, 'PB9 previous launch outcome is uncertain; inspect Queue')
+        else:
+            if _job_status(job)[0] != 'queued':
+                raise HTTPException(409, 'Only a queued PB9 job may start')
+            _write(path, dict(authority=authority, state='pending', requested_at=time.time()))
+        try:
+            return _dispatch_approved_start(job, cancel)
+        except _QueueCapacityUnavailable:
+            return 'waiting_capacity'
+
+
+def _dispatch_approved_start(job, cancel):
+    """Consume exact durable authority once; only native capacity deferral is retryable."""
+    with _job_lock(job):
+        path = _job_path(job, '.start.json')
+        record = _read(path)
+        if record.get('state') != 'pending':
+            raise HTTPException(409, 'PB9 reviewed start is not pending')
+        try:
+            item = _read(_job_path(job))
+            if item.get('loop_id') or _start_identity(item) != record['authority']['digest']:
+                raise HTTPException(409, 'PB9 job changed after review')
+            if _job_status(job)[0] in {'running', 'complete'}:
+                record['state'] = 'launched'
+                _write(path, record)
+                return _job_status(job)[0]
+            if item.get('started_at'):
+                raise HTTPException(409, 'PB9 previous launch outcome is uncertain; inspect Queue')
+            _start(job, cancel)
+            record['state'] = 'launched'
+            _write(path, record)
+            return _job_status(job)[0]
+        except _QueueCapacityUnavailable:
+            raise
+        except Exception as exc:
+            # Reconstruct only a verified unpublished cancellation, never an arbitrary failure.
+            cancelled = cancel.is_set() and (
+                isinstance(exc, PB9ConfigError) and exc.error_codes == ('helper_cancelled',)
+                or isinstance(exc, HTTPException) and exc.status_code == 409
+                and exc.detail == 'PB9 automatic queue is paused')
+            item = _read(_job_path(job))
+            record['state'] = ('pending' if cancelled and not item.get('started_at')
+                               and _job_status(job)[0] == 'queued' else 'failed')
+            _write(path, record)
+            raise
 
 
 def _start(job, cancel, automatic=False, *, loop_id=None):
@@ -1221,16 +1334,8 @@ def _operation(operation, cancel, payload=None):
             times, balance, equity = _equity_arrays(_read_result(args['path']))
             output = io.StringIO(); writer = csv.writer(output)
             writer.writerow(['timestamp', 'usd_total_balance', 'usd_total_equity'])
-            # Preserve UTC closes for realized comparisons within the chart budget.
-            anchors = {len(times) - 1} if len(times) else set()
-            if len(times) > 10000:
-                day = 86_400_000
-                start_day, end_day = int(times[0]) // day, int(times[-1]) // day
-                if 0 < end_day - start_day <= 3660:
-                    boundaries = np.arange(start_day + 1, end_day + 1) * day
-                    anchors.update((np.searchsorted(times, boundaries) - 1).tolist())
-            stride = 1 if len(times) <= 10000 else math.ceil(len(times) / (10000 - len(anchors)))
-            for index in sorted(set(range(0, len(times), stride)) | anchors):
+            from backend.pb9.pb9_result_helpers import select_equity_indices
+            for index in select_equity_indices(times, balance, equity, 10000, daily_closes=True):
                 writer.writerow([dt.datetime.fromtimestamp(int(times[index]) / 1000, tz=dt.timezone.utc).isoformat(),
                                  float(balance[index]) if math.isfinite(float(balance[index])) else '', float(equity[index])])
             return {'csv': output.getvalue()}
@@ -1357,12 +1462,15 @@ class BacktestV9Worker(BacktestQueueWorker):
 
     def _dispatch(self, job):
         """Native start rechecks policy under the same gate used by settings writes."""
+        if _job_path(job, '.start.json').exists():
+            return _dispatch_approved_start(job, self._cancel)
         return _start(job, self._cancel, automatic=True)
 
     async def _cycle(self):
         """Inspect fresh queue state without blocking the API event loop."""
         policy = await self.run_sync(_queue_settings)
-        if not policy['autostart']:
+        pending = await self.run_sync(_pending_start_jobs)
+        if not policy['autostart'] and not pending:
             return
         items = await self.run_sync(_queue)
         live = {item['filename'] for item in items}
@@ -1374,8 +1482,10 @@ class BacktestV9Worker(BacktestQueueWorker):
             if not self._running or self._cancel.is_set():
                 return
             policy = await self.run_sync(_queue_settings)
-            if not policy['autostart'] or running >= policy['cpu']:
+            if running >= policy['cpu']:
                 return
+            if not policy['autostart'] and item['filename'] not in pending:
+                continue
             try:
                 await self.run_sync(self._dispatch, item['filename'])
                 running += 1

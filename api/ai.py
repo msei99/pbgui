@@ -924,6 +924,9 @@ async def approve_proposal(
             return _json(result)  # Research-derived changes never restore action permissions.
         if result.get("status") == "executed" or (result.get('action') == 'vast_host_block' and result.get('status') == 'failed'):
             chat_service = get_ai_chat_service()
+            from backend.ai.ai_capabilities import AICapabilityService
+            from backend.ai.ai_market_data_tools import backtest_queue_receipt
+            result = await AICapabilityService._to_thread_uncancellable(backtest_queue_receipt, result)
             from backend.ai.ai_job_followups import subscription
             watch = subscription(proposal_id, result)
             if watch:
@@ -943,6 +946,9 @@ async def approve_proposal(
             if result.get('action') == 'queue_backtests' and result.get('version') == 'v9':
                 from backend.ai.ai_market_data_tools import continuation_jobs
                 continuation_result['queued'] = continuation_jobs(result)
+                continuation_result.update({key: result[key] for key in
+                    ('autostart', 'execution_status', 'start_required', 'start_required_job_ids',
+                     'job_states', 'next_step') if key in result})
             if result.get('action') == 'start_backtest_queue':
                 continuation_result['job_id'] = result.get('job_id')
                 continuation_result['next_step'] = ('Call get_pb9_backtest_job with no arguments to recover '
@@ -972,6 +978,8 @@ async def approve_proposal(
                     "prepare the separately reviewed Vast proposal if requested. Config approval does not "
                     "authorize queueing, job execution, a paid rental or changes to shared rental settings."
                 )
+            elif result.get('action') == 'queue_backtests' and result.get('version') == 'v9' and result.get('next_step'):
+                continuation_guidance = result['next_step']
             elif result.get('kind') == 'holdout_experiment':
                 continuation_guidance = (
                     "Automatic experiment monitoring is unavailable or submission was interrupted. "

@@ -286,3 +286,12 @@ PBGui keeps the last balance reported by PBData per account and UTC hour. Return
 AI result reruns can inspect the native readiness report for the target exchange and dates with `get_pb9_backtest_readiness`. It includes the download interval with warmup and BTC reference candles separately from trading coins. Download missing data through a reviewed Market Data proposal, then repeat the readiness check. A completed Bybit/Binance download updates the existing inventory immediately; another exchange’s BTC history does not establish readiness for this venue. Shortening the test period requires confirmation.
 
 For AI-created local jobs, `get_pb9_backtest_job` without arguments recovers this chat’s approved job IDs and current states. Starting the next job needs only its exact job ID: PBGui resolves the original queue approval on the server, even after another start approval or a restart. Shared CPU admission and the separate start approval remain in force.
+
+
+An explicitly approved AI start waits durably for a shared CPU slot, even with global Autostart off. Only the exact reviewed job may start; other queued jobs remain untouched. Stop cancels a waiting start. API restart reconstructs it. Changed inputs and runtime failures require intervention rather than automatic retries. Readiness for independent exchange comparisons checks every exchange separately, including its warmup, BTC reference and gaps. Exact completed job status exposes that job’s result resources even when its generated name differs from the source.
+
+### Bounded curve and AI evidence reads
+
+PB9 display curves retain endpoints, drawdown peak/trough pairs and bucket extrema within their row budget; they are still sampled. Native results remain unchanged. AI projections label their limits. For exact fill evidence the AI can request a native UTC window of at most seven days, with exclusive end and lossless pagination. All pages from offset zero and no scan limit are required before claiming complete window evidence. Sparse full-run fills do not establish complete counts or minute-level causes. Candle analysis reports explicit UTC timestamp_ms and missing minutes.
+
+AI readiness reports configured-source UTC bounds separately from missing coins. A suggested earliest_ready_start_date is verified by native preflight including warmup and all required pairs; bounds alone do not prove gaps or remote inception. The requested period remains unchanged until the user agrees.

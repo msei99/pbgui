@@ -59,7 +59,7 @@
       var resultId = aiContextText(value.result_id, 200);
       if (/^[A-Za-z0-9_.-]{1,200}$/.test(resultId)) entity.result_id = resultId;
     }
-    if (entity.kind === 'backtest_result' && /^(v7|v8)$/.test(entity.version)) {
+    if (entity.kind === 'backtest_result' && /^(v7|v8|v9)$/.test(entity.version)) {
       var resource = String(value.resource || '');
       if (new RegExp('^pbgui://backtest/' + entity.version + '/[0-9a-f]{32}$').test(resource)) entity.resource = resource;
     }
@@ -720,7 +720,9 @@
     if (!text) return { handled: false };
     var context = collectAIContext();
     var logIntent = /\blog(?:fenster| window| panel)?\b/.test(text);
-    var showIntent = /anzeigen|zeigen|oeffnen|öffnen|aufmachen|\bopen\b|\bshow\b/.test(text);
+    // Only complete, unambiguous UI commands may bypass the model. OHLC questions
+    // contain "open"/"close" too and must retain their full analytical meaning.
+    var showIntent = /^(?:(?:please|bitte)\s+)?(?:open|show|zeig(?:e)?|oeffne|öffne)\s+(?:(?:me|mir)\s+)?(?:(?:the|this|that|das|dieses)\s+)?log(?:fenster| window| panel)?(?:\s+(?:please|bitte))?[.!]?$/.test(text);
     if (logIntent && showIntent) {
       var logKinds = context.actions.filter(function (action) { return action.id === 'show_log'; }).map(function (action) { return action.entity_kind; });
       var logEntities = context.entities.filter(function (entity) { return logKinds.indexOf(entity.kind) >= 0; });
@@ -728,7 +730,7 @@
         return { handled: true, message: 'PBGui opened the requested log.' };
       }
     }
-    var closeIntent = /schlie(?:ss|ß)en|schliess|schließ|zumachen|\bclose\b|\bhide\b/.test(text);
+    var closeIntent = /^(?:(?:please|bitte)\s+)?(?:close|hide|schlie(?:ss|ß)(?:e|en)?|zumachen)(?:\s+(?:(?:the|this|that|das|dieses|den|die)\s+)?(?:log(?:fenster| window| panel)?|window|panel|chart|dialog|popup|overlay|fenster|it|this|that))?(?:\s+(?:please|bitte))?[.!]?$/.test(text);
     if (closeIntent) {
       var closeControls = context.controls.filter(function (control) {
         if (control.operations.indexOf('activate') < 0) return false;
@@ -2313,7 +2315,7 @@
         ['PBGuiAIUsage', '/app/js/ai_usage.js?v=3'],
         ['PBGuiJevTransferPreview', '/app/js/jev_transfer_preview.js?v=2'],
         ['PBGuiAIModelSearch', '/app/js/ai_model_search.js?v=15'],
-        ['PBGuiAI', '/app/js/ai_drawer.js?v=140']
+        ['PBGuiAI', '/app/js/ai_drawer.js?v=141']
       ];
       function ready(name) {
         if (name === 'PBGuiAI') return typeof window.PBGuiAI.open === 'function' &&

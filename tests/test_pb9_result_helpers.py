@@ -55,3 +55,25 @@ def test_loaded_columns_still_enforce_budget_before_numpy(full_native_equity, mo
     with pytest.raises(HTTPException) as error:
         helpers.load_equity_arrays(path)
     assert error.value.status_code == 413
+
+
+@pytest.mark.parametrize('budget', [0, 1, 2, 10, 200, 10000, 30000])
+def test_extrema_selection_is_bounded_and_keeps_native_dd(budget):
+    """Retain a local crash pair even when the global low occurred before its peak."""
+    count = 20001
+    times = 1735689600000 + np.arange(count, dtype=np.int64) * 60000
+    values = np.full(count, 1500.)
+    values[1001], values[10003], values[10007] = 900., 2000., 1017.4
+    balance = np.full(count, np.nan)
+    selected = helpers.select_equity_indices(times, balance, values, budget, daily_closes=True)
+    assert len(selected) <= budget
+    assert selected == sorted(set(selected))
+    if budget:
+        assert selected[-1] == count - 1
+    if budget >= 10:
+        assert {0, 1001, 10003, 10007, count - 1} <= set(selected)
+        sampled = values[selected]
+        full_dd = 1 - np.min(values / np.maximum.accumulate(values))
+        display_dd = 1 - np.min(sampled / np.maximum.accumulate(sampled))
+        assert full_dd == pytest.approx(.4913)
+        assert display_dd == pytest.approx(full_dd)

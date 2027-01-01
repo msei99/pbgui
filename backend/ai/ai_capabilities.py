@@ -12,6 +12,7 @@ from datetime import date, datetime, timezone
 import gzip
 import hashlib
 import hmac
+import io
 import json
 import math
 import os
@@ -520,7 +521,7 @@ class AICapabilityService:
             "list_research_results", "read_research_result", "propose_research_jev_analysis",
             "propose_web_research", "propose_reviewed_config_change", "propose_pb9_optimizer_config",
             "get_pb9_ai_loop_configs", "get_pb9_ai_loop_runs", "read_pb9_ai_loop_log",
-            "get_ai_loop_configs", "get_ai_loop_runs", "read_ai_loop_log", "get_vast_preferences", "get_vast_host_action_status", "get_candle_inventory", "get_market_data_download", "get_pb9_backtest_job", "get_pb9_backtest_readiness", "read_pb9_backtest_log", "get_vps_deploy_diagnostics", "list_bot_logs", "read_bot_log",
+            "get_ai_loop_configs", "get_ai_loop_runs", "read_ai_loop_log", "get_vast_preferences", "get_vast_host_action_status", "get_candle_inventory", "get_local_ohlcv_candles", "get_market_data_download", "get_pb9_backtest_job", "get_pb9_backtest_readiness", "read_pb9_backtest_log", "get_vps_deploy_diagnostics", "list_bot_logs", "read_bot_log",
         }:
             self.require_action_context(owner, conversation_id)
         args = arguments if isinstance(arguments, dict) else {}
@@ -566,6 +567,7 @@ class AICapabilityService:
             "list_optimizer_configs": self._list_optimizer_configs,
             "get_optimizer_config": self._get_optimizer_config,
             "get_candle_inventory": self._get_candle_inventory,
+            "get_local_ohlcv_candles": self._get_local_ohlcv_candles,
             "propose_market_data_download": self._propose_market_data_download,
             "get_market_data_download": self._get_market_data_download,
             "propose_start_pb9_backtest": self._propose_start_pb9_backtest,
@@ -999,6 +1001,43 @@ class AICapabilityService:
         """Read status for one exact approved native backtest."""
         from backend.ai.ai_market_data_tools import owned_backtest_status
         return await owned_backtest_status(self, owner, conversation_id, args)
+
+    def _get_local_ohlcv_candles(self, args: dict[str, Any]) -> dict[str, Any]:
+        """Read a tiny exact local candle window without Python, proposals or network access."""
+        from backend.ai.ai_ohlcv_analysis import candle_dataset, _utc
+        from api.market_data import _normalize_settings_exchange
+        allowed = {'exchange', 'dataset', 'coins', 'start_time', 'end_time'}
+        if set(args) - allowed or not isinstance(args.get('exchange'), str):
+            raise AICapabilityError('Select a local exchange, coins and explicit UTC boundaries only')
+        coins = args.get('coins')
+        if not isinstance(coins, list) or not 1 <= len(coins) <= 4:
+            raise AICapabilityError('Select 1 to 4 local candle coins')
+        try:
+            start, end = _utc(args.get('start_time')), _utc(args.get('end_time'))
+            minutes = int((end - start).total_seconds() // 60)
+            if not 0 < minutes * len(coins) <= 120:
+                raise ValueError('Select at most 120 coin-minutes; split the local read window')
+            selection = dict(args, exchange=_normalize_settings_exchange(args['exchange']))
+            data = candle_dataset(Path(PBGDIR) / 'data', selection)
+        except ValueError as exc:
+            raise AICapabilityError(str(exc)) from exc
+        # Named model-visible observations prevent positional OHLC/time confusion.
+        # The shared broker retains compact arrays for frozen Python analysis inputs.
+        from datetime import datetime, timezone
+        columns = data.pop('columns', [])
+        for series in data.get('series', []):
+            series['candles'] = [dict(zip(columns, row),
+                candle_open_utc=datetime.fromtimestamp(row[0] / 1000, timezone.utc).isoformat(),
+                candle_end_utc_exclusive=datetime.fromtimestamp(
+                    (row[0] + data['interval_ms']) / 1000, timezone.utc).isoformat())
+                for row in series['candles']]
+        data['schema_version'] = 2
+        data['evidence_note'] = ('Exact locally stored UTC candles, end exclusive, without sampling or '
+            'interpolation. No Python, download, write or approval occurred. Missing minutes stay missing. '
+            'Local candles alone cannot prove exchange truth or validate a historical data anomaly.')
+        if len(json.dumps(data, allow_nan=False, separators=(',', ':')).encode()) > 32768:
+            raise AICapabilityError('Local candle evidence exceeds 32 KiB; split the window')
+        return data
 
     def _get_candle_inventory(self, args: dict[str, Any]) -> dict[str, Any]:
         """Read bounded local candle coverage through the native Market Data inventory."""
@@ -1975,6 +2014,20 @@ class AICapabilityService:
                 preferred=('minute', 'timestamp', 'time', 'usd_total_balance', 'usd_total_equity', 'balance', 'equity'),
             )
         extra = {}
+        if 'comparison_resource' in args:
+            if version != 'v9':
+                raise AICapabilityError('Exact native pair comparison requires PB9 results')
+            other = self._resource_uri(args['comparison_resource'], 'backtest', 'v9')
+            if other == resource:
+                raise AICapabilityError('Select two distinct PB9 result resources')
+            item = self._resolve_listed_resource('backtest', 'v9', other)
+            if not item.get('path'):
+                raise AICapabilityError('Comparison result is unavailable')
+            other_dir = module._read_result(str(item['path']))
+            other_analysis = module._read(module._safe(other_dir, 'analysis.json'), 8 * 1024 * 1024)
+            from backend.ai.ai_backtest_comparison import compare_native
+            extra['comparison'] = compare_native(result_dir, other_dir, [resource, other],
+                [self._metric_projection(analysis), self._metric_projection(other_analysis)])
         if "bybit_minute_utc" in args:
             from backend.ai.ai_crash_check import reprice
             extra["repricing"] = reprice(result_dir, version, args["bybit_minute_utc"])
@@ -1999,15 +2052,37 @@ class AICapabilityService:
                 extra["migration_comparison"] = {"disqualified": exc.detail}
             extra["migration_comparison"]["reference_resource"] = uri
         metrics = self._metric_projection(analysis)
-        fills = self._csv_projection(
-            result_dir, "fills.csv", max_rows=max_fills,
-            preferred=("minute", "timestamp", "time", "symbol", "coin", "side", "type", "price", "qty", "pnl", "fee_paid"),
-        )
-        fills['sampling_note'] = ('Rows may be downsampled. When truncated or scan_limit_reached is true, '
-                                  'do not derive full-run counts, mean fill gaps or holding durations from these rows. '
-                                  'Entry fills can include additions to an existing position, not just new positions.')
+        if any(key in args for key in ('fills_start_utc', 'fills_end_utc', 'fills_offset')):
+            if version != 'v9':
+                raise AICapabilityError('Exact UTC fill windows require a native PB9 result')
+            fills = self._native_fill_window(result_dir, args, max_fills)
+        else:
+            fills = self._csv_projection(
+                result_dir, "fills.csv", max_rows=max_fills,
+                preferred=("minute", "timestamp", "time", "symbol", "coin", "side", "type", "price", "qty", "pnl", "fee_paid"),
+            )
+            fills['sampling_note'] = ('Rows may be downsampled. When truncated or scan_limit_reached is true, '
+                                      'do not derive full-run counts, mean fill gaps or holding durations from these rows. '
+                                      'Entry fills can include additions to an existing position, not just new positions. '
+                                      'For exact native PB9 evidence use fills_start_utc/fills_end_utc and page fills_offset.')
         definitions = {}
         if version == 'v9':
+            extra['time_alignment'] = {
+                'equity_and_fills': 'Native stored timestamps, not relabelled by PBGui.',
+                'candles': 'get_local_ohlcv_candles returns candle_open_utc and '
+                           'candle_end_utc_exclusive. A close belongs to that interval.',
+                'warning': 'An equity-return interval is not automatically a candle interval. '
+                           'Read the surrounding candles and preserve their explicit open/end labels; '
+                           'do not assume a one-minute shift or causal alignment from equal labels alone.',
+            }
+            extra['comparison_guidance'] = ('For the largest divergence between two PB9 results, call this tool '
+                'with comparison_resource set to the other exact selected page resource URI, never a similarly '
+                'named rerun. Name the exact full-native gap or minute-return measure. Do not estimate an '
+                'all-time maximum from this sampled equity projection. Follow comparison.metric_order. Read event candles directly with get_local_ohlcv_candles, not Python that merely prints input.')
+            if 'drawdown_max_fraction_strategy_equity' in metrics:
+                definitions['drawdown_max_fraction_strategy_equity'] = {
+                    'label': 'Maximum strategy-equity drawdown', 'unit': 'fraction',
+                    'interpretation': 'A smaller positive fraction means a lower drawdown, not a greater one.'}
             for key, label, note in (
                 ('fills_gap_time_weighted_mean_hours', 'Time-weighted mean gap between fills',
                  'Includes gaps at both backtest-window boundaries; long gaps receive more weight.'),
@@ -2028,6 +2103,61 @@ class AICapabilityService:
             "equity": equity,
             "fills": fills,
         }
+
+    @classmethod
+    def _native_fill_window(cls, result_dir: Path, args: dict, limit: int) -> dict:
+        """Read exact native PB9 UTC fill rows in a bounded, pageable time window."""
+        def boundary(key):
+            """Require an explicit UTC timestamp rather than an ambiguous date."""
+            try:
+                text = args[key]
+                if not isinstance(text, str) or 'T' not in text:
+                    raise ValueError
+                value = datetime.fromisoformat(text.replace('Z', '+00:00'))
+                if value.tzinfo is None or value.utcoffset().total_seconds() != 0:
+                    raise ValueError
+                return value
+            except (KeyError, TypeError, ValueError, AttributeError):
+                raise AICapabilityError('Fill boundaries must both be explicit UTC timestamps') from None
+        start, end = boundary('fills_start_utc'), boundary('fills_end_utc')
+        if not 0 < (end - start).total_seconds() <= 7 * 86400:
+            raise AICapabilityError('Select a fill window of at most seven days; end is exclusive')
+        offset = cls._bounded_int(args.get('fills_offset'), default=0, maximum=_MAX_PROJECTION_ROWS)
+        rows, matched, scanned, scan_limit = [], 0, 0, False
+        fields = ('timestamp', 'coin', 'symbol', 'side', 'type', 'price', 'qty', 'psize',
+                  'pprice', 'pnl', 'fee_paid', 'wallet_exposure', 'twe_long', 'twe_short')
+        try:
+            raw = read_regular_file_nofollow(result_dir / 'fills.csv', result_dir,
+                                            max_bytes=64 * 1024 * 1024)
+            for item in csv.DictReader(io.StringIO(raw.decode('utf-8'))):
+                if scanned >= _MAX_PROJECTION_ROWS:
+                    scan_limit = True
+                    break
+                scanned += 1
+                stamp = datetime.fromisoformat(item['timestamp'].replace('Z', '+00:00'))
+                # Native PB9's CSV timestamp is UTC even when its text has no suffix.
+                if stamp.tzinfo is None:
+                    stamp = stamp.replace(tzinfo=timezone.utc)
+                if stamp.utcoffset().total_seconds() != 0:
+                    raise ValueError
+                if start <= stamp < end:
+                    if offset <= matched < offset + limit:
+                        row = {key: cls._safe_csv_scalar(item[key]) for key in fields if key in item}
+                        row['timestamp'] = stamp.isoformat()
+                        rows.append(row)
+                    matched += 1
+        except (OSError, RuntimeError, ValueError, KeyError, TypeError, AttributeError, UnicodeError, csv.Error):
+            raise AICapabilityError('Exact native fill evidence is unavailable or invalid') from None
+        next_offset = offset + len(rows) if limit and matched > offset + len(rows) else None
+        return {'rows': rows, 'scanned': scanned, 'matched': matched if not scan_limit else None,
+                'offset': offset, 'next_offset': next_offset, 'scan_limit_reached': scan_limit,
+                'truncated': scan_limit or matched > len(rows),
+                'window_complete': not scan_limit and offset == 0 and matched == len(rows),
+                'start_utc': start.isoformat(), 'end_utc_exclusive': end.isoformat(),
+                'time_basis': 'native PB9 timestamp, UTC; end exclusive',
+                'sampling_note': 'Exact rows in this UTC window, paginated without sampling. Follow next_offset '
+                                 'from offset zero before claiming the complete window. A scan limit means '
+                                 'completeness is unknown; no full-run statistics or causal proof from a partial page.'}
 
     @staticmethod
     def _backtest_version(args: dict[str, Any]) -> str:
@@ -2067,7 +2197,7 @@ class AICapabilityService:
         """Downsample native NPZ equity using the existing safe PB9 chart reader."""
         if max_points == 0:
             return {'rows': [], 'scanned': 0, 'truncated': False}
-        from backend.pb9.pb9_result_helpers import load_equity_arrays
+        from backend.pb9.pb9_result_helpers import load_equity_arrays, select_equity_indices
         try:
             times, balance, equity = load_equity_arrays(result_dir / 'balance_and_equity.npz')
         except HTTPException as exc:
@@ -2075,13 +2205,14 @@ class AICapabilityService:
                 raise
             return {'rows': [], 'scanned': 0, 'truncated': False, 'status': 'unavailable'}
         count = len(times)
-        selected = min(count, max_points)
-        indices = ([count - 1] if selected == 1 else
-                   [index * (count - 1) // (selected - 1) for index in range(selected)])
+        indices = select_equity_indices(times, balance, equity, max_points)
         rows = [{'timestamp': datetime.fromtimestamp(int(times[index]) / 1000, tz=timezone.utc).isoformat(),
                  'usd_total_balance': cls._safe_csv_scalar(str(balance[index])),
                  'usd_total_equity': cls._safe_csv_scalar(str(equity[index]))} for index in indices]
-        return {'rows': rows, 'scanned': count, 'truncated': count > len(rows), 'scan_limit_reached': False}
+        return {'rows': rows, 'scanned': count, 'truncated': count > len(rows), 'scan_limit_reached': False,
+                'sampling_note': 'Native rows selected with endpoints, drawdown pairs and bucket extrema. '
+                                 'This is not the full curve; tiny budgets can omit anchors. Do not infer '
+                                 'exact divergence or recovery timing from omitted minutes.'}
 
     def _list_config_drafts(self, owner: str, args: dict[str, Any]) -> dict[str, Any]:
         """List owner-bound persistent draft summaries without production paths."""
@@ -2631,9 +2762,11 @@ class AICapabilityService:
     @staticmethod
     def _path_free_error(value: object) -> str:
         """Return actionable validation text unless it appears to contain a host path."""
-        text = re.sub(r"[\x00-\x1f\x7f]", " ", str(value or ""))[:1000]
-        if re.search(r"(?:^|[\s'\"(=])(?:/[^\s]+|[A-Za-z]:\\[^\s]+)", text):
-            return "Installed runtime rejected the config; host path details were withheld"
+        from backend.ai.ai_chat import AIChatService
+        text = AIChatService._redact_page_evidence(value)
+        text = re.sub(r"[\x00-\x1f\x7f]", " ", text)[:1000]
+        text = re.sub(r"(?<![\w])(?:/[^\s]+|[A-Za-z]:\\[^\s]+)",
+                      "[host path details withheld]", text)
         return text or "Installed runtime rejected the config"
 
     async def _propose_pb8_optimizer_config(
@@ -5884,6 +6017,19 @@ class AICapabilityService:
                 ),
             },
             {
+                "name": "get_local_ohlcv_candles",
+                "description": "Read exact local OHLCV for a small UTC event window without Python, approval, downloads or writes. Returns named candles: timestamp_ms and candle_open_utc denote interval START; candle_end_utc_exclusive is its END. The close belongs to this interval, not the previous minute; it is known at interval end. Preserve these explicit labels when matching native fills/equity; never invent a one-minute shift. Read surrounding minutes to investigate alignment. End time exclusive; max 120 coin-minutes and 32 KiB. Missing minutes stay missing; local data does not prove exchange truth.",
+                "schema": self._object_schema({
+                    "exchange": {"type": "string", "enum": ["bybit", "binance", "binanceusdm", "okx", "bitget", "hyperliquid"]},
+                    "dataset": {"type": "string", "enum": ["1m", "1m_api"]},
+                    "coins": {"type": "array", "minItems": 1, "maxItems": 4, "items": {"type": "string", "maxLength": 64}},
+                    "start_time": {"type": "string", "maxLength": 32},
+                    "end_time": {"type": "string", "maxLength": 32},
+                }, ["exchange", "coins", "start_time", "end_time"]),
+                "effect": "read",
+                "available_without_runtime": True,
+            },
+            {
                 "name": "get_candle_inventory",
                 "description": "Read actual locally stored candle date boundaries and coverage for base coins on selected exchanges, using Market Data 1m, Hyperliquid 1m API and PB8 caches. Use this to inspect available history before selecting training and holdout windows; config dates are not coverage evidence. Does not download data or prove full remote-history availability. Dates span stored datasets and may contain gaps.",
                 "schema": self._object_schema({
@@ -6183,17 +6329,21 @@ class AICapabilityService:
             },
             {
                 "name": "get_backtest_projection",
-                "description": "Read bounded scalar metrics, downsampled equity, and sampled redacted fills from a PB7/PB8/PB9 backtest virtual resource. PB9 reads native NPZ equity. Preserve metric_definitions labels: time-weighted means are not arithmetic means. Do not infer full-run counts, average gaps or holding durations from truncated fill samples. Read get_backtest_result_config to explain parameter differences; do not infer curve shape from summary metrics alone. Pass migration_reference with the original version and resource to compare an existing candidate without rerunning or saving. Exclude liquidations, report pre-crash matching separately from full-run risk and returns. Only for a user-requested crash check, bybit_minute_utc (YYYY-MM-DDTHH:MMZ) fetches public Bybit last and mark closes for up to 12 simulated long positions. Compare to get_live_daily_income only as realized evidence. No live margin inference.",
+                "description": "Read bounded scalar metrics, downsampled equity, and sampled redacted fills from a PB7/PB8/PB9 backtest virtual resource. For a PB9 pair, pass comparison_resource with the other exact selected result URI: comparison returns the largest absolute USD equity gap from all shared native timestamps, a distinct one-minute return-spread event and explicit metric ordering. Use these exact definitions before claiming the largest divergence; a crash event is not necessarily the largest accumulated USD gap. PB9 reads native NPZ equity. For exact PB9 fills, supply both fills_start_utc and fills_end_utc (explicit UTC timestamps, maximum seven days, end exclusive) and page fills_offset using next_offset from zero. A partial/scan-limited window is not complete evidence. Match candle timestamp_ms in UTC; do not infer exact fill/candle times from sparse curves. Preserve metric_definitions labels: time-weighted means are not arithmetic means. Do not infer full-run counts, average gaps or holding durations from truncated fill samples. Read get_backtest_result_config to explain parameter differences; do not infer curve shape from summary metrics alone. Pass migration_reference with the original version and resource to compare an existing candidate without rerunning or saving. Exclude liquidations, report pre-crash matching separately from full-run risk and returns. Only for a user-requested crash check, bybit_minute_utc (YYYY-MM-DDTHH:MMZ) fetches public Bybit last and mark closes for up to 12 simulated long positions. Compare to get_live_daily_income only as realized evidence. No live margin inference.",
                 "schema": self._object_schema(
                     {
                         "version": version_schema,
                         "resource": {"type": "string", "maxLength": 128},
                         "max_points": {"type": "integer", "minimum": 0, "maximum": 1000},
                         "bybit_minute_utc": {"type": "string", "maxLength": 17},
+                        "comparison_resource": {"type": "string", "maxLength": 128},
                         "migration_reference": self._object_schema(
                             {"version": {"type": "string", "enum": ["v7", "v8"]},
                              "resource": {"type": "string", "maxLength": 128}}, ["version", "resource"]),
                         "max_fills": {"type": "integer", "minimum": 0, "maximum": 200},
+                        "fills_start_utc": {"type": "string", "maxLength": 40},
+                        "fills_end_utc": {"type": "string", "maxLength": 40},
+                        "fills_offset": {"type": "integer", "minimum": 0, "maximum": 200000},
                     },
                     ["version", "resource"],
                 ),
@@ -6561,7 +6711,7 @@ class AICapabilityService:
             },
             {
                 "name": "propose_ohlcv_python_analysis",
-                "description": "Preferred offline candle analysis without Bubblewrap or AppArmor changes. PBGui reads only selected local markets and UTC minutes and freezes the complete numeric dataset for approval. No file access or network in Python; read json.load(sys.stdin). Input has columns and series[{coin,symbol,candles,coverage}], optional config and override_configs. Dates mean UTC midnight; end_time is EXCLUSIVE. Missing minutes are reported, never filled; no silent sampling. Maximum 250000 coin-minutes and 32 MiB: split larger questions by coin/time, retaining explicit EMA warmup in each selection. Use get_candle_inventory first. Do not use workspace Python for OHLCV.",
+                "description": "For a small event window, use get_local_ohlcv_candles directly: no approval or code needed just to read candles. Use this proposal for larger or genuinely computed offline candle analysis without Bubblewrap or AppArmor changes. PBGui reads only selected local markets and UTC minutes and freezes the complete numeric dataset for approval. No file access or network in Python; read json.load(sys.stdin). Input has columns and series[{coin,symbol,candles,coverage}], optional config and override_configs. Dates mean UTC midnight; end_time is EXCLUSIVE. Missing minutes are reported, never filled; no silent sampling. Maximum 250000 coin-minutes and 32 MiB: split larger questions by coin/time, retaining explicit EMA warmup in each selection. Use get_candle_inventory first. Do not use workspace Python for OHLCV.",
                 "schema": self._object_schema(
                     {
                         "exchange": {"type": "string", "enum": ["binance", "bybit", "okx", "bitget", "hyperliquid"]},

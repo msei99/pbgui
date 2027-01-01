@@ -159,4 +159,13 @@ def candle_dataset(root: Path, args: dict) -> dict:
     return {"schema_version": 1, "kind": "ohlcv_candles", "exchange": exchange, "dataset": view,
             "start_time": start.isoformat(), "end_time_exclusive": end.isoformat(),
             "columns": ["timestamp_ms", "open", "high", "low", "close", "base_volume"],
-            "interval_ms": 60000, "interpolated": False, "series": series}
+            "interval_ms": 60000, "interpolated": False,
+            "time_semantics": {
+                "timezone": "UTC", "timestamp_ms": "candle_open_time",
+                "interval": "[timestamp_ms, timestamp_ms + interval_ms)",
+                "close": "Last price within this candle interval, not the close of the preceding candle. "
+                         "It is known only when this interval ends.",
+                "alignment": "Keep source candle labels and native fill/equity labels separate. "
+                             "Do not shift timestamps or substitute a neighbouring close without evidence "
+                             "from the producing backtest runtime.",
+            }, "series": series}

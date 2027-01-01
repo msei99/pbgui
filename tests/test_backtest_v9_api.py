@@ -2230,3 +2230,22 @@ def test_offline_launch_retries_quietly_and_uses_coin_data(native, monkeypatch, 
         bt._start(job, PB9CancelSignal(), automatic=True)
     assert (tmp_path / 'source/caches/binance/markets.json').read_bytes() == data.read_bytes()
     assert bt._job_path(job, '.config.json').read_bytes() == snapshot
+
+
+def test_display_keeps_brief_crash_and_preceding_peak(native):
+    """A crash between former stride points must retain exact peak-to-trough DD."""
+    import csv as csv_module
+    import io
+    directory = bt._root('results') / 'sample/job/bybit/crash'
+    directory.mkdir(parents=True)
+    count = 20001
+    times = 1735689600000 + np.arange(count, dtype=np.int64) * 60000
+    equity = np.full(count, 1500.)
+    equity[10003], equity[10007] = 2000., 1017.4
+    equity[1001] = 900.  # Global low is a smaller drawdown than the local crash.
+    np.savez(directory / 'balance_and_equity.npz', schema_version=np.int64(1),
+             timestamp_ms=times, usd_total_balance=np.full(count, 1000.), usd_total_equity=equity)
+    text = operation('equity', path=str(directory.relative_to(bt._root('results'))))['csv']
+    rows = list(csv_module.DictReader(io.StringIO(text)))
+    assert len(rows) <= 10000
+    assert {2000., 1017.4, 900.} <= {float(row['usd_total_equity']) for row in rows}

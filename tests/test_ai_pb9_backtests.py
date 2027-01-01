@@ -20,6 +20,33 @@ SOURCE = {
 }
 
 
+def test_pb9_result_rerun_accepts_storage_alias_without_changing_scope(exchange_batch, monkeypatch):
+    """A download's USDM identifier maps to the same native venue before review and approval."""
+    service, sources, validated, queued = exchange_batch
+    monkeypatch.setattr(service._optimizer_api('v9').native, 'exchanges',
+                        lambda: {'backtest': ['bybit', 'binance']})
+    args = dict(version='v9', resource=service._virtual_uri('backtest', 'v9', next(iter(sources))),
+                exchanges=['binanceusdm'])
+    async def scenario():
+        try:
+            created = await service.dispatch('a'*32, 'b'*32, 'propose_backtest_from_result', args)
+            assert created['preview']['exchanges'] == ['binance']
+            assert not queued and len(validated) == 1
+            proposal = service.proposals[created['proposal_id']]
+            result = await service.approve('a'*32, proposal.id, proposal.payload_digest, 'b'*32)
+            assert result['queued_count'] == len(queued) == 1
+            assert queued[0]['config']['backtest']['exchanges'] == ['binance']
+            assert args['exchanges'] == ['binanceusdm']
+            from backend.ai.ai_capabilities import AICapabilityError
+            with pytest.raises(AICapabilityError, match='Duplicate PB9 result or exchange'):
+                await service.dispatch('a'*32, 'b'*32, 'propose_backtest_from_result',
+                                       {**args, 'exchanges':['binance','binanceusdm']})
+            assert len(queued) == len(validated) == 1
+        finally:
+            await service.shutdown()
+    asyncio.run(scenario())
+
+
 @pytest.mark.parametrize('change', [
     {'path': QTY, 'value': True}, {'path': QTY, 'value': float('nan')},
     {'path': QTY, 'value': .055}, {'path': QTY, 'value': .05, 'other': 1},

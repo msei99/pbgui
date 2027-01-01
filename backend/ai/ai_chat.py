@@ -4717,6 +4717,9 @@ class AIChatService:
         async with self.state_lock:
             self._owned_conversation(owner, conversation_id).automatic_action_count += 1
         await self._set_activity(owner, conversation_id, 'Automatically approved: ' + proposal.action)
+        from backend.ai.ai_market_data_tools import backtest_queue_receipt
+        from backend.ai.ai_capabilities import AICapabilityService
+        executed = await AICapabilityService._to_thread_uncancellable(backtest_queue_receipt, executed)
         from backend.ai.ai_job_followups import subscription
         watch = subscription(proposal.id, executed)
         if watch:
@@ -4727,7 +4730,8 @@ class AIChatService:
         from backend.ai.ai_market_data_tools import continuation_jobs
         receipt = {key: executed[key] for key in ('proposal_id', 'status', 'action', 'version', 'kind',
                    'queued_count', 'job_id', 'exchange', 'coins', 'name', 'names', 'compare_after_completion',
-                   'approval_source', 'ui_action') if key in executed}
+                   'approval_source', 'ui_action', 'autostart', 'execution_status', 'start_required',
+                   'start_required_job_ids', 'job_states', 'next_step') if key in executed}
         if 'queued' in executed:
             receipt['queued'] = continuation_jobs(executed)
         return dict(receipt, message='Approved automatically by your Approve for me setting. '

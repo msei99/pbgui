@@ -60,6 +60,8 @@ def test_native_curve_is_read_through_public_ai_dispatch(native_curve):
         assert result['resource'] == resource
         assert result['metrics']['drawdown_max_fraction_strategy_equity'] == 0.2
         assert result['metrics']['cagr_fraction_strategy_equity'] == 0.42
+        assert result['time_alignment']['equity_and_fills'] == 'Native stored timestamps, not relabelled by PBGui.'
+        assert 'do not assume a one-minute shift' in result['time_alignment']['warning']
         curve = result['equity']
         assert curve['scanned'] == 21 and curve['truncated'] is True
         assert len(curve['rows']) == 5
@@ -296,3 +298,99 @@ def test_verified_pb9_optimizer_input_from_result(native_curve, monkeypatch):
         await service.shutdown()
 
     asyncio.run(scenario())
+
+
+def test_ai_curve_preserves_brief_crash_and_peak(native_curve):
+    """Sparse AI curves must not erase the brief native maximum drawdown."""
+    service, directory = native_curve
+    count = 20001
+    equity = np.full(count, 1500.)
+    equity[10003], equity[10007] = 2000., 1017.4
+    np.savez(directory / 'balance_and_equity.npz', schema_version=np.int64(1),
+             timestamp_ms=1735689600000 + np.arange(count, dtype=np.int64) * 60000,
+             usd_total_balance=np.full(count, 1000.), usd_total_equity=equity)
+    result = service._native_backtest_equity(directory, 200)
+    values = [row['usd_total_equity'] for row in result['rows']]
+    assert len(values) <= 200
+    assert 2000. in values and 1017.4 in values
+    assert result['truncated'] is True
+
+
+def test_native_fill_window_is_exact_and_pageable(native_curve):
+    """Read all selected native UTC fills without the sparse full-run sample."""
+    service, directory = native_curve
+    resource = service._list_backtests({'version': 'v9'})['backtests'][0]['resource']
+    (directory / 'fills.csv').write_text('timestamp,coin,price,qty,psize,type,api_key\n' +
+        ''.join(f'2025-01-01 00:{index:02d}:00,HYPE,{index},1,2,entry_long,never-forward\n'
+                for index in range(10)))
+    args = {'version': 'v9', 'resource': resource, 'max_points': 0, 'max_fills': 2,
+            'fills_start_utc': '2025-01-01T00:03:00Z', 'fills_end_utc': '2025-01-01T00:07:00Z'}
+    first = service._get_backtest_projection(args)['fills']
+    assert [row['price'] for row in first['rows']] == [3, 4]
+    assert first['matched'] == 4 and first['next_offset'] == 2
+    assert first['window_complete'] is False
+    second = service._get_backtest_projection({**args, 'fills_offset': 2})['fills']
+    assert [row['price'] for row in second['rows']] == [5, 6]
+    assert second['next_offset'] is None
+    assert second['time_basis'] == 'native PB9 timestamp, UTC; end exclusive'
+    assert 'never-forward' not in json.dumps(first)
+    assert str(directory) not in json.dumps(first)
+
+
+@pytest.mark.parametrize('extra', [
+    {'fills_start_utc': '2025-01-01T00:00:00Z'},
+    {'fills_start_utc': '2025-01-01', 'fills_end_utc': '2025-01-02'},
+    {'fills_start_utc': '2025-01-01T00:00:00+02:00', 'fills_end_utc': '2025-01-02T00:00:00Z'},
+    {'fills_start_utc': '2025-01-01T00:00:00Z', 'fills_end_utc': '2025-02-01T00:00:00Z'},
+])
+def test_native_fill_window_rejects_ambiguous_or_large_boundaries(native_curve, extra):
+    """A precise evidence request cannot silently use ambiguous clock boundaries."""
+    service, _ = native_curve
+    resource = service._list_backtests({'version': 'v9'})['backtests'][0]['resource']
+    with pytest.raises(AICapabilityError):
+        service._get_backtest_projection({'version': 'v9', 'resource': resource, **extra})
+
+
+def test_native_fill_window_refuses_symlink_and_scan_limit(native_curve, tmp_path, monkeypatch):
+    """Never follow a substituted fill file or call a bounded scan complete."""
+    import backend.ai.ai_capabilities as capabilities
+    service, directory = native_curve
+    args = {'fills_start_utc': '2025-01-01T00:00:00Z', 'fills_end_utc': '2025-01-01T01:00:00Z'}
+    artifact = directory / 'fills.csv'
+    artifact.unlink()
+    target = tmp_path / 'outside.csv'
+    target.write_text('timestamp,coin,price\n2025-01-01 00:01:00,HYPE,1\n')
+    artifact.symlink_to(target)
+    with pytest.raises(AICapabilityError, match='unavailable'):
+        service._native_fill_window(directory, args, 20)
+    artifact.unlink()
+    artifact.write_text('timestamp,coin,price\n2025-01-01 00:01:00,HYPE,1\n2025-01-01 00:02:00,HYPE,2\n')
+    monkeypatch.setattr(capabilities, '_MAX_PROJECTION_ROWS', 1)
+    result = service._native_fill_window(directory, args, 20)
+    assert result['scan_limit_reached'] is True
+    assert result['matched'] is None and result['window_complete'] is False
+
+
+def test_exact_fill_window_through_public_dispatch(native_curve):
+    """The advertised public AI schema actually accepts exact window arguments."""
+    service, _ = native_curve
+    async def scenario():
+        """Exercise normal provider-independent AI read dispatch."""
+        listing = await service.dispatch('a' * 32, 'b' * 32, 'list_backtests', {'version': 'v9'})
+        resource = listing['backtests'][0]['resource']
+        result = await service.dispatch('a' * 32, 'b' * 32, 'get_backtest_projection', {
+            'version': 'v9', 'resource': resource, 'max_points': 0,
+            'fills_start_utc': '2025-01-01T00:00:00Z', 'fills_end_utc': '2025-01-01T01:00:00Z'})
+        assert result['fills']['window_complete'] is True
+        assert len(result['fills']['rows']) == 1
+        await service.shutdown()
+    asyncio.run(scenario())
+
+
+def test_native_fill_window_missing_timestamp_is_not_partial_success(native_curve):
+    """A malformed CSV row cannot silently produce an exact partial receipt."""
+    service, directory = native_curve
+    (directory / 'fills.csv').write_text('coin,qty,timestamp\nHYPE,1\n')
+    with pytest.raises(AICapabilityError, match='unavailable or invalid'):
+        service._native_fill_window(directory, {
+            'fills_start_utc': '2025-01-01T00:00:00Z', 'fills_end_utc': '2025-01-01T01:00:00Z'}, 20)

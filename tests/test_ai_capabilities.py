@@ -247,6 +247,7 @@ def test_tool_catalog_separates_reads_from_proposals(tmp_path: Path) -> None:
         "get_vast_preferences",
         "get_vast_host_action_status",
         "get_candle_inventory",
+        "get_local_ohlcv_candles",
         "propose_market_data_download",
         "get_market_data_download",
         "propose_start_pb9_backtest",

@@ -69,6 +69,16 @@ def review_page(request):
             generated_scenario_template={'parameters': {'windows': [{'role': 'training'}] * 4},
                                          'holdout_scenarios': [{'label': 'holdout'}]})
     pending = [proposal]
+    if getattr(request, 'param', '') == 'pb9_variants':
+        conversation['analysis_only'] = False
+        proposal['preview'] = dict(action='queue_backtests', version='v9', name='PB9_variants',
+            source_name='HYPE', job_count=2, may_start_immediately=False, changed_count=3,
+            variants=[dict(changes=[
+                dict(path='backtest.start_date', before='2026-01-01', after='2025-01-05'),
+                dict(path='backtest.end_date', before='2026-06-30', after='2026-12-31')],
+                backtest=dict(exchanges=['bybit'], start_date='2025-01-05', end_date='2026-12-31', starting_balance=10000)),
+                dict(path='backtest.balance_sample_divider', before=60, after=1,
+                     backtest=dict(exchanges=['bybit'], start_date='2026-01-01', end_date='2026-06-30', starting_balance=10000))])
     calls, errors = [], []
     preferences = {"approval_mode":"ask"}
     with sync_browser() as driver:
@@ -180,6 +190,31 @@ def test_result_rerun_review_shows_source_dates_and_separate_exchange_jobs(revie
                  'Unchanged from source result', 'HYPE.json'):
         expect(dialog).to_contain_text(text)
     assert calls == [], 'Opening review must not queue or approve anything'
+
+
+@pytest.mark.parametrize('review_page', ['pb9_variants'], indirect=True)
+@pytest.mark.parametrize('surface', ['drawer', 'page'])
+def test_native_variant_review_groups_actual_changes_before_any_approval(review_page, surface):
+    """Persisted multi-field and legacy single-field variants remain independently reviewable."""
+    page, calls = review_page
+    if surface == 'page':
+        page.locator('.nav-group-btn', has_text='Information').click()
+        page.locator('.nav-item[data-page="info_ai_chat"]').click()
+    page.locator('#pbgui-ai-btn').click()
+    page.get_by_role('button', name='Review changes', exact=True).click()
+    diff = page.locator('.pai-review-dialog .pai-diff').first
+    for text in ('Variant 1', 'Variant 2', 'Start date', 'End date', '2026-01-01',
+                 '2025-01-05', '2026-06-30', '2026-12-31', 'Balance sample divider',
+                 'Before', 'After', 'bybit', '10000'):
+        expect(diff).to_contain_text(text)
+    expect(diff).not_to_contain_text('No field-level differences were returned.')
+    groups = diff.locator(':scope > .pai-change-group')
+    expect(groups).to_have_count(2)
+    expect(groups.nth(0)).to_contain_text('2025-01-05')
+    expect(groups.nth(0)).not_to_contain_text('Balance sample divider')
+    expect(groups.nth(1)).to_contain_text('Balance sample divider')
+    expect(groups.nth(1)).not_to_contain_text('2025-01-05')
+    assert calls == [], 'Reviewing an existing proposal must not modify, queue or approve it'
 
 
 @pytest.mark.parametrize('surface', ['drawer', 'page'])

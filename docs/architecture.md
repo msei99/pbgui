@@ -189,6 +189,10 @@ within each verification call. Every control signature, binding, required replic
 expiry and local trust-anchor check remains independent. This is not a retained
 authorization cache; subsequent calls validate their own inputs again.
 
+## AI candle time evidence
+
+Candle evidence declares timestamps as UTC candle opens and intervals as half-open. The small direct AI reader returns schema v2 named OHLC observations with explicit UTC open/exclusive-end labels, while frozen Python inputs retain schema v1 compact numeric rows plus additive timing metadata. Stored prices and clocks are unchanged; the 32 KiB direct-read cap includes timing metadata. PB9 projections retain native event labels and warn against assuming an adjacent-minute offset when matching fills/equity to candles.
+
 ## Required technology stack
 
 - Application server, AI integrations, installers, update scripts, build helpers and project-owned verification tooling use Python and Python packages. HTTP routes use FastAPI.
@@ -606,3 +610,20 @@ controls. It preserves its attached inputs during polling and bounded non-secret
 drafts on reload. Internal-AI read/proposal tools call the same preparation and
 queue path. Successful-trial counts accompany distributions over qualified trial
 winners so unsuccessful repeated searches cannot masquerade as confirmation.
+
+
+## Explicit PB9 AI starts
+
+An individually reviewed AI start persists a private `.start.json` companion bound
+to owner, conversation, review ID and immutable native job digest. The existing
+BacktestV9Worker recovers pending intents after API restart and uses normal shared
+slot admission with the current CPU limit, independently of global Autostart.
+Only typed capacity deferrals and verified unpublished shutdown cancellations remain
+pending. Other launch failures require intervention. Stop revokes the intent under
+the native job lock; deletion removes it. No extra task, poller or process is added.
+Independent exchange AI readiness checks retain a separate native report per venue;
+native combined best-per-coin semantics remain unchanged.
+
+PB9 AI native pair comparison reuses the bounded no-follow NPZ reader and managed opaque result resolution. It intersects exact native UTC clocks without interpolation and scans every shared stored USD-equity observation for the absolute gap maximum. A separate adjacent one-minute equity-return-spread event and explicit full-run metric ordering prevent conflating an event with the accumulated gap. Only bounded summary evidence is returned; causes require separate fills/candles and config verification. Shared navigation retains selected opaque identities for PB7, PB8 and PB9.
+
+Small AI event-candle reads reuse candle_dataset with strict source identifiers, UTC minute boundaries and no-follow local files. Before reading, reject selections exceeding 120 coin-minutes; return at most 32 KiB with missing coverage and no interpolation. This read capability cannot take code/configuration arguments, execute Python, create proposals or download data. Larger computed analysis retains its existing review and sandbox.

@@ -283,3 +283,51 @@ def test_vps_host_actions_follow_loaded_detail_and_live_buttons() -> None:
     script = "const window = {};\n" + script
     completed = run_javascript(["-e", script], cwd=ROOT, text=True, capture_output=True, check=False)
     assert completed.returncode == 0, completed.stderr or completed.stdout
+
+
+def test_selected_backtest_resources_survive_shared_nav_for_all_generations():
+    """An exact PB9 selection must not degrade to an ambiguous result name."""
+    function = NAV.split('  function aiContextEntity(value) {', 1)[1].split('  function aiContextFocusedField', 1)[0]
+    script = "const assert={equal:(a,b)=>{if(a!==b)throw new Error('Values differ: '+String(a)+' != '+String(b));}}; const aiContextText=(v,n)=>String(v||'').slice(0,n); const aiContextSensitiveName=()=>false; function aiContextEntity(value){" + function
+    script += """
+    for (const version of ['v7','v8','v9']) {
+      const resource='pbgui://backtest/'+version+'/'+'a'.repeat(32);
+      assert.equal(aiContextEntity({kind:'backtest_result',version,name:'same_name',resource}).resource, resource);
+      assert.equal(aiContextEntity({kind:'backtest_result',version,name:'same_name',resource:resource+'?secret=no'}).resource, undefined);
+      assert.equal(aiContextEntity({kind:'backtest_result',version,name:'same_name',resource:resource.replace('/'+version+'/', '/v0/')}).resource, undefined);
+    }
+    """
+    completed = run_javascript(['-e', script], cwd=ROOT, text=True, capture_output=True, check=False)
+    assert completed.returncode == 0, completed.stderr or completed.stdout
+
+
+def test_local_ui_shortcuts_do_not_consume_ohlc_or_analysis_questions():
+    """A visible single Close button must not turn a candle question into a UI action."""
+    function = NAV.split('  function tryLocalCommand(message) {', 1)[1].split('  window.PBGuiAI.tryLocalCommand', 1)[0]
+    script = """
+    const calls=[];
+    const collectAIContext=()=>({actions:[{id:'show_log',entity_kind:'backtest_result'}],
+      entities:[{kind:'backtest_result',name:'exact'}],
+      controls:[{id:'close_chart',label:'Close',context:'chart',operations:['activate']}]});
+    const executeLocalPageAction=(action,entity)=>{calls.push([action,entity]);return true;};
+    function expect(value, expected){if(value!==expected)throw new Error('Unexpected local action');}
+    function tryLocalCommand(message){
+    """ + function + """
+    for(const text of [
+      'Check the exact open and close of the local Bybit HYPE candles beginning 2025-10-10 at 21:20 UTC and 21:21 UTC. Give each candle interval explicitly. Do not change anything.',
+      'What was the candle close?', 'Show open and close prices from the log.',
+      'Show the log and investigate the error.', 'Do not close the chart.',
+      'Warum schliessen die Kurse unterschiedlich?', 'close position', 'open orders',
+      'close the chart and compare the candles'
+    ]) expect(tryLocalCommand(text).handled,false);
+    expect(calls.length,0);
+    for(const text of ['close','Please close the chart.','hide this window',
+      'schliess das Fenster','bitte schließen','schliesse das Fenster bitte'])
+      expect(tryLocalCommand(text).handled,true);
+    for(const text of ['open the log','Please show me the log window.',
+      'öffne das Logfenster','bitte zeig mir das Logfenster'])
+      expect(tryLocalCommand(text).handled,true);
+    expect(calls.length,10);
+    """
+    completed = run_javascript(['-e', script], cwd=ROOT, text=True, capture_output=True, check=False)
+    assert completed.returncode == 0, completed.stderr or completed.stdout

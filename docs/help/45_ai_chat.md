@@ -1,8 +1,12 @@
 # AI Setup and Chat
 
+Small local candle reads return named prices with an explicit UTC candle open and exclusive end. A candle's close belongs to that interval, not the preceding candle. Native backtest fill/equity timestamps are preserved; matching a candle to an equity change requires checking the source time convention, rather than assuming a one-minute shift. These reads never download or modify data.
+
 OpenCode context budgets use the bundled local token estimate, including tool schemas and an image reserve. Large schema text is not counted as one token per UTF-8 byte. Actual context/output and explicit thinking limits still apply; genuinely oversized requests remain rejected.
 
 ## Download candles and start a PB9 backtest
+
+A reviewed queue proposal creates jobs; it does not itself approve their start. With Autostart off, the AI receives the exact unstarted job IDs and must prepare a separate start proposal when execution was requested. A queue-only request stays queued. The chat shows completion monitoring only after an automatic or approved start is arranged, including approved starts waiting for CPU capacity.
 
 An open Backtest log contributes up to 120 currently visible lines as a credential-redacted excerpt when page context is enabled. The open log's job takes precedence over unrelated running queue items. Delayed AI comparison actions remain pending while the log is open and do not pull the page into Queue or Compare. The excerpt is evidence, not the entire log or permission to start jobs.
 

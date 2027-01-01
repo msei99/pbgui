@@ -683,6 +683,17 @@ async def _build(payload: dict[str, Any], modules=None, diagnostic=None, *, cach
                                          else effective_start_ts)
                     entry["symbol"] = symbol
                     entry["effective_start_date"] = modules["ts_to_date"](adjusted_start_ts)
+                    if source_dir and modules.get('source_coverage_bounds'):
+                        bounds = modules['source_coverage_bounds'](legacy_root, store_exchange, coin, symbol)
+                        entry['source_coverage'] = dict(
+                            first_timestamp_ms=bounds[0] if bounds else None,
+                            last_timestamp_ms=bounds[1] if bounds else None)
+                        issues = []
+                        if bounds and adjusted_start_ts < bounds[0]:
+                            issues.append('source_starts_after_required_warmup')
+                        if bounds and end_ts > bounds[1]:
+                            issues.append('source_ends_before_requested_end')
+                        entry['availability_issues'] = issues
                     if age_adjusted_start_ts > end_ts:
                         entry.update(
                             status="coin_too_young",
@@ -717,6 +728,11 @@ async def _build(payload: dict[str, Any], modules=None, diagnostic=None, *, cach
                                 else "No PB8 v2 catalog or complete configured source covers this range."
                             ),
                         )
+                        if (status == 'missing_local' and
+                                'source_starts_after_required_warmup' in entry.get('availability_issues', [])):
+                            entry.update(status_label='Configured source starts after required warmup',
+                                         note='Source data exists, but its beginning does not cover the requested warmup. '
+                                              'Inspect configured_source_coverage; do not confuse this with an absent coin.')
                         if source_dir and status == 'legacy_importable' and modules.get('source_window_check'):
                             entry.update(await modules['source_window_check'](manager, coin, adjusted_start_ts, end_ts))
                     else:
@@ -857,6 +873,18 @@ async def _build(payload: dict[str, Any], modules=None, diagnostic=None, *, cach
         "requirements": requirements,
         "notes": notes,
     }
+    if source_dir and modules.get('source_coverage_bounds'):
+        pairs = [dict(coin=entry['coin'], exchange=entry.get('requested_exchange', entry.get('exchange')),
+                      purpose=entry.get('purpose', 'trading'), status=entry['status'],
+                      **entry.get('source_coverage', {'first_timestamp_ms': None, 'last_timestamp_ms': None}),
+                      availability_issues=entry.get('availability_issues', []))
+                 for entries in entries_by_coin.values() for entry in entries]
+        result['configured_source_coverage'] = dict(
+            pairs=pairs[:200], pair_count=len(pairs), truncated=len(pairs) > 200,
+            scope='configured source boundary days, native alias and format precedence',
+            note='UTC millisecond bounds are not proof of continuous coverage. '
+                 'Native preflight must verify every requested pair and the full warmup interval. '
+                 'Local boundaries are not proof of remote listing history.')
     if modules.get('validate_inception_warmup'):
         # Native PB9 acquires the whole warmup interval, even when a minimum
         # coin-age gate postpones trading. Inspect every pair, not UI samples.

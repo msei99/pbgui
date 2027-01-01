@@ -64,6 +64,62 @@ def load_equity_arrays(path):
     return times, balance, equity
 
 
+def select_equity_indices(times, balance, equity, max_points, *, daily_closes=False):
+    """Bound chart rows while retaining endpoints, drawdown pairs and bucket extrema.
+
+    Values and clocks stay native. This is a display selection, not a full series.
+    Budgets below ten can retain only the first priority anchors that fit.
+    """
+    count = len(times)
+    budget = min(count, max(0, int(max_points)))
+    if budget == 0:
+        return []
+    if budget == 1:
+        return [count - 1]
+    if budget == count:
+        return list(range(count))
+    selected = {0, count - 1}
+
+    def add(index):
+        """Keep priority anchors without exceeding the caller's row budget."""
+        if len(selected) < budget and 0 <= int(index) < count:
+            selected.add(int(index))
+
+    for values in (equity, balance):
+        finite = np.isfinite(values)
+        if not finite.any():
+            continue
+        safe = np.where(finite, values, -np.inf)
+        peaks = np.maximum.accumulate(safe)
+        ratios = np.ones(count)
+        np.divide(safe, peaks, out=ratios, where=finite & (peaks > 0))
+        trough = int(np.argmin(ratios))
+        add(int(np.argmax(safe[:trough + 1])))
+        add(trough)
+        add(int(np.argmin(np.where(finite, values, np.inf))))
+        add(int(np.argmax(safe)))
+    if daily_closes:
+        day = 86_400_000
+        first, last = int(times[0]) // day, int(times[-1]) // day
+        if 0 < last - first <= 3660:
+            for index in np.searchsorted(times, np.arange(first + 1, last + 1) * day) - 1:
+                add(index)
+    buckets = (budget - len(selected)) // 4
+    if buckets:
+        edges = np.linspace(0, count, buckets + 1, dtype=int)
+        for start, end in zip(edges[:-1], edges[1:]):
+            for values in (equity, balance):
+                chunk = values[start:end]
+                finite = np.isfinite(chunk)
+                if finite.any():
+                    add(start + int(np.argmin(np.where(finite, chunk, np.inf))))
+                    add(start + int(np.argmax(np.where(finite, chunk, -np.inf))))
+    # Fill unused extrema slots with temporal context, still within the same cap.
+    for index in np.linspace(0, count - 1, budget, dtype=int):
+        add(index)
+    return sorted(selected)
+
+
 def summarize_native_result(directory, config, authored, analysis, arrays, *, config_name, display_name, modified):
     """Keep native formulas and inheritance identical in local and archive tables."""
     config, authored = result_config_view(config), result_config_view(authored)

@@ -1,6 +1,11 @@
 # AI Setup und Chat
 
+Kleine lokale Kerzenabfragen liefern benannte Kurswerte mit ausdrücklichem UTC-Kerzenbeginn und exklusivem Ende. Der Schlusskurs gehört zu diesem Intervall, nicht zur vorherigen Kerze. Native Backtest-Zeitstempel für Fills und Equity bleiben erhalten. Für die Zuordnung muss die Zeitkonvention der Quelle geprüft werden; eine pauschale Verschiebung um eine Minute ist keine belastbare Zuordnung. Diese Abfragen laden keine Daten herunter und ändern nichts.
+
 OpenCode berechnet das Kontextbudget mit der mitgelieferten lokalen Tokenschätzung, einschliesslich Werkzeugbeschreibungen und Bildreserve. Grosse Schematexte werden nicht als ein Token pro UTF-8-Byte gezählt. Die tatsächlichen Kontext-/Ausgabegrenzen und expliziten Thinking-Limits gelten weiterhin; wirklich zu grosse Anfragen werden weiter abgewiesen.
+
+
+Bei ausgeschaltetem Autostart bedeutet eine freigegebene Queue-Erstellung noch keinen freigegebenen Start. Die KI erhält die genauen noch nicht gestarteten Job-IDs und muss bei gewünschter Ausführung einen eigenen Startvorschlag vorbereiten. Ein reiner Queue-Auftrag bleibt eingereiht. Die Abschlussüberwachung beginnt bei automatischem oder freigegebenem Start, auch wenn dieser noch auf CPU-Kapazität wartet.
 
 ## Kursdaten laden und einen PB9-Backtest starten
 
