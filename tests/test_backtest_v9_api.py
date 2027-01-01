@@ -2249,3 +2249,252 @@ def test_display_keeps_brief_crash_and_preceding_peak(native):
     rows = list(csv_module.DictReader(io.StringIO(text)))
     assert len(rows) <= 10000
     assert {2000., 1017.4, 900.} <= {float(row['usd_total_equity']) for row in rows}
+
+
+def _series_bodies(source, count=15):
+    """Create deterministic, distinct TWE edits using only temporary native data."""
+    rows = []
+    for index in range(count):
+        config = copy.deepcopy(source)
+        config['bot']['global']['risk']['total_wallet_exposure_limit_ratio'] = 1 + index / 2
+        rows.append({'name': f'twe_{index:02}', 'operation_id': f'series_{index}', 'config': config})
+    return rows
+
+
+def test_reviewed_series_stages_all_jobs_before_publication_and_replays(native, monkeypatch):
+    """A whole 15-job series becomes visible only after every native snapshot is prepared."""
+    from backend.pb9.pb9_backtest_batch import require_ready
+    import sys
+    source, _, _ = native
+    build = bt._build_snapshot
+    prepared = []
+
+    def observe(*args, **kwargs):
+        """No partial series can run while the slow native preparation is in progress."""
+        assert not bt._queue()
+        result = build(*args, **kwargs)
+        prepared.append(result['filename'])
+        return result
+
+    monkeypatch.setattr(bt, '_build_snapshot', observe)
+    bodies = _series_bodies(source)
+    results = bt._enqueue_batch(bodies, PB9CancelSignal())
+    assert len(results) == len(prepared) == len({r['filename'] for r in results}) == 15
+    for result in results:
+        item = bt._read(bt._job_path(result['filename']))
+        require_ready(sys.modules[bt.__name__], item)
+        assert item['snapshot_sha256'] == hashlib.sha256(bt._job_path(result['filename'], '.config.json').read_bytes()).hexdigest()
+    replay = bt._enqueue_batch(bodies, PB9CancelSignal())
+    assert [r['filename'] for r in replay] == [r['filename'] for r in results]
+    assert all(r['idempotent'] for r in replay) and len(prepared) == 15
+
+
+def test_partial_series_publication_stays_blocked_and_recovers_without_duplicates(native, monkeypatch):
+    """An interrupted filesystem publication cannot leak native starts or duplicate jobs on retry."""
+    source, _, _ = native
+    write = bt._write
+    published = []
+
+    def fail_second(path, value):
+        """Fail between two job records, after one durable held record exists."""
+        if path.parent == bt._root('queue') and 'batch_id' in value:
+            published.append(path)
+            if len(published) == 2:
+                raise OSError('Injected batch publication interruption')
+        return write(path, value)
+
+    monkeypatch.setattr(bt, '_write', fail_second)
+    bodies = _series_bodies(source, 3)
+    with pytest.raises(OSError, match='Injected'):
+        bt._enqueue_batch(bodies, PB9CancelSignal())
+    rows = bt._queue()
+    assert len(rows) == 1
+    with pytest.raises(HTTPException, match='preparation is not complete'):
+        bt._start(rows[0]['filename'], PB9CancelSignal(), automatic=True)
+    monkeypatch.setattr(bt, '_write', write)
+    results = bt._enqueue_batch(bodies, PB9CancelSignal())
+    assert len(bt._queue()) == len({r['filename'] for r in results}) == 3
+    assert results[0]['filename'] == rows[0]['filename']
+    assert len(list(bt._root('queue').glob('*.config.json'))) == 3
+
+
+def test_invalid_last_series_job_publishes_nothing(native):
+    """Rejection of the final native config must leave no startable partial batch."""
+    source, _, _ = native
+    rows = _series_bodies(source, 3)
+    rows[-1]['config']['config_version'] = 'invalid'
+    with pytest.raises(HTTPException):
+        bt._enqueue_batch(rows, PB9CancelSignal())
+    assert not bt._queue()
+    assert not list(bt._root('queue').glob('*.config.json'))
+
+
+def test_cancelled_series_preparation_publishes_nothing(native, monkeypatch):
+    """Cancellation while preparing native snapshots preserves the unstarted state."""
+    source, _, _ = native
+    cancel = PB9CancelSignal()
+    build = bt._build_snapshot
+    count = 0
+
+    def cancel_second(*args, **kwargs):
+        """Cancel after a staged snapshot exists but before any queue record is published."""
+        nonlocal count
+        count += 1
+        value = build(*args, **kwargs)
+        if count == 2:
+            cancel.set()
+        return value
+
+    monkeypatch.setattr(bt, '_build_snapshot', cancel_second)
+    with pytest.raises(bt.PB9ConfigError):
+        bt._enqueue_batch(_series_bodies(source, 3), cancel)
+    assert not bt._queue()
+
+
+def test_prepared_series_can_fill_five_available_scheduler_slots(native, monkeypatch):
+    """The scheduler sees the whole approved set before dispatching five distinct jobs."""
+    import asyncio
+    import sys
+    from backend.pb9.pb9_backtest_batch import require_ready
+    source, _, _ = native
+    bt._enqueue_batch(_series_bodies(source), PB9CancelSignal())
+    worker = bt.BacktestV9Worker()
+    worker._running = True
+    dispatched = []
+
+    def dispatch(job):
+        """Only observe dispatch; no process or real user data is touched."""
+        assert len(bt._queue()) == 15
+        require_ready(sys.modules[bt.__name__], bt._read(bt._job_path(job)))
+        dispatched.append(job)
+
+    monkeypatch.setattr(bt, '_queue_settings', lambda: {'autostart': True, 'cpu': 5})
+    monkeypatch.setattr(worker, '_dispatch', dispatch)
+    asyncio.run(worker._cycle())
+    assert len(dispatched) == len(set(dispatched)) == 5
+
+
+def test_series_rejects_duplicate_operation_ids(native):
+    """A malformed internal series cannot alias two reviewed jobs to one receipt."""
+    source, _, _ = native
+    rows = _series_bodies(source, 2)
+    rows[1]['operation_id'] = rows[0]['operation_id']
+    with pytest.raises(HTTPException, match='Duplicate'):
+        bt._enqueue_batch(rows, PB9CancelSignal())
+    assert not bt._queue()
+
+
+def test_concurrent_series_replay_publishes_the_same_job_ids(native, monkeypatch):
+    """Two retries racing through preparation cannot create duplicate native jobs."""
+    import concurrent.futures
+    import threading
+    source, _, _ = native
+    gate = threading.Barrier(2)
+    local = threading.local()
+    build = bt._build_snapshot
+
+    def overlap(*args, **kwargs):
+        """Make both callers observe an initially empty batch before preparing."""
+        if not getattr(local, 'entered', False):
+            local.entered = True
+            gate.wait(timeout=5)
+        return build(*args, **kwargs)
+
+    monkeypatch.setattr(bt, '_build_snapshot', overlap)
+    bodies = _series_bodies(source, 3)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+        calls = [pool.submit(bt._enqueue_batch, bodies, PB9CancelSignal()) for _ in range(2)]
+        results = [call.result(timeout=15) for call in calls]
+    assert [r['filename'] for r in results[0]] == [r['filename'] for r in results[1]]
+    assert len(bt._queue()) == 3
+
+
+def test_series_rejects_changed_native_revision_before_publication(native, monkeypatch):
+    """A runtime revision change during preparation cannot produce a mixed series."""
+    source, _, _ = native
+    build = bt._build_snapshot
+    count = 0
+
+    def change_revision(*args, **kwargs):
+        """Return different verified runtime identities for successive preparations."""
+        nonlocal count
+        count += 1
+        item = build(*args, **kwargs)
+        if count == 2:
+            item['commit'] = 'b' * 40
+        return item
+
+    monkeypatch.setattr(bt, '_build_snapshot', change_revision)
+    with pytest.raises(HTTPException, match='source changed during batch'):
+        bt._enqueue_batch(_series_bodies(source, 3), PB9CancelSignal())
+    assert not bt._queue()
+
+def test_ready_series_prepares_five_starts_concurrently(native, monkeypatch):
+    """A slow launch cannot prevent the remaining four configured slots preparing."""
+    import asyncio
+    import threading
+    source, _, _ = native
+    bt._enqueue_batch(_series_bodies(source), PB9CancelSignal())
+    worker = bt.BacktestV9Worker(); worker._running = True
+    barrier = threading.Barrier(5)
+    launched = []
+    def launch(job):
+        barrier.wait(timeout=5)
+        launched.append(job)
+    monkeypatch.setattr(bt, '_queue_settings', lambda: {'autostart': True, 'cpu': 5})
+    monkeypatch.setattr(worker, '_dispatch', launch)
+    asyncio.run(worker._cycle())
+    assert len(set(launched)) == 5
+
+
+def test_unstartable_series_jobs_do_not_block_the_queue(native, monkeypatch):
+    """Permanently deferred jobs leave their free slots to the rest of the queue."""
+    import asyncio
+    source, _, _ = native
+    bodies = _series_bodies(source, 4)
+    series = [row['filename'] for row in bt._enqueue_batch(bodies[:3], PB9CancelSignal())]
+    single = bt._enqueue(bodies[3], PB9CancelSignal())['filename']
+    order = [row['filename'] for row in bt._queue()]
+    worker = bt.BacktestV9Worker(); worker._running = True
+    attempts = []
+
+    def launch(job):
+        """Reject the first series jobs like a changed PB9 source would."""
+        attempts.append(job)
+        if job in series[:2]:
+            raise HTTPException(409, 'PB9 source changed since enqueue; enqueue a new snapshot')
+
+    monkeypatch.setattr(bt, '_queue_settings', lambda: {'autostart': True, 'cpu': 2})
+    monkeypatch.setattr(worker, '_dispatch', launch)
+    asyncio.run(worker._cycle())
+    assert len(attempts) == len(set(attempts)) == len(order)
+    assert {series[2], single} <= set(attempts)
+    assert set(worker._deferred) == set(series[:2])
+
+
+def test_ready_series_stop_drains_every_owned_preparation(native, monkeypatch):
+    """Cancelling the API controller joins all concurrent preparations before stop returns."""
+    import asyncio
+    import threading
+    source, _, _ = native
+    bt._enqueue_batch(_series_bodies(source, 5), PB9CancelSignal())
+    worker = bt.BacktestV9Worker(); worker._running = True
+    ready = threading.Barrier(6)
+    release = threading.Event()
+    finished = []
+    def launch(job):
+        ready.wait(timeout=5)
+        release.wait(timeout=5)
+        finished.append(job)
+    monkeypatch.setattr(bt, '_queue_settings', lambda: {'autostart': True, 'cpu': 5})
+    monkeypatch.setattr(worker, '_dispatch', launch)
+    async def scenario():
+        worker._task = asyncio.create_task(worker._cycle())
+        await asyncio.to_thread(ready.wait, 5)
+        stopping = asyncio.create_task(worker.stop())
+        await asyncio.sleep(.05)
+        assert not stopping.done()
+        release.set()
+        await stopping
+    asyncio.run(scenario())
+    assert worker._cancel.is_set() and len(set(finished)) == 5

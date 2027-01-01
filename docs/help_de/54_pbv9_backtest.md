@@ -175,6 +175,22 @@ Fehlen Offline-Marktmetadaten, bleibt der Job mit einer konkreten Meldung in der
 
 Öffne das Balance-/Equity-Diagramm über das Auge. **Price (PBGui MarketData)** liest vorhandene PBGui-Candles mit demselben Leser wie PB7/PB8 und zeigt den Schlusskurs auf der rechten Achse. Kombinierte Ergebnisse bieten jede konfigurierte Börse einzeln zur Auswahl. Die anfängliche Auswahl bevorzugt eine Börse, die den gesamten Diagrammzeitraum abdeckt. Fehlende oder teilweise Daten werden ausdrücklich angezeigt. Beim Neuladen werden das geöffnete Diagramm und deine Börsenauswahl wiederhergestellt. Native HSL-Diagramme sind über die Plot-Bilder verfügbar; die PB8-spezifische HSL-Rekonstruktion wird nicht auf native PB9-Ergebnisse angewendet. Diese Ansicht lädt oder kopiert keine Candle-Daten.
 
+## Fills-Bericht
+
+Klicke unter **Results** bei einem PB9-Ergebnis auf **Fills report** (📋). PB9 erstellt aus den gespeicherten Fills und den Kerzen in seinem Cache einen interaktiven Bericht; die Strategie läuft dafür nicht erneut. Das erste Öffnen dauert einige Sekunden, bei großen Läufen mit vielen Coins bis etwa eine Minute. Danach öffnet sich der Bericht aus dem PBGui-Cache.
+
+Der Bericht zeigt Equity, alle Positionen, die Gründe für Schließungen, Kerzen mit Fills, durchschnittlichem Positionspreis und Wallet Exposure sowie eine Liste aller Fills. Ziehe im Kursdiagramm einen Bereich auf, um hineinzuzoomen, setze ihn mit einem Doppelklick zurück und klicke eine Position an, um sie im Diagramm zu öffnen. **Open in new tab** nutzt das ganze Fenster.
+
+**Range** begrenzt den Bericht auf die letzten 90 oder 365 Tage vor dem letzten Fill oder auf eigene Daten (UTC, einschließlich Endtag). Ein kürzerer Zeitraum zeigt feinere Kerzen. **Automatic** verwendet den ganzen Lauf und wechselt nur bei sehr großen Backtests auf 90 Tage. Beim Neuladen des Browsers bleiben der offene Bericht und sein Zeitraum erhalten.
+
+Lässt sich der Bericht nicht erstellen, steht der Grund darüber:
+
+- **Candle data no longer in the PB9 cache:** Führe den Backtest erneut aus. Archive enthalten keine Kerzen, deshalb erscheint die Meldung meist bei archivierten Ergebnissen von einem anderen PC.
+- **Not enough free memory:** PB9 lädt unabhängig vom Zeitraum alle Kerzen des Backtests. 27 Coins über sechs Jahre brauchen etwa 3 GB.
+- **Update PB9:** Die installierte PB9-Version hat keinen Fills-Bericht.
+
+PBGui behält bis zu 30 Berichte oder 300 MB in `data/bt_v9_reports` und entfernt die ältesten automatisch. Ergebnisse und Archive bleiben unverändert. PB7- und PB8-Ergebnisse zeigen weiterhin ihre gespeicherten Fills-Bilder.
+
 ## PB7, PB8 und PB9 vergleichen
 
 PB9 erweitert die bestehende Ansicht **Compare**. Wähle unter **Results** PB7, PB8, PB9 oder **All**, markiere mindestens zwei Zeilen und drücke **Compare**. Jedes Ergebnis lädt seine eigene versionsgerechte Equity-CSV; das bestehende Diagramm überlagert Equity und Balance auf einer gemeinsamen UTC-Achse. Unterschiedlich definierte Metriken werden nicht in vermeintlich gleiche Scores umgerechnet. Versionsfilter, Auswahl und geöffneter Vergleich bleiben beim Neuladen erhalten.

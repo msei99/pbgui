@@ -166,6 +166,22 @@ If offline market metadata is missing, the job stays queued with an actionable m
 
 Open the balance/equity chart with its eye action. **Price (PBGui MarketData)** reads existing PBGui candles using the same reader as PB7/PB8 and plots the close price on the right axis. Combined results list each configured exchange separately; change the selector to compare venues. The initial selection prefers a venue covering the full chart period. Missing or partial data is shown explicitly. Result refresh/reload restores the open chart and your selected venue. Native HSL plots remain available through the plot-images action; PB8-specific HSL reconstruction is not applied to native PB9 results. No candle data is downloaded or copied by this view.
 
+## Fills report
+
+Under **Results**, click **Fills report** (📋) on a PB9 row. PB9 creates an interactive report from the saved fills and its cached candles; the strategy does not run again. The first opening takes a few seconds, large runs with many coins up to about a minute. After that the report opens from PBGui's cache.
+
+The report shows equity, every position, the reasons for closing, candles with fills, average position price and wallet exposure, plus a list of all fills. Drag across the price chart to zoom, double-click to reset, and click a position to open it in the chart. **Open in new tab** gives it the full window.
+
+**Range** limits the report to the last 90 or 365 days before the last fill, or to your own dates (UTC, end day included). A shorter range shows finer candles. **Automatic** uses the full run and switches to 90 days only for very large backtests. A browser reload keeps the open report and its range.
+
+If the report cannot be created, the reason appears above it:
+
+- **Candle data no longer in the PB9 cache:** run the backtest again. Archives contain no candles, so archived results from another PC usually show this message.
+- **Not enough free memory:** PB9 loads all candles of the backtest, regardless of the range. 27 coins over six years need about 3 GB.
+- **Update PB9:** the installed PB9 version has no fills report.
+
+PBGui keeps up to 30 reports or 300 MB in `data/bt_v9_reports` and removes the oldest ones automatically. Results and archives remain unchanged. PB7 and PB8 results still show their saved fills images.
+
 ## Compare PB7, PB8 and PB9
 
 Hover over a curve to see only that nearest curve's full name, date and value.

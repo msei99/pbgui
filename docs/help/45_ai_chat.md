@@ -32,6 +32,8 @@ Adding a single result to an empty selection selects that row. Compare opens wit
 
 ## Change PB9 configuration parameters
 
+Independent PB9 series can contain up to 20 variants in one review. PBGui prepares every native queue snapshot before enabling the batch for starts. Autostart and the available queue slots then determine parallel execution. Cancellation or incomplete publication does not release a partially prepared series; replaying the same approved request reuses existing job IDs. More slots allow more tests to run concurrently; they do not make an individual test faster.
+
 Ask, for example, “Rerun this backtest with balance_sample_divider set to 1. Keep everything else unchanged.” Result variants and private drafts support native PB9 parameters across backtest, bot, optimize, live, logging, monitor and inline coin overrides, including switches, text, lists and nullable values. Only explicitly requested settings change. Missing optional fields must exist in the installed native template; other defaults are not copied into the source. The AI can inspect the native field types with `get_optimizer_metadata`, `section: fields`, using pagination.
 
 Every candidate passes native validation before a draft or queue proposal is created. Whole-number and nullable parameters also retain their declared native types. Credentials, file paths, schema identity and PBGui runtime bindings remain protected. Saved PB9 optimizer edits still require the separate user review; this does not deploy a live bot. Autonomous strategy studies retain their approved strategy-only envelope.

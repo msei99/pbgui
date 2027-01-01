@@ -16,6 +16,7 @@ from pathlib import Path
 import re
 import signal
 import subprocess
+import sys
 import threading
 import time
 import uuid
@@ -41,6 +42,7 @@ from backend.pb9.pb9_config import PB9ConfigError, PB9CancelSignal, get_pb9_edit
 from backend.pb9.pb9_config_helper import check_inline_config, incompatible_pb9_layout
 from backend.pb9.pb9_backtest_runtime import launch_environment, source_identity, require_cached_market_metadata
 from api.backtest_v8 import _launch_backtest_runner
+from backend.pb9.pb9_fills_report import FillsReportError, FillsReports
 from backend.pb9.pb9_runtime import inspect_pb9_runtime
 from backend.pb9.pb9_result_helpers import load_equity_arrays, summarize_native_result
 from backend.pb9.pb9_result_records import InvalidPB9ResultRecord, result_config_view
@@ -59,13 +61,15 @@ _snapshot_lock = threading.Lock()
 _POLICY_LOCK = threading.RLock()
 _QUEUE_SETTINGS_VIEW = {}
 _QUEUE_SETTINGS_SECTION = "backtest_v9"
+_fills_reports = FillsReports()
 _RESULT_PAGE_COLD_SIZE = 20
 _RESULT_PAGE_EQUITY_BYTES = 32 * 1024 * 1024
 
 
 def _root(kind: str) -> Path:
     """Return a separate PB9 managed root, rejecting links through any parent."""
-    names = {"configs": "bt_v9", "queue": "bt_v9_queue", "results": "bt_v9_results", "trash": "bt_v9_trash"}
+    names = {"configs": "bt_v9", "queue": "bt_v9_queue", "results": "bt_v9_results", "trash": "bt_v9_trash",
+             "reports": "bt_v9_reports"}
     root = Path(PBGDIR).absolute() / "data" / names[kind]
     for path in (root, *root.parents):
         if path.is_symlink():
@@ -386,6 +390,12 @@ def _enqueue(body, cancel, *, archive_retest=None, loop_identity=None):
         return {'ok': True, 'filename': job}
 
 
+def _enqueue_batch(bodies, cancel):
+    """Prepare one approved local series before making its jobs startable."""
+    from backend.pb9.pb9_backtest_batch import enqueue
+    return enqueue(sys.modules[__name__], bodies, cancel)
+
+
 def _stop(job):
     """Stop only this exact job, preserving completed results and natural exits."""
     with _job_lock(job):
@@ -556,6 +566,8 @@ def _start(job, cancel, automatic=False, *, loop_id=None):
             raise HTTPException(409, "PB9 backtest is already running")
         if status != 'queued':
             raise HTTPException(409, "Only queued PB9 backtests may start")
+        from backend.pb9.pb9_backtest_batch import require_ready
+        require_ready(sys.modules[__name__], item)
         runtime, paths = _runtime(cancel)
         if runtime['commit'] != item['commit'] or runtime['config_schema'] != item['schema']:
             raise HTTPException(409, "PB9 source changed since enqueue; enqueue a new snapshot")
@@ -1330,6 +1342,21 @@ def _operation(operation, cancel, payload=None):
             directory = _read_result(args['path'])
             return {'files': [str(p.relative_to(directory)) for p in directory.rglob('*')
                               if p.is_file() and not p.is_symlink() and _safe(directory, str(p.relative_to(directory)))]}
+        if operation == 'bt9_fills_report':
+            if not isinstance(body, dict) or set(body) - {'path', 'range', 'start', 'end'}:
+                raise HTTPException(422, 'Invalid fills report request')
+            directory = _read_result(body.get('path'))
+            for name in ('fills.csv', 'dataset.json'):
+                _safe(directory, name)
+            from backend.pb9.pb9_backtest_runtime import require_runtime_available
+            try:
+                require_runtime_available(Path(PBGDIR))
+                return _fills_reports.request(
+                    _root('reports'), directory, _paths(), selection=body.get('range', 'auto'),
+                    start=body.get('start'), end=body.get('end'),
+                    archived=not directory.is_relative_to(_root('results')))
+            except (FillsReportError, RuntimeError) as exc:
+                raise HTTPException(409, str(exc)) from None
         if operation == 'bt9_equity':
             times, balance, equity = _equity_arrays(_read_result(args['path']))
             output = io.StringIO(); writer = csv.writer(output)
@@ -1466,6 +1493,21 @@ class BacktestV9Worker(BacktestQueueWorker):
             return _dispatch_approved_start(job, self._cancel)
         return _start(job, self._cancel, automatic=True)
 
+    def _dispatch_series(self, jobs):
+        """Prepare a bounded ready series concurrently; native admission still owns slots."""
+        from concurrent.futures import ThreadPoolExecutor
+
+        def launch(job):
+            try:
+                self._dispatch(job)
+                return None
+            except Exception as exc:
+                return exc
+
+        # The executor context joins every owned launch, including during stop().
+        with ThreadPoolExecutor(max_workers=len(jobs), thread_name_prefix='pb9-series') as pool:
+            return list(pool.map(launch, jobs))
+
     async def _cycle(self):
         """Inspect fresh queue state without blocking the API event loop."""
         policy = await self.run_sync(_queue_settings)
@@ -1476,8 +1518,9 @@ class BacktestV9Worker(BacktestQueueWorker):
         live = {item['filename'] for item in items}
         self._deferred = {key: value for key, value in self._deferred.items() if key in live}
         running = sum(item['status'] == 'running' for item in items)
+        attempted = set()
         for item in items:
-            if item.get('loop_id') or item['status'] != 'queued':
+            if item.get('loop_id') or item['status'] != 'queued' or item['filename'] in attempted:
                 continue
             if not self._running or self._cancel.is_set():
                 return
@@ -1485,6 +1528,32 @@ class BacktestV9Worker(BacktestQueueWorker):
             if running >= policy['cpu']:
                 return
             if not policy['autostart'] and item['filename'] not in pending:
+                continue
+            if item.get('batch_id'):
+                # Slow native preflight must not serialize all slots of an approved series.
+                available = min(20, policy['cpu'] - running)
+                jobs = [row['filename'] for row in items
+                        if row.get('batch_id') == item['batch_id'] and not row.get('loop_id')
+                        and row['status'] == 'queued' and row['filename'] not in attempted
+                        and (policy['autostart'] or row['filename'] in pending)][:available]
+                attempted.update(jobs)
+                outcomes = await self.run_sync(self._dispatch_series, jobs)
+                full = False
+                for job, error in zip(jobs, outcomes, strict=True):
+                    if error is None:
+                        running += 1
+                        self._deferred.pop(job, None)
+                    elif isinstance(error, (_QueueCapacityUnavailable, BlockingIOError)):
+                        full = True
+                    else:
+                        signature = (getattr(error, 'status_code', None), str(error))
+                        if self._deferred.get(job) != signature and not self._cancel.is_set():
+                            _log(SERVICE, f'Queued PB9 {job} launch deferred: {error}', level='WARNING')
+                            if len(self._deferred) < 1024:
+                                self._deferred[job] = signature
+                if full:
+                    return
+                # Jobs that cannot start must not hold back the rest of the queue.
                 continue
             try:
                 await self.run_sync(self._dispatch, item['filename'])
@@ -1529,6 +1598,7 @@ _worker = BacktestV9Worker()
 def startup():
     """Reconstruct only the API-owned scheduler; the default policy is disabled."""
     _queue_index.start()
+    _fills_reports.start()
     _worker.start()
 
 
@@ -1800,6 +1870,39 @@ def fills(path: str, session: SessionToken = Depends(require_auth)):
     return FileResponse(candidate, media_type='text/csv')
 
 
+@router.post('/results/fills-report')
+async def create_fills_report(request: Request, session: SessionToken = Depends(require_auth)):
+    """Return a cached native fills report or render it once in the background."""
+    return await _call(request, 'fills_report', body=True)
+
+
+@router.get('/results/fills-report/{report}')
+def fills_report_status(report: str, session: SessionToken = Depends(require_auth)):
+    """Expose render progress for the open result section."""
+    try:
+        status = _fills_reports.status(_root('reports'), report)
+    except FillsReportError as exc:
+        raise HTTPException(422, str(exc)) from None
+    if status is None:
+        raise HTTPException(404, 'PB9 fills report not found')
+    return status
+
+
+@router.get('/results/fills-report/{report}/view')
+def fills_report_view(report: str, session: SessionToken = Depends(require_auth)):
+    """Serve the self-contained report without access to the PBGui origin."""
+    try:
+        path = _safe(_root('reports'), _fills_reports.path(_root('reports'), report).name)
+    except FillsReportError as exc:
+        raise HTTPException(422, str(exc)) from None
+    if not path.is_file():
+        raise HTTPException(404, 'PB9 fills report not found')
+    # The sandbox also applies when the report is opened in its own tab.
+    return FileResponse(path, media_type='text/html', headers={'Content-Security-Policy': (
+        "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; "
+        "style-src 'unsafe-inline'; img-src data:")})
+
+
 @router.get('/queue/{job}/log')
 def log(job: str, session: SessionToken = Depends(require_auth)):
     """Read a bounded tail; the UI displays it in the shared LogViewerPanel."""
@@ -1843,6 +1946,7 @@ async def shutdown():
     with _POLICY_LOCK:
         _QUEUE_SETTINGS_VIEW.clear()
     await _worker.stop()
+    await asyncio.to_thread(_fills_reports.close)
     with _snapshot_lock:
         _result_snapshots.clear()
     _queue_index.close()

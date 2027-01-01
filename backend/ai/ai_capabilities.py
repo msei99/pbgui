@@ -6536,11 +6536,11 @@ class AICapabilityService:
             },
             {
                 "name": "propose_pb9_backtest_variants",
-                "description": "Propose independent local PB9 backtests from a listed single result. Read get_backtest_result_config first. Each variant uses {path,value} or {changes:[{path,value},...]} with up to 12 edits. Change any native PB9 config parameter via dotted path or JSON pointer, including backtest.balance_sample_divider, dates/exchanges, bot, optimize, live, logging, monitor and inline coin overrides. Values may be finite numbers, booleans, strings, lists, objects or null. Read native metadata for types and optional defaults. Credentials, paths, runtime metadata and schema identity are protected. Full native validation before approval; preserve all unrequested settings. Show out-of-bound warnings. One approval queues all variants and may autostart them. Compare with the original on completion.",
+                "description": "Propose 1–20 independent local PB9 backtests from a listed single result in one reviewed series. Prepare the whole requested series in one call when it fits the limit. All approved jobs become startable only after batch preparation completes. Read get_backtest_result_config first. Each variant uses {path,value} or {changes:[{path,value},...]} with up to 12 edits. Change any native PB9 config parameter via dotted path or JSON pointer, including backtest.balance_sample_divider, dates/exchanges, bot, optimize, live, logging, monitor and inline coin overrides. Values may be finite numbers, booleans, strings, lists, objects or null. Read native metadata for types and optional defaults. Credentials, paths, runtime metadata and schema identity are protected. Full native validation before approval; preserve all unrequested settings. Show out-of-bound warnings. One approval queues all variants and may autostart them. Compare with the original on completion.",
                 "schema": self._object_schema({
                     "version": {"type": "string", "enum": ["v9"]},
                     "resource": {"type": "string", "maxLength": 128},
-                    "variants": {"type": "array", "minItems": 1, "maxItems": 12,
+                    "variants": {"type": "array", "minItems": 1, "maxItems": 20,
                                  "items": backtest_variant}
                 }, ["version", "resource", "variants"]),
                 "effect": "execute", "versions": ["v9"],

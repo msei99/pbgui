@@ -12,6 +12,7 @@
 <script src="/app/js/backtest_shell.js?v=9"></script>
 <script src="/app/js/backtest_editor_adapter.js?v=25"></script>
 <script src="/app/js/backtest_v9_editor.js?v=32"></script>
+<script src="/app/js/backtest_v9_fills_report.js?v=1"></script>
 <script src="/app/js/backtest_live_compare.js?v=5"></script>
 <script src="/app/js/backtest_result_filters.js?v=6"></script>
 <script src="/app/js/backtest_v9_migration.js?v=5" defer></script>
@@ -604,6 +605,13 @@ textarea.json-invalid:focus {
 .chart-wrap:fullscreen .chart-inner { flex: 1; height: 100% !important; }
 .chart-wrap:fullscreen .chart-inner > div { height: 100% !important; }
 .chart-container { padding: var(--sp-md); }
+.fills-report-bar { display: flex; align-items: center; gap: var(--sp-md); flex-wrap: wrap; margin: 0 40px var(--sp-sm) 0; font-size: var(--fs-sm); color: var(--text-dim); }
+.fills-report-bar .sb-input { width: auto; }
+.fills-report-bar a { color: var(--accent); }
+.fills-report-dates { display: inline-flex; gap: var(--sp-sm); }
+.fills-report-dates[hidden] { display: none; }
+.fills-report-status.is-error { color: var(--red); }
+.fills-report-frame { display: block; width: 100%; height: 85vh; min-height: 480px; border: 0; border-radius: 4px; resize: vertical; }
 .chart-resize-handle { height: 6px; cursor: row-resize; background: var(--border);
                        display: flex; align-items: center; justify-content: center; }
 .chart-resize-handle span { width: 32px; height: 2px; background: var(--text-dim); border-radius: 2px; opacity: .4; }
@@ -7058,7 +7066,7 @@ function _renderResultsTableInto(el, data, chartsEl, rthFn, options) {
         '\x3Cbutton class="icon-btn" data-action="analysis" data-idx="' + i + '" onclick="toggleResultAction(this)" title="Analysis JSON">🔬\x3C/button>' +
         '\x3Cbutton class="icon-btn" data-action="config" data-idx="' + i + '" onclick="toggleResultAction(this)" title="Config JSON">📄\x3C/button>' +
         '\x3Cbutton class="icon-btn" data-action="plot" data-idx="' + i + '" onclick="toggleResultAction(this)" title="' + escAttr(String(r.backtest_version || backtestEditorAdapter.version).toUpperCase()) + ' plot images">🖼\x3C/button>' +
-        '\x3Cbutton class="icon-btn" data-action="fills" data-idx="' + i + '" onclick="toggleResultAction(this)" title="Fills plots">📋\x3C/button>' +
+        '\x3Cbutton class="icon-btn" data-action="fills" data-idx="' + i + '" onclick="toggleResultAction(this)" title="' + (r.backtest_version === 'v9' ? 'Fills report' : 'Fills plots') + '">📋\x3C/button>' +
         convertAction +
         (r.backtest_version === 'v9' && r.comparison_reference ? '<button class="icon-btn" onclick="compareSourceResult(' + i + ')" title="Compare with PB8 source">↔8</button>' : '') +
         (backtestEditorAdapter.isV8 && r.backtest_version === 'v8' ? '<button class="icon-btn" data-migrate-pb9="result" data-result-index="' + i + '" title="Open as PB9 Backtest">V9</button>' : '') +
@@ -8464,7 +8472,7 @@ function onResultActionsChanged(options) {
     }
 
     if (showFills) {
-      /* Show fills_plots/*.png images */
+      /* Show fills_plots/*.png images or the PB9 fills report */
       var fillsImgId = 'fills-imgs-' + idx;
       var fillsWrapId = 'fills-section-' + idx;
       html += '\x3Cdiv class="chart-wrap" id="' + fillsWrapId + '" style="margin-top:var(--sp-md)">' +
@@ -9326,6 +9334,14 @@ function loadPlotImages(cd) {
 /* ── Fills images (per-coin PNGs) ── */
 function loadFillsImages(cd) {
   var el = document.getElementById(cd.id);
+  /* PB9 renders one interactive report on demand instead of per-coin images. */
+  if (String((cd.result && cd.result.backtest_version) || backtestEditorAdapter.version).toLowerCase() === 'v9') {
+    window.PBGuiV9FillsReport.mount(el, cd.result, {
+      base: resultApiBase(cd.result),
+      fetch: function(path, opts) { return resultApiFetch(cd.result, path, opts); }
+    });
+    return;
+  }
   resultApiFetch(cd.result, '/results/files?path=' + encodeURIComponent(cd.path))
     .then(function(d) {
       var files = (d.files || []).filter(function(f) { return f.startsWith('fills_plots/') && f.endsWith('.png'); });

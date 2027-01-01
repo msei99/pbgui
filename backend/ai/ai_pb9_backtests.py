@@ -8,7 +8,8 @@ import re
 from fastapi import HTTPException
 
 SERVICE = "AIPB9Backtests"
-MAX_VARIANTS = 12
+MAX_VARIANTS = 20
+MAX_DRAFTS = 12
 _PARAMETER = re.compile(r"bot\.(global|long|short)\.(strategy|risk|entry_cooldown)(?:\.[a-z][a-z0-9_]*){1,6}")
 
 
@@ -140,7 +141,7 @@ def prepare_drafts(service, owner, args):
     from api import backtest_v9 as bt
     resources = args.get('resources')
     if (set(args) != {'version', 'resources', 'changes'} or args['version'] != 'v9'
-            or not isinstance(resources, list) or not 1 <= len(resources) <= MAX_VARIANTS
+            or not isinstance(resources, list) or not 1 <= len(resources) <= MAX_DRAFTS
             or not all(isinstance(item, str) for item in resources) or len(set(resources)) != len(resources)):
         raise HTTPException(422, 'Choose 1–12 distinct PB9 result resources')
     prepared, summaries = [], []
@@ -331,14 +332,16 @@ def execute(proposal):
         return {'proposal_id': proposal.id, 'status': 'executed', 'action': 'queue_backtests',
                 'version': 'v9', 'kind': 'training_baseline', 'job_id': response['filename'],
                 'queued_count': 1, 'compare_after_completion': False}
+    bodies, changes = [], []
     for index, change in enumerate(payload['variants'], 1):
         config, detail = _variant(payload['source'], change, config_parameters=True,
                                   template=lambda: service._optimizer_api('v9').native.metadata())
         label = detail.get('path', 'group').split('.')[-1][:60]
         name = f'ai_{proposal.id[:12]}_{index:02d}_{label}'
-        response = bt._enqueue({'name': name, 'config': config,
-                                'operation_id': f'ai_{proposal.id}_{index}'}, cancel)
-        queued.append({'candidate': name, 'filename': response['filename'], **change})
+        bodies.append({'name': name, 'config': config, 'operation_id': f'ai_{proposal.id}_{index}'})
+        changes.append(change)
+    for body, change, response in zip(bodies, changes, bt._enqueue_batch(bodies, cancel), strict=True):
+        queued.append({'candidate': body['name'], 'filename': response['filename'], **change})
     return {'proposal_id': proposal.id, 'status': 'executed', 'action': 'queue_backtests',
             'version': 'v9', 'source_resource': payload['resource'], 'queued': queued,
             'queued_count': len(queued), 'compare_after_completion': True}

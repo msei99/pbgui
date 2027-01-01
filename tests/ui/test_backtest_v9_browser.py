@@ -1559,7 +1559,7 @@ def test_result_action_gating_tracks_selection_sort_reload_and_mixed_versions(ba
     assert backtest.errors == backtest.unexpected == []
 
 
-@pytest.mark.parametrize('action', ['analysis', 'config', 'plot', 'fills'])
+@pytest.mark.parametrize('action', ['analysis', 'config', 'plot'])
 def test_native_result_row_artifact_buttons_use_native_endpoints(backtest, action):
     """Real row icons render native JSON and image artifacts through their owning API."""
     import base64
@@ -1574,7 +1574,7 @@ def test_native_result_row_artifact_buttons_use_native_endpoints(backtest, actio
         elif path.endswith('/config'):
             route.fulfill(json=backtest.config)
         elif path.endswith('/files'):
-            route.fulfill(json={'files': ['balance_and_equity.png', 'fills_plots/HYPE.png']})
+            route.fulfill(json={'files': ['reports/equity.png', 'reports/total_wallet_exposure.png']})
         else:
             route.fulfill(content_type='image/png', body=base64.b64decode(
                 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a3ioAAAAASUVORK5CYII='))
@@ -1588,11 +1588,61 @@ def test_native_result_row_artifact_buttons_use_native_endpoints(backtest, actio
         expect(page.locator('#results-charts')).to_contain_text('v9.0.0')
         assert '/api/backtest-v9/results/config' in reads
     else:
-        expect(page.locator('#results-charts img')).to_have_count(2 if action == 'plot' else 1)
+        expect(page.locator('#results-charts img')).to_have_count(2)
         page.wait_for_function("Array.from(document.querySelectorAll('#results-charts img')).every(image => image.complete && image.naturalWidth > 0)")
         assert '/api/backtest-v9/results/files' in reads
         assert '/api/backtest-v9/results/image' in reads
     assert backtest.errors == backtest.unexpected == []
+
+
+def _serve_fills_report(page, *, outcome='ready'):
+    """Emulate the on-demand report API and record its requests."""
+    requests = []
+    def respond(route):
+        """Queue first, then finish, exactly like the owned backend render."""
+        path = urlparse(route.request.url).path
+        if route.request.method == 'POST':
+            requests.append(route.request.post_data_json)
+            chosen = requests[-1]['range']
+            route.fulfill(json={'id': 'f' * 32, 'status': 'queued', 'range': 'full' if chosen == 'auto' else chosen})
+        elif path.endswith('/view'):
+            route.fulfill(content_type='text/html', body='<p id="native">native report</p><script>'
+                          'try{parent.document.title="escaped"}catch(error){document.body.dataset.isolated="1"}</script>')
+        else:
+            route.fulfill(json={'id': 'f' * 32, 'status': outcome, 'detail': 'Not enough free memory'}
+                          if outcome == 'error' else {'id': 'f' * 32, 'status': outcome})
+    page.route('**/api/backtest-v9/results/fills-report**', respond)
+    return requests
+
+
+def test_fills_report_opens_isolated_and_restores_its_range(backtest):
+    """The PB9 row icon renders on demand and reload keeps the chosen range."""
+    page, _, _, result = _comparison_fixture(backtest, linked=False)
+    requests = _serve_fills_report(page)
+    page.locator('#results-list tr[data-path="'+result['path']+'"] button[data-action="fills"]').click()
+    frame = page.locator('#results-charts iframe.fills-report-frame')
+    expect(frame).to_have_count(1)
+    assert requests == [{'path': result['path'], 'range': 'auto'}]
+    assert frame.get_attribute('sandbox') == 'allow-scripts'
+    assert page.locator('#results-charts .fills-report-bar a').get_attribute('href').endswith('/results/fills-report/' + 'f' * 32 + '/view')
+    assert page.evaluate('document.title') != 'escaped'
+    page.locator('#results-charts .fills-report-bar select').select_option('90d')
+    expect(frame).to_have_count(1)
+    assert requests[-1]['range'] == '90d'
+    page.reload()
+    expect(page.locator('#results-charts iframe.fills-report-frame')).to_have_count(1)
+    expect(page.locator('#results-charts .fills-report-bar select')).to_have_value('90d')
+    assert requests[-1]['range'] == '90d'
+    assert backtest.errors == backtest.unexpected == []
+
+
+def test_fills_report_failure_is_visible_in_its_section(backtest):
+    """A failed render explains itself and shows no empty frame."""
+    page, _, _, result = _comparison_fixture(backtest, linked=False)
+    _serve_fills_report(page, outcome='error')
+    page.locator('#results-list tr[data-path="'+result['path']+'"] button[data-action="fills"]').click()
+    expect(page.locator('#results-charts .fills-report-status.is-error')).to_contain_text('Not enough free memory')
+    expect(page.locator('#results-charts iframe')).to_have_count(0)
 
 
 def test_native_result_delete_uses_owning_endpoint_and_updates_list(backtest):

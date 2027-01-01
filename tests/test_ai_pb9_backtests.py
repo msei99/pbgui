@@ -11,6 +11,20 @@ from backend.ai.ai_pb9_backtests import _variant
 QTY = 'bot.global.strategy.ema_anchor.base_qty_fraction'
 TWE = 'bot.global.risk.total_wallet_exposure_limit_ratio'
 RESOURCE = 'pbgui://backtest/v9/' + 'c' * 32
+
+
+@pytest.fixture(autouse=True)
+def isolated_batch_writer(monkeypatch):
+    """Keep service-only approval tests on their existing mocked queue adapter."""
+    from api import backtest_v9 as bt
+
+    def publish(bodies, cancel):
+        """Observe approved rows without touching native runtime files."""
+        return [bt._enqueue(body, cancel) for body in bodies]
+
+    monkeypatch.setattr(bt, '_enqueue_batch', publish)
+
+
 SOURCE = {
     'bot': {'global': {'strategy': {'ema_anchor': {'base_qty_fraction': .055}},
                        'risk': {'total_wallet_exposure_limit_ratio': 7.99}}},
@@ -571,3 +585,27 @@ def test_generic_parameters_are_natively_validated_and_only_approved_jobs_run(tm
         finally:
             await service.shutdown()
     asyncio.run(run())
+
+
+@pytest.mark.parametrize('count', [15, 20, 21])
+def test_complete_twe_series_fits_one_review_and_keeps_original(count, monkeypatch):
+    """The requested 15 TWE steps fit one bounded review; an oversized set is rejected."""
+    from types import SimpleNamespace
+    from backend.ai import ai_pb9_backtests as module
+    from api import backtest_v9 as bt
+    source = copy.deepcopy(SOURCE)
+    validated = []
+    monkeypatch.setattr(module, '_source', lambda *_: (RESOURCE, {'config_name': 'original'}, source))
+    monkeypatch.setattr(bt, '_native', lambda config, cancel: validated.append(copy.deepcopy(config)))
+    monkeypatch.setattr(bt, '_queue_settings', lambda: {'autostart': True})
+    changes = [{'path': TWE, 'value': 1 + i / 2} for i in range(count)]
+    args = {'version': 'v9', 'resource': RESOURCE, 'variants': changes}
+    if count > module.MAX_VARIANTS:
+        with pytest.raises(HTTPException, match='1 to 20'):
+            module.prepare(SimpleNamespace(), args)
+        assert not validated
+    else:
+        payload, preview = module.prepare(SimpleNamespace(), args)
+        assert preview['job_count'] == len(validated) == count
+        assert [c['bot']['global']['risk']['total_wallet_exposure_limit_ratio'] for c in validated] == [c['value'] for c in changes]
+        assert source == SOURCE and payload['variants'] == changes
