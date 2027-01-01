@@ -10,6 +10,33 @@ const isTrailing = kind => ['trailing_martingale', 'trailing_grid_v7'].includes(
 const strategyLabel = kind => kind === 'trailing_grid_v7' ? 'Trailing Grid V7' :
   kind === 'trailing_martingale' ? 'Trailing Martingale' : 'EMA Anchor';
 
+// Recompute across all loaded pages so scrolling does not create page-edge jumps.
+// Keep these display estimates out of raw pages, execution targets and live state.
+function approximateAnchorBars(data) {
+  const settings = data.approximation;
+  if (!settings) return data.points;
+  const minutes = data.interval_minutes || 1;
+  const [a, b] = settings.spans;
+  const alphas = [a, b, Math.sqrt(a * b)].map(span =>
+    -Math.expm1(minutes * Math.log1p(-2 / (Math.max(1, span) + 1))));
+  let averages, previous;
+  return data.points.map(bar => {
+    if (bar.lower != null) { averages = undefined; previous = undefined; return bar; }
+    if (previous == null || bar.time - previous !== minutes * 60) averages = [bar.close, bar.close, bar.close];
+    else averages = averages.map((value, i) => value + alphas[i] * (bar.close - value));
+    previous = bar.time;
+    const lower = Math.min(...averages), upper = Math.max(...averages);
+    const estimate = {...bar, lower, upper, approximate:true};
+    if (settings.initial_distance != null) {
+      const sign = settings.side === 'short' ? -1 : 1;
+      const reference = (sign === 1 ? lower : upper) * (1 - sign * settings.initial_distance);
+      estimate.approx_entry = sign * Math.floor(Math.min(sign * bar.close, sign * reference) /
+        data.step + 1e-9) * data.step;
+    }
+    return estimate;
+  });
+}
+
 /* Render inside the chart pane so the overlay follows pan, price scale and fullscreen. */
 function anchorOverlay(chart, candles, colors, onVisibleTrades) {
   let bars = [], trades = [], hits = [], minutes = 1, mode, invalidate;
@@ -21,6 +48,7 @@ function anchorOverlay(chart, candles, colors, onVisibleTrades) {
     trailing = isTrailing(data.strategy);
     fields = trailing ? ['lower', 'upper', ...Object.keys(trailingLevels)]
                       : ['lower', 'upper', 'buy', 'sell', 'inventory_buy', 'inventory_sell'];
+    fields.push('approx_entry');
     minutes = data.interval_minutes || 1;
     const indices = new Map();
     bars = data.points.map((bar, index) => {
@@ -33,7 +61,7 @@ function anchorOverlay(chart, candles, colors, onVisibleTrades) {
           if (value != null) { low = Math.min(low, value); high = Math.max(high, value); }
         }
       }
-      return {time:bar.time, path, low, high, tradeMinutes:new Set()};
+      return {time:bar.time, path, low, high, approximate:!!bar.approximate, tradeMinutes:new Set()};
     });
     trades = (data.fills || []).map(fill => ({...fill, index:indices.get(fill.time)}));
     for (const fill of trades) {
@@ -57,14 +85,17 @@ function anchorOverlay(chart, candles, colors, onVisibleTrades) {
     ctx.save();
     ctx.lineJoin = 'round';
     // Use the same coordinates for the shaded envelope, edges and hover lookup.
-    // Exchange candles carry no EMA. Never bridge them between two replayed ranges.
+    // Keep approximation and minute replay in separate segments.
     const segments = [];
     let open = false;
+    let approximate;
     for (let i = from; i <= to; i++) {
+      if (approximate !== bars[i].approximate) open = false;
+      approximate = bars[i].approximate;
       for (const [minute, lower, upper] of bars[i].path) {
         if (lower == null || upper == null) { open = false; continue; }
         const sample = {x:xAt(i, (minute + 1) / minutes), top:yAt(upper), bottom:yAt(lower),
-                        time:bars[i].time + minute * 60, lower, upper, start:!open};
+                        time:bars[i].time + minute * 60, lower, upper, approximate, start:!open};
         if (!open) segments.push([]);
         open = true;
         segments.at(-1).push(sample);
@@ -72,12 +103,13 @@ function anchorOverlay(chart, candles, colors, onVisibleTrades) {
       }
     }
     for (const part of segments) {
+      ctx.setLineDash(part[0].approximate ? [5, 4] : []);
       ctx.beginPath();
       ctx.moveTo(part[0].x, part[0].top);
       for (const p of part) ctx.lineTo(p.x, p.top);
       for (let i = part.length - 1; i >= 0; i--) ctx.lineTo(part[i].x, part[i].bottom);
       ctx.closePath();
-      ctx.fillStyle = colors.lower + '38';
+      ctx.fillStyle = colors.lower + (part[0].approximate ? '18' : '38');
       ctx.fill();
       ctx.strokeStyle = colors.lower;
       ctx.lineWidth = 1;
@@ -89,11 +121,12 @@ function anchorOverlay(chart, candles, colors, onVisibleTrades) {
       }
     }
     for (let k = 2; k < fields.length; k++) {
-      if (!trailing && mode === 'Neutral' && k >= 4) continue;
+      const estimate = fields[k] === 'approx_entry';
+      if (!trailing && mode === 'Neutral' && k >= 4 && !estimate) continue;
       const neutral = !trailing && (k === 2 || k === 3);
-      const dashed = trailing ? fields[k].endsWith('_threshold') : neutral && mode !== 'Neutral';
+      const dashed = estimate || (trailing ? fields[k].endsWith('_threshold') : neutral && mode !== 'Neutral');
       const extreme = fields[k].endsWith('_extreme');
-      ctx.strokeStyle = trailing ? trailingLevels[fields[k]][1] : colors[fields[k].replace('inventory_', '')] + (dashed ? '99' : 'ff');
+      ctx.strokeStyle = estimate ? '#4ade80' : trailing ? trailingLevels[fields[k]][1] : colors[fields[k].replace('inventory_', '')] + (dashed ? '99' : 'ff');
       ctx.lineWidth = dashed || extreme ? 1.3 : 1.8;
       ctx.setLineDash(dashed ? [5, 4] : extreme ? [2, 3] : []);
       ctx.beginPath();
@@ -238,7 +271,7 @@ function mergeAnchorPages(older, newer, paging = false) {
     fills:(older.fills || []).filter(f => f.time >= first && f.time < boundary).concat(newer.fills || [])};
 }
 
-/* One independent chart per dashboard cell. All calculations use closed 1m candles. */
+/* One independent chart per dashboard cell. Minute replay plus marked display estimates. */
 window.buildAnchorChart = function (container, options) {
   const {state, pos, apiFetch, el, makeSelect, persistCardControlChange, onDelete, attachDrag, viewOnly} = options;
   const key = name => 'dashboard_anchor_' + name + '_' + pos;
@@ -397,10 +430,17 @@ window.buildAnchorChart = function (container, options) {
         el('div', '', (trail ? 'Upper EMA  ' : 'Upper · Sell reference  ') + price(sample.upper)),
         el('div', '', (trail ? 'Lower EMA  ' : 'Lower · Buy reference  ') + price(sample.lower)),
         el('div', '', 'Width  ' + pct((sample.upper - sample.lower) / sample.lower)));
+      if (sample.approximate) tooltip.append(el('div', '', 'Approximation · ' + interval + ' closes · Initial EMA seed at oldest loaded candle'));
       return;
     }
     if (!fills && trail) {
       tooltip.append(el('strong', '', 'Candle · ' + new Date(time*1000).toISOString().slice(0,16).replace('T',' ') + ' UTC'));
+      if (trail.approximate) {
+        tooltip.append(el('div', '', 'Approximation · ' + interval + ' closes'));
+        if (trail.approx_entry != null) tooltip.append(el('div', '', 'Initial entry reference ≈ ' + candles.priceFormatter().format(trail.approx_entry)));
+        tooltip.append(el('div', '', 'Grid and trailing state unavailable'));
+        return;
+      }
       appendTrailingLevels(tooltip, trail, v => candles.priceFormatter().format(v), true);
       return;
     }
@@ -586,7 +626,7 @@ window.buildAnchorChart = function (container, options) {
     strategy.textContent = strategyLabel(data.strategy);
     mode.hidden = trailing;
     fit.hidden = !trailing;
-    const bars = data.points;
+    const bars = approximateAnchorBars(data);
     const last = bars[bars.length - 1];
     const inventory = !data.local_only && !trailing && mode.value !== 'Neutral' && last.inventory_buy != null;
     let precision = 0;
@@ -636,7 +676,7 @@ window.buildAnchorChart = function (container, options) {
       fillsByTime.get(fill.time).push(fill);
     }
     if (trailing) for (const bar of bars) if (bar.lower != null) trailByTime.set(bar.time, bar);
-    overlay.update({...data, fills}, trailing ? fit.value : inventory ? mode.value : 'Neutral');
+    overlay.update({...data, points:bars, fills}, trailing ? fit.value : inventory ? mode.value : 'Neutral');
     for (const name of ['buy', 'sell']) {
       lines[name].applyOptions({lineStyle:inventory ? 2 : 0, lineWidth:inventory ? 1 : 2,
         lastValueVisible:!inventory, color:colors[name] + (inventory ? '99' : 'ff')});
@@ -687,11 +727,13 @@ window.buildAnchorChart = function (container, options) {
     note.textContent = data.symbol + ' · ' + status + ' · ' + bars.length + ' bars · ' + data.minutes + ' calculation minutes · ' +
       new Date((data.last_minute ?? last.time)*1000).toISOString().slice(11,16) + ' UTC' +
       (data.warming ? ' · Limited warm-up history' : '');
-    // Older candles come from the exchange without the minutes that EMAs need.
-    const replayed = bars.findIndex(p => p.lower != null);
+    if (bars.some(p => p.approximate)) note.append(' · Dashed: Approximation · ' + interval +
+      (data.approximation.initial_distance != null ? ' closes (EMA and initial entry reference; no grid/trailing state)' : ' closes (EMA only)') +
+      ' · EMA seed at oldest loaded candle');
+    const replayed = data.points.findIndex(p => p.lower != null);
     if (replayed > 0) {
       const from = bars[replayed].time + (bars[replayed].path?.[0][0] || 0) * 60;
-      note.append(' · EMA and levels from ' + new Date(from*1000).toISOString().slice(0,16).replace('T',' ') + ' UTC');
+      note.append(' · 1m calculation from ' + new Date(from*1000).toISOString().slice(0,16).replace('T',' ') + ' UTC');
     }
     if (data.history_warning) note.append(' · ' + data.history_warning);
     note.append(' ', historyStatus, ' · ', credit);

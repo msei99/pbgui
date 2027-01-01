@@ -229,7 +229,7 @@ Panic, Graceful Stop and Take Profit Only are Passivbot config/sync actions. The
 
 Choose the bot in edit mode and save the dashboard. The chart detects the strategy. In the live view, select a coin and timeframe. The side selector appears when both long and short are enabled.
 
-A local candle archive is optional. Without one, or where a small one ends, the chart loads earlier candles in the selected timeframe directly from the exchange, also when you scroll back. These candles show prices and your fills only. EMA band, entry and close levels need one-minute candles, so the line below the chart states from when they are available.
+A local candle archive is optional. Without one, or where a small one ends, the chart loads earlier candles in the selected timeframe directly from the exchange, also when you scroll back. Dashed EMA bands marked “Approximation” use these candle closes, with EMA smoothing adjusted to the selected interval. For grid/trailing strategies whose initial entry uses the EMA, a dashed green curve shows an approximate initial-entry reference. This reference does not reconstruct historical position, grid, trailing or close levels and cannot establish whether an order would have filled. The oldest loaded close seeds the estimate; loading more history can change it, and estimates restart after gaps. Solid curves use the minute calculation; the line below the chart states when that calculation begins. Approximate and minute curves are not connected across this boundary.
 
 Bitget one-minute history is loaded continuously across pages. If the exchange history contains a real gap, the chart shows “Update failed” with the reason instead of drawing across missing candles.
 

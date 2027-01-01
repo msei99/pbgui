@@ -308,7 +308,7 @@ For optimizer training/holdout setup, the AI passes scenario-generation paramete
 
 To reuse an existing optimizer Suite, ask the AI to keep the selected result's strategy and copy the complete Training/Holdout plan from the exact original optimizer run. PBGui imports its saved windows, base dates, base exchanges and reducer without regenerating them. An individual Holdout backtest alone does not contain the original training suite; the AI must identify the original run first. The save proposal shows the window changes and still needs approval.
 
-The AI can read local candle inventory for selected coins and exchanges: actual stored start/end dates, dataset/timeframe, coverage and missing days from Market Data and PB8 caches. It uses this evidence when choosing training and holdout periods. This read starts no downloads; date boundaries alone do not prove uninterrupted coverage or the full history available remotely.
+The AI can read local candle inventory for selected coins and exchanges: actual stored start/end dates, dataset/timeframe, coverage and missing days from Market Data and the live candles and candle stores of PB8 and PB9. Prepared backtest datasets are left out because their gaps are filled. It uses this evidence when choosing training and holdout periods. This read starts no downloads; date boundaries alone do not prove uninterrupted coverage or the full history available remotely.
 
 Opening or reopening the AI drawer restores the saved conversation and keeps its messages visible without sending a new question. Running requests continue updating automatically.
 

@@ -625,7 +625,7 @@ def import_passivbot_rust():
     return pbr
 
 PBGDIR = Path(__file__).resolve().parents[2]
-PBGUI_VERSION = "v2.20.8"
+PBGUI_VERSION = "v2.20.9"
 _serial_path = PBGDIR / 'api' / 'serial.txt'
 PBGUI_SERIAL = _serial_path.read_text().strip() if _serial_path.exists() else ''
 

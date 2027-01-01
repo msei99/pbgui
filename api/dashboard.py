@@ -3638,7 +3638,8 @@ def ema_anchor(user: str, version: int, symbol: str, side: str = "long", timefra
         origin = data["points"][0]["time"] * 1000
         # Pages older than the local minutes contain exchange candles only.
         data.update(strategy=strategy, interval_minutes=anchor.TIMEFRAMES[timeframe], step=step,
-                    inventory_since=inventory["since"] if inventory else None)
+                    inventory_since=inventory["since"] if inventory else None,
+                    approximation=anchor.approximation_settings(params, strategy, side))
         end = (data["last_minute"] + 60) * 1000 if "last_minute" in data else before_ms
         fills = execution_markers(inventory, side, origin, end, width, origin)
         targets = data.pop("targets", {})

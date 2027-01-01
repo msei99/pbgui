@@ -2,6 +2,8 @@
 
 import asyncio
 from contextlib import nullcontext
+import hashlib
+from html import escape as html_escape
 from datetime import date as _date, datetime as _datetime, timedelta as _timedelta, timezone as _timezone
 import shutil
 import shlex
@@ -11,7 +13,7 @@ import threading
 import math
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 from pathlib import Path, PurePosixPath
 from typing import Any
 import json
@@ -27,13 +29,13 @@ from backend.market.hyperliquid_best_1m import (
 )
 from backend.credentials.credential_store import CredentialStore
 from api.page_templates import render_page_urls, script_json
+from backend.market import passivbot_cache_inventory
 from backend.market.market_data import (
     _canonical_enabled_coin,
     CoinSnapshotReadError,
     MarketDataCoinSnapshot,
     get_local_market_data_coin_snapshot,
     _get_pb7_root_dir,
-    _get_pb8_root_dir,
     get_effective_enabled_coins,
     get_exchange_raw_root_dir,
     get_market_data_coin_options,
@@ -2282,16 +2284,22 @@ INVENTORY_VIEW_META: dict[str, dict[str, Any]] = {
         "label": "PB8 cache",
         "dataset": "pb8_cache",
         "read_only": True,
-        "empty_message": "No PB8 cache files found for this exchange (expected path: pb8/caches/ohlcv/<exchange>/...).",
+        "empty_message": "No PB8 caches found for this exchange (searched: pb8/caches/ohlcv and ohlcvs).",
+    },
+    "pb9_cache": {
+        "label": "PB9 cache",
+        "dataset": "pb9_cache",
+        "read_only": True,
+        "empty_message": "No PB9 caches found for this exchange (searched: pb9/caches/ohlcv and ohlcvs).",
     },
 }
 
 
 def _inventory_views_for_exchange(exchange: str) -> list[dict[str, str]]:
     ex = _normalize_settings_exchange(exchange)
-    view_keys = ["1m", "pb7_cache", "pb8_cache"]
+    view_keys = ["1m", "pb7_cache", "pb8_cache", "pb9_cache"]
     if ex == "hyperliquid":
-        view_keys = ["1m", "1m_api", "l2Book", "pb7_cache", "pb8_cache"]
+        view_keys = ["1m", "1m_api", "l2Book", "pb7_cache", "pb8_cache", "pb9_cache"]
     return [
         {"key": key, "label": str(INVENTORY_VIEW_META[key]["label"])}
         for key in view_keys
@@ -2311,6 +2319,8 @@ def _normalize_inventory_view(view: str) -> str:
         return "pb7_cache"
     if lower in ("pb8 cache", "pb8_cache"):
         return "pb8_cache"
+    if lower in ("pb9 cache", "pb9_cache"):
+        return "pb9_cache"
     return ""
 
 
@@ -2425,40 +2435,28 @@ def _get_pb7_inventory_via_cache(exchange: str) -> list[dict[str, Any]]:
     return rows
 
 
-def _get_pb8_inventory_via_cache(exchange: str) -> list[dict[str, Any]]:
-    """Return PB8 OHLCV cache rows while keeping SQLite keys separate from PB7."""
-    import os
-    from backend.services.inventory_cache import get_inventory as _get_inventory
-
-    ex = str(exchange or "").strip().lower()
-    root = _get_pb8_root_dir()
-    if root is None:
-        return []
-    base = root / "caches" / "ohlcv" / ex
-    if not base.is_dir():
-        return []
-    try:
-        timeframes = sorted(entry.name for entry in os.scandir(str(base)) if entry.is_dir())
-    except Exception:
-        return []
-    rows: list[dict[str, Any]] = []
-    for timeframe in timeframes:
-        for record in _get_inventory(ex, f"pb8_cache:{timeframe}"):
-            rows.append({**record, "timeframe": timeframe})
-    return rows
+def _get_runtime_cache_rows(exchange: str, view_key: str) -> list[dict[str, Any]]:
+    """Return PB8/PB9 cache rows through their shared read-only inventory."""
+    ex = _normalize_settings_exchange(exchange)
+    statuses = _inventory_tradfi_mapping_statuses() if ex == "hyperliquid" else {}
+    return [
+        _annotate_inventory_row(ex, {**row, "size": round(row["total_bytes"] / (1024.0 * 1024.0), 2)}, statuses)
+        for row in passivbot_cache_inventory.list_rows(view_key, ex)
+    ]
 
 
 def _collect_inventory_rows(exchange: str, view: str) -> list[dict[str, Any]]:
     from backend.services.inventory_cache import get_inventory as _get_inventory
 
     view_key = _require_inventory_view(exchange, view)
+    if view_key in passivbot_cache_inventory.ADAPTERS:
+        return _get_runtime_cache_rows(exchange, view_key)
     storage_ex = _inventory_storage_exchange(exchange)
     tradfi_mapping_statuses = _inventory_tradfi_mapping_statuses() if _normalize_settings_exchange(exchange) == "hyperliquid" else {}
 
-    if view_key in {"pb7_cache", "pb8_cache"}:
+    if view_key == "pb7_cache":
         rows: list[dict[str, Any]] = []
-        inventory_reader = _get_pb8_inventory_via_cache if view_key == "pb8_cache" else _get_pb7_inventory_via_cache
-        for record in inventory_reader(_normalize_settings_exchange(exchange)):
+        for record in _get_pb7_inventory_via_cache(_normalize_settings_exchange(exchange)):
             total_bytes = int(record.get("total_bytes", 0) or 0)
             timeframe = str(record.get("timeframe") or "").strip() or "1m"
             coin = str(record.get("coin") or "").strip()
@@ -2629,9 +2627,12 @@ def _build_inventory_dataset_payload(
     )
 
     metrics: list[dict[str, str]] = []
-    if view_key in {"pb7_cache", "pb8_cache"}:
-        total_files = sum(int(row.get("n_files", 0) or 0) for row in all_rows)
-        total_bytes = sum(int(row.get("total_bytes", 0) or 0) for row in all_rows)
+    runtime_cache = view_key in passivbot_cache_inventory.ADAPTERS
+    if view_key == "pb7_cache" or runtime_cache:
+        # Each source-candle row identifies its own physical stock.
+        stocks = {str(row["row_id"]): row for row in all_rows}.values()
+        total_files = sum(int(row.get("n_files", 0) or 0) for row in stocks)
+        total_bytes = sum(int(row.get("total_bytes", 0) or 0) for row in stocks)
         n_coins = len({str(row.get("coin") or "").strip() for row in all_rows if str(row.get("coin") or "").strip()})
         n_timeframes = len({str(row.get("timeframe") or "").strip() for row in all_rows if str(row.get("timeframe") or "").strip()})
         metrics = [
@@ -2656,7 +2657,15 @@ def _build_inventory_dataset_payload(
         "view": view_key,
         "view_label": str(meta["label"]),
         "read_only": bool(meta["read_only"]),
-        "empty_message": str(meta["empty_message"]),
+        "empty_message": (
+            f"No {meta['label']} directory found. Check the {str(meta['label'])[:3]} installation under System."
+            if runtime_cache and not passivbot_cache_inventory.runtime_available(view_key)
+            else str(meta["empty_message"])
+        ),
+        # Lets an open page skip unchanged data during automatic updates.
+        "revision": hashlib.sha256(
+            json.dumps(all_rows, sort_keys=True, default=str).encode()
+        ).hexdigest() if runtime_cache else "",
         "rows": filtered_rows,
         "all_rows_count": len(all_rows),
         "available_coins": available_coins,
@@ -2669,8 +2678,9 @@ def _build_inventory_dataset_payload(
         "helper_note": (
             "Read-only view of PB7 cache inventory from pb7/caches/ohlcv."
             if view_key == "pb7_cache"
-            else "Read-only view of PB8 cache inventory from pb8/caches/ohlcv."
-            if view_key == "pb8_cache"
+            else f"Read-only view of {str(meta['label'])[:3]} candle caches from "
+            f"{str(meta['label'])[:3].lower()}/caches/ohlcv and ohlcvs. Times are UTC."
+            if runtime_cache
             else "Click a row to display the heatmap."
         ),
     }
@@ -2990,6 +3000,8 @@ def _get_ohlcv_source_timeframe(dataset: str) -> str:
     ds_l = str(dataset or "").strip().lower()
     if ds_l.startswith("pb7_cache:"):
         return str(ds_l.split(":", 1)[1] if ":" in ds_l else "1m").strip() or "1m"
+    if passivbot_cache_inventory.is_cache_dataset(ds_l):
+        return ds_l.rsplit(":", 1)[1]
     if ds_l in {"1m", "1m_api"}:
         return "1m"
     return "1h"
@@ -3152,6 +3164,7 @@ html,body{margin:0;padding:0;background:transparent;overflow:hidden;}
     var COIN=/*__COIN__*/\"\";
     var SPLITS=/*__SPLITS__*/[];
     var LAZY_URL=/*__LAZY_URL__*/\"\";
+  var NOOPEN=/*__NO_OPEN__*/false;
   var HV=/*__HEIGHT_VOL__*/620;
   var HN=/*__HEIGHT_NO_VOL__*/460;
   var TFO=[\"1d\",\"1h\",\"15m\",\"5m\",\"1m\"];
@@ -3347,8 +3360,13 @@ html,body{margin:0;padding:0;background:transparent;overflow:hidden;}
     var tr=[{type:\"candlestick\",x:x,open:d.o,high:d.h,low:d.l,close:d.c,
             name:\"OHLC\",showlegend:false,
       increasing:{line:{color:\"#26a69a\"}},decreasing:{line:{color:\"#ef5350\"}}}];
+    if(NOOPEN){
+      tr=[{type:\"scatter\",mode:\"lines\",x:x,y:d.c,name:\"Close\",showlegend:false,connectgaps:false,
+        line:{color:\"#63b3ed\",width:1.5},customdata:d.h.map(function(h,i){return [h,d.l[i]];}),
+        hovertemplate:\"%{x}<br>close %{y}<br>high %{customdata[0]}<br>low %{customdata[1]}<extra></extra>\"}];
+    }
     if(SVOL){
-      var vc=[];for(var i=0;i<d.o.length;i++)vc.push(d.c[i]>=d.o[i]?\"#26a69a\":\"#ef5350\");
+      var vc=[];for(var i=0;i<d.o.length;i++)vc.push(NOOPEN?\"#63b3ed\":d.c[i]>=d.o[i]?\"#26a69a\":\"#ef5350\");
       tr.push({type:\"bar\",x:x,y:d.v,name:\"Vol\",
         marker:{color:vc},opacity:0.6,showlegend:false,yaxis:\"y2\"});
     }
@@ -3402,6 +3420,8 @@ html,body{margin:0;padding:0;background:transparent;overflow:hidden;}
     var activeFetchToken=0;
     var lastSpanMs=null;
     var loadedRanges={};
+    var autoY=null;
+    var refreshToken=0,refreshTimer=null;
 
     function setLastSpan(startMs,endMs){
         lastSpanMs=Math.max(1,endMs-startMs);
@@ -3421,10 +3441,9 @@ html,body{margin:0;padding:0;background:transparent;overflow:hidden;}
         if(!xr||xr.length<2)return xr;
         // Clamp to the full source range, not the currently loaded fine layer.
         // Otherwise lazy-loaded panning snaps back to the last loaded window.
-        var base=(L["1d"]&&L["1d"].ts&&L["1d"].ts.length)?L["1d"]:((L["1h"]&&L["1h"].ts&&L["1h"].ts.length)?L["1h"]:null);
-        var dataTs=base?base.ts:(hasLayer(tf)?L[tf].ts:null);
-        if(!dataTs||!dataTs.length)return xr;
-        var minMs=dataTs[0],maxMs=dataTs[dataTs.length-1];
+        var limits=fullRange()||(hasLayer(tf)?[L[tf].ts[0],L[tf].ts[L[tf].ts.length-1]]:null);
+        if(!limits)return xr;
+        var minMs=limits[0],maxMs=limits[1];
         var a=ms(xr[0]),b=ms(xr[1]);
         if(!isFinite(a)||!isFinite(b))return xr;
         var startMs=Math.min(a,b),endMs=Math.max(a,b);
@@ -3459,7 +3478,113 @@ html,body{margin:0;padding:0;background:transparent;overflow:hidden;}
         return [iso(startMs),iso(endMs)];
     }
 
-    function renderRange(xr,preserveSpan){
+    // Keep price and volume ranges the user moved away from the automatic fit.
+    function manualY(yr){
+        function moved(axis,fitted){
+            return axis&&axis.range&&fitted&&axis.range.some(function(value,i){
+                return Math.abs(value-fitted[i])>Math.abs(fitted[1]-fitted[0])*1e-6;
+            });
+        }
+        var price=el.layout.yaxis,vol=el.layout.yaxis2;
+        return {
+            price:moved(price,autoY&&autoY.price)?price.range.slice():yr.price,
+            vol:moved(vol,autoY&&autoY.vol)?vol.range.slice():yr.vol
+        };
+    }
+
+    // First to last stored candle; daily candles alone would end at the start of the last day.
+    function fullRange(){
+        var base=hasLayer("1d")?L["1d"].ts:hasLayer("1h")?L["1h"].ts:null;
+        if(!base)return null;
+        var hours=hasLayer("1h")?L["1h"].ts:base;
+        return [base[0],Math.max(base[base.length-1],hours[hours.length-1])];
+    }
+
+    function visibleRange(){
+        var xr=el.layout&&el.layout.xaxis&&el.layout.xaxis.range;
+        return xr?[Math.min(ms(xr[0]),ms(xr[1])),Math.max(ms(xr[0]),ms(xr[1]))]:null;
+    }
+
+    function layerUrl(want,xr){
+        var startMs=ms(xr[0]),endMs=ms(xr[1]);
+        return LAZY_URL+"&need_tf="+encodeURIComponent(want)
+            +"&range_start="+encodeURIComponent(isFinite(startMs)?iso(startMs):xr[0])
+            +"&range_end="+encodeURIComponent(isFinite(endMs)?iso(endMs):xr[1]);
+    }
+
+    // Evaluate another candle set with the chart's own helpers, without showing it.
+    function using(state,task){
+        var shown=[L,loadedRanges,unavailable];
+        L=state.layers;loadedRanges=state.ranges;unavailable=state.unavailable;
+        try{return task();}finally{L=shown[0];loadedRanges=shown[1];unavailable=shown[2];}
+    }
+
+    // Called by Market Data when the stored candles changed. All requests must
+    // succeed before the new candles replace the shown ones in a single step, so
+    // a failure keeps the whole chart and repeats the update on its own.
+    function refreshData(){
+        var token=++refreshToken,next=null,tried={};
+        clearTimeout(refreshTimer);
+
+        function read(url){
+            return fetch(url,{credentials:"same-origin",cache:"no-store"}).then(function(response){
+                if(!response.ok)throw new Error("HTTP "+response.status);
+                if((response.headers.get("content-type")||"").indexOf("json")===-1)return null;
+                return response.json();
+            }).then(function(payload){
+                if(payload&&payload.error)throw new Error(payload.error);
+                return payload;
+            });
+        }
+
+        // The current view stays; only a fully zoomed-out chart grows with the candles.
+        function nextView(){
+            var before=fullRange(),view=visibleRange();
+            var showsAll=!before||!view||(view[0]<=before[0]&&view[1]>=before[1]);
+            return (showsAll?using(next,fullRange):view).map(iso);
+        }
+
+        function complete(){
+            if(token!==refreshToken)return;
+            if(!inited||guard||el._dragging){
+                return new Promise(function(resolve){setTimeout(resolve,150);}).then(complete);
+            }
+            // Read the view again each time: it may have moved during a request.
+            var xr=nextView(),start=ms(xr[0]),end=ms(xr[1]),shown=pendingRequest||cur,key=shown+xr.join();
+            var coarser=using(next,function(){
+                return !unavailable[shown]&&TFO.indexOf(pick(end-start,start,end))<TFO.indexOf(shown);
+            });
+            if(LAZY_URL&&coarser&&!tried[key]){
+                tried[key]=true;
+                return read(layerUrl(shown,xr)).then(function(payload){
+                    if(!payload)throw new Error("No candle data received");
+                    using(next,function(){
+                        (payload.unavailable||[]).forEach(function(tf){unavailable[tf]=true;});
+                        mergeLayers(payload.layers);
+                    });
+                }).then(complete);
+            }
+            abortPendingFetch(true);
+            L=next.layers;loadedRanges=next.ranges;unavailable=next.unavailable;
+            SPLITS=next.splits;
+            return renderRange(xr,true,true);
+        }
+
+        read(window.location.pathname+window.location.search+"&data_only=true").then(function(payload){
+            if(token!==refreshToken)return;
+            if(!payload){window.location.reload();return;}  // the page explains why there is no chart
+            next={layers:payload.layers,ranges:{},unavailable:{},splits:payload.splits||[]};
+            using(next,function(){for(var tf in L)registerLayerCoverage(tf,L[tf]);});
+            return complete();
+        }).catch(function(){
+            if(token!==refreshToken)return;
+            showError("Chart update failed; showing the last loaded candles.");
+            refreshTimer=setTimeout(refreshData,30000);
+        });
+    }
+    window.pbguiRefreshChart=refreshData;
+
+    function renderRange(xr,preserveSpan,keepY){
         if(!xr||xr.length<2)return Promise.resolve();
         var a=ms(xr[0]),b=ms(xr[1]);
         if(!isFinite(a)||!isFinite(b))return Promise.resolve();
@@ -3471,16 +3596,24 @@ html,body{margin:0;padding:0;background:transparent;overflow:hidden;}
         startMs=Math.min(a,b);
         endMs=Math.max(a,b);
         cur=best;
-        tfInd.textContent=best;
+        tfInd.textContent=best+(NOOPEN?\" · close line, no open stored\":\"\");
         guard=true;
         var yr=yRange(best,startMs,endMs);
+        var shownY=keepY&&yr?manualY(yr):yr;
+        autoY=yr;
+        yr=shownY;
         var plotPromise=inited
             ? Plotly.react(el,mkTraces(best),mkLayout(xr,yr),CFG)
             : Plotly.newPlot(el,mkTraces(best),mkLayout(xr,yr),CFG);
         return plotPromise.then(function(){
             inited=true;
             setLastSpan(startMs,endMs);
-            setTimeout(function(){guard=false;},80);
+            setTimeout(function(){
+                guard=false;
+                // Catch up with a zoom or pan made while the guard was active.
+                var now=visibleRange();
+                if(now&&(Math.abs(now[0]-startMs)>1||Math.abs(now[1]-endMs)>1))onZoom();
+            },80);
         }).catch(function(err){
             guard=false;
             throw err;
@@ -3497,19 +3630,14 @@ html,body{margin:0;padding:0;background:transparent;overflow:hidden;}
         pendingRequest=want;
         loadDiv.textContent=\"Loading \"+want+\" candles...\";
         loadDiv.style.display=\"block\";
-        var reqStartMs=ms(xr[0]),reqEndMs=ms(xr[1]);
-        var reqStart=isFinite(reqStartMs)?iso(reqStartMs):xr[0];
-        var reqEnd=isFinite(reqEndMs)?iso(reqEndMs):xr[1];
-        var url=LAZY_URL+\"&need_tf=\"+encodeURIComponent(want)
-            +"&range_start="+encodeURIComponent(reqStart)
-            +"&range_end="+encodeURIComponent(reqEnd);
-        return fetch(url,{credentials:\"same-origin\",signal:controller.signal})
+        return fetch(layerUrl(want,xr),{credentials:\"same-origin\",signal:controller.signal})
             .then(function(response){
                 if(!response.ok)throw new Error(\"HTTP \"+response.status);
                 return response.json();
             })
             .then(function(payload){
                 if(requestToken!==activeFetchToken)return false;
+                if(payload&&payload.error)throw new Error(payload.error);
                 activeFetchController=null;
                 pendingRequest=null;
                 loadDiv.style.display=\"none\";
@@ -3533,6 +3661,7 @@ html,body{margin:0;padding:0;background:transparent;overflow:hidden;}
         if(rangeChanged)upd[\"xaxis.range\"]=xr;
         var yr=yRange(cur,startMs,endMs);
         if(yr){
+            autoY=yr;
             upd[\"yaxis.range\"]=yr.price;
             upd[\"yaxis.autorange\"]=false;
             if(SVOL)upd[\"yaxis2.range\"]=yr.vol;
@@ -3627,7 +3756,7 @@ html,body{margin:0;padding:0;background:transparent;overflow:hidden;}
         }
         var base=L[\"1d\"]&&L[\"1d\"].ts&&L[\"1d\"].ts.length?L[\"1d\"]:L[\"1h\"];
         if(!base||!base.ts||base.ts.length<2)throw new Error(\"No OHLCV chart data available\");
-        var initialRange=[iso(base.ts[0]),iso(base.ts[base.ts.length-1])];
+        var initialRange=fullRange().map(iso);
         loadDiv.style.display=\"block\";
         renderRange(initialRange).then(function(){
             loadDiv.style.display=\"none\";
@@ -3650,6 +3779,7 @@ def _build_ohlcv_chart_html(
         lazy_url: str,
         height_vol: int = 620,
         height_no_vol: int = 460,
+        has_open: bool = True,
 ) -> str:
     data_json = json.dumps(pyramid, separators=(",", ":"))
     html = _OHLCV_CHART_TEMPLATE.replace('\\"', '"')
@@ -3658,6 +3788,7 @@ def _build_ohlcv_chart_html(
     html = html.replace("/*__COIN__*/\"\"", json.dumps(str(coin_name or "")))
     html = html.replace("/*__SPLITS__*/[]", json.dumps(split_dates or [], separators=(",", ":")))
     html = html.replace("/*__LAZY_URL__*/\"\"", json.dumps(str(lazy_url or "")))
+    html = html.replace("/*__NO_OPEN__*/false", "false" if has_open else "true")
     html = html.replace("/*__HEIGHT_VOL__*/620", str(height_vol))
     html = html.replace("/*__HEIGHT_NO_VOL__*/460", str(height_no_vol))
     return html
@@ -4031,8 +4162,10 @@ def get_inventory_ohlcv_chart(
     start_day: str = Query(default=""),
     end_day: str = Query(default=""),
     show_volume: bool = Query(True),
+    data_only: bool = Query(False),
     session: SessionToken = Depends(require_auth),
-) -> HTMLResponse:
+) -> Response:
+    """Return the chart page, or only its current candles for an open chart."""
     ex = _normalize_settings_exchange(exchange)
     ds = str(dataset or "").strip()
     ds_l = ds.lower()
@@ -4043,6 +4176,7 @@ def get_inventory_ohlcv_chart(
     if ds_l in ("l2book", "l2book_mid"):
         return HTMLResponse("<div style='padding:24px;color:#a0a4ab'>l2Book inventory does not have an OHLCV chart.</div>")
 
+    cache_ref = None
     try:
         if ds_l.startswith("pb7_cache:"):
             timeframe = str(ds.split(":", 1)[1] if ":" in ds else "1m").strip() or "1m"
@@ -4053,6 +4187,9 @@ def get_inventory_ohlcv_chart(
                 start_day=str(start_day or "").strip(),
                 end_day=str(end_day or "").strip(),
             )
+        elif passivbot_cache_inventory.is_cache_dataset(ds):
+            cache_ref = passivbot_cache_inventory.parse_ref(exchange, ds, actual_coin)
+            frame = passivbot_cache_inventory.load_candles(cache_ref, str(start_day or "").strip(), str(end_day or "").strip())
         else:
             frame = _load_ohlcv_from_npz_range(
                 exchange=_inventory_storage_exchange(ex),
@@ -4061,6 +4198,8 @@ def get_inventory_ohlcv_chart(
                 start_day=str(start_day or "").strip(),
                 end_day=str(end_day or "").strip(),
             )
+    except passivbot_cache_inventory.CacheDetailUnavailable as exc:
+        return HTMLResponse(f"<div style='padding:24px;color:#a0a4ab'>{html_escape(str(exc))}</div>")
     except Exception as exc:
         return HTMLResponse(f"<div style='padding:24px;color:#ef5350'>Failed to load OHLCV chart: {exc}</div>", status_code=500)
 
@@ -4069,10 +4208,14 @@ def get_inventory_ohlcv_chart(
 
     try:
         layers = _build_ohlcv_initial_layers(frame)
+        if cache_ref is not None and len(layers["1d"]["ts"]) < 2:
+            layers.pop("1d")  # short caches start with their hourly candles
         split_dates = _get_ohlcv_chart_split_dates(actual_coin, layers)
+        if data_only:
+            return JSONResponse({"layers": layers, "splits": split_dates}, headers={"Cache-Control": "no-store"})
         lazy_query = urlencode(
             {
-                "exchange": ex,
+                "exchange": cache_ref.exchange if cache_ref is not None else ex,
                 "dataset": ds,
                 "coin": actual_coin,
                 "start_day": str(start_day or "").strip(),
@@ -4086,6 +4229,7 @@ def get_inventory_ohlcv_chart(
             coin_name=_get_ohlcv_chart_coin_label(actual_coin),
             split_dates=split_dates,
             lazy_url=lazy_url,
+            has_open=cache_ref is None or passivbot_cache_inventory.has_open_prices(cache_ref),
         )
         return HTMLResponse(content=html, headers={"Cache-Control": "no-store"})
     except Exception as exc:
@@ -4127,6 +4271,7 @@ def get_inventory_ohlcv_chart_layers(
     start_key = max(str(start_day or "").strip(), _ms_to_ohlcv_day(window_start_ms)) if start_day else _ms_to_ohlcv_day(window_start_ms)
     end_key = min(str(end_day or "").strip(), _ms_to_ohlcv_day(window_end_ms)) if end_day else _ms_to_ohlcv_day(window_end_ms)
 
+    cache_ref = None
     try:
         if ds_l.startswith("pb7_cache:"):
             timeframe = str(ds.split(":", 1)[1] if ":" in ds else "1m").strip() or "1m"
@@ -4137,6 +4282,9 @@ def get_inventory_ohlcv_chart_layers(
                 start_day=start_key,
                 end_day=end_key,
             )
+        elif passivbot_cache_inventory.is_cache_dataset(ds):
+            cache_ref = passivbot_cache_inventory.parse_ref(exchange, ds, actual_coin)
+            frame = passivbot_cache_inventory.load_candles(cache_ref, start_key, end_key)
         else:
             frame = _load_ohlcv_from_npz_range(
                 exchange=_inventory_storage_exchange(ex),
@@ -4146,7 +4294,8 @@ def get_inventory_ohlcv_chart_layers(
                 end_day=end_key,
             )
     except Exception:
-        return {"layers": {}, "unavailable": []}
+        # A read failure must stay distinguishable from a window without candles.
+        return {"layers": {}, "unavailable": [], "error": "Stored candles could not be read."}
 
     if frame is None or frame.empty:
         return {"layers": {}, "unavailable": []}

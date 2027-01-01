@@ -7,6 +7,58 @@ from starlette.requests import Request
 from api import dashboard
 
 
+def test_coarse_approximation_and_replay_boundary():
+    """Check real browser math, page merging and dashed/solid canvas separation."""
+    source = (Path(__file__).resolve().parents[2] / "frontend/dashboard_ema_anchor.js").read_text()
+    with sync_browser() as driver:
+        browser = driver.chromium.launch()
+        try:
+            page = browser.new_page()
+            page.add_script_tag(content=source)
+            result = page.evaluate("""() => {
+              const bar = (time, close) => ({time, open:close, high:close+1, low:close-1, close});
+              const exact = {...bar(28800, 130), lower:125, upper:128, entry_order:122,
+                path:[[0,125,128],[239,125,128]]};
+              const data = {strategy:'trailing_grid_v7', interval_minutes:240, step:.01,
+                approximation:{spans:[479,479],side:'long',initial_distance:.02},
+                points:[bar(0,100),bar(14400,120),exact]};
+              const raw = JSON.stringify(data);
+              const bars = approximateAnchorBars(data);
+              const expected = 100 + (1-Math.pow(239/240,240))*20;
+              const short = approximateAnchorBars({...data,
+                approximation:{...data.approximation,side:'short'}});
+              const gap = approximateAnchorBars({...data,points:[bar(0,100),bar(28800,120)]});
+              const older = {...data,points:[bar(-28800,80),bar(-14400,90)]};
+              const merged = approximateAnchorBars(mergeAnchorPages(older,data,true));
+              let primitive;
+              const chart = {timeScale:()=>({getVisibleLogicalRange:()=>({from:0,to:2}),
+                logicalToCoordinate:i=>i*100,timeToCoordinate:i=>i/144}),};
+              const candles = {attachPrimitive:p=>{primitive=p;p.attached({requestUpdate:()=>{}})},
+                priceToCoordinate:p=>300-p};
+              const overlay = anchorOverlay(chart,candles,{lower:'#b19aff'});
+              overlay.update({...data,points:bars},'Fit price');
+              const strokes = []; let dash=[];
+              const ctx = new Proxy({setLineDash:d=>dash=d,stroke:()=>strokes.push([...dash])},
+                {get:(obj,key)=>obj[key] || (()=>{})});
+              primitive.paneViews()[0].renderer().draw({useMediaCoordinateSpace:fn=>
+                fn({context:ctx,mediaSize:{width:400,height:400}})});
+              return {ema:bars[1].lower,expected,long:bars[1].approx_entry,
+                short:short[1].approx_entry,exact:bars[2]===exact,unchanged:raw===JSON.stringify(data),
+                noState:bars[0].size==null && bars[0].entry_order==null,
+                gap:gap[1].lower,seed:merged[0].lower,reseeded:merged[2].lower!==bars[0].lower,
+                dashed:strokes.slice(0,2),solid:strokes.slice(2,4),
+                noBridge:overlay.bandAt({x:150.2,y:174})===null};
+            }""")
+            assert abs(result["ema"] - result["expected"]) < 1e-10
+            assert result["long"] < result["ema"] < result["short"]
+            assert result["exact"] and result["unchanged"] and result["noState"]
+            assert result["gap"] == 120 and result["seed"] == 80 and result["reseeded"]
+            assert result["dashed"] == [[5, 4], [5, 4]]
+            assert result["solid"] == [[], []] and result["noBridge"]
+        finally:
+            browser.close()
+
+
 def test_anchor_saved_widget():
     root = Path(__file__).resolve().parents[2] / "frontend"
     config = dict(name="old-template", rows=1, cols=1, dashboard_type_1_1="EMA_ANCHOR",

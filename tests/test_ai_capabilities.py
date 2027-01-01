@@ -75,6 +75,7 @@ def test_candle_inventory_reads_native_dates_and_excludes_paths(tmp_path, monkey
         return [{"coin": "HYPE_USDC:USDC", "oldest_day": "2024-12-14", "newest_day": "2026-09-27",
                  "n_days": 650, "coverage_pct": 97.5, "missing_days_count": 5,
                  "path": "/private/runtime", "unrelated_secret": "do not expose"},
+                {"coin": "HYPE_USDC:USDC", "store": "dataset", "oldest_day": "2019-01-01", "newest_day": "2026-12-01"},
                 {"coin": "BTC_USDC:USDC", "oldest_day": "2020-01-01", "newest_day": "2026-10-01"}]
 
     monkeypatch.setattr(market_data, "_collect_inventory_rows", inventory)
@@ -90,16 +91,42 @@ def test_candle_inventory_reads_native_dates_and_excludes_paths(tmp_path, monkey
         assert hl["start_date"] == "2024-12-14"
         assert hl["end_date"] == "2026-09-27"
         assert hl["available"]
-        assert len(hl["datasets"]) == 3
+        assert len(hl["datasets"]) == 4
         assert hl["datasets"][0]["coverage_pct"] == 97.5
         assert hl["datasets"][0]["missing_days_count"] == 5
         assert not bybit["available"]
         assert bybit["start_date"] is None and bybit["end_date"] is None
-        assert calls == [("hyperliquid", "1m"), ("hyperliquid", "1m_api"), ("hyperliquid", "pb8_cache"), ("bybit", "1m"), ("bybit", "pb8_cache")]
+        assert calls == [("hyperliquid", "1m"), ("hyperliquid", "1m_api"), ("hyperliquid", "pb8_cache"), ("hyperliquid", "pb9_cache"),
+                         ("bybit", "1m"), ("bybit", "pb8_cache"), ("bybit", "pb9_cache")]
         assert "private" not in json.dumps(result) and "unrelated_secret" not in json.dumps(result)
         await service.shutdown()
 
     asyncio.run(scenario())
+
+
+def test_candle_inventory_finds_coins_stored_only_by_pb9(tmp_path, monkeypatch):
+    """Real PB9 raw candles count as history; its prepared dataset alone does not."""
+    from api import market_data
+    from backend.market import passivbot_cache_inventory as caches
+    from tests.market_data.passivbot_cache_files import ms, write_dataset, write_live, write_store
+
+    root = tmp_path / "pb9"
+    write_live(root, "bybit", "1h", "HYPE_USDT:USDT", "2026-01-02", range(24))
+    write_store(root, "bybit", "HYPE/USDT:USDT", 2026, 1, [*range(10), *range(20, 30)])
+    write_dataset(root, "bybit__SOL__x__abc", {"SOL": {}, "HYPE": {}}, ms(2025, 1, 1), 100)
+    monkeypatch.setattr(caches, "_get_pb8_root_dir", lambda: None)
+    monkeypatch.setattr(caches, "_get_pb9_root_dir", lambda: root)
+    native = market_data._collect_inventory_rows
+    monkeypatch.setattr(market_data, "_collect_inventory_rows",
+                        lambda exchange, view: [] if view == "1m" else native(exchange, view))
+
+    service = AICapabilityService(tmp_path / "capabilities")
+    hype, sol = service._get_candle_inventory({"exchanges": ["bybit"], "coins": ["HYPE", "SOL"]})["results"]
+
+    assert hype["available"] and (hype["start_date"], hype["end_date"]) == ("2026-01-01", "2026-01-02")
+    assert [(row["source"], row["store"], row["timeframe"], row["status"]) for row in hype["datasets"]] == [
+        ("pb9_cache", "live", "1h", "ok"), ("pb9_cache", "store", "1m", "gaps")]
+    assert not sol["available"] and sol["datasets"] == []
 
 
 @pytest.mark.parametrize("arguments", [

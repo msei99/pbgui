@@ -147,7 +147,27 @@ Beide Monitor-Varianten rendern Job-Payloads, Fortschrittswerte und Backend-Fehl
 
 Auch seine Aktionsdialoge sind jetzt im Seitenstil eingebettet: Cancel-, Delete-, Retry-, Requeue- und Bulk-Delete-Bestätigungen fallen nicht mehr auf browsernative Popup-Fenster zurück.
 
-Das FastAPI-Panel `OHLCV Data` bündelt den kompletten Datenprüfungsablauf an einer Stelle. Für die gewählte Exchange erscheinen die Dataset-Buttons direkt in der Sidebar: `1m`, `PB7 cache` und das getrennte `PB8 cache`-Inventar sind immer verfügbar, auf Hyperliquid zusätzlich `1m_api` und `l2Book`. Im Hauptbereich erscheinen Summary-Metriken, eine filterbare Inventory-Tabelle, Delete-Tools für schreibbare Datasets, eine Coverage-Heatmap, bei Verfügbarkeit eine Minute-Heatmap und optional ein OHLCV-Detailchart. Beide Runtime-Cache-Inventare sind read-only und verwenden getrennte SQLite-Inventarschlüssel, auch wenn Exchange, Timeframe und Coin identisch sind.
+Das FastAPI-Panel `OHLCV Data` bündelt den kompletten Datenprüfungsablauf an einer Stelle. Für die gewählte Exchange erscheinen die Dataset-Buttons direkt in der Sidebar: `1m`, `PB7 cache`, `PB8 cache` und `PB9 cache` sind immer verfügbar, auf Hyperliquid zusätzlich `1m_api` und `l2Book`. Im Hauptbereich erscheinen Summary-Metriken, eine filterbare Inventory-Tabelle, Delete-Tools für schreibbare Datasets, eine Coverage-Heatmap, bei Verfügbarkeit eine Minute-Heatmap und optional ein OHLCV-Detailchart. Alle drei Passivbot-Cache-Ansichten sind read-only und bleiben getrennt, auch wenn Exchange, Timeframe und Coin identisch sind.
+
+Exchange, Dataset, Filter, Sortierung, ausgewählte Zeilen, Minuten-Monat und ein geöffneter Chart werden in diesem Browser je Exchange und Dataset gemerkt und nach einem Neuladen wiederhergestellt. Gibt es einen ausgewählten Eintrag nicht mehr, weist die Seite darauf hin.
+
+#### PB8 cache und PB9 cache
+
+Diese Ansichten zeigen die Kerzendateien, die in den lokalen PB8- und PB9-Installationen tatsächlich vorhanden sind. PBGui liest sie nur: Es konvertiert, kopiert, erstellt und löscht dort nichts, deshalb gibt es hier keine Lösch- und Build-Aktionen. Die Spalte `store` unterscheidet die beiden wiederverwendbaren Kerzenbestände:
+
+| Store | Ort unter `caches/` | Inhalt |
+| --- | --- | --- |
+| Live candles | `ohlcv` | Tagesdateien des Live-Bots, meist `1m` und `1h`, mit Open, High, Low, Close und Volumen |
+| Candle store | `ohlcvs` | Monatsdateien, die für Backtests und Optimierungen geladen wurden, mit High, Low, Close und Volumen |
+
+Vorbereitete Backtest-Arrays in `hlcvs_data` sind interne Berechnungscaches. Market Data liest und listet sie nicht, zählt ihre Größe nicht mit und liefert dafür keine Charts oder Heatmaps. Die Dateien bleiben für Passivbot erhalten. Temporäre Materialisierungen und Lock-Dateien sind ebenfalls ausgeschlossen. Alle Zeiten sind UTC.
+
+- `first candle`, `last candle` und `candles` beschreiben gespeicherte Kerzen. `coverage %` ist der Anteil der gespeicherten Kerzen zwischen der ersten und der letzten, `incomplete days` zählt die Tage in diesem Bereich, an denen mindestens eine Kerze fehlt. Dateinamen, Dateigrößen und Zeilenzahlen gelten nie als Nachweis: Doppelte Zeitstempel zählen einmal, Kerzen mit ungültiger Zeit oder ungültigem Preis werden ignoriert und gemeldet.
+- `status` ist `ok`, `gaps` (im Bereich fehlen Kerzen), `partial` (etwas ließ sich nicht bestätigen), `damaged`, `unsupported` oder `empty`, gefolgt vom Grund.
+
+Wähle eine einzelne Zeile für ihre Coverage-Heatmap. Für `1m`-Daten gibt es zusätzlich eine Minuten-Heatmap, und der `OHLCV chart` lässt sich öffnen. Nur Live candles enthalten einen Open-Preis, deshalb erscheinen die anderen Speicher als Close-Linie mit High und Low beim Überfahren. Das Lesen vieler Jahre an Minutendaten kann mehrere Sekunden dauern.
+
+Die geöffnete Ansicht prüft alle 30 Sekunden und beim Zurückkehren in den Tab, ob sich Caches geändert haben. Auswahl und Filter bleiben erhalten. Hat sich der ausgewählte Eintrag geändert, laden Heatmap und geöffneter Chart die neuen Kerzen; der Chart behält Zoom, Ausschnitt und Werkzeug, nur ein ganz herausgezoomter Chart wächst mit den Daten.
 
 Dieses FastAPI-OHLCV-Detailchart nutzt Lazy-Zoom-Laden. Das Iframe lädt anfangs nur grobe Layer, dadurch öffnen lange Historien wieder zuverlässig, und feinere Kerzen werden beim Reinzoomen gezielt nachgeladen statt den kompletten `15m`-/`5m`-/`1m`-Pyramiden-Block sofort einzubetten.
 
@@ -161,9 +181,9 @@ Dieses Fenster folgt jetzt außerdem stärker dem klareren Datumsfeld-Muster aus
 
 Auch die letzte Löschbestätigung bleibt jetzt im PBGui-Stil: Statt des browsernativen Popups öffnen Delete-Aktionen ein zentriertes Bestätigungsfenster mit aktuellem Scope und, falls passend, den ausgewählten Coins.
 
-Sobald du in `OHLCV Data` einen oder mehrere Coins auswählst, erscheint in der Sidebar jetzt die Queue-Aktion passend zum aktuellen Dataset-View. In `1m`, `1m_api` und `PB7 cache` bleibt das `Build best 1m` für die ausgewählten Coins auf der aktuellen Exchange. In Hyperliquid `l2Book` erscheint stattdessen eine l2Book-Download-Queue-Aktion für genau diese ausgewählten Coins, sodass dort nicht mehr der unpassende Best-1m-Job angeboten wird. Die Inventory-Sidebar selbst ist jetzt button-only: Queue-/Delete-Bestätigungen und Fehler bleiben nicht mehr als persistente Sidebar-Hinweise stehen, sondern laufen über die normalen Toast-/Notification-Meldungen bzw. die vorhandenen Bestätigungsdialoge. Die sichtbaren Coin-Beschriftungen in diesem Inventory-Bereich zeigen jetzt außerdem nur noch den Short-Namen, also in Tabelle, Sidebar-Aktionsbuttons sowie in den Heatmap-/OHLCV-Beschriftungen.
+Sobald du in `OHLCV Data` einen oder mehrere Coins auswählst, erscheint in der Sidebar jetzt die Queue-Aktion passend zum aktuellen Dataset-View. In `1m`, `1m_api` und `PB7 cache` bleibt das `Build best 1m` für die ausgewählten Coins auf der aktuellen Exchange. `PB8 cache` und `PB9 cache` bieten keine Queue-Aktion. In Hyperliquid `l2Book` erscheint stattdessen eine l2Book-Download-Queue-Aktion für genau diese ausgewählten Coins, sodass dort nicht mehr der unpassende Best-1m-Job angeboten wird. Die Inventory-Sidebar selbst ist jetzt button-only: Queue-/Delete-Bestätigungen und Fehler bleiben nicht mehr als persistente Sidebar-Hinweise stehen, sondern laufen über die normalen Toast-/Notification-Meldungen bzw. die vorhandenen Bestätigungsdialoge. Die sichtbaren Coin-Beschriftungen in diesem Inventory-Bereich zeigen jetzt außerdem nur noch den Short-Namen, also in Tabelle, Sidebar-Aktionsbuttons sowie in den Heatmap-/OHLCV-Beschriftungen.
 
-In `PB7 cache` und `PB8 cache` gibt es oberhalb der Tabelle einen kleinen Timeframe-Schnellfilter direkt neben `Select All` und `Deselect`. Damit kannst du vor der Auswahl zwischen `all`, `1m` und `1h` umschalten, sodass Short-Name-Dubletten wie `ADA` getrennt nach Cache-Timeframe eingegrenzt werden können.
+In `PB7 cache`, `PB8 cache` und `PB9 cache` gibt es oberhalb der Tabelle einen kleinen Timeframe-Schnellfilter direkt neben `Select All` und `Deselect`. Damit kannst du vor der Auswahl zwischen `all`, `1m` und `1h` umschalten, sodass Short-Name-Dubletten wie `ADA` getrennt nach Cache-Timeframe eingegrenzt werden können. `PB8 cache` und `PB9 cache` haben zusätzlich einen `Store`-Filter, sobald mehr als ein Speicher Einträge enthält.
 
 In den Hyperliquid-Inventory-Views unterstützt der Typ-Filter jetzt zusätzlich `xyz only`, `xyz mapped` und `xyz not mapped`. Außerdem zeigt die Tabelle dort eine Spalte `mapping`, damit du direkt den effektiven TradFi-Mapping-Status für jedes sichtbare XYZ-Instrument siehst, also z. B. `mapped`, `no provider` oder `pending`. Aktive XYZ-Instrumente werden dabei nicht mehr nur wegen eines veralteten Eintrags in `tradfi_symbol_map.json` als `delisted` angezeigt; solange das aktuelle Hyperliquid-Mapping den Coin noch führt, löst PBGui jetzt einen aktiven Nicht-`delisted`-Status auf.
 
@@ -316,7 +336,7 @@ Die Checksum-Freigabe verwendet die konfigurierten Config-/Optimize-Archive:
 Der Checksum-Snapshot enthält nur OHLCV-Identifikatoren, Tageszähler, Prüfzustände, Zeitstempel und Inhalts-Hashes. Archive-Zugangsdaten bleiben serverseitig und werden weder in Market-Data-Task-Payloads, Release-URLs noch Logs aufgenommen. Das gewählte Referenz-Repository muss für anonyme Downloads öffentlich sein.
 
 ---
-- Read-only Inventar für PBGui- und PB7-Cache-Daten
+- Read-only Inventar für PB7-, PB8- und PB9-Cache-Daten
 - Source-Code-basierte Coverage-Ansichten
 - Job-Fortschritt mit Tages-/Monatskontext bei Stock-Perp-Builds
 - In der Stock-Perp-Minute-Ansicht können die Overlays `market holiday` und `expected out-of-session gap` ausgeschaltet werden, um rohe Missing-Gaps direkt zu sehen

@@ -2882,6 +2882,8 @@
             <button class="sb-btn inventory-subsection-btn" id="btn-inventory-view-1m-api" type="button" hidden>1m_api</button>
             <button class="sb-btn inventory-subsection-btn" id="btn-inventory-view-l2book" type="button" hidden>l2Book</button>
             <button class="sb-btn inventory-subsection-btn" id="btn-inventory-view-pb7" type="button">PB7 cache</button>
+            <button class="sb-btn inventory-subsection-btn" id="btn-inventory-view-pb8" type="button">PB8 cache</button>
+            <button class="sb-btn inventory-subsection-btn" id="btn-inventory-view-pb9" type="button">PB9 cache</button>
           </div>
           <div id="sidebar-inventory-build" hidden>
             <hr class="sb-sep">
@@ -3496,6 +3498,12 @@
                 <button class="act-btn" id="btn-inventory-timeframe-1m" type="button" data-timeframe-filter="1m" aria-pressed="false">1m</button>
                 <button class="act-btn" id="btn-inventory-timeframe-1h" type="button" data-timeframe-filter="1h" aria-pressed="false">1h</button>
               </div>
+              <div class="inventory-timeframe-filter" id="inventory-store-filter" role="group" aria-labelledby="inventory-store-filter-label" hidden>
+                <span class="inventory-timeframe-filter-label" id="inventory-store-filter-label" tabindex="0" data-tip="Live candles: daily files of the live bot. Candle store: reusable source candles downloaded for backtests and optimizations.">Store</span>
+                <button class="act-btn" type="button" data-store-filter="all" aria-pressed="true">All</button>
+                <button class="act-btn" type="button" data-store-filter="live" aria-pressed="false">Live</button>
+                <button class="act-btn" type="button" data-store-filter="store" aria-pressed="false">Candle store</button>
+              </div>
               <button class="act-btn" id="btn-inventory-toggle-missing" type="button" hidden aria-pressed="false">Show no l2Book yet</button>
               <span class="note" id="inventory-selection-count"></span>
             </div>
@@ -3647,12 +3655,18 @@
         { buttonId: 'btn-inventory-view-1m', key: '1m', label: '1m' },
         { buttonId: 'btn-inventory-view-1m-api', key: '1m_api', label: '1m_api' },
         { buttonId: 'btn-inventory-view-l2book', key: 'l2Book', label: 'l2Book' },
-        { buttonId: 'btn-inventory-view-pb7', key: 'pb7_cache', label: 'PB7 cache' }
+        { buttonId: 'btn-inventory-view-pb7', key: 'pb7_cache', label: 'PB7 cache' },
+        { buttonId: 'btn-inventory-view-pb8', key: 'pb8_cache', label: 'PB8 cache' },
+        { buttonId: 'btn-inventory-view-pb9', key: 'pb9_cache', label: 'PB9 cache' }
       ];
       var storageKey = 'market_data_fastapi_active_panel';
       var contextExchangeKey = 'market_data_fastapi_context_exchange';
       var settingsSubsectionStorageKey = 'market_data_fastapi_settings_subsection';
       var inventorySubsectionStorageKey = 'market_data_fastapi_inventory_subsection';
+      var inventoryViewStorageKey = 'market_data_fastapi_inventory_view_state';
+      var inventoryRuntimeCacheViews = ['pb8_cache', 'pb9_cache'];
+      var inventoryCacheViews = ['pb7_cache'].concat(inventoryRuntimeCacheViews);
+      var inventoryAutoUpdateMs = 30000;
       var settingsState = {
         exchange: 'hyperliquid',
         payload: null,
@@ -6298,8 +6312,8 @@
 
       function getAvailableInventoryViews() {
         return uiState.contextExchange === 'hyperliquid'
-          ? ['1m', '1m_api', 'l2Book', 'pb7_cache']
-          : ['1m', 'pb7_cache'];
+          ? ['1m', '1m_api', 'l2Book'].concat(inventoryCacheViews)
+          : ['1m'].concat(inventoryCacheViews);
       }
 
       function getResolvedInventoryView() {
@@ -6319,6 +6333,8 @@
           coinFilter: '',
           kindFilter: 'all',
           timeframeFilter: 'all',
+          storeFilter: 'all',
+          chartRowId: '',
           sortKey: 'coin',
           sortDirection: 'asc',
           selectedRowIds: [],
@@ -6334,9 +6350,64 @@
       function getInventoryViewState(exchange, viewKey) {
         var stateKey = String(exchange || '') + '::' + String(viewKey || '1m');
         if (!inventoryState.viewState[stateKey]) {
-          inventoryState.viewState[stateKey] = createInventoryViewState();
+          inventoryState.viewState[stateKey] = restoreInventoryViewState(stateKey);
         }
         return inventoryState.viewState[stateKey];
+      }
+
+      function readStoredInventoryViews() {
+        try {
+          var stored = JSON.parse(window.localStorage.getItem(inventoryViewStorageKey) || '{}');
+          return stored && typeof stored === 'object' && !Array.isArray(stored) ? stored : {};
+        } catch (error) {
+          return {};
+        }
+      }
+
+      // Navigation state only: filters, sorting and selection, never table data.
+      function restoreInventoryViewState(stateKey) {
+        var viewState = createInventoryViewState();
+        var stored = readStoredInventoryViews()[stateKey];
+        if (!stored || typeof stored !== 'object') return viewState;
+        ['coinFilter', 'kindFilter', 'timeframeFilter', 'storeFilter', 'sortKey', 'sortDirection', 'selectedMonth', 'chartRowId'].forEach(function (key) {
+          if (typeof stored[key] === 'string') viewState[key] = stored[key];
+        });
+        if (Array.isArray(stored.selectedRowIds)) {
+          viewState.selectedRowIds = stored.selectedRowIds.filter(function (id) { return typeof id === 'string'; });
+        }
+        return viewState;
+      }
+
+      function persistInventoryViewState() {
+        var viewState = getCurrentInventoryViewState();
+        var stored = readStoredInventoryViews();
+        stored[uiState.contextExchange + '::' + getResolvedInventoryView()] = {
+          coinFilter: viewState.coinFilter,
+          kindFilter: viewState.kindFilter,
+          timeframeFilter: viewState.timeframeFilter,
+          storeFilter: viewState.storeFilter,
+          sortKey: viewState.sortKey,
+          sortDirection: viewState.sortDirection,
+          selectedMonth: viewState.selectedMonth,
+          chartRowId: viewState.chartRowId,
+          selectedRowIds: (viewState.selectedRowIds || []).slice(0, 1000)
+        };
+        try {
+          window.localStorage.setItem(inventoryViewStorageKey, JSON.stringify(stored));
+        } catch (error) {
+          void error;
+        }
+      }
+
+      function isRuntimeCacheView(viewKey) {
+        return inventoryRuntimeCacheViews.indexOf(viewKey || getResolvedInventoryView()) !== -1;
+      }
+
+      function getInventoryRowQuery(row) {
+        // Cache rows name their stored exchange, which can differ from the selector's key.
+        return 'exchange=' + encodeURIComponent(isRuntimeCacheView() && row.exchange ? row.exchange : uiState.contextExchange)
+          + '&dataset=' + encodeURIComponent(String(row.dataset || ''))
+          + '&coin=' + encodeURIComponent(String(row.coin || ''));
       }
 
       function getCurrentInventoryViewState() {
@@ -6422,7 +6493,7 @@
         var viewState = getCurrentInventoryViewState();
         var activeFilter = String(viewState.timeframeFilter || 'all').toLowerCase();
         var available = getInventoryAvailableTimeframes(viewState);
-        var supported = viewKey === 'pb7_cache' && available.length > 1;
+        var supported = inventoryCacheViews.indexOf(viewKey) !== -1 && available.length > 1;
         wrap.hidden = !supported;
         wrap.querySelectorAll('[data-timeframe-filter]').forEach(function (button) {
           var value = String(button.getAttribute('data-timeframe-filter') || 'all').toLowerCase();
@@ -6432,6 +6503,22 @@
           button.disabled = !enabled;
           button.classList.toggle('active', enabled && value === activeFilter);
           button.setAttribute('aria-pressed', enabled && value === activeFilter ? 'true' : 'false');
+        });
+      }
+
+      function syncInventoryStoreFilter() {
+        var wrap = document.getElementById('inventory-store-filter');
+        if (!wrap) return;
+        var viewState = getCurrentInventoryViewState();
+        var available = (viewState.rows || []).map(function (row) { return String(row.store || ''); });
+        if (viewState.storeFilter !== 'all' && viewState.payload && available.indexOf(viewState.storeFilter) === -1) viewState.storeFilter = 'all';
+        wrap.hidden = !isRuntimeCacheView() || new Set(available).size < 2;
+        wrap.querySelectorAll('[data-store-filter]').forEach(function (button) {
+          var value = button.getAttribute('data-store-filter');
+          var active = value === viewState.storeFilter;
+          button.hidden = value !== 'all' && available.indexOf(value) === -1;
+          button.classList.toggle('active', active);
+          button.setAttribute('aria-pressed', active ? 'true' : 'false');
         });
       }
 
@@ -6479,7 +6566,7 @@
 
         var sidebarDelete = document.getElementById('sidebar-inventory-delete');
         if (sidebarDelete) {
-          sidebarDelete.hidden = !isActive || active === 'pb7_cache';
+          sidebarDelete.hidden = !isActive || inventoryCacheViews.indexOf(active) !== -1;
         }
 
         syncInventoryMissingToggle();
@@ -8068,6 +8155,7 @@
           if ((kindFilter === 'xyz missing' || kindFilter === 'xyz not mapped') && (!isStock || mappingStatus === 'mapped')) return false;
           if (kindFilter === 'crypto' && isStock) return false;
           if (timeframeFilter !== 'all' && timeframe !== timeframeFilter) return false;
+          if (isRuntimeCacheView() && viewState.storeFilter !== 'all' && row.store !== viewState.storeFilter) return false;
           return true;
         });
       }
@@ -8091,6 +8179,24 @@
 
       function getInventoryTableColumns(viewKey) {
         var columns = [];
+        if (isRuntimeCacheView(viewKey)) {
+          columns = [
+            { key: 'store_label', label: 'store' },
+            { key: 'timeframe', label: 'timeframe' },
+            { key: 'coin', label: 'coin' },
+            { key: 'exchange', label: 'exchange' },
+            { key: 'n_files', label: 'files' },
+            { key: 'size', label: 'size' },
+            { key: 'first_candle', label: 'first candle' },
+            { key: 'last_candle', label: 'last candle' },
+            { key: 'candles', label: 'candles' },
+            { key: 'coverage_pct', label: 'coverage %' },
+            { key: 'missing_days_count', label: 'incomplete days' },
+            { key: 'status', label: 'status' },
+          ];
+          if (uiState.contextExchange === 'hyperliquid') columns.splice(3, 0, { key: 'mapping_status', label: 'mapping' });
+          return columns;
+        }
         if (viewKey === 'pb7_cache') columns.push({ key: 'timeframe', label: 'timeframe' });
         columns = columns.concat([
           { key: 'coin', label: 'coin' },
@@ -8117,6 +8223,12 @@
 
       function formatInventoryTableValue(viewKey, key, row) {
         if (key === 'coin') return getInventoryCoinDisplayName(row.coin);
+        if (isRuntimeCacheView(viewKey)) {
+          if (key === 'status') return String(row.status || '') + (row.status_detail ? ': ' + row.status_detail : '');
+          // Unknown facts stay visible instead of turning into zero.
+          if (['timeframe', 'exchange', 'first_candle', 'last_candle', 'candles', 'coverage_pct', 'missing_days_count'].indexOf(key) !== -1
+              && (row[key] == null || row[key] === '')) return row.status === 'empty' ? '–' : 'unknown';
+        }
         if (key === 'mapping_status') {
           if (uiState.contextExchange !== 'hyperliquid' || !row.is_xyz) return '';
           return String(row.mapping_status || 'missing').replace(/_/g, ' ');
@@ -8144,12 +8256,15 @@
           || sortKey === 'hl_minutes'
           || sortKey === 'other_minutes'
           || sortKey === 'missing_minutes'
+          || sortKey === 'candles'
         ) {
+          if (isRuntimeCacheView() && row[sortKey] == null) return -1;
           return Number(row[sortKey] || 0);
         }
         if (sortKey === 'oldest_day' || sortKey === 'newest_day') {
           return String(row[sortKey] || '');
         }
+        if (sortKey === 'dataset_name') return String(row.dataset || '').toUpperCase();
         var value = row[sortKey];
         if (value == null) return '';
         return typeof value === 'number' ? value : String(value).toUpperCase();
@@ -8297,6 +8412,7 @@
         if (countSpan) countSpan.textContent = selected + ' / ' + total + ' rows selected';
         if (selectAllBtn) selectAllBtn.disabled = selected >= total;
         if (deselectBtn) deselectBtn.disabled = selected === 0;
+        if (viewState.payload) persistInventoryViewState();
         renderInventorySidebarActions();
       }
 
@@ -8457,6 +8573,7 @@
 
       function getInventoryQueueActionConfig() {
         var viewKey = getResolvedInventoryView();
+        if (isRuntimeCacheView(viewKey)) return null;
         if (uiState.contextExchange === 'hyperliquid' && viewKey === 'l2Book') {
           return {
             kind: 'l2book',
@@ -8612,7 +8729,7 @@
         if (olderBtn) olderBtn.disabled = selectedCoins.length === 0;
 
         renderInventoryOlderPreview(viewState);
-        void loadInventoryOlderPreview();
+        if (!isRuntimeCacheView()) void loadInventoryOlderPreview();
       }
 
       async function runInventoryBuildBest1m() {
@@ -8784,30 +8901,41 @@
         document.getElementById('inventory-show-oos').checked = viewState.showOos !== false;
       }
 
-      function syncInventoryOhlcvFrame() {
+      // ``revision`` identifies the stored candles; an open chart follows it without losing its view.
+      function syncInventoryOhlcvFrame(revision) {
         var details = document.getElementById('inventory-ohlcv-details');
         var summary = document.getElementById('inventory-ohlcv-summary');
         var frame = document.getElementById('inventory-ohlcv-frame');
         var row = getInventorySelectedRow();
         var dataset = String((row && row.dataset) || '').toLowerCase();
         if (!details || !summary || !frame) return;
-        if (!row || dataset === 'l2book' || dataset === 'l2book_mid') {
+        if (!row || dataset === 'l2book' || dataset === 'l2book_mid' || (isRuntimeCacheView() && !row.has_detail)) {
           details.hidden = true;
           details.open = false;
           frame.dataset.src = '';
+          frame.dataset.revision = '';
           frame.removeAttribute('src');
           return;
         }
         summary.textContent = 'OHLCV chart · ' + getInventoryCoinDisplayName(row.coin);
         details.hidden = false;
-        var nextSrc = apiUrl('/inventory/chart/ohlcv?exchange=' + encodeURIComponent(uiState.contextExchange)
-          + '&dataset=' + encodeURIComponent(String(row.dataset || ''))
-          + '&coin=' + encodeURIComponent(String(row.coin || '')));
+        if (!details.open && getCurrentInventoryViewState().chartRowId === String(row.row_id || '')) details.open = true;
+        if (details.open && getCurrentInventoryViewState().chartRowId !== String(row.row_id || '')) {
+          getCurrentInventoryViewState().chartRowId = String(row.row_id || '');
+          persistInventoryViewState();
+        }
+        var nextSrc = apiUrl('/inventory/chart/ohlcv?' + getInventoryRowQuery(row));
+        var changed = Boolean(revision) && frame.dataset.revision !== String(revision);
+        if (changed) frame.dataset.revision = String(revision);
         if (frame.dataset.src !== nextSrc) {
           frame.dataset.src = nextSrc;
           if (details.open) frame.src = nextSrc;
         } else if (details.open && frame.getAttribute('src') !== nextSrc) {
           frame.src = nextSrc;
+        } else if (details.open && changed) {
+          // A page without a chart (still loading or an explanation) is simply loaded again.
+          if (frame.contentWindow && typeof frame.contentWindow.pbguiRefreshChart === 'function') frame.contentWindow.pbguiRefreshChart();
+          else frame.src = nextSrc;
         }
         if (!details.open) frame.removeAttribute('src');
       }
@@ -8834,9 +8962,7 @@
         }
 
         try {
-          var payload = await fetchHeatmapJson('/minutes?exchange=' + encodeURIComponent(uiState.contextExchange)
-            + '&dataset=' + encodeURIComponent(String(row.dataset || ''))
-            + '&coin=' + encodeURIComponent(String(row.coin || ''))
+          var payload = await fetchHeatmapJson('/minutes?' + getInventoryRowQuery(row)
             + '&month=' + encodeURIComponent(month)
             + '&show_holiday=' + encodeURIComponent(viewState.showHoliday !== false ? 'true' : 'false')
             + '&show_oos=' + encodeURIComponent(viewState.showOos !== false ? 'true' : 'false'));
@@ -8852,6 +8978,7 @@
           await applyPlotlyFigure('inventory-minute-plot', payload.figure);
         } catch (error) {
           if (requestId !== inventoryState.heatmapRequestId) return;
+          inventoryState.heatmapFailed = true;
           minuteShell.hidden = false;
           minuteLegend.innerHTML = '';
           clearInventoryPlot('inventory-minute-plot', error && error.message ? error.message : 'Failed to load minute heatmap.');
@@ -8861,34 +8988,34 @@
       async function loadInventoryHeatmap() {
         var selectedCount = getInventorySelectedCoins().length;
         if (selectedCount > 1) {
-          clearInventoryHeatmap('Heatmap hidden — ' + selectedCount + ' coins selected.');
+          inventoryState.heatmapRequestId += 1;
+          clearInventoryHeatmap('Heatmap hidden — ' + selectedCount + (isRuntimeCacheView() ? ' rows selected.' : ' coins selected.'));
           return;
         }
         var row = getInventorySelectedRow();
         if (!row) {
+          inventoryState.heatmapRequestId += 1;
           clearInventoryHeatmap('Click a row to display the heatmap.');
           return;
         }
 
         var requestId = ++inventoryState.heatmapRequestId;
+        inventoryState.heatmapFailed = false;
+        var heatmapTitle = String(row.title || row.dataset || '');
         var viewState = getCurrentInventoryViewState();
         var coinLabel = getInventoryCoinDisplayName(row.coin);
-        document.getElementById('inventory-heatmap-title').textContent = String(row.dataset || '') + ' / ' + coinLabel;
+        document.getElementById('inventory-heatmap-title').textContent = heatmapTitle + ' / ' + coinLabel;
         document.getElementById('inventory-heatmap-caption').textContent = 'Loading heatmap for ' + coinLabel + '...';
         setInventoryBox('inventory-heatmap-feedback', 'Loading heatmap…', 'info');
 
         try {
-          var info = await fetchHeatmapJson('/info?exchange=' + encodeURIComponent(uiState.contextExchange)
-            + '&dataset=' + encodeURIComponent(String(row.dataset || ''))
-            + '&coin=' + encodeURIComponent(String(row.coin || '')));
+          var info = await fetchHeatmapJson('/info?' + getInventoryRowQuery(row));
           if (requestId !== inventoryState.heatmapRequestId) return;
           viewState.heatmapInfo = info;
           renderInventoryHeatmapControls(info);
-          syncInventoryOhlcvFrame();
+          syncInventoryOhlcvFrame(row.revision || info.mtime);
 
-          var overview = await fetchHeatmapJson('/overview?exchange=' + encodeURIComponent(uiState.contextExchange)
-            + '&dataset=' + encodeURIComponent(String(row.dataset || ''))
-            + '&coin=' + encodeURIComponent(String(row.coin || '')));
+          var overview = await fetchHeatmapJson('/overview?' + getInventoryRowQuery(row));
           if (requestId !== inventoryState.heatmapRequestId) return;
           if (overview.error || !overview.figure) {
             document.getElementById('inventory-heatmap-legend').innerHTML = overview.legend_html || '';
@@ -8898,30 +9025,64 @@
             await applyPlotlyFigure('inventory-overview-plot', overview.figure);
           }
 
-          document.getElementById('inventory-heatmap-caption').textContent = 'Heatmap: ' + String(row.dataset || '') + ' / ' + coinLabel;
-          setInventoryBox('inventory-heatmap-feedback', '', 'info');
+          document.getElementById('inventory-heatmap-caption').textContent = 'Heatmap: ' + heatmapTitle + ' / ' + coinLabel;
+          setInventoryBox('inventory-heatmap-feedback', overview.figure && overview.note ? 'Not fully readable: ' + overview.note : '', 'warning');
           await loadInventoryMinuteHeatmap(row, info, requestId);
         } catch (error) {
           if (requestId !== inventoryState.heatmapRequestId) return;
+          inventoryState.heatmapFailed = true;
           setInventoryBox('inventory-heatmap-feedback', error && error.message ? error.message : 'Failed to load heatmap.', 'error');
           clearInventoryPlot('inventory-overview-plot', error && error.message ? error.message : 'Failed to load heatmap.');
           document.getElementById('inventory-minute-shell').hidden = true;
         }
       }
 
-      async function loadInventoryPanel(forceReload) {
+      var inventoryUpdateTimer = null;
+      function inventoryAutoUpdateActive() {
+        var panel = document.getElementById('inventory-panel');
+        return !settingsPageLeft && !settingsAuthLost && !document.hidden && panel && panel.classList.contains('active-panel') && isRuntimeCacheView();
+      }
+
+      function scheduleInventoryAutoUpdate() {
+        if (inventoryUpdateTimer !== null) clearTimeout(inventoryUpdateTimer);
+        inventoryUpdateTimer = inventoryAutoUpdateActive() ? setTimeout(updateInventoryInBackground, inventoryAutoUpdateMs) : null;
+      }
+
+      // Passivbot writes these caches on its own; unchanged data leaves the page untouched.
+      async function updateInventoryInBackground() {
+        if (inventoryUpdateTimer !== null) clearTimeout(inventoryUpdateTimer);
+        inventoryUpdateTimer = null;
+        if (!inventoryAutoUpdateActive()) return;
+        if (inventoryState.loading || inventoryRowDragStart) {
+          scheduleInventoryAutoUpdate();
+          return;
+        }
+        await loadInventoryPanel(false, true);
+      }
+
+      async function loadInventoryPanel(forceReload, background) {
         void forceReload;
         var viewKey = getResolvedInventoryView();
         var viewState = getCurrentInventoryViewState();
         var requestId = ++inventoryState.requestId;
         syncInventorySubsectionVisibility();
-        setInventoryBox('inventory-feedback', 'Loading inventory…', 'info');
+        if (!background) setInventoryBox('inventory-feedback', 'Loading inventory…', 'info');
+        inventoryState.loading = true;
         try {
           var payload = await fetchJson('/inventory/' + encodeURIComponent(uiState.contextExchange)
             + '?view=' + encodeURIComponent(viewKey)
             + '&include_missing=' + encodeURIComponent(viewState.includeMissingRows && uiState.contextExchange === 'hyperliquid' && viewKey === 'l2Book' ? 'true' : 'false'));
           if (requestId !== inventoryState.requestId) return;
           if (!payload.success) throw new Error(payload.error || 'Failed to load inventory.');
+          if (background && inventoryRowDragStart) return;
+          if (background && viewState.payload && viewState.payload.revision === payload.revision) {
+            if (inventoryState.updateFailed) setInventoryBox('inventory-feedback', '', 'info');
+            inventoryState.updateFailed = false;
+            if (inventoryState.heatmapFailed) await loadInventoryHeatmap();
+            return;
+          }
+          inventoryState.updateFailed = false;
+          var previousRow = background ? getInventorySelectedRow() : null;
           viewState.payload = payload;
           viewState.includeMissingRows = Boolean(payload.include_missing_current);
           viewState.rows = Array.isArray(payload.rows) ? payload.rows : [];
@@ -8929,36 +9090,50 @@
           viewState.deleteSelectedCoins = (viewState.deleteSelectedCoins || []).filter(function (coin) {
             return viewState.availableCoins.indexOf(coin) !== -1;
           });
+          var knownRowIds = new Set(viewState.rows.map(function (row) { return String(row.row_id || ''); }));
+          var lostSelection = (viewState.selectedRowIds || []).filter(function (id) { return !knownRowIds.has(id); }).length;
           document.getElementById('inventory-title').textContent = String(payload.view_label || 'OHLCV Data');
           document.getElementById('inventory-helper-note').textContent = String(payload.helper_note || 'Click a row to display the heatmap.');
           document.getElementById('inventory-coin-filter').value = viewState.coinFilter;
           syncInventoryKindFilterOptions();
-          if (viewKey !== 'pb7_cache') {
+          if (inventoryCacheViews.indexOf(viewKey) === -1) {
             viewState.timeframeFilter = 'all';
           } else if (viewState.timeframeFilter !== 'all' && getInventoryAvailableTimeframes(viewState).indexOf(String(viewState.timeframeFilter || '').toLowerCase()) === -1) {
             viewState.timeframeFilter = 'all';
           }
           syncInventoryTimeframeFilter();
+          syncInventoryStoreFilter();
           renderInventoryMetrics(payload);
           renderInventoryTable();
           renderInventorySidebarActions();
           syncInventoryMissingToggle();
-          if (getInventorySelectedRow()) {
-            await loadInventoryHeatmap();
-          } else {
-            clearInventoryHeatmap('Click a row to display the heatmap.');
-          }
-          setInventoryBox('inventory-feedback', '', 'info');
+          setInventoryBox('inventory-feedback', lostSelection
+            ? (lostSelection === 1 ? 'A selected entry no longer exists.' : lostSelection + ' selected entries no longer exist.') + ' The selection was adjusted.'
+            : '', 'warning');
+          var selectedRow = getInventorySelectedRow();
+          if (background && selectedRow && previousRow && selectedRow.row_id === previousRow.row_id && selectedRow.revision === previousRow.revision && !inventoryState.heatmapFailed) return;
+          await loadInventoryHeatmap();
         } catch (error) {
           if (requestId !== inventoryState.requestId) return;
+          if (background) {
+            inventoryState.updateFailed = true;
+            setInventoryBox('inventory-feedback', 'Automatic update failed; showing the last loaded inventory.', 'warning');
+            return;
+          }
           viewState.payload = null;
           syncInventoryKindFilterOptions();
           syncInventoryTimeframeFilter();
+          syncInventoryStoreFilter();
           renderInventoryMetrics({ metrics: [] });
           document.getElementById('inventory-table-wrap').innerHTML = '<div class="inventory-empty">' + esc(error && error.message ? error.message : 'Failed to load inventory.') + '</div>';
           setInventoryBox('inventory-feedback', error && error.message ? error.message : 'Failed to load inventory.', 'error');
           syncInventoryMissingToggle();
           clearInventoryHeatmap('Failed to load inventory.');
+        } finally {
+          if (requestId === inventoryState.requestId) {
+            inventoryState.loading = false;
+            scheduleInventoryAutoUpdate();
+          }
         }
       }
 
@@ -9816,6 +9991,14 @@
             else clearInventoryHeatmap('Click a row to display the heatmap.');
           });
         });
+        document.querySelectorAll('[data-store-filter]').forEach(function (button) {
+          button.addEventListener('click', function () {
+            getCurrentInventoryViewState().storeFilter = String(button.getAttribute('data-store-filter') || 'all');
+            syncInventoryStoreFilter();
+            renderInventoryTable();
+            void loadInventoryHeatmap();
+          });
+        });
         document.getElementById('inventory-table-wrap').addEventListener('click', function (event) {
           var sortButton = event.target && event.target.closest ? event.target.closest('.inventory-sort-btn[data-sort-key]') : null;
           if (!sortButton) return;
@@ -10002,6 +10185,7 @@
         document.getElementById('inventory-month-select').addEventListener('change', function (event) {
           var viewState = getCurrentInventoryViewState();
           viewState.selectedMonth = String(event.target.value || '');
+          persistInventoryViewState();
           void loadInventoryHeatmap();
         });
         document.getElementById('inventory-show-holiday').addEventListener('change', function (event) {
@@ -10017,6 +10201,13 @@
         document.getElementById('inventory-ohlcv-details').addEventListener('toggle', function (event) {
           var details = event.target;
           var frame = document.getElementById('inventory-ohlcv-frame');
+          var row = getInventorySelectedRow();
+          if (!details.hidden && row) {
+            var viewState = getCurrentInventoryViewState();
+            if (details.open) viewState.chartRowId = String(row.row_id || '');
+            else if (viewState.chartRowId === String(row.row_id || '')) viewState.chartRowId = '';
+            persistInventoryViewState();
+          }
           syncInventoryOhlcvFrame();
           if (details && details.open && frame && frame.dataset.src && frame.getAttribute('src') !== frame.dataset.src) {
             frame.src = frame.dataset.src;
@@ -10172,11 +10363,11 @@
 
       window.addEventListener('pagehide', clearAwsInputs);
       window.addEventListener('pagehide', clearTiingoRevealedToken);
-      window.addEventListener('pagehide', function () { settingsPageLeft = true; stopSettingsSync(); });
-      window.addEventListener('pageshow', function () { settingsPageLeft = false; resumeSettingsSync(); });
+      window.addEventListener('pagehide', function () { settingsPageLeft = true; stopSettingsSync(); scheduleInventoryAutoUpdate(); });
+      window.addEventListener('pageshow', function (event) { settingsPageLeft = false; resumeSettingsSync(); if (event.persisted) void updateInventoryInBackground(); });
       document.addEventListener('visibilitychange', function () {
-        if (document.hidden) { stopSettingsSync(); clearTiingoRevealedToken(); }
-        else resumeSettingsSync();
+        if (document.hidden) { stopSettingsSync(); clearTiingoRevealedToken(); scheduleInventoryAutoUpdate(); }
+        else { resumeSettingsSync(); void updateInventoryInBackground(); }
       });
       window.addEventListener('focus', resumeSettingsSync);
 

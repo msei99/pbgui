@@ -1070,12 +1070,15 @@ class AICapabilityService:
 
         results = []
         for exchange in normalized_exchanges:
-            views = ["1m", "pb8_cache"]
+            views = ["1m", "pb8_cache", "pb9_cache"]
             if exchange == "hyperliquid":
                 views.insert(1, "1m_api")
             records = []
             for view in views:
                 for row in market_data._collect_inventory_rows(exchange, view):
+                    # Prepared backtest arrays are derived from candle stores, not a history source.
+                    if row.get("store") == "dataset":
+                        continue
                     stored_coin = str(row.get("coin") or "").upper()
                     base = str(coin_from_symbol_code(stored_coin) or "").upper()
                     if stored_coin.startswith("XYZ-"):
@@ -1084,7 +1087,7 @@ class AICapabilityService:
                     if coin not in normalized_coins:
                         continue
                     projected = {key: row.get(key) for key in (
-                        "timeframe", "oldest_day", "newest_day", "n_days", "n_files",
+                        "timeframe", "store", "status", "status_detail", "oldest_day", "newest_day", "n_days", "n_files",
                         "coverage_pct", "missing_days_count", "missing_days_sample",
                     ) if key in row}
                     projected.update(coin=coin, source=view)
@@ -6031,7 +6034,7 @@ class AICapabilityService:
             },
             {
                 "name": "get_candle_inventory",
-                "description": "Read actual locally stored candle date boundaries and coverage for base coins on selected exchanges, using Market Data 1m, Hyperliquid 1m API and PB8 caches. Use this to inspect available history before selecting training and holdout windows; config dates are not coverage evidence. Does not download data or prove full remote-history availability. Dates span stored datasets and may contain gaps.",
+                "description": "Read actual locally stored candle date boundaries and coverage for base coins on selected exchanges, using Market Data 1m, Hyperliquid 1m API and the raw PB8 and PB9 candle caches. Use this to inspect available history before selecting training and holdout windows; config dates are not coverage evidence. Does not download data or prove full remote-history availability. Dates span stored datasets and may contain gaps.",
                 "schema": self._object_schema({
                     "exchanges": {"type": "array", "minItems": 1, "maxItems": 5,
                         "items": {"type": "string", "enum": ["binance", "binanceusdm", "bybit", "okx", "bitget", "hyperliquid"]}},

@@ -8,6 +8,17 @@ from api import dashboard
 from backend.dashboard import ema_anchor as anchor
 
 
+def test_approximation_settings_do_not_expose_position_levels():
+    params = dict(spans=[100., 400., 20., 30.], gate="initial", distance=.02)
+    assert anchor.approximation_settings(params, "trailing_grid_v7", "short") == dict(
+        spans=[100., 400.], side="short", initial_distance=.02)
+    params["gate"] = "reentry"
+    assert "initial_distance" not in anchor.approximation_settings(params, "trailing_martingale", "long")
+    assert anchor.approximation_settings(dict(ema_span_0_minutes=100, ema_span_1_minutes=200),
+                                         "ema_anchor", "long") == dict(spans=[100, 200], side="long")
+    assert anchor.approximation_settings({}, "ema_anchor", "long") is None
+
+
 @pytest.mark.parametrize("version", [8, 9])
 def test_anchor_instance_parameters(tmp_path, version):
     fields = anchor.PB8 if version == 8 else anchor.PB9

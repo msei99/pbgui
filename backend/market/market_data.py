@@ -922,17 +922,17 @@ def _get_pb7_root_dir(pb7_root: str | Path | None = None) -> Path | None:
         return None
 
 
-def _get_pb8_root_dir(pb8_root: str | Path | None = None) -> Path | None:
-    """Resolve the configured PB8 checkout without requiring it to be installed."""
-    if pb8_root:
+def _configured_runtime_root(option: str, override: str | Path | None = None) -> Path | None:
+    """Resolve one configured Passivbot checkout without requiring it to be installed."""
+    if override:
         try:
-            path = Path(pb8_root).expanduser().resolve()
+            path = Path(override).expanduser().resolve()
             return path if path.exists() else None
         except Exception:
             return None
     try:
         snapshot = pbgui_purefunc.load_ini_snapshot()
-        value = snapshot.get("main", "pb8dir") if snapshot.has_option("main", "pb8dir") else ""
+        value = snapshot.get("main", option) if snapshot.has_option("main", option) else ""
         value = str(value or "").strip()
         if value:
             path = Path(value).expanduser().resolve()
@@ -941,6 +941,16 @@ def _get_pb8_root_dir(pb8_root: str | Path | None = None) -> Path | None:
     except Exception:
         pass
     return None
+
+
+def _get_pb8_root_dir(pb8_root: str | Path | None = None) -> Path | None:
+    """Resolve the configured PB8 checkout without requiring it to be installed."""
+    return _configured_runtime_root("pb8dir", pb8_root)
+
+
+def _get_pb9_root_dir(pb9_root: str | Path | None = None) -> Path | None:
+    """Resolve the configured PB9 checkout without requiring it to be installed."""
+    return _configured_runtime_root("pb9dir", pb9_root)
 
 
 def _parse_pb7_cache_day_from_name(name: str) -> str:

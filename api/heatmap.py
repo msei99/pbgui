@@ -20,6 +20,7 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 
 from api.auth import SessionToken, require_auth
+from backend.market import passivbot_cache_inventory as runtime_caches
 from backend.market.hyperliquid_api import normalize_hyperliquid_coin
 
 router = APIRouter()
@@ -92,6 +93,11 @@ def _data_dir_for(exchange: str, dataset: str, coin: str) -> Path | None:
 
 def _latest_mtime(exchange: str, dataset: str, coin: str) -> float:
     """Return the newest mtime across data files for this coin/dataset."""
+    if runtime_caches.is_cache_dataset(dataset):
+        try:
+            return runtime_caches.revision(runtime_caches.parse_ref(exchange, dataset, coin))
+        except (runtime_caches.CacheDetailUnavailable, OSError):
+            return 0.0
     d = _data_dir_for(exchange, dataset, coin)
     if not d or not d.exists():
         return 0.0
@@ -125,6 +131,114 @@ _LEGEND_SPAN = (
 )
 
 
+# --------------------------------------------------------------------------- PB8 / PB9 caches
+
+_CACHE_STORED, _CACHE_PARTIAL, _CACHE_ABSENT = "#2e7d32", "#c9a227", "#b23b3b"
+
+
+def _cache_info(exchange: str, dataset: str, coin: str) -> dict[str, Any]:
+    """Describe one PB8/PB9 cache entry; minute detail exists for 1m data only."""
+    result = {"exchange": exchange, "dataset": dataset, "coin": coin, "is_stock_perp": False,
+              "tradfi_type": "", "is_candles": False, "months": [], "mtime": 0.0}
+    try:
+        ref = runtime_caches.parse_ref(exchange, dataset, coin)
+        presence = runtime_caches.load_presence(ref)
+        result.update(mtime=runtime_caches.revision(ref), is_candles=presence["step_ms"] == 60_000,
+                      months=runtime_caches.months_between(presence["days"]))
+    except runtime_caches.CacheDetailUnavailable:
+        pass  # the overview request reports the reason
+    return result
+
+
+def _build_cache_overview(exchange: str, dataset: str, coin: str) -> dict[str, Any]:
+    """Year × day heatmap of candles proven to be stored, limited to the stored range."""
+    try:
+        presence = runtime_caches.load_presence(runtime_caches.parse_ref(exchange, dataset, coin))
+    except runtime_caches.CacheDetailUnavailable as exc:
+        return {"figure": None, "legend_html": "", "error": str(exc)}
+    days, note = presence["days"], "; ".join(presence["problems"][:5])
+    if len(presence["problems"]) > 5:
+        note += f"; {len(presence['problems']) - 5} more"
+    if not days:
+        return {"figure": None, "legend_html": "", "error": note or "No candles stored in this cache entry."}
+
+    per_day = 86_400_000 // presence["step_ms"]
+    first, last = (_datetime.strptime(day, "%Y%m%d").date() for day in (min(days), max(days)))
+    years = list(range(first.year, last.year + 1))
+    z = [[None] * 366 for _ in years]
+    text = [[""] * 366 for _ in years]
+    current = first
+    while current <= last:
+        day = current.strftime("%Y%m%d")
+        stored = int(days[day].sum()) if day in days else 0
+        row, column = current.year - first.year, current.timetuple().tm_yday - 1
+        z[row][column] = 2 if stored >= per_day else 1 if stored else 0
+        text[row][column] = f"{current.isoformat()} | {stored}/{per_day} candles stored"
+        current += _timedelta(days=1)
+    fig = go.Figure(data=go.Heatmap(
+        z=z, x=list(range(1, 367)), y=[str(year) for year in years], text=text,
+        hovertemplate="%{text}<extra></extra>", hoverongaps=False,
+        colorscale=[[0.0, _CACHE_ABSENT], [0.5, _CACHE_PARTIAL], [1.0, _CACHE_STORED]],
+        zmin=0, zmax=2, showscale=False, xgap=1, ygap=1,
+    ))
+    fig.update_layout(
+        height=120 + len(years) * 26, margin=dict(l=45, r=10, t=20, b=20),
+        xaxis=dict(tickangle=-45, automargin=True, showgrid=False),
+        yaxis=dict(autorange="reversed", showgrid=False, type="category"),
+        plot_bgcolor="rgba(0,0,0,0)", paper_bgcolor="rgba(0,0,0,0)",
+    )
+    return {
+        "figure": fig.to_json(),
+        "legend_html": (_LEGEND_SPAN("not stored", _CACHE_ABSENT) + _LEGEND_SPAN("partial", _CACHE_PARTIAL)
+                        + _LEGEND_SPAN("all candles stored", _CACHE_STORED)),
+        "error": None,
+        "note": note,
+        "newest_data_day": max(days),
+    }
+
+
+def _build_cache_minutes(exchange: str, dataset: str, coin: str, month: str) -> dict[str, Any]:
+    """Minute heatmap of one month; days outside the stored range stay blank."""
+    try:
+        start = _datetime.strptime(month, "%Y-%m").date()
+    except ValueError:
+        return {"figure": None, "legend_html": "", "error": "Invalid month"}
+    last_day = calendar.monthrange(start.year, start.month)[1]
+    try:
+        presence = runtime_caches.load_presence(
+            runtime_caches.parse_ref(exchange, dataset, coin),
+            start.strftime("%Y%m01"), start.strftime("%Y%m") + f"{last_day:02d}")
+    except runtime_caches.CacheDetailUnavailable as exc:
+        return {"figure": None, "legend_html": "", "error": str(exc)}
+    if presence["step_ms"] != 60_000:
+        return {"figure": None, "legend_html": "", "error": "Minute detail needs 1m candles."}
+    days = presence["days"]
+    if not days:
+        return {"figure": None, "legend_html": "", "error": "No candles stored in this month."}
+    z, text, labels = [], [], []
+    for number in range(1, last_day + 1):
+        day = start.strftime("%Y%m") + f"{number:02d}"
+        stored = days[day].tolist() if day in days else [False] * 1440
+        for block in (0, 12):
+            minutes = range(block * 60, (block + 12) * 60)
+            z.append([int(stored[minute]) for minute in minutes])
+            text.append([f"{day} {minute // 60:02d}:{minute % 60:02d} UTC "
+                         f"({'stored' if stored[minute] else 'not stored'})" for minute in minutes])
+            labels.append(f"{day} {block:02d}-{block + 11:02d}")
+    fig = go.Figure(data=go.Heatmap(
+        z=z, x=list(range(720)), y=labels, text=text, hovertemplate="%{text}<extra></extra>",
+        colorscale=[[0.0, _CACHE_ABSENT], [1.0, _CACHE_STORED]], zmin=0, zmax=1, showscale=False,
+    ))
+    fig.update_layout(
+        height=max(300, 80 + len(labels) * 18), margin=dict(l=40, r=10, t=20, b=20),
+        xaxis=dict(tickmode="array", tickvals=list(range(0, 720, 60)), ticktext=[f"{hour:02d}h" for hour in range(12)]),
+        yaxis=dict(autorange="reversed", showgrid=False),
+        plot_bgcolor="rgba(0,0,0,0)", paper_bgcolor="rgba(0,0,0,0)",
+    )
+    return {"figure": fig.to_json(), "error": None,
+            "legend_html": _LEGEND_SPAN("not stored", _CACHE_ABSENT) + _LEGEND_SPAN("stored", _CACHE_STORED)}
+
+
 # --------------------------------------------------------------------------- /info
 
 @router.get("/info")
@@ -142,6 +256,8 @@ def get_heatmap_info(
     - months:         list[str] YYYY-MM (only for candles datasets)
     - mtime:          float  (newest data file mtime, Unix seconds)
     """
+    if runtime_caches.is_cache_dataset(dataset):
+        return _cache_info(str(exchange).lower().strip(), str(dataset).strip(), str(coin).strip())
     from backend.market.market_data_tradfi import (
         is_hyperliquid_stock_perp_1m,
         tradfi_canonical_type_for_coin,
@@ -474,6 +590,8 @@ def _build_coverage_heatmap(
     progress_cb: Any | None = None,
 ) -> dict[str, Any]:
     """Year×DayOfYear heatmap for l2Book / pb7-cache / other non-candle datasets."""
+    if runtime_caches.is_cache_dataset(dataset):
+        return _build_cache_overview(exchange, dataset, coin)
     from backend.market.market_data import get_daily_hour_coverage_for_dataset, get_daily_presence_for_pb7_cache
     ds = str(dataset).strip()
     ds_l = ds.lower()
@@ -689,6 +807,8 @@ def get_heatmap_minutes(
     Build the per-minute heatmap for a specific month.
     Returns Plotly figure JSON and an HTML legend string.
     """
+    if runtime_caches.is_cache_dataset(dataset):
+        return _build_cache_minutes(exchange, dataset, coin, month)
     from backend.market.market_data_tradfi import (
         is_hyperliquid_stock_perp_1m,
         tradfi_canonical_type_for_coin,

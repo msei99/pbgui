@@ -147,7 +147,27 @@ Both monitor variants render job payloads, progress values, and backend errors s
 
 Its action dialogs are styled in-page now as well: cancel, delete, retry, requeue, and bulk-delete confirmations no longer fall back to browser-native popup windows.
 
-The FastAPI `OHLCV Data` panel now keeps the full data-review workflow in one place. The selected exchange gets dataset buttons directly in the sidebar: `1m`, `PB7 cache`, and the separate `PB8 cache` inventory are always available, while Hyperliquid also shows `1m_api` and `l2Book`. The main panel then shows summary metrics, a filterable inventory table, deletion tools for writable datasets, a coverage heatmap, a minute heatmap when available, and an optional OHLCV detail chart. Both runtime cache inventories are read-only and use separate SQLite inventory keys even when exchange, timeframe, and coin names match.
+The FastAPI `OHLCV Data` panel now keeps the full data-review workflow in one place. The selected exchange gets dataset buttons directly in the sidebar: `1m`, `PB7 cache`, `PB8 cache`, and `PB9 cache` are always available, while Hyperliquid also shows `1m_api` and `l2Book`. The main panel then shows summary metrics, a filterable inventory table, deletion tools for writable datasets, a coverage heatmap, a minute heatmap when available, and an optional OHLCV detail chart. All three Passivbot cache views are read-only and stay separate even when exchange, timeframe, and coin names match.
+
+Exchange, dataset, filters, sorting, selected rows, minute month, and an open chart are remembered per exchange and dataset in this browser and restored after a reload. If a selected entry no longer exists, the page says so.
+
+#### PB8 cache and PB9 cache
+
+These views list the candle files the local PB8 and PB9 installations really hold. PBGui only reads them: it never converts, copies, rebuilds, or deletes them, so delete and build actions are not offered here. The `store` column distinguishes the two reusable source-candle stores:
+
+| Store | Location below `caches/` | Content |
+| --- | --- | --- |
+| Live candles | `ohlcv` | Daily files of the live bot, usually `1m` and `1h`, with open, high, low, close, and volume |
+| Candle store | `ohlcvs` | Monthly files downloaded for backtests and optimizations, with high, low, close, and volume |
+
+Prepared backtest arrays in `hlcvs_data` are internal computation caches. Market Data does not scan or list them, include their sizes in totals, or serve their charts/heatmaps. The files remain available to Passivbot. Temporary materialized files and lock files are also excluded. All times are UTC.
+
+- `first candle`, `last candle`, and `candles` describe stored candles. `coverage %` is the share of candles stored between the first and last one, and `incomplete days` counts days in that range with at least one missing candle. File names, file sizes, and row counts are never used as evidence: duplicate timestamps count once, and candles with an invalid time or price are ignored and reported.
+- `status` is `ok`, `gaps` (candles are missing in the range), `partial` (something could not be confirmed), `damaged`, `unsupported`, or `empty`, followed by the reason.
+
+Select one row for its coverage heatmap. `1m` data also gets a minute heatmap, and the `OHLCV chart` can be opened. Only Live candles store an open price, so the other stores are drawn as a close line with high and low on hover. Reading many years of minutes can take several seconds.
+
+The open view checks for changed caches every 30 seconds and when you return to the tab. Selection and filters stay as they are. When the selected entry changed, its heatmap and an open chart load the new candles; the chart keeps its zoom, position, and tool, and only a fully zoomed-out chart grows with the data.
 
 That FastAPI OHLCV detail chart now uses lazy zoom loading. The initial iframe only ships coarse layers, so long histories open reliably again, and wheel zoom pulls finer candles on demand instead of trying to embed the full `15m` / `5m` / `1m` pyramid up front.
 
@@ -161,9 +181,9 @@ That dialog now also mirrors the clearer Backtest editor date control pattern mo
 
 The final delete confirmation now also stays inside the PBGui styling: instead of the browser-native popup, delete actions open a centered confirmation window with the current scope and selected coins when applicable.
 
-When you select one or more coins in `OHLCV Data`, the sidebar exposes the queue action that matches the current dataset view. In `1m`, `1m_api`, and `PB7 cache`, that remains `Build best 1m` for the selected coins on the current exchange. In Hyperliquid `l2Book`, the sidebar instead exposes an l2Book download queue action for those selected coins, so the inventory view no longer offers the unrelated Best 1m job there. The inventory sidebar itself is now button-only: queue/delete confirmations and errors no longer stay in persistent sidebar callouts, but go through the normal toast/notification path or the existing confirmation dialogs instead. The visible coin labels in this inventory UI now use the short coin name only, including the table, sidebar action buttons, and the heatmap/OHLCV captions.
+When you select one or more coins in `OHLCV Data`, the sidebar exposes the queue action that matches the current dataset view. In `1m`, `1m_api`, and `PB7 cache`, that remains `Build best 1m` for the selected coins on the current exchange. `PB8 cache` and `PB9 cache` offer no queue action. In Hyperliquid `l2Book`, the sidebar instead exposes an l2Book download queue action for those selected coins, so the inventory view no longer offers the unrelated Best 1m job there. The inventory sidebar itself is now button-only: queue/delete confirmations and errors no longer stay in persistent sidebar callouts, but go through the normal toast/notification path or the existing confirmation dialogs instead. The visible coin labels in this inventory UI now use the short coin name only, including the table, sidebar action buttons, and the heatmap/OHLCV captions.
 
-In `PB7 cache` and `PB8 cache`, the toolbar above the table also includes a small timeframe quick filter next to `Select All` and `Deselect`. Use it to switch between `all`, `1m`, and `1h` rows before selecting coins, which avoids the short-name duplicates that appear when the same coin exists in both cached timeframes.
+In `PB7 cache`, `PB8 cache`, and `PB9 cache`, the toolbar above the table also includes a small timeframe quick filter next to `Select All` and `Deselect`. Use it to switch between `all`, `1m`, and `1h` rows before selecting coins, which avoids the short-name duplicates that appear when the same coin exists in both cached timeframes. `PB8 cache` and `PB9 cache` add a `Store` filter when more than one store has entries.
 
 In Hyperliquid inventory views, the type filter now also supports `xyz only`, `xyz mapped`, and `xyz not mapped`. The table shows a `mapping` column for Hyperliquid rows, so you can immediately see the effective TradFi mapping status for each visible XYZ instrument, including statuses such as `mapped`, `no provider`, or `pending`. Active XYZ instruments are no longer shown as `delisted` just because an old entry in `tradfi_symbol_map.json` was not refreshed yet; when the live Hyperliquid mapping still lists the symbol, PBGui now resolves an active non-delisted status instead.
 
@@ -316,7 +336,7 @@ Checksum sharing uses the configured Config/Optimize archives:
 The checksum snapshot contains only OHLCV identifiers, daily counts, validation states, timestamps, and content hashes. Archive credentials remain server-side and are never included in Market Data task payloads, release URLs, or logs. The selected reference repository must be public for anonymous downloads.
 
 ---
-- Read-only inventory for PBGui and PB7 cache data
+- Read-only inventory for PB7, PB8, and PB9 cache data
 - Source-code based coverage views
 - Job progress with day/month context for stock-perp builds
 - In stock-perp minute view, overlay highlights for `market holiday` and `expected out-of-session gap` can be toggled off to inspect raw missing gaps directly

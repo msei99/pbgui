@@ -3,7 +3,7 @@
 from pathlib import Path
 
 from api import market_data as market_data_api
-from backend.services import inventory_cache
+from backend.market import passivbot_cache_inventory
 
 
 def test_pb8_cache_is_a_separate_read_only_inventory_view() -> None:
@@ -21,9 +21,7 @@ def test_pb8_cache_inventory_reads_only_pb8_root(tmp_path: Path, monkeypatch) ->
     coin_dir = pb8_root / "caches" / "ohlcv" / "binance" / "1m" / "BTC"
     coin_dir.mkdir(parents=True)
     (coin_dir / "2026-01-02.npy").write_bytes(b"pb8-cache")
-    monkeypatch.setattr(inventory_cache, "_get_pb8_root_dir", lambda: pb8_root)
-    monkeypatch.setattr(inventory_cache, "_db_path", lambda: tmp_path / "inventory.db")
-    monkeypatch.setattr(market_data_api, "_get_pb8_root_dir", lambda: pb8_root)
+    monkeypatch.setattr(passivbot_cache_inventory, "_get_pb8_root_dir", lambda: pb8_root)
 
     payload = market_data_api._build_inventory_dataset_payload("binance", "pb8_cache")
 
@@ -32,6 +30,7 @@ def test_pb8_cache_inventory_reads_only_pb8_root(tmp_path: Path, monkeypatch) ->
     assert payload["rows"][0]["dataset"] == "pb8_cache:1m"
     assert payload["rows"][0]["coin"] == "BTC"
     assert payload["rows"][0]["n_files"] == 1
+    assert payload["rows"][0]["status"] == "damaged"
     assert "pb8/caches/ohlcv" in payload["helper_note"]
 
 

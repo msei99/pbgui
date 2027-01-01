@@ -17,6 +17,20 @@ TIMEFRAMES = {"1m": 1, "5m": 5, "15m": 15, "30m": 30, "1h": 60, "2h": 120,
               "4h": 240, "6h": 360, "12h": 720, "1d": 1440, "1w": 10080}
 
 
+def approximation_settings(params, strategy, side):
+    """Expose EMA spans and an optional initial-entry reference, never position state."""
+    spans = params.get("spans")
+    if spans is None:
+        spans = [params.get("ema_span_0", params.get("ema_span_0_minutes")),
+                 params.get("ema_span_1", params.get("ema_span_1_minutes"))]
+    if len(spans) < 2 or any(s is None or not math.isfinite(s) or s <= 0 for s in spans[:2]):
+        return None
+    result = dict(spans=list(spans[:2]), side=side)
+    if strategy in ("trailing_grid_v7", "trailing_martingale") and params.get("gate") in ("initial", "all"):
+        result["initial_distance"] = params["distance"]
+    return result
+
+
 def enabled_sides(config, version):
     active = []
     for side in ("long", "short"):
