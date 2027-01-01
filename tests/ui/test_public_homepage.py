@@ -13,6 +13,7 @@ PUBLIC = {
     'style.css': 'text/css',
     'site.js': 'text/javascript',
     'support.html': 'text/html',
+    'videos.html': 'text/html',
     'support.js': 'text/javascript',
     'data/trading-performance.json': 'application/json',
     'assets/pbgui.svg': 'image/svg+xml',
@@ -70,6 +71,25 @@ def test_homepage_under_project_prefix():
             page.locator('#copy').click()
             assert page.evaluate('window.getSelection().toString()') == command + ' --cli'
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+            assert page.locator('#learn .episodes article').count() == 2
+            page.locator('#learn a[href="videos.html"]').click()
+            assert page.url == 'https://example.test/pbgui/videos.html'
+            assert page.locator('h1').inner_text() == 'Mastering PBGui.'
+            assert page.locator('#basic-course .video-grid article').count() == 5
+            assert page.locator('#ai-practice .video-grid article').count() == 2
+            assert page.locator('#strategies .video-grid article').count() == 3
+            for video in ('A-ncWSQKpsY', 'CXijuTqFb4Y', 'AP1y_jyES_o', '9VCqC_e9tpA',
+                          'nW2o_8MCxKo', 'Fq2DcU9o_dA', 'PXrb7LltY04', '2sTH_vQIc_g'):
+                assert page.locator(f'a[href="https://youtu.be/{video}"]').count() == 1
+            assert page.locator('a[href$="hype_bybit_ema.json"]').count() == 1
+            for width in (1440, 1024, 941, 768, 501, 390, 320):
+                page.set_viewport_size({'width': width, 'height': 860})
+                assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), width
+                assert page.evaluate("""Array.from(document.querySelectorAll('a[href^="#"]'))
+                    .every(a => document.getElementById(a.hash.slice(1)))""")
+            page.locator('a[href="#ai-practice"]').click()
+            assert page.url.endswith('#ai-practice')
+            assert page.locator('#ai-title').is_visible()
             page.locator('header nav a', has_text='Support PBGui').click()
             page.wait_for_function("document.querySelectorAll('tbody tr').length === 18")
             assert page.locator('#title').inner_text() == 'Help keep\nPBGui free.'

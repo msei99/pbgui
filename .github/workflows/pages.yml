@@ -50,6 +50,7 @@ jobs:
       - name: Check the public files and logo
         run: |
           test -s site/index.html
+          test -s site/videos.html
           test -s site/style.css
           test -s site/site.js
           test -s site/support.html

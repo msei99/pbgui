@@ -156,6 +156,23 @@ time { color: var(--mint); line-height: 1.85; }
 footer { padding-block: 26px 38px; }
 footer .brand { font-size: 1rem; }
 footer nav { font-size: .84rem; }
+.episodes .eyebrow { margin-bottom: 10px; }
+.video-intro { padding-block: clamp(48px, 6vw, 80px); border-bottom: 1px solid var(--edge); }
+.video-intro .lead { max-width: 60ch; }
+.video-audio { margin-top: 18px; font-size: .91rem; }
+.video-topics { margin-top: 28px; gap: 12px; }
+.video-topics a { padding: 9px 15px; border: 1px solid #385067; border-radius: 9px; }
+.video-topics a:hover { border-color: var(--mint); }
+.video-library .actions { color: var(--blue); }
+.video-section { padding-block: clamp(36px, 5vw, 64px); border-bottom: 1px solid var(--edge); scroll-margin-top: 24px; }
+.video-section > h2 { margin-top: 10px; font-size: clamp(1.7rem, 3vw, 2.25rem); }
+.video-section-intro { margin: 12px 0 26px; max-width: 65ch; }
+.video-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+.video-grid article { min-width: 0; padding: clamp(18px, 3vw, 28px); border: 1px solid var(--edge); border-radius: 13px; background: #0c172699; }
+.video-grid h3 { margin-top: 12px; font-size: 1.2rem; }
+.video-grid article > p:not(.eyebrow) { font-size: .95rem; }
+.video-extra { display: inline-block; margin-top: 17px; font-size: .9rem; color: var(--blue); }
+@media (max-width: 640px) { .video-grid { grid-template-columns: 1fr; } }
 @media (max-width: 940px) {
   .hero, .split { grid-template-columns: 1fr; gap: 38px; }
   .hero { padding-block: 56px 42px; }
