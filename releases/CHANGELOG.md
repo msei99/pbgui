@@ -6,7 +6,7 @@ This index covers the last three months. Browse [all GitHub releases](https://gi
 
 ## January 2027
 
-- 2027-01-01 · [v2.20.7](v2.20.7.md) · [v2.20.6](v2.20.6.md) · [v2.20.5](v2.20.5.md) · [v2.20.4](v2.20.4.md)
+- 2027-01-01 · [v2.20.8](v2.20.8.md) · [v2.20.7](v2.20.7.md) · [v2.20.6](v2.20.6.md) · [v2.20.5](v2.20.5.md) · [v2.20.4](v2.20.4.md)
 
 ## December 2026
 

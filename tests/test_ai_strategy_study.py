@@ -65,8 +65,11 @@ def test_metrics(tmp_path):
         metrics.compare(REF, dict(REF, daily={'1': 1}), 'match')
 
 
-@pytest.mark.parametrize('outcome', ['complete', 'stopped', 'changed', 'claude', 'invalid', 'interrupted'])
-def test_review_and_resume(tmp_path, monkeypatch, outcome):
+@pytest.mark.parametrize('outcome,provider',
+    [(v, None) for v in ('complete', 'stopped', 'changed', 'claude', 'invalid', 'interrupted')] +
+    [('claude', p) for p in ('claude-code', 'chatgpt', 'opencode-go', 'opencode-zen', 'deepseek', 'openrouter')] +
+    [('invalid', 'opencode-go'), ('interrupted', 'chatgpt')])
+def test_review_and_resume(tmp_path, monkeypatch, outcome, provider):
     """Exercise real approval, restart, adaptive rounds, stopping and create-only saves."""
     from api import backtest_v9 as bt
     root = tmp_path / 'review'
@@ -126,10 +129,13 @@ def test_review_and_resume(tmp_path, monkeypatch, outcome):
                 args = dict(resource=resource.replace('/v9/', '/v8/'), version='v8',
                             max_backtests=20, save_top=3, focus_days=60)
             token = study.advisor.chat_model.set('claude-fixture' if guided else None)
+            selected = dict(provider=provider, model='claude-fixture', profile='reviewed-profile', effort='', service_tier='') if provider else None
+            context_token = study.advisor.chat_selection.set(selected)
             try:
                 created = await service.dispatch(owner, chat, 'propose_pb9_strategy_study', args)
             finally:
                 study.advisor.chat_model.reset(token)
+                study.advisor.chat_selection.reset(context_token)
             key = created['proposal_id']
             assert not jobs and created['preview']['max_backtests'] == args['max_backtests']
             proposal = service.proposals[key]
@@ -151,7 +157,7 @@ def test_review_and_resume(tmp_path, monkeypatch, outcome):
             with pytest.raises(HTTPException):
                 study.advance(service, proposal, 'd'*32, watch)
             if guided:
-                await _exercise_monitor(monkeypatch, service, owner, chat, proposal, watch, outcome)
+                await _exercise_monitor(monkeypatch, service, owner, chat, proposal, watch, outcome, provider)
                 summary = study.report(service, proposal)
                 if outcome == 'claude':
                     assert summary['status'] == 'complete' and len(jobs) == 20
@@ -223,7 +229,7 @@ def test_grid_migration(monkeypatch):
         study._migrate(dict(old, coin_overrides={'HYPE': {}}))
 
 
-async def _exercise_monitor(monkeypatch, service, owner, chat, proposal, watch, outcome):
+async def _exercise_monitor(monkeypatch, service, owner, chat, proposal, watch, outcome, provider=None):
     """Use the actual background watcher with an isolated model and deterministic evidence."""
     from types import SimpleNamespace
     from backend.ai import ai_job_followups as followups
@@ -261,6 +267,17 @@ async def _exercise_monitor(monkeypatch, service, owner, chat, proposal, watch, 
         notifications.append(message)
         conversation.job_watches.clear()
 
+    if provider:
+        from backend.ai import ai_strategy_transport
+        async def selected_reply(runtime, approved, evidence, instructions, schema):
+            assert approved.config['advisor']['provider'] == provider
+            assert approved.config['advisor']['profile'] == 'reviewed-profile'
+            assert approved.owner == owner
+            return await reply(owner, approved.config['advisor']['model'],
+                               [{'role': 'user', 'content': json.dumps(evidence)}], instructions,
+                               output_schema=schema)
+        monkeypatch.setattr(ai_strategy_transport, 'reply', selected_reply)
+
     monkeypatch.setattr(followups, 'POLL_SECONDS', .001)
     runtime = SimpleNamespace(accepting_turns=True, capabilities=service, active_tasks={},
                               conversations={chat: conversation}, _claude_reply=reply, start_turn=finished)
@@ -289,12 +306,12 @@ def test_refinement_skips_disqualified_points():
 
 
 def test_variant_limit_is_never_reduced_silently(monkeypatch):
-    """Without Claude or grid anchors, ask for a smaller limit instead of changing it."""
+    """Without an adaptive AI selection or grid anchors, never silently reduce the budget."""
     monkeypatch.setattr(study, '_migrate', lambda document: (copy.deepcopy(SOURCE), []))
     args = dict(version='v8', resource='sample', max_backtests=20, save_top=3, focus_days=60)
     with pytest.raises(HTTPException) as caught:
         study.prepare(None, args, migration=({}, 'sample', None))
-    assert 'Claude' in caught.value.detail and 'Max. variants to 1' in caught.value.detail
+    assert 'adaptive AI model' in caught.value.detail and 'Max. variants to 1' in caught.value.detail
 
 
 def test_only_active_strategy_fields_are_advertised():

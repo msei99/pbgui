@@ -540,6 +540,8 @@ async def provider_request(ai, record, metadata, content, output_tokens):
     from backend.ai.ai_deepseek import DEEPSEEK_PROVIDER, MAX_CONTENT_CHARS, stream_limit
     chat = ai.service()
     protocol = metadata['protocol']
+    if settings['provider'] == 'openrouter':
+        return await openrouter_request(ai, record, metadata, content, output_tokens, active)
     endpoint = {'chat': 'chat/completions', 'messages': 'messages', 'responses': 'responses'}[protocol]
     deepseek = settings['provider'] == 'deepseek'
     provider_config = DEEPSEEK_PROVIDER if deepseek else _OPENCODE_PROVIDERS[settings['provider']]
@@ -620,6 +622,39 @@ async def provider_request(ai, record, metadata, content, output_tokens):
                             validate=active['validate'])
     text = await dialog.run(active['instructions'], content, output_tokens)
     return text, {'provider': settings['provider'], 'status': 'per_call_ledger'}
+
+
+async def openrouter_request(ai, record, metadata, content, output_tokens, active):
+    """Use the common evidence dialog/ledger and the existing strict OpenRouter transport."""
+    from backend.ai.ai_openrouter_chat import request, validate_completion, _STATUS_ERRORS
+    from backend.ai.ai_chat import AIChatError
+    from backend.loops.pb8_loop_ai import LoopAITransientError
+    settings, chat = record['settings'], ai.service()
+    owner, key = record['owner'], chat.credentials.load_openrouter_key(record['owner'])
+    policy = metadata.get('loop_data_collection', 'deny')
+    http = await chat._http_session()
+
+    async def send(body, profile, remaining):
+        if chat._openrouter_data_collection(owner, key, metadata) != policy:
+            raise LoopAIPause('evidence_recovery', 'OpenRouter privacy policy changed; refresh the reviewed AI settings')
+        try:
+            async with asyncio.timeout(min(remaining, settings.get('model_call_timeout_seconds') or profile['call_timeout'])):
+                payload = await request(http, key, body, metadata, data_collection=lambda: policy,
+                                        stream=profile.get('streaming') is True)
+        except AIChatError as exc:
+            temporary = {_STATUS_ERRORS[n] for n in (408, 429, 502, 503, 504) if n in _STATUS_ERRORS}
+            if str(exc) in temporary | {'OpenRouter connection failed'}:
+                raise LoopAITransientError(str(exc)) from exc
+            raise
+        validate_completion(payload, metadata)
+        # The gateway verifies its canonical slug as the same selected model.
+        # Normalize only that already-validated identity for the shared dialog check.
+        return {**payload, 'model': settings['model']}
+
+    dialog = OpenCodeDialog(settings, metadata, active['profile'], active['session'], active['ledger'], send,
+                            validate=active['validate'])
+    text = await dialog.run(active['instructions'], content, output_tokens)
+    return text, {'provider': 'openrouter', 'status': 'per_call_ledger'}
 
 
 async def codex_dialog(ai, record, content, output_tokens, active):

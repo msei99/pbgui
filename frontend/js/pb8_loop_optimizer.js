@@ -1706,7 +1706,7 @@
         if(name==='preview'){work.message='AI preview ready.';updateRecoveryFeedback(id);return;}
         if(preview.paid){
           var tokenLimit=body.ai_settings.ai_decision_token_limit||row.settings.ai_decision_token_limit,usdLimit=body.ai_settings.ai_decision_usd_limit||row.settings.ai_decision_usd_limit;
-          if(!(tokenLimit>0&&usdLimit>0)){select(id);openReport('run',0,'overview');throw new Error('Set positive token and USD limits in AI recovery limits before starting paid Zen.');}
+          if(!(tokenLimit>0&&usdLimit>0)){select(id);openReport('run',0,'overview');throw new Error('Set positive token and USD limits in AI recovery limits before starting a paid AI model.');}
           var accepted=await PBGuiDialogs.confirm({title:'AI spending limits',message:'Authorize up to '+tokenLimit+' tokens and $'+usdLimit+' per AI decision. Each tool follow-up re-sends its input; cache discounts are not assumed. Uncached single-call upper estimate: $'+Number(preview.uncached_call_upper_estimate_usd||0).toFixed(4)+'. Up to '+preview.maximum_decisions+' AI decisions across '+preview.maximum_attempts+' optimizer attempts (AI spending ceiling $'+Number(usdLimit*preview.maximum_decisions).toFixed(2)+'); rental charges are separate.',confirmText:'Authorize and '+name});if(!current())return;if(!accepted){work.message='Action cancelled.';return;}
           body.ai_settings.ai_decision_token_limit=tokenLimit;body.ai_settings.ai_decision_usd_limit=usdLimit;body.ai_settings.ai_budget_confirmed=true;
         }
@@ -2006,7 +2006,7 @@
     var aiEvidence=section(form,'AI evidence and limits');row=grid(aiEvidence);
     field(row,'historical-advice','Use historical optimizer advice','checkbox',undefined,undefined,4).checked=true;
     field(row,'ai-token-limit','Token limit per AI decision','number','',{min:1,step:1},4);
-    field(row,'ai-usd-limit','USD limit per AI decision (paid Zen)','number','',{min:.000001,step:'any'},4);
+    field(row,'ai-usd-limit','USD limit per AI decision (paid models)','number','',{min:.000001,step:'any'},4);
     field(row,'ai-decision-time','Optional decision timeout (seconds)','number','',{min:1,step:1},4);
     field(row,'ai-call-time','Optional HTTP call timeout (seconds)','number','',{min:1,step:1},4);
     field(row,'ai-confirm','Confirm paid decision limits','checkbox',undefined,undefined,4);

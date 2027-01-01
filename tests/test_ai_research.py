@@ -64,7 +64,7 @@ def test_unsupported_provider_expiry_and_revoked_preview(tmp_path):
     async def run():
         research = service(tmp_path)
         with pytest.raises(AIChatError, match='not supported'):
-            await preview(research, provider='openrouter')
+            await preview(research, provider='unsupported-provider')
         research.chat._validate_provider_model.assert_not_called()
         item = await preview(research)
         research.records[item['id']]['expires'] = 0

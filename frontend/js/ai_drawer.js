@@ -1493,6 +1493,8 @@
     if (drafts.length || root.querySelector('.pai-backtest-drafts')) renderBacktestDrafts(conversationId, drafts);
     (actions || []).forEach(function (action) {
       if (action.type === 'chat.backtest_drafts') return;
+      if (action.type === 'page.perform_action' && Number.isFinite(action.expires_at)
+          && Date.now() >= action.expires_at * 1000) return;
       var compare = action.type === 'backtest.compare_results';
       if (compare && action !== firstCompare) return;
       var actionId = String((action || {}).action_id || '');
@@ -2001,8 +2003,11 @@
           (preview.create_run ? ' · CREATE DISABLED RUN for the same account, no overwrite or start' : '') +
           (preview.approximation ? ' · approximate grid conversion' : '') +
           ' · up to ' + preview.max_backtests + (preview.version === 'v8' ? ' local PB8 validation backtest' : ' local PB9 variants in adaptive rounds') + (preview.markets ? ' per exchange' : '') +
-          (preview.advisor ? ' · up to ' + preview.advisor.max_calls + ' additional ' + preview.advisor.model +
-            ' calls using subscription quota · ' + preview.advisor.focus_days + 'd focus · share result summaries' +
+          (preview.advisor ? ' · up to ' + preview.advisor.max_calls + ' additional ' +
+            [preview.advisor.provider, preview.advisor.model,
+              preview.advisor.profile && preview.advisor.profile !== 'default' ? preview.advisor.profile : '',
+              preview.advisor.effort, preview.advisor.service_tier].filter(Boolean).join(' / ') +
+            ' calls using provider quota or API billing · ' + preview.advisor.focus_days + 'd focus · share result summaries' +
             ' · may vary numeric strategy fields beyond initial values, including entries and exits' : '') +
           ' · save up to ' + preview.save_top + ' new backtest configs' +
           (preview.may_start_immediately ? ' · may start immediately' : ' · queue autostart off');

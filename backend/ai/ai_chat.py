@@ -324,7 +324,7 @@ def _go_instructions(model: str, *, tools_enabled: bool = False) -> str:
     return (
         f"{_GO_INSTRUCTIONS} The selected model identifier for this conversation is exactly "
         f"'{model}'. When asked which model or version you are, answer with that identifier."
-        " OpenCode Go and Zen support PBGui's isolated web-research workflow. "
+        " All integrated providers support PBGui's isolated web-research workflow. "
         "When web research is requested and capability tools are available, identify the public "
         "research subject with minimal reads, then call propose_web_research. It prepares an inline "
         "prompt for user approval; only after approval does a separate run use the same selected "
@@ -2549,6 +2549,13 @@ class AIChatService:
                 continue
             if not isinstance(item.get("target"), dict) or not isinstance(item.get("payload"), dict):
                 continue
+            if item.get("type") == "page.perform_action":
+                created = item.get('created_at')
+                if type(created) not in (int, float) or not math.isfinite(created):
+                    continue
+                expires = item.get('expires_at', created + _BROWSER_ACTION_WAIT_SECONDS)
+                if type(expires) not in (int, float) or not math.isfinite(expires) or time.time() >= expires:
+                    continue
             if (str(item["payload"].get("action")) in explorer_ai.TOOLS
                     or (isinstance(item["payload"].get("entity"), dict)
                         and item["payload"]["entity"].get("kind") == "strategy_explorer")):
@@ -2928,6 +2935,9 @@ class AIChatService:
             reject = getattr(self.capabilities, "reject_conversation", None)
             if reject is not None:
                 await reject(owner, conversation_id)
+        wait_seconds = _BROWSER_ACTION_WAIT_SECONDS
+        if payload.get('action') in explorer_ai.TOOLS and payload['action'] != 'inspect_strategy_explorer':
+            wait_seconds = 900 if payload['action'] == 'strategy_explorer_movie' else 360
         record = {
             "action_id": uuid4().hex,
             "type": action["type"],
@@ -2935,6 +2945,8 @@ class AIChatService:
             "payload": copy.deepcopy(payload),
             "created_at": time.time(),
         }
+        if action['type'] == 'page.perform_action':
+            record['expires_at'] = record['created_at'] + wait_seconds
         async with self.state_lock:
             conversation = self._owned_conversation(owner, conversation_id)
             if action["type"] == "chat.backtest_drafts" and conversation.direct_batches is not None:
@@ -2959,15 +2971,12 @@ class AIChatService:
             vps_action = (target.get("page_key") == "system_vps_manager_fastapi"
                           and payload.get("action") in {"open_vps_host", "update_pbgui", "update_linux",
                                                         "vps_execute", "vps_set", "vps_rollout", "vps_refresh"})
-            wait_seconds = _BROWSER_ACTION_WAIT_SECONDS
-            if explorer and payload["action"] != "inspect_strategy_explorer":
-                wait_seconds = 900 if payload["action"] == "strategy_explorer_movie" else 360
             deadline = time.monotonic() + wait_seconds
             try:
                 while not record.get("acknowledged") and time.monotonic() < deadline:
                     await asyncio.sleep(0.05 if not explorer else 0.15)
             finally:
-                if (compare or explorer or vps_action) and not record.get("acknowledged"):
+                if not record.get("acknowledged"):
                     async with self.state_lock:
                         if record in conversation.ui_actions:
                             conversation.ui_actions.remove(record)
@@ -4282,6 +4291,7 @@ class AIChatService:
             key = self._provider_state_key(owner, "claude-code")
             self.provider_disconnecting.add(key)
             try:
+                await self.research.cancel_claude(owner)
                 for conversation in list(self.conversations.values()):
                     if conversation.owner == owner and conversation.provider == "claude-code" and conversation.busy:
                         await self.cancel(owner, conversation.id)
@@ -4762,7 +4772,15 @@ class AIChatService:
                 tool, args = 'propose_start_pb9_backtest', {'job_id': args['entity_name']}
                 if await self._waiting_for_clarification(owner, conversation_id, tool):
                     raise AICapabilityError('Answer the pending user choice before starting a backtest')
-        result = await self.capabilities.dispatch(owner, conversation_id, tool, args)
+        from backend.ai.ai_strategy_advisor import chat_selection
+        selected = {'provider': conversation.provider, 'model': conversation.model,
+                    'effort': conversation.effort, 'profile': conversation.chatgpt_profile,
+                    'service_tier': conversation.service_tier}
+        token = chat_selection.set(selected)
+        try:
+            result = await self.capabilities.dispatch(owner, conversation_id, tool, args)
+        finally:
+            chat_selection.reset(token)
         result = await self._approve_routine_action(owner, conversation_id, result)
         if (tool in {"get_optimizer_run_analysis", "get_vast_optimizer_job"}
                 and args.get("diagnose") is True and result.get("version") == "v9"

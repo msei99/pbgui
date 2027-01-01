@@ -7,6 +7,19 @@ These actions require no additional backend result reads or background tasks.
 
 # PBGui architecture
 
+## AI provider neutrality
+
+Mani requires the same PBGui business capabilities across integrated AI providers. Changing provider or model must not silently remove such capabilities or substitute a different workflow. Provider-specific transports are implementation details behind shared orchestration, evidence, validation, permissions, budgets and result contracts.
+
+- Implement shared features through all applicable provider adapters. Do not ship a provider-only PBGui feature merely because it was first developed or tested with that provider. Missing implementation is a compatibility gap, not a product restriction.
+- Bind the approved provider, model, account profile, supported reasoning settings and call budget to background work. Do not switch providers or models, silently downgrade adaptive AI decisions to interpolation, or claim equivalent behavior that was not implemented and tested.
+- Any unavoidable exception requires a verified technical limitation, a user-visible explanation and Mani's explicit approval. Record the evidence, affected providers/models, impact and intended resolution in the parity audit. Neither an agent nor a code comment can approve an exception. Existing findings are not retroactively approved by documenting them.
+- Distinguish shared PBGui capabilities from native API options, such as a provider's speed tiers, model-specific image input, available reasoning levels or reported account usage. Never invent unsupported API options or usage figures. Expose actual capabilities clearly; do not use these differences to justify missing general PBGui tools.
+- An explicitly requested named service, such as Jev classification, may use that service's own endpoint and credentials. This does not authorize routing unrelated general AI tasks to it or making the general task exclusive to that service.
+- Review the common capability registry, approvals, background continuation, error handling, UI availability and documentation together. Add cross-provider regression coverage for changed workflows, including unsupported responses, restart, cancellation and exact model/account binding where relevant. Distinguish offline adapter tests from genuine provider runs; one successful model is not evidence for all providers.
+
+Known gaps and follow-up work are tracked in [AI provider parity](roadmap/AI_PROVIDER_PARITY.md). This is a binding project standard, not a request to change existing user-approved video productions or start billable calls without task authorization.
+
 Shared Backtest result filters combine numeric rules, time, scope, coins and the
 Show selector before rendering. Coins use exact, case-insensitive membership in
 the result coin list. Any selected coin matches. The picker uses the loaded rows

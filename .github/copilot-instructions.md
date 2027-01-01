@@ -23,6 +23,8 @@ Failure to do steps 1–2 is a bug, not an oversight.
 
 ## Project conventions
 
+- **Mandatory AI provider neutrality:** Follow [the architecture standard](../docs/architecture.md#ai-provider-neutrality) and [provider parity audit](../docs/roadmap/AI_PROVIDER_PARITY.md). Implement shared PBGui AI capabilities across integrated providers with common orchestration and isolated protocol adapters. Provider-exclusive business features, silent interpolation and provider/model substitution are forbidden. Exceptions require a verified technical reason and Mani's explicit approval; agent convenience or missing adapter work is not a reason.
+
 - **Required project-wide stack:** Python, FastAPI and browser Vanilla JS; see [docs/architecture.md](../docs/architecture.md). Do not add Node.js, npm packages or JavaScript server/build/test runtimes. Use the existing PBGui Python environment and compatible Python packages. Treat existing Node-based tooling as migration work, not permission to add more.
 
 - FastAPI UI routes live under `api/`; pure helpers live in `pbgui_purefunc.py`.

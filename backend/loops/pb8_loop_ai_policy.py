@@ -185,6 +185,11 @@ def check_context(payload, profile, output_tokens, *, codex=False, required_page
     return count
 
 
+def requires_spend_budget(settings, metadata):
+    """Paid gateway models need the same reviewed decision budget on every adapter."""
+    return settings['provider'] in {'opencode-zen', 'openrouter'} and metadata.get('free') is not True
+
+
 def paid_cost(metadata, input_tokens, output_tokens):
     """Reserve uncached pricing; missing or nonfinite prices never mean free."""
     cost = metadata.get('cost') or {}
@@ -192,11 +197,14 @@ def paid_cost(metadata, input_tokens, output_tokens):
            for key in ('input', 'output')):
         raise LoopAIPause('ai_budget', 'Verified model prices are required before billing')
     # Conservatively cover more expensive cache writes when advertised.
-    cache_rate = cost.get('cache_write', 0) or 0
+    cache_rate = cost.get('cache_write', 0)
     if type(cache_rate) not in (int, float) or not math.isfinite(cache_rate) or cache_rate < 0:
         raise LoopAIPause('ai_budget', 'Verified cache-write pricing is required before billing')
     input_rate = max(cost['input'], cache_rate)
-    return (input_tokens * input_rate + output_tokens * cost['output']) / 1_000_000
+    request_rate = cost.get('request', 0)
+    if type(request_rate) not in (int, float) or not math.isfinite(request_rate) or request_rate < 0:
+        raise LoopAIPause('ai_budget', 'Verified per-request pricing is required before billing')
+    return (input_tokens * input_rate + output_tokens * cost['output']) / 1_000_000 + request_rate
 
 
 class DecisionLedger:
@@ -205,7 +213,7 @@ class DecisionLedger:
     def __init__(self, store, record, stage, snapshot_sha, metadata):
         self.store, self.record, self.metadata = store, record, metadata
         self.key = sha([record['id'], record['round'], stage, snapshot_sha])
-        self.paid = record['settings']['provider'] == 'opencode-zen' and metadata.get('free') is not True
+        self.paid = requires_spend_budget(record['settings'], metadata)
         def initialize(row):
             """Create only once without resetting previous reservations."""
             ledgers = row.setdefault('ai_decisions', {})

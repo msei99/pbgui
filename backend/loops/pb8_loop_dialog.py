@@ -348,8 +348,15 @@ class OpenCodeDialog:
             else:
                 body['instructions' if protocol == 'responses' else 'system'] += reader
         from backend.ai.ai_chat import AIChatService
-        variant = AIChatService._selected_reasoning_variant(self.metadata, self.settings.get('effort',''))
-        AIChatService._apply_reasoning_variant(body, protocol, self.settings['model'], variant)
+        if self.settings['provider'] == 'openrouter':
+            from backend.ai.ai_openrouter_chat import apply_reasoning, apply_routing
+            apply_reasoning(body, self.settings.get('effort', ''))
+            # Include privacy routing in the exact input reserved by the ledger.
+            apply_routing(body, self.metadata.get('loop_data_collection', 'deny'))
+            body['stream'] = self.profile.get('streaming') is True
+        else:
+            variant = AIChatService._selected_reasoning_variant(self.metadata, self.settings.get('effort',''))
+            AIChatService._apply_reasoning_variant(body, protocol, self.settings['model'], variant)
         if self.profile.get('streaming') is True:
             body['stream'] = True
             if protocol == 'chat':
@@ -409,7 +416,10 @@ class OpenCodeDialog:
                     await owned_thread(self.ledger.settle, call_id, payload.get('usage'))
                     validate_native_reply(protocol, payload, self.settings['model'], output_tokens, provider=self.settings.get('provider'))
                     if self.profile.get('streaming') is False:
-                        body.pop('stream', None)
+                        if self.settings.get('provider') == 'openrouter':
+                            body['stream'] = False
+                        else:
+                            body.pop('stream', None)
                         body.pop('stream_options', None)
                     break
                 if payload is None:

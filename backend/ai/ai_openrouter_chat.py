@@ -206,6 +206,13 @@ def models(payload, today=None):
                'cost': {'input': round(prompt * 1_000_000, 6), 'output': round(completion * 1_000_000, 6)},
                'retention': RETENTION_NOTE, 'training': False, 'default': False,
                **_reasoning_fields(item, parameters)}
+        # Preserve additional advertised charges for background decision budgets.
+        for source, target, scale in (('request', 'request', 1), ('input_cache_write', 'cache_write', 1_000_000)):
+            if source in pricing:
+                rate = _price(pricing[source])
+                row['cost'][target] = rate * scale if rate is not None else None
+                if rate is None or rate > 0:
+                    row['free'] = False
         description = item.get('description')
         if isinstance(description, str):
             row['description'] = ''.join(char for char in description[:12000]
@@ -490,11 +497,11 @@ async def _read_error_body(response):
     return b''.join(chunks)[:_MAX_ERROR_BYTES]
 
 
-async def request(session, api_key, body, metadata, *, on_text=None, on_reasoning=None, data_collection=None):
+async def request(session, api_key, body, metadata, *, on_text=None, on_reasoning=None, data_collection=None, stream=True):
     """Send only to OpenRouter and return a validated, completely received response."""
     from backend.ai.ai_chat import AIChatError, AIChatService
     payload = copy.deepcopy(body)
-    payload['stream'] = True
+    payload['stream'] = stream
     apply_routing(payload, data_collection() if data_collection is not None else 'deny')
     try:
         async with session.post(

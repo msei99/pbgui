@@ -1,5 +1,7 @@
 """Real shared navigation restores drawer width and confirms AI menu navigation."""
 import json
+import pytest
+import time
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -8,12 +10,16 @@ from browser_driver import expect, sync_browser
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def test_delayed_preferences_and_ai_menu_navigation():
+@pytest.mark.parametrize('destination', ['v8_optimize', 'system_vps_manager_fastapi'])
+def test_delayed_preferences_and_ai_menu_navigation(destination):
     """Opening never saves default width; menu actions are acknowledged at destination."""
     conversation_id = 'a' * 32
     action_id = 'b' * 32
     writes, acknowledgements, errors = [], [], []
     pending = []
+    delivered_expired = []
+    target_path = '/api/vps-manager/main_page' if destination == 'system_vps_manager_fastapi' else '/api/optimize-v8/main_page'
+    source_page = 'dashboards' if destination == 'system_vps_manager_fastapi' else 'v8_run'
     with sync_browser() as driver:
         browser = driver.chromium.launch()
         page = browser.new_page(viewport={'width': 1400, 'height': 900})
@@ -22,8 +28,8 @@ def test_delayed_preferences_and_ai_menu_navigation():
         def respond(route):
             """Intercept every browser request without touching production runtime."""
             path = urlparse(route.request.url).path
-            if path in ('/app/start.html', '/api/optimize-v8/main_page'):
-                key = 'v8_run' if path == '/app/start.html' else 'v8_optimize'
+            if path in ('/app/start.html', target_path):
+                key = source_page if path == '/app/start.html' else destination
                 route.fulfill(content_type='text/html', body=f'''<nav id="topnav"></nav>
                 <script>window.PBGUI_NAV_CONFIG={{current:{json.dumps(key)},authenticated:true}};
                 window.PBGUI_AI_PAGE_CONTEXT=()=>({{section:'test-destination'}});</script>
@@ -48,6 +54,7 @@ def test_delayed_preferences_and_ai_menu_navigation():
                 pending.clear()
                 route.fulfill(json={})
             elif path == '/api/ai/conversations/' + conversation_id:
+                if any(item.get('action_id') == 'c' * 32 for item in pending): delivered_expired.append(True)
                 route.fulfill(json={'conversation_id': conversation_id, 'provider': 'opencode-go', 'model': 'test',
                     'busy': True, 'messages': [{'role': 'user', 'content': 'Open Optimize'}], 'ui_actions': list(pending)})
             elif path.endswith('/stream'):
@@ -66,18 +73,31 @@ def test_delayed_preferences_and_ai_menu_navigation():
         expect(page.locator('#pbgui-ai-drawer')).to_have_class(__import__('re').compile('open'))
         page.wait_for_function("document.querySelector('#pbgui-ai-drawer').getBoundingClientRect().width >= 850 && document.querySelector('#pbgui-ai-drawer').getBoundingClientRect().width <= 851")
         assert all(item.get('drawer_width', 850) == 850 for item in writes)
-        # Open the genuine PBv8 dropdown and target its actual advertised menu item.
-        page.locator('.nav-group-btn').filter(has_text='PBv8').click()
-        controls = page.evaluate('window.PBGuiAI.collectContext().controls')
-        control = next(item for item in controls if 'Optimize' in item.get('label', ''))
-        pending.append({'action_id': action_id, 'type': 'page.perform_action',
-            'target': {'page_key': 'v8_run'}, 'payload': {'action': 'activate',
-                'entity': {'kind': 'ui_control', 'name': control['id']}}})
-        page.wait_for_url('**/api/optimize-v8/main_page*')
+        if destination == 'system_vps_manager_fastapi':
+            # Exact real-world repro: dashboard, closed System menu, canonical label without icon.
+            assert not page.locator('.nav-group.open').count()
+            pending.append({'action_id': 'c' * 32, 'type': 'page.perform_action',
+                'expires_at': time.time() - 10, 'target': {'page_key': source_page},
+                'payload': {'action': 'activate_by_label', 'entity': {'kind': 'ui_control_label', 'name': 'VPS Manager'}}})
+            page.wait_for_timeout(1600)
+            assert delivered_expired and page.url == 'http://navigation.test/app/start.html'
+            assert not acknowledgements and not page.locator('.nav-group.open').count()
+            pending.clear()
+            pending.append({'action_id': action_id, 'type': 'page.perform_action',
+                'target': {'page_key': source_page}, 'payload': {'action': 'activate_by_label',
+                    'entity': {'kind': 'ui_control_label', 'name': 'VPS Manager'}}})
+        else:
+            page.locator('.nav-group-btn').filter(has_text='PBv8').click()
+            controls = page.evaluate('window.PBGuiAI.collectContext().controls')
+            control = next(item for item in controls if 'Optimize' in item.get('label', ''))
+            pending.append({'action_id': action_id, 'type': 'page.perform_action',
+                'target': {'page_key': source_page}, 'payload': {'action': 'activate',
+                    'entity': {'kind': 'ui_control', 'name': control['id']}}})
+        page.wait_for_url('**' + target_path + '*', timeout=8000)
         page.wait_for_function("document.querySelector('#pbgui-ai-drawer')?.classList.contains('open')")
         page.wait_for_timeout(1200)
         assert len(acknowledgements) == 1
-        assert acknowledgements[0]['context']['page_key'] == 'v8_optimize'
+        assert acknowledgements[0]['context']['page_key'] == destination
         assert page.evaluate("sessionStorage.getItem('pbgui.ai.navigation-receipt')") is None
         assert 850 <= page.locator('#pbgui-ai-drawer').evaluate('(n)=>n.getBoundingClientRect().width') <= 851
         assert not errors
@@ -120,4 +140,35 @@ def test_navigation_ids_survive_counter_and_entity_updates():
         assert page.evaluate('''action=>{window.navClicks=0;document.querySelector('.sb-section').onclick=()=>navClicks++;
           const event=new CustomEvent('pbgui:ai-ui-action',{cancelable:true,detail:action});
           window.dispatchEvent(event);return event.defaultPrevented && navClicks===1;}''', action)
+        browser.close()
+
+
+def test_named_navigation_does_not_reveal_hidden_mutations_or_ambiguous_menus():
+    """Canonical menu lookup never expands into arbitrary hidden button execution."""
+    with sync_browser() as driver:
+        browser=driver.chromium.launch()
+        page=browser.new_page(viewport={'width':1400,'height':900})
+        def respond(route):
+            path=urlparse(route.request.url).path
+            if path=='/test':
+                route.fulfill(content_type='text/html',body='''<nav id="topnav"></nav>
+                <button style="display:none" onclick="window.hiddenCalls++">Update local master</button>
+                <script>window.hiddenCalls=0;window.PBGUI_NAV_CONFIG={current:'dashboards',authenticated:true};</script>
+                <script src="/app/pbgui_nav.js?v=test"></script>''')
+            elif path.startswith('/app/'):
+                asset=ROOT/'frontend'/path.removeprefix('/app/')
+                route.fulfill(body=asset.read_bytes() if asset.is_file() else b'',content_type='text/css' if asset.suffix=='.css' else 'text/javascript')
+            else:route.fulfill(json={})
+        page.route('**/*',respond)
+        page.goto('http://navigation.test/test')
+        page.locator('.nav-group-btn').filter(has_text='System').wait_for()
+        for label in ('Update local master','Optimize','Unregistered destination'):
+            handled=page.evaluate('''label=>{const request={type:'page.perform_action',action_id:'safe-test',
+                target:{page_key:'dashboards'},payload:{action:'activate_by_label',entity:{kind:'ui_control_label',name:label}}};
+                const event=new CustomEvent('pbgui:ai-ui-action',{cancelable:true,detail:request});
+                window.dispatchEvent(event);return event.defaultPrevented;}''',label)
+            assert not handled
+            assert page.url=='http://navigation.test/test'
+            assert page.evaluate('window.hiddenCalls')==0
+            assert not page.locator('.nav-group.open').count()
         browser.close()

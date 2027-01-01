@@ -1,4 +1,4 @@
-"""Tool-free Claude decisions inside one reviewed local strategy study."""
+"""Tool-free pinned-model decisions inside one reviewed local strategy study."""
 from contextvars import ContextVar
 import json
 
@@ -10,6 +10,16 @@ from backend.core.logging_helpers import human_log as _log
 SERVICE = 'AIChat'
 # Set by the authenticated chat handler, never from model-supplied arguments.
 chat_model = ContextVar('pb9_study_chat_model', default=None)
+chat_selection = ContextVar('pb9_study_chat_selection', default=None)
+
+
+def selection():
+    """Use authenticated chat settings; preserve old Claude-only callers and approvals."""
+    selected = chat_selection.get()
+    if selected is not None:
+        return dict(selected)
+    model = chat_model.get()
+    return {'model': model} if model else None
 
 
 def parameters(source, active):
@@ -127,19 +137,23 @@ async def decide(service, proposal, evidence):
         'different entry or exit hypotheses when results diverge or stall. Respect positive sizes and valid fractions. '
         'Explain the evidence and hypothesis in rationale in at most 500 characters.')
     try:
-        reply = await service._claude_reply(
-            proposal.owner, settings['model'], [{'role': 'user', 'content': json.dumps(evidence, allow_nan=False)}],
-            instructions, output_schema=schema(settings['parameters']), timeout_seconds=150,
-            output_tokens=4096, max_reply_chars=20000)
+        if 'provider' not in settings:
+            reply = await service._claude_reply(
+                proposal.owner, settings['model'], [{'role': 'user', 'content': json.dumps(evidence, allow_nan=False)}],
+                instructions, output_schema=schema(settings['parameters']), timeout_seconds=150,
+                output_tokens=4096, max_reply_chars=20000)
+        else:
+            from backend.ai.ai_strategy_transport import reply as model_reply
+            reply = await model_reply(service, proposal, evidence, instructions, schema(settings['parameters']))
         return json.loads(reply)
     except Exception as exc:
         _log(SERVICE, f'PB9 study decision unavailable ({type(exc).__name__})', level='WARNING')
-        return {'error': 'Claude decision unavailable'}
+        return {'error': 'AI study decision unavailable'}
 
 
 def validate(payload, trials, decision):
     """Validate live and replayed decisions against the exact same approved envelope."""
-    invalid = HTTPException(422, 'Invalid Claude study decision')
+    invalid = HTTPException(422, 'Invalid AI study decision')
     if (not isinstance(decision, dict) or set(decision) != {'rationale', 'variants'}
             or not isinstance(decision['rationale'], str) or not 1 <= len(decision['rationale'].strip()) <= 500
             or not isinstance(decision['variants'], list)

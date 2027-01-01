@@ -19,6 +19,7 @@ Top navigation (#topnav)
 ```
 
 - **Top navigation:** application destinations, account/global status, Guide and About. Use `frontend/pbgui_nav.js` and `PBGUI_NAV_CONFIG`. Do not build another navigation bar.
+- Shared top-menu controls use accessible canonical labels without decorative icons/arrows. AI label navigation may reveal one uniquely registered destination by opening its actual parent menu; only the destination page acknowledges completion. It must never reveal or activate hidden non-navigation controls or bypass mutation approvals.
 - **Application menus:** open the first top-level menu by click or keyboard. While one menu is open, moving the mouse over another top-level menu switches to it immediately; hovering alone does not open a closed menu bar. Touch remains tap-to-toggle, and outside clicks close dropdowns without dismissing detail dialogs.
 - **Sidebar:** page navigation, entity selection, filters, context actions and compact status information. Use meaningful page controls; do not add an empty decorative sidebar.
 - **Main view:** the actual table, editor, chart, results or documentation. It fills the remaining width. Do not center the entire application inside a narrow fixed-width container.

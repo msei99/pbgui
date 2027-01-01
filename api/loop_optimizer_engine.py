@@ -170,7 +170,7 @@ class LoopStart(BaseModel):
     """One bounded authorization for automatic optimizer and validation jobs."""
     model_config = ConfigDict(extra='forbid')
     config_name: str = Field(min_length=1, max_length=120)
-    provider: Literal['chatgpt', 'opencode-go', 'opencode-zen', 'claude-code', 'deepseek']
+    provider: Literal['chatgpt', 'opencode-go', 'opencode-zen', 'claude-code', 'deepseek', 'openrouter']
     model: str = Field(min_length=1, max_length=128)
     profile: str = Field(default='default', max_length=32)
     effort: str = Field(default='', max_length=64)
@@ -836,7 +836,7 @@ class LoopOptimizerEngine:
                      } for job in row['jobs']],
             'jev_answers': (row.get('bootstrap_jev_answers') or []) + (row.get('jev_answers') or []),
             'jev_status': 'disabled' if not row['settings'].get('jev_enabled') else 'consulted' if row.get('jev_usd_reserved', 0) else 'failed' if any('failed' in str(answer).lower() for answer in (row.get('bootstrap_jev_answers') or []) + (row.get('jev_answers') or [])) else 'not requested',
-            'usd_status': ('reserved_estimate' if row['settings']['provider'] == 'opencode-zen'
+            'usd_status': ('reserved_estimate' if row['settings']['provider'] in {'opencode-zen', 'openrouter'}
                            else 'provider_billed' if row['settings']['provider'] == 'deepseek' else 'subscription'),
             'ended': row['status'] in self.TERMINAL,
             'deletable': self.run_deletable(row),
@@ -916,7 +916,7 @@ class LoopOptimizerEngine:
     async def models(self, provider: str, profile: str = 'default', session: SessionToken = Depends(require_auth)):
         """List explicitly selected provider models for the owning account."""
         try:
-            if provider not in {'chatgpt', 'opencode-go', 'opencode-zen', 'claude-code', 'deepseek'}:
+            if provider not in {'chatgpt', 'opencode-go', 'opencode-zen', 'claude-code', 'deepseek', 'openrouter'}:
                 raise ValueError('Unsupported loop provider')
             value = await self.get_ai_chat_service().models(self._owner(session), provider, profile=profile)
             return self.JSONResponse({'models': [row for row in value if not row.get('decision')]}, headers={'Cache-Control': 'no-store'})
@@ -1719,7 +1719,8 @@ class LoopOptimizerEngine:
             else:
                 historical = {'mode':'not_applicable' if settings.get('historical_advice', True) else 'off',
                               'sources':[], 'in_a':0, 'in_b':0}
-            paid = settings['provider'] == 'opencode-zen' and metadata.get('free') is not True
+            from backend.loops.pb8_loop_ai_policy import requires_spend_budget
+            paid = requires_spend_budget(settings, metadata)
             cost = metadata.get('cost') or {}
             reserve = min(metadata.get('output_limit') or 32768, profile.get('output_tokens', 32768))
             # Uncached per-call upper envelope; real complete payloads are reserved before each send.

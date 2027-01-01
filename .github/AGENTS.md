@@ -1,5 +1,9 @@
 # PBGui — Agent Instructions
 
+## Mandatory AI Provider Neutrality
+
+Follow [AI provider neutrality](../docs/architecture.md#ai-provider-neutrality) for every AI feature and change. PBGui business capabilities must work across the integrated providers through shared orchestration and provider adapters. Never introduce a Claude-only, ChatGPT-only or other provider-exclusive PBGui workflow because only that adapter was implemented or tested. Never silently replace AI decisions with interpolation or switch the selected provider/model. Record existing gaps in [the parity audit](../docs/roadmap/AI_PROVIDER_PARITY.md). A new or retained exception needs a verified technical reason, visible documentation and Mani's explicit approval; an agent cannot grant itself that approval. Native API options and explicitly requested named services must be distinguished from shared PBGui capabilities. Include applicable cross-provider regression coverage before declaring parity.
+
 ## Before Finishing ANY Task
 
 1. **Changelog** — Add entry to `releases/unreleased.md`. Never skip.

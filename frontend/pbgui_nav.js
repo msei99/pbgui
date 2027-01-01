@@ -379,6 +379,22 @@
     return matches[0].element;
   }
 
+  function exposeAINavigationControl(controlName) {
+    // Only registered top-menu destinations may be revealed by a canonical label.
+    // Hidden buttons, dialogs and mutations remain unavailable to the generic action.
+    var requested = String(controlName || '').trim().toLowerCase();
+    var matches = Array.from(document.querySelectorAll('#topnav .nav-item[data-page]')).filter(function (item) {
+      return !!FASTAPI_PAGES[item.getAttribute('data-page')]
+        && aiControlLabel(item).toLowerCase() === requested;
+    });
+    if (matches.length !== 1) return false;
+    var item = matches[0], group = item.closest('.nav-group');
+    var opener = group && group.querySelector('.nav-group-btn');
+    if (!opener || !aiControlVisible(opener)) return false;
+    if (!aiControlVisible(item)) opener.click();
+    return aiControlVisible(item);
+  }
+
   registerPageAction({
     id: 'activate',
     entity_kind: 'ui_control',
@@ -669,6 +685,14 @@
     var registration = _aiPageActions[key];
     if (!registration) return;
     var context = collectAIContext();
+    if (entity.kind === 'ui_control_label' && payload.action === 'activate_by_label') {
+      var requestedLabel = String(entity.name || '').trim().toLowerCase();
+      var alreadyVisible = context.controls.some(function (control) {
+        return control.operations.indexOf('activate') >= 0
+          && (control.name.toLowerCase() === requestedLabel || control.label.toLowerCase() === requestedLabel);
+      });
+      if (!alreadyVisible && exposeAINavigationControl(entity.name)) context = collectAIContext();
+    }
     var exposed = entity.kind === 'ui_control'
       ? context.controls.some(function (control) {
           return control.id === entity.name && control.operations.indexOf(payload.action) >= 0;
@@ -1134,7 +1158,7 @@
     navGroups.forEach(function (group) {
       var isActive = (group.id === activeGroup);
       html += '<div class="nav-group">';
-      html += '<button class="nav-group-btn' + (isActive ? ' active' : '') + '" data-group="' + group.id + '">';
+      html += '<button class="nav-group-btn' + (isActive ? ' active' : '') + '" data-group="' + group.id + '" aria-label="' + escAttr(group.label) + '">';
       html += esc(group.label) + ' <span class="nav-arrow">&#9660;</span></button>';
       html += '<div class="nav-dropdown">';
       group.items.forEach(function (item) {
@@ -1144,7 +1168,7 @@
         if (isCurrent) {
           html += '<span class="nav-item current"><span class="nav-item-icon">' + item.icon + '</span>' + esc(item.label) + '</span>';
         } else {
-          html += '<a class="nav-item" data-page="' + item.page + '"><span class="nav-item-icon">' + item.icon + '</span>' + esc(item.label) + '</a>';
+          html += '<a class="nav-item" data-page="' + item.page + '" aria-label="' + escAttr(item.label) + '"><span class="nav-item-icon">' + item.icon + '</span>' + esc(item.label) + '</a>';
         }
       });
       html += '</div></div>';
@@ -2315,7 +2339,7 @@
         ['PBGuiAIUsage', '/app/js/ai_usage.js?v=3'],
         ['PBGuiJevTransferPreview', '/app/js/jev_transfer_preview.js?v=2'],
         ['PBGuiAIModelSearch', '/app/js/ai_model_search.js?v=15'],
-        ['PBGuiAI', '/app/js/ai_drawer.js?v=141']
+        ['PBGuiAI', '/app/js/ai_drawer.js?v=143']
       ];
       function ready(name) {
         if (name === 'PBGuiAI') return typeof window.PBGuiAI.open === 'function' &&

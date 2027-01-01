@@ -209,7 +209,7 @@ async def _monitor(service, decisions):
                             if not task.done():
                                 continue
                             decision = (number, task.result() if not task.cancelled() else
-                                        {'error': 'Claude decision unavailable'})
+                                        {'error': 'AI study decision unavailable'})
                         proposal = await service.capabilities._owned_proposal(chat.owner, key)
                         if chat.closed or chat.job_watches.get(key) != item or not service.accepting_turns:
                             continue

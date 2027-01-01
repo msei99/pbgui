@@ -28,17 +28,17 @@ SUMMARY_INSTRUCTIONS = (
 async def summarize_research(chat, record):
     """Use the pinned model once, with no conversation history, local context or tool handler."""
     from backend.ai.ai_chat import CodexRuntime
-    from backend.ai.ai_research import IDLE_TIMEOUT
+    from backend.ai.ai_research import IDLE_TIMEOUT, PLANNED_SEARCH_PROVIDERS
     content = {'stage': 'answer', 'approved_prompt': record['prompt'],
                'untrusted_research': record['answer'], 'untrusted_jev': record['jev_answer']}
-    if record['provider'] in {'opencode-go', 'opencode-zen', 'deepseek'}:
-        from backend.ai.ai_research_opencode import _model_text
+    if record['provider'] in PLANNED_SEARCH_PROVIDERS:
+        from backend.ai.ai_research_opencode import _model_text, model_key
         metadata = await chat._validate_provider_model(record['owner'], record['provider'], record['model'], record['profile'])
         isolated = {**record, 'instructions': SUMMARY_INSTRUCTIONS}
         async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=None, connect=30, sock_read=IDLE_TIMEOUT),
                                          cookie_jar=aiohttp.DummyCookieJar(), trust_env=False) as session:
             return await _model_text(session, chat, isolated, metadata,
-                                     (chat.credentials.load_deepseek_key(record['owner']) if record['provider'] == 'deepseek' else chat.credentials.load_go_key(record['owner'])), content)
+                                     model_key(chat, record), content)
     existing = chat._profile_runtime(record['owner'], record['profile'])
     runtime = CodexRuntime(record['owner'], existing.root)
     runtime.research_mode = True

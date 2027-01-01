@@ -3050,7 +3050,7 @@ def test_page_action_waits_for_browser_and_returns_new_section(tmp_path, paretos
 
 
 @pytest.mark.parametrize("vps", [False, True])
-def test_page_action_timeout_retains_only_retryable_actions(tmp_path, monkeypatch, vps):
+def test_page_action_timeout_retires_unconfirmed_actions(tmp_path, monkeypatch, vps):
     """No browser acknowledgement must never be reported as successful execution."""
     monkeypatch.setattr('backend.ai.ai_chat._BROWSER_ACTION_WAIT_SECONDS', 0)
     async def scenario():
@@ -3066,7 +3066,7 @@ def test_page_action_timeout_retains_only_retryable_actions(tmp_path, monkeypatc
         await service._capture_ui_action(owner, conversation.id, result, wait_for_browser=True)
         assert result['status'] == 'browser_unconfirmed'
         assert 'page_context' not in result
-        assert len(conversation.ui_actions) == (0 if vps else 1)
+        assert not conversation.ui_actions
         await service.shutdown()
     asyncio.run(scenario())
 
@@ -3129,3 +3129,15 @@ def test_compare_action_finishes_once(tmp_path, monkeypatch, outcome):
             assert 'selected' not in result
         await service.shutdown()
     asyncio.run(scenario())
+
+
+def test_expired_page_clicks_are_not_restored_as_late_navigation():
+    """Old unconfirmed clicks from previous versions cannot resume when opening a chat."""
+    base = {'action_id':'a'*32,'type':'page.perform_action','target':{'page_key':'dashboards'},
+            'payload':{'action':'activate_by_label','entity':{'kind':'ui_control_label','name':'VPS Manager'}}}
+    now=__import__('time').time()
+    stale={**base,'created_at':now-3600}
+    expired={**base,'created_at':now,'expires_at':now-1}
+    fresh={**base,'created_at':now,'expires_at':now+45}
+    choice={**stale,'type':'chat.quick_replies'}
+    assert AIChatService._restore_ui_actions([stale,expired,fresh,choice])==[fresh,choice]

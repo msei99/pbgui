@@ -68,14 +68,13 @@
           run || markets.size ? 'The original and the migration are backtested on the same exchange over the full local coin history. ' : 'Compare against the selected result. ') +
         (exact ? 'Official PB7 conversion with one PB8 validation backtest per exchange. ' :
           'PB7 sources use the official PB8 conversion first. ' +
-          (!selection ? '' : selection.provider === 'claude-code' ? 'Claude can refine PB9 candidates between rounds. ' :
-            'More than one variant needs Claude Agent, except for trailing grid sources. ')) +
+          (!selection ? '' : 'The selected model can refine PB9 candidates between rounds; additional provider usage applies. ')) +
         (fields.output.value === 'run' ? 'Create a disabled copy for the same account, without overwriting existing targets. ' : '') +
         'Local queues only. The original stays unchanged.';
     }
     fields.target.onchange = () => {
       countsEdited = false;
-      fields.limit.value = fields.target.value === 'v9' && selection?.provider === 'claude-code' ? 20 : 1;
+      fields.limit.value = fields.target.value === 'v9' && selection ? 20 : 1;
       wantedSave = 3;
       clampSave();
       update();

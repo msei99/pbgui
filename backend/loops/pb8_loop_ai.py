@@ -372,8 +372,8 @@ class LoopAI:
     async def preflight(self, owner, settings, check_budget=True):
         """Check a pinned provider/model before any paid optimizer is scheduled."""
         chat = self.service()
-        if settings['provider'] not in {'chatgpt', 'opencode-go', 'opencode-zen', 'claude-code', 'deepseek'}:
-            raise ValueError('Choose a ChatGPT, Claude, DeepSeek or OpenCode model; JEV is an optional decision model')
+        if settings['provider'] not in {'chatgpt', 'opencode-go', 'opencode-zen', 'claude-code', 'deepseek', 'openrouter'}:
+            raise ValueError('Choose a connected general AI model; JEV is an optional decision model')
         metadata = dict(await chat._validate_provider_model(owner, settings['provider'], settings['model'], settings['profile']))
         chat._selected_reasoning_variant(metadata, settings.get('effort', ''))
         chat._validate_model_service_tier(metadata, settings['provider'], settings.get('service_tier', ''))
@@ -389,13 +389,18 @@ class LoopAI:
             metadata.update(protocol='claude-code', loop_tool_support=True)
         if settings['provider'] not in {'chatgpt', 'claude-code'} and metadata.get('protocol') not in {'chat', 'responses', 'messages'}:
             raise ValueError('Model does not support native background decisions')
-        if settings['provider'] == 'opencode-zen' and not metadata.get('free'):
+        from backend.loops.pb8_loop_ai_policy import requires_spend_budget, paid_cost
+        if settings['provider'] == 'openrouter':
+            key = chat.credentials.load_openrouter_key(owner)
+            metadata['loop_data_collection'] = chat._openrouter_data_collection(owner, key, metadata)
+        if requires_spend_budget(settings, metadata):
             cost = metadata.get('cost') or {}
             if not all(isinstance(cost.get(key), (int, float)) and math.isfinite(cost[key]) and cost[key] >= 0 for key in ('input', 'output')):
                 raise LoopAIPause('ai_budget', 'Paid model pricing is unavailable; no job was started')
+            paid_cost(metadata, 0, 0)  # Validate advertised extra charges before any work is scheduled.
         bound_settings = {**settings, 'profile_owner': owner}
         metadata['loop_profile'] = self.profiles.load(bound_settings, metadata, allow_stale=True)
-        if check_budget and settings['provider'] == 'opencode-zen' and metadata.get('free') is not True:
+        if check_budget and requires_spend_budget(settings, metadata):
             from backend.loops.pb8_loop_ai_policy import budget_identity
             if (settings.get('ai_budget_confirmed') is not True
                     or settings.get('ai_budget_model') != budget_identity(settings, metadata)

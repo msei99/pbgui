@@ -24,7 +24,9 @@ RESEARCH_INSTRUCTIONS = (
     "security incidents and current project warnings where relevant. Do not invent missing data."
 )
 IDLE_TIMEOUT = 180
-MAX_WEB_CALLS = 8  # Go/Zen query-plan bound; not a ChatGPT runtime call limit.
+MAX_WEB_CALLS = 8  # Shared query-plan bound; not a ChatGPT native-search call limit.
+RESEARCH_PROVIDERS = frozenset({'chatgpt', 'opencode-go', 'opencode-zen', 'deepseek', 'claude-code', 'openrouter'})
+PLANNED_SEARCH_PROVIDERS = RESEARCH_PROVIDERS - {'chatgpt'}
 MAX_RECORDS = 64
 MAX_ACTIVE = 4
 
@@ -259,7 +261,7 @@ class ResearchService:
         """Validate selection and prepare immutable content without a model request."""
         if self.closed or not self.chat.accepting_turns:
             raise self._error('AI service is shutting down')
-        if provider not in {'chatgpt', 'opencode-go', 'opencode-zen', 'deepseek'}:
+        if provider not in RESEARCH_PROVIDERS:
             raise self._error('Web research is not supported by this provider connection. No model was changed or contacted.')
         if not prompt.strip() or len(prompt) > 12000:
             raise self._error('Enter a research prompt of 1 to 12000 characters')
@@ -275,7 +277,7 @@ class ResearchService:
         """Prepare a local approval record from a previously validated conversation selection."""
         if self.closed or not self.chat.accepting_turns:
             raise self._error('AI service is shutting down')
-        if provider not in {'chatgpt', 'opencode-go', 'opencode-zen', 'deepseek'}:
+        if provider not in RESEARCH_PROVIDERS:
             raise self._error('Web research is not supported by this provider connection. No model was changed or contacted.')
         if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > 12000:
             raise self._error('Enter a research prompt of 1 to 12000 characters')
@@ -285,9 +287,9 @@ class ResearchService:
             raise self._error('Research capacity reached; reject an unused proposal')
         from backend.ai.ai_research_summary import SUMMARY_APPROVAL
         instructions = RESEARCH_INSTRUCTIONS + SUMMARY_APPROVAL
-        if provider in {'opencode-go', 'opencode-zen', 'deepseek'}:
-            from backend.ai.ai_research_opencode import OPENCODE_RESEARCH_INSTRUCTIONS
-            instructions += OPENCODE_RESEARCH_INSTRUCTIONS.replace('OpenCode Go/Zen research workflow', 'DeepSeek research workflow') if provider == 'deepseek' else OPENCODE_RESEARCH_INSTRUCTIONS
+        if provider in PLANNED_SEARCH_PROVIDERS:
+            from backend.ai.ai_research_opencode import workflow_instructions
+            instructions += workflow_instructions(provider)
         research_id = uuid4().hex
         record = dict(id=research_id, owner=owner, provider=provider, model=model, profile=profile,
                       effort=effort, service_tier=service_tier, prompt=prompt,
@@ -327,9 +329,9 @@ class ResearchService:
             if record.get("auto_summary"):
                 from backend.ai.ai_research_summary import SUMMARY_APPROVAL
                 instructions += SUMMARY_APPROVAL
-            if record['provider'] in {'opencode-go', 'opencode-zen', 'deepseek'}:
-                from backend.ai.ai_research_opencode import OPENCODE_RESEARCH_INSTRUCTIONS
-                instructions += OPENCODE_RESEARCH_INSTRUCTIONS.replace('OpenCode Go/Zen research workflow', 'DeepSeek research workflow') if record['provider'] == 'deepseek' else OPENCODE_RESEARCH_INSTRUCTIONS
+            if record['provider'] in PLANNED_SEARCH_PROVIDERS:
+                from backend.ai.ai_research_opencode import workflow_instructions
+                instructions += workflow_instructions(record['provider'])
             if record['instructions'] != instructions:
                 raise self._error('Research instructions changed; request a new proposal for review')
         if record.get('jev_questions'):
@@ -396,6 +398,11 @@ class ResearchService:
         """Reject disconnected/disconnecting credentials before starting approved work."""
         if provider == 'chatgpt':
             self.chat._require_profile(owner, profile)
+        elif provider == 'claude-code':
+            from pathlib import Path
+            if ((owner, 'claude-code') in self.chat.provider_disconnecting
+                    or not (Path(self.chat.claude.root) / owner / 'config').is_dir()):
+                raise self._error('Connect Claude before requesting web research')
         elif provider == 'deepseek':
             if (not self.chat.credentials.deepseek_configured(owner)
                     or self.chat._provider_state_key(owner, 'deepseek') in self.chat.provider_disconnecting):
@@ -403,7 +410,7 @@ class ResearchService:
         elif provider == 'openrouter':
             if (not self.chat.credentials.openrouter_configured(owner)
                     or (owner, 'openrouter') in self.chat.provider_disconnecting):
-                raise self._error('Connect OpenRouter for Jev research analysis')
+                raise self._error('Connect OpenRouter before requesting research or Jev analysis')
         elif (not self.chat.credentials.configured(owner)
               or (owner, 'opencode') in self.chat.provider_disconnecting):
             raise self._error('Connect OpenCode before requesting web research')
@@ -425,7 +432,7 @@ class ResearchService:
         """Revoke Jev transfers and await their tasks before removing credentials."""
         tasks = []
         for key, record in self._owner_records(owner):
-            if record['owner'] != owner or not record.get('jev_questions'):
+            if record['owner'] != owner or (record['provider'] != 'openrouter' and not record.get('jev_questions')):
                 continue
             if record['status'] in {'preview', 'budget_review'}:
                 record['status'] = 'cancelled'
@@ -436,6 +443,12 @@ class ResearchService:
                 tasks.append(task)
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)
+
+    async def cancel_claude(self, owner: str) -> None:
+        """Revoke the owner’s Claude research before its subscription logs out."""
+        for _, record in self._owner_records(owner):
+            if record['provider'] == 'claude-code':
+                await self.cancel(owner, record['id'])
 
     async def cancel_deepseek(self, owner: str) -> None:
         """Revoke previews and await only this owner's DeepSeek research tasks."""
@@ -505,7 +518,7 @@ class ResearchService:
                     await self.chat._http_session(), self.chat.credentials.load_openrouter_key(record['owner'])))
                 record['phase'] = 'web'
                 self._publish(record)
-            if record['provider'] in {'opencode-go', 'opencode-zen', 'deepseek'}:
+            if record['provider'] in PLANNED_SEARCH_PROVIDERS:
                 from backend.ai.ai_research_opencode import run_opencode_research
                 record['answer'] = await run_opencode_research(self.chat, record, MAX_WEB_CALLS)
                 await self._run_jev(record)

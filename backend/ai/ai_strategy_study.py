@@ -167,9 +167,9 @@ def prepare(service, args, *, migration=None):
         document, name, reference = migration
         resource, item = args['resource'], {'config_name': name}
         source, defaults = _migrate(document)
-        if limit > 1 and not defaults and not advisor.chat_model.get():
-            raise HTTPException(422, 'Follow-up variants need Claude for this strategy. '
-                                     'Select Claude Agent in PBGui AI or set Max. variants to 1.')
+        if limit > 1 and not defaults and not advisor.selection():
+            raise HTTPException(422, 'Follow-up variants need an adaptive AI model for this strategy. '
+                                     'Select a connected AI model in PBGui AI or set Max. variants to 1.')
     elif version == 'v8':
         resource = service._resource_uri(args['resource'], 'backtest', version)
         item = service._resolve_listed_resource('backtest', version, resource)
@@ -210,7 +210,7 @@ def prepare(service, args, *, migration=None):
     else:
         seeds.extend(defaults[:limit-1])
     fields = sorted(set().union(*seeds))
-    if not seeds or len(seeds) > limit or len(fields) > 12 or (limit > 1 and not fields and not (migration and advisor.chat_model.get())):
+    if not seeds or len(seeds) > limit or len(fields) > 12 or (limit > 1 and not fields and not (migration and advisor.selection())):
         raise HTTPException(422, 'Supply distinct strategy variants within the budget, at most 12 paths in total')
     cancel = bt.PB9CancelSignal()
     source, runtime = bt._native(source, cancel)
@@ -245,17 +245,23 @@ def prepare(service, args, *, migration=None):
         preview['mapping'] = 'trailing_grid_v7 to trailing_martingale. Grid and trailing behavior differ.'
         preview['approximate_strategy'] = {s: source['bot'][s]['strategy'] for s in ('long','short')
                                            if _active(source['bot'][s])}
-    model = advisor.chat_model.get()
-    if model and limit > len(seeds):
+    selected = advisor.selection()
+    if selected and limit > len(seeds):
         params = advisor.parameters(source, _active)
         if not params:
             raise HTTPException(422, 'No numeric strategy parameters available')
-        payload['advisor'] = dict(model=model, parameters=params, focus_days=focus,
+        if 'provider' in selected:
+            from backend.ai.ai_strategy_transport import validate_selection
+            try:
+                validate_selection(selected)
+            except ValueError as exc:
+                raise HTTPException(422, str(exc)) from None
+        payload['advisor'] = dict(**selected, parameters=params, focus_days=focus,
                                   max_calls=(limit-len(seeds)+3)//4)
         if version == 'v8':
             payload['advisor']['reference_parameters'] = advisor.parameters(document, ai_migration.side_active)
         preview['advisor'] = payload['advisor']
-        preview['method'] = ('Local CPU. Claude receives performance and fill summaries between rounds. '
+        preview['method'] = ('Local CPU. The reviewed model receives performance and fill summaries between rounds. '
                              'It may vary any listed numeric strategy field beyond initial values. '
                              'Native validation required. Risk settings and execution stay fixed.')
     return payload, preview
@@ -647,21 +653,21 @@ def _step_native(service, proposal, state, path, decision=None):
             raise HTTPException(409, 'Unrecognized study parameters')
         if 'pending_round' not in state:
             if decision is not None:
-                raise HTTPException(409, 'Unexpected Claude study decision')
+                raise HTTPException(409, 'Unexpected AI study decision')
             evidence = advisor.request(payload, state)
             state['pending_round'] = number + 1
             _checkpoint(service, path, state)
             return dict(round=number + 1, evidence=evidence)
         # A lost response must not cause a second subscription call for the same round.
         if not decision or decision[0] != state['pending_round'] or decision[0] != number + 1:
-            raise HTTPException(409, 'Claude study decision interrupted')
+            raise HTTPException(409, 'AI study decision interrupted')
         answer = decision[1]
-        if answer == {'error': 'Claude decision unavailable'}:
-            raise HTTPException(409, 'Claude decision unavailable')
+        if isinstance(answer, dict) and set(answer) == {'error'}:
+            raise HTTPException(409, 'AI study decision unavailable')
         try:
             points = advisor.validate(payload, trials, answer)
         except HTTPException as exc:
-            raise HTTPException(422, 'Invalid Claude study decision') from exc
+            raise HTTPException(422, 'Invalid AI study decision') from exc
     elif len(trials) < payload['max_backtests']:
         points = _next(payload, trials)
     if points:
@@ -742,6 +748,7 @@ def advance(service, proposal, conversation_id, item, decision=None):
                     'Local migration backtest failed', 'Backtest settings changed', 'PB9 changed since review', 'Missing or ambiguous result',
                     'Backtest identity changed', 'Insufficient shared dates for a meaningful comparison',
                     'A valid positive equity history is required', 'Unrecognized study parameters',
+                    'AI study decision interrupted', 'AI study decision unavailable', 'Invalid AI study decision',
                     'Claude study decision interrupted', 'Claude decision unavailable', 'Invalid Claude study decision',
                     'No valid variant', 'Saved config changed', 'Target config already exists',
                     'Saved Run changed', 'Target Run already exists')
