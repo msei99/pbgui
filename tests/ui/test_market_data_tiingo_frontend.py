@@ -48,7 +48,7 @@ def _extract_function(source: str, name: str) -> str:
 def _run_settings_js(names, script):
     """Exercise actual inline helpers with isolated browser state and fake timers."""
     source = PAGE.read_text(encoding="utf-8")
-    functions = "\n".join(_extract_function(source, name) for name in [*names, "clearAwsInputs", "renderAwsStatus", "resetAwsProbe"])
+    functions = "\n".join(_extract_function(source, name) for name in [*names, "settingsFormFingerprint", "clearAwsInputs", "renderAwsStatus", "resetAwsProbe"])
     prelude = r"""
     const assert = browserAssert;
     const elements = new Map();
@@ -489,7 +489,7 @@ def test_settings_real_menu_sync_drafts_errors_and_reload(market_settings_browse
     expect(page.locator("#settings-sync-error")).to_contain_text("Synthetic mapping read failed")
     state.error = 0
     _advance_settings_poll(page)
-    expect(page.locator("#settings-sync-error")).to_be_hidden()
+    expect(page.locator("#settings-sync-error")).to_contain_text("Your unsaved edits are preserved")
     page.locator("#page-exchange").select_option("okx")
     page.locator("#btn-confirm-accept").click()
     expect(page.locator('[data-settings-coin-row="OKXBTC"]')).to_be_visible()
@@ -550,6 +550,30 @@ def test_settings_delayed_save_exchange_switch_owns_next_save(market_settings_br
         page.locator("#btn-save-settings-sidebar").click()
     assert state.post_exchanges == ["hyperliquid", "okx"]
     assert not state.errors
+
+
+@pytest.mark.parametrize('dirty', [False, True])
+def test_ai_saved_settings_update_open_page_and_preserve_drafts(market_settings_browser, dirty):
+    """A real completion event reloads saved values without navigation or lost edits."""
+    from browser_driver import expect
+    state, page = market_settings_browser, market_settings_browser.page
+    _open_market_settings(state)
+    if dirty:
+        page.locator('#settings-interval-seconds').fill('2400')
+    state.saved['hyperliquid'] = dict(enabled_coins=['TESTBTC', 'TESTETH'],
+                                    auto_enable_new_coins=False, settings=dict(interval_seconds=3600))
+    page.evaluate("""() => window.dispatchEvent(new CustomEvent('pbgui:ai-action-completed', {
+      detail:{action:'configure_coin_refresh',status:'executed',settings:{exchange:'hyperliquid'}}
+    }))""")
+    if dirty:
+        expect(page.locator('#settings-interval-seconds')).to_have_value('2400')
+        expect(page.locator('#settings-sync-error')).to_contain_text('unsaved edits are preserved')
+        expect(page.locator('#btn-save-settings-sidebar')).to_be_enabled()
+    else:
+        expect(page.locator('#settings-interval-seconds')).to_have_value('3600')
+        expect(page.locator('[data-settings-coin-row="TESTETH"]')).to_have_attribute('aria-pressed', 'true')
+        expect(page.locator('#btn-save-settings-sidebar')).to_be_disabled()
+    assert not state.posts and not state.errors
 
 
 def test_settings_auto_enable_sync_and_reverted_edit_stay_clean(market_settings_browser):

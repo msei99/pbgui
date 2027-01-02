@@ -8,6 +8,33 @@ from types import SimpleNamespace
 import pytest
 
 
+@pytest.mark.parametrize('dataset', ['1m', '1m_api'])
+def test_hyperliquid_base_coin_refreshes_actual_storage_folder(tmp_path, monkeypatch, dataset):
+    """Both HL datasets update the existing symbol row immediately after a base-coin write."""
+    from backend.services import inventory_cache as cache
+    from backend.market import market_data as md
+    folder = tmp_path / 'hyperliquid' / dataset / 'HYPE_USDC:USDC'
+    folder.mkdir(parents=True)
+    (folder / '2026-12-30.npz').touch()
+    monkeypatch.setattr(cache, '_db_path', lambda: tmp_path / 'inventory.db')
+    monkeypatch.setattr(cache, 'get_exchange_raw_root_dir', lambda ex: tmp_path / ex)
+    monkeypatch.setattr(cache, '_src_mtime', lambda *a: 0)
+    monkeypatch.setattr(md, 'get_hyperliquid_hip3_alias', lambda *a: None)
+    monkeypatch.setattr(md, 'get_symbol_for_coin', lambda *a: 'HYPE/USDC:USDC')
+    def compute(ex, ds, cn, path, *a, **kw):
+        return dict(cache._scan_npz_coin_dir(path), expected_hours=0, coverage_pct=100,
+                    missing_days_count=0, missing_days_sample='', hl_minutes=0,
+                    other_minutes=0, missing_minutes=0)
+    monkeypatch.setattr(cache, '_compute_coin', compute)
+    assert cache.get_inventory('hyperliquid', dataset)[0]['n_files'] == 1
+    (folder / '2026-12-31.npz').touch()
+    cache.refresh_coin('hyperliquid', dataset, 'HYPE')
+    rows = cache.get_inventory('hyperliquid', dataset)
+    assert len(rows) == 1
+    assert rows[0]['coin'] == 'HYPE_USDC:USDC'
+    assert rows[0]['n_files'] == 2 and rows[0]['newest_day'] == '20261231'
+
+
 @pytest.mark.parametrize('exchange', ['bybit', 'binanceusdm'])
 @pytest.mark.parametrize('coin,symbol', [('HYPE', 'HYPEUSDT'), ('BONK', '1000BONKUSDT')])
 @pytest.mark.parametrize('runner', ['worker', 'coin_refresh'])

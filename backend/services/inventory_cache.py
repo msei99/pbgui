@@ -1020,6 +1020,9 @@ def refresh_coin(
     ex = str(exchange or "").strip().lower()
     ds = str(dataset or "").strip().lower()
     cn = str(coin or "").strip()
+    if ex == "hyperliquid":
+        from backend.market.market_data import normalize_market_data_coin_dir
+        cn = normalize_market_data_coin_dir(ex, cn)
     coin_dirs = _coin_dirs_for_dataset(ex, ds)
     cpath = coin_dirs.get(cn)
     if cpath is None:

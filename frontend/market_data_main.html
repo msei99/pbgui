@@ -9349,6 +9349,15 @@
         loadSettings(uiState.contextExchange, { background: true });
       }
 
+      function onMarketDataAIActionCompleted(event) {
+        var result = event.detail || {};
+        if (result.action !== 'configure_coin_refresh' || result.status !== 'executed' ||
+            !result.settings || result.settings.exchange !== uiState.contextExchange) return;
+        stopSettingsSync();
+        resumeSettingsSync();
+      }
+      window.addEventListener('pbgui:ai-action-completed', onMarketDataAIActionCompleted);
+
       function settingsSyncMessage(message) {
         var box = document.getElementById('settings-sync-error');
         if (!box) return;
@@ -9364,6 +9373,17 @@
           layout.setAttribute('aria-busy', loading ? 'true' : 'false');
         }
         updateSaveSettingsButton();
+      }
+
+      function settingsFormFingerprint(payload) {
+        payload = payload || {};
+        var values = payload.settings || {};
+        var fields = ['interval_seconds', 'coin_pause_seconds', 'api_timeout_seconds',
+          'min_lookback_days', 'max_lookback_days', 'aws_profile', 'aws_region',
+          'l2book_scan_timeout_s', 'l2book_scan_workers', 'l2book_archive_enabled', 'l2book_archive_dir'];
+        return JSON.stringify([Boolean(payload.auto_enable_new_coins),
+          (payload.enabled_coins || []).slice().sort(), (payload.missing_saved_coins || []).slice().sort(),
+          fields.map(function (key) { return values[key]; })]);
       }
 
       function applySettingsDynamicPayload(payload) {
@@ -9430,10 +9450,13 @@
           if (requestId !== settingsLoadRequestId || exchangeKey !== uiState.contextExchange || saveRevision !== settingsSaveRevision) return;
           if (payload.success === false) throw new Error(payload.error || 'Failed to load settings.');
           var sameExchange = settingsState.payload && settingsState.payload.exchange === exchangeKey;
-          if (settingsResetExchange !== exchangeKey && (sameExchange || editRevision !== settingsEditRevision)) {
+          var formChanged = sameExchange && settingsFormFingerprint(settingsState.payload) !== settingsFormFingerprint(payload);
+          if (settingsResetExchange !== exchangeKey && (sameExchange || editRevision !== settingsEditRevision) &&
+              (settingsState.isDirty || settingsState.dragStart || !payload.coin_data_available ||
+               editRevision !== settingsEditRevision || !formChanged)) {
             applySettingsDynamicPayload(payload);
             setSettingsLoading(false);
-            settingsSyncMessage('');
+            settingsSyncMessage(formChanged && settingsState.isDirty ? 'Saved settings changed elsewhere. Your unsaved edits are preserved.' : '');
             return;
           }
           settingsState.exchange = payload.exchange || exchangeKey;

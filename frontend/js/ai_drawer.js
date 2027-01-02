@@ -2348,6 +2348,9 @@
     }
     if (!conversationId || conversationId !== state.current) {
       state.resolvingProposalIds.delete(proposalId);
+      card.hidden = false;
+      buttons.forEach(function (button) { button.disabled = false; });
+      setStatus('Action not sent: the conversation changed. Return to the original chat to review it again.', true);
       return;
     }
     setStatus(approve ? 'Applying approved action...' : 'Rejecting proposal...', false);

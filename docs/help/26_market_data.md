@@ -414,6 +414,8 @@ The action result box below the buttons can be closed again, and Auto-Map result
 
 The Tiingo widget above this section is a PBGui-local tracker, not the authoritative Tiingo dashboard usage view. PBGui labels those cards as local counters now, and it also shows a warning when Tiingo has returned a live `server_429` backoff. That means you can see the current retry wait directly even when the local `Hour` / `Day` / `Month Bandwidth` counters have not reached zero yet.
 
+The local Starter allowance uses 50 requests/hour, 1,000 requests/day and 1 GB/month, matching the [Tiingo pricing page](https://www.tiingo.com/about/pricing). Stock minute history is fetched in monthly chunks; ten full years require approximately 120 price requests plus metadata, discovery and retries. With an unused allowance at the start of an hour, the final 20 requests fit in the third hourly allowance, about two hours later plus processing time. This estimate assumes the requested minute history is available and the bandwidth limit is not reached. EOD history and intraday history have different date coverage.
+
 Auto-Map summary counts now follow the same non-delisted mapping rows that are visible in the table, so old delisted leftovers from the raw JSON file are no longer mixed into the result totals.
 
 Auto-Map now also reconciles those visible rows against the current Hyperliquid XYZ activity before deciding to skip them. That means an active row with a stale raw `delisted` flag in `tradfi_symbol_map.json` is processed as active again, and descriptive stock texts such as `LLY tracks ... Eli Lilly and Company` now pass the Tiingo name check instead of landing in `Skipped`.

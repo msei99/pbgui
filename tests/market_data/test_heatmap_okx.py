@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -9,6 +10,25 @@ from typing import Any
 import pytest
 
 from api import heatmap
+
+
+@pytest.mark.parametrize('stock', [False, True])
+def test_minute_api_legend_matches_its_plotted_color(monkeypatch, stock):
+    """Stock API candles use green; ordinary futures API candles remain purple."""
+    from backend.market import market_data as md, market_data_tradfi as tradfi
+    monkeypatch.setattr(tradfi, 'is_hyperliquid_stock_perp_1m', lambda *a, **kw: stock)
+    monkeypatch.setattr(tradfi, 'tradfi_canonical_type_for_coin', lambda *a: 'stock')
+    monkeypatch.setattr(md, 'get_minute_presence_for_dataset', lambda *a, **kw: dict(
+        oldest_day='20261201', newest_day='20261201', days={'20261201': {'00': {0: 'api'}}}))
+    payload = heatmap.get_heatmap_minutes(exchange='hyperliquid', dataset='1m', coin='AAPL',
+                                         month='2026-12', show_holiday=True, show_oos=True)
+    assert payload['error'] is None
+    figure = json.loads(payload['figure'])
+    color = '#2e7d32' if stock else '#7e57c2'
+    assert color in payload['legend_html']
+    normalized = 4 / 7 if stock else 0.4
+    assert any(abs(point - normalized) < 1e-8 and value == color
+               for point, value in figure['data'][0]['colorscale'])
 
 
 def test_build_ohlcv_info_reports_coins_with_downloaded_history(tmp_path: Path, monkeypatch) -> None:

@@ -14,6 +14,30 @@ DRAWER = (ROOT / "frontend" / "js" / "ai_drawer.js").read_text(encoding="utf-8")
 CSS = (ROOT / "frontend" / "css" / "ai_drawer.css").read_text(encoding="utf-8")
 
 
+def test_conversation_change_during_confirmation_restores_pending_proposal():
+    """A canceled cross-chat approval must neither send a mutation nor silently disappear."""
+    function = 'async function resolveProposal' + DRAWER.split('async function resolveProposal', 1)[1].split('\n  async function newConversation', 1)[0]
+    script = r'''
+    const assert = browserAssert;
+    const state = {current:'original',resolvingProposalIds:new Set()};
+    const button = {disabled:false}, card = {hidden:false,querySelectorAll:()=>[button]};
+    const messages = [];
+    const confirmAction = async()=>{ state.current='other'; return true; };
+    const proposalActionLabel = ()=> 'Configure Coin Refresh';
+    const setStatus = (text,error)=>messages.push({text,error});
+    const api = async()=>{throw new Error('Approval must not be sent to another chat');};
+    FUNCTION
+    (async()=>{
+      await resolveProposal({proposal_id:'id',payload_digest:'digest',preview:{action:'configure_coin_refresh'}},true,card);
+      assert.equal(card.hidden,false); assert.equal(button.disabled,false);
+      assert.equal(state.resolvingProposalIds.size,0);
+      assert.equal(messages.at(-1).error,true);
+      assert.match(messages.at(-1).text,/conversation changed/);
+    })();
+    '''.replace('FUNCTION', function)
+    run_javascript(['-e', script], cwd=ROOT, check=True, capture_output=True, text=True)
+
+
 @pytest.mark.parametrize('continuation', ['queued', 'running', 'not_started'])
 def test_host_failure_is_never_presented_as_success(continuation):
     """Run the real approval handler; continuation scheduling is not action success."""
@@ -123,7 +147,7 @@ def test_pb9_per_exchange_approval_detail():
 def test_nav_lazy_loads_the_versioned_global_ai_drawer() -> None:
     """Every authenticated top-level page should receive one isolated drawer loader."""
     assert 'id="pbgui-ai-btn"' in NAV
-    assert "/app/js/ai_drawer.js?v=144" in NAV
+    assert "/app/js/ai_drawer.js?v=145" in NAV
     assert "/app/js/ai_usage.js?v=3" in NAV
     assert "/app/js/jev_transfer_preview.js?v=2" in NAV
     assert "jev_preview_id: jevPreviewId || null" in DRAWER
@@ -131,7 +155,7 @@ def test_nav_lazy_loads_the_versioned_global_ai_drawer() -> None:
     assert "/app/css/ai_drawer.css?v=37" in NAV
     assert "/app/js/pbgui_dialogs.js?v=12" in NAV
     loader = NAV.split("function loadAIDrawer", 1)[1].split("var pendingAIAction", 1)[0]
-    assert loader.index("pbgui_dialogs.js?v=12") < loader.index("ai_drawer.js?v=144")
+    assert loader.index("pbgui_dialogs.js?v=12") < loader.index("ai_drawer.js?v=145")
     assert "registerPageContext" in NAV
     assert "collectAIContext" in NAV
 

@@ -961,7 +961,7 @@ def get_heatmap_minutes(
             (_LEGEND_SPAN("market holiday", "#7e57c2") if show_holiday else "")
             + (_LEGEND_SPAN("expected out-of-session gap", "#4e4e4e") if show_oos else "")
             + _LEGEND_SPAN("missing", "#b23b3b")
-            + _LEGEND_SPAN("api", "#7e57c2")
+            + _LEGEND_SPAN("api", "#2e7d32")
             + _LEGEND_SPAN("other_exchange", "#ef6c00")
             + _l2_span
         )
