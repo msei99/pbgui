@@ -415,34 +415,38 @@ def get_daily_source_counts_for_range(
         if 0 <= day_index < day_count:
             day_offset = day_index * DAY_BYTES
             block = data[day_offset:day_offset + DAY_BYTES]
-            counts = _count_source_codes(block)
+        else:
+            # An explicitly requested day outside the index has no stored candles.
+            # Include it so stale stores cannot report complete coverage.
+            block = bytes(DAY_BYTES)
+        counts = _count_source_codes(block)
 
-            if cur > effective_day_utc:
-                counts[0] = 0
-            elif cur == effective_day_utc and effective_minute_idx < (DAY_MINUTES - 1):
-                future_missing = 0
-                for minute in range(effective_minute_idx + 1, DAY_MINUTES):
-                    byte_index = minute // 4
-                    shift = (minute % 4) * 2
-                    code = (block[byte_index] >> shift) & 0x03
-                    if code == SOURCE_CODE_MISSING:
-                        future_missing += 1
-                if future_missing > 0:
-                    counts[0] = max(0, int(counts[0]) - int(future_missing))
+        if cur > effective_day_utc:
+            counts[0] = 0
+        elif cur == effective_day_utc and effective_minute_idx < (DAY_MINUTES - 1):
+            future_missing = 0
+            for minute in range(effective_minute_idx + 1, DAY_MINUTES):
+                byte_index = minute // 4
+                shift = (minute % 4) * 2
+                code = (block[byte_index] >> shift) & 0x03
+                if code == SOURCE_CODE_MISSING:
+                    future_missing += 1
+            if future_missing > 0:
+                counts[0] = max(0, int(counts[0]) - int(future_missing))
 
-            api_count = int(counts[1])
-            other_count = int(counts[3])
-            if str(exchange or "").strip().lower() != "hyperliquid" and other_count:
-                api_count += other_count
-                other_count = 0
+        api_count = int(counts[1])
+        other_count = int(counts[3])
+        if str(exchange or "").strip().lower() != "hyperliquid" and other_count:
+            api_count += other_count
+            other_count = 0
 
-            day_key = cur.strftime("%Y%m%d")
-            out[day_key] = {
-                "missing": int(counts[0]),
-                "api": api_count,
-                "l2Book_mid": int(counts[2]),
-                "other_exchange": other_count,
-            }
+        day_key = cur.strftime("%Y%m%d")
+        out[day_key] = {
+            "missing": int(counts[0]),
+            "api": api_count,
+            "l2Book_mid": int(counts[2]),
+            "other_exchange": other_count,
+        }
         cur = cur + timedelta(days=1)
 
     return out

@@ -36,7 +36,7 @@ import stat
 import threading
 import time
 from contextlib import contextmanager
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 
@@ -260,6 +260,23 @@ def _init_db(conn: sqlite3.Connection) -> None:
 # mtime helpers
 # ---------------------------------------------------------------------------
 
+def get_missing_lag_minutes(exchange: str) -> int:
+    """Use the refresh interval as coverage grace period in UI and background updates."""
+    try:
+        from backend.core.pbgui_purefunc import load_ini
+
+        ex = str(exchange).strip().lower()
+        section = {
+            "binance": "binance_data", "binanceusdm": "binance_data",
+            "bybit": "bybit_data", "bitget": "bitget_data", "okx": "okx_data",
+        }.get(ex, "pbdata")
+        default = "1800" if section == "pbdata" else "3600"
+        seconds = int(str(load_ini(section, "latest_1m_interval_seconds") or default).strip())
+        return max(0, (seconds + 59) // 60)
+    except Exception:
+        return 30
+
+
 def _dir_mtime(path: Path) -> float:
     try:
         return float(path.stat().st_mtime)
@@ -353,11 +370,12 @@ def _compute_1m_coin(
     newest_day = base["newest_day"]
 
     if oldest_day and newest_day:
-        end_day = date.today().strftime("%Y%m%d")
         try:
             effective_now = datetime.utcnow()
+            cutoff_ts_ms = int(effective_now.replace(tzinfo=timezone.utc).timestamp() * 1000)
             if lag_minutes > 0:
                 effective_now = effective_now - timedelta(minutes=lag_minutes)
+            end_day = effective_now.strftime("%Y%m%d")
 
             counts = get_daily_source_counts_for_range(
                 exchange=exchange,
@@ -365,7 +383,7 @@ def _compute_1m_coin(
                 start_day=oldest_day,
                 end_day=end_day,
                 lag_minutes=lag_minutes,
-                cutoff_ts_ms=None,
+                cutoff_ts_ms=cutoff_ts_ms,
             )
 
             if counts:
@@ -430,13 +448,13 @@ def _compute_1m_coin(
                     missing_minutes = total_missing
                     total_present = hl_minutes + other_minutes
                     total_counted = total_present + total_missing
+                    expected_hours = round(total_counted / 60.0, 2)
                     if total_counted > 0:
                         coverage_pct = round((total_present / total_counted) * 100.0, 2)
-                    # Missing days (< 1440 total minutes)
+                    # Missing is already limited to elapsed minutes and the configured lag.
                     m_days = []
                     for day_s, day_data in sorted(counts.items()):
-                        day_total = sum(day_data.values())
-                        if day_total < 1440:
+                        if int(day_data.get("missing") or 0) > 0:
                             m_days.append(day_s)
                     missing_days_count = len(m_days)
                     if m_days:
@@ -929,7 +947,8 @@ def sweep_cache_mtimes() -> dict:
 
     For each cached coin:
       - If the directory no longer exists → remove from cache (invalidate).
-      - If dir_mtime (or src_mtime for 1m) changed → recompute via refresh_coin().
+      - If dir_mtime changed → recompute via refresh_coin().
+      - Recompute 1m coverage even without file changes: elapsed time creates gaps.
       - Otherwise → leave as-is (unchanged).
 
     Returns a dict: {"refreshed": int, "deleted": int, "unchanged": int}
@@ -971,9 +990,9 @@ def sweep_cache_mtimes() -> dict:
                 abs(cur_dir_mt - cached_dir_mt) > 0.001
                 or (is_1m and abs(cur_src_mt - cached_src_mt) > 0.001)
             )
-            if mtime_changed:
+            if mtime_changed or is_1m:
                 try:
-                    refresh_coin(ex, ds, coin)
+                    refresh_coin(ex, ds, coin, lag_minutes=get_missing_lag_minutes(ex) if is_1m else 0)
                     refreshed += 1
                 except Exception:
                     pass
@@ -1006,6 +1025,16 @@ def refresh_coin(
     lmt = _dir_mtime(cpath)
     is_1m = ds in ("1m", "candles_1m")
     lsmt = _src_mtime(ex, cn) if is_1m else 0.0
+    if is_1m and ex == "hyperliquid":
+        # Background refreshes must apply the same trading-session rules as UI cold loads.
+        from backend.market.market_data_tradfi import (
+            tradfi_canonical_type_for_coin,
+            tradfi_expected_indices_for_type,
+        )
+        if tradfi_type_fn is None:
+            tradfi_type_fn = tradfi_canonical_type_for_coin
+        if expected_minutes_fn is None:
+            expected_minutes_fn = lambda kind, day: tradfi_expected_indices_for_type(day, kind)
     # Resolve archive path for l2book
     arc_path: Path | None = None
     if ds in ("l2book",) and is_l2book_archive_enabled():

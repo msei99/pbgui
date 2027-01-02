@@ -50,22 +50,8 @@ def _storage_ex(exchange: str) -> str:
 
 
 def _get_missing_lag_minutes(exchange: str) -> int:
-    try:
-        from backend.core.pbgui_purefunc import load_ini
-        ex = str(exchange).lower().strip()
-        if ex in ("binanceusdm", "binance"):
-            sec = int(str(load_ini("binance_data", "latest_1m_interval_seconds") or "3600").strip())
-        elif ex == "bybit":
-            sec = int(str(load_ini("bybit_data", "latest_1m_interval_seconds") or "3600").strip())
-        elif ex == "bitget":
-            sec = int(str(load_ini("bitget_data", "latest_1m_interval_seconds") or "3600").strip())
-        elif ex == "okx":
-            sec = int(str(load_ini("okx_data", "latest_1m_interval_seconds") or "3600").strip())
-        else:
-            sec = int(str(load_ini("pbdata", "latest_1m_interval_seconds") or "1800").strip())
-        return max(0, int((sec + 59) // 60))
-    except Exception:
-        return 30
+    from backend.services.inventory_cache import get_missing_lag_minutes
+    return get_missing_lag_minutes(exchange)
 
 
 def _data_dir_for(exchange: str, dataset: str, coin: str) -> Path | None:
