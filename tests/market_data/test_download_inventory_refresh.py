@@ -21,9 +21,12 @@ def test_completed_download_refreshes_actual_storage_key(tmp_path, monkeypatch, 
     monkeypatch.setattr(cache, '_db_path', lambda: tmp_path / 'inventory.db')
     monkeypatch.setattr(cache, 'get_exchange_raw_root_dir', lambda ex: tmp_path / ex)
     monkeypatch.setattr(cache, '_src_mtime', lambda *a: 0.0)
+    monkeypatch.setattr(cache, 'get_missing_lag_minutes', lambda ex: 60)
+    computed_lags = []
 
-    def compute(ex, ds, cn, path, *a, **kw):
+    def compute(ex, ds, cn, path, lag_minutes, *a, **kw):
         """Keep real directory scanning and persistence; omit expensive source-index metrics."""
+        computed_lags.append(lag_minutes)
         row = cache._scan_npz_coin_dir(path)
         return dict(row, expected_hours=0, coverage_pct=0, missing_days_count=0,
                     missing_days_sample='', hl_minutes=0, other_minutes=0, missing_minutes=0)
@@ -99,3 +102,4 @@ def test_completed_download_refreshes_actual_storage_key(tmp_path, monkeypatch, 
     row, = cache.get_inventory(exchange, '1m')
     assert (row['oldest_day'], row['newest_day'], row['n_files']) == ('20241205', '20261230', 3)
     assert row['coin'] == folder.name
+    assert computed_lags[-1] == 60

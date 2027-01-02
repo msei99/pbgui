@@ -1006,14 +1006,16 @@ def refresh_coin(
     exchange: str,
     dataset: str,
     coin: str,
-    lag_minutes: int = 0,
+    lag_minutes: int | None = None,
     tradfi_type_fn: "Callable[[str], str] | None" = None,
     expected_minutes_fn: "Callable[[str, Any], set[int]] | None" = None,
 ) -> None:
     """Recompute and persist inventory for a single coin immediately.
 
     Called by the task worker after finishing a coin so the UI reads
-    fresh data without needing its own recompute.
+    fresh data without needing its own recompute. Omitted 1m grace periods
+    use the configured refresh interval, matching the UI and background sweep;
+    an explicit zero still requests coverage without a grace period.
     """
     ex = str(exchange or "").strip().lower()
     ds = str(dataset or "").strip().lower()
@@ -1024,6 +1026,8 @@ def refresh_coin(
         return
     lmt = _dir_mtime(cpath)
     is_1m = ds in ("1m", "candles_1m")
+    if lag_minutes is None:
+        lag_minutes = get_missing_lag_minutes(ex) if is_1m else 0
     lsmt = _src_mtime(ex, cn) if is_1m else 0.0
     if is_1m and ex == "hyperliquid":
         # Background refreshes must apply the same trading-session rules as UI cold loads.

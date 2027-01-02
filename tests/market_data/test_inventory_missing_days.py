@@ -143,6 +143,38 @@ def test_background_sweep_preserves_configured_grace_period(store, monkeypatch):
     assert row["coverage_pct"] == 100
 
 
+@pytest.mark.parametrize("exchange", ["binanceusdm", "bybit", "okx", "bitget", "hyperliquid"])
+def test_immediate_refresh_matches_grace_period_across_minute_boundary(store, monkeypatch, exchange):
+    """Coins finishing on either side of a minute boundary use the same configured grace."""
+    from backend.market import market_data_tradfi as tradfi
+
+    monkeypatch.setattr(tradfi, "tradfi_canonical_type_for_coin", lambda coin: "")
+    monkeypatch.setattr(cache, "get_missing_lag_minutes", lambda ex: 60)
+    store(exchange, "2027-01-01", range(1440))
+    store(exchange, "2027-01-02", range(540))  # Through 08:59; 09:00 is not stored yet.
+    for now in (datetime(2027, 1, 2, 8, 59, 59), datetime(2027, 1, 2, 9, 0, 1)):
+        monkeypatch.setattr(Clock, "value", now)
+        cache.refresh_coin(exchange, "1m", "BTC_USDT:USDT")
+        immediate, = cache.get_inventory(exchange, "1m")
+        assert immediate["missing_days_count"] == 0
+        assert immediate["missing_minutes"] == 0
+        assert immediate["coverage_pct"] == 100
+        cache.sweep_cache_mtimes()
+        swept, = cache.get_inventory(exchange, "1m")
+        assert swept == immediate
+
+
+def test_explicit_zero_grace_still_reports_elapsed_missing_minute(store, monkeypatch):
+    """An explicit zero overrides the configured grace instead of being treated as omitted."""
+    monkeypatch.setattr(cache, "get_missing_lag_minutes", lambda ex: 60)
+    store("binanceusdm", "2027-01-01", range(1440))
+    store("binanceusdm", "2027-01-02", range(540))
+    cache.refresh_coin("binanceusdm", "1m", "BTC_USDT:USDT", lag_minutes=0)
+    row, = cache.get_inventory("binanceusdm", "1m")
+    assert row["missing_days_count"] == 1
+    assert row["missing_minutes"] == 1
+
+
 def test_downloading_missing_tail_clears_the_gap(store):
     """Persisting the missing candles clears the previous inventory gap."""
     store("binanceusdm", "2026-12-31", range(1440))
