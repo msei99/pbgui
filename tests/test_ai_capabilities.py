@@ -277,6 +277,8 @@ def test_tool_catalog_separates_reads_from_proposals(tmp_path: Path) -> None:
         "get_local_ohlcv_candles",
         "propose_market_data_download",
         "get_market_data_download",
+        "get_coin_refresh_settings",
+        "propose_coin_refresh_settings",
         "propose_start_pb9_backtest",
         "get_pb9_backtest_job",
         "read_pb9_backtest_log",

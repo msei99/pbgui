@@ -409,7 +409,9 @@ def _save_checksum_settings(body: dict[str, Any]) -> dict[str, Any]:
     return _checksum_settings_payload()
 
 
-def _save_market_data_settings(exchange: str, request: dict[str, Any]) -> dict[str, Any]:
+def _save_market_data_settings(
+    exchange: str, request: dict[str, Any], *, refresh_only: bool = False,
+) -> dict[str, Any]:
     """Prepare all fallible reads and conversions before persisting any changes."""
     ex, meta = _get_exchange_settings_meta(exchange)
     body = request if isinstance(request, dict) else {}
@@ -443,7 +445,7 @@ def _save_market_data_settings(exchange: str, request: dict[str, Any]) -> dict[s
         },
     }
 
-    if ex == "hyperliquid":
+    if ex == "hyperliquid" and not refresh_only:
         from backend.market.market_data import _validate_aws_profile_name
 
         profile = str(settings.get("aws_profile") or "").strip() or response["settings"]["aws_profile"]
@@ -475,7 +477,7 @@ def _save_market_data_settings(exchange: str, request: dict[str, Any]) -> dict[s
                     raise ValueError("Numeric settings must be finite")
     for key, converter in (("interval_seconds", int), ("coin_pause_seconds", float), ("api_timeout_seconds", float), ("min_lookback_days", int), ("max_lookback_days", int)):
         response["settings"][key] = converter(ini_updates[meta["ini_section"]]["latest_1m_" + key])
-    if ex == "hyperliquid":
+    if ex == "hyperliquid" and not refresh_only:
         response["settings"].update({
             "aws_profile": profile, "aws_region": aws_region,
             "aws_credentials_configured": True if aws_access_key_id else configured,
@@ -487,7 +489,7 @@ def _save_market_data_settings(exchange: str, request: dict[str, Any]) -> dict[s
         })
     # Conversions, snapshot and response reads are complete. Reuse the prepared
     # generation below; no post-write mapping/credential read can fail the save.
-    if ex == "hyperliquid":
+    if ex == "hyperliquid" and not refresh_only:
         if aws_access_key_id and aws_secret_access_key:
             save_aws_profile_credentials(
                 profile=profile,

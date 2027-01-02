@@ -19,6 +19,8 @@ Mani's requirement, recorded 2027-01-01: shared PBGui AI functions must not be a
 
 ## Shared foundation already present
 
+Coin Refresh read/configuration now uses the common capability registry, approval persistence and executors for all integrated providers. Offline coverage checks identical tool schemas across Codex, Responses, Messages and chat-completion transports, real temporary settings persistence, owner/conversation isolation, stale previews and replay after restart. On 2027-01-02, a genuine OpenCode Go `gpt-6-luna` chat on the isolated demo read Binance settings, proposed restricting updates to BTC/HYPE/SOL with defaults, awaited approval, saved through the real approval API and read back the exact result. An additional all-coins recommendation remained an unsaved preview. This is live evidence for Go, not live verification of every provider. The change adds the specific previously missing Market Data capability; it does not claim universal coverage of every PBGui operation.
+
 The chat-completion, Responses and Messages tool catalogs are generated from the common `AICapabilityService._tool_specs()` registry. ChatGPT's tool handler and other agents route actions through authenticated `_dispatch_page_capability`. Preserve this common authorization path rather than creating provider-specific business rules.
 
 ## Completion criteria

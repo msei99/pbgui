@@ -19,6 +19,14 @@ Für einen bereits freigegebenen PB9-Backtest liest `get_pb9_backtest_job` den t
 
 Klicke einmal auf **AI**. **Opening AI…** erscheint auch dann, wenn eine Modellprüfung die Chat-Komponenten bereits lädt. Bei einem Ladefehler kannst du mit einem weiteren Klick auf **AI** einen neuen Versuch starten.
 
+## Automatische Marktdaten-Aktualisierung einrichten
+
+Frage zum Beispiel: „Aktiviere automatische Updates für HYPE, BTC und SOL auf Binance mit den Standardwerten. Zeig mir die Änderungen vor dem Speichern.“ Die KI kann Coin Refresh für Binance USDM, Bybit, Hyperliquid, OKX und Bitget lesen und Änderungen vorschlagen. Prüfe Coin-Auswahl, Intervall, Pause, Timeout und Lookback vor der Freigabe. Andere Einstellungen einschließlich AWS und TradFi bleiben erhalten. Bei zwischenzeitlichen Einstellungs- oder Mappingänderungen ist eine neue Vorschau nötig.
+
+Für ein breites Archiv kannst du **alle aktuellen und neuen Coins** aktivieren lassen. Das umfasst alle verfügbaren Coins im Mapping und künftig neu hinzukommende Coins; API-Aufrufe und Speicherbedarf können steigen. Mehrere Börsen werden nacheinander einzeln geprüft. Diese Änderung verlangt auch mit **Approve for me** eine ausdrückliche Freigabe.
+
+Speichern fordert eine Aktualisierung an; PBData muss dafür laufen. Es startet weder den Dienst noch einen Download der gesamten verfügbaren Historie. Dafür dient **Build Best 1m**. Refresh berücksichtigt nur den eingestellten Lookback und die Historiengrenze der Börsen-API. Kontrolliere die gespeicherten Settings und den tatsächlichen Zyklus im Status Monitor, bevor du Downloads als abgeschlossen betrachtest.
+
 ## Lokale PB9-Tests direkt ausführen
 
 Beginne mit **Teste direkt**. Zum Beispiel „Teste direkt beide HYPE-Ergebnisse mit Unstuck an, Schwelle 20 %, Verlustbudget 1 %.“ PBGui übernimmt dieselben Änderungen für 1–12 einzelne PB9-Ergebnisse und meldet nach Abschluss den Vergleich in diesem Chat. Hat die KI gerade zwei Entwürfe vorbereitet, genügt **Teste beide**, solange die Links gültig sind.

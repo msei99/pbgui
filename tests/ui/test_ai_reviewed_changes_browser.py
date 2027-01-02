@@ -20,6 +20,13 @@ def review_page(request):
         'preview': {'action': 'reviewed_config_change', 'name': 'test', 'version': 'v8', 'kind': 'backtest',
             'mode': 'save', 'effect': 'Save config only', 'changed_count': 1,
             'changes': [{'path': 'live.approved_coins.long', 'kind': 'removed', 'before': 'ETH'}]}}
+    if getattr(request, 'param', '') == 'coin_refresh':
+        conversation['analysis_only'] = False
+        proposal['preview'] = dict(action='configure_coin_refresh', name='Coin Refresh: binance',
+            exchange='binance', changed_count=2,
+            effect='Save Coin Refresh for all current and future mapped coins. Requests an update when PBData is running; no full historical download or service start.',
+            changes=[dict(path='coin_refresh.auto_enable_new_coins', kind='changed', before=False, after=True),
+                     dict(path='coin_refresh.enabled_coins', kind='changed', before=['BTC'], after=['BTC', 'HYPE', 'SOL'])])
     if getattr(request, 'param', '') in {'loop', 'loop_run'}:
         proposal['preview'] = {'action': 'save_ai_loop_config', 'name': 'HYPE_loop',
             'effect': 'Save an owned AI Loop definition only. No jobs or rentals are started.',
@@ -151,6 +158,29 @@ def review_page(request):
         yield page, calls
         assert not errors
         browser.close()
+
+
+@pytest.mark.parametrize('review_page', ['coin_refresh'], indirect=True)
+@pytest.mark.parametrize('surface', ['drawer', 'page'])
+def test_coin_refresh_review_shows_actual_scope_before_saving(review_page, surface):
+    """The real review and confirmation show all-coins scope without applying anything."""
+    page, calls = review_page
+    if surface == 'page':
+        page.locator('.nav-group-btn', has_text='Information').click()
+        page.locator('.nav-item[data-page="info_ai_chat"]').click()
+    page.locator('#pbgui-ai-btn').click()
+    page.get_by_role('button', name='Review changes', exact=True).click()
+    dialog = page.locator('.pai-review-dialog')
+    for text in ('Configure Coin Refresh', 'binance', 'all current and future mapped coins',
+                 'PBData', 'no full historical download', 'BTC', 'HYPE', 'SOL', 'Before', 'After'):
+        expect(dialog).to_contain_text(text)
+    assert not calls
+    dialog.get_by_role('button', name='Approve', exact=True).click()
+    confirm = page.locator('#pbgui-dialog-ovl')
+    expect(confirm).to_be_visible()
+    expect(confirm).to_contain_text('all current and future mapped coins')
+    expect(confirm).to_contain_text('no full historical download or service start')
+    assert not calls
 
 
 @pytest.mark.parametrize('review_page', ['market_download', 'backtest_start'], indirect=True)

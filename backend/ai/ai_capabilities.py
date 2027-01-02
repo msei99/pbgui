@@ -521,7 +521,7 @@ class AICapabilityService:
             "list_research_results", "read_research_result", "propose_research_jev_analysis",
             "propose_web_research", "propose_reviewed_config_change", "propose_pb9_optimizer_config",
             "get_pb9_ai_loop_configs", "get_pb9_ai_loop_runs", "read_pb9_ai_loop_log",
-            "get_ai_loop_configs", "get_ai_loop_runs", "read_ai_loop_log", "get_vast_preferences", "get_vast_host_action_status", "get_candle_inventory", "get_local_ohlcv_candles", "get_market_data_download", "get_pb9_backtest_job", "get_pb9_backtest_readiness", "read_pb9_backtest_log", "get_vps_deploy_diagnostics", "list_bot_logs", "read_bot_log",
+            "get_ai_loop_configs", "get_ai_loop_runs", "read_ai_loop_log", "get_vast_preferences", "get_vast_host_action_status", "get_candle_inventory", "get_local_ohlcv_candles", "get_market_data_download", "get_coin_refresh_settings", "get_pb9_backtest_job", "get_pb9_backtest_readiness", "read_pb9_backtest_log", "get_vps_deploy_diagnostics", "list_bot_logs", "read_bot_log",
         }:
             self.require_action_context(owner, conversation_id)
         args = arguments if isinstance(arguments, dict) else {}
@@ -570,6 +570,8 @@ class AICapabilityService:
             "get_local_ohlcv_candles": self._get_local_ohlcv_candles,
             "propose_market_data_download": self._propose_market_data_download,
             "get_market_data_download": self._get_market_data_download,
+            "get_coin_refresh_settings": self._get_coin_refresh_settings,
+            "propose_coin_refresh_settings": self._propose_coin_refresh_settings,
             "propose_start_pb9_backtest": self._propose_start_pb9_backtest,
             "get_pb9_backtest_job": self._get_pb9_backtest_job,
             "read_pb9_backtest_log": self._read_pb9_backtest_log,
@@ -976,6 +978,14 @@ class AICapabilityService:
         """Review a bounded public market-data download."""
         from backend.ai.ai_market_data_tools import propose_download
         return await propose_download(self, owner, conversation_id, args)
+
+    def _get_coin_refresh_settings(self, args):
+        from backend.ai.ai_coin_refresh_tools import read_settings
+        return read_settings(args)
+
+    async def _propose_coin_refresh_settings(self, owner, conversation_id, args):
+        from backend.ai.ai_coin_refresh_tools import propose_change
+        return await propose_change(self, owner, conversation_id, args)
 
     def _get_pb9_backtest_readiness(self, args):
         """Read the native result-derived OHLCV plan without starting any jobs."""
@@ -4918,6 +4928,13 @@ class AICapabilityService:
     def _execute_proposal(self, proposal: ActionProposal) -> dict[str, Any]:
         """Revalidate config state and execute one already approved PB8 action."""
         from backend.ai import ai_market_data_tools
+        from backend.ai import ai_coin_refresh_tools
+        if proposal.action == ai_coin_refresh_tools.ACTION:
+            journal = self._load_journal(proposal.id) or self._journal_payload(proposal, phase='prepared')
+            self._write_private_json(self.journal_root / f'{proposal.id}.json', journal)
+            result = ai_coin_refresh_tools.execute_change(proposal)
+            self._complete_journal(journal, result)
+            return result
         if proposal.action in ai_market_data_tools.ACTIONS:
             journal = self._load_journal(proposal.id) or self._journal_payload(proposal, phase='prepared')
             self._write_private_json(self.journal_root / f'{proposal.id}.json', journal)
@@ -5948,6 +5965,7 @@ class AICapabilityService:
         from backend.ai.ai_support_tools import tool_specs as support_tool_specs
         from backend.ai.ai_vast_optimizer import tool_specs as vast_optimizer_specs
         from backend.ai.ai_market_data_tools import specs as market_data_specs
+        from backend.ai.ai_coin_refresh_tools import specs as coin_refresh_specs
         edit = self._object_schema({
             "path": {"type": "string", "maxLength": 180},
             "value": {"anyOf": [{"type": "number"}, {"type": "string", "enum": ["initial", "all", "reentry", "disabled"]}]}
@@ -5970,6 +5988,7 @@ class AICapabilityService:
         }
         return self._native_optimizer_specs([
             *market_data_specs(),
+            *coin_refresh_specs(),
             *explorer_ai.tool_specs(),
             {'name': 'get_vast_optimizer_job', 'description': 'Read one PB8/PB9 cloud optimizer and its exact linked worker by the approval job_id. execution_phase distinguishes waiting_capacity, waiting_offer, waiting_handover, provisioning, uploading, optimizing, blocked and terminal states. optimizer_running is true only for the running optimizer; rental_state comes from its worker, while job_status is the original input state. start_error explains blocked/deferred work. Authorized waiting may reuse a compatible GPU after its guard confirms fresh per-job time/budget limits, or rent after a slot is verifiably free. It needs no repeated approval and never exceeds the rental cap. Includes PB9 feasibility and convergence. For poor results, set diagnose=true to measure limits on the active worker. Set open_log=true to open the shared GUI log.', 'schema': self._object_schema({'version': {'type': 'string', 'enum': ['v8', 'v9']}, 'job_id': {'type': 'string', 'pattern': '^[0-9a-f]{32}$'}, 'open_log': {'type': 'boolean'}, **diagnostic_fields}, ['version', 'job_id'])},
             {'name': 'list_optimizer_queue', 'description': 'Read the actual local PB8/PB9 optimizer queue for the current version. Cloud jobs use get_vast_optimizer_job; never substitute a local queue ID for a cloud job.', 'schema': self._object_schema({'version': {'type': 'string', 'enum': ['v8', 'v9']}, 'limit': {'type': 'integer', 'minimum': 1, 'maximum': 100}}, ['version'])},

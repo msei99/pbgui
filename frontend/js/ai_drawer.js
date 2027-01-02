@@ -1946,6 +1946,7 @@
     if (action === 'queue') return 'Add PB8 config to optimizer queue';
     if (action === 'start_optimize_queue') return 'Start local PB8 optimizer queue jobs';
     if (action === 'download_market_data') return 'Download public market data';
+    if (action === 'configure_coin_refresh') return 'Configure Coin Refresh';
     if (action === 'start_backtest_queue') return 'Start local PB9 backtest';
     if (action === 'queue_backtests') return version === 'v9' ? 'Queue PB9 backtests' : 'Queue PB8 backtests';
     if (action === 'create_dashboard') return 'Create PBGui dashboard';
@@ -1956,6 +1957,7 @@
   }
 
   function proposalDetail(preview) {
+    if (preview.action === 'configure_coin_refresh') return String(preview.exchange || '') + ' · ' + String(preview.effect || '');
     if (preview.action === 'download_market_data') return String(preview.exchange || '') + ' · ' +
       (preview.coins || []).join(', ') + ' · ' + (preview.start_date || 'All supported history') +
       ' – ' + String(preview.end_date || '') + ' · Existing data retained';
@@ -2321,7 +2323,7 @@
     state.resolvingProposalIds.add(proposalId);
     card.hidden = true;
     if (approve && preview.action !== 'publish_github_issue') {
-      var approvalDetail = ['download_market_data', 'start_backtest_queue', 'save_ai_loop_config', 'run_ai_loop', 'run_vast_optimizer', 'save_vast_preferences', 'replace_ai_loop_gpu', 'vast_host_block'].includes(preview.action)
+      var approvalDetail = ['download_market_data', 'configure_coin_refresh', 'start_backtest_queue', 'save_ai_loop_config', 'run_ai_loop', 'run_vast_optimizer', 'save_vast_preferences', 'replace_ai_loop_gpu', 'vast_host_block'].includes(preview.action)
         ? String(preview.effect || '')
         : preview.action === 'reviewed_config_change'
         ? String(preview.effect || '') + '. This approval applies only to the displayed changes; it does not authorize jobs or rentals.'

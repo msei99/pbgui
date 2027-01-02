@@ -18,6 +18,14 @@ For an already approved PB9 backtest, `get_pb9_backtest_job` reads its actual qu
 
 Click **AI** once. **Opening AI…** also appears if a model check is already loading the chat components. If an error appears, click **AI** again to retry.
 
+## Configure automatic market-data updates
+
+Ask, for example: “Enable automatic updates for HYPE, BTC and SOL on Binance using the defaults. Show me the changes before saving.” The assistant can read and propose Coin Refresh settings for Binance USDM, Bybit, Hyperliquid, OKX and Bitget. Review the coin selection, interval, pause, timeout and lookback before approval. Existing unrelated settings, including AWS and TradFi, stay unchanged. Conflicting edits or mapping changes require a new preview.
+
+For a broad archive, ask to enable **all current and new coins**. This activates all available mapped coins and automatically includes future mapped coins; it can increase API traffic and disk use. Multiple exchanges are reviewed one at a time. This setting always requires explicit approval, even with **Approve for me** enabled.
+
+Saving requests a refresh; PBData must be running. It does not start the service or download the full available history. Use **Build Best 1m** for historical preparation. Refresh only covers the configured lookback and the exchange's API history limit. Check the saved Settings and the actual Status Monitor cycle before assuming downloads have completed.
+
 ## Run local PB9 tests directly
 
 Start your message with **Run local backtests**. For example, “Run local backtests for both HYPE results with Unstuck enabled, a 20% trigger and 1% loss allowance.” PBGui applies the same edits to 1–12 standalone PB9 results and reports the comparison in this chat after they finish. If the chat just prepared two drafts, **Test both** runs that pair while the links are valid.
