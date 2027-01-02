@@ -126,6 +126,8 @@ Zum Speichern eines validierten Ersatzes über einer älteren, nativ abgelehnten
 
 Allgemeine OpenRouter-Chatmodelle können AI Loops mit demselben kontogebundenen Nachweis-Dialog, Mindestkontext, nativer Config-Prüfung, Training/Holdout-Trennung und Wiederaufnahme ausführen. Kostenpflichtige Modelle benötigen bestätigte Token- und USD-Limits pro Entscheidung, gebunden an Modell und Preise. Jede vollständige Anfrage wird vor dem Senden reserviert, einschließlich gemeldeter Request-/Cache-Write-Gebühren. Kostenlose Modelle behalten dieselben Nachweis- und Kontextprüfungen. Die Datenschutzfreigabe des gewählten Modells bleibt wirksam; es wird weder ein OpenCode-Schlüssel noch ein Ersatzmodell verwendet.
 
+Trage für kostenpflichtige OpenRouter- und OpenCode-Zen-Modelle im Loop-Editor positive Werte für **Token limit per AI decision** und **USD limit per AI decision** ein und aktiviere **Confirm paid decision limits**. Beim Erstellen oder Einreihen des Loops bindet PBGui diese Bestätigung automatisch an das ausgewählte Modell und die aktuell ausgewiesenen Preise. Geänderte Modelle, Preise oder Limits erfordern vor dem Start eine erneute Bestätigung.
+
 PB9 Optimize unterstützt native Config-, Ergebnis-, Pareto-, Quellcode- und
 Metrik-Abfragen sowie geprüfte Optimizer-Vorschläge. Unter **PBv9 → Optimize**
 stehen die gemeinsamen Ansichten **AI Loop Template**, **AI Loops Config**,

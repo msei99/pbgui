@@ -123,6 +123,8 @@ To save a validated replacement over an older native-rejected PB9 optimizer conf
 
 AI Loops also accept OpenRouter general chat models. They use the same owner-bound evidence dialog, required context capacity, native configuration validation, training/holdout separation and recovery policy. Paid OpenRouter models require confirmed token and USD limits per decision, bound to the selected model and quoted prices; every full request is reserved before sending, including advertised request/cache-write charges. Free models retain the same context and evidence checks. The owning model’s data-collection permission remains enforced; no OpenCode key or alternate model is used.
 
+For paid OpenRouter and OpenCode Zen models, enter positive **Token limit per AI decision** and **USD limit per AI decision** values and enable **Confirm paid decision limits** in the Loop editor. When creating or queueing the Loop, PBGui binds that confirmation to the selected model and current quoted prices automatically. Changed models, prices or limits require a renewed confirmation before starting.
+
 PB9 Optimize supports native config, result, Pareto, source and metric reads and
 reviewed optimizer suggestions. Open **PBv9 → Optimize** for the shared **AI Loop
 Template**, **AI Loops Config**, **AI Loops Queue** and **AI Loops Results**.

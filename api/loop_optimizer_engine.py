@@ -966,6 +966,10 @@ class LoopOptimizerEngine:
                 settings['parallel'] = min(settings['parallel'], settings['vast']['max_rentals'])
             if settings['run_limit_mode'] == 'hours' and settings['run_hours'] > settings['hours']:
                 raise ValueError('Per-run hours cannot exceed total loop hours')
+            if settings.get('ai_budget_confirmed') is True:
+                from backend.loops.pb8_loop_ai_policy import budget_identity
+                quote = await self._controller.ai.preflight(owner, settings, check_budget=False)
+                settings['ai_budget_model'] = budget_identity(settings, quote)
             if definition is not None:
                 settings.update(loop_name=definition['name'], definition_name=definition['name'], source=definition['source'])
                 row = await self._controller.create(owner, settings, definition['bundle'], queued=True)

@@ -50,6 +50,54 @@ def test_loop_request_schema_and_paid_preflight(record):
     chat.credentials.load_go_key.assert_not_called()
 
 
+@pytest.mark.parametrize('version', ['v8', 'v9'])
+@pytest.mark.parametrize('provider', ['openrouter', 'opencode-zen'])
+@pytest.mark.parametrize('saved_definition', [False, True])
+@pytest.mark.parametrize('confirmed', [False, True])
+def test_new_loop_binds_explicit_paid_budget_before_creation(tmp_path, monkeypatch,
+        version, provider, saved_definition, confirmed):
+    """Direct starts and saved/AI queues bind reviewed limits before real preflight."""
+    from fastapi import HTTPException
+    from api.loop_optimizer_engine import LoopOptimizerEngine, LoopStart
+
+    engine = LoopOptimizerEngine(runtime=version)
+    meta = metadata()
+    meta['provider'] = provider
+    ai = ProductionLoopAI(SimpleNamespace(root=tmp_path), fake_chat(meta))
+    created = []
+
+    async def create(owner, settings, *args, **kwargs):
+        await ai.preflight(owner, settings)
+        created.append(copy.deepcopy(settings))
+        return settings
+
+    monkeypatch.setattr(engine, '_controller', SimpleNamespace(ai=ai, create=create))
+    monkeypatch.setattr(engine, 'get_ai_chat_service', lambda: SimpleNamespace(
+        get_preferences=lambda owner: {'jev_max_cost_usd': .01}))
+    monkeypatch.setattr(engine, 'projection', lambda row: row)
+    monkeypatch.setattr(engine, '_log', lambda *args, **kwargs: None)
+    body = LoopStart(config_name='source', provider=provider, model='model', max_rounds=2,
+        ai_decision_token_limit=5000000, ai_decision_usd_limit=.1,
+        ai_budget_confirmed=confirmed, authorization=True)
+    definition = {'name': 'saved', 'source': {}, 'bundle': {}} if saved_definition else None
+
+    if not confirmed:
+        with pytest.raises(HTTPException, match='Confirm positive'):
+            asyncio.run(engine._start_loop(body, definition=definition, owner=OWNER))
+        assert not created
+        return
+
+    response = asyncio.run(engine._start_loop(body, definition=definition, owner=OWNER))
+    assert response.status_code == 201
+    settings = created[0]
+    assert settings['ai_budget_model'] == budget_identity(settings, meta)
+    assert settings['ai_decision_token_limit'] == 5000000
+    assert settings['ai_decision_usd_limit'] == .1
+    changed = dict(settings, ai_decision_usd_limit=.2)
+    with pytest.raises(LoopAIPause, match='Confirm positive'):
+        asyncio.run(ai.preflight(OWNER, changed))
+
+
 def test_openrouter_price_and_context_unknown_are_not_assumed_free(record):
     store,row=record; meta=metadata(); meta['cost']={}; chat=fake_chat(meta)
     ai=ProductionLoopAI(store,chat); s={**row['settings'],'provider':'openrouter','model':'model'}
