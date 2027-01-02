@@ -8,6 +8,137 @@ from api import dashboard
 from backend.dashboard import ema_anchor as anchor
 
 
+def test_hourly_warmup_fetches_exchange_and_survives_api_restart(tmp_path, monkeypatch):
+    hour = 3600000
+    start, end = 100 * hour, 110 * hour
+    calls = []
+    monkeypatch.setattr(dashboard, "PBGDIR", tmp_path)
+    monkeypatch.setattr(dashboard, "_anchor_coarse", {})
+
+    def fetch(symbol, market, timeframe, since, limit):
+        calls.append((timeframe, since, limit))
+        # Include a forming hour: it must never enter the cache or the replay.
+        return [[t, 100, 102, 98, 101] for t in range(since, end + hour, hour)]
+
+    exchange = SimpleNamespace(id="binance", fetch_ohlcv=fetch)
+    expected = [[t, 100., 102., 98., 101.] for t in range(start, end, hour)]
+    assert dashboard._anchor_hourly_candles(exchange, "HYPE/USDT:USDT", start, end) == expected
+    assert calls == [("1h", start, 10)]
+    monkeypatch.setattr(dashboard, "_anchor_coarse", {})
+    calls.clear()
+    assert dashboard._anchor_hourly_candles(exchange, "HYPE/USDT:USDT", start, end) == expected
+    assert not calls
+    cached = json.loads(next((tmp_path / "data/caches/strategy_chart").glob("*.json")).read_text())
+    assert cached == expected
+
+
+def test_hourly_window_only_requests_missing_warmup():
+    hour = 3600000
+    params = dict(zip(anchor.PB8, [112, 132, .0093, 623, 8.5, 342, 30.7, .03]))
+    candles = [[t, 100, 101, 99, 100] for t in range(2000 * hour, 2000 * hour + 5000 * 60000, 60000)]
+    assert anchor.hourly_window(8, params, candles, None, "1m") == (290 * hour, 2001 * hour)
+    params["offset_volatility_1h_weight"] = 0
+    assert anchor.hourly_window(8, params, candles, None, "1m") is None
+    params["offset_volatility_1h_weight"] = 30.7
+    full = [[t * 60000, 100, 101, 99, 100] for t in range(1710 * 60)]
+    assert anchor.hourly_window(8, params, full, None, "1m") is None
+
+
+@pytest.mark.parametrize("offline", [False, True])
+def test_chart_passes_hourly_seed_to_worker_and_tolerates_fetch_failure(tmp_path, monkeypatch, offline):
+    import subprocess
+
+    params = dict(zip(anchor.PB8, [112, 132, .0093, 623, 8.5, 342, 30.7, .03]))
+    minutes = [[i * 60000, 100, 101, 99, 100] for i in range(2000 * 60, 2000 * 60 + 5000)]
+    hours = [[1999 * 3600000, 100, 102, 98, 100]]
+    python = tmp_path / "python"
+    python.touch()
+    market = dict(symbol="HYPE/USDT:USDT", base="HYPE", swap=True, precision={"price": .001})
+    exchange = SimpleNamespace(id="binance", instance=SimpleNamespace(load_markets=lambda: None, market=lambda _: market))
+    monkeypatch.setattr(dashboard, "_anchor_instance", lambda *a: (SimpleNamespace(exchange="binance"), {}))
+    monkeypatch.setattr(dashboard, "_get_exchange", lambda *a: exchange)
+    monkeypatch.setattr(dashboard, "_anchor_candles", lambda *a: minutes)
+    monkeypatch.setattr(dashboard, "_anchor_page_inventory", lambda *a: None)
+    monkeypatch.setattr(dashboard, "_anchor_backfill", lambda *a: None)
+    monkeypatch.setattr("backend.core.pbgui_purefunc.load_ini", lambda *a: str(python))
+    monkeypatch.setattr(anchor, "strategy_kind", lambda *a: "ema_anchor")
+    monkeypatch.setattr(anchor, "parameters", lambda *a: params)
+    calls = []
+
+    def fetch(exchange_arg, symbol, start, end):
+        calls.append((symbol, start, end))
+        if offline:
+            raise ConnectionError("Exchange offline")
+        return hours
+
+    monkeypatch.setattr(dashboard, "_anchor_hourly_candles", fetch)
+
+    def run(*args, **kwargs):
+        payload = json.loads(kwargs["input"])
+        assert payload["hourly_candles"] == (None if offline else hours)
+        return SimpleNamespace(stdout=json.dumps(dict(points=[dict(time=minutes[-1][0] // 1000)],
+                                                      has_more=False, warming=offline)))
+
+    monkeypatch.setattr(subprocess, "run", run)
+    result = dashboard.ema_anchor(user="fixture", version=8, symbol="HYPE", session=object())
+    assert calls == [("HYPE/USDT:USDT", 290 * 3600000, 2001 * 3600000)]
+    assert result["warming"] == offline
+
+
+@pytest.mark.parametrize("version", [8, 9])
+@pytest.mark.parametrize("side", ["long", "short"])
+def test_hourly_seed_matches_full_minute_rust_replay(version, side):
+    """Use the installed Rust runtime as the independent quote reference."""
+    import subprocess
+    from pathlib import Path
+
+    python = Path(f"/home/mani/software/venv_pb{version}/bin/python")
+    if not python.is_file():
+        pytest.skip(f"PB{version} runtime unavailable")
+    script = r'''
+import json, math
+from backend.dashboard import ema_anchor as anchor
+n = 18000
+rows = []
+for i in range(n):
+    close = 100 + 2 * math.sin(i / 500)
+    spread = .3 + .4 * (1 + math.sin(i / 3000))
+    rows.append([i * 60000, close, close + spread, close - spread, close])
+hours = [[rows[i][0], rows[i][1], max(r[2] for r in rows[i:i+60]),
+          min(r[3] for r in rows[i:i+60]), rows[i+59][4]] for i in range(0,n,60)]
+version, side = ARGS
+params = dict(zip(anchor.PB8 if version == 8 else anchor.PB9,
+                  [112, 132, .0093, 623, 8.5 if version == 8 else .07905,
+                   40, 30.7 if version == 8 else .28551, .03]))
+history = dict(size=26.44 if side == 'long' else -26.44, events=[], override=812.,
+               limit=8., since=-1)
+full = anchor.calculate(version,params,side,.001,rows,inventory=history)
+seeded = anchor.calculate(version,params,side,.001,rows[-5000:],inventory=history,hourly_candles=hours)
+short = anchor.calculate(version,params,side,.001,rows[-5000:],inventory=history)
+assert seeded['hourly_warmup'] == 200
+assert not seeded['warming'] and short['warming']
+for left,right in zip(full['points'][-120:],seeded['points'][-120:]):
+    for key in ('buy','sell','inventory_buy','inventory_sell'):
+        assert abs(left[key]-right[key]) <= .001001, (key,left[key],right[key])
+if version == 8:
+    assert abs(short['points'][-1]['sell'] - full['points'][-1]['sell']) > .001
+# Neither the overlapping hour nor future hours may leak into the first minute.
+first_hour = rows[-5000][0] // 3600000 * 3600000
+changed = [r if r[0] < first_hour else [r[0],100,10000,1,100] for r in hours]
+probe = anchor.calculate(version,params,side,.001,rows[-5000:-4999],inventory=history,hourly_candles=hours)
+other = anchor.calculate(version,params,side,.001,rows[-5000:-4999],inventory=history,hourly_candles=changed)
+assert probe['points'][0]['sell'] == other['points'][0]['sell']
+gapped = [r for r in hours if r[0] != first_hour - 2 * 3600000]
+incomplete = anchor.calculate(version,params,side,.001,rows[-5000:],inventory=history,hourly_candles=gapped)
+assert incomplete['hourly_warmup'] == 1 and incomplete['warming']
+print('ok')
+'''
+    # The worker imports the repository but never changes the PB8/PB9 sources.
+    result = subprocess.run([str(python), "-B", "-c", f"ARGS = {version, side!r}\n" + script],
+                            cwd=Path(__file__).resolve().parents[1], capture_output=True, text=True, timeout=30)
+    assert result.returncode == 0, result.stderr
+
+
 def test_approximation_settings_do_not_expose_position_levels():
     params = dict(spans=[100., 400., 20., 30.], gate="initial", distance=.02)
     assert anchor.approximation_settings(params, "trailing_grid_v7", "short") == dict(

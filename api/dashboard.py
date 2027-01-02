@@ -3293,6 +3293,36 @@ def _anchor_coarse_rows(exchange, symbol, timeframe, width, start, end):
     return [[t, *page[t]] for t in sorted(page)], exhausted
 
 
+def _anchor_hourly_candles(exchange, symbol, start, end):
+    """Reuse closed hourly warm-up candles across requests and API restarts."""
+    from backend.core.secure_files import atomic_write_private_text
+
+    name = hashlib.sha256(f"{exchange.id}:{symbol}".encode()).hexdigest()
+    path = Path(PBGDIR) / "data" / "caches" / "strategy_chart" / f"{name}.json"
+    key = (exchange.id, symbol, "1h")
+    stored = {}
+    try:
+        for row in json.loads(path.read_text(encoding="utf-8")):
+            if (len(row) == 5 and all(math.isfinite(v) for v in row)
+                    and row[0] % 3600000 == 0 and row[0] + 3600000 <= int(_time.time() // 3600) * 3600000
+                    and min(row[1:]) > 0 and row[2] >= max(row[1:]) and row[3] <= min(row[1:])):
+                stored[int(row[0])] = row[1:]
+    except (OSError, ValueError, TypeError):
+        pass
+    with _anchor_lock:
+        _anchor_coarse[key] = {**stored, **_anchor_coarse.get(key, {})}
+    rows, _ = _anchor_coarse_rows(exchange, symbol, "1h", 3600000, start, end)
+    merged = {**stored, **{int(row[0]): row[1:] for row in rows}}
+    if merged != stored:
+        retained = sorted(merged)[-420 * 24:]
+        try:
+            atomic_write_private_text(path, json.dumps([[t, *merged[t]] for t in retained]))
+        except OSError as exc:
+            _log(SERVICE, "Strategy Chart hourly cache unavailable", level="WARNING",
+                 meta={"exception_type": type(exc).__name__})
+    return rows
+
+
 def _anchor_backfill(exchange, symbol, timeframe, data, before=None):
     """Extend the 1m replay with exchange candles where local minutes end.
 
@@ -3611,9 +3641,19 @@ def ema_anchor(user: str, version: int, symbol: str, side: str = "long", timefra
         except Exception as exc:
             _log(SERVICE, "Strategy Chart inventory unavailable", level="WARNING",
                  meta={"exception_type": type(exc).__name__})
+    hourly_candles = None
+    if strategy == "ema_anchor" and not local_only:
+        try:
+            window = anchor.hourly_window(version, params, candles, directory, timeframe, before_ms)
+            if window:
+                hourly_candles = _anchor_hourly_candles(exchange, market["symbol"], *window)
+        except Exception as exc:
+            _log(SERVICE, "Strategy Chart hourly warm-up unavailable", level="WARNING",
+                 meta={"exception_type": type(exc).__name__})
     try:
         payload = dict(version=version, strategy=strategy, params=params, side=side, step=step, candles=candles,
-                       directory=str(directory), timeframe=timeframe, inventory=inventory, before=before_ms)
+                       directory=str(directory), timeframe=timeframe, inventory=inventory, before=before_ms,
+                       hourly_candles=hourly_candles)
         result = subprocess.run([python, "-I", anchor.__file__], input=json.dumps(payload),
                                 capture_output=True, text=True, check=True, timeout=15)
         data = json.loads(result.stdout)

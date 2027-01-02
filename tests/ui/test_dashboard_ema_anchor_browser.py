@@ -108,6 +108,7 @@ def test_anchor_saved_widget():
                 route.fulfill(json=dict(points=earlier, fills=[], has_more=False))
                 return
             route.fulfill(json=dict(symbol=query["symbol"][0], step=.01, base=.008, minutes=120, points=points,
+                                    warming=True, hourly_warmup=200,
                                     preview=dict(entries=2, size=1, unit="HYPE", remaining=3, twe=.25, limit=1,
                                                  opened=points[50]["time"]*1000, position_we=.15, position_limit=.5,
                                                  close=1, exit_price=103, price=96, upcoming=[dict(qty=2, twe=.5)]),
@@ -162,6 +163,8 @@ def test_anchor_saved_widget():
             assert page.locator(".anchor-exposure").count() == 0
             page.evaluate("window.releaseLive()")
             page.wait_for_function("document.body.innerText.includes('1.90%')")
+            assert "Insufficient warm-up history · Approximate levels" in page.locator(".anchor-card").inner_text()
+            assert "Hourly warm-up: 200 closed 1h candles" in page.locator(".anchor-card").inner_text()
             # Reproduce the 18:14:52 buy. Both labels must stay on the same wick,
             # and the lower quote must slope from the wick to the closing value.
             geometry = page.evaluate("""() => {

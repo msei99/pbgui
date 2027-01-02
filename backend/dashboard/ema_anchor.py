@@ -173,7 +173,25 @@ def minute_state(ts, side, history):
     return np.where(valid, balances * history["limit"], 1.), np.where(valid, sizes, 0.), valid
 
 
-def calculate(version, params, side, step, candles, timeframe="1m", directory=None, inventory=None, before=None, strategy="ema_anchor"):
+def hourly_window(version, params, candles, directory, timeframe, before=None):
+    """Request hourly seed data only when contiguous local minutes cannot warm it."""
+    fields = PB8 if version == 8 else PB9
+    hspan, weight = params.get(fields[5], 0), params.get(fields[6], 0)
+    if not candles or hspan <= 0 or not weight:
+        return None
+    minutes = TIMEFRAMES[timeframe]
+    warmup = max(params[fields[0]], params[fields[1]],
+                 params[fields[3]] if params[fields[4]] else 0, hspan * 60)
+    limit = min(420 * 1440, int(5 * warmup) + (min(1500, 365 * 1440 // minutes) + 1) * minutes)
+    rows = extend_minutes(candles, directory, limit, before)
+    if not len(rows) or len(rows) >= math.ceil(5 * hspan) * 60:
+        return None
+    hour = int(rows[0, 0]) // 3600000 * 3600000
+    end = min(hour + 3600000, (int(rows[-1, 0]) + 60000) // 3600000 * 3600000)
+    return max(0, hour - min(420 * 24, math.ceil(5 * hspan)) * 3600000), end
+
+
+def calculate(version, params, side, step, candles, timeframe="1m", directory=None, inventory=None, before=None, strategy="ema_anchor", hourly_candles=None):
     import numpy as np
     import passivbot_rust as rust
 
@@ -230,7 +248,41 @@ def calculate(version, params, side, step, candles, timeframe="1m", directory=No
         return update
 
     minute, hourly = smoother(mspan), smoother(hspan)
+    # Only a contiguous suffix of closed hours preceding the first minute may
+    # seed the EMA. An overlapping full hour is consumed at its close, never early.
+    first_hour = int(ts[0]) // 3600000 * 3600000
+    hourly_rows = {}
+    for row in hourly_candles or []:
+        if (len(row) >= 5 and all(math.isfinite(v) for v in row[:5])
+                and row[0] % 3600000 == 0 and min(row[1:5]) > 0
+                and row[2] >= max(row[1], row[3], row[4])
+                and row[3] <= min(row[1], row[4]) and row[0] + 3600000 <= ts[-1] + 60000):
+            hourly_rows[int(row[0])] = row
+    seed = []
+    cursor = first_hour - 3600000
+    while cursor in hourly_rows and len(seed) < math.ceil(5 * hspan):
+        seed.append(hourly_rows[cursor])
+        cursor -= 3600000
+    seeded = bool(seed) and not trailing and bool(hw)
+    seeded_range = 0.
+    if seeded:
+        for row in reversed(seed):
+            seeded_range = hourly(math.log(row[2] / row[3]))
     hour, high, low, hrange = ts[0] // 3600000, highs[0], lows[0], 0.
+    if seeded:
+        hrange = seeded_range
+
+    def seeded_quotes(size, budget, close):
+        shift = size * close / budget * coefficient
+        bid = min(close, min(averages) * (1 - offset - shift))
+        ask = max(close, max(averages) * (1 + offset - shift))
+        def rounded(value, up):
+            count = value / step
+            nearest = round(count)
+            if abs(value - nearest * step) <= 4 * sys.float_info.epsilon * max(abs(value), abs(nearest * step)):
+                count = nearest
+            return max(step, (math.ceil(count) if up else math.floor(count)) * step)
+        return (rounded(bid, False) if bid > 0 else bid), rounded(ask, True)
     # UTC buckets, with Monday as the first day of a trading week.
     width = minutes * 60000
     origin = 4 * 86400000 if timeframe == "1w" else 0
@@ -244,6 +296,9 @@ def calculate(version, params, side, step, candles, timeframe="1m", directory=No
     fill_minutes = {event[0] // 60000 for event in inventory["events"]} if inventory else set()
     for i, t in enumerate(ts):
         if t // 3600000 != hour:
+            full_hour = hourly_rows.get(int(hour) * 3600000) if seeded else None
+            if full_hour is not None:
+                high, low = full_hour[2], full_hour[3]
             hrange = hourly(math.log(high / low))
             hour, high, low = t // 3600000, highs[i], lows[i]
         high, low = max(high, highs[i]), min(low, lows[i])
@@ -251,6 +306,10 @@ def calculate(version, params, side, step, candles, timeframe="1m", directory=No
         vol = max(0., mrange * mw + hrange * hw)
         offset = base + (base * vol if version == 8 else vol)
         averages = [alpha * closes[i] + (1-alpha) * old for alpha, old in zip(alphas, averages)]
+        if seeded:
+            bids[i], asks[i] = seeded_quotes(0., 1., closes[i])
+            if state and covered[i]:
+                adjusted_bids[i], adjusted_asks[i] = seeded_quotes(sizes[i], budgets[i], closes[i])
         if buckets[i] < buckets[-1] - (page_size - 1) * width:
             first = i + 1
             continue
@@ -296,9 +355,14 @@ def calculate(version, params, side, step, candles, timeframe="1m", directory=No
         else:
             import strategy_preview
         projection = strategy_preview.project(replay, inventory, points[-1], mrange, hrange)
+    minute_ready = n >= 5 * max(a, b, mspan if mw else 0)
+    replayed_hours = int((ts[-1] + 60000) // 3600000 - ts[0] // 3600000)
+    hour_ready = not hw or hspan <= 0 or len(seed) + replayed_hours >= math.ceil(5 * hspan)
     return dict(projection=projection, strategy=strategy, has_more=bool(ts[0] < points[0]["time"] * 1000), targets=targets, interval_minutes=minutes, inventory_since=inventory["since"] if inventory else None,
                 fixed_balance=bool(inventory and inventory["override"]), points=points, base=base, step=step, minutes=n,
-                first_minute=int(ts[0] // 1000), last_minute=int(ts[-1] // 1000), warming=n < warmup)
+                first_minute=int(ts[0] // 1000), last_minute=int(ts[-1] // 1000),
+                hourly_warmup=len(seed) if seeded else 0,
+                warming=n < warmup if trailing else not (minute_ready and hour_ready))
 
 
 if __name__ == "__main__":

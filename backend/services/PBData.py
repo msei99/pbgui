@@ -1221,7 +1221,13 @@ class PBData():
                         _human_log(SERVICE, f"[market-data] failed to prune unavailable binance coins: {e}", level="WARNING")
 
                 if not coins:
-                    await asyncio.sleep(float(self._binance_latest_1m_interval_seconds))
+                    # First-time setup must wake as soon as Save/Refresh queues a run.
+                    flag = _Path(f"{PBGDIR}/data/logs/binance_latest_1m_run_now.flag")
+                    if await _wait_for_flag(flag, float(self._binance_latest_1m_interval_seconds)):
+                        try:
+                            flag.unlink(missing_ok=True)
+                        except Exception:
+                            pass
                     continue
 
                 _coins_done_offset = 0
@@ -1403,7 +1409,13 @@ class PBData():
                         _human_log(SERVICE, f"[market-data] failed to prune unavailable bybit coins: {e}", level="WARNING")
 
                 if not coins:
-                    await asyncio.sleep(float(self._bybit_latest_1m_interval_seconds))
+                    # First-time setup must wake as soon as Save/Refresh queues a run.
+                    flag = _Path(f"{PBGDIR}/data/logs/bybit_latest_1m_run_now.flag")
+                    if await _wait_for_flag(flag, float(self._bybit_latest_1m_interval_seconds)):
+                        try:
+                            flag.unlink(missing_ok=True)
+                        except Exception:
+                            pass
                     continue
 
                 _coins_done_offset = 0
@@ -1680,7 +1692,13 @@ class PBData():
                         _human_log(SERVICE, f"[market-data] failed to prune unavailable okx coins: {e}", level="WARNING")
 
                 if not coins:
-                    await asyncio.sleep(float(self._okx_latest_1m_interval_seconds))
+                    # First-time setup must wake as soon as Save/Refresh queues a run.
+                    flag = _Path(f"{PBGDIR}/data/logs/okx_latest_1m_run_now.flag")
+                    if await _wait_for_flag(flag, float(self._okx_latest_1m_interval_seconds)):
+                        try:
+                            flag.unlink(missing_ok=True)
+                        except Exception:
+                            pass
                     continue
 
                 _coins_done_offset = 0
@@ -1828,7 +1846,13 @@ class PBData():
                         _human_log(SERVICE, f"[market-data] failed to prune unavailable bitget coins: {e}", level="WARNING")
 
                 if not coins:
-                    await asyncio.sleep(float(self._bitget_latest_1m_interval_seconds))
+                    # First-time setup must wake as soon as Save/Refresh queues a run.
+                    flag = _Path(f"{PBGDIR}/data/logs/bitget_latest_1m_run_now.flag")
+                    if await _wait_for_flag(flag, float(self._bitget_latest_1m_interval_seconds)):
+                        try:
+                            flag.unlink(missing_ok=True)
+                        except Exception:
+                            pass
                     continue
 
                 _coins_done_offset = 0

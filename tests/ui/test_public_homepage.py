@@ -75,13 +75,15 @@ def test_homepage_under_project_prefix():
             page.locator('#learn a[href="videos.html"]').click()
             assert page.url == 'https://example.test/pbgui/videos.html'
             assert page.locator('h1').inner_text() == 'Mastering PBGui.'
-            assert page.locator('#basic-course .video-grid article').count() == 5
-            assert page.locator('#ai-practice .video-grid article').count() == 2
+            assert page.locator('#basic-course .video-grid article').count() == 6
+            assert page.locator('#ai-practice .video-grid article').count() == 4
             assert page.locator('#strategies .video-grid article').count() == 3
             for video in ('A-ncWSQKpsY', 'CXijuTqFb4Y', 'AP1y_jyES_o', '9VCqC_e9tpA',
-                          'nW2o_8MCxKo', 'Fq2DcU9o_dA', 'PXrb7LltY04', '2sTH_vQIc_g'):
+                          'nW2o_8MCxKo', 'Fq2DcU9o_dA', 'PXrb7LltY04', '2sTH_vQIc_g',
+                          '81S70eQ5KiU', 'CL98SwzJVso'):
                 assert page.locator(f'a[href="https://youtu.be/{video}"]').count() == 1
             assert page.locator('a[href$="hype_bybit_ema.json"]').count() == 1
+            assert page.locator('a[href$="ai-backtests-01/hype_bybit_ema_ai_02.json"]').count() == 1
             for width in (1440, 1024, 941, 768, 501, 390, 320):
                 page.set_viewport_size({'width': width, 'height': 860})
                 assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), width

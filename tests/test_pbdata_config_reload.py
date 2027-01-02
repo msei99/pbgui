@@ -369,6 +369,51 @@ def test_protected_sleeps_are_not_config_interruptible() -> None:
         assert "_load_settings" not in inspect.getsource(getattr(PBData, loop_name))
 
 
+@pytest.mark.parametrize("exchange", ["binance", "bybit", "okx", "bitget"])
+@pytest.mark.parametrize("queued", [False, True])
+def test_empty_coin_refresh_waits_for_flag_and_reloads(monkeypatch, tmp_path, exchange, queued) -> None:
+    """First-time setup can wake idle refresh loops without an interval-long sleep."""
+    owner = PBData.__new__(PBData)
+    setattr(owner, f"_{exchange}_latest_1m_enabled", True)
+    setattr(owner, f"_{exchange}_latest_1m_interval_seconds", 3600)
+    flag = tmp_path / "data" / "logs" / f"{exchange}_latest_1m_run_now.flag"
+    flag.parent.mkdir(parents=True)
+    if queued:
+        flag.touch()
+    monkeypatch.setattr(pbdata_module, "PBGDIR", tmp_path)
+    monkeypatch.setattr(pbdata_module, "PublicCandleClients", lambda: SimpleNamespace(close=lambda: None))
+    monkeypatch.setattr(pbdata_module, "_queue_daily_checksum_jobs", lambda **kwargs: None)
+    monkeypatch.setattr("backend.market.market_data_integrity.initial_scan_required", lambda exchange: False)
+    monkeypatch.setattr(pbdata_module, "get_effective_enabled_coins", lambda *args, **kwargs: ([], [], False))
+    waits = []
+    loads = []
+
+    def load_config():
+        loads.append(True)
+        if len(loads) == 2:
+            raise asyncio.CancelledError
+        return {}
+
+    async def wait_for_flag(path, timeout):
+        assert path == flag
+        assert timeout == 3600
+        waits.append(True)
+        return queued
+
+    async def startup_sleep(delay):
+        if delay >= 3600:
+            pytest.fail("Empty refresh must wait for the run-now flag")
+
+    monkeypatch.setattr(pbdata_module, "load_market_data_config", load_config)
+    monkeypatch.setattr(pbdata_module, "_wait_for_flag", wait_for_flag)
+    monkeypatch.setattr(pbdata_module.asyncio, "sleep", startup_sleep)
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(getattr(owner, f"_{exchange}_latest_1m_loop")())
+    assert waits == [True]
+    assert len(loads) == 2
+    assert not flag.exists()
+
+
 def test_bounded_shutdown_does_not_wait_for_cancellation_resistant_io(monkeypatch) -> None:
     """A stuck client close cannot consume the systemd shutdown deadline."""
     async def exercise() -> None:

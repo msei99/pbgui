@@ -690,6 +690,7 @@ window.buildAnchorChart = function (container, options) {
     if (initial) chart.timeScale().setVisibleLogicalRange({from:Math.max(0,bars.length-120),to:bars.length+4});
     const price = n => n == null ? '—' : n.toFixed(precision);
     legend.replaceChildren();
+    if (data.warming && !trailing) legend.append(el('strong', '', 'Insufficient warm-up history · Approximate levels'));
     for (const [name,label] of Object.entries({
       buy:'Buy ' + price(inventory ? last.inventory_buy : last.buy), lower:'EMA band ' + price(last.lower) + ' – ' + price(last.upper),
       sell:'Sell ' + price(inventory ? last.inventory_sell : last.sell)
@@ -726,7 +727,8 @@ window.buildAnchorChart = function (container, options) {
     }
     note.textContent = data.symbol + ' · ' + status + ' · ' + bars.length + ' bars · ' + data.minutes + ' calculation minutes · ' +
       new Date((data.last_minute ?? last.time)*1000).toISOString().slice(11,16) + ' UTC' +
-      (data.warming ? ' · Limited warm-up history' : '');
+      (data.warming ? ' · Limited warm-up history' : '') +
+      (data.hourly_warmup ? ' · Hourly warm-up: ' + data.hourly_warmup + ' closed 1h candles' : '');
     if (bars.some(p => p.approximate)) note.append(' · Dashed: Approximation · ' + interval +
       (data.approximation.initial_distance != null ? ' closes (EMA and initial entry reference; no grid/trailing state)' : ' closes (EMA only)') +
       ' · EMA seed at oldest loaded candle');

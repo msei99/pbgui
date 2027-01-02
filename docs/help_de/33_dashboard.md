@@ -233,6 +233,8 @@ Ein lokales Kerzenarchiv ist nicht nötig. Fehlt es oder endet ein kleines Archi
 
 Die Bitget-Minutenhistorie wird über Seitengrenzen hinweg lückenlos geladen. Enthält die Börsenhistorie eine echte Lücke, zeigt der Chart „Update failed“ mit der Ursache an, statt fehlende Kerzen zu überbrücken.
 
+Bei EMA Anchor lädt der Chart zusätzliche abgeschlossene 1h-Kerzen von der Börse, wenn das Minutenarchiv nicht zum Aufwärmen der stündlichen Volatilitäts-EMA reicht. Er fordert fünf EMA-Spannen Stundenhistorie vor der Minutenberechnung an, speichert diese Kerzen lokal zwischen und berücksichtigt überlappende Stunden nur einmal nach ihrem Abschluss. Bei vollständigem lokalen Minutenarchiv bleibt es bei der Minutenberechnung. „Hourly warm-up“ nennt die Anzahl der verwendeten Startkerzen. Reicht die verfügbare Historie weiterhin nicht aus oder schlägt der Abruf fehl, kennzeichnet „Insufficient warm-up history · Approximate levels“ die Linien als Schätzwerte; eine Berührung belegt dann nicht, dass eine Live-Order hätte ausgeführt werden müssen.
+
 Fehlen gespeicherte Wallet-Stände, schätzt der Chart historische Guthaben anhand des aktuellen Wallet-Guthabens und bekannter realisierter Zahlungsflüsse aus Trades. Positions- und Ausführungshistorie bleiben verfügbar; fehlende Wallet-Snapshots allein führen nicht zu Unknown bei Entry/Close.
 
 PBData speichert stündliche Wallet-Beobachtungen auf dem Host, der die Börse abfragt. Nach dem Update richtet der Datenbankstart diese Historie automatisch ein; dafür ist kein Datenbank-Sync erforderlich.

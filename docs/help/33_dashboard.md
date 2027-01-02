@@ -233,6 +233,8 @@ A local candle archive is optional. Without one, or where a small one ends, the 
 
 Bitget one-minute history is loaded continuously across pages. If the exchange history contains a real gap, the chart shows “Update failed” with the reason instead of drawing across missing candles.
 
+For EMA Anchor, if the minute archive cannot warm up the hourly volatility EMA, the chart loads additional closed 1h candles from the exchange. It requests five EMA spans of hourly history before the minute calculation, caches those candles locally, and consumes overlapping hours only once, after they close. A full local minute archive continues to use the minute calculation. “Hourly warm-up” reports the number of seed candles used. If available history is still too short or fetching fails, “Insufficient warm-up history · Approximate levels” marks the levels as estimates; touching these lines does not prove that a live order should have filled.
+
 If stored wallet snapshots are unavailable, the chart uses the current wallet balance and known realized trade cash flows to estimate historical balances. Position and execution history remain available; missing wallet snapshots alone do not cause Entry/Close to show Unknown.
 
 PBData records hourly wallet observations on the exchange-polling host. After updating, database startup initializes this history automatically; a database sync is not required to enable it.
