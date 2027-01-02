@@ -1292,7 +1292,8 @@ class PBData():
                         coin_status["result"] = "ok"
                         coin_status["lookback_days"] = int(lookback_days)
                         try:
-                            _refresh_inventory_coin("binanceusdm", "1m_api", coin)
+                            from backend.market.binance_best_1m import _coin_dir as binance_storage_coin
+                            _refresh_inventory_coin("binanceusdm", "1m", binance_storage_coin(coin))
                         except Exception:
                             pass
                     except Exception as e:
@@ -1590,7 +1591,7 @@ class PBData():
                                 or "Bybit refresh failed"
                             )
                         try:
-                            _refresh_inventory_coin("bybit", "1m", coin)
+                            _refresh_inventory_coin("bybit", "1m", storage_coin)
                         except Exception:
                             pass
                     except Exception as e:
